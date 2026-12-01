@@ -1,0 +1,225 @@
+package com.glassplayer.tv
+
+import android.graphics.Bitmap
+import android.view.Surface
+import kotlinx.coroutines.flow.StateFlow
+
+/**
+ * One playback backend. Both [Media3Engine] (primary: hardware decode straight onto the HWC plane,
+ * native 4K HDR10) and [MpvEngine] (fallback: exotic codecs, ASS styling, DV tone-mapping) implement it,
+ * so MainActivity and MinimalGlassOverlay never know which engine is running.
+ */
+interface PlayerEngine {
+    val engineName: String
+    val state: StateFlow<PlayerUiState>
+
+    /** True when the engine requests/abandons audio focus itself (Media3); MainActivity must then stay out. */
+    val handlesAudioFocus: Boolean
+
+    fun attachSurface(surface: Surface)
+    fun detachSurface()
+    fun onSurfaceSizeChanged(width: Int, height: Int)
+
+    fun togglePlayPause()
+    fun setPaused(paused: Boolean)
+    fun seekRelative(seconds: Double)
+    fun seekAbsolute(seconds: Double)
+
+    fun selectAudioTrack(trackId: Int)
+    fun selectSubtitleTrack(trackId: Int?)
+
+    /** Advances a Settings row. [PlayerSetting.ENGINE] is handled by MainActivity, never by an engine. */
+    fun cycleSetting(setting: PlayerSetting)
+    fun adjustSubDelay(deltaSec: Double)
+
+    fun getPositionMs(): Long
+    fun getDurationMs(): Long
+
+    /** Snapshot used to restart the other engine at the same moment with the same choices. */
+    fun handoff(): EngineHandoff
+
+    /** Idempotent. */
+    fun release()
+}
+
+const val ENGINE_MEDIA3 = "MEDIA3"
+const val ENGINE_MPV = "MPV"
+val ENGINES = listOf(ENGINE_MEDIA3, ENGINE_MPV)
+
+fun engineLabel(name: String): String = if (name == ENGINE_MPV) "MPV · Compatibility" else "Media3 · 4K HDR"
+
+/** What a live engine switch carries across: position, speed and the user's track language choices. */
+data class EngineHandoff(
+    val positionMs: Long = 0L,
+    val playbackSpeed: Double = 1.0,
+    val audioLang: String? = null,
+    val subLang: String? = null,
+    val subtitlesOff: Boolean = false
+)
+
+/** Everything an engine needs to open a stream. */
+data class MediaRequest(
+    val url: String,
+    val title: String,
+    val mimeType: String? = null,
+    val externalSubtitles: List<String> = emptyList()
+)
+
+data class MediaTrack(
+    val id: Int,
+    val type: String, // "audio" or "sub"
+    val title: String,
+    val lang: String,
+    val codec: String,
+    val channels: Int = 0,
+    val selected: Boolean = false,
+    val external: Boolean = false
+)
+
+data class MediaChapter(
+    val index: Int,
+    val title: String,
+    val timeSec: Double
+)
+
+/** A bitmap subtitle cue (PGS/VobSub/DVB) in Media3's fractional screen coordinates. */
+data class SubtitleImage(
+    val bitmap: Bitmap,
+    val x: Float,
+    val y: Float,
+    val width: Float,
+    val height: Float
+)
+
+/** Subtitle size label -> mpv sub-font-size (scaled for Compose in the overlay). */
+val SUB_SIZES = listOf("Small" to 36, "Medium" to 46, "Large" to 58)
+const val DEFAULT_SUB_SIZE = "Medium"
+
+/** Subtitle brightness label -> color. Soft HDR avoids blinding white on HDR panels. */
+val SUB_BRIGHTNESS = listOf("Soft HDR" to "#D6D6D6", "Bright" to "#FFFFFF", "Dim" to "#A6A6A6")
+
+val ASPECT_MODES = listOf("Fit", "Fill", "16:9", "2.35:1")
+val HWDEC_MODES = listOf("mediacodec,mediacodec-copy", "mediacodec-copy", "no")
+val LANGUAGE_FILTERS = listOf("English + Arabic", "English Only", "All Languages")
+val PLAYBACK_SPEEDS = listOf(1.0, 1.25, 1.5, 2.0, 0.75)
+
+/** Rows of the Settings sheet, in display order. Each engine lists only the rows it truly applies. */
+enum class PlayerSetting(val label: String) {
+    ENGINE("Engine"),
+    LANGUAGE_FILTER("Language Filter"),
+    SUB_SIZE("Subtitle Size"),
+    SUB_BRIGHTNESS("Subtitle Brightness"),
+    SUB_DELAY("Subtitle Delay (◀ / ▶)"),
+    SPEED("Playback Speed"),
+    ASPECT("Aspect Ratio"),
+    HWDEC("Hardware Decoding"),
+    STATS("Stream Stats HUD")
+}
+
+val MEDIA3_SETTINGS = listOf(
+    PlayerSetting.ENGINE, PlayerSetting.LANGUAGE_FILTER, PlayerSetting.SUB_SIZE,
+    PlayerSetting.SUB_BRIGHTNESS, PlayerSetting.SPEED, PlayerSetting.ASPECT, PlayerSetting.STATS
+)
+val MPV_SETTINGS = PlayerSetting.entries.toList()
+
+fun <T> List<T>.nextAfter(predicate: (T) -> Boolean): T =
+    this[(indexOfFirst(predicate) + 1).mod(size)]
+
+data class PlayerUiState(
+    val engineName: String = ENGINE_MEDIA3,
+    val supportedSettings: List<PlayerSetting> = MEDIA3_SETTINGS,
+    val title: String = "GlassPlayer",
+    val positionSec: Double = 0.0,
+    val durationSec: Double = 0.0,
+    val isPaused: Boolean = false,
+    val isBuffering: Boolean = true,
+    val bufferPercent: Int = 0,
+    val resolutionBadge: String = "",
+    val hdrBadge: String = "",
+    val audioBadge: String = "",
+    val videoCodec: String = "",
+    val decoderName: String = "",
+    val fps: Double = 0.0,
+    val bitrateMbps: Double = 0.0,
+    val hwdecMode: String = HWDEC_MODES.first(),
+    val playbackSpeed: Double = 1.0,
+    val subDelaySec: Double = 0.0,
+    val aspectMode: String = "Fit",
+    val subSize: String = DEFAULT_SUB_SIZE,
+    val subBrightness: String = "Soft HDR",
+    val languageFilter: String = LANGUAGE_FILTERS.first(),
+    val showStats: Boolean = false,
+    val audioTracks: List<MediaTrack> = emptyList(),
+    val subtitleTracks: List<MediaTrack> = emptyList(),
+    val chapters: List<MediaChapter> = emptyList(),
+    val chapterPositions: List<Double> = emptyList(),
+    val errorMessage: String? = null,
+    val hasEnded: Boolean = false,
+    val videoWidth: Int = 0,
+    val videoHeight: Int = 0,
+    val pixelAspectRatio: Float = 1f,
+    val droppedFrames: Long = 0L,
+    /** Media3 only: current text cue(s), drawn by Compose. MPV burns subtitles into its own surface. */
+    val activeSubtitleText: String = "",
+    val activeSubtitleImages: List<SubtitleImage> = emptyList()
+)
+
+fun resolutionBadgeFor(width: Int, height: Int): String = when {
+    width >= 3200 || height >= 2000 -> "4K"
+    width >= 1800 || height >= 1000 -> "1080P"
+    width >= 1200 || height >= 700 -> "720P"
+    height > 0 -> "${height}P"
+    else -> ""
+}
+
+fun audioBadgeFor(codec: String): String {
+    val upper = codec.uppercase()
+    return when {
+        upper.contains("TRUEHD") || upper.contains("TRUE-HD") -> "TRUEHD"
+        upper.contains("EAC3") || upper.contains("E-AC-3") -> "DD+"
+        upper.contains("AC3") || upper.contains("AC-3") -> "DD 5.1"
+        upper.contains("DTS") -> "DTS"
+        upper.contains("AAC") || upper.contains("MP4A") -> "AAC"
+        upper.contains("OPUS") -> "OPUS"
+        upper.contains("FLAC") -> "FLAC"
+        else -> upper.substringAfterLast('/').take(8)
+    }
+}
+
+private val ENGLISH = setOf("en", "eng", "english")
+private val ARABIC = setOf("ar", "ara", "arabic")
+
+fun normalizedLang(lang: String?): String =
+    lang.orEmpty().trim().lowercase().substringBefore('-').substringBefore('_')
+
+/** Language Filter shared by both engines. Never returns an empty list when tracks exist. */
+fun filterTracksByLanguage(tracks: List<MediaTrack>, filter: String): List<MediaTrack> {
+    if (filter == "All Languages" || tracks.isEmpty()) return tracks
+    val allowed = if (filter == "English Only") ENGLISH else ENGLISH + ARABIC
+    val matched = tracks.filter { it.external || normalizedLang(it.lang) in allowed }
+    // Safe fallback: a foreign film with zero matching tracks shows everything instead of nothing
+    return matched.ifEmpty { tracks }
+}
+
+/** Turns release-style names into a clean title; rejects URLs and opaque proxy tokens. */
+fun cleanTitle(raw: String?): String {
+    if (raw.isNullOrBlank()) return ""
+    var s = raw.trim()
+    if (s.startsWith("http://") || s.startsWith("https://")) return ""
+    if (s.all { it.isDigit() }) return ""
+    val hasSpaceOrDot = s.contains(' ') || s.contains('.') || s.contains('_') || s.contains('-')
+    if (!hasSpaceOrDot && s.length >= 8 && s.any { it.isDigit() } && s.any { it.isUpperCase() } && s.any { it.isLowerCase() }) {
+        return ""
+    }
+    if (!hasSpaceOrDot && s.length > 24) return ""
+    s = s.replace(Regex("\\.(mkv|mp4|m4v|avi|mov|ts|m3u8|webm)$", RegexOption.IGNORE_CASE), "")
+    val dotSpaced = s.replace('.', ' ').replace('_', ' ').replace(Regex("\\s+"), " ").trim()
+    val cutMatch = Regex("\\b(2160p|1080p|720p|4K|UHD|BluRay|BDRip|WEB-DL|WEBRip|REMUX|HDR10|HDR|DV|DoVi|x265|HEVC|H\\.?265|x264)\\b", RegexOption.IGNORE_CASE)
+        .find(dotSpaced)
+    val cleaned = if (cutMatch != null && cutMatch.range.first > 3) {
+        dotSpaced.substring(0, cutMatch.range.first).trim(' ', '-', '[', '(')
+    } else {
+        dotSpaced
+    }
+    return cleaned.takeIf { it.length >= 2 } ?: ""
+}

@@ -1,0 +1,63 @@
+package com.glassplayer.tv
+
+import android.content.Context
+
+/** Persists user-tunable player settings across launches. Unknown stored values fall back to defaults. */
+class PlayerPrefs(context: Context) {
+
+    private val prefs = context.applicationContext
+        .getSharedPreferences("glassplayer_prefs", Context.MODE_PRIVATE)
+
+    /** Preferred engine; Media3 (native 4K HDR) unless the user picked MPV. Auto-fallback never writes this. */
+    var engine: String
+        get() = prefs.getString(KEY_ENGINE, null)?.takeIf { it in ENGINES } ?: ENGINE_MEDIA3
+        set(v) = prefs.edit().putString(KEY_ENGINE, v).apply()
+
+    var subSize: String
+        get() = prefs.getString(KEY_SUB_SIZE, null)
+            ?.takeIf { name -> SUB_SIZES.any { it.first == name } }
+            ?: DEFAULT_SUB_SIZE
+        set(v) = prefs.edit().putString(KEY_SUB_SIZE, v).apply()
+
+    var subBrightness: String
+        get() = prefs.getString(KEY_SUB_BRIGHTNESS, null)
+            ?.takeIf { name -> SUB_BRIGHTNESS.any { it.first == name } }
+            ?: SUB_BRIGHTNESS.first().first
+        set(v) = prefs.edit().putString(KEY_SUB_BRIGHTNESS, v).apply()
+
+    var aspectMode: String
+        get() = prefs.getString(KEY_ASPECT, null)?.takeIf { it in ASPECT_MODES } ?: ASPECT_MODES.first()
+        set(v) = prefs.edit().putString(KEY_ASPECT, v).apply()
+
+    var hwdecMode: String
+        get() = prefs.getString(KEY_HWDEC, null)?.takeIf { it in HWDEC_MODES } ?: HWDEC_MODES.first()
+        set(v) = prefs.edit().putString(KEY_HWDEC, v).apply()
+
+    var showStats: Boolean
+        get() = prefs.getBoolean(KEY_STATS, false)
+        set(v) = prefs.edit().putBoolean(KEY_STATS, v).apply()
+
+    var languageFilter: String
+        get() = prefs.getString(KEY_LANG_FILTER, null)?.takeIf { it in LANGUAGE_FILTERS } ?: LANGUAGE_FILTERS.first()
+        set(v) = prefs.edit().putString(KEY_LANG_FILTER, v).apply()
+
+    init {
+        // v1.x settings that never worked: Picture Mode left pixels unchanged under mediacodec, and
+        // Dialogue Boost used lavfi dynaudnorm, which this libmpv build lacks (it muted audio entirely).
+        if (prefs.contains(KEY_LEGACY_PICTURE) || prefs.contains(KEY_LEGACY_DIALOGUE)) {
+            prefs.edit().remove(KEY_LEGACY_PICTURE).remove(KEY_LEGACY_DIALOGUE).apply()
+        }
+    }
+
+    companion object {
+        private const val KEY_ENGINE = "engine"
+        private const val KEY_LEGACY_PICTURE = "picturePreset"
+        private const val KEY_LEGACY_DIALOGUE = "dialogueBoost"
+        private const val KEY_SUB_SIZE = "subSize"
+        private const val KEY_SUB_BRIGHTNESS = "subBrightness"
+        private const val KEY_ASPECT = "aspectMode"
+        private const val KEY_HWDEC = "hwdecMode"
+        private const val KEY_STATS = "showStats"
+        private const val KEY_LANG_FILTER = "languageFilter"
+    }
+}

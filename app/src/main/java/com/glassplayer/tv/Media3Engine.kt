@@ -1,0 +1,670 @@
+package com.glassplayer.tv
+
+import android.content.Context
+import android.net.Uri
+import android.os.Handler
+import android.os.Looper
+import android.util.Log
+import android.view.Surface
+import androidx.annotation.OptIn
+import androidx.media3.common.AudioAttributes
+import androidx.media3.common.C
+import androidx.media3.common.Format
+import androidx.media3.common.MediaItem
+import androidx.media3.common.MediaMetadata
+import androidx.media3.common.MimeTypes
+import androidx.media3.common.PlaybackException
+import androidx.media3.common.Player
+import androidx.media3.common.TrackSelectionOverride
+import androidx.media3.common.Tracks
+import androidx.media3.common.VideoSize
+import androidx.media3.common.text.Cue
+import androidx.media3.common.text.CueGroup
+import androidx.media3.common.util.UnstableApi
+import androidx.media3.datasource.DefaultDataSource
+import androidx.media3.datasource.DefaultHttpDataSource
+import androidx.media3.exoplayer.DecoderReuseEvaluation
+import androidx.media3.exoplayer.DefaultLoadControl
+import androidx.media3.exoplayer.DefaultRenderersFactory
+import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.SeekParameters
+import androidx.media3.exoplayer.analytics.AnalyticsListener
+import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
+import androidx.media3.exoplayer.trackselection.DefaultTrackSelector
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+
+/**
+ * Primary engine. MediaCodec decodes straight into the SurfaceView, so the HWC overlay plane gets
+ * the native 3840x2160 buffer with its HDR10/HDR10+/HLG dataspace and the GPU barely works. Media3 also
+ * calls Surface.setFrameRate() itself (seamless-only strategy). Subtitles are not drawn by Media3:
+ * cues are exposed through [PlayerUiState.activeSubtitleText] / [PlayerUiState.activeSubtitleImages]
+ * and rendered by Compose. Unplayable media calls [onFallbackToMpv] with a full handoff.
+ * All methods must be called on the main thread (the player's application looper).
+ */
+@OptIn(UnstableApi::class)
+class Media3Engine(
+    private val context: Context,
+    private val request: MediaRequest,
+    private val startHandoff: EngineHandoff = EngineHandoff(),
+    private val onFallbackToMpv: (EngineHandoff) -> Unit
+) : PlayerEngine {
+
+    companion object {
+        private const val TAG = "GlassPlayerMedia3"
+        private const val TRACK_ID_STRIDE = 1000
+        private const val SCRUB_SNAP_TOLERANCE_US = 1_500_000L
+        private const val TARGET_BUFFER_BYTES = 192 * 1024 * 1024 // needs android:largeHeap (512 MB on Streamer)
+    }
+
+    override val engineName = ENGINE_MEDIA3
+    override val handlesAudioFocus = true
+
+    private val prefs = PlayerPrefs(context)
+    private val cleanInitialTitle = cleanTitle(request.title)
+    private val mainHandler = Handler(Looper.getMainLooper())
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+
+    private var released = false
+    private var fallbackTriggered = false
+    private var firstReady = false
+    private var analyticsDropped = 0L
+    private var probedTitle: String? = null
+    private var fpsFromFormat = false
+    private var lastRenderCount = -1
+    private var lastRenderAtMs = 0L
+    private var bitrateFromFormat = false
+    private val transferredBytes = java.util.concurrent.atomic.AtomicLong(0L)
+    private var bitrateBaseBytes = 0L
+    private var bitrateBaseMs = startHandoff.positionMs.coerceAtLeast(0L)
+
+    /** Counts media bytes on the loader thread so the HUD can show the real stream bitrate. */
+    private val transferListener = object : androidx.media3.datasource.TransferListener {
+        override fun onTransferInitializing(source: androidx.media3.datasource.DataSource, dataSpec: androidx.media3.datasource.DataSpec, isNetwork: Boolean) = Unit
+        override fun onTransferStart(source: androidx.media3.datasource.DataSource, dataSpec: androidx.media3.datasource.DataSpec, isNetwork: Boolean) = Unit
+        override fun onTransferEnd(source: androidx.media3.datasource.DataSource, dataSpec: androidx.media3.datasource.DataSpec, isNetwork: Boolean) = Unit
+        override fun onBytesTransferred(source: androidx.media3.datasource.DataSource, dataSpec: androidx.media3.datasource.DataSpec, isNetwork: Boolean, bytesTransferred: Int) {
+            transferredBytes.addAndGet(bytesTransferred.toLong())
+        }
+    }
+
+    private val _state = MutableStateFlow(
+        PlayerUiState(
+            engineName = ENGINE_MEDIA3,
+            supportedSettings = MEDIA3_SETTINGS,
+            title = cleanInitialTitle.ifBlank { titleFromUrl(request.url).ifBlank { "Now Playing" } },
+            isBuffering = true,
+            aspectMode = prefs.aspectMode,
+            subSize = prefs.subSize,
+            subBrightness = prefs.subBrightness,
+            languageFilter = prefs.languageFilter,
+            showStats = prefs.showStats,
+            playbackSpeed = startHandoff.playbackSpeed,
+            hwdecMode = "mediacodec"
+        )
+    )
+    override val state: StateFlow<PlayerUiState> = _state.asStateFlow()
+
+    private val trackSelector = DefaultTrackSelector(context).apply {
+        setParameters(
+            buildUponParameters()
+                // English first so an English film never opens on its Russian dub; carried-over choice wins
+                .setPreferredAudioLanguages(*preferredLangs(startHandoff.audioLang))
+                .setPreferredTextLanguages(*preferredLangs(startHandoff.subLang))
+                .setSelectUndeterminedTextLanguage(false)
+                .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, startHandoff.subtitlesOff)
+        )
+    }
+
+    private val player: ExoPlayer = run {
+        // PREFER only matters if decoder extensions (ffmpeg/av1) are bundled; none are, so MediaCodec is used.
+        val renderers = DefaultRenderersFactory(context)
+            .setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_PREFER)
+            .setEnableDecoderFallback(true)
+        val loadControl = DefaultLoadControl.Builder()
+            .setBufferDurationsMs(15_000, 60_000, 1_500, 3_000)
+            .setTargetBufferBytes(TARGET_BUFFER_BYTES)
+            .build()
+        val http = DefaultHttpDataSource.Factory()
+            .setAllowCrossProtocolRedirects(true)
+            .setConnectTimeoutMs(20_000)
+            .setReadTimeoutMs(30_000)
+            .setUserAgent(USER_AGENT)
+        val audioAttributes = AudioAttributes.Builder()
+            .setUsage(C.USAGE_MEDIA)
+            .setContentType(C.AUDIO_CONTENT_TYPE_MOVIE)
+            .build()
+        ExoPlayer.Builder(context, renderers)
+            .setLoadControl(loadControl)
+            .setTrackSelector(trackSelector)
+            .setMediaSourceFactory(
+                DefaultMediaSourceFactory(DefaultDataSource.Factory(context, http).setTransferListener(transferListener))
+            )
+            .setAudioAttributes(audioAttributes, /* handleAudioFocus = */ true)
+            .setHandleAudioBecomingNoisy(true)
+            .setVideoChangeFrameRateStrategy(C.VIDEO_CHANGE_FRAME_RATE_STRATEGY_ONLY_IF_SEAMLESS)
+            .setVideoScalingMode(C.VIDEO_SCALING_MODE_SCALE_TO_FIT)
+            .build()
+    }
+
+    private val playerListener = object : Player.Listener {
+        override fun onPlaybackStateChanged(playbackState: Int) {
+            when (playbackState) {
+                Player.STATE_BUFFERING -> _state.update { it.copy(isBuffering = true) }
+                Player.STATE_READY -> {
+                    _state.update { it.copy(isBuffering = false, errorMessage = null) }
+                    if (!firstReady) {
+                        firstReady = true
+                        // Startup/handoff seek was exact. Scrubs may snap to a keyframe up to 1.5 s early (fast on
+                        // remuxes with 1-2 s GOPs) but never further, so the overlay's scrub preview never snaps back.
+                        player.setSeekParameters(SeekParameters(SCRUB_SNAP_TOLERANCE_US, 0L))
+                    }
+                }
+                Player.STATE_ENDED -> _state.update { it.copy(hasEnded = true, isBuffering = false) }
+                Player.STATE_IDLE -> Unit
+            }
+        }
+
+        override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
+            _state.update { it.copy(isPaused = !playWhenReady) }
+        }
+
+        override fun onTracksChanged(tracks: Tracks) {
+            if (tracks.groups.isEmpty()) return
+            if (checkUnsupportedMedia(tracks)) return
+            rebuildTracks(tracks)
+        }
+
+        override fun onCues(cueGroup: CueGroup) {
+            val text = cueGroup.cues
+                .filter { it.bitmap == null }
+                .mapNotNull { it.text?.toString()?.trim() }
+                .filter { it.isNotEmpty() }
+                .joinToString("\n")
+            val images = cueGroup.cues.mapNotNull(::toSubtitleImage)
+            _state.update { it.copy(activeSubtitleText = text, activeSubtitleImages = images) }
+        }
+
+        override fun onVideoSizeChanged(videoSize: VideoSize) {
+            if (videoSize.width <= 0 || videoSize.height <= 0) return
+            _state.update {
+                it.copy(
+                    videoWidth = videoSize.width,
+                    videoHeight = videoSize.height,
+                    pixelAspectRatio = videoSize.pixelWidthHeightRatio.takeIf { r -> r > 0f } ?: 1f,
+                    resolutionBadge = resolutionBadgeFor(videoSize.width, videoSize.height)
+                )
+            }
+        }
+
+        override fun onMediaMetadataChanged(mediaMetadata: MediaMetadata) = refreshTitle()
+
+        override fun onPlayerError(error: PlaybackException) {
+            Log.e(TAG, "PlaybackException ${error.errorCodeName} (${error.errorCode})", error)
+            when {
+                error.errorCode == PlaybackException.ERROR_CODE_BEHIND_LIVE_WINDOW -> {
+                    player.seekToDefaultPosition()
+                    player.prepare()
+                }
+                isEngineLimitation(error.errorCode) -> triggerFallback("${error.errorCodeName}")
+                else -> _state.update {
+                    it.copy(isBuffering = false, errorMessage = "Stream error (${error.errorCodeName.removePrefix("ERROR_CODE_")}) — press Back")
+                }
+            }
+        }
+    }
+
+    private val analyticsListener = object : AnalyticsListener {
+        override fun onDroppedVideoFrames(eventTime: AnalyticsListener.EventTime, droppedFrames: Int, elapsedMs: Long) {
+            analyticsDropped += droppedFrames
+            _state.update { it.copy(droppedFrames = maxOf(it.droppedFrames, analyticsDropped)) }
+        }
+
+        override fun onVideoDecoderInitialized(
+            eventTime: AnalyticsListener.EventTime,
+            decoderName: String,
+            initializedTimestampMs: Long,
+            initializationDurationMs: Long
+        ) {
+            Log.i(TAG, "Video decoder: $decoderName (${initializationDurationMs} ms)")
+            _state.update { it.copy(decoderName = decoderName) }
+        }
+
+        override fun onVideoInputFormatChanged(
+            eventTime: AnalyticsListener.EventTime,
+            format: Format,
+            decoderReuseEvaluation: DecoderReuseEvaluation?
+        ) {
+            val color = format.colorInfo
+            val hdr = when {
+                format.sampleMimeType == MimeTypes.VIDEO_DOLBY_VISION -> "DV"
+                color?.colorTransfer == C.COLOR_TRANSFER_ST2084 -> "HDR10"
+                color?.colorTransfer == C.COLOR_TRANSFER_HLG -> "HLG"
+                else -> ""
+            }
+            Log.i(TAG, "Video format: ${format.sampleMimeType} ${format.codecs} ${format.width}x${format.height} @${format.frameRate} color=$color")
+            _state.update {
+                it.copy(
+                    hdrBadge = hdr,
+                    videoCodec = videoCodecLabel(format),
+                    fps = format.frameRate.takeIf { f -> f > 0f }?.toDouble()?.also { fpsFromFormat = true } ?: it.fps,
+                    bitrateMbps = format.bitrate.takeIf { b -> b > 0 }?.let { b -> bitrateFromFormat = true; b / 1_000_000.0 } ?: it.bitrateMbps
+                )
+            }
+        }
+
+        override fun onAudioInputFormatChanged(
+            eventTime: AnalyticsListener.EventTime,
+            format: Format,
+            decoderReuseEvaluation: DecoderReuseEvaluation?
+        ) {
+            _state.update { it.copy(audioBadge = audioBadgeFor(format.sampleMimeType ?: format.codecs.orEmpty())) }
+        }
+
+        override fun onPositionDiscontinuity(
+            eventTime: AnalyticsListener.EventTime,
+            oldPosition: Player.PositionInfo,
+            newPosition: Player.PositionInfo,
+            reason: Int
+        ) {
+            if (reason == Player.DISCONTINUITY_REASON_SEEK) {
+                bitrateBaseBytes = transferredBytes.get()
+                bitrateBaseMs = newPosition.positionMs
+            }
+        }
+    }
+
+    init {
+        player.addListener(playerListener)
+        player.addAnalyticsListener(analyticsListener)
+        player.setPlaybackSpeed(startHandoff.playbackSpeed.toFloat())
+        player.setMediaItem(buildMediaItem(), startHandoff.positionMs.coerceAtLeast(0L))
+        player.playWhenReady = true
+        player.prepare()
+        startTicker()
+        probeChapters()
+    }
+
+    private fun buildMediaItem(): MediaItem {
+        val subs = request.externalSubtitles.filter { it.isNotBlank() }.mapIndexed { i, url ->
+            MediaItem.SubtitleConfiguration.Builder(Uri.parse(url))
+                .setMimeType(subtitleMimeFor(url))
+                .setId("glass-ext-$i")
+                .setLabel("External ${i + 1}")
+                .build()
+        }
+        return MediaItem.Builder()
+            .setUri(request.url)
+            .setMimeType(containerMimeFor(request.mimeType, request.url))
+            .setSubtitleConfigurations(subs)
+            .setMediaMetadata(MediaMetadata.Builder().setTitle(cleanInitialTitle.ifBlank { null }).build())
+            .build()
+    }
+
+    /** Position/buffer/dropped-frame poller: ExoPlayer pushes no position events. */
+    private fun startTicker() {
+        scope.launch {
+            while (isActive && !released) {
+                val counters = player.videoDecoderCounters
+                counters?.ensureUpdated()
+                val decoderDropped = counters?.droppedBufferCount?.toLong() ?: 0L
+                counters?.let { measureFps(it.renderedOutputBufferCount) }
+                measureBitrate()
+                val durationMs = player.duration
+                _state.update {
+                    it.copy(
+                        positionSec = player.currentPosition.coerceAtLeast(0L) / 1000.0,
+                        durationSec = if (durationMs == C.TIME_UNSET) it.durationSec else durationMs / 1000.0,
+                        bufferPercent = player.bufferedPercentage,
+                        droppedFrames = maxOf(it.droppedFrames, decoderDropped, analyticsDropped)
+                    )
+                }
+                delay(250)
+            }
+        }
+    }
+
+    /**
+     * Progressive files (MKV/MP4 remuxes) declare no bitrate: average = media bytes loaded since the last
+     * seek / media time they cover. Network throughput would overstate it on a fast LAN.
+     */
+    private fun measureBitrate() {
+        if (bitrateFromFormat) return
+        val spanMs = player.bufferedPosition - bitrateBaseMs
+        if (spanMs < 4_000) return
+        val bytes = transferredBytes.get() - bitrateBaseBytes
+        if (bytes > 0) _state.update { it.copy(bitrateMbps = bytes * 8.0 / spanMs / 1000.0) }
+    }
+
+    /** Containers without a declared frame rate (MKV lacking DefaultDuration): measure rendered fps. */
+    private fun measureFps(rendered: Int) {
+        if (fpsFromFormat) return
+        val now = android.os.SystemClock.elapsedRealtime()
+        if (!player.isPlaying || lastRenderCount < 0 || rendered < lastRenderCount) {
+            lastRenderCount = rendered
+            lastRenderAtMs = now
+            return
+        }
+        val elapsed = now - lastRenderAtMs
+        if (elapsed < 2_000) return
+        val fps = (rendered - lastRenderCount) * 1000.0 / elapsed / player.playbackParameters.speed
+        lastRenderCount = rendered
+        lastRenderAtMs = now
+        if (fps in 5.0..121.0) _state.update { it.copy(fps = fps) }
+    }
+
+    private fun probeChapters() {
+        if (isAdaptive(request.mimeType, request.url)) return
+        scope.launch {
+            val result = withContext(Dispatchers.IO) { MkvProbe.probe(context, request.url) } ?: return@launch
+            if (released) return@launch
+            probedTitle = cleanTitle(result.title).ifBlank { null }
+            _state.update {
+                it.copy(
+                    chapters = result.chapters,
+                    chapterPositions = result.chapters.map { c -> c.timeSec }.filter { t -> t > 0.0 }
+                )
+            }
+            refreshTitle()
+        }
+    }
+
+    private fun refreshTitle() {
+        val resolved = listOf(
+            cleanInitialTitle,
+            probedTitle.orEmpty(),
+            cleanTitle(player.mediaMetadata.title?.toString()),
+            titleFromUrl(request.url)
+        ).firstOrNull { it.isNotBlank() } ?: "Now Playing"
+        _state.update { it.copy(title = resolved) }
+    }
+
+    /**
+     * Media3 silently plays without video/audio when no renderer supports a track type. That would be
+     * a dead player, so hand over to mpv (software decode, DV tone-mapping, TrueHD/DTS decode) instead.
+     */
+    private fun checkUnsupportedMedia(tracks: Tracks): Boolean {
+        fun unsupported(type: Int): Boolean {
+            val groups = tracks.groups.filter { it.type == type }
+            return groups.isNotEmpty() && groups.none { it.isSupported(/* allowExceedsCapabilities = */ true) }
+        }
+        val reason = when {
+            unsupported(C.TRACK_TYPE_VIDEO) -> "no supported video decoder"
+            unsupported(C.TRACK_TYPE_AUDIO) -> "no supported audio decoder"
+            else -> return false
+        }
+        triggerFallback(reason)
+        return true
+    }
+
+    private fun isEngineLimitation(code: Int): Boolean =
+        code == PlaybackException.ERROR_CODE_UNSPECIFIED ||
+            code == PlaybackException.ERROR_CODE_FAILED_RUNTIME_CHECK ||
+            code in 3000..3999 || // parsing: unsupported/malformed container
+            code in 4000..4999 || // decoder init/decoding/format unsupported (incl. DV P5/P7 on non-DV panels)
+            code in 5000..5999    // AudioTrack init/write
+
+    private fun triggerFallback(reason: String) {
+        if (fallbackTriggered || released) return
+        fallbackTriggered = true
+        val handoff = handoff()
+        Log.w(TAG, "Falling back to MPV at ${handoff.positionMs} ms: $reason")
+        player.stop()
+        // Post: never tear the player down from inside its own listener callback
+        mainHandler.post { if (!released) onFallbackToMpv(handoff) }
+    }
+
+    private fun rebuildTracks(tracks: Tracks) {
+        val audio = mutableListOf<MediaTrack>()
+        val subs = mutableListOf<MediaTrack>()
+        tracks.groups.forEachIndexed { gi, group ->
+            if (group.type != C.TRACK_TYPE_AUDIO && group.type != C.TRACK_TYPE_TEXT) return@forEachIndexed
+            for (ti in 0 until group.length) {
+                // Hide tracks this device cannot decode: selecting them would be a dead knob (MPV can play them)
+                if (!group.isTrackSupported(ti, /* allowExceedsCapabilities = */ true)) continue
+                val f = group.getTrackFormat(ti)
+                val external = f.id?.contains("glass-ext") == true
+                val track = MediaTrack(
+                    id = gi * TRACK_ID_STRIDE + ti,
+                    type = if (group.type == C.TRACK_TYPE_AUDIO) "audio" else "sub",
+                    title = f.label.orEmpty(),
+                    lang = f.language?.takeUnless { it == C.LANGUAGE_UNDETERMINED }.orEmpty(),
+                    codec = codecLabel(f),
+                    channels = f.channelCount.coerceAtLeast(0),
+                    selected = group.isTrackSelected(ti),
+                    external = external
+                )
+                if (group.type == C.TRACK_TYPE_AUDIO) audio += track else subs += track
+            }
+        }
+        val filter = _state.value.languageFilter
+        val filteredAudio = filterTracksByLanguage(audio, filter)
+        val filteredSubs = filterTracksByLanguage(subs, filter)
+        Log.i(TAG, "Tracks: audio=${filteredAudio.size}/${audio.size} subs=${filteredSubs.size}/${subs.size} selectedAudio=${audio.firstOrNull { it.selected }?.lang} selectedSub=${subs.firstOrNull { it.selected }?.lang ?: "off"}")
+        _state.update { it.copy(audioTracks = filteredAudio, subtitleTracks = filteredSubs) }
+    }
+
+    override fun attachSurface(surface: Surface) {
+        if (released) return
+        player.setVideoSurface(surface)
+    }
+
+    override fun detachSurface() {
+        if (released) return
+        player.clearVideoSurface()
+    }
+
+    /** MediaCodec output buffers keep the native video size; the view size only sets the HWC dest rect. */
+    override fun onSurfaceSizeChanged(width: Int, height: Int) = Unit
+
+    override fun togglePlayPause() {
+        if (released) return
+        if (player.playbackState == Player.STATE_ENDED) player.seekTo(0)
+        player.playWhenReady = !player.playWhenReady
+    }
+
+    override fun setPaused(paused: Boolean) {
+        if (released) return
+        player.playWhenReady = !paused
+    }
+
+    override fun seekRelative(seconds: Double) {
+        if (released) return
+        seekAbsolute(player.currentPosition / 1000.0 + seconds)
+    }
+
+    override fun seekAbsolute(seconds: Double) {
+        if (released) return
+        val durSec = _state.value.durationSec
+        val clamped = if (durSec > 0) seconds.coerceIn(0.0, durSec) else seconds.coerceAtLeast(0.0)
+        Log.i(TAG, "seek -> ${"%.1f".format(clamped)} s")
+        player.seekTo((clamped * 1000).toLong())
+        _state.update { it.copy(positionSec = clamped) }
+    }
+
+    override fun selectAudioTrack(trackId: Int) = selectTrack(C.TRACK_TYPE_AUDIO, trackId)
+
+    override fun selectSubtitleTrack(trackId: Int?) {
+        if (released) return
+        if (trackId == null) {
+            player.trackSelectionParameters = player.trackSelectionParameters.buildUpon()
+                .clearOverridesOfType(C.TRACK_TYPE_TEXT)
+                .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, true)
+                .build()
+            _state.update { it.copy(activeSubtitleText = "", activeSubtitleImages = emptyList()) }
+        } else {
+            selectTrack(C.TRACK_TYPE_TEXT, trackId)
+        }
+    }
+
+    private fun selectTrack(type: Int, trackId: Int) {
+        if (released) return
+        val gi = trackId / TRACK_ID_STRIDE
+        val ti = trackId % TRACK_ID_STRIDE
+        val group = player.currentTracks.groups.getOrNull(gi) ?: return
+        if (group.type != type || ti >= group.length) return
+        player.trackSelectionParameters = player.trackSelectionParameters.buildUpon()
+            .setTrackTypeDisabled(type, false)
+            .setOverrideForType(TrackSelectionOverride(group.mediaTrackGroup, ti))
+            .build()
+    }
+
+    /** Media3 has no subtitle delay; the row is not offered on this engine (see MEDIA3_SETTINGS). */
+    override fun adjustSubDelay(deltaSec: Double) = Unit
+
+    override fun cycleSetting(setting: PlayerSetting) {
+        val cur = _state.value
+        when (setting) {
+            PlayerSetting.LANGUAGE_FILTER -> {
+                val next = LANGUAGE_FILTERS.nextAfter { it == cur.languageFilter }
+                prefs.languageFilter = next
+                _state.update { it.copy(languageFilter = next) }
+                rebuildTracks(player.currentTracks)
+            }
+            PlayerSetting.SUB_SIZE -> {
+                val next = SUB_SIZES.nextAfter { it.first == cur.subSize }.first
+                prefs.subSize = next
+                _state.update { it.copy(subSize = next) }
+            }
+            PlayerSetting.SUB_BRIGHTNESS -> {
+                val next = SUB_BRIGHTNESS.nextAfter { it.first == cur.subBrightness }.first
+                prefs.subBrightness = next
+                _state.update { it.copy(subBrightness = next) }
+            }
+            PlayerSetting.SPEED -> {
+                val next = PLAYBACK_SPEEDS.nextAfter { kotlin.math.abs(it - cur.playbackSpeed) < 0.05 }
+                player.setPlaybackSpeed(next.toFloat())
+                _state.update { it.copy(playbackSpeed = next) }
+            }
+            PlayerSetting.ASPECT -> {
+                // Applied by MainActivity resizing the SurfaceView (letterbox / crop / forced ratio)
+                val next = ASPECT_MODES.nextAfter { it == cur.aspectMode }
+                prefs.aspectMode = next
+                _state.update { it.copy(aspectMode = next) }
+            }
+            PlayerSetting.STATS -> {
+                val next = !cur.showStats
+                prefs.showStats = next
+                _state.update { it.copy(showStats = next) }
+            }
+            // ENGINE is swapped by MainActivity; the rest are MPV-only and never shown here
+            PlayerSetting.ENGINE, PlayerSetting.SUB_DELAY, PlayerSetting.HWDEC -> Unit
+        }
+    }
+
+    override fun handoff(): EngineHandoff {
+        val tracks = player.currentTracks
+        fun selectedFormat(type: Int): Format? = tracks.groups.firstOrNull { it.type == type && it.isSelected }
+            ?.let { g -> (0 until g.length).firstOrNull { g.isTrackSelected(it) }?.let { g.getTrackFormat(it) } }
+        val textDisabled = player.trackSelectionParameters.disabledTrackTypes.contains(C.TRACK_TYPE_TEXT)
+        val sub = selectedFormat(C.TRACK_TYPE_TEXT)
+        return EngineHandoff(
+            positionMs = player.currentPosition.coerceAtLeast(0L),
+            playbackSpeed = _state.value.playbackSpeed,
+            audioLang = selectedFormat(C.TRACK_TYPE_AUDIO)?.language,
+            subLang = sub?.language,
+            subtitlesOff = textDisabled || (tracks.groups.isNotEmpty() && sub == null)
+        )
+    }
+
+    override fun getPositionMs(): Long = if (released) (_state.value.positionSec * 1000).toLong() else player.currentPosition.coerceAtLeast(0L)
+
+    override fun getDurationMs(): Long = (_state.value.durationSec * 1000).toLong().coerceAtLeast(0L)
+
+    override fun release() {
+        if (released) return
+        released = true
+        scope.cancel()
+        mainHandler.removeCallbacksAndMessages(null)
+        player.removeListener(playerListener)
+        player.removeAnalyticsListener(analyticsListener)
+        player.release()
+    }
+
+    private fun preferredLangs(carried: String?): Array<String> {
+        val lang = normalizedLang(carried)
+        return if (lang.isBlank() || lang == "und" || lang == "en" || lang == "eng") arrayOf("en") else arrayOf(lang, "en")
+    }
+
+    private fun toSubtitleImage(cue: Cue): SubtitleImage? {
+        val bmp = cue.bitmap ?: return null
+        val w = cue.size.takeIf { it != Cue.DIMEN_UNSET } ?: 0.5f
+        val h = cue.bitmapHeight.takeIf { it != Cue.DIMEN_UNSET } ?: -1f
+        var x = cue.position.takeIf { it != Cue.DIMEN_UNSET } ?: 0.5f
+        var y = cue.line.takeIf { it != Cue.DIMEN_UNSET && cue.lineType == Cue.LINE_TYPE_FRACTION } ?: 0.85f
+        when (cue.positionAnchor) {
+            Cue.ANCHOR_TYPE_MIDDLE -> x -= w / 2f
+            Cue.ANCHOR_TYPE_END -> x -= w
+        }
+        if (h > 0f) when (cue.lineAnchor) {
+            Cue.ANCHOR_TYPE_MIDDLE -> y -= h / 2f
+            Cue.ANCHOR_TYPE_END -> y -= h
+        }
+        return SubtitleImage(bmp, x, y, w, h)
+    }
+}
+
+private fun isAdaptive(mime: String?, url: String): Boolean {
+    val m = mime.orEmpty().lowercase()
+    val path = Uri.parse(url).path.orEmpty().lowercase()
+    return m.contains("mpegurl") || m.contains("dash") || path.endsWith(".m3u8") || path.endsWith(".mpd")
+}
+
+private fun containerMimeFor(intentMime: String?, url: String): String? {
+    val m = intentMime.orEmpty().lowercase()
+    val path = Uri.parse(url).path.orEmpty().lowercase()
+    return when {
+        m.contains("mpegurl") || path.endsWith(".m3u8") -> MimeTypes.APPLICATION_M3U8
+        m.contains("dash") || path.endsWith(".mpd") -> MimeTypes.APPLICATION_MPD
+        else -> null // progressive: let the extractors sniff (Stremio proxy URLs often have no extension)
+    }
+}
+
+private fun subtitleMimeFor(url: String): String {
+    val path = Uri.parse(url).path.orEmpty().lowercase()
+    return when {
+        path.endsWith(".vtt") -> MimeTypes.TEXT_VTT
+        path.endsWith(".ass") || path.endsWith(".ssa") -> MimeTypes.TEXT_SSA
+        path.endsWith(".ttml") || path.endsWith(".dfxp") || path.endsWith(".xml") -> MimeTypes.APPLICATION_TTML
+        else -> MimeTypes.APPLICATION_SUBRIP
+    }
+}
+
+private fun titleFromUrl(url: String): String =
+    cleanTitle(Uri.parse(url).lastPathSegment?.let { Uri.decode(it) })
+
+private fun videoCodecLabel(f: Format): String = when (f.sampleMimeType) {
+    MimeTypes.VIDEO_H265 -> "HEVC"
+    MimeTypes.VIDEO_H264 -> "H264"
+    MimeTypes.VIDEO_AV1 -> "AV1"
+    MimeTypes.VIDEO_VP9 -> "VP9"
+    MimeTypes.VIDEO_DOLBY_VISION -> "DOVI"
+    else -> f.sampleMimeType.orEmpty().substringAfter('/').uppercase().take(12)
+}
+
+/** Subtitles parsed during extraction report APPLICATION_MEDIA3_CUES; the source format is in codecs. */
+private fun codecLabel(f: Format): String = when (
+    if (f.sampleMimeType == MimeTypes.APPLICATION_MEDIA3_CUES) f.codecs else f.sampleMimeType
+) {
+    MimeTypes.AUDIO_E_AC3, MimeTypes.AUDIO_E_AC3_JOC -> "EAC3"
+    MimeTypes.AUDIO_AC3 -> "AC3"
+    MimeTypes.AUDIO_TRUEHD -> "TRUEHD"
+    MimeTypes.AUDIO_AAC -> "AAC"
+    MimeTypes.AUDIO_DTS, MimeTypes.AUDIO_DTS_HD, MimeTypes.AUDIO_DTS_EXPRESS -> "DTS"
+    MimeTypes.APPLICATION_SUBRIP -> "SRT"
+    MimeTypes.TEXT_SSA -> "ASS"
+    MimeTypes.TEXT_VTT -> "VTT"
+    MimeTypes.APPLICATION_PGS -> "PGS"
+    MimeTypes.APPLICATION_VOBSUB -> "VOBSUB"
+    else -> (f.codecs ?: f.sampleMimeType.orEmpty()).substringAfter('/').removePrefix("x-").uppercase().take(10)
+}

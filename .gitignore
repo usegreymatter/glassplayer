@@ -1,0 +1,31 @@
+# Gradle / Kotlin
+.gradle/
+.kotlin/
+build/
+app/build/
+captures/
+.externalNativeBuild/
+.cxx/
+
+# Local machine config (contains your SDK path)
+local.properties
+
+# IDEs
+.idea/
+*.iml
+.vscode/
+
+# Signing material and build outputs
+*.keystore
+*.jks
+*.apk
+*.aab
+
+# macOS
+.DS_Store
+.AppleDouble
+.LSOverride
+
+# Logs
+*.log
+hs_err_pid*
