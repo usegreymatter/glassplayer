@@ -107,7 +107,7 @@ class Media3Engine(
             aspectMode = prefs.aspectMode,
             subSize = prefs.subSize,
             subBrightness = prefs.subBrightness,
-            languageFilter = prefs.languageFilter,
+            preferredLanguages = prefs.preferredLanguages,
             showStats = prefs.showStats,
             playbackSpeed = startHandoff.playbackSpeed,
             hwdecMode = "mediacodec"
@@ -119,8 +119,8 @@ class Media3Engine(
         setParameters(
             buildUponParameters()
                 // English first so an English film never opens on its Russian dub; carried-over choice wins
-                .setPreferredAudioLanguages(*preferredLangs(startHandoff.audioLang))
-                .setPreferredTextLanguages(*preferredLangs(startHandoff.subLang))
+                .setPreferredAudioLanguages(*preferredLangs(startHandoff.audioLang, prefs.preferredLanguages))
+                .setPreferredTextLanguages(*preferredLangs(startHandoff.subLang, prefs.preferredLanguages))
                 .setSelectUndeterminedTextLanguage(false)
                 .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, startHandoff.subtitlesOff)
         )
@@ -447,7 +447,7 @@ class Media3Engine(
                 if (group.type == C.TRACK_TYPE_AUDIO) audio += track else subs += track
             }
         }
-        val filter = _state.value.languageFilter
+        val filter = _state.value.preferredLanguages
         val filteredAudio = filterTracksByLanguage(audio, filter)
         val filteredSubs = filterTracksByLanguage(subs, filter)
         Log.i(TAG, "Tracks: audio=${filteredAudio.size}/${audio.size} subs=${filteredSubs.size}/${subs.size} selectedAudio=${audio.firstOrNull { it.selected }?.lang} selectedSub=${subs.firstOrNull { it.selected }?.lang ?: "off"}")
@@ -522,15 +522,24 @@ class Media3Engine(
     /** Media3 has no subtitle delay; the row is not offered on this engine (see MEDIA3_SETTINGS). */
     override fun adjustSubDelay(deltaSec: Double) = Unit
 
+    override fun togglePreferredLanguage(code: String?) {
+        val next = toggledLanguages(_state.value.preferredLanguages, code)
+        prefs.preferredLanguages = next
+        _state.update { it.copy(preferredLanguages = next) }
+        // Affects future track auto-selection only; the track playing now is never interrupted.
+        val carried = _state.value
+        trackSelector.setParameters(
+            trackSelector.buildUponParameters()
+                .setPreferredAudioLanguages(*preferredLangs(carried.audioTracks.firstOrNull { it.selected }?.lang, next))
+                .setPreferredTextLanguages(*preferredLangs(carried.subtitleTracks.firstOrNull { it.selected }?.lang, next))
+        )
+        rebuildTracks(player.currentTracks)
+    }
+
     override fun cycleSetting(setting: PlayerSetting) {
         val cur = _state.value
         when (setting) {
-            PlayerSetting.LANGUAGE_FILTER -> {
-                val next = LANGUAGE_FILTERS.nextAfter { it == cur.languageFilter }
-                prefs.languageFilter = next
-                _state.update { it.copy(languageFilter = next) }
-                rebuildTracks(player.currentTracks)
-            }
+            PlayerSetting.LANGUAGE_FILTER -> Unit // the overlay opens the Languages sheet instead
             PlayerSetting.SUB_SIZE -> {
                 val next = SUB_SIZES.nextAfter { it.first == cur.subSize }.first
                 prefs.subSize = next
@@ -591,9 +600,12 @@ class Media3Engine(
         player.release()
     }
 
-    private fun preferredLangs(carried: String?): Array<String> {
-        val lang = normalizedLang(carried)
-        return if (lang.isBlank() || lang == "und" || lang == "en" || lang == "eng") arrayOf("en") else arrayOf(lang, "en")
+    /** Carried-over choice first, then the user's Language Filter picks; English when nothing is picked. */
+    private fun preferredLangs(carried: String?, picked: Set<String>): Array<String> {
+        val lang = normalizedLang(carried).takeUnless { it.isBlank() || it == "und" }
+        val base = LANGUAGE_OPTIONS.map { it.code }.filter { it in picked }.ifEmpty { listOf("en") }
+        val ordered = listOfNotNull(lang?.let { l -> LANGUAGE_OPTIONS.firstOrNull { l in it.aliases }?.code ?: l }) + base
+        return ordered.distinct().toTypedArray()
     }
 
     private fun toSubtitleImage(cue: Cue): SubtitleImage? {

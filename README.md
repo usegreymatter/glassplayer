@@ -4,7 +4,7 @@
 
 GlassPlayer pairs a **Media3 (ExoPlayer) native 4K HDR10** engine with an automatic **`libmpv` fallback**. Media3 decodes straight to the display's hardware overlay, so HDR10 reaches the TV untouched. If a file needs something Media3 can't do (DTS, exotic codecs, Dolby Vision profiles), playback hands over to libmpv at the same position with the same audio and subtitle choices.
 
-`v2.0.0` · `minSdk 26` · Kotlin + Jetpack Compose · MIT licensed
+`v2.0.1` · `minSdk 26` · Kotlin + Jetpack Compose · MIT licensed
 
 ## Features
 
@@ -13,7 +13,7 @@ GlassPlayer pairs a **Media3 (ExoPlayer) native 4K HDR10** engine with an automa
 - **Automatic Media3 → MPV fallback.** A decoder or format error, or no supported video/audio track (for example DTS-only audio), switches to libmpv mid-playback. Position, speed, audio language and subtitle choice carry over. You can also switch engines by hand in Settings.
 - **Ranged-HTTP MKV chapter and title probing.** Media3's Matroska extractor drops chapters and the segment title. `MkvProbe` reads them with at most two small `Range` requests, so chapters work on Media3 too.
 - **Exponential accelerated scrubbing.** Tap or hold Left/Right and the step grows: 10 s, 30 s, 60 s, 2 min, then 5 min. The seek commits shortly after you let go and stops just short of the end, so scrubbing can't finish the title.
-- **Language Filter.** Limit audio and subtitle lists to *English + Arabic*, *English only* or *All languages*. English audio and subtitles are picked automatically.
+- **Language Filter.** Multi-select, universal. The default is *All Languages*. In Settings → Language Filter, tick any combination of 13 languages (English, Arabic, Spanish, French, German, Japanese, Korean, Portuguese, Italian, Turkish, Russian, Hindi, Chinese) to trim the audio and subtitle lists to them. External (sideloaded) subtitle tracks always show, and if nothing matches you still see every track. Picks also steer automatic track selection. Upgrading from v2.0.0 carries your old choice over.
 - **Compose Soft-HDR subtitles.** Text and bitmap (PGS) subtitles are drawn by Compose on top of the video, with adjustable size and brightness, so they don't blow out on HDR content.
 - **Smart Skip Intro / Credits.** When the current chapter is an intro, opening, recap, credits, ending or outro, a skip pill appears. Press OK to jump to the next chapter.
 - **Adaptive Cinema Glass tinting.** The glass UI takes a subtle accent from the current frame. Near-grey and black frames fall back to a neutral accent.

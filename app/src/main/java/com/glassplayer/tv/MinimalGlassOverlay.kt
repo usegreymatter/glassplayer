@@ -54,7 +54,7 @@ import java.time.LocalTime
 import java.time.format.DateTimeFormatter
 import kotlin.math.abs
 
-enum class ActiveSheet { NONE, SUBTITLES, AUDIO, CHAPTERS, SETTINGS }
+enum class ActiveSheet { NONE, SUBTITLES, AUDIO, CHAPTERS, SETTINGS, LANGUAGES }
 
 private val GlassFill = Color(0xB8111318)
 private val GlassFillFocused = Color(0xE61F232C)
@@ -79,6 +79,7 @@ fun MinimalGlassOverlay(
     onSelectAudio: (Int) -> Unit,
     onSelectSubtitle: (Int?) -> Unit,
     onCycleSetting: (PlayerSetting) -> Unit,
+    onToggleLanguage: (String?) -> Unit,
     onAdjustSubDelay: (Double) -> Unit,
     onExit: () -> Unit,
     moodAccent: Color = DefaultMoodAccent,
@@ -114,6 +115,12 @@ fun MinimalGlassOverlay(
     // Close sheet -> hide HUD -> "Press Back again" guard -> exit player
     fun handleBack() {
         when {
+            activeSheet == ActiveSheet.LANGUAGES -> {
+                // Back from the language picker returns to Settings, focused on its Language Filter row
+                activeSheet = ActiveSheet.SETTINGS
+                sheetFocusIndex = state.supportedSettings.indexOf(PlayerSetting.LANGUAGE_FILTER).coerceAtLeast(0)
+                interactionNonce++
+            }
             activeSheet != ActiveSheet.NONE -> {
                 activeSheet = ActiveSheet.NONE
                 hudVisible = true
@@ -340,6 +347,7 @@ fun MinimalGlassOverlay(
                                     ActiveSheet.AUDIO -> (state.audioTracks.size - 1).coerceAtLeast(0)
                                     ActiveSheet.CHAPTERS -> (state.chapters.size - 1).coerceAtLeast(0)
                                     ActiveSheet.SETTINGS -> state.supportedSettings.lastIndex
+                                    ActiveSheet.LANGUAGES -> LANGUAGE_OPTIONS.size // row 0 is All Languages
                                     ActiveSheet.NONE -> 0
                                 }
                                 sheetFocusIndex = (sheetFocusIndex + 1).coerceAtMost(maxIdx)
@@ -388,7 +396,18 @@ fun MinimalGlassOverlay(
                                 true
                             }
                             activeSheet == ActiveSheet.SETTINGS -> {
-                                focusedSetting()?.let(onCycleSetting)
+                                val setting = focusedSetting()
+                                if (setting == PlayerSetting.LANGUAGE_FILTER) {
+                                    sheetFocusIndex = 0
+                                    activeSheet = ActiveSheet.LANGUAGES
+                                } else {
+                                    setting?.let(onCycleSetting)
+                                }
+                                true
+                            }
+                            activeSheet == ActiveSheet.LANGUAGES -> {
+                                // Stay open so several languages can be toggled in a row
+                                onToggleLanguage(LANGUAGE_OPTIONS.getOrNull(sheetFocusIndex - 1)?.code)
                                 true
                             }
                             !hudVisible && skipPillActive -> {
@@ -903,7 +922,7 @@ fun MinimalGlassOverlay(
                                 itemsIndexed(state.supportedSettings) { idx, setting ->
                                     val (value, on) = when (setting) {
                                         PlayerSetting.ENGINE -> engineLabel(state.engineName) to false
-                                        PlayerSetting.LANGUAGE_FILTER -> state.languageFilter to false
+                                        PlayerSetting.LANGUAGE_FILTER -> formatLanguageFilter(state.preferredLanguages) to false
                                         PlayerSetting.SUB_SIZE -> state.subSize to false
                                         PlayerSetting.SUB_BRIGHTNESS -> state.subBrightness to false
                                         PlayerSetting.SUB_DELAY -> String.format("%+.1fs", state.subDelaySec) to false
@@ -913,6 +932,30 @@ fun MinimalGlassOverlay(
                                         PlayerSetting.STATS -> (if (state.showStats) "On" else "Off") to state.showStats
                                     }
                                     GlassSheetRow(setting.label, value, on, sheetFocusIndex == idx)
+                                }
+                            }
+                        }
+                    }
+                    ActiveSheet.LANGUAGES -> {
+                        Column {
+                            Text("Language Filter", color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
+                            Spacer(modifier = Modifier.height(14.dp))
+                            GlassSheetList(focusIndex = sheetFocusIndex) {
+                                item {
+                                    GlassSheetRow(
+                                        title = "All Languages",
+                                        subtitle = "Show every audio & subtitle track",
+                                        selected = state.preferredLanguages.isEmpty(),
+                                        focused = sheetFocusIndex == 0
+                                    )
+                                }
+                                itemsIndexed(LANGUAGE_OPTIONS) { idx, option ->
+                                    GlassSheetRow(
+                                        title = option.label,
+                                        subtitle = option.code.uppercase(),
+                                        selected = option.code in state.preferredLanguages,
+                                        focused = sheetFocusIndex == idx + 1
+                                    )
                                 }
                             }
                         }

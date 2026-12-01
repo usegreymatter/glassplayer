@@ -30,6 +30,9 @@ interface PlayerEngine {
 
     /** Advances a Settings row. [PlayerSetting.ENGINE] is handled by MainActivity, never by an engine. */
     fun cycleSetting(setting: PlayerSetting)
+
+    /** Toggles one language in the Language Filter; `null` clears it back to All Languages. */
+    fun togglePreferredLanguage(code: String?)
     fun adjustSubDelay(deltaSec: Double)
 
     fun getPositionMs(): Long
@@ -100,7 +103,25 @@ val SUB_BRIGHTNESS = listOf("Soft HDR" to "#D6D6D6", "Bright" to "#FFFFFF", "Dim
 
 val ASPECT_MODES = listOf("Fit", "Fill", "16:9", "2.35:1")
 val HWDEC_MODES = listOf("mediacodec,mediacodec-copy", "mediacodec-copy", "no")
-val LANGUAGE_FILTERS = listOf("English + Arabic", "English Only", "All Languages")
+
+/** One selectable language. [code] is the stored 2-letter key; [aliases] are every tag a track may carry. */
+data class LanguageOption(val code: String, val label: String, val aliases: Set<String>)
+
+val LANGUAGE_OPTIONS = listOf(
+    LanguageOption("en", "English", setOf("en", "eng", "english")),
+    LanguageOption("ar", "Arabic", setOf("ar", "ara", "arabic")),
+    LanguageOption("es", "Spanish", setOf("es", "spa", "spanish")),
+    LanguageOption("fr", "French", setOf("fr", "fra", "fre", "french")),
+    LanguageOption("de", "German", setOf("de", "deu", "ger", "german")),
+    LanguageOption("ja", "Japanese", setOf("ja", "jpn", "japanese")),
+    LanguageOption("ko", "Korean", setOf("ko", "kor", "korean")),
+    LanguageOption("pt", "Portuguese", setOf("pt", "por", "portuguese")),
+    LanguageOption("it", "Italian", setOf("it", "ita", "italian")),
+    LanguageOption("tr", "Turkish", setOf("tr", "tur", "turkish")),
+    LanguageOption("ru", "Russian", setOf("ru", "rus", "russian")),
+    LanguageOption("hi", "Hindi", setOf("hi", "hin", "hindi")),
+    LanguageOption("zh", "Chinese", setOf("zh", "zho", "chi", "chinese"))
+)
 val PLAYBACK_SPEEDS = listOf(1.0, 1.25, 1.5, 2.0, 0.75)
 
 /** Rows of the Settings sheet, in display order. Each engine lists only the rows it truly applies. */
@@ -147,7 +168,8 @@ data class PlayerUiState(
     val aspectMode: String = "Fit",
     val subSize: String = DEFAULT_SUB_SIZE,
     val subBrightness: String = "Soft HDR",
-    val languageFilter: String = LANGUAGE_FILTERS.first(),
+    /** Empty = All Languages. Otherwise 2-letter codes from [LANGUAGE_OPTIONS]. */
+    val preferredLanguages: Set<String> = emptySet(),
     val showStats: Boolean = false,
     val audioTracks: List<MediaTrack> = emptyList(),
     val subtitleTracks: List<MediaTrack> = emptyList(),
@@ -186,18 +208,37 @@ fun audioBadgeFor(codec: String): String {
     }
 }
 
-private val ENGLISH = setOf("en", "eng", "english")
-private val ARABIC = setOf("ar", "ara", "arabic")
-
 fun normalizedLang(lang: String?): String =
     lang.orEmpty().trim().lowercase().substringBefore('-').substringBefore('_')
 
+/** Every tag (2-letter, 3-letter, name) the selected language codes can appear as. */
+fun languageAliases(codes: Set<String>): Set<String> =
+    LANGUAGE_OPTIONS.filter { it.code in codes }.flatMapTo(mutableSetOf()) { it.aliases }
+
+/** Adds or removes [code]; `null` clears everything (All Languages). */
+fun toggledLanguages(current: Set<String>, code: String?): Set<String> = when {
+    code == null -> emptySet()
+    code in current -> current - code
+    LANGUAGE_OPTIONS.none { it.code == code } -> current
+    else -> current + code
+}
+
+/** Settings-row text: "All Languages", "EN · AR", or "EN · AR +2" past three picks. */
+fun formatLanguageFilter(codes: Set<String>): String {
+    val ordered = LANGUAGE_OPTIONS.map { it.code }.filter { it in codes }.map { it.uppercase() }
+    return when {
+        ordered.isEmpty() -> "All Languages"
+        ordered.size > 3 -> ordered.take(2).joinToString(" · ") + " +${ordered.size - 2}"
+        else -> ordered.joinToString(" · ")
+    }
+}
+
 /** Language Filter shared by both engines. Never returns an empty list when tracks exist. */
-fun filterTracksByLanguage(tracks: List<MediaTrack>, filter: String): List<MediaTrack> {
-    if (filter == "All Languages" || tracks.isEmpty()) return tracks
-    val allowed = if (filter == "English Only") ENGLISH else ENGLISH + ARABIC
+fun filterTracksByLanguage(tracks: List<MediaTrack>, preferredLanguages: Set<String>): List<MediaTrack> {
+    if (preferredLanguages.isEmpty() || tracks.isEmpty()) return tracks
+    val allowed = languageAliases(preferredLanguages)
     val matched = tracks.filter { it.external || normalizedLang(it.lang) in allowed }
-    // Safe fallback: a foreign film with zero matching tracks shows everything instead of nothing
+    // Safe fallback: a film with zero matching tracks shows everything instead of nothing
     return matched.ifEmpty { tracks }
 }
 

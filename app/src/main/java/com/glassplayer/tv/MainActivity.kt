@@ -287,6 +287,7 @@ class MainActivity : ComponentActivity() {
                         engine.cycleSetting(setting)
                     }
                 },
+                onToggleLanguage = { engine.togglePreferredLanguage(it) },
                 onAdjustSubDelay = { engine.adjustSubDelay(it) },
                 onExit = { finishWithProgress(engine) },
                 moodAccent = moodAccent,

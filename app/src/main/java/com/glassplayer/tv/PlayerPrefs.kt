@@ -37,11 +37,25 @@ class PlayerPrefs(context: Context) {
         get() = prefs.getBoolean(KEY_STATS, false)
         set(v) = prefs.edit().putBoolean(KEY_STATS, v).apply()
 
-    var languageFilter: String
-        get() = prefs.getString(KEY_LANG_FILTER, null)?.takeIf { it in LANGUAGE_FILTERS } ?: LANGUAGE_FILTERS.first()
-        set(v) = prefs.edit().putString(KEY_LANG_FILTER, v).apply()
+    /** Language Filter picks as 2-letter codes. Empty = All Languages (the default). */
+    var preferredLanguages: Set<String>
+        get() = prefs.getStringSet(KEY_PREF_LANGS, null)
+            ?.filterTo(mutableSetOf()) { code -> LANGUAGE_OPTIONS.any { it.code == code } }
+            ?: emptySet()
+        set(v) = prefs.edit().putStringSet(KEY_PREF_LANGS, HashSet(v)).apply()
 
     init {
+        // v2.0.0 stored a single label; carry it over once, then drop it.
+        if (prefs.contains(KEY_LEGACY_LANG_FILTER)) {
+            if (prefs.getStringSet(KEY_PREF_LANGS, null) == null) {
+                preferredLanguages = when (prefs.getString(KEY_LEGACY_LANG_FILTER, null)) {
+                    "English + Arabic" -> setOf("en", "ar")
+                    "English Only" -> setOf("en")
+                    else -> emptySet()
+                }
+            }
+            prefs.edit().remove(KEY_LEGACY_LANG_FILTER).apply()
+        }
         // v1.x settings that never worked: Picture Mode left pixels unchanged under mediacodec, and
         // Dialogue Boost used lavfi dynaudnorm, which this libmpv build lacks (it muted audio entirely).
         if (prefs.contains(KEY_LEGACY_PICTURE) || prefs.contains(KEY_LEGACY_DIALOGUE)) {
@@ -58,6 +72,7 @@ class PlayerPrefs(context: Context) {
         private const val KEY_ASPECT = "aspectMode"
         private const val KEY_HWDEC = "hwdecMode"
         private const val KEY_STATS = "showStats"
-        private const val KEY_LANG_FILTER = "languageFilter"
+        private const val KEY_PREF_LANGS = "preferredLanguages"
+        private const val KEY_LEGACY_LANG_FILTER = "languageFilter"
     }
 }

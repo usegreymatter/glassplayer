@@ -52,7 +52,7 @@ class MpvEngine(
             aspectMode = prefs.aspectMode,
             subSize = prefs.subSize,
             subBrightness = prefs.subBrightness,
-            languageFilter = prefs.languageFilter,
+            preferredLanguages = prefs.preferredLanguages,
             showStats = prefs.showStats,
             playbackSpeed = startHandoff.playbackSpeed
         )
@@ -101,8 +101,8 @@ class MpvEngine(
             MPVLib.setOptionString("audio-buffer", "0.5")
             MPVLib.setOptionString("audio-channels", "auto")
             MPVLib.setOptionString("ad-lavc-threads", "2")
-            MPVLib.setOptionString("alang", langPreference(startHandoff.audioLang, "en,eng,english,und"))
-            MPVLib.setOptionString("slang", langPreference(startHandoff.subLang, "en,eng,english"))
+            MPVLib.setOptionString("alang", langPreference(startHandoff.audioLang, prefs.preferredLanguages, "und"))
+            MPVLib.setOptionString("slang", langPreference(startHandoff.subLang, prefs.preferredLanguages, null))
             if (startHandoff.subtitlesOff) MPVLib.setOptionString("sid", "no")
 
             // Fast startup + generous cache + silent Wi-Fi auto-reconnect for 4K Remuxes
@@ -181,9 +181,12 @@ class MpvEngine(
     }
 
     /** Prefer the language carried over from the other engine, then the usual defaults. */
-    private fun langPreference(carried: String?, defaults: String): String {
-        val lang = normalizedLang(carried)
-        return if (lang.isBlank() || lang == "und") defaults else "$lang,$defaults"
+    private fun langPreference(carried: String?, picked: Set<String>, extra: String?): String {
+        val lang = normalizedLang(carried).takeUnless { it.isBlank() || it == "und" }
+        val codes = picked.ifEmpty { setOf("en") } // nothing picked keeps the old English-first default
+        // The carried-over language leads, then picks in catalog order, then any extra tag
+        return (listOfNotNull(lang) + LANGUAGE_OPTIONS.filter { it.code in codes }.flatMap { it.aliases } + listOfNotNull(extra))
+            .distinct().joinToString(",")
     }
 
     /** Tells vo/gpu the real buffer size after a surface/layout size change. */
@@ -243,16 +246,23 @@ class MpvEngine(
         _state.update { it.copy(subDelaySec = next) }
     }
 
+    override fun togglePreferredLanguage(code: String?) {
+        val next = toggledLanguages(_state.value.preferredLanguages, code)
+        prefs.preferredLanguages = next
+        _state.update { it.copy(preferredLanguages = next) }
+        if (isInitialized) {
+            // Affects future auto-selection; the audio/subtitle track playing now is untouched.
+            MPVLib.setPropertyString("alang", langPreference(null, next, "und"))
+            MPVLib.setPropertyString("slang", langPreference(null, next, null))
+        }
+        refreshTracksAndMetadata()
+    }
+
     override fun cycleSetting(setting: PlayerSetting) {
         val cur = _state.value
         when (setting) {
             PlayerSetting.ENGINE -> Unit // MainActivity swaps engines
-            PlayerSetting.LANGUAGE_FILTER -> {
-                val next = LANGUAGE_FILTERS.nextAfter { it == cur.languageFilter }
-                prefs.languageFilter = next
-                _state.update { it.copy(languageFilter = next) }
-                refreshTracksAndMetadata()
-            }
+            PlayerSetting.LANGUAGE_FILTER -> Unit // the overlay opens the Languages sheet instead
             PlayerSetting.SUB_SIZE -> {
                 val next = SUB_SIZES.nextAfter { it.first == cur.subSize }.first
                 setProp("sub-font-size", subFontSize(next).toString())
@@ -501,7 +511,7 @@ class MpvEngine(
             allAudio = audio
             allSubs = subs
 
-            val langFilter = _state.value.languageFilter
+            val langFilter = _state.value.preferredLanguages
             val filteredAudio = filterTracksByLanguage(audio, langFilter)
             val filteredSubs = filterTracksByLanguage(subs, langFilter)
 
