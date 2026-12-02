@@ -2,6 +2,7 @@ package com.glassplayer.tv
 
 import android.graphics.Bitmap
 import android.view.Surface
+import androidx.media3.common.TrackSelectionOverride
 import kotlinx.coroutines.flow.StateFlow
 
 /**
@@ -28,7 +29,7 @@ interface PlayerEngine {
     fun selectAudioTrack(trackId: Int)
     fun selectSubtitleTrack(trackId: Int?)
 
-    /** Advances a Settings row. [PlayerSetting.ENGINE] is handled by MainActivity, never by an engine. */
+    /** Advances a Settings row. MainActivity handles rows that restart the engine or audio sink. */
     fun cycleSetting(setting: PlayerSetting)
 
     /** Toggles one language in the Language Filter; `null` clears it back to All Languages. */
@@ -57,7 +58,12 @@ data class EngineHandoff(
     val playbackSpeed: Double = 1.0,
     val audioLang: String? = null,
     val subLang: String? = null,
-    val subtitlesOff: Boolean = false
+    val subtitlesOff: Boolean = false,
+    val isPaused: Boolean = false,
+    val subDelaySec: Double = 0.0,
+    val media3Overrides: List<TrackSelectionOverride> = emptyList(),
+    val mpvAudioId: Int? = null,
+    val mpvSubtitleId: Int? = null
 )
 
 /** Everything an engine needs to open a stream. */
@@ -137,14 +143,13 @@ enum class PlayerSetting(val label: String) {
     SPEED("Playback Speed"),
     ASPECT("Aspect Ratio"),
     HWDEC("Hardware Decoding"),
+    DIALOGUE_BOOST("Dialogue Boost"),
+    AUDIO_PASSTHROUGH("Audio Passthrough"),
     STATS("Stream Stats HUD")
 }
 
-val MEDIA3_SETTINGS = listOf(
-    PlayerSetting.ENGINE, PlayerSetting.LANGUAGE_FILTER, PlayerSetting.SUB_SIZE,
-    PlayerSetting.SUB_BRIGHTNESS, PlayerSetting.SUB_DELAY, PlayerSetting.SPEED, PlayerSetting.ASPECT, PlayerSetting.STATS
-)
-val MPV_SETTINGS = PlayerSetting.entries.toList()
+val MEDIA3_SETTINGS = PlayerSetting.entries.filter { it != PlayerSetting.HWDEC }
+val MPV_SETTINGS = PlayerSetting.entries.filter { it != PlayerSetting.DIALOGUE_BOOST }
 
 fun <T> List<T>.nextAfter(predicate: (T) -> Boolean): T =
     this[(indexOfFirst(predicate) + 1).mod(size)]
@@ -173,6 +178,8 @@ data class PlayerUiState(
     val subBrightness: String = "Soft HDR",
     /** Empty = All Languages. Otherwise 2-letter codes from [LANGUAGE_OPTIONS]. */
     val preferredLanguages: Set<String> = emptySet(),
+    val dialogueBoost: Boolean = false,
+    val audioPassthrough: Boolean = false,
     val showStats: Boolean = false,
     val audioTracks: List<MediaTrack> = emptyList(),
     val subtitleTracks: List<MediaTrack> = emptyList(),

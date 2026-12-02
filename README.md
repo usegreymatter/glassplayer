@@ -4,7 +4,13 @@
 
 GlassPlayer pairs a **Media3 (ExoPlayer) native 4K HDR10** engine with an automatic **`libmpv` fallback**. Media3 decodes straight to the display's hardware overlay, so HDR10 reaches the TV untouched. If a file needs something Media3 can't do (DTS, exotic codecs, Dolby Vision profiles), playback hands over to libmpv at the same position with the same audio and subtitle choices.
 
-`v2.1.0` · `minSdk 26` · Kotlin + Jetpack Compose · MIT licensed
+`v2.2.0` · `minSdk 26` · Kotlin + Jetpack Compose · MIT licensed
+
+## New in v2.2.0
+
+- **Dialogue Boost (Night Mode).** In Media3 Settings, turn on Dialogue Boost to lift quiet dialogue by up to 6 dB and soften loud peaks. It starts off and remembers your choice.
+- **HDMI Audio Passthrough.** Enable Audio Passthrough in either engine to send supported encoded audio to a compatible receiver. The default uses decoded PCM for TV speakers. Media3 shows **Off (Passthrough)** for Dialogue Boost while passthrough is enabled. Changing either audio setting reopens playback at the current position.
+- **Floating Scrub Preview Card.** Hold Left or Right to see the target time, the distance from where you started, and the target chapter above the timeline dot.
 
 ## Features
 

@@ -25,6 +25,7 @@ import androidx.media3.datasource.DefaultDataSource
 import androidx.media3.datasource.DefaultHttpDataSource
 import androidx.media3.exoplayer.DecoderReuseEvaluation
 import androidx.media3.exoplayer.DefaultLoadControl
+import androidx.media3.exoplayer.audio.DefaultAudioSink
 import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ForwardingRenderer
 import androidx.media3.exoplayer.Renderer
@@ -82,7 +83,7 @@ class Media3Engine(
     private var fallbackTriggered = false
     private var firstReady = false
     private var analyticsDropped = 0L
-    @Volatile private var subtitleDelayUs = 0L
+    @Volatile private var subtitleDelayUs = Math.round(startHandoff.subDelaySec * 1_000_000)
     private var httpFilename: String? = null
     private var probedTitle: String? = null
     private var fpsFromFormat = false
@@ -113,6 +114,10 @@ class Media3Engine(
             subSize = prefs.subSize,
             subBrightness = prefs.subBrightness,
             preferredLanguages = prefs.preferredLanguages,
+            dialogueBoost = prefs.dialogueBoost,
+            audioPassthrough = prefs.audioPassthrough,
+            isPaused = startHandoff.isPaused,
+            subDelaySec = startHandoff.subDelaySec,
             showStats = prefs.showStats,
             playbackSpeed = startHandoff.playbackSpeed,
             hwdecMode = "mediacodec"
@@ -128,12 +133,31 @@ class Media3Engine(
                 .setPreferredTextLanguages(*preferredLangs(startHandoff.subLang, prefs.preferredLanguages))
                 .setSelectUndeterminedTextLanguage(false)
                 .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, startHandoff.subtitlesOff)
+                .apply { startHandoff.media3Overrides.forEach { addOverride(it) } }
         )
     }
 
     private val player: ExoPlayer = run {
         // PREFER only matters if decoder extensions (ffmpeg/av1) are bundled; none are, so MediaCodec is used.
         val renderers = object : DefaultRenderersFactory(context) {
+            @Suppress("DEPRECATION")
+            override fun buildAudioSink(
+                context: Context,
+                enableFloatOutput: Boolean,
+                enableAudioTrackPlaybackParams: Boolean
+            ): DefaultAudioSink {
+                val passthrough = prefs.audioPassthrough
+                // In 1.5.1 a context enables route detection and overrides explicit capabilities.
+                // The no-context builder defaults to PCM-only capabilities.
+                val builder = if (passthrough) DefaultAudioSink.Builder(context) else DefaultAudioSink.Builder()
+                val dialogueBoostProcessor = DialogueBoostAudioProcessor().apply {
+                    enabled = prefs.dialogueBoost && !passthrough
+                }
+                return builder.setAudioProcessors(arrayOf(dialogueBoostProcessor))
+                    .setEnableAudioTrackPlaybackParams(enableAudioTrackPlaybackParams)
+                    .build()
+            }
+
             override fun buildTextRenderers(
                 context: Context,
                 output: TextOutput,
@@ -312,7 +336,7 @@ class Media3Engine(
         player.addAnalyticsListener(analyticsListener)
         player.setPlaybackSpeed(startHandoff.playbackSpeed.toFloat())
         player.setMediaItem(buildMediaItem(), startHandoff.positionMs.coerceAtLeast(0L))
-        player.playWhenReady = true
+        player.playWhenReady = !startHandoff.isPaused
         player.prepare()
         startTicker()
         probeChapters()
@@ -591,6 +615,8 @@ class Media3Engine(
                 prefs.aspectMode = next
                 _state.update { it.copy(aspectMode = next) }
             }
+            // Audio settings that rebuild the sink are handled by MainActivity.
+            PlayerSetting.AUDIO_PASSTHROUGH, PlayerSetting.DIALOGUE_BOOST -> Unit
             PlayerSetting.STATS -> {
                 val next = !cur.showStats
                 prefs.showStats = next
@@ -613,6 +639,9 @@ class Media3Engine(
             playbackSpeed = _state.value.playbackSpeed,
             audioLang = selectedFormat(C.TRACK_TYPE_AUDIO)?.language,
             subLang = sub?.language,
+            isPaused = !player.playWhenReady,
+            subDelaySec = _state.value.subDelaySec,
+            media3Overrides = player.trackSelectionParameters.overrides.values.toList(),
             subtitlesOff = textDisabled || (tracks.groups.isNotEmpty() && sub == null)
         )
     }

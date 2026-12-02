@@ -289,6 +289,15 @@ class MainActivity : ComponentActivity() {
                         val next = ENGINES.nextAfter { it == engine.engineName }
                         prefs.engine = next
                         switchEngine(next, engine.handoff(), "Switched to ${engineLabel(next)}")
+                    } else if (setting == PlayerSetting.AUDIO_PASSTHROUGH ||
+                        setting == PlayerSetting.DIALOGUE_BOOST
+                    ) {
+                        if (setting == PlayerSetting.AUDIO_PASSTHROUGH) {
+                            prefs.audioPassthrough = !prefs.audioPassthrough
+                        } else if (engine.engineName == ENGINE_MEDIA3 && !prefs.audioPassthrough) {
+                            prefs.dialogueBoost = !prefs.dialogueBoost
+                        } else return@MinimalGlassOverlay
+                        switchEngine(engine.engineName, engine.handoff(), setting.label)
                     } else {
                         engine.cycleSetting(setting)
                     }

@@ -56,6 +56,9 @@ class MpvEngine(
             subSize = prefs.subSize,
             subBrightness = prefs.subBrightness,
             preferredLanguages = prefs.preferredLanguages,
+            audioPassthrough = prefs.audioPassthrough,
+            isPaused = startHandoff.isPaused,
+            subDelaySec = startHandoff.subDelaySec,
             showStats = prefs.showStats,
             playbackSpeed = startHandoff.playbackSpeed
         )
@@ -109,7 +112,11 @@ class MpvEngine(
             MPVLib.setOptionString("target-colorspace-hint", "yes")
 
             // AAudio first (low-latency multichannel on Android 14); 0.5 s buffer stops TrueHD 7.1 underruns
-            MPVLib.setOptionString("ao", "aaudio,audiotrack,opensles")
+            val passthrough = prefs.audioPassthrough
+            MPVLib.setOptionString("ao", if (passthrough) "audiotrack" else "aaudio,audiotrack,opensles")
+            MPVLib.setOptionString("audio-spdif", if (passthrough) "ac3,eac3,dts,dts-hd,truehd" else "")
+            MPVLib.setOptionString("sub-delay", startHandoff.subDelaySec.toString())
+            MPVLib.setOptionString("pause", if (startHandoff.isPaused) "yes" else "no")
             MPVLib.setOptionString("audio-buffer", "0.5")
             MPVLib.setOptionString("audio-channels", "auto")
             MPVLib.setOptionString("ad-lavc-threads", "2")
@@ -149,7 +156,7 @@ class MpvEngine(
             MPVLib.setOptionString("keep-open", "yes")
             MPVLib.setOptionString("force-window", "yes")
             MPVLib.setOptionString("speed", startHandoff.playbackSpeed.toString())
-            if (startHandoff.positionMs > 1500L) {
+            if (startHandoff.positionMs > 0L) {
                 MPVLib.setOptionString("start", (startHandoff.positionMs / 1000.0).toString())
             }
 
@@ -307,6 +314,8 @@ class MpvEngine(
                 prefs.hwdecMode = next
                 _state.update { it.copy(hwdecMode = next) }
             }
+            // Audio settings that rebuild the sink are handled by MainActivity.
+            PlayerSetting.AUDIO_PASSTHROUGH, PlayerSetting.DIALOGUE_BOOST -> Unit
             PlayerSetting.STATS -> {
                 val next = !cur.showStats
                 prefs.showStats = next
@@ -324,6 +333,10 @@ class MpvEngine(
             playbackSpeed = s.playbackSpeed,
             audioLang = audio?.lang?.takeIf { it.isNotBlank() },
             subLang = sub?.lang?.takeIf { it.isNotBlank() },
+            isPaused = s.isPaused,
+            subDelaySec = s.subDelaySec,
+            mpvAudioId = audio?.id,
+            mpvSubtitleId = sub?.id,
             subtitlesOff = fileLoadedSuccessfully && sub == null
         )
     }
@@ -404,6 +417,8 @@ class MpvEngine(
                 request.externalSubtitles.filter { it.isNotBlank() }.forEach { subUrl ->
                     MPVLib.command(arrayOf("sub-add", subUrl, "auto"))
                 }
+                startHandoff.mpvAudioId?.let { MPVLib.setPropertyInt("aid", it) }
+                startHandoff.mpvSubtitleId?.let { MPVLib.setPropertyInt("sid", it) }
                 refreshTracksAndMetadata()
             }
             MPVLib.MPV_EVENT_VIDEO_RECONFIG,

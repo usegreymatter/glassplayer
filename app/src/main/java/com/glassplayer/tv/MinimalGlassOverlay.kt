@@ -26,6 +26,7 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
+import androidx.compose.ui.AbsoluteAlignment
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -163,8 +164,8 @@ fun MinimalGlassOverlay(
     } else "Skip Intro"
 
     // Auto-hide HUD after 4.5s while playing and no sheet open
-    LaunchedEffect(hudVisible, state.isPaused, activeSheet, interactionNonce) {
-        if (hudVisible && !state.isPaused && activeSheet == ActiveSheet.NONE) {
+    LaunchedEffect(hudVisible, state.isPaused, activeSheet, interactionNonce, scrubPreviewSec) {
+        if (hudVisible && !state.isPaused && activeSheet == ActiveSheet.NONE && scrubPreviewSec == null) {
             delay(4500)
             hudVisible = false
         }
@@ -241,8 +242,7 @@ fun MinimalGlassOverlay(
         // Stop just short of the end: an over-eager hold must not finish the film and report it watched
         val target = (current + dir * stepSec).coerceIn(0.0, (state.durationSec - SCRUB_END_GUARD_SEC).coerceAtLeast(0.0))
         scrubPreviewSec = target
-        seekToast = formatDelta(target - scrubBaseSec)
-        seekToastNonce++
+        seekToast = null
         scrubCommitNonce++
         hudVisible = true
         focusOnTimeline = true
@@ -566,7 +566,7 @@ fun MinimalGlassOverlay(
 
         // Quick-Seek Toast
         AnimatedVisibility(
-            visible = seekToast != null,
+            visible = scrubPreviewSec == null && seekToast != null,
             enter = fadeIn(),
             exit = fadeOut(),
             modifier = Modifier.align(Alignment.Center)
@@ -676,7 +676,30 @@ fun MinimalGlassOverlay(
                         (displayPos / state.durationSec).toFloat().coerceIn(0f, 1f)
                     } else 0f
 
-                    Row(
+                    val preview = scrubPreviewSec
+                    if (preview != null) {
+                        BoxWithConstraints(Modifier.fillMaxWidth()) {
+                            val width = minOf(200.dp, maxWidth)
+                            val left = (maxWidth * progress - width / 2).coerceIn(0.dp, maxWidth - width)
+                            val chapter = state.chapters.lastOrNull { it.timeSec <= preview }?.title
+                            val shape = RoundedCornerShape(12.dp)
+                            Column(
+                                Modifier.align(AbsoluteAlignment.TopLeft).absoluteOffset(x = left).width(width)
+                                    .background(GlassFill, shape).border(1.dp, GlassBorder, shape)
+                                    .padding(horizontal = 12.dp, vertical = 6.dp),
+                                horizontalAlignment = Alignment.CenterHorizontally
+                            ) {
+                                Text(formatTime(preview), color = Color.White, fontSize = 16.sp,
+                                    fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Bold)
+                                Text(formatDelta(preview - scrubBaseSec), color = Color.White.copy(alpha = 0.72f),
+                                    fontSize = 12.sp)
+                                if (!chapter.isNullOrBlank()) {
+                                    Text(chapter, color = Color.White, fontSize = 12.sp,
+                                        maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                }
+                            }
+                        }
+                    } else Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
@@ -961,6 +984,13 @@ fun MinimalGlassOverlay(
                                         PlayerSetting.SPEED -> "${state.playbackSpeed}x" to false
                                         PlayerSetting.ASPECT -> state.aspectMode to false
                                         PlayerSetting.HWDEC -> state.hwdecMode to false
+                                        PlayerSetting.AUDIO_PASSTHROUGH ->
+                                            (if (state.audioPassthrough) "On" else "Off") to state.audioPassthrough
+                                        PlayerSetting.DIALOGUE_BOOST -> when {
+                                            state.audioPassthrough -> "Off (Passthrough)" to false
+                                            state.dialogueBoost -> "On" to true
+                                            else -> "Off" to false
+                                        }
                                         PlayerSetting.STATS -> (if (state.showStats) "On" else "Off") to state.showStats
                                     }
                                     GlassSheetRow(setting.label, value, on, sheetFocusIndex == idx)
