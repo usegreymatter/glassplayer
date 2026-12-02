@@ -5,6 +5,7 @@ import android.os.Build
 import android.util.Log
 import android.view.Surface
 import dev.jdtech.mpv.MPVLib
+import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -40,6 +41,8 @@ class MpvEngine(
     private var allSubs: List<MediaTrack> = emptyList()
 
     private val cleanInitialTitle = cleanTitle(request.title)
+    private val probeScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    @Volatile private var probeResult: MkvProbe.Result? = null
     private val prefs = PlayerPrefs(context)
 
     private val _state = MutableStateFlow(
@@ -58,6 +61,15 @@ class MpvEngine(
         )
     )
     override val state: StateFlow<PlayerUiState> = _state.asStateFlow()
+
+    init {
+        if (cleanInitialTitle.isBlank()) probeScope.launch {
+            probeResult = MkvProbe.probe(context, request.url)
+            val title = cleanTitle(probeResult?.httpFilename).ifBlank { titleFromUrl(request.url) }
+                .ifBlank { cleanTitle(probeResult?.title) }
+            if (isActive && title.isNotBlank()) _state.update { it.copy(title = title) }
+        }
+    }
 
     override fun attachSurface(surface: Surface) {
         if (released) return
@@ -131,10 +143,10 @@ class MpvEngine(
 
             // Misc & network compatibility
             MPVLib.setOptionString("ytdl", "no")
-            MPVLib.setOptionString("tls-verify", "no")
+            MPVLib.setOptionString("tls-verify", "yes")
             MPVLib.setOptionString("user-agent", USER_AGENT)
             MPVLib.setOptionString("save-position-on-quit", "no")
-            MPVLib.setOptionString("keep-open", "no")
+            MPVLib.setOptionString("keep-open", "yes")
             MPVLib.setOptionString("force-window", "yes")
             MPVLib.setOptionString("speed", startHandoff.playbackSpeed.toString())
             if (startHandoff.positionMs > 1500L) {
@@ -149,6 +161,7 @@ class MpvEngine(
                 "time-pos" to MPVLib.MPV_FORMAT_DOUBLE,
                 "duration" to MPVLib.MPV_FORMAT_DOUBLE,
                 "pause" to MPVLib.MPV_FORMAT_FLAG,
+                "eof-reached" to MPVLib.MPV_FORMAT_FLAG,
                 "paused-for-cache" to MPVLib.MPV_FORMAT_FLAG,
                 "cache-buffering-state" to MPVLib.MPV_FORMAT_INT64,
                 "track-list/count" to MPVLib.MPV_FORMAT_INT64,
@@ -275,7 +288,7 @@ class MpvEngine(
                 prefs.subBrightness = next
                 _state.update { it.copy(subBrightness = next) }
             }
-            PlayerSetting.SUB_DELAY -> adjustSubDelay(0.1)
+            PlayerSetting.SUB_DELAY -> adjustSubDelay(-_state.value.subDelaySec)
             PlayerSetting.SPEED -> {
                 if (!isInitialized) return
                 val next = PLAYBACK_SPEEDS.nextAfter { kotlin.math.abs(it - cur.playbackSpeed) < 0.05 }
@@ -367,6 +380,7 @@ class MpvEngine(
     override fun getDurationMs(): Long = (_state.value.durationSec * 1000.0).toLong().coerceAtLeast(0L)
 
     override fun release() {
+        probeScope.cancel()
         if (released) return
         released = true
         currentSurface = null
@@ -397,11 +411,11 @@ class MpvEngine(
             MPVLib.MPV_EVENT_PLAYBACK_RESTART -> _state.update { it.copy(isBuffering = false) }
             MPVLib.MPV_EVENT_END_FILE -> {
                 if (released) return
-                if (fileLoadedSuccessfully) {
+                if (MPVLib.getPropertyBoolean("eof-reached") == true) {
                     _state.update { it.copy(hasEnded = true, isBuffering = false) }
                 } else {
                     _state.update {
-                        it.copy(isBuffering = false, errorMessage = "Could not open stream — try another link or press Back")
+                        it.copy(isBuffering = false, hasEnded = false, errorMessage = if (fileLoadedSuccessfully) "Playback stopped before the end of the movie" else "Could not open stream — try another link or press Back")
                     }
                 }
             }
@@ -430,6 +444,9 @@ class MpvEngine(
 
     override fun eventProperty(property: String, value: Boolean) {
         when (property) {
+            "eof-reached" -> if (value && !released && fileLoadedSuccessfully) {
+                _state.update { it.copy(hasEnded = true, isBuffering = false) }
+            }
             "pause" -> _state.update { it.copy(isPaused = value) }
             "paused-for-cache" -> _state.update { it.copy(isBuffering = value) }
         }
@@ -504,6 +521,8 @@ class MpvEngine(
                     codec = MPVLib.getPropertyString("track-list/$i/codec").orEmpty(),
                     channels = MPVLib.getPropertyInt("track-list/$i/demux-channel-count") ?: 0,
                     selected = MPVLib.getPropertyBoolean("track-list/$i/selected") ?: false,
+                    forced = MPVLib.getPropertyBoolean("track-list/$i/forced") == true,
+                    sdh = MPVLib.getPropertyBoolean("track-list/$i/hearing-impaired") == true,
                     external = MPVLib.getPropertyBoolean("track-list/$i/external") ?: false
                 )
                 if (type == "audio") audio.add(track) else subs.add(track)
@@ -525,9 +544,12 @@ class MpvEngine(
                 }
             }
 
-            // Intent title -> MKV metadata title -> cleaned media-title/filename
+            // Prefer external naming over embedded metadata.
             val resolvedTitle = listOf(
                 cleanInitialTitle,
+                cleanTitle(probeResult?.httpFilename),
+                titleFromUrl(request.url),
+                cleanTitle(probeResult?.title),
                 cleanTitle(MPVLib.getPropertyString("metadata/by-key/title")),
                 cleanTitle(MPVLib.getPropertyString("media-title")),
                 cleanTitle(MPVLib.getPropertyString("filename"))

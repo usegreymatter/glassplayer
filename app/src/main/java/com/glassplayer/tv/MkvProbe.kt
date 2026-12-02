@@ -13,7 +13,7 @@ import java.net.URL
  * work on the Media3 engine too. Blocking: call from an IO thread. Returns null for non-Matroska input.
  */
 object MkvProbe {
-    data class Result(val title: String?, val chapters: List<MediaChapter>)
+    data class Result(val title: String?, val chapters: List<MediaChapter>, val httpFilename: String? = null)
 
     private const val TAG = "GlassPlayerMkvProbe"
     private const val HEAD_BYTES = 1 shl 20 // 1 MiB covers EBML header, SeekHead, Info and usually Chapters
@@ -42,13 +42,28 @@ object MkvProbe {
 
     fun probe(context: Context, url: String): Result? {
         return try {
-            val head = read(context, url, 0, HEAD_BYTES) ?: return null
-            if (head.size < 4 || readId(head, 0)?.first != ID_EBML) return null
-            parse(context, url, head)
+            var filename: String? = null
+            val head = read(context, url, 0, HEAD_BYTES) { filename = it } ?: return null
+            val parsed = if (readId(head, 0)?.first == ID_EBML) parse(context, url, head) else null
+            parsed?.copy(httpFilename = filename) ?: filename?.let { Result(null, emptyList(), it) }
         } catch (e: Exception) {
-            Log.w(TAG, "probe failed: ${e.message}")
+            Log.w(TAG, "probe failed: ${e.javaClass.simpleName}")
             null
         }
+    }
+
+    internal fun dispositionFilename(header: String?): String? {
+        if (header == null) return null
+        val params = Regex(""";\s*(filename\*?)\s*=\s*(?:"((?:\\.|[^"\\])*)"|([^;]*))""", RegexOption.IGNORE_CASE)
+            .findAll(header).associate { match ->
+                match.groupValues[1].lowercase() to (match.groups[2]?.value ?: match.groupValues[3].trim())
+            }
+        val parts = params["filename*"]?.split('\'', limit = 3)
+        val extended = parts?.takeIf { it.size == 3 }?.let {
+            runCatching { java.net.URLDecoder.decode(it[2].replace("+", "%2B"), it[0]) }.getOrNull()
+        }
+        return (extended?.takeIf { it.isNotBlank() } ?: params["filename"])
+            ?.substringAfterLast('/')?.substringAfterLast('\\')?.takeIf { it.isNotBlank() }
     }
 
     private fun parse(context: Context, url: String, head: ByteArray): Result? {
@@ -192,7 +207,7 @@ object MkvProbe {
     private fun utf8(buf: ByteArray, el: Element): String =
         String(buf, el.dataStart, el.size.toInt(), Charsets.UTF_8).trimEnd('\u0000')
 
-    private fun read(context: Context, url: String, offset: Long, length: Int): ByteArray? {
+    private fun read(context: Context, url: String, offset: Long, length: Int, onFilename: ((String?) -> Unit)? = null): ByteArray? {
         val uri = Uri.parse(url)
         return when (uri.scheme?.lowercase()) {
             "http", "https" -> {
@@ -204,7 +219,12 @@ object MkvProbe {
                     setRequestProperty("Range", "bytes=$offset-${offset + length - 1}")
                 }
                 try {
-                    when (conn.responseCode) {
+                    val status = conn.responseCode
+                    if (status in 200..299) onFilename?.invoke(
+                        dispositionFilename(conn.getHeaderField("Content-Disposition"))
+                            ?: Uri.parse(conn.url.toString()).lastPathSegment
+                    )
+                    when (status) {
                         206 -> conn.inputStream.use { readUpTo(it, length) }
                         200 -> if (offset == 0L) conn.inputStream.use { readUpTo(it, length) } else null // no Range support
                         else -> null

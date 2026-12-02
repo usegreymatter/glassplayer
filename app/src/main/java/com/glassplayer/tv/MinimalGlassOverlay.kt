@@ -73,6 +73,7 @@ private const val SCRUB_END_GUARD_SEC = 3.0
 @Composable
 fun MinimalGlassOverlay(
     state: PlayerUiState,
+    onSetPaused: (Boolean) -> Unit,
     onTogglePlayPause: () -> Unit,
     onSeekRelative: (Double) -> Unit,
     onSeekAbsolute: (Double) -> Unit,
@@ -256,6 +257,14 @@ fun MinimalGlassOverlay(
         interactionNonce++
     }
 
+    fun openTrackSheet(sheet: ActiveSheet) {
+        sheetFocusIndex = if (sheet == ActiveSheet.SUBTITLES) {
+            state.subtitleTracks.indexOfFirst { it.selected } + 1
+        } else state.audioTracks.indexOfFirst { it.selected }.coerceAtLeast(0)
+        activeSheet = sheet
+        bumpHud()
+    }
+
     // Settings rows differ per engine; keep focus valid when a live engine switch shortens the list.
     // Resolved at key-event time from the live focus index: a value captured during composition goes
     // stale when D-pad presses arrive faster than recomposition (Down x6 + OK would act on the old row).
@@ -275,6 +284,26 @@ fun MinimalGlassOverlay(
                 if (keyEvent.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
 
                 when (keyEvent.key) {
+                    Key.MediaPlay, Key.MediaPause -> {
+                        onSetPaused(keyEvent.key == Key.MediaPause)
+                        bumpHud()
+                        true
+                    }
+                    Key.MediaFastForward, Key.MediaRewind -> {
+                        onSeekRelative(if (keyEvent.key == Key.MediaFastForward) 10.0 else -10.0)
+                        bumpHud()
+                        true
+                    }
+                    Key.MediaNext, Key.MediaPrevious -> {
+                        val index = if (keyEvent.key == Key.MediaNext) currentChapterIdx + 1 else currentChapterIdx - 1
+                        state.chapters.getOrNull(index)?.let { onSeekAbsolute(it.timeSec) }
+                        bumpHud()
+                        true
+                    }
+                    Key.Captions -> {
+                        openTrackSheet(ActiveSheet.SUBTITLES)
+                        true
+                    }
                     Key.MediaPlayPause, Key.Spacebar -> {
                         onTogglePlayPause()
                         bumpHud()
@@ -432,12 +461,10 @@ fun MinimalGlassOverlay(
                                 when (focusedPillIndex) {
                                     0 -> onTogglePlayPause()
                                     1 -> {
-                                        sheetFocusIndex = 0
-                                        activeSheet = ActiveSheet.SUBTITLES
+                                        openTrackSheet(ActiveSheet.SUBTITLES)
                                     }
                                     2 -> {
-                                        sheetFocusIndex = 0
-                                        activeSheet = ActiveSheet.AUDIO
+                                        openTrackSheet(ActiveSheet.AUDIO)
                                     }
                                     3 -> {
                                         sheetFocusIndex = if (hasChapters) currentChapterIdx.coerceAtLeast(0) else 0
@@ -751,7 +778,7 @@ fun MinimalGlassOverlay(
                             label = "Subtitles",
                             accent = accent,
                             focused = !focusOnTimeline && activeSheet == ActiveSheet.NONE && focusedPillIndex == 1,
-                            onClick = { sheetFocusIndex = 0; activeSheet = ActiveSheet.SUBTITLES; bumpHud() }
+                            onClick = { openTrackSheet(ActiveSheet.SUBTITLES) }
                         )
                         Spacer(modifier = Modifier.width(14.dp))
                         GlassControlPill(
@@ -759,7 +786,7 @@ fun MinimalGlassOverlay(
                             label = "Audio",
                             accent = accent,
                             focused = !focusOnTimeline && activeSheet == ActiveSheet.NONE && focusedPillIndex == 2,
-                            onClick = { sheetFocusIndex = 0; activeSheet = ActiveSheet.AUDIO; bumpHud() }
+                            onClick = { openTrackSheet(ActiveSheet.AUDIO) }
                         )
                         Spacer(modifier = Modifier.width(14.dp))
                         if (state.chapters.isNotEmpty()) {
@@ -864,6 +891,11 @@ fun MinimalGlassOverlay(
                                     GlassSheetRow(
                                         title = track.title.ifBlank { track.lang.uppercase().ifBlank { "Track ${track.id}" } },
                                         subtitle = listOf(track.lang.uppercase(), track.codec.uppercase()).filter { it.isNotBlank() }.joinToString(" · "),
+                                        badges = buildList {
+                                            if (track.forced) add("FORCED")
+                                            if (track.sdh) add("SDH")
+                                            if (track.external) add("EXT")
+                                        },
                                         selected = track.selected,
                                         focused = sheetFocusIndex == idx + 1
                                     )
@@ -977,17 +1009,35 @@ private fun BoxScope.ComposeSubtitles(state: PlayerUiState, liftForHud: Boolean)
     val bottomPad by androidx.compose.animation.core.animateDpAsState(
         if (liftForHud) 200.dp else 54.dp, animationSpec = tween(250), label = "subLift"
     )
+    val color = Color(
+        android.graphics.Color.parseColor(
+            SUB_BRIGHTNESS.firstOrNull { it.first == state.subBrightness }?.second ?: SUB_BRIGHTNESS.first().second
+        )
+    )
     if (state.activeSubtitleImages.isNotEmpty()) {
         BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+            val videoSize = media3VideoSize(state, maxWidth.value, maxHeight.value)
+            val videoWidth = videoSize?.first?.dp ?: maxWidth
+            val videoHeight = videoSize?.second?.dp ?: maxHeight
+            val originX = (maxWidth - videoWidth) / 2
+            val originY = (maxHeight - videoHeight) / 2
             state.activeSubtitleImages.forEach { img ->
-                val w = maxWidth * img.width
-                val h = if (img.height > 0f) maxHeight * img.height
+                val w = videoWidth * img.width
+                val h = if (img.height > 0f) videoHeight * img.height
                 else w * (img.bitmap.height.toFloat() / img.bitmap.width.coerceAtLeast(1))
+                val anchor = when (img.lineAnchor) {
+                    androidx.media3.common.text.Cue.ANCHOR_TYPE_END -> h
+                    androidx.media3.common.text.Cue.ANCHOR_TYPE_MIDDLE -> h / 2
+                    else -> 0.dp
+                }
+                val top = originY + videoHeight * img.y - anchor
+                val y = if (liftForHud && img.y > 0.65f) minOf(top, maxHeight - bottomPad - h) else top
                 Image(
+                    colorFilter = androidx.compose.ui.graphics.ColorFilter.tint(color, androidx.compose.ui.graphics.BlendMode.Modulate),
                     bitmap = img.bitmap.asImageBitmap(),
                     contentDescription = null,
                     modifier = Modifier
-                        .offset(x = maxWidth * img.x, y = maxHeight * img.y)
+                        .offset(x = originX + videoWidth * img.x, y = y.coerceAtLeast(0.dp))
                         .size(w, h)
                 )
             }
@@ -997,11 +1047,6 @@ private fun BoxScope.ComposeSubtitles(state: PlayerUiState, liftForHud: Boolean)
     if (text.isBlank()) return
     val px = SUB_SIZES.firstOrNull { it.first == state.subSize }?.second ?: 46
     val fontSize = (px * 0.75f).sp
-    val color = Color(
-        android.graphics.Color.parseColor(
-            SUB_BRIGHTNESS.firstOrNull { it.first == state.subBrightness }?.second ?: SUB_BRIGHTNESS.first().second
-        )
-    )
     val base = TextStyle(
         fontSize = fontSize,
         lineHeight = fontSize * 1.18f,
@@ -1099,7 +1144,8 @@ private fun GlassSheetRow(
     title: String,
     subtitle: String,
     selected: Boolean,
-    focused: Boolean
+    focused: Boolean,
+    badges: List<String> = emptyList()
 ) {
     Row(
         modifier = Modifier
@@ -1133,6 +1179,16 @@ private fun GlassSheetRow(
                     overflow = TextOverflow.Ellipsis
                 )
             }
+        }
+        badges.forEach { label ->
+            Text(
+                text = label,
+                color = Color.White.copy(alpha = 0.86f),
+                fontSize = 10.sp,
+                modifier = Modifier.padding(end = 5.dp)
+                    .background(Color.White.copy(alpha = 0.12f), RoundedCornerShape(4.dp))
+                    .padding(horizontal = 5.dp, vertical = 2.dp)
+            )
         }
         if (selected) {
             Icon(

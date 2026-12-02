@@ -12,19 +12,32 @@ android {
         applicationId = "com.glassplayer.tv"
         minSdk = 26
         targetSdk = 35
-        versionCode = 6
-        versionName = "2.0.1"
+        versionCode = 7
+        versionName = "2.1.0"
 
         ndk {
             abiFilters += listOf("arm64-v8a", "armeabi-v7a")
         }
     }
 
+    val signingEnv = listOf("KEYSTORE_PATH", "KEYSTORE_PASSWORD", "KEY_ALIAS", "KEY_PASSWORD")
+        .associateWith { System.getenv(it)?.takeIf(String::isNotBlank) }
+    val releaseKey = if (signingEnv.values.any { it != null }) {
+        require(signingEnv.values.all { it != null }) { "Provide all four release signing variables" }
+        signingConfigs.create("environment") {
+            storeFile = rootProject.file(signingEnv.getValue("KEYSTORE_PATH")!!)
+            storePassword = signingEnv["KEYSTORE_PASSWORD"]
+            keyAlias = signingEnv["KEY_ALIAS"]
+            keyPassword = signingEnv["KEY_PASSWORD"]
+        }
+    } else signingConfigs.getByName("debug")
+
     buildTypes {
         release {
             isDebuggable = false
-            isMinifyEnabled = false
-            signingConfig = signingConfigs.getByName("debug")
+            isMinifyEnabled = true
+            isShrinkResources = true
+            signingConfig = releaseKey
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"
@@ -53,6 +66,7 @@ android {
 }
 
 dependencies {
+    testImplementation("junit:junit:4.13.2")
     implementation("dev.jdtech.mpv:libmpv:0.5.1")
 
     val media3 = "1.5.1"

@@ -76,7 +76,9 @@ data class MediaTrack(
     val codec: String,
     val channels: Int = 0,
     val selected: Boolean = false,
-    val external: Boolean = false
+    val external: Boolean = false,
+    val forced: Boolean = false,
+    val sdh: Boolean = false
 )
 
 data class MediaChapter(
@@ -91,7 +93,8 @@ data class SubtitleImage(
     val x: Float,
     val y: Float,
     val width: Float,
-    val height: Float
+    val height: Float,
+    val lineAnchor: Int
 )
 
 /** Subtitle size label -> mpv sub-font-size (scaled for Compose in the overlay). */
@@ -139,7 +142,7 @@ enum class PlayerSetting(val label: String) {
 
 val MEDIA3_SETTINGS = listOf(
     PlayerSetting.ENGINE, PlayerSetting.LANGUAGE_FILTER, PlayerSetting.SUB_SIZE,
-    PlayerSetting.SUB_BRIGHTNESS, PlayerSetting.SPEED, PlayerSetting.ASPECT, PlayerSetting.STATS
+    PlayerSetting.SUB_BRIGHTNESS, PlayerSetting.SUB_DELAY, PlayerSetting.SPEED, PlayerSetting.ASPECT, PlayerSetting.STATS
 )
 val MPV_SETTINGS = PlayerSetting.entries.toList()
 
@@ -255,12 +258,14 @@ fun cleanTitle(raw: String?): String {
     if (!hasSpaceOrDot && s.length > 24) return ""
     s = s.replace(Regex("\\.(mkv|mp4|m4v|avi|mov|ts|m3u8|webm)$", RegexOption.IGNORE_CASE), "")
     val dotSpaced = s.replace('.', ' ').replace('_', ' ').replace(Regex("\\s+"), " ").trim()
-    val cutMatch = Regex("\\b(2160p|1080p|720p|4K|UHD|BluRay|BDRip|WEB-DL|WEBRip|REMUX|HDR10|HDR|DV|DoVi|x265|HEVC|H\\.?265|x264)\\b", RegexOption.IGNORE_CASE)
+    val cutMatch = Regex("\\b(2160p|1080p|720p|4K|UHD|BluRay|BDRip|WEB-DL|WEBRip|REMUX|HDR10|HDR|DV|DoVi|x265|HEVC|H\\.?265|x264|MULTI|TRUEFRENCH|VFF|VOSTFR|10bit|DDP5 1|Atmos)\\b", RegexOption.IGNORE_CASE)
         .find(dotSpaced)
-    val cleaned = if (cutMatch != null && cutMatch.range.first > 3) {
+    val cleaned = if (cutMatch != null && cutMatch.range.first > 0) {
         dotSpaced.substring(0, cutMatch.range.first).trim(' ', '-', '[', '(')
     } else {
         dotSpaced
     }
     return cleaned.takeIf { it.length >= 2 } ?: ""
 }
+
+internal fun titleFromUrl(url: String): String = cleanTitle(android.net.Uri.parse(url).lastPathSegment)

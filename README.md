@@ -4,7 +4,7 @@
 
 GlassPlayer pairs a **Media3 (ExoPlayer) native 4K HDR10** engine with an automatic **`libmpv` fallback**. Media3 decodes straight to the display's hardware overlay, so HDR10 reaches the TV untouched. If a file needs something Media3 can't do (DTS, exotic codecs, Dolby Vision profiles), playback hands over to libmpv at the same position with the same audio and subtitle choices.
 
-`v2.0.1` · `minSdk 26` · Kotlin + Jetpack Compose · MIT licensed
+`v2.1.0` · `minSdk 26` · Kotlin + Jetpack Compose · MIT licensed
 
 ## Features
 
@@ -29,7 +29,7 @@ All code lives in `app/src/main/java/com/glassplayer/tv/`.
 |---|---|
 | `PlayerEngine` | The engine interface and shared model: `PlayerUiState`, tracks, chapters, settings, the language filter and `EngineHandoff` (what carries over on a switch). |
 | `Media3Engine` | Primary engine. ExoPlayer decoding to the `SurfaceView`, Compose subtitle cues, dropped-frame analytics, and the callback that triggers fallback. |
-| `MpvEngine` | Fallback engine on `libmpv`. Wider codec and audio support, plus MPV-only options (Subtitle Delay, Hardware Decoding). |
+| `MpvEngine` | Fallback engine on `libmpv`. Wider codec and audio support, plus an MPV-only hardware decoding setting. |
 | `MkvProbe` | Reads MKV chapters and the segment title with ranged HTTP requests. |
 | `MinimalGlassOverlay` | The Compose UI: timeline, pills, sheets, skip pill, subtitle layer, engine badge and toasts. It shows only the settings the running engine supports. |
 | `PlayerPrefs` | `SharedPreferences` wrapper for engine, subtitle, aspect, language filter and stats settings. |
@@ -47,7 +47,7 @@ Each engine session gets a fresh `SurfaceView`, so EGL and MediaCodec never shar
 | **OK / Enter** | Skip Intro/Credits if the pill is showing; otherwise play/pause and show HUD | Play/pause on the timeline; open the focused pill (play, subtitles, audio, chapters, settings) |
 | **Play/Pause** | Toggle playback | Toggle playback |
 | **Back** | Press twice within a few seconds to exit | Close the open sheet, then hide the HUD |
-| **◀ / ▶ on Subtitle Delay** (MPV) | | Adjust delay in 0.1 s steps |
+| **◀ / ▶ on Subtitle Delay** | | Adjust delay in 0.1 s steps. OK resets it |
 
 ## Performance (verified 4K HDR10)
 
@@ -67,15 +67,15 @@ Measured on a Google TV Streamer (Android 14) with a Samsung 4K TV at 3840×2160
 
 ## Build
 
-You need JDK 17, the Android SDK (platform 35) and Gradle 8.9. The repository doesn't include a Gradle wrapper.
+You need JDK 17, the Android SDK (platform 35) and the included Gradle wrapper.
 
 ```bash
 export JAVA_HOME=/path/to/jdk17
 export ANDROID_HOME=/path/to/android/sdk   # or set sdk.dir in local.properties
-gradle assembleRelease --no-daemon
+./gradlew assembleRelease --no-daemon
 ```
 
-The APK is written to `app/build/outputs/apk/release/app-release.apk`. Release builds are signed with the debug key so they install out of the box. Replace `signingConfig` in `app/build.gradle.kts` with your own keystore if you distribute builds.
+The APK is written to `app/build/outputs/apk/release/app-release.apk`. Set `KEYSTORE_PATH`, `KEYSTORE_PASSWORD`, `KEY_ALIAS` and `KEY_PASSWORD` for release signing. With all four unset, the build uses the debug key.
 
 ## Install over ADB
 

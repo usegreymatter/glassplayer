@@ -119,11 +119,7 @@ class MainActivity : ComponentActivity() {
     private fun renderIntent(intent: Intent?) {
         val mediaUrl = intent?.data?.toString().orEmpty()
 
-        // Log incoming extras for reliable Stremio/external-player debugging
-        intent?.extras?.keySet()?.forEach { key ->
-            @Suppress("DEPRECATION")
-            android.util.Log.i("GlassPlayerIntent", "extra[$key]=${intent.extras?.get(key)}")
-        }
+        android.util.Log.i("GlassPlayerIntent", "Extra keys: ${intent?.extras?.keySet().orEmpty()}")
 
         val title = listOf(
             intent?.getStringExtra("title"),
@@ -151,18 +147,21 @@ class MainActivity : ComponentActivity() {
         }
         val mimeType = intent?.type
 
+        val launchKey = Any()
         setContent {
-            var request by remember(mediaUrl) {
-                mutableStateOf(MediaRequest(mediaUrl, title, mimeType, subs.distinct()))
-            }
-            if (request.url.isNotBlank()) {
-                PlayerScreen(request, startPosMs)
-            } else {
-                MinimalGlassHome(
-                    onLaunchSample = {
-                        request = MediaRequest("https://test-streams.mux.dev/x36xhzz/x36xhzz.m3u8", "Big Buck Bunny (HLS Test)")
-                    }
-                )
+            key(launchKey) {
+                var request by remember(mediaUrl) {
+                    mutableStateOf(MediaRequest(mediaUrl, title, mimeType, subs.distinct()))
+                }
+                if (request.url.isNotBlank()) {
+                    PlayerScreen(request, startPosMs)
+                } else {
+                    MinimalGlassHome(
+                        onLaunchSample = {
+                            request = MediaRequest("https://test-streams.mux.dev/x36xhzz/x36xhzz.m3u8", "Big Buck Bunny (HLS Test)")
+                        }
+                    )
+                }
             }
         }
     }
@@ -227,10 +226,16 @@ class MainActivity : ComponentActivity() {
         var moodAccent by remember { mutableStateOf(DefaultMoodAccent) }
 
         // Sample only while HUD/sheet is visible; the loop is cancelled the moment chrome hides
-        LaunchedEffect(chromeVisible, surfaceView) {
+        val samplerDisabled = remember(engine) { java.util.concurrent.atomic.AtomicBoolean(false) }
+        val hdrSurface = uiState.engineName == ENGINE_MEDIA3 && uiState.hdrBadge.isNotBlank()
+        LaunchedEffect(engine, chromeVisible, surfaceView, hdrSurface) {
             val view = surfaceView ?: return@LaunchedEffect
-            while (chromeVisible && isActive) {
-                sampleMoodAccent(view)?.let { moodAccent = it }
+            while (chromeVisible && !hdrSurface && !samplerDisabled.get() && isActive) {
+                when (val sample = sampleMoodAccent(view) { samplerDisabled.set(true) }) {
+                    is MoodSample.Ok -> moodAccent = sample.color
+                    MoodSample.NotReady -> Unit
+                    MoodSample.Unsupported -> break
+                }
                 delay(2_500)
             }
         }
@@ -273,6 +278,7 @@ class MainActivity : ComponentActivity() {
 
             MinimalGlassOverlay(
                 state = uiState,
+                onSetPaused = engine::setPaused,
                 onTogglePlayPause = { engine.togglePlayPause() },
                 onSeekRelative = { engine.seekRelative(it) },
                 onSeekAbsolute = { engine.seekAbsolute(it) },
@@ -319,27 +325,34 @@ class MainActivity : ComponentActivity() {
         super.onDestroy()
     }
 
-    /** Copies a 16x9 thumbnail of the video surface and derives a soft accent; null on any failure. */
-    private suspend fun sampleMoodAccent(view: SurfaceView): Color? = suspendCancellableCoroutine { cont ->
+    private sealed interface MoodSample {
+        data class Ok(val color: Color) : MoodSample
+        data object NotReady : MoodSample
+        data object Unsupported : MoodSample
+    }
+
+    private suspend fun sampleMoodAccent(view: SurfaceView, disable: () -> Unit): MoodSample = suspendCancellableCoroutine { cont ->
         try {
             if (!view.holder.surface.isValid || view.width == 0 || view.height == 0) {
-                cont.resume(null)
+                cont.resume(MoodSample.NotReady)
                 return@suspendCancellableCoroutine
             }
             val bitmap = Bitmap.createBitmap(16, 9, Bitmap.Config.ARGB_8888)
             PixelCopy.request(view, bitmap, { result ->
                 val accent = try {
-                    if (result == PixelCopy.SUCCESS) moodAccentFrom(bitmap) else null
+                    if (result == PixelCopy.SUCCESS) MoodSample.Ok(moodAccentFrom(bitmap)) else MoodSample.Unsupported
                 } catch (e: Exception) {
-                    null
+                    MoodSample.Unsupported
                 } finally {
                     bitmap.recycle()
                 }
+                if (accent == MoodSample.Unsupported) disable()
                 if (cont.isActive) cont.resume(accent)
             }, samplerHandler)
         } catch (e: Exception) {
             android.util.Log.w("GlassPlayerMood", "PixelCopy skipped", e)
-            if (cont.isActive) cont.resume(null)
+            disable()
+            if (cont.isActive) cont.resume(MoodSample.Unsupported)
         }
     }
 }
@@ -348,7 +361,7 @@ class MainActivity : ComponentActivity() {
  * SurfaceView size (dp) for Media3. Fit / 16:9 / 2.35:1 letterbox inside the screen, Fill crops (overflows,
  * clipped by the parent). Null until the decoder reports a video size.
  */
-private fun media3VideoSize(state: PlayerUiState, boxW: Float, boxH: Float): Pair<Float, Float>? {
+internal fun media3VideoSize(state: PlayerUiState, boxW: Float, boxH: Float): Pair<Float, Float>? {
     if (state.videoWidth <= 0 || state.videoHeight <= 0 || boxW <= 0f || boxH <= 0f) return null
     val videoAspect = state.videoWidth * state.pixelAspectRatio / state.videoHeight
     val target = when (state.aspectMode) {

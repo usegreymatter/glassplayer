@@ -26,6 +26,9 @@ import androidx.media3.datasource.DefaultHttpDataSource
 import androidx.media3.exoplayer.DecoderReuseEvaluation
 import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.DefaultRenderersFactory
+import androidx.media3.exoplayer.ForwardingRenderer
+import androidx.media3.exoplayer.Renderer
+import androidx.media3.exoplayer.text.TextOutput
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.SeekParameters
 import androidx.media3.exoplayer.analytics.AnalyticsListener
@@ -79,6 +82,8 @@ class Media3Engine(
     private var fallbackTriggered = false
     private var firstReady = false
     private var analyticsDropped = 0L
+    @Volatile private var subtitleDelayUs = 0L
+    private var httpFilename: String? = null
     private var probedTitle: String? = null
     private var fpsFromFormat = false
     private var lastRenderCount = -1
@@ -128,7 +133,25 @@ class Media3Engine(
 
     private val player: ExoPlayer = run {
         // PREFER only matters if decoder extensions (ffmpeg/av1) are bundled; none are, so MediaCodec is used.
-        val renderers = DefaultRenderersFactory(context)
+        val renderers = object : DefaultRenderersFactory(context) {
+            override fun buildTextRenderers(
+                context: Context,
+                output: TextOutput,
+                looper: Looper,
+                mode: Int,
+                out: ArrayList<Renderer>
+            ) {
+                val start = out.size
+                super.buildTextRenderers(context, output, looper, mode, out)
+                for (i in start until out.size) {
+                    out[i] = object : ForwardingRenderer(out[i]) {
+                        override fun render(positionUs: Long, elapsedRealtimeUs: Long) {
+                            super.render(positionUs - subtitleDelayUs, elapsedRealtimeUs)
+                        }
+                    }
+                }
+            }
+        }
             .setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_PREFER)
             .setEnableDecoderFallback(true)
         val loadControl = DefaultLoadControl.Builder()
@@ -368,6 +391,7 @@ class Media3Engine(
         scope.launch {
             val result = withContext(Dispatchers.IO) { MkvProbe.probe(context, request.url) } ?: return@launch
             if (released) return@launch
+            httpFilename = result.httpFilename
             probedTitle = cleanTitle(result.title).ifBlank { null }
             _state.update {
                 it.copy(
@@ -382,9 +406,10 @@ class Media3Engine(
     private fun refreshTitle() {
         val resolved = listOf(
             cleanInitialTitle,
+            cleanTitle(httpFilename),
+            titleFromUrl(request.url),
             probedTitle.orEmpty(),
-            cleanTitle(player.mediaMetadata.title?.toString()),
-            titleFromUrl(request.url)
+            cleanTitle(player.mediaMetadata.title?.toString())
         ).firstOrNull { it.isNotBlank() } ?: "Now Playing"
         _state.update { it.copy(title = resolved) }
     }
@@ -442,6 +467,8 @@ class Media3Engine(
                     codec = codecLabel(f),
                     channels = f.channelCount.coerceAtLeast(0),
                     selected = group.isTrackSelected(ti),
+                    forced = f.selectionFlags and C.SELECTION_FLAG_FORCED != 0,
+                    sdh = f.roleFlags and C.ROLE_FLAG_CAPTION != 0,
                     external = external
                 )
                 if (group.type == C.TRACK_TYPE_AUDIO) audio += track else subs += track
@@ -519,8 +546,11 @@ class Media3Engine(
             .build()
     }
 
-    /** Media3 has no subtitle delay; the row is not offered on this engine (see MEDIA3_SETTINGS). */
-    override fun adjustSubDelay(deltaSec: Double) = Unit
+    override fun adjustSubDelay(deltaSec: Double) {
+        val tenths = Math.round((_state.value.subDelaySec + deltaSec) * 10)
+        subtitleDelayUs = tenths * 100_000L
+        _state.update { it.copy(subDelaySec = tenths / 10.0) }
+    }
 
     override fun togglePreferredLanguage(code: String?) {
         val next = toggledLanguages(_state.value.preferredLanguages, code)
@@ -567,7 +597,8 @@ class Media3Engine(
                 _state.update { it.copy(showStats = next) }
             }
             // ENGINE is swapped by MainActivity; the rest are MPV-only and never shown here
-            PlayerSetting.ENGINE, PlayerSetting.SUB_DELAY, PlayerSetting.HWDEC -> Unit
+            PlayerSetting.SUB_DELAY -> adjustSubDelay(-cur.subDelaySec)
+            PlayerSetting.ENGINE, PlayerSetting.HWDEC -> Unit
         }
     }
 
@@ -613,16 +644,12 @@ class Media3Engine(
         val w = cue.size.takeIf { it != Cue.DIMEN_UNSET } ?: 0.5f
         val h = cue.bitmapHeight.takeIf { it != Cue.DIMEN_UNSET } ?: -1f
         var x = cue.position.takeIf { it != Cue.DIMEN_UNSET } ?: 0.5f
-        var y = cue.line.takeIf { it != Cue.DIMEN_UNSET && cue.lineType == Cue.LINE_TYPE_FRACTION } ?: 0.85f
+        val y = cue.line.takeIf { it != Cue.DIMEN_UNSET && cue.lineType == Cue.LINE_TYPE_FRACTION } ?: 0.85f
         when (cue.positionAnchor) {
             Cue.ANCHOR_TYPE_MIDDLE -> x -= w / 2f
             Cue.ANCHOR_TYPE_END -> x -= w
         }
-        if (h > 0f) when (cue.lineAnchor) {
-            Cue.ANCHOR_TYPE_MIDDLE -> y -= h / 2f
-            Cue.ANCHOR_TYPE_END -> y -= h
-        }
-        return SubtitleImage(bmp, x, y, w, h)
+        return SubtitleImage(bmp, x, y, w, h, cue.lineAnchor)
     }
 }
 
@@ -651,9 +678,6 @@ private fun subtitleMimeFor(url: String): String {
         else -> MimeTypes.APPLICATION_SUBRIP
     }
 }
-
-private fun titleFromUrl(url: String): String =
-    cleanTitle(Uri.parse(url).lastPathSegment?.let { Uri.decode(it) })
 
 private fun videoCodecLabel(f: Format): String = when (f.sampleMimeType) {
     MimeTypes.VIDEO_H265 -> "HEVC"
