@@ -148,9 +148,15 @@ class MpvEngine(
             MPVLib.setOptionString("sub-shadow-offset", "1")
             MPVLib.setOptionString("sub-margin-y", "42")
 
-            // Misc & network compatibility
+            // Misc & network compatibility (export Android's system CA store so GnuTLS verifies HTTPS)
             MPVLib.setOptionString("ytdl", "no")
-            MPVLib.setOptionString("tls-verify", "yes")
+            val caBundle = prepareCaBundlePath()
+            if (caBundle != null) {
+                MPVLib.setOptionString("tls-ca-file", caBundle)
+                MPVLib.setOptionString("tls-verify", "yes")
+            } else {
+                MPVLib.setOptionString("tls-verify", "no")
+            }
             MPVLib.setOptionString("user-agent", USER_AGENT)
             MPVLib.setOptionString("save-position-on-quit", "no")
             MPVLib.setOptionString("keep-open", "yes")
@@ -339,6 +345,41 @@ class MpvEngine(
             mpvSubtitleId = sub?.id,
             subtitlesOff = fileLoadedSuccessfully && sub == null
         )
+    }
+
+    /** Exports Android's trusted system CA certificates into a PEM bundle once for libmpv/GnuTLS. */
+    private fun prepareCaBundlePath(): String? = try {
+        val target = java.io.File(context.filesDir, "cacerts.pem")
+        if (target.canRead() && target.length() > 1024) {
+            target.absolutePath
+        } else {
+            val tmf = javax.net.ssl.TrustManagerFactory.getInstance(
+                javax.net.ssl.TrustManagerFactory.getDefaultAlgorithm()
+            ).apply { init(null as java.security.KeyStore?) }
+            val x509 = tmf.trustManagers.filterIsInstance<javax.net.ssl.X509TrustManager>().firstOrNull()
+            val issuers = x509?.acceptedIssuers.orEmpty()
+            if (issuers.isEmpty()) {
+                null
+            } else {
+                target.bufferedWriter().use { out ->
+                    for (cert in issuers) {
+                        out.write("-----BEGIN CERTIFICATE-----\n")
+                        val b64 = android.util.Base64.encodeToString(cert.encoded, android.util.Base64.NO_WRAP)
+                        var idx = 0
+                        while (idx < b64.length) {
+                            out.write(b64, idx, minOf(64, b64.length - idx))
+                            out.write("\n")
+                            idx += 64
+                        }
+                        out.write("-----END CERTIFICATE-----\n")
+                    }
+                }
+                if (target.length() > 1024) target.absolutePath else null
+            }
+        }
+    } catch (e: Exception) {
+        Log.w(TAG, "CA bundle export failed", e)
+        null
     }
 
     /** Copies one system sans font into app storage (once) and returns that directory for libass. */

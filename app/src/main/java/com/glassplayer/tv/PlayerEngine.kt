@@ -258,11 +258,11 @@ fun cleanTitle(raw: String?): String {
     var s = raw.trim()
     if (s.startsWith("http://") || s.startsWith("https://")) return ""
     if (s.all { it.isDigit() }) return ""
-    val hasSpaceOrDot = s.contains(' ') || s.contains('.') || s.contains('_') || s.contains('-')
+    val hasSpaceOrDot = s.contains(' ') || s.contains('.')
     if (!hasSpaceOrDot && s.length >= 8 && s.any { it.isDigit() } && s.any { it.isUpperCase() } && s.any { it.isLowerCase() }) {
         return ""
     }
-    if (!hasSpaceOrDot && s.length > 24) return ""
+    if (!hasSpaceOrDot && !s.contains('_') && !s.contains('-') && s.length > 24) return ""
     s = s.replace(Regex("\\.(mkv|mp4|m4v|avi|mov|ts|m3u8|webm)$", RegexOption.IGNORE_CASE), "")
     val dotSpaced = s.replace('.', ' ').replace('_', ' ').replace(Regex("\\s+"), " ").trim()
     val cutMatch = Regex("\\b(2160p|1080p|720p|4K|UHD|BluRay|BDRip|WEB-DL|WEBRip|REMUX|HDR10|HDR|DV|DoVi|x265|HEVC|H\\.?265|x264|MULTI|TRUEFRENCH|VFF|VOSTFR|10bit|DDP5 1|Atmos)\\b", RegexOption.IGNORE_CASE)
