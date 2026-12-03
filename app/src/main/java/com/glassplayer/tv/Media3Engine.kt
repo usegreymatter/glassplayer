@@ -1,10 +1,13 @@
 package com.glassplayer.tv
 
 import android.content.Context
+import android.hardware.display.DisplayManager
 import android.net.Uri
+import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.util.Log
+import android.view.Display
 import android.view.Surface
 import androidx.annotation.OptIn
 import androidx.media3.common.AudioAttributes
@@ -35,6 +38,7 @@ import androidx.media3.exoplayer.SeekParameters
 import androidx.media3.exoplayer.analytics.AnalyticsListener
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.exoplayer.trackselection.DefaultTrackSelector
+import androidx.media3.exoplayer.upstream.DefaultLoadErrorHandlingPolicy
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -180,6 +184,7 @@ class Media3Engine(
             .setEnableDecoderFallback(true)
         val loadControl = DefaultLoadControl.Builder()
             .setBufferDurationsMs(15_000, 60_000, 1_500, 3_000)
+            .setBackBuffer(15_000, /* retainBackBufferFromKeyframe = */ true)
             .setTargetBufferBytes(TARGET_BUFFER_BYTES)
             .build()
         val http = DefaultHttpDataSource.Factory()
@@ -196,6 +201,7 @@ class Media3Engine(
             .setTrackSelector(trackSelector)
             .setMediaSourceFactory(
                 DefaultMediaSourceFactory(DefaultDataSource.Factory(context, http).setTransferListener(transferListener))
+                    .setLoadErrorHandlingPolicy(DefaultLoadErrorHandlingPolicy(6))
             )
             .setAudioAttributes(audioAttributes, /* handleAudioFocus = */ true)
             .setHandleAudioBecomingNoisy(true)
@@ -443,16 +449,16 @@ class Media3Engine(
      * a dead player, so hand over to mpv (software decode, DV tone-mapping, TrueHD/DTS decode) instead.
      */
     private fun checkUnsupportedMedia(tracks: Tracks): Boolean {
-        fun unsupported(type: Int): Boolean {
-            val groups = tracks.groups.filter { it.type == type }
-            return groups.isNotEmpty() && groups.none { it.isSupported(/* allowExceedsCapabilities = */ true) }
-        }
-        val reason = when {
-            unsupported(C.TRACK_TYPE_VIDEO) -> "no supported video decoder"
-            unsupported(C.TRACK_TYPE_AUDIO) -> "no supported audio decoder"
-            else -> return false
-        }
-        triggerFallback(reason)
+        val preferredLanguages = _state.value.preferredLanguages
+        val videoTracks = videoProbes(tracks)
+        val audioTracks = audioProbes(tracks)
+        val reason = unsupportedMediaReason(
+            videoTracks = videoTracks,
+            audioTracks = audioTracks,
+            preferredLanguages = preferredLanguages,
+            displaySupportsDolbyVision = { displaySupportsDolbyVision(context) }
+        ) ?: return false
+        triggerFallback(reason, clearAudioChoice = hasUnsupportedPreferredAudio(audioTracks, preferredLanguages))
         return true
     }
 
@@ -463,10 +469,11 @@ class Media3Engine(
             code in 4000..4999 || // decoder init/decoding/format unsupported (incl. DV P5/P7 on non-DV panels)
             code in 5000..5999    // AudioTrack init/write
 
-    private fun triggerFallback(reason: String) {
+    private fun triggerFallback(reason: String, clearAudioChoice: Boolean = false) {
         if (fallbackTriggered || released) return
         fallbackTriggered = true
-        val handoff = handoff()
+        val rawHandoff = handoff()
+        val handoff = if (clearAudioChoice) rawHandoff.copy(audioLang = null) else rawHandoff
         Log.w(TAG, "Falling back to MPV at ${handoff.positionMs} ms: $reason")
         player.stop()
         // Post: never tear the player down from inside its own listener callback
@@ -681,6 +688,117 @@ class Media3Engine(
         return SubtitleImage(bmp, x, y, w, h, cue.lineAnchor)
     }
 }
+
+private val DV_FALLBACK_CODEC_PREFIXES = listOf("dvhe.05", "dvh1.05", "dvhe.07", "dvh1.07")
+
+internal data class VideoTrackProbe(
+    val sampleMimeType: String?,
+    val codecs: String?,
+    val supported: Boolean,
+    val selected: Boolean
+)
+
+internal data class AudioTrackProbe(
+    val language: String?,
+    val label: String?,
+    val roleFlags: Int,
+    val supported: Boolean
+)
+
+internal fun displaySupportsDolbyVision(context: Context): Boolean {
+    val display = context.getSystemService(DisplayManager::class.java)
+        ?.getDisplay(Display.DEFAULT_DISPLAY) ?: return true
+    val hdrTypes = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+        display.mode?.supportedHdrTypes?.takeIf { it.isNotEmpty() } ?: legacyHdrTypes(display)
+    } else {
+        legacyHdrTypes(display)
+    } ?: return false
+    return Display.HdrCapabilities.HDR_TYPE_DOLBY_VISION in hdrTypes
+}
+
+@Suppress("DEPRECATION")
+private fun legacyHdrTypes(display: Display): IntArray? = display.hdrCapabilities?.supportedHdrTypes
+
+internal fun isDolbyVisionProfile5Or7(sampleMimeType: String?, codecs: String?): Boolean {
+    if (sampleMimeType != MimeTypes.VIDEO_DOLBY_VISION) return false
+    val normalized = codecs.orEmpty().trim().lowercase()
+    return DV_FALLBACK_CODEC_PREFIXES.any { normalized.startsWith(it) }
+}
+
+internal fun isCommentaryAudio(label: String?, roleFlags: Int): Boolean =
+    (roleFlags and (C.ROLE_FLAG_COMMENTARY or C.ROLE_FLAG_DESCRIBES_VIDEO)) != 0 ||
+        label.orEmpty().contains("commentary", ignoreCase = true)
+
+internal fun hasUnsupportedPreferredAudio(
+    audioTracks: List<AudioTrackProbe>,
+    preferredLanguages: Set<String>
+): Boolean {
+    if (audioTracks.isEmpty()) return false
+    val allowedLangs = languageAliases(preferredLanguages.ifEmpty { setOf("en") })
+    val preferred = audioTracks.filter {
+        normalizedLang(it.language) in allowedLangs && !isCommentaryAudio(it.label, it.roleFlags)
+    }
+    return preferred.isNotEmpty() && preferred.none { it.supported }
+}
+
+internal fun unsupportedMediaReason(
+    videoTracks: List<VideoTrackProbe>,
+    audioTracks: List<AudioTrackProbe>,
+    preferredLanguages: Set<String>,
+    displaySupportsDolbyVision: () -> Boolean
+): String? {
+    if (videoTracks.isNotEmpty() && videoTracks.none { it.supported }) {
+        return "no supported video decoder"
+    }
+    val activeOrOnlyVideo = videoTracks.firstOrNull { it.selected } ?: videoTracks.singleOrNull()
+    if (activeOrOnlyVideo != null &&
+        isDolbyVisionProfile5Or7(activeOrOnlyVideo.sampleMimeType, activeOrOnlyVideo.codecs) &&
+        !displaySupportsDolbyVision()
+    ) {
+        return "Dolby Vision P5/P7 requires tone-mapping on non-DV display"
+    }
+    if (audioTracks.isNotEmpty()) {
+        if (audioTracks.none { it.supported }) {
+            return "no supported audio decoder"
+        }
+        if (hasUnsupportedPreferredAudio(audioTracks, preferredLanguages)) {
+            return "no supported preferred-language audio decoder"
+        }
+    }
+    return null
+}
+
+@OptIn(UnstableApi::class)
+private fun videoProbes(tracks: Tracks): List<VideoTrackProbe> =
+    tracks.groups
+        .filter { it.type == C.TRACK_TYPE_VIDEO }
+        .flatMap { group ->
+            (0 until group.length).map { ti ->
+                val format = group.getTrackFormat(ti)
+                VideoTrackProbe(
+                    sampleMimeType = format.sampleMimeType,
+                    codecs = format.codecs,
+                    supported = group.isTrackSupported(ti, /* allowExceedsCapabilities = */ true),
+                    selected = group.isTrackSelected(ti)
+                )
+            }
+        }
+
+@OptIn(UnstableApi::class)
+private fun audioProbes(tracks: Tracks): List<AudioTrackProbe> =
+    tracks.groups
+        .filter { it.type == C.TRACK_TYPE_AUDIO }
+        .flatMap { group ->
+            (0 until group.length).map { ti ->
+                val format = group.getTrackFormat(ti)
+                AudioTrackProbe(
+                    language = format.language,
+                    label = format.label,
+                    roleFlags = format.roleFlags,
+                    supported = group.isTrackSupported(ti, /* allowExceedsCapabilities = */ true)
+                )
+            }
+        }
 
 private fun isAdaptive(mime: String?, url: String): Boolean {
     val m = mime.orEmpty().lowercase()

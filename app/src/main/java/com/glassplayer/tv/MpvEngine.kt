@@ -34,7 +34,7 @@ class MpvEngine(
     @Volatile private var released = false
     private var hasLoadedFile = false
     private var fileLoadedSuccessfully = false
-    private var currentSurface: Surface? = null
+    @Volatile private var currentSurface: Surface? = null
     private var lastPosUpdateMs: Long = 0L
     private var lastAppliedFps: Float = 0f
     private var allAudio: List<MediaTrack> = emptyList()
@@ -132,7 +132,7 @@ class MpvEngine(
             MPVLib.setOptionString("demuxer-max-back-bytes", "50MiB")
             MPVLib.setOptionString("demuxer-readahead-secs", "25")
             MPVLib.setOptionString("network-timeout", "30")
-            MPVLib.setOptionString("demuxer-lavf-o", "reconnect=1,reconnect_streamed=1,reconnect_delay_max=5")
+            MPVLib.setOptionString("stream-lavf-o", "reconnect=1,reconnect_streamed=1,reconnect_on_network_error=1,reconnect_delay_max=5")
 
             // libmpv on Android has no fontconfig, so libass needs an explicit fonts dir or text never renders
             prepareSubtitleFontsDir()?.let { dir ->
@@ -361,20 +361,31 @@ class MpvEngine(
             if (issuers.isEmpty()) {
                 null
             } else {
-                target.bufferedWriter().use { out ->
-                    for (cert in issuers) {
-                        out.write("-----BEGIN CERTIFICATE-----\n")
-                        val b64 = android.util.Base64.encodeToString(cert.encoded, android.util.Base64.NO_WRAP)
-                        var idx = 0
-                        while (idx < b64.length) {
-                            out.write(b64, idx, minOf(64, b64.length - idx))
-                            out.write("\n")
-                            idx += 64
+                val tmp = java.io.File(context.filesDir, "cacerts.pem.tmp")
+                try {
+                    tmp.bufferedWriter().use { out ->
+                        for (cert in issuers) {
+                            out.write("-----BEGIN CERTIFICATE-----\n")
+                            val b64 = android.util.Base64.encodeToString(cert.encoded, android.util.Base64.NO_WRAP)
+                            var idx = 0
+                            while (idx < b64.length) {
+                                out.write(b64, idx, minOf(64, b64.length - idx))
+                                out.write("\n")
+                                idx += 64
+                            }
+                            out.write("-----END CERTIFICATE-----\n")
                         }
-                        out.write("-----END CERTIFICATE-----\n")
                     }
+                    if (tmp.length() > 1024 && tmp.renameTo(target)) {
+                        target.absolutePath
+                    } else {
+                        tmp.delete()
+                        null
+                    }
+                } catch (e: Exception) {
+                    tmp.delete()
+                    throw e
                 }
-                if (target.length() > 1024) target.absolutePath else null
             }
         }
     } catch (e: Exception) {
