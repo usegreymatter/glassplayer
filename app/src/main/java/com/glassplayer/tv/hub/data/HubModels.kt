@@ -1,5 +1,10 @@
 package com.glassplayer.tv.hub.data
 
+fun tmdbImageUrl(path: String?, size: String): String? =
+    path?.takeIf { it.isNotBlank() }?.let { clean ->
+        if (clean.startsWith("http")) clean else "https://image.tmdb.org/t/p/$size$clean"
+    }
+
 enum class StreamingProvider(
     val tmdbProviderId: Int?,
     val displayName: String,
@@ -51,15 +56,9 @@ data class MediaItemMeta(
     val isMovie: Boolean get() = mediaType.equals("movie", ignoreCase = true)
     val isTv: Boolean get() = mediaType.equals("tv", ignoreCase = true)
 
-    fun posterUrl(size: String = "w342"): String? =
-        posterPath?.takeIf { it.isNotBlank() }?.let { path ->
-            if (path.startsWith("http")) path else "https://image.tmdb.org/t/p/$size$path"
-        }
+    fun posterUrl(size: String = "w342"): String? = tmdbImageUrl(posterPath, size)
 
-    fun backdropUrl(size: String = "w1280"): String? =
-        backdropPath?.takeIf { it.isNotBlank() }?.let { path ->
-            if (path.startsWith("http")) path else "https://image.tmdb.org/t/p/$size$path"
-        }
+    fun backdropUrl(size: String = "w1280"): String? = tmdbImageUrl(backdropPath, size)
 }
 
 data class TvSeasonSummary(
@@ -81,10 +80,7 @@ data class TvEpisodeMeta(
     val runtimeMin: Int? = null,
     val rating: Double = 0.0
 ) {
-    fun stillUrl(size: String = "w300"): String? =
-        stillPath?.takeIf { it.isNotBlank() }?.let { path ->
-            if (path.startsWith("http")) path else "https://image.tmdb.org/t/p/$size$path"
-        }
+    fun stillUrl(size: String = "w300"): String? = tmdbImageUrl(stillPath, size)
 }
 
 data class CastMember(
@@ -93,10 +89,7 @@ data class CastMember(
     val character: String? = null,
     val profilePath: String? = null
 ) {
-    fun profileUrl(size: String = "w185"): String? =
-        profilePath?.takeIf { it.isNotBlank() }?.let { path ->
-            if (path.startsWith("http")) path else "https://image.tmdb.org/t/p/$size$path"
-        }
+    fun profileUrl(size: String = "w185"): String? = tmdbImageUrl(profilePath, size)
 }
 
 data class MediaDetailsResult(
@@ -139,10 +132,7 @@ data class QualityRadarItem(
     val foundQualityBadge: String? = null,
     val isReady: Boolean = false
 ) {
-    fun posterUrl(size: String = "w342"): String? =
-        posterPath?.takeIf { it.isNotBlank() }?.let { path ->
-            if (path.startsWith("http")) path else "https://image.tmdb.org/t/p/$size$path"
-        }
+    fun posterUrl(size: String = "w342"): String? = tmdbImageUrl(posterPath, size)
 }
 
 data class ShowTrackPreference(
@@ -212,9 +202,6 @@ data class RdTorrent(
     val added: String? = null
 )
 
-typealias RdTorrentItem = RdTorrent
-typealias TmdbSeasonSummary = TvSeasonSummary
-
 data class RdTorrentDetails(
     val id: String,
     val filename: String,
@@ -232,17 +219,13 @@ data class WatchlistItem(
     val year: String? = null,
     val addedAt: Long = System.currentTimeMillis()
 ) {
-    fun posterUrl(size: String = "w342"): String? =
-        posterPath?.takeIf { it.isNotBlank() }?.let { path ->
-            if (path.startsWith("http")) path else "https://image.tmdb.org/t/p/$size$path"
-        }
+    fun posterUrl(size: String = "w342"): String? = tmdbImageUrl(posterPath, size)
 }
 
 data class HomeCacheSnapshot(
     val trending: List<MediaItemMeta> = emptyList(),
     val movies: List<MediaItemMeta> = emptyList(),
     val shows: List<MediaItemMeta> = emptyList(),
-    val providerRails: Map<String, List<MediaItemMeta>> = emptyMap(),
     val cachedAtMs: Long = System.currentTimeMillis()
 )
 
@@ -340,8 +323,6 @@ data class HubCredentials(
     val hasSubdlKey: Boolean get() = !subdlApiKey.isNullOrBlank()
 
     companion object {
-        val DEFAULT_SCRAPER_URLS: List<String> = listOf(
-            "https://torrentio.strem.fun"
-        )
+        val DEFAULT_SCRAPER_URLS: List<String> = emptyList()
     }
 }

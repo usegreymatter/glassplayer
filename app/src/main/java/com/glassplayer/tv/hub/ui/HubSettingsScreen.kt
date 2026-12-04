@@ -144,13 +144,13 @@ fun HubSettingsScreen(
                     }
                     Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         Text(
-                            text = "Phone LAN Config (API Keys, Trakt & Scrapers)",
+                            text = "Phone LAN Config (Real-Debrid, API Keys & Addons)",
                             color = Color.White,
                             fontSize = 19.sp,
                             fontWeight = FontWeight.SemiBold
                         )
                         Text(
-                            text = "Scan with your phone on the same Wi-Fi to paste TMDB, OpenAI, SubDL, OpenSubtitles, Trakt Client ID/Secret, and scraper URLs.",
+                            text = "Scan with your phone on the same Wi-Fi to paste Real-Debrid API Key, TMDB, OpenAI, SubDL, OpenSubtitles, Trakt Client ID/Secret, and addon URLs.",
                             color = HubTokens.TextSecondary,
                             fontSize = 13.sp,
                             lineHeight = 19.sp
@@ -168,7 +168,11 @@ fun HubSettingsScreen(
                             StatusBadge("TMDB", creds.hasTmdbKey)
                             StatusBadge("OpenAI", creds.hasOpenAiKey)
                             StatusBadge("SubDL", creds.hasSubdlKey)
-                            HubBadge(text = "${creds.scraperBaseUrls.size} Scraper(s)")
+                            if (creds.scraperBaseUrls.isEmpty()) {
+                                StatusBadge("Addons", active = false)
+                            } else {
+                                HubBadge(text = "${creds.scraperBaseUrls.size} Addon(s)")
+                            }
                         }
                     }
                 }
@@ -240,9 +244,9 @@ fun HubSettingsScreen(
                         } else {
                             Text(
                                 text = if (creds.hasRdAuth) {
-                                    "Connected for instant cached 4K streaming, Order Now & RD Cloud."
+                                    "Connected for instant cached 4K streaming, Paste Magnet & RD Cloud."
                                 } else {
-                                    "Link your Real-Debrid account with a one-tap Device Code QR."
+                                    "Link your Real-Debrid account with a one-tap Device Code QR, or paste your Real-Debrid API Key via Phone LAN Config above."
                                 },
                                 color = HubTokens.TextSecondary,
                                 fontSize = 13.sp

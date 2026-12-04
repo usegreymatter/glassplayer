@@ -58,6 +58,7 @@ fun HubDetailScreen(
     lanServerError: String?,
     tvSupportsDolbyVision: Boolean = false,
     hasOpenAiKey: Boolean = false,
+    hasConfiguredAddons: Boolean = true,
     collectionInfo: CollectionInfo? = null,
     onBack: () -> Unit,
     onSmartPlay: (MediaItemMeta, Int?, Int?, String?) -> Unit,
@@ -362,21 +363,21 @@ fun HubDetailScreen(
                                     }
                                 )
                             }
-                            HubGlassPill(
-                                label = "Catch Me Up",
-                                icon = Icons.Rounded.AutoAwesome,
-                                onClick = {
-                                    onRequestRecap(
-                                        meta.title,
-                                        meta.mediaType,
-                                        activeEpisode?.seasonNumber,
-                                        activeEpisode?.episodeNumber,
-                                        meta.overview
-                                    )
-                                },
-                                modifier = Modifier.focusRequester(recapPillFocus)
-                            )
                             if (hasOpenAiKey) {
+                                HubGlassPill(
+                                    label = "Catch Me Up",
+                                    icon = Icons.Rounded.AutoAwesome,
+                                    onClick = {
+                                        onRequestRecap(
+                                            meta.title,
+                                            meta.mediaType,
+                                            activeEpisode?.seasonNumber,
+                                            activeEpisode?.episodeNumber,
+                                            meta.overview
+                                        )
+                                    },
+                                    modifier = Modifier.focusRequester(recapPillFocus)
+                                )
                                 HubGlassPill(
                                     label = "Explain Ending",
                                     icon = Icons.Rounded.Psychology,
@@ -388,7 +389,7 @@ fun HubDetailScreen(
                                 )
                             }
                             HubGlassPill(
-                                label = "Order Now (QR)",
+                                label = "Paste Magnet (QR)",
                                 icon = Icons.Rounded.QrCode2,
                                 onClick = {
                                     onEnsureLanServer()
@@ -398,7 +399,7 @@ fun HubDetailScreen(
                             )
                             if (showRadarPill) {
                                 HubGlassPill(
-                                    label = if (state.isOnRadar) "Watching Radar ✓" else "Watch for 4K / HD",
+                                    label = if (state.isOnRadar) "Watching Radar ✓" else "Watch for 4K",
                                     icon = if (state.isOnRadar) Icons.Rounded.Check else Icons.Rounded.Radar,
                                     selected = state.isOnRadar,
                                     accentBorder = if (state.isOnRadar) {
@@ -414,7 +415,7 @@ fun HubDetailScreen(
                             }
                             if (firstOrderableStream != null && (state.uncachedOrderAvailable || !state.errorMessage.isNullOrBlank())) {
                                 HubGlassPill(
-                                    label = if (state.isOrderingStream) "Ordering..." else "Order to Cloud",
+                                    label = if (state.isOrderingStream) "Queueing..." else "Queue Best to RD",
                                     icon = Icons.Rounded.CloudDownload,
                                     accentBorder = HubTokens.AccentWarn.copy(alpha = 0.65f),
                                     onClick = {
@@ -482,7 +483,11 @@ fun HubDetailScreen(
                 if (state.rankedStreams.isEmpty() && !state.isLoadingStreams) {
                     item(key = "no_streams") {
                         Text(
-                            text = "No streams returned by configured scrapers. Use \"Order Now (QR)\" to send a magnet from your phone.",
+                            text = if (!hasConfiguredAddons) {
+                                "No addon URLs configured. Open Settings → Phone LAN Config to add an addon URL, or use \"Paste Magnet (QR)\" to send a magnet from your phone."
+                            } else {
+                                "No streams returned by configured addons. Use \"Paste Magnet (QR)\" to send a magnet from your phone."
+                            },
                             color = HubTokens.TextMuted,
                             fontSize = 14.sp
                         )

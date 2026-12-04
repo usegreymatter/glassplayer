@@ -266,11 +266,11 @@ class HubE2eIntegrationTest {
             if (!tmdbKey.isNullOrBlank()) next = next.copy(tmdbApiKey = tmdbKey.trim())
             if (!subdlKey.isNullOrBlank()) next = next.copy(subdlApiKey = subdlKey.trim())
             if (!openSubtitlesKey.isNullOrBlank()) next = next.copy(openSubtitlesApiKey = openSubtitlesKey.trim())
-            if (!scraperUrls.isNullOrEmpty()) {
+            if (scraperUrls != null) {
                 val cleaned = scraperUrls.map { it.trim().trimEnd('/') }
                     .filter { it.startsWith("http://") || it.startsWith("https://") }
                     .distinct()
-                if (cleaned.isNotEmpty()) next = next.copy(scraperBaseUrls = cleaned)
+                next = next.copy(scraperBaseUrls = cleaned)
             }
             if (!watchRegion.isNullOrBlank()) {
                 val region = watchRegion.trim().uppercase()
@@ -371,6 +371,74 @@ class HubE2eIntegrationTest {
             } finally {
                 reboundServer.stop()
             }
+        } finally {
+            server.stop()
+        }
+    }
+
+    @Test
+    fun lanConfigServerFallsBackToNextPortWhenOccupied() {
+        // Find a pair of adjacent free ports (p, p + 1) so the test is deterministic
+        var blocker: ServerSocket? = null
+        var occupiedPort = -1
+        for (attempt in 0 until 20) {
+            val s1 = ServerSocket(0)
+            val candidate = s1.localPort
+            val probeNext = runCatching { ServerSocket(candidate + 1).use { true } }.getOrDefault(false)
+            if (probeNext) {
+                blocker = s1
+                occupiedPort = candidate
+                break
+            } else {
+                s1.close()
+            }
+        }
+        assertTrue("Expected to find adjacent free ports", blocker != null && occupiedPort > 0)
+
+        val store = InMemoryCredentialStore()
+        val server = LanConfigServer(keyStore = store, port = occupiedPort)
+        try {
+            val startedUrl = server.start()
+            val expectedPort = occupiedPort + 1
+            assertTrue(server.isRunning)
+            assertEquals(expectedPort, server.boundPort)
+            assertTrue(
+                "localUrl() should report fallback port $expectedPort, got $startedUrl",
+                startedUrl.endsWith(":$expectedPort") && server.localUrl().endsWith(":$expectedPort")
+            )
+
+            val health = httpRequest("GET", "http://127.0.0.1:$expectedPort/health")
+            assertEquals(200, health.first)
+            assertEquals("""{"status":"ok"}""", health.second.trim())
+        } finally {
+            server.stop()
+            runCatching { blocker?.close() }
+        }
+    }
+
+    @Test
+    fun cleanShellDefaultScrapersEmptyAndLanConfigClearsAddons() {
+        assertTrue(HubCredentials.DEFAULT_SCRAPER_URLS.isEmpty())
+        assertTrue(HubCredentials().scraperBaseUrls.isEmpty())
+
+        val store = InMemoryCredentialStore(
+            HubCredentials(scraperBaseUrls = listOf("https://my-addon.example.com"))
+        )
+        val server = LanConfigServer(keyStore = store, port = 0)
+        try {
+            server.start()
+            val port = server.boundPort
+            val clearResp = httpRequest(
+                method = "POST",
+                url = "http://127.0.0.1:$port/save",
+                body = "scraper_urls=",
+                contentType = "application/x-www-form-urlencoded"
+            )
+            assertEquals(200, clearResp.first)
+            assertTrue(
+                "Submitting empty scraper_urls should clear saved addon URLs",
+                store.getCredentials().scraperBaseUrls.isEmpty()
+            )
         } finally {
             server.stop()
         }

@@ -186,14 +186,8 @@ class StreamScraperClient(
 
     private fun deriveSourceName(baseUrl: String): String {
         val host = runCatching { URL(baseUrl).host.lowercase(Locale.US) }.getOrDefault(baseUrl)
-        return when {
-            "torrentio" in host -> "Torrentio"
-            "comet" in host -> "Comet"
-            "mediafusion" in host -> "MediaFusion"
-            "knightcrawler" in host -> "KnightCrawler"
-            "jackettio" in host -> "Jackettio"
-            else -> host.substringBefore('.').replaceFirstChar { it.uppercase() }
-        }
+        val prefix = host.removePrefix("www.").substringBefore('.')
+        return prefix.ifBlank { "Addon" }.replaceFirstChar { it.uppercase() }
     }
 
     companion object {

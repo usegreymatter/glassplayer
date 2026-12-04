@@ -60,7 +60,6 @@ class SecureKeyStore(context: Context) : CredentialStore {
             ?.map { it.trim().trimEnd('/') }
             ?.filter { it.startsWith("http://") || it.startsWith("https://") }
             ?.distinct()
-            ?.takeIf { it.isNotEmpty() }
             ?: HubCredentials.DEFAULT_SCRAPER_URLS
 
         val region = prefs.getString(KEY_WATCH_REGION, DEFAULT_WATCH_REGION)
@@ -268,7 +267,7 @@ class SecureKeyStore(context: Context) : CredentialStore {
         if (!tmdbKey.isNullOrBlank()) setTmdbApiKey(tmdbKey)
         if (!subdlKey.isNullOrBlank()) setSubdlApiKey(subdlKey)
         if (!openSubtitlesKey.isNullOrBlank()) setOpenSubtitlesApiKey(openSubtitlesKey)
-        if (!scraperUrls.isNullOrEmpty()) setScraperBaseUrls(scraperUrls)
+        if (scraperUrls != null) setScraperBaseUrls(scraperUrls)
         if (!watchRegion.isNullOrBlank()) setWatchRegion(watchRegion)
     }
 

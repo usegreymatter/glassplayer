@@ -236,6 +236,7 @@ fun GlassHubNavHost(
                     lanServerError = settingsState.lanServerError,
                     tvSupportsDolbyVision = settingsState.credentials.tvSupportsDolbyVision,
                     hasOpenAiKey = settingsState.credentials.hasOpenAiKey,
+                    hasConfiguredAddons = settingsState.credentials.scraperBaseUrls.isNotEmpty(),
                     collectionInfo = collectionInfo,
                     onBack = { viewModel.navigateBack() },
                     onSmartPlay = { meta, s, e, epTitle -> viewModel.smartPlay(meta, s, e, epTitle) },

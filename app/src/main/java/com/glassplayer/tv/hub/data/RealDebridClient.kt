@@ -19,11 +19,15 @@ import java.util.concurrent.TimeUnit
 import kotlin.math.abs
 
 class RealDebridException(
-    val httpCode: Int,
+    httpCode: Int,
     val errorCode: Int? = null,
     val userMessage: String
-) : IOException(userMessage) {
-    val isSingleIpError: Boolean get() = errorCode == RealDebridClient.ERROR_CODE_PERMISSION_DENIED
+) : DebridException(
+    httpCode = httpCode,
+    isSingleIpViolation = errorCode == RealDebridClient.ERROR_CODE_PERMISSION_DENIED,
+    message = userMessage
+) {
+    val isSingleIpError: Boolean get() = isSingleIpViolation
 }
 
 /**
@@ -40,7 +44,7 @@ class RealDebridClient(
     httpClient: OkHttpClient? = null,
     private val torrentsCacheTtlMs: Long = if (apiBaseUrl == API_BASE) DEFAULT_TORRENTS_CACHE_TTL_MS else 0L,
     private val magnetPollDelayMs: Long = MAGNET_CONVERSION_POLL_DELAY_MS
-) {
+) : DebridProvider {
     private val client: OkHttpClient = (httpClient ?: HubHttpClient.shared)
         .newBuilder()
         .cache(null)
@@ -76,7 +80,7 @@ class RealDebridClient(
         }
     }
 
-    fun clearAllCaches() {
+    override fun clearAllCaches() {
         invalidateTorrentsCache()
         synchronized(resolvedStreamCache) {
             resolvedStreamCache.clear()
@@ -186,10 +190,10 @@ class RealDebridClient(
         }
     }
 
-    suspend fun getTorrents(
-        limit: Int = 50,
-        page: Int = 1,
-        forceRefresh: Boolean = false
+    override suspend fun getTorrents(
+        limit: Int,
+        page: Int,
+        forceRefresh: Boolean
     ): List<RdTorrent> = withContext(Dispatchers.IO) {
         val safeLimit = limit.coerceIn(1, 100)
         val cacheKey = "$safeLimit:$page"
@@ -243,7 +247,7 @@ class RealDebridClient(
         )
     }
 
-    suspend fun deleteTorrent(torrentId: String) = withContext(NonCancellable + Dispatchers.IO) {
+    override suspend fun deleteTorrent(torrentId: String): Unit = withContext(NonCancellable + Dispatchers.IO) {
         invalidateTorrentsCache()
         synchronized(resolvedStreamCache) {
             resolvedStreamCache.entries.removeAll { it.value.torrentId == torrentId }
@@ -253,6 +257,7 @@ class RealDebridClient(
         } catch (_: Throwable) {
             // Best-effort cleanup
         }
+        Unit
     }
 
     suspend fun unrestrictLink(hosterLink: String): RdUnrestrictedLink = withContext(Dispatchers.IO) {
@@ -286,7 +291,7 @@ class RealDebridClient(
     /**
      * Public helper for playing a picked file link from a season-pack or cloud torrent.
      */
-    suspend fun unrestrictDirectLink(link: String): Result<String> = withContext(Dispatchers.IO) {
+    override suspend fun unrestrictDirectLink(link: String): Result<String> = withContext(Dispatchers.IO) {
         try {
             val clean = link.trim()
             if (clean.isEmpty()) {
@@ -305,7 +310,7 @@ class RealDebridClient(
      * Real-Debrid, selects all non-sample video files (or "all" if none match), and returns
      * the live [RdTorrent] with status & progress WITHOUT deleting uncached torrents.
      */
-    suspend fun orderMagnet(magnetOrHash: String): Result<RdTorrent> = withContext(Dispatchers.IO) {
+    override suspend fun orderMagnet(magnetOrHash: String): Result<RdTorrent> = withContext(Dispatchers.IO) {
         try {
             val magnetUri = normalizeMagnetOrHash(magnetOrHash)
             val torrentId = addMagnet(magnetUri)
@@ -341,7 +346,7 @@ class RealDebridClient(
      * Fetches a torrent's video files mapped to their corresponding `links` index
      * when `status == "downloaded"`, for the Season-Pack / Cloud File Picker.
      */
-    suspend fun getTorrentDetails(torrentId: String): Result<RdTorrentDetails> = withContext(Dispatchers.IO) {
+    override suspend fun getTorrentDetails(torrentId: String): Result<RdTorrentDetails> = withContext(Dispatchers.IO) {
         try {
             val info = getTorrentInfo(torrentId)
             val selectedFiles = info.files.filter { it.selected }
@@ -392,12 +397,12 @@ class RealDebridClient(
      * - Automatically deletes any uncached torrent added during probing.
      * - Immediately stops and propagates a clean error on RD error_code 9 (single-IP / VPN block).
      */
-    suspend fun resolveBestCachedStream(
+    override suspend fun resolveBestCachedStream(
         rankedStreams: List<RankedStream>,
-        maxAttempts: Int = 8,
-        season: Int? = null,
-        episode: Int? = null,
-        onProgress: ((String) -> Unit)? = null
+        maxAttempts: Int,
+        season: Int?,
+        episode: Int?,
+        onProgress: ((String) -> Unit)?
     ): ResolvedStreamResult = withContext(Dispatchers.IO) {
         if (rankedStreams.isEmpty()) {
             throw RealDebridException(404, null, "No streams available to resolve.")

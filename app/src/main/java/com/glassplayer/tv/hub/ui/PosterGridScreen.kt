@@ -162,7 +162,7 @@ fun PosterGridScreen(
                         badge = if (item.isTv) "TV" else null,
                         width = 160.dp,
                         height = 230.dp,
-                        onClick = { onSmartPlay(item) },
+                        onClick = { onOpenDetails(item) },
                         onFocused = { focusedItem = item },
                         modifier = if (idx == 0) Modifier.focusRequester(initialFocus) else Modifier
                     )

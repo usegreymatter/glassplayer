@@ -1,51 +1,22 @@
 package com.glassplayer.tv.hub.data
 
 import android.content.Context
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
-import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
-import okhttp3.Request
-import okhttp3.RequestBody.Companion.toRequestBody
-import org.json.JSONArray
-import org.json.JSONObject
 import java.io.File
-import java.io.IOException
-import java.util.concurrent.TimeUnit
-
-data class TraktDeviceCode(
-    val deviceCode: String,
-    val userCode: String,
-    val verificationUrl: String,
-    val expiresInSec: Int,
-    val intervalSec: Int
-)
-
-data class TraktTokenResponse(
-    val accessToken: String,
-    val refreshToken: String,
-    val expiresInSec: Long
-)
 
 /**
- * Local JSON-backed persistence for Continue Watching + Trakt OAuth2 Device Flow & Scrobble Sync.
+ * Local JSON-backed persistence for Continue Watching, Watchlist, Quality Radar,
+ * Per-Show Track Preferences, and Offline Home Cache.
  * Local file persistence uses a self-contained pure-Kotlin JSON encoder/decoder so it is 100%
  * testable on the JVM without Android framework stubs.
+ * Trakt OAuth2 & scrobble HTTP calls delegate to [TraktClient].
  */
 class WatchProgressStore(
     private val storageFile: File,
-    httpClient: OkHttpClient? = null
+    httpClient: OkHttpClient? = null,
+    val trakt: TraktClient = TraktClient(httpClient = httpClient)
 ) {
     constructor(context: Context) : this(File(context.applicationContext.filesDir, FILE_NAME))
-
-    private val traktClient: OkHttpClient by lazy {
-        (httpClient ?: HubHttpClient.shared)
-            .newBuilder()
-            .cache(null)
-            .connectTimeout(10, TimeUnit.SECONDS)
-            .readTimeout(15, TimeUnit.SECONDS)
-            .build()
-    }
 
     private val entries = LinkedHashMap<String, WatchProgressEntry>()
     private var loaded = false
@@ -441,234 +412,54 @@ class WatchProgressStore(
             "${mediaType.lowercase()}:$tmdbId"
         }
 
-    // --- Trakt OAuth2 Device Flow & Scrobble Sync ---
+    // --- Trakt OAuth2 Device Flow & Scrobble Sync (delegated to TraktClient) ---
 
-    suspend fun requestTraktDeviceCode(creds: HubCredentials): TraktDeviceCode {
-        val clientId = creds.traktClientId?.trim()?.takeIf { it.isNotEmpty() }
-            ?: throw IOException("Trakt Client ID is not configured. Add it in TV Setup.")
-        return requestTraktDeviceCode(clientId)
-    }
+    suspend fun requestTraktDeviceCode(creds: HubCredentials): TraktDeviceCode =
+        trakt.requestDeviceCode(creds)
 
     suspend fun pollTraktDeviceToken(
         creds: HubCredentials,
         deviceCode: String
-    ): TraktTokenResponse? {
-        val clientId = creds.traktClientId?.trim()?.takeIf { it.isNotEmpty() }
-            ?: throw IOException("Trakt Client ID is not configured.")
-        val clientSecret = creds.traktClientSecret?.trim()?.takeIf { it.isNotEmpty() }
-            ?: throw IOException("Trakt Client Secret is not configured.")
-        return pollTraktDeviceToken(clientId, clientSecret, deviceCode)
-    }
+    ): TraktTokenResponse? = trakt.pollDeviceToken(creds, deviceCode)
 
-    suspend fun refreshTraktToken(creds: HubCredentials): TraktTokenResponse? {
-        val clientId = creds.traktClientId?.trim()?.takeIf { it.isNotEmpty() } ?: return null
-        val clientSecret = creds.traktClientSecret?.trim()?.takeIf { it.isNotEmpty() } ?: return null
-        val refreshToken = creds.traktRefreshToken?.trim()?.takeIf { it.isNotEmpty() } ?: return null
-        return refreshTraktToken(clientId, clientSecret, refreshToken)
-    }
+    suspend fun refreshTraktToken(creds: HubCredentials): TraktTokenResponse? =
+        trakt.refreshToken(creds)
 
     suspend fun scrobbleToTrakt(
         action: String,
         entry: WatchProgressEntry,
         creds: HubCredentials
-    ): Boolean {
-        val clientId = creds.traktClientId?.trim()?.takeIf { it.isNotEmpty() } ?: return false
-        val accessToken = creds.traktAccessToken?.trim()?.takeIf { it.isNotEmpty() } ?: return false
-        return scrobbleToTrakt(action, entry, clientId, accessToken)
-    }
+    ): Boolean = trakt.scrobble(action, entry, creds)
 
-    suspend fun pullTraktPlaybackProgress(creds: HubCredentials): List<WatchProgressEntry> {
-        val clientId = creds.traktClientId?.trim()?.takeIf { it.isNotEmpty() } ?: return emptyList()
-        val accessToken = creds.traktAccessToken?.trim()?.takeIf { it.isNotEmpty() } ?: return emptyList()
-        return pullTraktPlaybackProgress(clientId, accessToken)
-    }
+    suspend fun pullTraktPlaybackProgress(creds: HubCredentials): List<WatchProgressEntry> =
+        trakt.pullPlaybackProgress(creds)
 
-    suspend fun requestTraktDeviceCode(clientId: String): TraktDeviceCode = withContext(Dispatchers.IO) {
-        val payload = JSONObject().put("client_id", clientId.trim()).toString()
-        val resp = traktRequest("POST", "$TRAKT_BASE/oauth/device/code", clientId, null, payload)
-        val json = JSONObject(resp)
-        TraktDeviceCode(
-            deviceCode = json.getString("device_code"),
-            userCode = json.getString("user_code"),
-            verificationUrl = json.optString("verification_url", "https://trakt.tv/activate"),
-            expiresInSec = json.optInt("expires_in", 600),
-            intervalSec = json.optInt("interval", 5).coerceAtLeast(3)
-        )
-    }
+    suspend fun requestTraktDeviceCode(clientId: String): TraktDeviceCode =
+        trakt.requestDeviceCode(clientId)
 
     suspend fun pollTraktDeviceToken(
         clientId: String,
         clientSecret: String,
         deviceCode: String
-    ): TraktTokenResponse? = withContext(Dispatchers.IO) {
-        val payload = JSONObject()
-            .put("code", deviceCode)
-            .put("client_id", clientId.trim())
-            .put("client_secret", clientSecret.trim())
-            .toString()
-        val request = buildTraktRequest("POST", "$TRAKT_BASE/oauth/device/token", clientId, null, payload)
-        traktClient.newCall(request).execute().use { resp ->
-            val code = resp.code
-            if (code == 400) return@withContext null // pending authorization
-            val body = resp.body?.string().orEmpty()
-            if (!resp.isSuccessful) {
-                throw IOException("Trakt device token HTTP $code: ${body.take(180)}")
-            }
-            val json = JSONObject(body)
-            TraktTokenResponse(
-                accessToken = json.getString("access_token"),
-                refreshToken = json.getString("refresh_token"),
-                expiresInSec = json.optLong("expires_in", 7776000L)
-            )
-        }
-    }
+    ): TraktTokenResponse? = trakt.pollDeviceToken(clientId, clientSecret, deviceCode)
 
     suspend fun refreshTraktToken(
         clientId: String,
         clientSecret: String,
         refreshToken: String
-    ): TraktTokenResponse? = withContext(Dispatchers.IO) {
-        val payload = JSONObject()
-            .put("refresh_token", refreshToken)
-            .put("client_id", clientId.trim())
-            .put("client_secret", clientSecret.trim())
-            .put("redirect_uri", "urn:ietf:wg:oauth:2.0:oob")
-            .put("grant_type", "refresh_token")
-            .toString()
-        runCatching {
-            val body = traktRequest("POST", "$TRAKT_BASE/oauth/token", clientId, null, payload)
-            val json = JSONObject(body)
-            TraktTokenResponse(
-                accessToken = json.getString("access_token"),
-                refreshToken = json.optString("refresh_token", refreshToken),
-                expiresInSec = json.optLong("expires_in", 7776000L)
-            )
-        }.getOrNull()
-    }
+    ): TraktTokenResponse? = trakt.refreshToken(clientId, clientSecret, refreshToken)
 
-    /**
-     * Scrobbles playback state (`start`, `pause`, or `stop`) to Trakt.
-     */
     suspend fun scrobbleToTrakt(
         action: String,
         entry: WatchProgressEntry,
         clientId: String,
         accessToken: String
-    ): Boolean = withContext(Dispatchers.IO) {
-        val safeAction = when (action.lowercase()) {
-            "start", "pause", "stop" -> action.lowercase()
-            else -> "pause"
-        }
-        val ids = JSONObject().apply {
-            if (entry.tmdbId > 0) put("tmdb", entry.tmdbId)
-            if (!entry.imdbId.isNullOrBlank()) put("imdb", entry.imdbId)
-        }
-        val body = JSONObject().apply {
-            put("progress", entry.progressPercent.toDouble())
-            if (entry.mediaType.equals("tv", ignoreCase = true) && entry.season != null && entry.episode != null) {
-                put("show", JSONObject().put("ids", ids))
-                put(
-                    "episode",
-                    JSONObject()
-                        .put("season", entry.season)
-                        .put("number", entry.episode)
-                )
-            } else {
-                put("movie", JSONObject().put("ids", ids))
-            }
-        }
-        runCatching {
-            traktRequest("POST", "$TRAKT_BASE/scrobble/$safeAction", clientId, accessToken, body.toString())
-            true
-        }.getOrDefault(false)
-    }
+    ): Boolean = trakt.scrobble(action, entry, clientId, accessToken)
 
     suspend fun pullTraktPlaybackProgress(
         clientId: String,
         accessToken: String
-    ): List<WatchProgressEntry> = withContext(Dispatchers.IO) {
-        val raw = traktRequest("GET", "$TRAKT_BASE/sync/playback", clientId, accessToken, null)
-        val arr = JSONArray(raw)
-        val pulled = mutableListOf<WatchProgressEntry>()
-        for (i in 0 until arr.length()) {
-            val item = arr.optJSONObject(i) ?: continue
-            val type = item.optString("type")
-            val progress = item.optDouble("progress", 0.0)
-            val syntheticDuration = 100_000L
-            val syntheticPos = ((progress / 100.0) * syntheticDuration).toLong()
-            if (type == "movie") {
-                val movie = item.optJSONObject("movie") ?: continue
-                val ids = movie.optJSONObject("ids") ?: continue
-                val tmdbId = ids.optInt("tmdb", -1)
-                if (tmdbId <= 0) continue
-                pulled += WatchProgressEntry(
-                    tmdbId = tmdbId,
-                    imdbId = ids.optString("imdb").takeIf { it.isNotBlank() && it != "null" },
-                    mediaType = "movie",
-                    title = movie.optString("title", "Movie"),
-                    positionMs = syntheticPos,
-                    durationMs = syntheticDuration,
-                    updatedAtMs = System.currentTimeMillis()
-                )
-            } else if (type == "episode") {
-                val show = item.optJSONObject("show") ?: continue
-                val ep = item.optJSONObject("episode") ?: continue
-                val ids = show.optJSONObject("ids") ?: continue
-                val tmdbId = ids.optInt("tmdb", -1)
-                if (tmdbId <= 0) continue
-                pulled += WatchProgressEntry(
-                    tmdbId = tmdbId,
-                    imdbId = ids.optString("imdb").takeIf { it.isNotBlank() && it != "null" },
-                    mediaType = "tv",
-                    title = show.optString("title", "Series"),
-                    season = ep.optInt("season", 1),
-                    episode = ep.optInt("number", 1),
-                    episodeTitle = ep.optString("title").takeIf { it.isNotBlank() && it != "null" },
-                    positionMs = syntheticPos,
-                    durationMs = syntheticDuration,
-                    updatedAtMs = System.currentTimeMillis()
-                )
-            }
-        }
-        pulled
-    }
-
-    private fun traktRequest(
-        method: String,
-        url: String,
-        clientId: String,
-        accessToken: String?,
-        jsonBody: String?
-    ): String {
-        val request = buildTraktRequest(method, url, clientId, accessToken, jsonBody)
-        return traktClient.newCall(request).execute().use { resp ->
-            val code = resp.code
-            val body = resp.body?.string().orEmpty()
-            if (!resp.isSuccessful) {
-                throw IOException("Trakt HTTP $code: ${body.take(180)}")
-            }
-            body
-        }
-    }
-
-    private fun buildTraktRequest(
-        method: String,
-        url: String,
-        clientId: String,
-        accessToken: String?,
-        jsonBody: String?
-    ): Request {
-        val builder = Request.Builder()
-            .url(url)
-            .header("Accept", "application/json")
-            .header("trakt-api-version", "2")
-            .header("trakt-api-key", clientId.trim())
-        if (!accessToken.isNullOrBlank()) {
-            builder.header("Authorization", "Bearer $accessToken")
-        }
-        val body = jsonBody?.toRequestBody("application/json; charset=utf-8".toMediaType())
-        return builder.method(method.uppercase(), body).build()
-    }
+    ): List<WatchProgressEntry> = trakt.pullPlaybackProgress(clientId, accessToken)
 
     companion object {
         private const val FILE_NAME = "hub_watch_progress.json"
@@ -676,7 +467,6 @@ class WatchProgressStore(
         private const val QUALITY_RADAR_FILE_NAME = "hub_quality_radar.json"
         private const val SHOW_TRACK_PREFS_FILE_NAME = "hub_show_track_prefs.json"
         private const val HOME_CACHE_FILE_NAME = "hub_home_cache.json"
-        private const val TRAKT_BASE = "https://api.trakt.tv"
         const val MIN_CONTINUE_PERCENT = 3f
 
         internal fun encodeRadarJson(items: List<QualityRadarItem>): String {

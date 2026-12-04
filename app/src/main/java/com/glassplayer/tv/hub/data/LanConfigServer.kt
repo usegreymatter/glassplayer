@@ -17,7 +17,7 @@ import java.util.concurrent.atomic.AtomicBoolean
 
 /**
  * Lightweight ServerSocket HTTP server on port 8765 so the user can scan a QR code on their TV
- * and paste OpenAI, TMDB, SubDL, OpenSubtitles, and Scraper URLs from a phone on the same Wi-Fi.
+ * and paste Real-Debrid API Key, OpenAI, TMDB, SubDL, OpenSubtitles, Trakt, and Addon URLs from a phone on the same Wi-Fi.
  */
 class LanConfigServer(
     private val keyStore: CredentialStore,
@@ -44,10 +44,29 @@ class LanConfigServer(
     @Synchronized
     fun start(): String {
         if (running.get()) return localUrl()
-        val socket = ServerSocket().apply {
-            reuseAddress = true
-            bind(InetSocketAddress(port))
+        val candidatePorts = if (port > 0) {
+            listOf(port, port + 1, port + 2, port + 3, 0)
+        } else {
+            listOf(0)
         }
+        var boundSocket: ServerSocket? = null
+        var lastBindError: Throwable? = null
+        for (candidate in candidatePorts) {
+            val s = ServerSocket()
+            try {
+                s.reuseAddress = true
+                s.bind(InetSocketAddress(candidate))
+                boundSocket = s
+                break
+            } catch (e: java.net.BindException) {
+                lastBindError = e
+                runCatching { s.close() }
+            } catch (t: Throwable) {
+                runCatching { s.close() }
+                throw t
+            }
+        }
+        val socket = boundSocket ?: throw (lastBindError ?: java.net.BindException("Unable to bind LAN server"))
         val executor = Executors.newFixedThreadPool(MAX_CLIENT_THREADS) { runnable ->
             Thread(runnable, "GlassPlayer-LanClient").apply { isDaemon = true }
         }
@@ -128,12 +147,16 @@ class LanConfigServer(
                         val body = readBody(input, headers)
                         val params = parseFormUrlEncoded(body)
 
-                        val scraperUrls = params["scraper_urls"]
-                            ?.split('\n', '\r', ',')
-                            ?.map { StreamScraperClient.normalizeBaseUrl(it) }
-                            ?.filter { it.startsWith("http://") || it.startsWith("https://") }
-                            ?.distinct()
-                            ?.takeIf { it.isNotEmpty() }
+                        val scraperUrls = if (params.containsKey("scraper_urls")) {
+                            params["scraper_urls"]
+                                .orEmpty()
+                                .split('\n', '\r', ',')
+                                .map { StreamScraperClient.normalizeBaseUrl(it) }
+                                .filter { it.startsWith("http://") || it.startsWith("https://") }
+                                .distinct()
+                        } else {
+                            null
+                        }
 
                         params["rd_api_key"]?.trim()?.takeIf { it.isNotEmpty() }?.let { rdKey ->
                             keyStore.setRdApiKey(rdKey)
@@ -334,8 +357,8 @@ class LanConfigServer(
                   <label>Trakt Client Secret (Optional Sync) <span class="status">${statusLabel(creds.traktClientSecret)}</span></label>
                   <input type="password" name="trakt_client_secret" placeholder="Trakt OAuth Client Secret" autocomplete="off">
 
-                  <label>Scraper Addon Base URLs (one per line)</label>
-                  <textarea name="scraper_urls">$scraperValue</textarea>
+                  <label>Addon Base URLs (one per line — leave blank to clear)</label>
+                  <textarea name="scraper_urls" placeholder="https://your-addon.example.com">$scraperValue</textarea>
 
                   <label>Watch Region (2-letter ISO code)</label>
                   <input type="text" name="watch_region" value="$regionValue" maxlength="2" placeholder="US">

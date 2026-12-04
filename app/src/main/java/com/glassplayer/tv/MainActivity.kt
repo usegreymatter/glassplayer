@@ -194,7 +194,6 @@ class MainActivity : ComponentActivity() {
                                 },
                                 onVoiceFromPlayer = onVoiceFromPlayer,
                                 onProgressSnapshot = onProgressSnapshot,
-                                onUpNextClick = if (session.nextEpisode != null) onPlayNextEpisode else null,
                                 availableSources = session.availableSources,
                                 activeSourceId = session.activeSourceId,
                                 onSwitchSource = onSwitchSource,
@@ -240,7 +239,6 @@ class MainActivity : ComponentActivity() {
         onTriggerPendingSceneQuery: ((Double, List<MediaChapter>) -> Unit)? = null,
         onVoiceFromPlayer: ((ActiveMovieContext?, List<MediaChapter>) -> Unit)? = null,
         onProgressSnapshot: ((Long, Long, Boolean) -> Unit)? = null,
-        onUpNextClick: ((Boolean) -> Unit)? = null,
         availableSources: List<SwitchableSource> = emptyList(),
         activeSourceId: String? = null,
         onSwitchSource: ((SwitchableSource, Long) -> Unit)? = null,
@@ -340,20 +338,11 @@ class MainActivity : ComponentActivity() {
 
         val uiState by engine.state.collectAsState()
         val effectiveNextLabel = nextEpisodeLabel ?: hubSession?.upNextLabel
-        val effectivePlayNext: (() -> Unit)? = when {
-            onPlayNextEpisode != null -> {
-                {
-                    onProgressSnapshot?.invoke(engine.getPositionMs(), engine.getDurationMs(), true)
-                    onPlayNextEpisode()
-                }
+        val effectivePlayNext: (() -> Unit)? = onPlayNextEpisode?.let { playNext ->
+            {
+                onProgressSnapshot?.invoke(engine.getPositionMs(), engine.getDurationMs(), true)
+                playNext()
             }
-            onUpNextClick != null -> {
-                {
-                    onProgressSnapshot?.invoke(engine.getPositionMs(), engine.getDurationMs(), true)
-                    onUpNextClick(false)
-                }
-            }
-            else -> null
         }
 
         fun triggerSleepExit() {
@@ -612,8 +601,6 @@ class MainActivity : ComponentActivity() {
                     }
                 } else null,
                 voiceOverlayVisible = voiceOverlayVisible,
-                upNextLabel = effectiveNextLabel,
-                onUpNextClick = effectivePlayNext,
                 availableSources = availableSources,
                 activeSourceId = activeSourceId,
                 onSwitchSource = onSwitchSource?.let { callback ->
@@ -750,76 +737,4 @@ private fun moodAccentFrom(bitmap: Bitmap): Color {
     hsl[1] = (hsl[1] * 1.15f).coerceIn(0.22f, 0.55f)
     hsl[2] = 0.76f
     return Color(ColorUtils.HSLToColor(hsl))
-}
-
-@Composable
-private fun MinimalGlassHome(onLaunchSample: () -> Unit) {
-    val focusRequester = remember { FocusRequester() }
-    LaunchedEffect(Unit) {
-        runCatching { focusRequester.requestFocus() }
-    }
-    Box(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(
-                Brush.radialGradient(
-                    colors = listOf(Color(0xFF1A1F2B), Color(0xFF090B10))
-                )
-            )
-            .focusRequester(focusRequester)
-            .focusable()
-            .onPreviewKeyEvent { ev ->
-                if (ev.type == KeyEventType.KeyDown && (ev.key == Key.DirectionCenter || ev.key == Key.Enter)) {
-                    onLaunchSample()
-                    true
-                } else false
-            },
-        contentAlignment = Alignment.Center
-    ) {
-        Column(
-            modifier = Modifier
-                .width(620.dp)
-                .clip(RoundedCornerShape(24.dp))
-                .background(Color(0xB8111318))
-                .border(1.dp, Color(0x38FFFFFF), RoundedCornerShape(24.dp))
-                .padding(40.dp),
-            horizontalAlignment = Alignment.Start
-        ) {
-            Text(
-                text = "GlassPlayer",
-                color = Color.White,
-                fontSize = 34.sp,
-                fontWeight = FontWeight.SemiBold
-            )
-            Spacer(modifier = Modifier.height(8.dp))
-            Text(
-                text = "Minimal Glass TV Player · Media3 4K HDR + libmpv",
-                color = Color.White.copy(alpha = 0.72f),
-                fontSize = 15.sp
-            )
-            Spacer(modifier = Modifier.height(22.dp))
-            Text(
-                text = "• Native 4K HDR10 / HDR10+ via the hardware video plane (Media3)\n" +
-                    "• Automatic libmpv fallback for exotic codecs, ASS styling and Dolby Vision\n" +
-                    "• Ready for Stremio External Player with resume progress handoff",
-                color = Color.White.copy(alpha = 0.85f),
-                fontSize = 14.sp,
-                lineHeight = 22.sp
-            )
-            Spacer(modifier = Modifier.height(28.dp))
-            Row(
-                modifier = Modifier
-                    .clip(RoundedCornerShape(999.dp))
-                    .background(Color(0xE6222733))
-                    .border(2.dp, Color.White, RoundedCornerShape(999.dp))
-                    .clickable(onClick = onLaunchSample)
-                    .padding(horizontal = 24.dp, vertical = 12.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                Icon(Icons.Rounded.PlayArrow, contentDescription = null, tint = Color.White)
-                Text("Play Test Stream", color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
-            }
-        }
-    }
 }

@@ -498,9 +498,7 @@ fun HubHomeScreen(
                     ) {
                         items(state.continueWatching, key = { it.storageKey }) { entry ->
                             val posterUrl = remember(entry.posterPath) {
-                                entry.posterPath?.let { p ->
-                                    if (p.startsWith("http")) p else "https://image.tmdb.org/t/p/w185$p"
-                                }
+                                com.glassplayer.tv.hub.data.tmdbImageUrl(entry.posterPath, "w185")
                             }
                             val sub = remember(entry.season, entry.episode, entry.progressPercent) {
                                 if (entry.season != null && entry.episode != null) {
@@ -932,8 +930,8 @@ private fun SetupOnboardingCard(
             )
             SetupStepRow(
                 stepNumber = 2,
-                title = "Add TMDB Key via Phone QR",
-                detail = "Posters, trailers, cast & streaming catalogs",
+                title = "Add TMDB Key & Addon URL via QR",
+                detail = "Posters, catalogs & optional Addon URL in Phone LAN Config",
                 completed = hasTmdb
             )
             SetupStepRow(

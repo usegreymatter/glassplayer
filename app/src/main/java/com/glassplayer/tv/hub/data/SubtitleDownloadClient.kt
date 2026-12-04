@@ -146,7 +146,7 @@ class SubtitleDownloadClient(
         }
         val headers = mapOf(
             "Api-Key" to apiKey,
-            "User-Agent" to "GlassPlayerTV v2.2"
+            "User-Agent" to USER_AGENT
         )
         val body = httpGet("$osApiBaseUrl/subtitles?$qs", headers) ?: return@withContext emptyList()
         val arr = JSONObject(body).optJSONArray("data") ?: return@withContext emptyList()
@@ -178,8 +178,6 @@ class SubtitleDownloadClient(
         candidate: SubtitleCandidate,
         cacheKey: String
     ): File? = withContext(Dispatchers.IO) {
-        val apiKey = openSubtitlesApiKeyProvider()?.trim()?.takeIf { it.isNotEmpty() }
-            ?: return@withContext null
         val fileId = candidate.id.toIntOrNull() ?: return@withContext null
         if (!cacheDir.exists()) cacheDir.mkdirs()
         val safeKey = sanitizeFilename(cacheKey)
@@ -188,20 +186,7 @@ class SubtitleDownloadClient(
             return@withContext outFile
         }
 
-        val payload = JSONObject().put("file_id", fileId).toString()
-        val request = Request.Builder()
-            .url("$osApiBaseUrl/download")
-            .post(payload.toRequestBody("application/json; charset=utf-8".toMediaType()))
-            .header("Api-Key", apiKey)
-            .header("User-Agent", "GlassPlayerTV v3.1")
-            .header("Accept", "application/json")
-            .build()
-        val link = client.newCall(request).execute().use { resp ->
-            if (!resp.isSuccessful) return@withContext null
-            val respBody = resp.body?.string().orEmpty()
-            JSONObject(respBody).optString("link").takeIf { it.isNotBlank() }
-        } ?: return@withContext null
-
+        val link = fetchOpenSubtitlesDownloadLink(fileId) ?: return@withContext null
         val srtBytes = httpGetBytes(link) ?: return@withContext null
         outFile.writeBytes(srtBytes)
         outFile
@@ -363,24 +348,9 @@ class SubtitleDownloadClient(
         }
 
         if (candidate.source.equals("OpenSubtitles", ignoreCase = true)) {
-            val apiKey = openSubtitlesApiKeyProvider()?.trim()?.takeIf { it.isNotEmpty() }
-                ?: return@withContext null
             val fileId = candidate.id.toIntOrNull() ?: return@withContext null
-            val payload = JSONObject().put("file_id", fileId).toString()
             val downloadEndpoint = candidate.downloadUrl.ifBlank { "$osApiBaseUrl/download" }
-            val request = Request.Builder()
-                .url(downloadEndpoint)
-                .post(payload.toRequestBody("application/json; charset=utf-8".toMediaType()))
-                .header("Api-Key", apiKey)
-                .header("User-Agent", "GlassPlayerTV v3.2")
-                .header("Accept", "application/json")
-                .build()
-            val link = client.newCall(request).execute().use { resp ->
-                if (!resp.isSuccessful) return@withContext null
-                val respBody = resp.body?.string().orEmpty()
-                JSONObject(respBody).optString("link").takeIf { it.isNotBlank() }
-            } ?: return@withContext null
-
+            val link = fetchOpenSubtitlesDownloadLink(fileId, downloadEndpoint) ?: return@withContext null
             val srtBytes = httpGetBytes(link) ?: return@withContext null
             outFile.writeBytes(srtBytes)
             return@withContext outFile
@@ -396,6 +366,26 @@ class SubtitleDownloadClient(
             } else {
                 null
             }
+        }
+    }
+
+    private fun fetchOpenSubtitlesDownloadLink(
+        fileId: Int,
+        endpoint: String = "$osApiBaseUrl/download"
+    ): String? {
+        val apiKey = openSubtitlesApiKeyProvider()?.trim()?.takeIf { it.isNotEmpty() } ?: return null
+        val payload = JSONObject().put("file_id", fileId).toString()
+        val request = Request.Builder()
+            .url(endpoint)
+            .post(payload.toRequestBody("application/json; charset=utf-8".toMediaType()))
+            .header("Api-Key", apiKey)
+            .header("User-Agent", USER_AGENT)
+            .header("Accept", "application/json")
+            .build()
+        return client.newCall(request).execute().use { resp ->
+            if (!resp.isSuccessful) return null
+            val respBody = resp.body?.string().orEmpty()
+            JSONObject(respBody).optString("link").takeIf { it.isNotBlank() }
         }
     }
 
@@ -422,6 +412,7 @@ class SubtitleDownloadClient(
     }
 
     companion object {
+        private const val USER_AGENT = "GlassPlayer/3.3.1"
         private const val SUBDL_API_BASE = "https://api.subdl.com/api/v1/subtitles"
         private const val SUBDL_DL_BASE = "https://dl.subdl.com"
         private const val OS_API_BASE = "https://api.opensubtitles.com/api/v1"

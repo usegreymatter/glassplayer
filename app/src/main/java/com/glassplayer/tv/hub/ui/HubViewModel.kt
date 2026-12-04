@@ -206,9 +206,6 @@ class HubViewModel(context: Context) {
     private val _watchlist = MutableStateFlow<List<WatchlistItem>>(emptyList())
     val watchlist: StateFlow<List<WatchlistItem>> = _watchlist.asStateFlow()
 
-    private val _providerMediaType = MutableStateFlow("movie")
-    val providerMediaType: StateFlow<String> = _providerMediaType.asStateFlow()
-
     private val _searchState = MutableStateFlow(HubSearchUiState())
     val searchState: StateFlow<HubSearchUiState> = _searchState.asStateFlow()
 
@@ -784,8 +781,6 @@ class HubViewModel(context: Context) {
         _surprisePick.value = null
     }
 
-    fun loadHome() = refreshHome()
-
     fun refreshHome() {
         homeRefreshJob?.cancel()
         homeRefreshJob = scope.launch {
@@ -913,8 +908,7 @@ class HubViewModel(context: Context) {
 
     fun setProviderMediaType(mediaType: String) {
         val normalized = if (mediaType.equals("tv", ignoreCase = true)) "tv" else "movie"
-        if (_providerMediaType.value == normalized) return
-        _providerMediaType.value = normalized
+        if (_homeState.value.providerMediaType == normalized) return
         _homeState.update { it.copy(providerMediaType = normalized) }
         val selected = _homeState.value.selectedProvider
         if (selected != StreamingProvider.ALL) {
@@ -940,7 +934,7 @@ class HubViewModel(context: Context) {
         providerLoadJob = scope.launch {
             val creds = withContext(Dispatchers.IO) { keyStore.getCredentials() }
             if (!creds.hasTmdbKey) return@launch
-            val mediaType = _providerMediaType.value
+            val mediaType = _homeState.value.providerMediaType
             val region = creds.watchRegion
             val cacheKey = "${provider.name}_${mediaType}_$region"
             val cached = providerPicksCache[cacheKey]
@@ -1024,9 +1018,9 @@ class HubViewModel(context: Context) {
     }
 
     fun openProviderGrid(provider: StreamingProvider) {
-        val mediaType = _providerMediaType.value
-        val typeLabel = if (mediaType == "tv") "TV Shows" else "Movies"
         val home = _homeState.value
+        val mediaType = home.providerMediaType
+        val typeLabel = if (mediaType == "tv") "TV Shows" else "Movies"
         val items = if (provider == StreamingProvider.ALL) {
             home.trendingMovies + home.trendingShows
         } else {
@@ -1036,7 +1030,7 @@ class HubViewModel(context: Context) {
         navigateTo(
             HubRoute.PosterGrid(
                 title = "${provider.displayName} $typeLabel",
-                subtitle = "Region $region · Press OK for instant Smart Play",
+                subtitle = "Region $region · Press OK for details",
                 items = items,
                 providerFilter = provider,
                 providerMediaType = mediaType,
@@ -1587,7 +1581,12 @@ class HubViewModel(context: Context) {
                     )
                 }
                 if (ranked.isEmpty()) {
-                    throw IllegalStateException("No streams found from configured scrapers.")
+                    val emptyMsg = if (creds.scraperBaseUrls.isEmpty()) {
+                        "No addons configured. Open Settings → Phone LAN Config to add an addon URL, or use Paste Magnet (QR)."
+                    } else {
+                        "No streams found from configured addons. Use Paste Magnet (QR) to send a magnet from your phone."
+                    }
+                    throw IllegalStateException(emptyMsg)
                 }
 
                 resolveAndLaunch(

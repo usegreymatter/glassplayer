@@ -98,8 +98,6 @@ fun MinimalGlassOverlay(
     onChromeVisibilityChanged: (Boolean) -> Unit = {},
     onVoiceClick: (() -> Unit)? = null,
     voiceOverlayVisible: Boolean = false,
-    upNextLabel: String? = null,
-    onUpNextClick: (() -> Unit)? = null,
     availableSources: List<SwitchableSource> = emptyList(),
     activeSourceId: String? = null,
     onSwitchSource: ((SwitchableSource, Long) -> Unit)? = null,
@@ -135,8 +133,8 @@ fun MinimalGlassOverlay(
     var interactionNonce by remember { mutableIntStateOf(0) }
     val focusRequester = remember { FocusRequester() }
 
-    val effectiveNextLabel = nextEpisodeLabel ?: upNextLabel
-    val effectivePlayNext = onPlayNextEpisode ?: onUpNextClick
+    val effectiveNextLabel = nextEpisodeLabel
+    val effectivePlayNext = onPlayNextEpisode
     var upNextCancelled by remember(effectiveNextLabel) { mutableStateOf(false) }
     var upNextTriggered by remember(effectiveNextLabel) { mutableStateOf(false) }
     var upNextCountdownSec by remember(effectiveNextLabel) { mutableIntStateOf(UP_NEXT_COUNTDOWN_SECONDS) }
@@ -1708,8 +1706,16 @@ fun MinimalGlassOverlay(
                                     key = { _, setting -> "setting-${setting.name}" }
                                 ) { idx, setting ->
                                     val (value, on) = when (setting) {
-                                        PlayerSetting.NIGHT_MODE ->
-                                            (if (state.nightMode) "On · Dialogue Boost + Dim Subs" else "Off") to state.nightMode
+                                        PlayerSetting.NIGHT_MODE -> {
+                                            val dialogueBoostActive = state.supportedSettings.contains(PlayerSetting.DIALOGUE_BOOST) &&
+                                                !state.audioPassthrough
+                                            val nightLabel = when {
+                                                !state.nightMode -> "Off"
+                                                dialogueBoostActive -> "On · Dialogue Boost + Dim Subs"
+                                                else -> "On · Dim Subs"
+                                            }
+                                            nightLabel to state.nightMode
+                                        }
                                         PlayerSetting.SLEEP_TIMER -> {
                                             val label = when (sleepTimerMode) {
                                                 SleepTimerMode.OFF -> "Off"

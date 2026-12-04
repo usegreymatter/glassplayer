@@ -2,18 +2,18 @@
 
 **A standalone 4K HDR Android TV & Google TV media player with Bring-Your-Own Cloud (Real-Debrid) & Addon support.**
 
-GlassPlayer v3.3.0 pairs a **Minimal Glass TV Hub** (TMDB metadata discovery, Streaming Provider Filter Strip, Quality Radar, Smart Play stream ranking, Bring-Your-Own Real-Debrid Cloud & Stremio-protocol addon support, OpenAI Voice AI, and 3-tier Grounded Scene Jumping) with a **Media3 (ExoPlayer) native 4K HDR10/HDR10+ + automatic `libmpv` fallback** playback engine. Launching GlassPlayer from external apps still opens directly into the player with full resume handoff.
+GlassPlayer v3.3.1 pairs a **Minimal Glass TV Hub** (TMDB metadata discovery, Streaming Provider Filter Strip, Quality Radar, Smart Play stream ranking, Bring-Your-Own Real-Debrid Cloud & Stremio-protocol addon support, OpenAI Voice AI, and 3-tier Grounded Scene Jumping) with a **Media3 (ExoPlayer) native 4K HDR10/HDR10+ + automatic `libmpv` fallback** playback engine. Launching GlassPlayer from external apps still opens directly into the player with full resume handoff.
 
-`v3.3.0` · `minSdk 26` · Kotlin + Jetpack Compose · MIT licensed
+`v3.3.1` · `minSdk 26` · Kotlin + Jetpack Compose · MIT licensed
 
 > **Notice:** GlassPlayer is a clean media player and does not host, index, or provide any media content. Users are solely responsible for the cloud accounts, API keys, and third-party addons they connect.
 >
 > **TMDB Attribution:** This product uses the TMDB API but is not endorsed or certified by TMDB.
 
-## Highlights in v3.3.0
+## Highlights in v3.3.1
 
-- **Bring-Your-Own Cloud & Addons (Zero-Typing Setup).** Connect Real-Debrid either by pasting your private API key (`real-debrid.com/apitoken`) in the local **Phone LAN Config Server** (`http://<tv-ip>:8765`) or via one-tap OAuth2 Device Code QR in Settings. Configure your own TMDB, OpenAI, SubDL, OpenSubtitles, Trakt, and Stremio-compatible addon URLs from your phone — encrypted at rest with Android Keystore AES-GCM.
-- **Quality Radar & CAM Filter.** Add upcoming or low-quality titles to **Quality Radar** (`4K HDR/UHD`, `1080p HD`, or `Any Clean HD`) so GlassPlayer automatically alerts you on the Home screen when a clean release is available. Optionally hide CAM/TS/Screener streams or keep them demoted with a clear `⚠ CAM / Low Quality` label.
+- **Bring-Your-Own Cloud & Addons (Zero-Typing Setup).** Connect Real-Debrid either by pasting your private API key (`real-debrid.com/apitoken`) in the local **Phone LAN Config Server** (`http://<tv-ip>:8765`) or via one-tap OAuth2 Device Code QR in Settings. Configure your own TMDB, OpenAI, SubDL, OpenSubtitles, Trakt, and Stremio-compatible addon URLs from your phone — encrypted at rest with Android Keystore AES-GCM, with zero hardcoded third-party scrapers.
+- **Quality Radar (Watch for 4K) & CAM Filter.** Add upcoming or low-quality titles to **Quality Radar** (`Watch for 4K`) so GlassPlayer automatically alerts you on the Home screen when a clean 4K release is available. Optionally hide CAM/TS/Screener streams or keep them demoted with a clear `⚠ CAM / Low Quality` label.
 - **Display-Aware HDR Ranking (Samsung HDR10+ & Dolby Vision TV).** Choose your TV's HDR profile in Settings: Samsung HDR10+ mode prioritizes HDR10+ and Hybrid HDR+DV releases while avoiding DV-only streams; Dolby Vision TV mode scores native DV streams equally high.
 - **OpenAI Voice AI, Grounded Scene Jumping & Spoiler-Gated Ending Explainer.** Speak from the Home **Ask GlassPlayer...** pill, Poster Grid follow-up bar, or Player HUD mic pill (`gpt-4o-mini-transcribe` + `gpt-4.1-mini` Structured Outputs, with Android `RecognizerIntent` fallback). Jump straight to named moments via **3-Tier Grounded Scene Jumping** (MKV Chapters → Compressed 30s Subtitle Transcripts → Structural Runtime Estimate), or ask for a 3-bullet spoiler-gated ending explanation.
 - **Night Mode & Sleep Timer.** One-tap **Night Mode** combines Dialogue Boost with dimmed Soft-HDR subtitles for late-night viewing, alongside a built-in **Sleep Timer** (`30 min`, `60 min`, or `End of Episode`).
@@ -42,7 +42,7 @@ All code lives in `app/src/main/java/com/glassplayer/tv/`.
 | `MainActivity` | Routes `ACTION_VIEW` intents directly to `PlayerScreen` (external-player mode) and TV launcher launches to `GlassHubNavHost`. Manages engine lifecycle, audio focus, and pause-time progress flushing. |
 | `PlayerEngine` / `Media3Engine` / `MpvEngine` / `MkvProbe` | Dual playback engines, `EngineHandoff`, `RebufferTracker`, `findActiveSkipSegment`, `SleepTimerMode`, and ranged-HTTP EBML chapter probing. |
 | `MinimalGlassOverlay` | Player HUD: timeline, Voice mic pill, Up Next pill, Skip Intro/Recap, Night Mode, Sleep Timer, X-Ray Cast, Switch Source, Online Subtitles, and Compose Soft-HDR subtitles. |
-| `hub/data/*` | `SecureKeyStore` (AES-GCM Keystore), `HubHttpClient` (shared HTTP/2 + gzip), `TmdbClient`, `RealDebridClient` (Direct API Key & OAuth2 Device Flow, mutex-guarded refresh, 429 backoff, cloud management), `StreamScraperClient`, `StreamRanker`, `ReleaseFilenameParser`, `SubtitleDownloadClient`, `IntroDbClient`, `WatchProgressStore` (Continue Watching, Watchlist, Quality Radar, Per-Show Track Prefs, Trakt), and `LanConfigServer` (`:8765`). |
+| `hub/data/*` | `SecureKeyStore` (AES-GCM Keystore), `HubHttpClient` (shared HTTP/2 + gzip), `TmdbClient`, `DebridProvider` / `RealDebridClient` (Direct API Key & OAuth2 Device Flow, mutex-guarded refresh, 429 backoff, cloud management), `TraktClient`, `StreamScraperClient`, `StreamRanker`, `ReleaseFilenameParser`, `SubtitleDownloadClient`, `IntroDbClient`, `WatchProgressStore` (Continue Watching, Watchlist, Quality Radar, Per-Show Track Prefs), and `LanConfigServer` (`:8765`). |
 | `hub/voice/*` | `VoiceAudioCapture` (16 kHz PCM + VAD + BLE zero-frame watchdog), `OpenAiVoiceClient` (transcription, Structured Outputs intent parsing, scene matching, ending explainer), `VoiceSessionController`, and `SceneJumpResolver`. |
 | `hub/ui/*` | `HubViewModel`, `GlassHubNavHost`, `HubHomeScreen`, `HubDetailScreen`, `HubSearchScreen`, `PosterGridScreen`, `RdCloudScreen`, `HubSettingsScreen`, `VoiceOverlay`, and `HubTheme`. |
 
