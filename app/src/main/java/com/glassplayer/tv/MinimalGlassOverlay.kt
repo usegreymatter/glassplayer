@@ -42,7 +42,9 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.key.*
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -50,12 +52,20 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import coil3.compose.AsyncImage
+import coil3.request.CachePolicy
+import coil3.request.ImageRequest
+import coil3.request.allowRgb565
+import coil3.request.crossfade
 import kotlinx.coroutines.delay
 import java.time.LocalTime
 import java.time.format.DateTimeFormatter
+import java.util.Locale
 import kotlin.math.abs
 
-enum class ActiveSheet { NONE, SUBTITLES, AUDIO, CHAPTERS, SETTINGS, LANGUAGES }
+enum class ActiveSheet { NONE, SUBTITLES, ONLINE_SUBTITLES, AUDIO, SOURCES, CHAPTERS, CAST, SETTINGS, LANGUAGES }
+
+private enum class HudPill { PLAY, VOICE, SUBTITLES, AUDIO, SOURCES, CHAPTERS, CAST, SETTINGS }
 
 private val GlassFill = Color(0xB8111318)
 private val GlassFillFocused = Color(0xE61F232C)
@@ -65,11 +75,10 @@ private val GlassBorderFocused = Color(0xF5FFFFFF)
 /** Neutral luminous accent used until the first video sample arrives. */
 val DefaultMoodAccent = Color(0xFFDDE3EE)
 
-private val SkippableChapter = Regex("(?i)\\b(intro|opening|recap|credits|ending|outro)\\b")
-private val CreditsChapter = Regex("(?i)\\b(credits|ending|outro)\\b")
-private const val SKIP_PILL_MS = 10_000L
 private const val EXIT_GUARD_MS = 2_200L
 private const val SCRUB_END_GUARD_SEC = 3.0
+private const val UP_NEXT_TRIGGER_REMAINING_SEC = 15.0
+private const val UP_NEXT_COUNTDOWN_SECONDS = 10
 
 @Composable
 fun MinimalGlassOverlay(
@@ -86,16 +95,36 @@ fun MinimalGlassOverlay(
     onExit: () -> Unit,
     moodAccent: Color = DefaultMoodAccent,
     engineToast: String? = null,
-    onChromeVisibilityChanged: (Boolean) -> Unit = {}
+    onChromeVisibilityChanged: (Boolean) -> Unit = {},
+    onVoiceClick: (() -> Unit)? = null,
+    voiceOverlayVisible: Boolean = false,
+    upNextLabel: String? = null,
+    onUpNextClick: (() -> Unit)? = null,
+    availableSources: List<SwitchableSource> = emptyList(),
+    activeSourceId: String? = null,
+    onSwitchSource: ((SwitchableSource, Long) -> Unit)? = null,
+    nextEpisodeLabel: String? = null,
+    onPlayNextEpisode: (() -> Unit)? = null,
+    onSetPlaybackSpeed: ((Double) -> Unit)? = null,
+    externalSkipSegments: List<SkippableSegment> = emptyList(),
+    onlineSubtitles: List<OnlineSubtitleOption> = emptyList(),
+    isSearchingOnlineSubtitles: Boolean = false,
+    onSearchOnlineSubtitles: (() -> Unit)? = null,
+    onSelectOnlineSubtitle: ((OnlineSubtitleOption, onLoaded: (uri: String, label: String, lang: String?) -> Unit) -> Unit)? = null,
+    onAddAndSelectExternalSubtitle: ((uri: String, label: String, language: String?) -> Unit)? = null,
+    sleepTimerMode: SleepTimerMode = SleepTimerMode.OFF,
+    sleepTimerRemainingMs: Long? = null,
+    onSetSleepTimer: ((SleepTimerMode) -> Unit)? = null,
+    castMembers: List<XRayCastMember> = emptyList()
 ) {
     var hudVisible by remember { mutableStateOf(true) }
     var activeSheet by remember { mutableStateOf(ActiveSheet.NONE) }
-    var focusedPillIndex by remember { mutableIntStateOf(0) } // 0=Play, 1=Subs, 2=Audio, 3=Settings
+    var focusedPill by remember { mutableStateOf(HudPill.PLAY) }
     var focusOnTimeline by remember { mutableStateOf(false) }
     var sheetFocusIndex by remember { mutableIntStateOf(0) }
     var exitArmed by remember { mutableStateOf(false) }
     var exitArmNonce by remember { mutableIntStateOf(0) }
-    var skipPillChapter by remember { mutableStateOf<Int?>(null) }
+    var dismissedSkipSegmentId by remember { mutableStateOf<String?>(null) }
     var seekToast by remember { mutableStateOf<String?>(null) }
     var seekToastNonce by remember { mutableIntStateOf(0) }
     var scrubPreviewSec by remember { mutableStateOf<Double?>(null) }
@@ -106,17 +135,133 @@ fun MinimalGlassOverlay(
     var interactionNonce by remember { mutableIntStateOf(0) }
     val focusRequester = remember { FocusRequester() }
 
-    LaunchedEffect(Unit) {
-        focusRequester.requestFocus()
+    val effectiveNextLabel = nextEpisodeLabel ?: upNextLabel
+    val effectivePlayNext = onPlayNextEpisode ?: onUpNextClick
+    var upNextCancelled by remember(effectiveNextLabel) { mutableStateOf(false) }
+    var upNextTriggered by remember(effectiveNextLabel) { mutableStateOf(false) }
+    var upNextCountdownSec by remember(effectiveNextLabel) { mutableIntStateOf(UP_NEXT_COUNTDOWN_SECONDS) }
+    var upNextFocusPlay by remember(effectiveNextLabel) { mutableStateOf(true) }
+
+    // Smart Buffering Rescue tracker (resets when source changes)
+    val rebufferTracker = remember(activeSourceId) {
+        RebufferTracker().apply { recordPlaybackStart(System.currentTimeMillis()) }
+    }
+    var showRebufferRescue by remember(activeSourceId) { mutableStateOf(false) }
+    var rebufferRescueDismissed by remember(activeSourceId) { mutableStateOf(false) }
+    var wasBuffering by remember(activeSourceId) { mutableStateOf(state.isBuffering) }
+
+    LaunchedEffect(state.isBuffering) {
+        if (state.isBuffering && !wasBuffering) {
+            if (rebufferTracker.recordRebuffer(System.currentTimeMillis())) {
+                showRebufferRescue = true
+            }
+        }
+        wasBuffering = state.isBuffering
+    }
+
+    fun seekAbsoluteWithTracking(targetSec: Double) {
+        rebufferTracker.recordUserSeek(System.currentTimeMillis())
+        onSeekAbsolute(targetSec)
+    }
+
+    fun seekRelativeWithTracking(deltaSec: Double) {
+        rebufferTracker.recordUserSeek(System.currentTimeMillis())
+        onSeekRelative(deltaSec)
+    }
+
+    LaunchedEffect(hudVisible, activeSheet, voiceOverlayVisible) {
+        if (!voiceOverlayVisible) {
+            runCatching { focusRequester.requestFocus() }
+        }
+    }
+
+    LaunchedEffect(state.chapters.isNotEmpty()) {
+        if (state.chapters.isEmpty() && focusedPill == HudPill.CHAPTERS) {
+            focusedPill = HudPill.SETTINGS
+        }
+    }
+
+    LaunchedEffect(availableSources.size) {
+        if (availableSources.size <= 1) {
+            if (focusedPill == HudPill.SOURCES) focusedPill = HudPill.SETTINGS
+            if (activeSheet == ActiveSheet.SOURCES) activeSheet = ActiveSheet.NONE
+            showRebufferRescue = false
+        }
+    }
+
+    LaunchedEffect(castMembers.isNotEmpty()) {
+        if (castMembers.isEmpty()) {
+            if (focusedPill == HudPill.CAST) focusedPill = HudPill.SETTINGS
+            if (activeSheet == ActiveSheet.CAST) activeSheet = ActiveSheet.NONE
+        }
+    }
+
+    LaunchedEffect(onlineSubtitles.size) {
+        if (activeSheet == ActiveSheet.ONLINE_SUBTITLES) {
+            sheetFocusIndex = sheetFocusIndex.coerceIn(0, onlineSubtitles.lastIndex.coerceAtLeast(0))
+        }
     }
 
     val accent by animateColorAsState(moodAccent, animationSpec = tween(900), label = "moodAccent")
     val chromeVisible = hudVisible || activeSheet != ActiveSheet.NONE
     LaunchedEffect(chromeVisible) { onChromeVisibilityChanged(chromeVisible) }
 
-    // Close sheet -> hide HUD -> "Press Back again" guard -> exit player
+    // Smart Skip Intro / Skip Recap detection (chapters first, fallback to external segments like IntroDB)
+    val currentChapterIdx = state.chapters.indexOfLast { state.positionSec >= it.timeSec }
+    val positionMs = (state.positionSec * 1000.0).toLong().coerceAtLeast(0L)
+    val durationMs = (state.durationSec * 1000.0).toLong().coerceAtLeast(0L)
+    val activeSkipSegment = remember(state.chapters, positionMs, durationMs, externalSkipSegments) {
+        findActiveSkipSegment(state.chapters, positionMs, durationMs, externalSkipSegments)
+    }
+    LaunchedEffect(activeSkipSegment?.id) {
+        if (dismissedSkipSegmentId != null && activeSkipSegment?.id != dismissedSkipSegmentId) {
+            dismissedSkipSegmentId = null
+        }
+    }
+    val skipPillActive = activeSkipSegment != null && activeSkipSegment.id != dismissedSkipSegmentId
+
+    // Cancelable 10-second "Up Next" card when playback ends or enters the final 15 seconds
+    val remainingSec = if (state.durationSec > 0.0) (state.durationSec - state.positionSec).coerceAtLeast(0.0) else Double.MAX_VALUE
+    val inFinal15Sec = state.durationSec > UP_NEXT_TRIGGER_REMAINING_SEC && remainingSec <= UP_NEXT_TRIGGER_REMAINING_SEC
+    val upNextEligible = !effectiveNextLabel.isNullOrBlank() && effectivePlayNext != null &&
+        sleepTimerMode != SleepTimerMode.END_OF_EPISODE &&
+        !upNextCancelled && !upNextTriggered && (state.hasEnded || inFinal15Sec)
+    val upNextCardVisible = upNextEligible && activeSheet == ActiveSheet.NONE
+    val rebufferRescueVisible = showRebufferRescue && !rebufferRescueDismissed &&
+        availableSources.size > 1 && activeSheet == ActiveSheet.NONE && !upNextCardVisible
+
+    LaunchedEffect(upNextEligible) {
+        if (upNextEligible) {
+            upNextCountdownSec = UP_NEXT_COUNTDOWN_SECONDS
+            upNextFocusPlay = true
+            hudVisible = false
+        } else {
+            upNextCountdownSec = UP_NEXT_COUNTDOWN_SECONDS
+            upNextFocusPlay = true
+        }
+    }
+
+    LaunchedEffect(upNextCardVisible, hudVisible, state.isPaused, state.hasEnded) {
+        if (!upNextCardVisible || hudVisible) return@LaunchedEffect
+        while (!state.isPaused || state.hasEnded) {
+            if (upNextCountdownSec <= 0) {
+                upNextTriggered = true
+                effectivePlayNext?.invoke()
+                break
+            }
+            delay(1_000L)
+            upNextCountdownSec = (upNextCountdownSec - 1).coerceAtLeast(0)
+        }
+    }
+
+    // Close sheet -> hide HUD -> dismiss Up Next / Skip pill -> "Press Back again" guard -> exit player
     fun handleBack() {
         when {
+            activeSheet == ActiveSheet.ONLINE_SUBTITLES -> {
+                activeSheet = ActiveSheet.SUBTITLES
+                sheetFocusIndex = state.subtitleTracks.size + 1
+                interactionNonce++
+            }
             activeSheet == ActiveSheet.LANGUAGES -> {
                 // Back from the language picker returns to Settings, focused on its Language Filter row
                 activeSheet = ActiveSheet.SETTINGS
@@ -128,6 +273,15 @@ fun MinimalGlassOverlay(
                 hudVisible = true
                 interactionNonce++
             }
+            upNextCardVisible && !hudVisible -> {
+                upNextCancelled = true
+            }
+            !hudVisible && skipPillActive -> {
+                dismissedSkipSegmentId = activeSkipSegment?.id
+            }
+            !hudVisible && rebufferRescueVisible -> {
+                rebufferRescueDismissed = true
+            }
             hudVisible -> hudVisible = false
             exitArmed -> onExit()
             else -> {
@@ -136,7 +290,7 @@ fun MinimalGlassOverlay(
             }
         }
     }
-    BackHandler(enabled = true) { handleBack() }
+    BackHandler(enabled = !voiceOverlayVisible) { handleBack() }
 
     LaunchedEffect(exitArmNonce) {
         if (exitArmNonce > 0) {
@@ -144,24 +298,6 @@ fun MinimalGlassOverlay(
             exitArmed = false
         }
     }
-
-    // Smart Skip Intro / Credits: current chapter matches and a next chapter exists
-    val currentChapterIdx = state.chapters.indexOfLast { state.positionSec >= it.timeSec }
-    val currentChapter = state.chapters.getOrNull(currentChapterIdx)
-    val nextChapter = state.chapters.getOrNull(currentChapterIdx + 1)
-    val skipEligible = currentChapter != null && nextChapter != null &&
-        SkippableChapter.containsMatchIn(currentChapter.title)
-    LaunchedEffect(currentChapterIdx, skipEligible) {
-        if (skipEligible) {
-            skipPillChapter = currentChapterIdx
-            delay(SKIP_PILL_MS)
-        }
-        skipPillChapter = null
-    }
-    val skipPillActive = skipEligible && skipPillChapter == currentChapterIdx
-    val skipLabel = if (currentChapter != null && CreditsChapter.containsMatchIn(currentChapter.title)) {
-        "Skip Credits"
-    } else "Skip Intro"
 
     // Auto-hide HUD after 4.5s while playing and no sheet open
     LaunchedEffect(hudVisible, state.isPaused, activeSheet, interactionNonce, scrubPreviewSec) {
@@ -181,7 +317,7 @@ fun MinimalGlassOverlay(
             if (target != null) {
                 scrubStreak = 0
                 scrubDir = 0
-                onSeekAbsolute(target)
+                seekAbsoluteWithTracking(target)
                 // Keep preview locked until mpv's time-pos catches up (eliminates split-second snap-back on 100GB Remuxes)
                 val waitStart = System.currentTimeMillis()
                 while (scrubPreviewSec == target && System.currentTimeMillis() - waitStart < 5000L) {
@@ -210,16 +346,16 @@ fun MinimalGlassOverlay(
         val m = (total % 3600) / 60
         val s = total % 60
         return when {
-            h > 0 -> String.format("%s%dh %02dm", sign, h, m)
-            m > 0 -> String.format("%s%dm %02ds", sign, m, s)
-            else -> String.format("%s%ds", sign, s)
+            h > 0 -> String.format(Locale.US, "%s%dh %02dm", sign, h, m)
+            m > 0 -> String.format(Locale.US, "%s%dm %02ds", sign, m, s)
+            else -> String.format(Locale.US, "%s%ds", sign, s)
         }
     }
 
     fun stepExponentialScrub(dir: Int) {
         if (state.durationSec <= 0.0) {
             val delta = dir * 10.0
-            onSeekRelative(delta)
+            seekRelativeWithTracking(delta)
             seekToast = formatDelta(delta)
             seekToastNonce++
             return
@@ -265,6 +401,25 @@ fun MinimalGlassOverlay(
         bumpHud()
     }
 
+    fun openSourcesSheet() {
+        if (availableSources.size > 1) {
+            sheetFocusIndex = availableSources.indexOfFirst { it.id == activeSourceId }.coerceAtLeast(0)
+            activeSheet = ActiveSheet.SOURCES
+            bumpHud()
+        }
+    }
+
+    fun visiblePills(): List<HudPill> = buildList {
+        add(HudPill.PLAY)
+        if (onVoiceClick != null) add(HudPill.VOICE)
+        add(HudPill.SUBTITLES)
+        add(HudPill.AUDIO)
+        if (availableSources.size > 1) add(HudPill.SOURCES)
+        if (state.chapters.isNotEmpty()) add(HudPill.CHAPTERS)
+        if (castMembers.isNotEmpty()) add(HudPill.CAST)
+        add(HudPill.SETTINGS)
+    }
+
     // Settings rows differ per engine; keep focus valid when a live engine switch shortens the list.
     // Resolved at key-event time from the live focus index: a value captured during composition goes
     // stale when D-pad presses arrive faster than recomposition (Down x6 + OK would act on the old row).
@@ -281,7 +436,7 @@ fun MinimalGlassOverlay(
             .focusRequester(focusRequester)
             .focusable()
             .onPreviewKeyEvent { keyEvent ->
-                if (keyEvent.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
+                if (voiceOverlayVisible || keyEvent.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
 
                 when (keyEvent.key) {
                     Key.MediaPlay, Key.MediaPause -> {
@@ -290,23 +445,37 @@ fun MinimalGlassOverlay(
                         true
                     }
                     Key.MediaFastForward, Key.MediaRewind -> {
-                        onSeekRelative(if (keyEvent.key == Key.MediaFastForward) 10.0 else -10.0)
+                        seekRelativeWithTracking(if (keyEvent.key == Key.MediaFastForward) 10.0 else -10.0)
                         bumpHud()
                         true
                     }
                     Key.MediaNext, Key.MediaPrevious -> {
                         val index = if (keyEvent.key == Key.MediaNext) currentChapterIdx + 1 else currentChapterIdx - 1
-                        state.chapters.getOrNull(index)?.let { onSeekAbsolute(it.timeSec) }
+                        state.chapters.getOrNull(index)?.let { seekAbsoluteWithTracking(it.timeSec) }
                         bumpHud()
                         true
                     }
+                    Key.Search -> {
+                        if (keyEvent.nativeKeyEvent.repeatCount == 0 &&
+                            activeSheet == ActiveSheet.NONE &&
+                            onVoiceClick != null
+                        ) {
+                            hudVisible = false
+                            onVoiceClick()
+                            true
+                        } else false
+                    }
                     Key.Captions -> {
-                        openTrackSheet(ActiveSheet.SUBTITLES)
+                        if (keyEvent.nativeKeyEvent.repeatCount == 0) {
+                            openTrackSheet(ActiveSheet.SUBTITLES)
+                        }
                         true
                     }
                     Key.MediaPlayPause, Key.Spacebar -> {
-                        onTogglePlayPause()
-                        bumpHud()
+                        if (keyEvent.nativeKeyEvent.repeatCount == 0) {
+                            onTogglePlayPause()
+                            bumpHud()
+                        }
                         true
                     }
                     Key.Back, Key.Escape -> {
@@ -316,17 +485,34 @@ fun MinimalGlassOverlay(
                     }
                     Key.DirectionLeft -> {
                         when {
+                            activeSheet == ActiveSheet.SETTINGS && focusedSetting() == PlayerSetting.SLEEP_TIMER -> {
+                                onSetSleepTimer?.invoke(sleepTimerMode.previous())
+                                true
+                            }
                             activeSheet == ActiveSheet.SETTINGS && focusedSetting() == PlayerSetting.SUB_DELAY -> {
                                 onAdjustSubDelay(-0.1)
                                 true
                             }
+                            activeSheet == ActiveSheet.SETTINGS && focusedSetting() == PlayerSetting.SPEED -> {
+                                val curIdx = PLAYBACK_SPEEDS.indexOfFirst { abs(it - state.playbackSpeed) < 0.05 }
+                                    .takeIf { it >= 0 } ?: PLAYBACK_SPEEDS.indexOf(1.0).coerceAtLeast(0)
+                                val nextSpeed = PLAYBACK_SPEEDS[(curIdx - 1).coerceAtLeast(0)]
+                                onSetPlaybackSpeed?.invoke(nextSpeed)
+                                true
+                            }
                             activeSheet != ActiveSheet.NONE -> true
+                            !hudVisible && upNextCardVisible -> {
+                                upNextFocusPlay = true
+                                true
+                            }
                             !hudVisible || focusOnTimeline -> {
                                 stepExponentialScrub(-1)
                                 true
                             }
                             else -> {
-                                focusedPillIndex = (focusedPillIndex - 1).coerceAtLeast(0)
+                                val pills = visiblePills()
+                                val idx = pills.indexOf(focusedPill).coerceAtLeast(0)
+                                focusedPill = pills[(idx - 1).coerceAtLeast(0)]
                                 bumpHud()
                                 true
                             }
@@ -334,18 +520,34 @@ fun MinimalGlassOverlay(
                     }
                     Key.DirectionRight -> {
                         when {
+                            activeSheet == ActiveSheet.SETTINGS && focusedSetting() == PlayerSetting.SLEEP_TIMER -> {
+                                onSetSleepTimer?.invoke(sleepTimerMode.next())
+                                true
+                            }
                             activeSheet == ActiveSheet.SETTINGS && focusedSetting() == PlayerSetting.SUB_DELAY -> {
                                 onAdjustSubDelay(0.1)
                                 true
                             }
+                            activeSheet == ActiveSheet.SETTINGS && focusedSetting() == PlayerSetting.SPEED -> {
+                                val curIdx = PLAYBACK_SPEEDS.indexOfFirst { abs(it - state.playbackSpeed) < 0.05 }
+                                    .takeIf { it >= 0 } ?: PLAYBACK_SPEEDS.indexOf(1.0).coerceAtLeast(0)
+                                val nextSpeed = PLAYBACK_SPEEDS[(curIdx + 1).coerceAtMost(PLAYBACK_SPEEDS.lastIndex)]
+                                onSetPlaybackSpeed?.invoke(nextSpeed)
+                                true
+                            }
                             activeSheet != ActiveSheet.NONE -> true
+                            !hudVisible && upNextCardVisible -> {
+                                upNextFocusPlay = false
+                                true
+                            }
                             !hudVisible || focusOnTimeline -> {
                                 stepExponentialScrub(1)
                                 true
                             }
                             else -> {
-                                val maxPill = if (state.chapters.isNotEmpty()) 4 else 3
-                                focusedPillIndex = (focusedPillIndex + 1).coerceAtMost(maxPill)
+                                val pills = visiblePills()
+                                val idx = pills.indexOf(focusedPill).coerceAtLeast(0)
+                                focusedPill = pills[(idx + 1).coerceAtMost(pills.lastIndex)]
                                 bumpHud()
                                 true
                             }
@@ -372,9 +574,12 @@ fun MinimalGlassOverlay(
                         when {
                             activeSheet != ActiveSheet.NONE -> {
                                 val maxIdx = when (activeSheet) {
-                                    ActiveSheet.SUBTITLES -> state.subtitleTracks.size // +1 for Off
+                                    ActiveSheet.SUBTITLES -> state.subtitleTracks.size + (if (onSearchOnlineSubtitles != null) 1 else 0) // +1 for Off, +1 for Search Online
+                                    ActiveSheet.ONLINE_SUBTITLES -> (onlineSubtitles.size - 1).coerceAtLeast(0)
                                     ActiveSheet.AUDIO -> (state.audioTracks.size - 1).coerceAtLeast(0)
+                                    ActiveSheet.SOURCES -> (availableSources.size - 1).coerceAtLeast(0)
                                     ActiveSheet.CHAPTERS -> (state.chapters.size - 1).coerceAtLeast(0)
+                                    ActiveSheet.CAST -> (castMembers.size - 1).coerceAtLeast(0)
                                     ActiveSheet.SETTINGS -> state.supportedSettings.lastIndex
                                     ActiveSheet.LANGUAGES -> LANGUAGE_OPTIONS.size // row 0 is All Languages
                                     ActiveSheet.NONE -> 0
@@ -395,17 +600,40 @@ fun MinimalGlassOverlay(
                         }
                     }
                     Key.DirectionCenter, Key.Enter -> {
+                        if (keyEvent.nativeKeyEvent.repeatCount != 0) return@onPreviewKeyEvent true
                         when {
                             activeSheet == ActiveSheet.SUBTITLES -> {
-                                if (sheetFocusIndex == 0) {
-                                    onSelectSubtitle(null)
-                                } else {
-                                    state.subtitleTracks.getOrNull(sheetFocusIndex - 1)?.let {
-                                        onSelectSubtitle(it.id)
+                                val searchRowIdx = state.subtitleTracks.size + 1
+                                when {
+                                    sheetFocusIndex == 0 -> {
+                                        onSelectSubtitle(null)
+                                        activeSheet = ActiveSheet.NONE
+                                        bumpHud()
+                                    }
+                                    onSearchOnlineSubtitles != null && sheetFocusIndex == searchRowIdx -> {
+                                        sheetFocusIndex = 0
+                                        activeSheet = ActiveSheet.ONLINE_SUBTITLES
+                                        onSearchOnlineSubtitles()
+                                        bumpHud()
+                                    }
+                                    else -> {
+                                        state.subtitleTracks.getOrNull(sheetFocusIndex - 1)?.let {
+                                            onSelectSubtitle(it.id)
+                                        }
+                                        activeSheet = ActiveSheet.NONE
+                                        bumpHud()
                                     }
                                 }
-                                activeSheet = ActiveSheet.NONE
-                                bumpHud()
+                                true
+                            }
+                            activeSheet == ActiveSheet.ONLINE_SUBTITLES -> {
+                                onlineSubtitles.getOrNull(sheetFocusIndex)?.let { option ->
+                                    onSelectOnlineSubtitle?.invoke(option) { uri, label, lang ->
+                                        onAddAndSelectExternalSubtitle?.invoke(uri, label, lang)
+                                    }
+                                    activeSheet = ActiveSheet.NONE
+                                    bumpHud()
+                                }
                                 true
                             }
                             activeSheet == ActiveSheet.AUDIO -> {
@@ -416,21 +644,39 @@ fun MinimalGlassOverlay(
                                 bumpHud()
                                 true
                             }
-                            activeSheet == ActiveSheet.CHAPTERS -> {
-                                state.chapters.getOrNull(sheetFocusIndex)?.let {
-                                    onSeekAbsolute(it.timeSec)
+                            activeSheet == ActiveSheet.SOURCES -> {
+                                availableSources.getOrNull(sheetFocusIndex)?.let { source ->
+                                    if (source.id != activeSourceId) {
+                                        onSwitchSource?.invoke(source, positionMs)
+                                    }
                                 }
                                 activeSheet = ActiveSheet.NONE
                                 bumpHud()
                                 true
                             }
+                            activeSheet == ActiveSheet.CHAPTERS -> {
+                                state.chapters.getOrNull(sheetFocusIndex)?.let {
+                                    seekAbsoluteWithTracking(it.timeSec)
+                                }
+                                activeSheet = ActiveSheet.NONE
+                                bumpHud()
+                                true
+                            }
+                            activeSheet == ActiveSheet.CAST -> {
+                                // Stay open while browsing cast over the paused frame
+                                true
+                            }
                             activeSheet == ActiveSheet.SETTINGS -> {
                                 val setting = focusedSetting()
-                                if (setting == PlayerSetting.LANGUAGE_FILTER) {
-                                    sheetFocusIndex = 0
-                                    activeSheet = ActiveSheet.LANGUAGES
-                                } else {
-                                    setting?.let(onCycleSetting)
+                                when (setting) {
+                                    PlayerSetting.LANGUAGE_FILTER -> {
+                                        sheetFocusIndex = 0
+                                        activeSheet = ActiveSheet.LANGUAGES
+                                    }
+                                    PlayerSetting.SLEEP_TIMER -> {
+                                        onSetSleepTimer?.invoke(sleepTimerMode.next())
+                                    }
+                                    else -> setting?.let(onCycleSetting)
                                 }
                                 true
                             }
@@ -439,15 +685,31 @@ fun MinimalGlassOverlay(
                                 onToggleLanguage(LANGUAGE_OPTIONS.getOrNull(sheetFocusIndex - 1)?.code)
                                 true
                             }
+                            !hudVisible && upNextCardVisible -> {
+                                if (upNextFocusPlay) {
+                                    upNextTriggered = true
+                                    effectivePlayNext?.invoke()
+                                } else {
+                                    upNextCancelled = true
+                                }
+                                true
+                            }
                             !hudVisible && skipPillActive -> {
-                                onSeekAbsolute(nextChapter.timeSec)
-                                skipPillChapter = null
+                                activeSkipSegment?.let { seg ->
+                                    seekAbsoluteWithTracking(seg.endMs / 1000.0)
+                                    dismissedSkipSegmentId = seg.id
+                                }
+                                true
+                            }
+                            !hudVisible && rebufferRescueVisible -> {
+                                showRebufferRescue = false
+                                openSourcesSheet()
                                 true
                             }
                             !hudVisible -> {
                                 onTogglePlayPause()
                                 focusOnTimeline = false
-                                focusedPillIndex = 0
+                                focusedPill = HudPill.PLAY
                                 bumpHud()
                                 true
                             }
@@ -457,20 +719,29 @@ fun MinimalGlassOverlay(
                                 true
                             }
                             else -> {
-                                val hasChapters = state.chapters.isNotEmpty()
-                                when (focusedPillIndex) {
-                                    0 -> onTogglePlayPause()
-                                    1 -> {
-                                        openTrackSheet(ActiveSheet.SUBTITLES)
+                                when (focusedPill) {
+                                    HudPill.PLAY -> onTogglePlayPause()
+                                    HudPill.VOICE -> {
+                                        hudVisible = false
+                                        onVoiceClick?.invoke()
+                                        return@onPreviewKeyEvent true
                                     }
-                                    2 -> {
-                                        openTrackSheet(ActiveSheet.AUDIO)
+                                    HudPill.SUBTITLES -> openTrackSheet(ActiveSheet.SUBTITLES)
+                                    HudPill.AUDIO -> openTrackSheet(ActiveSheet.AUDIO)
+                                    HudPill.SOURCES -> openSourcesSheet()
+                                    HudPill.CHAPTERS -> {
+                                        if (state.chapters.isNotEmpty()) {
+                                            sheetFocusIndex = currentChapterIdx.coerceAtLeast(0)
+                                            activeSheet = ActiveSheet.CHAPTERS
+                                        }
                                     }
-                                    3 -> {
-                                        sheetFocusIndex = if (hasChapters) currentChapterIdx.coerceAtLeast(0) else 0
-                                        activeSheet = if (hasChapters) ActiveSheet.CHAPTERS else ActiveSheet.SETTINGS
+                                    HudPill.CAST -> {
+                                        if (castMembers.isNotEmpty()) {
+                                            sheetFocusIndex = 0
+                                            activeSheet = ActiveSheet.CAST
+                                        }
                                     }
-                                    4 -> {
+                                    HudPill.SETTINGS -> {
                                         sheetFocusIndex = 0
                                         activeSheet = ActiveSheet.SETTINGS
                                     }
@@ -521,8 +792,8 @@ fun MinimalGlassOverlay(
                 .align(Alignment.TopEnd)
                 .padding(top = 36.dp, end = 48.dp)
         ) {
-            val fpsText = if (state.fps > 0.1) String.format("%.3f fps", state.fps) else ""
-            val brText = if (state.bitrateMbps > 0.1) String.format("%.1f Mbps", state.bitrateMbps) else ""
+            val fpsText = if (state.fps > 0.1) String.format(Locale.US, "%.3f fps", state.fps) else ""
+            val brText = if (state.bitrateMbps > 0.1) String.format(Locale.US, "%.1f Mbps", state.bitrateMbps) else ""
             val dropsText = "drops: ${state.droppedFrames}"
             val res = if (state.videoWidth > 0) "${state.videoWidth}x${state.videoHeight}" else state.resolutionBadge
             val decoder = state.decoderName.ifBlank { state.hwdecMode }
@@ -641,8 +912,27 @@ fun MinimalGlassOverlay(
                         overflow = TextOverflow.Ellipsis
                     )
                     Spacer(modifier = Modifier.height(10.dp))
+                    val speedBadge = if (abs(state.playbackSpeed - 1.0) > 0.01) "${state.playbackSpeed}x" else ""
+                    val nightBadge = if (state.nightMode) "🌙 Night" else ""
+                    val sleepBadge = when (sleepTimerMode) {
+                        SleepTimerMode.OFF -> ""
+                        SleepTimerMode.END_OF_EPISODE -> "🌙 End of Ep"
+                        else -> {
+                            val remMs = sleepTimerRemainingMs ?: sleepTimerMode.durationMs ?: 0L
+                            val mins = ((remMs + 59_999L) / 60_000L).coerceAtLeast(1L)
+                            "🌙 ${mins}m"
+                        }
+                    }
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        listOf(state.resolutionBadge, state.hdrBadge, state.audioBadge, state.engineName)
+                        listOf(
+                            state.resolutionBadge,
+                            state.hdrBadge,
+                            state.audioBadge,
+                            speedBadge,
+                            nightBadge,
+                            sleepBadge,
+                            state.engineName
+                        )
                             .filter { it.isNotBlank() }
                             .forEach { badge ->
                                 GlassBadge(text = badge)
@@ -792,15 +1082,28 @@ fun MinimalGlassOverlay(
                             icon = if (state.isPaused) Icons.Rounded.PlayArrow else Icons.Rounded.Pause,
                             label = if (state.isPaused) "Play" else "Pause",
                             accent = accent,
-                            focused = !focusOnTimeline && activeSheet == ActiveSheet.NONE && focusedPillIndex == 0,
+                            focused = !focusOnTimeline && activeSheet == ActiveSheet.NONE && focusedPill == HudPill.PLAY,
                             onClick = { onTogglePlayPause(); bumpHud() }
                         )
+                        if (onVoiceClick != null) {
+                            Spacer(modifier = Modifier.width(14.dp))
+                            GlassControlPill(
+                                icon = Icons.Rounded.Mic,
+                                label = "Voice",
+                                accent = accent,
+                                focused = !focusOnTimeline && activeSheet == ActiveSheet.NONE && focusedPill == HudPill.VOICE,
+                                onClick = {
+                                    hudVisible = false
+                                    onVoiceClick()
+                                }
+                            )
+                        }
                         Spacer(modifier = Modifier.width(14.dp))
                         GlassControlPill(
                             icon = Icons.Rounded.Subtitles,
                             label = "Subtitles",
                             accent = accent,
-                            focused = !focusOnTimeline && activeSheet == ActiveSheet.NONE && focusedPillIndex == 1,
+                            focused = !focusOnTimeline && activeSheet == ActiveSheet.NONE && focusedPill == HudPill.SUBTITLES,
                             onClick = { openTrackSheet(ActiveSheet.SUBTITLES) }
                         )
                         Spacer(modifier = Modifier.width(14.dp))
@@ -808,17 +1111,37 @@ fun MinimalGlassOverlay(
                             icon = Icons.Rounded.GraphicEq,
                             label = "Audio",
                             accent = accent,
-                            focused = !focusOnTimeline && activeSheet == ActiveSheet.NONE && focusedPillIndex == 2,
+                            focused = !focusOnTimeline && activeSheet == ActiveSheet.NONE && focusedPill == HudPill.AUDIO,
                             onClick = { openTrackSheet(ActiveSheet.AUDIO) }
                         )
                         Spacer(modifier = Modifier.width(14.dp))
+                        if (availableSources.size > 1) {
+                            GlassControlPill(
+                                icon = Icons.Rounded.SwapHoriz,
+                                label = "Sources",
+                                accent = accent,
+                                focused = !focusOnTimeline && activeSheet == ActiveSheet.NONE && focusedPill == HudPill.SOURCES,
+                                onClick = { openSourcesSheet() }
+                            )
+                            Spacer(modifier = Modifier.width(14.dp))
+                        }
                         if (state.chapters.isNotEmpty()) {
                             GlassControlPill(
                                 icon = Icons.AutoMirrored.Rounded.FormatListBulleted,
                                 label = "Chapters",
                                 accent = accent,
-                            focused = !focusOnTimeline && activeSheet == ActiveSheet.NONE && focusedPillIndex == 3,
+                                focused = !focusOnTimeline && activeSheet == ActiveSheet.NONE && focusedPill == HudPill.CHAPTERS,
                                 onClick = { sheetFocusIndex = currentChapterIdx.coerceAtLeast(0); activeSheet = ActiveSheet.CHAPTERS; bumpHud() }
+                            )
+                            Spacer(modifier = Modifier.width(14.dp))
+                        }
+                        if (castMembers.isNotEmpty()) {
+                            GlassControlPill(
+                                icon = Icons.Rounded.People,
+                                label = "Cast",
+                                accent = accent,
+                                focused = !focusOnTimeline && activeSheet == ActiveSheet.NONE && focusedPill == HudPill.CAST,
+                                onClick = { sheetFocusIndex = 0; activeSheet = ActiveSheet.CAST; bumpHud() }
                             )
                             Spacer(modifier = Modifier.width(14.dp))
                         }
@@ -826,7 +1149,7 @@ fun MinimalGlassOverlay(
                             icon = Icons.Rounded.Tune,
                             label = "Settings",
                             accent = accent,
-                            focused = !focusOnTimeline && activeSheet == ActiveSheet.NONE && focusedPillIndex == (if (state.chapters.isNotEmpty()) 4 else 3),
+                            focused = !focusOnTimeline && activeSheet == ActiveSheet.NONE && focusedPill == HudPill.SETTINGS,
                             onClick = { sheetFocusIndex = 0; activeSheet = ActiveSheet.SETTINGS; bumpHud() }
                         )
                     }
@@ -834,26 +1157,198 @@ fun MinimalGlassOverlay(
             }
         }
 
-        // Smart Skip Intro / Credits pill (bottom-right, floats above the timeline)
+        // Smart Skip Intro / Skip Recap floating pill (bottom-right, clears subtitle zone)
         AnimatedVisibility(
-            visible = skipPillActive && activeSheet == ActiveSheet.NONE,
+            visible = skipPillActive && !upNextCardVisible && !hudVisible && activeSheet == ActiveSheet.NONE,
             enter = fadeIn(),
             exit = fadeOut(),
             modifier = Modifier
                 .align(Alignment.BottomEnd)
-                .padding(end = 52.dp, bottom = if (hudVisible) 176.dp else 140.dp) // clears the subtitle zone
+                .padding(end = 52.dp, bottom = 140.dp)
+        ) {
+            val seg = activeSkipSegment
+            Row(
+                modifier = Modifier
+                    .clip(RoundedCornerShape(999.dp))
+                    .background(GlassFillFocused)
+                    .border(1.5.dp, accent.copy(alpha = 0.85f), RoundedCornerShape(999.dp))
+                    .clickable {
+                        if (seg != null) {
+                            seekAbsoluteWithTracking(seg.endMs / 1000.0)
+                            dismissedSkipSegmentId = seg.id
+                        }
+                    }
+                    .padding(horizontal = 22.dp, vertical = 12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Icon(Icons.Rounded.SkipNext, contentDescription = null, tint = Color.White, modifier = Modifier.size(20.dp))
+                Text(
+                    text = seg?.kind?.label ?: SkipSegmentKind.INTRO.label,
+                    color = Color.White,
+                    fontSize = 16.sp,
+                    fontWeight = FontWeight.SemiBold
+                )
+            }
+        }
+
+        // Smart Buffering Rescue pill (bottom-right, opens Switch Source sheet on repeated non-seek rebuffers)
+        AnimatedVisibility(
+            visible = rebufferRescueVisible,
+            enter = fadeIn(),
+            exit = fadeOut(),
+            modifier = Modifier
+                .align(Alignment.BottomEnd)
+                .padding(
+                    end = 52.dp,
+                    bottom = when {
+                        hudVisible -> 220.dp
+                        skipPillActive -> 204.dp
+                        else -> 140.dp
+                    }
+                )
         ) {
             Row(
                 modifier = Modifier
                     .clip(RoundedCornerShape(999.dp))
                     .background(GlassFillFocused)
                     .border(1.5.dp, accent.copy(alpha = 0.85f), RoundedCornerShape(999.dp))
-                    .padding(horizontal = 22.dp, vertical = 12.dp),
+                    .clickable {
+                        showRebufferRescue = false
+                        openSourcesSheet()
+                    }
+                    .padding(horizontal = 20.dp, vertical = 11.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                Icon(Icons.Rounded.SkipNext, contentDescription = null, tint = Color.White, modifier = Modifier.size(20.dp))
-                Text(skipLabel, color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
+                Icon(Icons.Rounded.SwapHoriz, contentDescription = null, tint = Color.White, modifier = Modifier.size(19.dp))
+                Text(
+                    text = "Buffering? Switch to lighter stream →",
+                    color = Color.White,
+                    fontSize = 14.sp,
+                    fontWeight = FontWeight.SemiBold
+                )
+            }
+        }
+
+        // Cancelable 10-second "Up Next" Minimal Glass Card (final 15s or playback end)
+        AnimatedVisibility(
+            visible = upNextCardVisible && !hudVisible,
+            enter = fadeIn(),
+            exit = fadeOut(),
+            modifier = Modifier
+                .align(Alignment.BottomEnd)
+                .padding(end = 52.dp, bottom = 68.dp)
+        ) {
+            Column(
+                modifier = Modifier
+                    .width(370.dp)
+                    .clip(RoundedCornerShape(20.dp))
+                    .background(Color(0xEB0E1016))
+                    .border(1.dp, accent.copy(alpha = 0.45f), RoundedCornerShape(20.dp))
+                    .padding(20.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = "UP NEXT",
+                        color = accent,
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Bold,
+                        letterSpacing = 1.4.sp
+                    )
+                    Text(
+                        text = "Starting in ${upNextCountdownSec}s",
+                        color = Color.White.copy(alpha = 0.72f),
+                        fontSize = 12.sp,
+                        fontFamily = FontFamily.Monospace
+                    )
+                }
+                Text(
+                    text = effectiveNextLabel.orEmpty(),
+                    color = Color.White,
+                    fontSize = 16.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
+                )
+                val countdownFraction = (upNextCountdownSec.toFloat() / UP_NEXT_COUNTDOWN_SECONDS.toFloat()).coerceIn(0f, 1f)
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(3.dp)
+                        .clip(RoundedCornerShape(999.dp))
+                        .background(Color.White.copy(alpha = 0.16f))
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxHeight()
+                            .fillMaxWidth(countdownFraction)
+                            .background(accent)
+                    )
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .weight(1f)
+                            .clip(RoundedCornerShape(999.dp))
+                            .background(if (upNextFocusPlay) Color.White else GlassFill)
+                            .border(
+                                width = if (upNextFocusPlay) 2.dp else 1.dp,
+                                color = if (upNextFocusPlay) Color.White else GlassBorder,
+                                shape = RoundedCornerShape(999.dp)
+                            )
+                            .clickable {
+                                upNextTriggered = true
+                                effectivePlayNext?.invoke()
+                            }
+                            .padding(horizontal = 16.dp, vertical = 10.dp),
+                        horizontalArrangement = Arrangement.Center,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.PlayArrow,
+                            contentDescription = null,
+                            tint = if (upNextFocusPlay) Color.Black else Color.White,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(
+                            text = "Play Now",
+                            color = if (upNextFocusPlay) Color.Black else Color.White,
+                            fontSize = 14.sp,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    }
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .clip(RoundedCornerShape(999.dp))
+                            .background(if (!upNextFocusPlay) GlassFillFocused else GlassFill)
+                            .border(
+                                width = if (!upNextFocusPlay) 2.dp else 1.dp,
+                                color = if (!upNextFocusPlay) GlassBorderFocused else GlassBorder,
+                                shape = RoundedCornerShape(999.dp)
+                            )
+                            .clickable { upNextCancelled = true }
+                            .padding(horizontal = 16.dp, vertical = 10.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = "Cancel",
+                            color = Color.White,
+                            fontSize = 14.sp,
+                            fontWeight = if (!upNextFocusPlay) FontWeight.SemiBold else FontWeight.Medium
+                        )
+                    }
+                }
             }
         }
 
@@ -877,7 +1372,7 @@ fun MinimalGlassOverlay(
             }
         }
 
-        // Minimal Glass Floating Sheet (Subtitles / Audio / Chapters / Settings)
+        // Minimal Glass Floating Sheet (Subtitles / Audio / Sources / Chapters / Settings)
         AnimatedVisibility(
             visible = activeSheet != ActiveSheet.NONE,
             enter = fadeIn(),
@@ -901,16 +1396,24 @@ fun MinimalGlassOverlay(
                             Text("Subtitles", color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
                             Spacer(modifier = Modifier.height(14.dp))
                             GlassSheetList(focusIndex = sheetFocusIndex) {
-                                item {
+                                item(key = "sub-off") {
                                     val noneSelected = state.subtitleTracks.none { it.selected }
                                     GlassSheetRow(
                                         title = "Off",
                                         subtitle = "Disable subtitles",
                                         selected = noneSelected,
-                                        focused = sheetFocusIndex == 0
+                                        focused = sheetFocusIndex == 0,
+                                        onClick = {
+                                            onSelectSubtitle(null)
+                                            activeSheet = ActiveSheet.NONE
+                                            bumpHud()
+                                        }
                                     )
                                 }
-                                itemsIndexed(state.subtitleTracks) { idx, track ->
+                                itemsIndexed(
+                                    items = state.subtitleTracks,
+                                    key = { idx, track -> "sub-${track.id}-$idx" }
+                                ) { idx, track ->
                                     GlassSheetRow(
                                         title = track.title.ifBlank { track.lang.uppercase().ifBlank { "Track ${track.id}" } },
                                         subtitle = listOf(track.lang.uppercase(), track.codec.uppercase()).filter { it.isNotBlank() }.joinToString(" · "),
@@ -920,8 +1423,89 @@ fun MinimalGlassOverlay(
                                             if (track.external) add("EXT")
                                         },
                                         selected = track.selected,
-                                        focused = sheetFocusIndex == idx + 1
+                                        focused = sheetFocusIndex == idx + 1,
+                                        onClick = {
+                                            onSelectSubtitle(track.id)
+                                            activeSheet = ActiveSheet.NONE
+                                            bumpHud()
+                                        }
                                     )
+                                }
+                                if (onSearchOnlineSubtitles != null) {
+                                    val searchRowIdx = state.subtitleTracks.size + 1
+                                    item(key = "sub-search-online") {
+                                        GlassSheetRow(
+                                            title = "Search Online Subtitles...",
+                                            subtitle = "Download & load live",
+                                            badges = listOf("ONLINE"),
+                                            selected = false,
+                                            focused = sheetFocusIndex == searchRowIdx,
+                                            onClick = {
+                                                sheetFocusIndex = 0
+                                                activeSheet = ActiveSheet.ONLINE_SUBTITLES
+                                                onSearchOnlineSubtitles()
+                                                bumpHud()
+                                            }
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    ActiveSheet.ONLINE_SUBTITLES -> {
+                        Column {
+                            Text("Online Subtitles", color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
+                            Spacer(modifier = Modifier.height(14.dp))
+                            when {
+                                isSearchingOnlineSubtitles -> {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth().padding(vertical = 18.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                                    ) {
+                                        CircularProgressIndicator(
+                                            color = Color.White,
+                                            strokeWidth = 2.dp,
+                                            modifier = Modifier.size(20.dp)
+                                        )
+                                        Text(
+                                            text = "Searching online subtitles...",
+                                            color = Color.White.copy(alpha = 0.78f),
+                                            fontSize = 14.sp
+                                        )
+                                    }
+                                }
+                                onlineSubtitles.isEmpty() -> {
+                                    Text(
+                                        text = "No online subtitles found",
+                                        color = Color.White.copy(alpha = 0.6f),
+                                        fontSize = 14.sp
+                                    )
+                                }
+                                else -> {
+                                    GlassSheetList(focusIndex = sheetFocusIndex) {
+                                        itemsIndexed(
+                                            items = onlineSubtitles,
+                                            key = { idx, opt -> "online-sub-${opt.id}-$idx" }
+                                        ) { idx, opt ->
+                                            GlassSheetRow(
+                                                title = opt.label,
+                                                subtitle = listOf(opt.language.uppercase(), opt.source)
+                                                    .filter { it.isNotBlank() }
+                                                    .joinToString(" · "),
+                                                badges = if (opt.isHearingImpaired) listOf("HI") else emptyList(),
+                                                selected = false,
+                                                focused = sheetFocusIndex == idx,
+                                                onClick = {
+                                                    onSelectOnlineSubtitle?.invoke(opt) { uri, label, lang ->
+                                                        onAddAndSelectExternalSubtitle?.invoke(uri, label, lang)
+                                                    }
+                                                    activeSheet = ActiveSheet.NONE
+                                                    bumpHud()
+                                                }
+                                            )
+                                        }
+                                    }
                                 }
                             }
                         }
@@ -934,7 +1518,10 @@ fun MinimalGlassOverlay(
                                 Text("No audio tracks detected", color = Color.White.copy(alpha = 0.6f), fontSize = 14.sp)
                             } else {
                                 GlassSheetList(focusIndex = sheetFocusIndex) {
-                                    itemsIndexed(state.audioTracks) { idx, track ->
+                                    itemsIndexed(
+                                        items = state.audioTracks,
+                                        key = { idx, track -> "audio-${track.id}-$idx" }
+                                    ) { idx, track ->
                                         val chLabel = when (track.channels) {
                                             8 -> "7.1"
                                             6 -> "5.1"
@@ -946,9 +1533,44 @@ fun MinimalGlassOverlay(
                                             title = track.title.ifBlank { langLabel.ifBlank { "Audio ${track.id}" } },
                                             subtitle = listOf(langLabel, track.codec.uppercase(), chLabel).filter { it.isNotBlank() }.joinToString(" · "),
                                             selected = track.selected,
-                                            focused = sheetFocusIndex == idx
+                                            focused = sheetFocusIndex == idx,
+                                            onClick = {
+                                                onSelectAudio(track.id)
+                                                activeSheet = ActiveSheet.NONE
+                                                bumpHud()
+                                            }
                                         )
                                     }
+                                }
+                            }
+                        }
+                    }
+                    ActiveSheet.SOURCES -> {
+                        Column {
+                            Text("Switch Source", color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
+                            Spacer(modifier = Modifier.height(14.dp))
+                            GlassSheetList(focusIndex = sheetFocusIndex) {
+                                itemsIndexed(
+                                    items = availableSources,
+                                    key = { idx, source -> "source-${source.id}-$idx" }
+                                ) { idx, source ->
+                                    val isActive = source.id == activeSourceId
+                                    GlassSheetRow(
+                                        title = source.label,
+                                        subtitle = listOf(source.sizeBadge, source.audioBadge)
+                                            .filter { it.isNotBlank() }
+                                            .joinToString(" · "),
+                                        badges = listOf(source.qualityBadge).filter { it.isNotBlank() },
+                                        selected = isActive,
+                                        focused = sheetFocusIndex == idx,
+                                        onClick = {
+                                            if (!isActive) {
+                                                onSwitchSource?.invoke(source, positionMs)
+                                            }
+                                            activeSheet = ActiveSheet.NONE
+                                            bumpHud()
+                                        }
+                                    )
                                 }
                             }
                         }
@@ -958,13 +1580,120 @@ fun MinimalGlassOverlay(
                             Text("Chapters", color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
                             Spacer(modifier = Modifier.height(14.dp))
                             GlassSheetList(focusIndex = sheetFocusIndex) {
-                                itemsIndexed(state.chapters) { idx, chap ->
+                                itemsIndexed(
+                                    items = state.chapters,
+                                    key = { idx, chap -> "chap-${chap.index}-$idx" }
+                                ) { idx, chap ->
+                                    val isCurrent = idx == currentChapterIdx
                                     GlassSheetRow(
                                         title = chap.title,
                                         subtitle = formatTime(chap.timeSec),
-                                        selected = idx == currentChapterIdx,
-                                        focused = sheetFocusIndex == idx
+                                        badges = if (isCurrent) listOf("NOW") else emptyList(),
+                                        selected = isCurrent,
+                                        focused = sheetFocusIndex == idx,
+                                        onClick = {
+                                            seekAbsoluteWithTracking(chap.timeSec)
+                                            activeSheet = ActiveSheet.NONE
+                                            bumpHud()
+                                        }
                                     )
+                                }
+                            }
+                        }
+                    }
+                    ActiveSheet.CAST -> {
+                        val density = LocalDensity.current
+                        val avatarPx = with(density) { 44.dp.roundToPx().coerceAtLeast(1) }
+                        Column {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text("Cast", color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
+                                GlassBadge(text = "X-RAY")
+                            }
+                            Spacer(modifier = Modifier.height(14.dp))
+                            GlassSheetList(focusIndex = sheetFocusIndex) {
+                                itemsIndexed(
+                                    items = castMembers,
+                                    key = { idx, member -> "cast-${member.name}-$idx" }
+                                ) { idx, member ->
+                                    val focused = sheetFocusIndex == idx
+                                    val imageRequest = remember(context, member.photoUrl, avatarPx) {
+                                        member.photoUrl?.takeIf { it.isNotBlank() }?.let { url ->
+                                            ImageRequest.Builder(context)
+                                                .data(url)
+                                                .size(avatarPx, avatarPx)
+                                                .allowRgb565(true)
+                                                .crossfade(false)
+                                                .memoryCachePolicy(CachePolicy.ENABLED)
+                                                .diskCachePolicy(CachePolicy.ENABLED)
+                                                .build()
+                                        }
+                                    }
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .clip(RoundedCornerShape(12.dp))
+                                            .background(if (focused) Color(0x33FFFFFF) else Color(0x14FFFFFF))
+                                            .border(
+                                                width = if (focused) 1.5.dp else 1.dp,
+                                                color = if (focused) Color.White else Color(0x22FFFFFF),
+                                                shape = RoundedCornerShape(12.dp)
+                                            )
+                                            .clickable {
+                                                sheetFocusIndex = idx
+                                                bumpHud()
+                                            }
+                                            .padding(horizontal = 12.dp, vertical = 10.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                                    ) {
+                                        Box(
+                                            modifier = Modifier
+                                                .size(44.dp)
+                                                .clip(CircleShape)
+                                                .background(Color(0x26FFFFFF))
+                                                .border(1.dp, Color(0x33FFFFFF), CircleShape),
+                                            contentAlignment = Alignment.Center
+                                        ) {
+                                            if (imageRequest != null) {
+                                                AsyncImage(
+                                                    model = imageRequest,
+                                                    contentDescription = member.name,
+                                                    contentScale = ContentScale.Crop,
+                                                    modifier = Modifier.fillMaxSize().clip(CircleShape)
+                                                )
+                                            } else {
+                                                Icon(
+                                                    imageVector = Icons.Rounded.Person,
+                                                    contentDescription = null,
+                                                    tint = Color.White.copy(alpha = 0.72f),
+                                                    modifier = Modifier.size(22.dp)
+                                                )
+                                            }
+                                        }
+                                        Column(modifier = Modifier.weight(1f)) {
+                                            Text(
+                                                text = member.name,
+                                                color = Color.White,
+                                                fontSize = 14.sp,
+                                                fontWeight = if (focused) FontWeight.SemiBold else FontWeight.Medium,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                            if (!member.character.isNullOrBlank()) {
+                                                Text(
+                                                    text = member.character,
+                                                    color = Color.White.copy(alpha = 0.62f),
+                                                    fontSize = 12.sp,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis
+                                                )
+                                            }
+                                        }
+                                    }
                                 }
                             }
                         }
@@ -974,13 +1703,30 @@ fun MinimalGlassOverlay(
                             Text("Player Settings", color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
                             Spacer(modifier = Modifier.height(14.dp))
                             GlassSheetList(focusIndex = sheetFocusIndex) {
-                                itemsIndexed(state.supportedSettings) { idx, setting ->
+                                itemsIndexed(
+                                    items = state.supportedSettings,
+                                    key = { _, setting -> "setting-${setting.name}" }
+                                ) { idx, setting ->
                                     val (value, on) = when (setting) {
+                                        PlayerSetting.NIGHT_MODE ->
+                                            (if (state.nightMode) "On · Dialogue Boost + Dim Subs" else "Off") to state.nightMode
+                                        PlayerSetting.SLEEP_TIMER -> {
+                                            val label = when (sleepTimerMode) {
+                                                SleepTimerMode.OFF -> "Off"
+                                                SleepTimerMode.END_OF_EPISODE -> "End of Episode"
+                                                else -> {
+                                                    val remMs = sleepTimerRemainingMs ?: sleepTimerMode.durationMs ?: 0L
+                                                    val mins = ((remMs + 59_999L) / 60_000L).coerceAtLeast(1L)
+                                                    "${mins} min"
+                                                }
+                                            }
+                                            label to (sleepTimerMode != SleepTimerMode.OFF)
+                                        }
                                         PlayerSetting.ENGINE -> engineLabel(state.engineName) to false
                                         PlayerSetting.LANGUAGE_FILTER -> formatLanguageFilter(state.preferredLanguages) to false
                                         PlayerSetting.SUB_SIZE -> state.subSize to false
                                         PlayerSetting.SUB_BRIGHTNESS -> state.subBrightness to false
-                                        PlayerSetting.SUB_DELAY -> String.format("%+.1fs", state.subDelaySec) to false
+                                        PlayerSetting.SUB_DELAY -> String.format(Locale.US, "%+.1fs", state.subDelaySec) to false
                                         PlayerSetting.SPEED -> "${state.playbackSpeed}x" to false
                                         PlayerSetting.ASPECT -> state.aspectMode to false
                                         PlayerSetting.HWDEC -> state.hwdecMode to false
@@ -993,7 +1739,26 @@ fun MinimalGlassOverlay(
                                         }
                                         PlayerSetting.STATS -> (if (state.showStats) "On" else "Off") to state.showStats
                                     }
-                                    GlassSheetRow(setting.label, value, on, sheetFocusIndex == idx)
+                                    GlassSheetRow(
+                                        title = setting.label,
+                                        subtitle = value,
+                                        selected = on,
+                                        focused = sheetFocusIndex == idx,
+                                        onClick = {
+                                            sheetFocusIndex = idx
+                                            when (setting) {
+                                                PlayerSetting.LANGUAGE_FILTER -> {
+                                                    sheetFocusIndex = 0
+                                                    activeSheet = ActiveSheet.LANGUAGES
+                                                }
+                                                PlayerSetting.SLEEP_TIMER -> {
+                                                    onSetSleepTimer?.invoke(sleepTimerMode.next())
+                                                }
+                                                else -> onCycleSetting(setting)
+                                            }
+                                            bumpHud()
+                                        }
+                                    )
                                 }
                             }
                         }
@@ -1003,20 +1768,33 @@ fun MinimalGlassOverlay(
                             Text("Language Filter", color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
                             Spacer(modifier = Modifier.height(14.dp))
                             GlassSheetList(focusIndex = sheetFocusIndex) {
-                                item {
+                                item(key = "lang-all") {
                                     GlassSheetRow(
                                         title = "All Languages",
                                         subtitle = "Show every audio & subtitle track",
                                         selected = state.preferredLanguages.isEmpty(),
-                                        focused = sheetFocusIndex == 0
+                                        focused = sheetFocusIndex == 0,
+                                        onClick = {
+                                            sheetFocusIndex = 0
+                                            onToggleLanguage(null)
+                                            bumpHud()
+                                        }
                                     )
                                 }
-                                itemsIndexed(LANGUAGE_OPTIONS) { idx, option ->
+                                itemsIndexed(
+                                    items = LANGUAGE_OPTIONS,
+                                    key = { _, option -> "lang-${option.code}" }
+                                ) { idx, option ->
                                     GlassSheetRow(
                                         title = option.label,
                                         subtitle = option.code.uppercase(),
                                         selected = option.code in state.preferredLanguages,
-                                        focused = sheetFocusIndex == idx + 1
+                                        focused = sheetFocusIndex == idx + 1,
+                                        onClick = {
+                                            sheetFocusIndex = idx + 1
+                                            onToggleLanguage(option.code)
+                                            bumpHud()
+                                        }
                                     )
                                 }
                             }
@@ -1039,11 +1817,15 @@ private fun BoxScope.ComposeSubtitles(state: PlayerUiState, liftForHud: Boolean)
     val bottomPad by androidx.compose.animation.core.animateDpAsState(
         if (liftForHud) 200.dp else 54.dp, animationSpec = tween(250), label = "subLift"
     )
-    val color = Color(
-        android.graphics.Color.parseColor(
-            SUB_BRIGHTNESS.firstOrNull { it.first == state.subBrightness }?.second ?: SUB_BRIGHTNESS.first().second
+    val color = if (state.nightMode) {
+        Color(NIGHT_MODE_SUB_COLOR_INT)
+    } else {
+        Color(
+            android.graphics.Color.parseColor(
+                SUB_BRIGHTNESS.firstOrNull { it.first == state.subBrightness }?.second ?: SUB_BRIGHTNESS.first().second
+            )
         )
-    )
+    }
     if (state.activeSubtitleImages.isNotEmpty()) {
         BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
             val videoSize = media3VideoSize(state, maxWidth.value, maxHeight.value)
@@ -1067,7 +1849,8 @@ private fun BoxScope.ComposeSubtitles(state: PlayerUiState, liftForHud: Boolean)
                     bitmap = img.bitmap.asImageBitmap(),
                     contentDescription = null,
                     modifier = Modifier
-                        .offset(x = originX + videoWidth * img.x, y = y.coerceAtLeast(0.dp))
+                        .align(AbsoluteAlignment.TopLeft)
+                        .absoluteOffset(x = originX + videoWidth * img.x, y = y.coerceAtLeast(0.dp))
                         .size(w, h)
                 )
             }
@@ -1175,7 +1958,8 @@ private fun GlassSheetRow(
     subtitle: String,
     selected: Boolean,
     focused: Boolean,
-    badges: List<String> = emptyList()
+    badges: List<String> = emptyList(),
+    onClick: (() -> Unit)? = null
 ) {
     Row(
         modifier = Modifier
@@ -1187,6 +1971,7 @@ private fun GlassSheetRow(
                 color = if (focused) Color.White else Color(0x22FFFFFF),
                 shape = RoundedCornerShape(12.dp)
             )
+            .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
             .padding(horizontal = 14.dp, vertical = 11.dp),
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically
@@ -1236,7 +2021,7 @@ private fun formatTime(seconds: Double): String {
     val h = total / 3600
     val m = (total % 3600) / 60
     val s = total % 60
-    return if (h > 0) String.format("%d:%02d:%02d", h, m, s) else String.format("%02d:%02d", m, s)
+    return if (h > 0) String.format(Locale.US, "%d:%02d:%02d", h, m, s) else String.format(Locale.US, "%02d:%02d", m, s)
 }
 
 private val EndsAt12h = DateTimeFormatter.ofPattern("h:mm a")

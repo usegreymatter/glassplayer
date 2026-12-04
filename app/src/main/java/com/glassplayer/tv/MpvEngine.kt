@@ -32,16 +32,22 @@ class MpvEngine(
 
     @Volatile private var isInitialized = false
     @Volatile private var released = false
+    private var initStarted = false
     private var hasLoadedFile = false
-    private var fileLoadedSuccessfully = false
+    @Volatile private var fileLoadedSuccessfully = false
     @Volatile private var currentSurface: Surface? = null
+    private var pendingSurfaceSize: Pair<Int, Int>? = null
     private var lastPosUpdateMs: Long = 0L
     private var lastAppliedFps: Float = 0f
-    private var allAudio: List<MediaTrack> = emptyList()
-    private var allSubs: List<MediaTrack> = emptyList()
+    @Volatile private var allAudio: List<MediaTrack> = emptyList()
+    @Volatile private var allSubs: List<MediaTrack> = emptyList()
 
     private val cleanInitialTitle = cleanTitle(request.title)
     private val probeScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val mainScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    private val prepDeferred: Deferred<Pair<String?, String?>> = probeScope.async {
+        prepareSubtitleFontsDir() to prepareCaBundlePath()
+    }
     @Volatile private var probeResult: MkvProbe.Result? = null
     private val prefs = PlayerPrefs(context)
 
@@ -49,13 +55,15 @@ class MpvEngine(
         PlayerUiState(
             engineName = ENGINE_MPV,
             supportedSettings = MPV_SETTINGS,
-            title = cleanInitialTitle.ifBlank { "Now Playing" },
+            title = cleanInitialTitle.ifBlank { titleFromUrl(request.url).ifBlank { "Now Playing" } },
             isBuffering = true,
             hwdecMode = prefs.hwdecMode,
             aspectMode = prefs.aspectMode,
             subSize = prefs.subSize,
             subBrightness = prefs.subBrightness,
             preferredLanguages = prefs.preferredLanguages,
+            nightMode = prefs.nightMode,
+            dialogueBoost = prefs.dialogueBoost || prefs.nightMode,
             audioPassthrough = prefs.audioPassthrough,
             isPaused = startHandoff.isPaused,
             subDelaySec = startHandoff.subDelaySec,
@@ -66,10 +74,12 @@ class MpvEngine(
     override val state: StateFlow<PlayerUiState> = _state.asStateFlow()
 
     init {
-        if (cleanInitialTitle.isBlank()) probeScope.launch {
-            probeResult = MkvProbe.probe(context, request.url)
-            val title = cleanTitle(probeResult?.httpFilename).ifBlank { titleFromUrl(request.url) }
-                .ifBlank { cleanTitle(probeResult?.title) }
+        if (cleanInitialTitle.isBlank() && !isAdaptive(request.mimeType, request.url)) probeScope.launch {
+            val httpName = MkvProbe.probeFilenameOnly(request.url)
+            if (httpName != null) {
+                probeResult = MkvProbe.Result(title = null, chapters = emptyList(), httpFilename = httpName)
+            }
+            val title = cleanTitle(httpName).ifBlank { titleFromUrl(request.url) }
             if (isActive && title.isNotBlank()) _state.update { it.copy(title = title) }
         }
     }
@@ -82,6 +92,20 @@ class MpvEngine(
             MPVLib.setOptionString("vo", "gpu")
             return
         }
+        if (initStarted) return
+        initStarted = true
+        mainScope.launch {
+            val (fontsDir, caBundle) = prepDeferred.await()
+            val activeSurface = currentSurface
+            if (released || activeSurface == null || !activeSurface.isValid) {
+                initStarted = false
+                return@launch
+            }
+            initMpv(activeSurface, fontsDir, caBundle)
+        }
+    }
+
+    private fun initMpv(surface: Surface, fontsDir: String?, caBundle: String?) {
         try {
             MPVLib.create(context)
 
@@ -124,25 +148,28 @@ class MpvEngine(
             MPVLib.setOptionString("slang", langPreference(startHandoff.subLang, prefs.preferredLanguages, null))
             if (startHandoff.subtitlesOff) MPVLib.setOptionString("sid", "no")
 
-            // Fast startup + generous cache + silent Wi-Fi auto-reconnect for 4K Remuxes
+            // Fast startup + wire-efficient cache + silent Wi-Fi auto-reconnect for 4K Remuxes
             MPVLib.setOptionString("cache", "yes")
             MPVLib.setOptionString("cache-pause-initial", "yes")
             MPVLib.setOptionString("cache-pause-wait", "1")
-            MPVLib.setOptionString("demuxer-max-bytes", "150MiB")
-            MPVLib.setOptionString("demuxer-max-back-bytes", "50MiB")
+            MPVLib.setOptionString("demuxer-max-bytes", "48MiB")
+            MPVLib.setOptionString("demuxer-max-back-bytes", "16MiB")
             MPVLib.setOptionString("demuxer-readahead-secs", "25")
             MPVLib.setOptionString("network-timeout", "30")
             MPVLib.setOptionString("stream-lavf-o", "reconnect=1,reconnect_streamed=1,reconnect_on_network_error=1,reconnect_delay_max=5")
 
             // libmpv on Android has no fontconfig, so libass needs an explicit fonts dir or text never renders
-            prepareSubtitleFontsDir()?.let { dir ->
+            fontsDir?.let { dir ->
                 MPVLib.setOptionString("sub-fonts-dir", dir)
                 MPVLib.setOptionString("osd-fonts-dir", dir)
                 MPVLib.setOptionString("sub-font", "Roboto")
             }
             MPVLib.setOptionString("sub-auto", "fuzzy")
             MPVLib.setOptionString("sub-font-size", subFontSize(_state.value.subSize).toString())
-            MPVLib.setOptionString("sub-color", subColor(_state.value.subBrightness))
+            MPVLib.setOptionString(
+                "sub-color",
+                if (_state.value.nightMode) NIGHT_MODE_SUB_COLOR_HEX else subColor(_state.value.subBrightness)
+            )
             MPVLib.setOptionString("sub-border-size", "2.5")
             MPVLib.setOptionString("sub-border-color", "#CC000000")
             MPVLib.setOptionString("sub-shadow-offset", "1")
@@ -150,7 +177,6 @@ class MpvEngine(
 
             // Misc & network compatibility (export Android's system CA store so GnuTLS verifies HTTPS)
             MPVLib.setOptionString("ytdl", "no")
-            val caBundle = prepareCaBundlePath()
             if (caBundle != null) {
                 MPVLib.setOptionString("tls-ca-file", caBundle)
                 MPVLib.setOptionString("tls-verify", "yes")
@@ -194,6 +220,7 @@ class MpvEngine(
 
             isInitialized = true
 
+            pendingSurfaceSize?.let { (w, h) -> setProp("android-surface-size", "${w}x$h") }
             applyAspect(_state.value.aspectMode)
 
             if (request.url.isNotBlank() && !hasLoadedFile) {
@@ -217,7 +244,9 @@ class MpvEngine(
 
     /** Tells vo/gpu the real buffer size after a surface/layout size change. */
     override fun onSurfaceSizeChanged(width: Int, height: Int) {
-        if (!isInitialized || width <= 0 || height <= 0) return
+        if (width <= 0 || height <= 0) return
+        pendingSurfaceSize = width to height
+        if (!isInitialized) return
         setProp("android-surface-size", "${width}x$height")
     }
 
@@ -234,7 +263,7 @@ class MpvEngine(
 
     override fun togglePlayPause() {
         if (!isInitialized) return
-        MPVLib.setPropertyBoolean("pause", !_state.value.isPaused)
+        MPVLib.command(arrayOf("cycle", "pause"))
     }
 
     override fun setPaused(paused: Boolean) {
@@ -249,7 +278,8 @@ class MpvEngine(
 
     override fun seekAbsolute(seconds: Double) {
         if (!isInitialized) return
-        val clamped = seconds.coerceIn(0.0, _state.value.durationSec.coerceAtLeast(0.0))
+        val durSec = _state.value.durationSec
+        val clamped = if (durSec > 0.0) seconds.coerceIn(0.0, durSec) else seconds.coerceAtLeast(0.0)
         MPVLib.command(arrayOf("seek", clamped.toString(), "absolute+keyframes"))
     }
 
@@ -263,6 +293,37 @@ class MpvEngine(
         if (!isInitialized) return
         if (trackId == null) MPVLib.setPropertyString("sid", "no") else MPVLib.setPropertyInt("sid", trackId)
         refreshTracksAndMetadata()
+    }
+
+    override fun addAndSelectExternalSubtitle(uri: String, label: String, language: String?) {
+        if (!isInitialized || released || uri.isBlank()) return
+        val pathOrUri = if (uri.startsWith("file://")) android.net.Uri.parse(uri).path ?: uri else uri
+        try {
+            MPVLib.command(arrayOf("sub-add", pathOrUri, "select", label, language.orEmpty()))
+            refreshTracksAndMetadata()
+        } catch (e: Exception) {
+            Log.w(TAG, "addAndSelectExternalSubtitle failed for $uri", e)
+        }
+    }
+
+    override fun setPlaybackSpeed(speed: Double) {
+        if (!isInitialized || released) return
+        val clamped = speed.coerceIn(0.25, 4.0)
+        MPVLib.setPropertyDouble("speed", clamped)
+        _state.update { it.copy(playbackSpeed = clamped) }
+    }
+
+    override fun setNightMode(enabled: Boolean) {
+        if (released) return
+        prefs.nightMode = enabled
+        val targetColor = if (enabled) NIGHT_MODE_SUB_COLOR_HEX else subColor(_state.value.subBrightness)
+        setProp("sub-color", targetColor)
+        _state.update {
+            it.copy(
+                nightMode = enabled,
+                dialogueBoost = prefs.dialogueBoost || enabled
+            )
+        }
     }
 
     override fun adjustSubDelay(deltaSec: Double) {
@@ -287,6 +348,8 @@ class MpvEngine(
     override fun cycleSetting(setting: PlayerSetting) {
         val cur = _state.value
         when (setting) {
+            PlayerSetting.NIGHT_MODE -> setNightMode(!cur.nightMode)
+            PlayerSetting.SLEEP_TIMER -> Unit // managed by MainActivity / MinimalGlassOverlay
             PlayerSetting.ENGINE -> Unit // MainActivity swaps engines
             PlayerSetting.LANGUAGE_FILTER -> Unit // the overlay opens the Languages sheet instead
             PlayerSetting.SUB_SIZE -> {
@@ -297,16 +360,14 @@ class MpvEngine(
             }
             PlayerSetting.SUB_BRIGHTNESS -> {
                 val next = SUB_BRIGHTNESS.nextAfter { it.first == cur.subBrightness }.first
-                setProp("sub-color", subColor(next))
+                if (!cur.nightMode) setProp("sub-color", subColor(next))
                 prefs.subBrightness = next
                 _state.update { it.copy(subBrightness = next) }
             }
             PlayerSetting.SUB_DELAY -> adjustSubDelay(-_state.value.subDelaySec)
             PlayerSetting.SPEED -> {
-                if (!isInitialized) return
                 val next = PLAYBACK_SPEEDS.nextAfter { kotlin.math.abs(it - cur.playbackSpeed) < 0.05 }
-                MPVLib.setPropertyDouble("speed", next)
-                _state.update { it.copy(playbackSpeed = next) }
+                setPlaybackSpeed(next)
             }
             PlayerSetting.ASPECT -> {
                 val next = ASPECT_MODES.nextAfter { it == cur.aspectMode }
@@ -441,33 +502,43 @@ class MpvEngine(
         }
     }
 
-    override fun getPositionMs(): Long = (_state.value.positionSec * 1000.0).toLong().coerceAtLeast(0L)
+    override fun getPositionMs(): Long {
+        if (isInitialized && !released) {
+            try {
+                MPVLib.getPropertyDouble("time-pos")?.let { return (it * 1000.0).toLong().coerceAtLeast(0L) }
+            } catch (_: Exception) {
+            }
+        }
+        return (_state.value.positionSec * 1000.0).toLong().coerceAtLeast(0L)
+    }
     override fun getDurationMs(): Long = (_state.value.durationSec * 1000.0).toLong().coerceAtLeast(0L)
 
     override fun release() {
+        mainScope.cancel()
         probeScope.cancel()
         if (released) return
         released = true
         currentSurface = null
         if (!isInitialized) return
+        isInitialized = false
         try {
             MPVLib.removeObserver(this)
             MPVLib.detachSurface()
             MPVLib.destroy()
         } catch (e: Exception) {
             Log.w(TAG, "Error releasing MPV", e)
-        } finally {
-            isInitialized = false
         }
     }
 
     override fun event(eventId: Int) {
+        if (released || !isInitialized) return
         when (eventId) {
             MPVLib.MPV_EVENT_FILE_LOADED -> {
                 fileLoadedSuccessfully = true
                 _state.update { it.copy(isBuffering = false, errorMessage = null) }
+                val subAddFlag = if (startHandoff.subtitlesOff) "cached" else "auto"
                 request.externalSubtitles.filter { it.isNotBlank() }.forEach { subUrl ->
-                    MPVLib.command(arrayOf("sub-add", subUrl, "auto"))
+                    MPVLib.command(arrayOf("sub-add", subUrl, subAddFlag))
                 }
                 startHandoff.mpvAudioId?.let { MPVLib.setPropertyInt("aid", it) }
                 startHandoff.mpvSubtitleId?.let { MPVLib.setPropertyInt("sid", it) }
@@ -477,7 +548,7 @@ class MpvEngine(
             MPVLib.MPV_EVENT_AUDIO_RECONFIG -> refreshTracksAndMetadata()
             MPVLib.MPV_EVENT_PLAYBACK_RESTART -> _state.update { it.copy(isBuffering = false) }
             MPVLib.MPV_EVENT_END_FILE -> {
-                if (released) return
+                if (released || !isInitialized) return
                 if (MPVLib.getPropertyBoolean("eof-reached") == true) {
                     _state.update { it.copy(hasEnded = true, isBuffering = false) }
                 } else {
@@ -492,10 +563,12 @@ class MpvEngine(
     override fun eventProperty(property: String) {}
 
     override fun eventProperty(property: String, value: Double) {
+        if (released || !isInitialized) return
         when (property) {
             "time-pos" -> {
                 val now = System.currentTimeMillis()
-                if (now - lastPosUpdateMs >= 250L) {
+                val cur = _state.value
+                if (now - lastPosUpdateMs >= 250L || cur.isPaused || kotlin.math.abs(value - cur.positionSec) > 1.0) {
                     lastPosUpdateMs = now
                     _state.update { it.copy(positionSec = value) }
                 }
@@ -510,6 +583,7 @@ class MpvEngine(
     }
 
     override fun eventProperty(property: String, value: Boolean) {
+        if (released || !isInitialized) return
         when (property) {
             "eof-reached" -> if (value && !released && fileLoadedSuccessfully) {
                 _state.update { it.copy(hasEnded = true, isBuffering = false) }
@@ -520,6 +594,7 @@ class MpvEngine(
     }
 
     override fun eventProperty(property: String, value: Long) {
+        if (released || !isInitialized) return
         when (property) {
             "cache-buffering-state" -> _state.update { it.copy(bufferPercent = value.toInt()) }
             "track-list/count" -> refreshTracksAndMetadata()
@@ -534,6 +609,7 @@ class MpvEngine(
     }
 
     override fun eventProperty(property: String, value: String) {
+        if (released || !isInitialized) return
         when (property) {
             "aid", "sid" -> refreshTracksAndMetadata()
             "video-params/gamma", "video-params/primaries" -> updateHdrBadge()
@@ -558,7 +634,7 @@ class MpvEngine(
     }
 
     private fun updateHdrBadge() {
-        if (!isInitialized) return
+        if (released || !isInitialized) return
         val gamma = MPVLib.getPropertyString("video-params/gamma")?.lowercase().orEmpty()
         val primaries = MPVLib.getPropertyString("video-params/primaries")?.lowercase().orEmpty()
         val badge = when {
@@ -571,7 +647,7 @@ class MpvEngine(
     }
 
     private fun refreshTracksAndMetadata() {
-        if (!isInitialized) return
+        if (released || !isInitialized) return
         try {
             val trackCount = MPVLib.getPropertyInt("track-list/count") ?: 0
             val audio = mutableListOf<MediaTrack>()

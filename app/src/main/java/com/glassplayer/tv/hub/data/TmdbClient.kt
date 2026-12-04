@@ -1,0 +1,709 @@
+package com.glassplayer.tv.hub.data
+
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import org.json.JSONArray
+import org.json.JSONObject
+import java.io.IOException
+import java.net.URLEncoder
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.TimeUnit
+
+/**
+ * TMDB v3 REST client backed by the shared [HubHttpClient] (HTTP/2 + transparent gzip + disk cache),
+ * with 10-minute in-memory LRU caching and single-flight request deduplication.
+ * Supports both v3 API keys (?api_key=...) and v4 Read Access Tokens (Authorization: Bearer ...).
+ */
+class TmdbClient(
+    private val apiKeyProvider: () -> String?,
+    private val baseUrl: String = BASE_URL,
+    httpClient: OkHttpClient? = null
+) {
+    constructor(keyStore: SecureKeyStore) : this({ keyStore.getTmdbApiKey() })
+
+    private val client: OkHttpClient = (httpClient ?: HubHttpClient.shared)
+        .newBuilder()
+        .connectTimeout(CONNECT_TIMEOUT_MS.toLong(), TimeUnit.MILLISECONDS)
+        .readTimeout(READ_TIMEOUT_MS.toLong(), TimeUnit.MILLISECONDS)
+        .build()
+
+    private data class CacheEntry(val body: String, val storedAtMs: Long)
+
+    private val responseCache = object : LinkedHashMap<String, CacheEntry>(MAX_CACHE_ENTRIES, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, CacheEntry>?): Boolean =
+            size > MAX_CACHE_ENTRIES
+    }
+
+    private val inFlightRequests = ConcurrentHashMap<String, CompletableDeferred<String>>()
+
+    fun clearCache() {
+        synchronized(responseCache) {
+            responseCache.clear()
+        }
+    }
+
+    suspend fun trending(
+        mediaType: String = "all",
+        timeWindow: String = "week",
+        page: Int = 1
+    ): List<MediaItemMeta> = withContext(Dispatchers.IO) {
+        val safeType = when (mediaType.lowercase()) {
+            "movie", "tv", "all" -> mediaType.lowercase()
+            else -> "all"
+        }
+        val safeWindow = if (timeWindow.equals("day", ignoreCase = true)) "day" else "week"
+        val json = getJson("/trending/$safeType/$safeWindow", mapOf("page" to page.toString()))
+        parseResultsArray(json.optJSONArray("results"), defaultMediaType = if (safeType == "all") null else safeType)
+    }
+
+    suspend fun movieDetails(
+        tmdbId: Int,
+        watchRegion: String = "US"
+    ): MediaDetailsResult = withContext(Dispatchers.IO) {
+        val json = getJson(
+            "/movie/$tmdbId",
+            mapOf("append_to_response" to "external_ids,recommendations,similar,watch/providers,credits,videos")
+        )
+        val meta = parseDetailsItem(json, mediaType = "movie", watchRegion = watchRegion)
+        val recs = parseResultsArray(json.optJSONObject("recommendations")?.optJSONArray("results"), "movie")
+        val similar = parseResultsArray(json.optJSONObject("similar")?.optJSONArray("results"), "movie")
+        val creditsObj = json.optJSONObject("credits")
+        val cast = parseCast(creditsObj?.optJSONArray("cast"))
+        val director = parseDirector(json, creditsObj, mediaType = "movie")
+        val trailerKey = parseTrailerYoutubeKey(json.optJSONObject("videos")?.optJSONArray("results"))
+        val collObj = json.optJSONObject("belongs_to_collection")
+        val collectionId = collObj?.optInt("id", -1)?.takeIf { it > 0 }
+        val collectionName = collObj?.optString("name")?.trim()?.takeIf { it.isNotEmpty() && it != "null" }
+        MediaDetailsResult(
+            meta = meta,
+            recommendations = recs,
+            similar = similar,
+            director = director,
+            cast = cast,
+            trailerYoutubeKey = trailerKey,
+            collectionId = collectionId,
+            collectionName = collectionName
+        )
+    }
+
+    suspend fun tvDetails(
+        tmdbId: Int,
+        watchRegion: String = "US"
+    ): MediaDetailsResult = withContext(Dispatchers.IO) {
+        val json = getJson(
+            "/tv/$tmdbId",
+            mapOf("append_to_response" to "external_ids,recommendations,similar,watch/providers,credits,videos")
+        )
+        val meta = parseDetailsItem(json, mediaType = "tv", watchRegion = watchRegion)
+        val recs = parseResultsArray(json.optJSONObject("recommendations")?.optJSONArray("results"), "tv")
+        val similar = parseResultsArray(json.optJSONObject("similar")?.optJSONArray("results"), "tv")
+        val seasons = parseSeasons(json.optJSONArray("seasons"))
+        val creditsObj = json.optJSONObject("credits")
+        val cast = parseCast(creditsObj?.optJSONArray("cast"))
+        val director = parseDirector(json, creditsObj, mediaType = "tv")
+        val trailerKey = parseTrailerYoutubeKey(json.optJSONObject("videos")?.optJSONArray("results"))
+        val lastEpObj = json.optJSONObject("last_episode_to_air")
+        val latestAiredSeason = if (lastEpObj != null && lastEpObj.has("season_number") && !lastEpObj.isNull("season_number")) {
+            lastEpObj.optInt("season_number", -1).takeIf { it >= 0 }
+        } else null
+        val latestAiredEpisode = if (lastEpObj != null && lastEpObj.has("episode_number") && !lastEpObj.isNull("episode_number")) {
+            lastEpObj.optInt("episode_number", -1).takeIf { it > 0 }
+        } else null
+        MediaDetailsResult(
+            meta = meta,
+            recommendations = recs,
+            similar = similar,
+            seasons = seasons,
+            numberOfSeasons = json.optInt("number_of_seasons", seasons.size),
+            director = director,
+            cast = cast,
+            trailerYoutubeKey = trailerKey,
+            latestAiredSeason = latestAiredSeason,
+            latestAiredEpisode = latestAiredEpisode
+        )
+    }
+
+    suspend fun getCollection(collectionId: Int): CollectionInfo? = withContext(Dispatchers.IO) {
+        if (collectionId <= 0) return@withContext null
+        runCatching {
+            val json = getJson("/collection/$collectionId")
+            val id = json.optInt("id", collectionId)
+            val name = json.optString("name").trim().ifEmpty { "Collection" }
+            val parts = parseResultsArray(json.optJSONArray("parts"), defaultMediaType = "movie")
+                .sortedWith(
+                    compareBy<MediaItemMeta> { it.year ?: Int.MAX_VALUE }
+                        .thenBy { it.tmdbId }
+                )
+            CollectionInfo(id = id, name = name, parts = parts)
+        }.getOrNull()
+    }
+
+    suspend fun getLatestAiredEpisode(tvTmdbId: Int): Pair<Int, Int>? {
+        if (tvTmdbId <= 0) return null
+        val details = runCatching { tvDetails(tvTmdbId) }.getOrNull() ?: return null
+        val season = details.latestAiredSeason ?: return null
+        val episode = details.latestAiredEpisode ?: return null
+        return season to episode
+    }
+
+    suspend fun getPersonCredits(personId: Int): List<MediaItemMeta> = withContext(Dispatchers.IO) {
+        if (personId <= 0) return@withContext emptyList()
+        val json = getJson("/person/$personId/combined_credits")
+        data class RankedCredit(
+            val meta: MediaItemMeta,
+            val popularity: Double,
+            val voteCount: Int
+        )
+
+        val merged = LinkedHashMap<String, RankedCredit>()
+
+        fun absorb(arr: JSONArray?, requireDirector: Boolean) {
+            if (arr == null) return
+            for (i in 0 until arr.length()) {
+                val obj = arr.optJSONObject(i) ?: continue
+                if (requireDirector && !obj.optString("job").equals("Director", ignoreCase = true)) {
+                    continue
+                }
+                val mediaType = obj.optString("media_type").lowercase()
+                if (mediaType != "movie" && mediaType != "tv") continue
+                val meta = parseSingleMediaResult(obj, mediaType) ?: continue
+                if (meta.tmdbId <= 0) continue
+                val key = "${meta.mediaType}:${meta.tmdbId}"
+                val popularity = obj.optDouble("popularity", 0.0)
+                val voteCount = obj.optInt("vote_count", 0)
+                val existing = merged[key]
+                if (existing == null || popularity > existing.popularity ||
+                    (popularity == existing.popularity && voteCount > existing.voteCount)
+                ) {
+                    merged[key] = RankedCredit(meta, popularity, voteCount)
+                }
+            }
+        }
+
+        absorb(json.optJSONArray("cast"), requireDirector = false)
+        absorb(json.optJSONArray("crew"), requireDirector = true)
+
+        merged.values
+            .sortedWith(
+                compareByDescending<RankedCredit> { it.popularity }
+                    .thenByDescending { it.voteCount }
+                    .thenByDescending { it.meta.rating }
+            )
+            .take(24)
+            .map { it.meta }
+    }
+
+    suspend fun getTvShowSeasonCount(
+        tvTmdbId: Int,
+        watchRegion: String = "US"
+    ): Int = tvDetails(tvTmdbId, watchRegion).numberOfSeasons
+
+    suspend fun seasonEpisodes(
+        tvTmdbId: Int,
+        seasonNumber: Int
+    ): List<TvEpisodeMeta> = withContext(Dispatchers.IO) {
+        val json = getJson("/tv/$tvTmdbId/season/$seasonNumber")
+        val arr = json.optJSONArray("episodes") ?: return@withContext emptyList()
+        buildList(arr.length()) {
+            for (i in 0 until arr.length()) {
+                val obj = arr.optJSONObject(i) ?: continue
+                add(
+                    TvEpisodeMeta(
+                        tmdbId = obj.optInt("id", 0),
+                        seasonNumber = obj.optInt("season_number", seasonNumber),
+                        episodeNumber = obj.optInt("episode_number", i + 1),
+                        title = obj.optString("name", "Episode ${i + 1}"),
+                        overview = obj.optString("overview", ""),
+                        stillPath = obj.optString("still_path").takeIf { it.isNotBlank() && it != "null" },
+                        airDate = obj.optString("air_date").takeIf { it.isNotBlank() && it != "null" },
+                        runtimeMin = obj.optInt("runtime", -1).takeIf { it > 0 },
+                        rating = obj.optDouble("vote_average", 0.0)
+                    )
+                )
+            }
+        }
+    }
+
+    suspend fun searchMulti(
+        query: String,
+        page: Int = 1
+    ): List<MediaItemMeta> = withContext(Dispatchers.IO) {
+        val clean = query.trim()
+        if (clean.isEmpty()) return@withContext emptyList()
+        val json = getJson(
+            "/search/multi",
+            mapOf(
+                "query" to clean,
+                "include_adult" to "false",
+                "page" to page.toString()
+            )
+        )
+        parseMultiSearchResults(json.optJSONArray("results"))
+    }
+
+    suspend fun discoverByProvider(
+        provider: StreamingProvider,
+        mediaType: String = "movie",
+        watchRegion: String = "US",
+        genreId: Int? = null,
+        genreName: String? = null,
+        minYear: Int? = null,
+        maxYear: Int? = null,
+        minRating: Double? = null,
+        maxRuntimeMin: Int? = null,
+        sortBy: String = "popularity.desc",
+        page: Int = 1,
+        withGenres: String? = null,
+        withOriginalLanguage: String? = null
+    ): List<MediaItemMeta> = withContext(Dispatchers.IO) {
+        val safeType = if (mediaType.equals("tv", ignoreCase = true)) "tv" else "movie"
+        val resolvedGenres = resolveGenresParam(withGenres, genreId, genreName, safeType)
+        val params = linkedMapOf(
+            "sort_by" to sortBy,
+            "include_adult" to "false",
+            "page" to page.toString(),
+            "watch_region" to watchRegion.uppercase()
+        )
+        provider.tmdbProviderId?.let { params["with_watch_providers"] = it.toString() }
+        resolvedGenres?.let { params["with_genres"] = it }
+        minRating?.let { params["vote_average.gte"] = it.toString() }
+        maxRuntimeMin?.let { params["with_runtime.lte"] = it.toString() }
+        withOriginalLanguage?.trim()?.lowercase()?.takeIf { it.length == 2 }?.let {
+            params["with_original_language"] = it
+        }
+
+        if (safeType == "movie") {
+            minYear?.let { params["primary_release_date.gte"] = "$it-01-01" }
+            maxYear?.let { params["primary_release_date.lte"] = "$it-12-31" }
+        } else {
+            minYear?.let { params["first_air_date.gte"] = "$it-01-01" }
+            maxYear?.let { params["first_air_date.lte"] = "$it-12-31" }
+        }
+
+        val json = getJson("/discover/$safeType", params)
+        val items = parseResultsArray(json.optJSONArray("results"), defaultMediaType = safeType)
+        if (provider != StreamingProvider.ALL) {
+            items.map { item ->
+                if (provider in item.providers) item else item.copy(providers = item.providers + provider)
+            }
+        } else {
+            items
+        }
+    }
+
+    suspend fun findByImdbId(imdbId: String): MediaItemMeta? = withContext(Dispatchers.IO) {
+        val clean = imdbId.trim()
+        if (clean.isEmpty()) return@withContext null
+        val json = getJson("/find/$clean", mapOf("external_source" to "imdb_id"))
+        val movie = parseResultsArray(json.optJSONArray("movie_results"), "movie").firstOrNull()
+        if (movie != null) return@withContext movie.copy(imdbId = clean)
+        val tv = parseResultsArray(json.optJSONArray("tv_results"), "tv").firstOrNull()
+        tv?.copy(imdbId = clean)
+    }
+
+    private suspend fun getJson(path: String, queryParams: Map<String, String> = emptyMap()): JSONObject {
+        val rawKey = apiKeyProvider()?.trim()
+            ?.takeIf { it.isNotEmpty() }
+            ?: throw IOException("TMDB API key is not configured.")
+
+        val cacheKey = buildString {
+            append(path)
+            if (queryParams.isNotEmpty()) {
+                append('?')
+                queryParams.entries.sortedBy { it.key }.joinTo(this, "&") { "${it.key}=${it.value}" }
+            }
+        }
+        val now = System.currentTimeMillis()
+        synchronized(responseCache) {
+            val cached = responseCache[cacheKey]
+            if (cached != null && now - cached.storedAtMs < CACHE_TTL_MS) {
+                return JSONObject(cached.body)
+            }
+        }
+
+        // Single-flight deduplication: coalesce concurrent identical GET requests into one network call.
+        val newDeferred = CompletableDeferred<String>()
+        val existing = inFlightRequests.putIfAbsent(cacheKey, newDeferred)
+        if (existing != null) {
+            return JSONObject(existing.await())
+        }
+
+        return try {
+            val isBearer = rawKey.startsWith("eyJ") && rawKey.count { it == '.' } >= 2
+            val params = LinkedHashMap(queryParams)
+            if (!isBearer) {
+                params["api_key"] = rawKey
+            }
+            val queryString = params.entries.joinToString("&") { (k, v) ->
+                "${URLEncoder.encode(k, "UTF-8")}=${URLEncoder.encode(v, "UTF-8")}"
+            }
+            val fullUrl = if (queryString.isEmpty()) "$baseUrl$path" else "$baseUrl$path?$queryString"
+
+            val reqBuilder = Request.Builder()
+                .url(fullUrl)
+                .get()
+                .header("Accept", "application/json")
+            if (isBearer) {
+                reqBuilder.header("Authorization", "Bearer $rawKey")
+            }
+
+            val body = client.newCall(reqBuilder.build()).execute().use { resp ->
+                val text = resp.body?.string().orEmpty()
+                if (!resp.isSuccessful) {
+                    throw IOException("TMDB HTTP ${resp.code}: ${text.take(200)}")
+                }
+                text
+            }
+            val parsed = JSONObject(body)
+            synchronized(responseCache) {
+                responseCache[cacheKey] = CacheEntry(body, System.currentTimeMillis())
+            }
+            newDeferred.complete(body)
+            parsed
+        } catch (t: Throwable) {
+            newDeferred.completeExceptionally(t)
+            throw t
+        } finally {
+            inFlightRequests.remove(cacheKey, newDeferred)
+        }
+    }
+
+    private fun parseMultiSearchResults(arr: JSONArray?): List<MediaItemMeta> {
+        if (arr == null) return emptyList()
+        val dedup = LinkedHashMap<String, MediaItemMeta>()
+        for (i in 0 until arr.length()) {
+            val obj = arr.optJSONObject(i) ?: continue
+            val mediaType = obj.optString("media_type").lowercase()
+            when (mediaType) {
+                "movie", "tv" -> {
+                    parseSingleMediaResult(obj, mediaType)?.let { item ->
+                        dedup.putIfAbsent("${item.mediaType}:${item.tmdbId}", item)
+                    }
+                }
+                "person" -> {
+                    val knownFor = obj.optJSONArray("known_for") ?: continue
+                    for (k in 0 until knownFor.length()) {
+                        val kfObj = knownFor.optJSONObject(k) ?: continue
+                        val kfType = kfObj.optString("media_type").lowercase()
+                        if (kfType == "movie" || kfType == "tv") {
+                            parseSingleMediaResult(kfObj, kfType)?.let { item ->
+                                dedup.putIfAbsent("${item.mediaType}:${item.tmdbId}", item)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        return dedup.values.toList()
+    }
+
+    private fun parseResultsArray(arr: JSONArray?, defaultMediaType: String?): List<MediaItemMeta> {
+        if (arr == null) return emptyList()
+        return buildList(arr.length()) {
+            for (i in 0 until arr.length()) {
+                val obj = arr.optJSONObject(i) ?: continue
+                val mediaType = (defaultMediaType ?: obj.optString("media_type")).lowercase()
+                if (mediaType != "movie" && mediaType != "tv") continue
+                parseSingleMediaResult(obj, mediaType)?.let { add(it) }
+            }
+        }
+    }
+
+    private fun parseSingleMediaResult(obj: JSONObject, mediaType: String): MediaItemMeta? {
+        val title = if (mediaType == "tv") {
+            obj.optString("name").ifBlank { obj.optString("original_name") }
+        } else {
+            obj.optString("title").ifBlank { obj.optString("original_title") }
+        }
+        if (title.isBlank()) return null
+
+        val dateStr = if (mediaType == "tv") obj.optString("first_air_date") else obj.optString("release_date")
+        val year = dateStr.take(4).toIntOrNull()
+        val genreIds = obj.optJSONArray("genre_ids")
+        val genres = buildList {
+            if (genreIds != null) {
+                for (g in 0 until genreIds.length()) {
+                    GENRE_ID_TO_NAME[genreIds.optInt(g)]?.let { add(it) }
+                }
+            }
+        }
+        return MediaItemMeta(
+            tmdbId = obj.optInt("id"),
+            imdbId = null,
+            mediaType = mediaType,
+            title = title,
+            year = year,
+            overview = obj.optString("overview", ""),
+            rating = obj.optDouble("vote_average", 0.0),
+            runtimeMin = null,
+            posterPath = obj.optString("poster_path").takeIf { it.isNotBlank() && it != "null" },
+            backdropPath = obj.optString("backdrop_path").takeIf { it.isNotBlank() && it != "null" },
+            genres = genres
+        )
+    }
+
+    private fun parseDetailsItem(obj: JSONObject, mediaType: String, watchRegion: String): MediaItemMeta {
+        val title = if (mediaType == "tv") {
+            obj.optString("name").ifBlank { obj.optString("original_name") }
+        } else {
+            obj.optString("title").ifBlank { obj.optString("original_title") }
+        }
+        val dateStr = if (mediaType == "tv") obj.optString("first_air_date") else obj.optString("release_date")
+        val year = dateStr.take(4).toIntOrNull()
+
+        val externalIds = obj.optJSONObject("external_ids")
+        val imdbId = (externalIds?.optString("imdb_id") ?: obj.optString("imdb_id"))
+            .takeIf { it.isNotBlank() && it != "null" }
+
+        val runtimeMin = if (mediaType == "tv") {
+            val runtimes = obj.optJSONArray("episode_run_time")
+            if (runtimes != null && runtimes.length() > 0) runtimes.optInt(0).takeIf { it > 0 } else null
+        } else {
+            obj.optInt("runtime", -1).takeIf { it > 0 }
+        }
+
+        val genresArr = obj.optJSONArray("genres")
+        val genres = buildList {
+            if (genresArr != null) {
+                for (i in 0 until genresArr.length()) {
+                    val name = genresArr.optJSONObject(i)?.optString("name")
+                    if (!name.isNullOrBlank()) add(name)
+                }
+            }
+        }
+
+        val providers = parseWatchProviders(obj.optJSONObject("watch/providers"), watchRegion)
+
+        return MediaItemMeta(
+            tmdbId = obj.optInt("id"),
+            imdbId = imdbId,
+            mediaType = mediaType,
+            title = title,
+            year = year,
+            overview = obj.optString("overview", ""),
+            rating = obj.optDouble("vote_average", 0.0),
+            runtimeMin = runtimeMin,
+            posterPath = obj.optString("poster_path").takeIf { it.isNotBlank() && it != "null" },
+            backdropPath = obj.optString("backdrop_path").takeIf { it.isNotBlank() && it != "null" },
+            genres = genres,
+            providers = providers
+        )
+    }
+
+    private fun parseWatchProviders(wpObj: JSONObject?, watchRegion: String): List<StreamingProvider> {
+        val results = wpObj?.optJSONObject("results") ?: return emptyList()
+        val regionObj = results.optJSONObject(watchRegion.uppercase())
+            ?: results.optJSONObject("US")
+            ?: return emptyList()
+        val found = linkedSetOf<StreamingProvider>()
+        for (bucket in listOf("flatrate", "free", "ads")) {
+            val arr = regionObj.optJSONArray(bucket) ?: continue
+            for (i in 0 until arr.length()) {
+                val id = arr.optJSONObject(i)?.optInt("provider_id", -1) ?: -1
+                StreamingProvider.fromTmdbId(id)?.let { found.add(it) }
+            }
+        }
+        return found.toList()
+    }
+
+    private fun parseCast(arr: JSONArray?): List<CastMember> {
+        if (arr == null) return emptyList()
+        data class OrderedCast(val order: Int, val index: Int, val member: CastMember)
+        val items = ArrayList<OrderedCast>(arr.length())
+        for (i in 0 until arr.length()) {
+            val obj = arr.optJSONObject(i) ?: continue
+            val personId = obj.optInt("id", -1)
+            val name = obj.optString("name").trim()
+            if (personId <= 0 || name.isEmpty()) continue
+            val character = obj.optString("character").trim().takeIf { it.isNotEmpty() && it != "null" }
+            val profilePath = obj.optString("profile_path").takeIf { it.isNotBlank() && it != "null" }
+            val order = if (obj.has("order") && !obj.isNull("order")) obj.optInt("order", Int.MAX_VALUE) else Int.MAX_VALUE
+            items += OrderedCast(
+                order = order,
+                index = i,
+                member = CastMember(
+                    personId = personId,
+                    name = name,
+                    character = character,
+                    profilePath = profilePath
+                )
+            )
+        }
+        return items
+            .sortedWith(compareBy<OrderedCast> { it.order }.thenBy { it.index })
+            .distinctBy { it.member.personId }
+            .take(10)
+            .map { it.member }
+    }
+
+    private fun parseDirector(
+        rootObj: JSONObject,
+        creditsObj: JSONObject?,
+        mediaType: String
+    ): String? {
+        if (mediaType.equals("tv", ignoreCase = true)) {
+            val createdBy = rootObj.optJSONArray("created_by")
+            if (createdBy != null && createdBy.length() > 0) {
+                val creators = buildList {
+                    for (i in 0 until createdBy.length()) {
+                        val name = createdBy.optJSONObject(i)?.optString("name")?.trim()
+                        if (!name.isNullOrEmpty() && name != "null") add(name)
+                    }
+                }.distinct().take(2)
+                if (creators.isNotEmpty()) return creators.joinToString(", ")
+            }
+        }
+        val crew = creditsObj?.optJSONArray("crew") ?: return null
+        val directors = buildList {
+            for (i in 0 until crew.length()) {
+                val obj = crew.optJSONObject(i) ?: continue
+                if (obj.optString("job").equals("Director", ignoreCase = true)) {
+                    val name = obj.optString("name").trim()
+                    if (name.isNotEmpty() && name != "null") add(name)
+                }
+            }
+        }.distinct().take(2)
+        return directors.takeIf { it.isNotEmpty() }?.joinToString(", ")
+    }
+
+    private fun parseTrailerYoutubeKey(arr: JSONArray?): String? {
+        if (arr == null) return null
+        data class VideoHit(val key: String, val priority: Int)
+        var best: VideoHit? = null
+        for (i in 0 until arr.length()) {
+            val obj = arr.optJSONObject(i) ?: continue
+            val site = obj.optString("site")
+            if (!site.equals("YouTube", ignoreCase = true)) continue
+            val key = obj.optString("key").trim()
+            if (key.isEmpty() || key == "null") continue
+            val type = obj.optString("type")
+            val official = obj.optBoolean("official", false)
+            val priority = when {
+                type.equals("Trailer", ignoreCase = true) && official -> 0
+                type.equals("Trailer", ignoreCase = true) -> 1
+                type.equals("Teaser", ignoreCase = true) && official -> 2
+                type.equals("Teaser", ignoreCase = true) -> 3
+                else -> continue
+            }
+            if (best == null || priority < best.priority) {
+                best = VideoHit(key, priority)
+                if (priority == 0) break
+            }
+        }
+        return best?.key
+    }
+
+    private fun parseSeasons(arr: JSONArray?): List<TvSeasonSummary> {
+        if (arr == null) return emptyList()
+        return buildList(arr.length()) {
+            for (i in 0 until arr.length()) {
+                val obj = arr.optJSONObject(i) ?: continue
+                val num = obj.optInt("season_number", -1)
+                if (num < 0) continue
+                add(
+                    TvSeasonSummary(
+                        seasonNumber = num,
+                        name = obj.optString("name", "Season $num"),
+                        episodeCount = obj.optInt("episode_count", 0),
+                        posterPath = obj.optString("poster_path").takeIf { it.isNotBlank() && it != "null" },
+                        airDate = obj.optString("air_date").takeIf { it.isNotBlank() && it != "null" }
+                    )
+                )
+            }
+        }
+    }
+
+    companion object {
+        private const val BASE_URL = "https://api.themoviedb.org/3"
+        private const val CONNECT_TIMEOUT_MS = 10_000
+        private const val READ_TIMEOUT_MS = 15_000
+        private const val CACHE_TTL_MS = 10L * 60L * 1000L // 10 minutes
+        private const val MAX_CACHE_ENTRIES = 128
+
+        val GENRE_ID_TO_NAME: Map<Int, String> = mapOf(
+            28 to "Action",
+            12 to "Adventure",
+            16 to "Animation",
+            35 to "Comedy",
+            80 to "Crime",
+            99 to "Documentary",
+            18 to "Drama",
+            10751 to "Family",
+            14 to "Fantasy",
+            36 to "History",
+            27 to "Horror",
+            10402 to "Music",
+            9648 to "Mystery",
+            10749 to "Romance",
+            878 to "Sci-Fi",
+            10770 to "TV Movie",
+            53 to "Thriller",
+            10752 to "War",
+            37 to "Western",
+            10759 to "Action & Adventure",
+            10762 to "Kids",
+            10765 to "Sci-Fi & Fantasy",
+            10768 to "War & Politics"
+        )
+
+        fun resolveGenresParam(
+            withGenres: String?,
+            genreId: Int?,
+            genreName: String?,
+            mediaType: String = "movie"
+        ): String? {
+            val ids = linkedSetOf<Int>()
+            genreId?.let { ids.add(it) }
+            val rawSources = listOfNotNull(withGenres, genreName)
+            for (src in rawSources) {
+                for (token in src.split(',', '/', '&', '+')) {
+                    val trimmed = token.trim()
+                    if (trimmed.isEmpty()) continue
+                    trimmed.toIntOrNull()?.let {
+                        ids.add(it)
+                    } ?: run {
+                        genreIdForName(trimmed, mediaType)?.let { ids.add(it) }
+                        // Also handle space-separated compound genres like "sci-fi thriller"
+                        if (' ' in trimmed) {
+                            for (word in trimmed.split(' ')) {
+                                genreIdForName(word, mediaType)?.let { ids.add(it) }
+                            }
+                        }
+                    }
+                }
+            }
+            return ids.takeIf { it.isNotEmpty() }?.joinToString(",")
+        }
+
+        fun genreIdForName(name: String?, mediaType: String = "movie"): Int? {
+            val clean = name?.trim()?.lowercase() ?: return null
+            if (clean.isEmpty()) return null
+            val isTv = mediaType.equals("tv", ignoreCase = true)
+            return when {
+                clean.contains("sci-fi") || clean.contains("scifi") || clean.contains("science fiction") ->
+                    if (isTv) 10765 else 878
+                clean.contains("action") -> if (isTv) 10759 else 28
+                clean.contains("adventure") -> if (isTv) 10759 else 12
+                clean.contains("animat") -> 16
+                clean.contains("comed") -> 35
+                clean.contains("crime") -> 80
+                clean.contains("doc") -> 99
+                clean.contains("drama") -> 18
+                clean.contains("family") -> 10751
+                clean.contains("fantasy") -> if (isTv) 10765 else 14
+                clean.contains("history") -> 36
+                clean.contains("horror") -> 27
+                clean.contains("music") -> 10402
+                clean.contains("mystery") -> 9648
+                clean.contains("romance") -> 10749
+                clean.contains("thriller") -> 53
+                clean.contains("war") -> if (isTv) 10768 else 10752
+                clean.contains("western") -> 37
+                else -> GENRE_ID_TO_NAME.entries.firstOrNull { it.value.equals(clean, ignoreCase = true) }?.key
+            }
+        }
+    }
+}

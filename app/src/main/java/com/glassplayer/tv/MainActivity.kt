@@ -45,6 +45,11 @@ import androidx.core.graphics.ColorUtils
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
+import com.glassplayer.tv.hub.ui.GlassHubNavHost
+import com.glassplayer.tv.hub.ui.HubPlaybackSession
+import com.glassplayer.tv.hub.ui.HubViewModel
+import com.glassplayer.tv.hub.voice.ActiveMovieContext
+import com.glassplayer.tv.hub.voice.MediaKind
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.suspendCancellableCoroutine
@@ -53,6 +58,9 @@ import kotlin.coroutines.resume
 class MainActivity : ComponentActivity() {
 
     private var activeEngine: PlayerEngine? = null
+    private var activeHubViewModel: HubViewModel? = null
+    private var activeHubProgressFlush: (() -> Unit)? = null
+    private var pendingSourceSwitchHandoff: Pair<String, EngineHandoff>? = null
     private val prefs by lazy { PlayerPrefs(this) }
 
     // Adaptive Cinema Glass: tiny PixelCopy samples run off the main thread, only while chrome is visible
@@ -104,6 +112,7 @@ class MainActivity : ComponentActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
+        pendingSourceSwitchHandoff = null
         activeEngine?.release()
         activeEngine = null
         renderIntent(intent)
@@ -150,15 +159,69 @@ class MainActivity : ComponentActivity() {
         val launchKey = Any()
         setContent {
             key(launchKey) {
-                var request by remember(mediaUrl) {
-                    mutableStateOf(MediaRequest(mediaUrl, title, mimeType, subs.distinct()))
-                }
-                if (request.url.isNotBlank()) {
-                    PlayerScreen(request, startPosMs)
+                if (mediaUrl.isNotBlank()) {
+                    // External Player Mode (Stremio, Kodi, File Managers via ACTION_VIEW) — 100% intact
+                    val request = remember(mediaUrl) {
+                        MediaRequest(mediaUrl, title, mimeType, subs.distinct())
+                    }
+                    PlayerScreen(
+                        request = request,
+                        startPosMs = startPosMs,
+                        onExitEngine = { engine -> finishWithProgress(engine) }
+                    )
                 } else {
-                    MinimalGlassHome(
-                        onLaunchSample = {
-                            request = MediaRequest("https://test-streams.mux.dev/x36xhzz/x36xhzz.m3u8", "Big Buck Bunny (HLS Test)")
+                    // TV Launcher Mode — Minimal Glass TV Hub
+                    val hubViewModel = remember { HubViewModel(applicationContext) }
+                    DisposableEffect(hubViewModel) {
+                        activeHubViewModel = hubViewModel
+                        onDispose {
+                            if (activeHubViewModel === hubViewModel) activeHubViewModel = null
+                            hubViewModel.close()
+                        }
+                    }
+                    GlassHubNavHost(
+                        viewModel = hubViewModel,
+                        renderPlayer = { session, voiceOverlayVisible, pendingSceneSeekSec, externalSkipSegments, onlineSubtitles, isSearchingOnlineSubtitles, onConsumeSceneSeek, onVoiceFromPlayer, onProgressSnapshot, onSwitchSource, onPlayNextEpisode, onSearchOnlineSubtitles, onSelectOnlineSubtitle, onUserTrackChoiceChanged, onEngineHandoffProvider, onExitPlayer ->
+                            PlayerScreen(
+                                request = session.request,
+                                startPosMs = session.startPosMs,
+                                hubSession = session,
+                                voiceOverlayVisible = voiceOverlayVisible,
+                                pendingSceneSeekSec = pendingSceneSeekSec,
+                                onConsumeSceneSeek = onConsumeSceneSeek,
+                                onTriggerPendingSceneQuery = { durSec, chapters ->
+                                    hubViewModel.triggerPendingSceneJumpIfNeeded(session, durSec, chapters)
+                                },
+                                onVoiceFromPlayer = onVoiceFromPlayer,
+                                onProgressSnapshot = onProgressSnapshot,
+                                onUpNextClick = if (session.nextEpisode != null) onPlayNextEpisode else null,
+                                availableSources = session.availableSources,
+                                activeSourceId = session.activeSourceId,
+                                onSwitchSource = onSwitchSource,
+                                nextEpisodeLabel = session.upNextLabel,
+                                onPlayNextEpisode = if (session.nextEpisode != null) ({ onPlayNextEpisode(false) }) else null,
+                                externalSkipSegments = externalSkipSegments,
+                                onlineSubtitles = onlineSubtitles,
+                                isSearchingOnlineSubtitles = isSearchingOnlineSubtitles,
+                                onSearchOnlineSubtitles = onSearchOnlineSubtitles,
+                                onSelectOnlineSubtitle = onSelectOnlineSubtitle,
+                                initialPlaybackSpeed = session.initialPlaybackSpeed,
+                                initialSubDelaySec = session.initialSubDelaySec,
+                                castMembers = session.castMembers,
+                                preferredShowAudioLang = session.preferredShowAudioLang,
+                                preferredShowSubLang = session.preferredShowSubLang,
+                                preferredShowSubsOff = session.preferredShowSubsOff,
+                                onUserTrackChoiceChanged = onUserTrackChoiceChanged,
+                                onEngineHandoffProvider = onEngineHandoffProvider,
+                                onExitEngine = { engine ->
+                                    onProgressSnapshot(
+                                        engine.getPositionMs(),
+                                        engine.getDurationMs(),
+                                        engine.state.value.hasEnded
+                                    )
+                                    onExitPlayer()
+                                }
+                            )
                         }
                     )
                 }
@@ -167,12 +230,66 @@ class MainActivity : ComponentActivity() {
     }
 
     @Composable
-    private fun PlayerScreen(request: MediaRequest, startPosMs: Long) {
+    private fun PlayerScreen(
+        request: MediaRequest,
+        startPosMs: Long,
+        hubSession: HubPlaybackSession? = null,
+        voiceOverlayVisible: Boolean = false,
+        pendingSceneSeekSec: Double? = null,
+        onConsumeSceneSeek: () -> Unit = {},
+        onTriggerPendingSceneQuery: ((Double, List<MediaChapter>) -> Unit)? = null,
+        onVoiceFromPlayer: ((ActiveMovieContext?, List<MediaChapter>) -> Unit)? = null,
+        onProgressSnapshot: ((Long, Long, Boolean) -> Unit)? = null,
+        onUpNextClick: ((Boolean) -> Unit)? = null,
+        availableSources: List<SwitchableSource> = emptyList(),
+        activeSourceId: String? = null,
+        onSwitchSource: ((SwitchableSource, Long) -> Unit)? = null,
+        nextEpisodeLabel: String? = null,
+        onPlayNextEpisode: (() -> Unit)? = null,
+        externalSkipSegments: List<SkippableSegment> = emptyList(),
+        onlineSubtitles: List<OnlineSubtitleOption> = emptyList(),
+        isSearchingOnlineSubtitles: Boolean = false,
+        onSearchOnlineSubtitles: (() -> Unit)? = null,
+        onSelectOnlineSubtitle: ((OnlineSubtitleOption, onLoaded: (uri: String, label: String, lang: String?) -> Unit) -> Unit)? = null,
+        initialPlaybackSpeed: Double = 1.0,
+        initialSubDelaySec: Double = 0.0,
+        castMembers: List<XRayCastMember> = emptyList(),
+        preferredShowAudioLang: String? = null,
+        preferredShowSubLang: String? = null,
+        preferredShowSubsOff: Boolean = false,
+        onUserTrackChoiceChanged: ((audioLang: String?, subLang: String?, subsOff: Boolean) -> Unit)? = null,
+        onEngineHandoffProvider: ((() -> EngineHandoff)?) -> Unit = {},
+        onExitEngine: (PlayerEngine) -> Unit = { finishWithProgress(it) }
+    ) {
         var session by remember(request) {
-            mutableStateOf(EngineSession(0, prefs.engine, EngineHandoff(positionMs = startPosMs)))
+            val carried = pendingSourceSwitchHandoff
+                ?.takeIf { (targetId, _) -> targetId == activeSourceId }
+                ?.second
+                ?.also { pendingSourceSwitchHandoff = null }
+            val initialHandoff = if (carried != null) {
+                carried.copy(
+                    positionMs = startPosMs.takeIf { it > 0L } ?: carried.positionMs,
+                    media3Overrides = emptyList(),
+                    mpvAudioId = null,
+                    mpvSubtitleId = null
+                )
+            } else {
+                EngineHandoff(
+                    positionMs = startPosMs,
+                    playbackSpeed = initialPlaybackSpeed,
+                    audioLang = preferredShowAudioLang?.takeIf { it.isNotBlank() },
+                    subLang = if (preferredShowSubsOff) null else preferredShowSubLang?.takeIf { it.isNotBlank() },
+                    subtitlesOff = preferredShowSubsOff,
+                    subDelaySec = initialSubDelaySec
+                )
+            }
+            mutableStateOf(EngineSession(0, prefs.engine, initialHandoff))
         }
         var engineToast by remember { mutableStateOf<String?>(null) }
         var engineToastNonce by remember { mutableIntStateOf(0) }
+        var sleepTimerMode by remember { mutableStateOf(SleepTimerMode.OFF) }
+        var sleepTimerRemainingMs by remember { mutableStateOf<Long?>(null) }
+        var sleepTimerTriggered by remember { mutableStateOf(false) }
 
         // Releases the running engine first (libmpv is a process singleton), then starts the other one
         // at the same position with the same speed and track languages.
@@ -187,6 +304,10 @@ class MainActivity : ComponentActivity() {
 
         val engine: PlayerEngine = remember(session) {
             val s = session
+            // Release any prior engine BEFORE creating a new one so two MpvEngine instances never
+            // race on the process-wide MPVLib singleton during key(session) hot-swaps or next-episode.
+            activeEngine?.release()
+            activeEngine = null
             when (s.kind) {
                 ENGINE_MPV -> MpvEngine(applicationContext, request, s.handoff)
                 else -> Media3Engine(applicationContext, request, s.handoff) { handoff ->
@@ -196,12 +317,14 @@ class MainActivity : ComponentActivity() {
         }
 
         DisposableEffect(engine) {
+            onEngineHandoffProvider { engine.handoff() }
             val ownsFocus = !engine.handlesAudioFocus
             if (ownsFocus) {
                 val granted = audioManager.requestAudioFocus(audioFocusRequest)
                 android.util.Log.i("GlassPlayerAudio", "Audio focus request result=$granted")
             }
             onDispose {
+                onEngineHandoffProvider(null)
                 if (ownsFocus) audioManager.abandonAudioFocusRequest(audioFocusRequest)
                 engine.release()
                 if (activeEngine === engine) activeEngine = null
@@ -216,21 +339,135 @@ class MainActivity : ComponentActivity() {
         }
 
         val uiState by engine.state.collectAsState()
+        val effectiveNextLabel = nextEpisodeLabel ?: hubSession?.upNextLabel
+        val effectivePlayNext: (() -> Unit)? = when {
+            onPlayNextEpisode != null -> {
+                {
+                    onProgressSnapshot?.invoke(engine.getPositionMs(), engine.getDurationMs(), true)
+                    onPlayNextEpisode()
+                }
+            }
+            onUpNextClick != null -> {
+                {
+                    onProgressSnapshot?.invoke(engine.getPositionMs(), engine.getDurationMs(), true)
+                    onUpNextClick(false)
+                }
+            }
+            else -> null
+        }
 
-        LaunchedEffect(uiState.hasEnded) {
-            if (uiState.hasEnded) finishWithProgress(engine)
+        fun triggerSleepExit() {
+            if (sleepTimerTriggered) return
+            sleepTimerTriggered = true
+            engine.setPaused(true)
+            onProgressSnapshot?.invoke(
+                engine.getPositionMs(),
+                engine.getDurationMs(),
+                engine.state.value.hasEnded
+            )
+            pendingSourceSwitchHandoff = null
+            onExitEngine(engine)
+        }
+
+        val isPausedForSleep by rememberUpdatedState(uiState.isPaused)
+        LaunchedEffect(sleepTimerMode) {
+            val durationMs = sleepTimerMode.durationMs
+            if (durationMs == null) {
+                sleepTimerRemainingMs = null
+                return@LaunchedEffect
+            }
+            var remaining: Long = durationMs
+            sleepTimerRemainingMs = remaining
+            var lastTickMs = android.os.SystemClock.elapsedRealtime()
+            while (isActive && !sleepTimerTriggered) {
+                delay(1_000L)
+                val nowMs = android.os.SystemClock.elapsedRealtime()
+                val elapsedMs = (nowMs - lastTickMs).coerceAtLeast(0L)
+                lastTickMs = nowMs
+                if (isPausedForSleep) continue
+                remaining = (remaining - elapsedMs).coerceAtLeast(0L)
+                sleepTimerRemainingMs = remaining
+                if (remaining <= 0L) {
+                    triggerSleepExit()
+                    break
+                }
+            }
+        }
+
+        LaunchedEffect(uiState.hasEnded, sleepTimerMode) {
+            if (uiState.hasEnded) {
+                if (sleepTimerMode == SleepTimerMode.END_OF_EPISODE) {
+                    triggerSleepExit()
+                } else if (!effectiveNextLabel.isNullOrBlank() && effectivePlayNext != null) {
+                    // Flush watched progress; MinimalGlassOverlay shows the cancelable 10s Up Next card
+                    onProgressSnapshot?.invoke(engine.getPositionMs(), engine.getDurationMs(), true)
+                } else {
+                    onExitEngine(engine)
+                }
+            }
+        }
+
+        // Flush Hub watch progress when Activity pauses (e.g., user presses TV Home button)
+        DisposableEffect(engine, hubSession, onProgressSnapshot) {
+            val flusher: (() -> Unit)? = if (hubSession != null && onProgressSnapshot != null) {
+                {
+                    val dur = engine.getDurationMs()
+                    val pos = engine.getPositionMs()
+                    if (dur > 0L && pos > 0L) {
+                        onProgressSnapshot(pos, dur, engine.state.value.hasEnded)
+                    }
+                }
+            } else null
+            activeHubProgressFlush = flusher
+            onDispose {
+                if (activeHubProgressFlush === flusher) activeHubProgressFlush = null
+            }
+        }
+
+        // Apply scene jump seeks triggered by VoiceOverlay / SceneJumpResolver
+        LaunchedEffect(pendingSceneSeekSec) {
+            val sec = pendingSceneSeekSec ?: return@LaunchedEffect
+            engine.seekAbsolute(sec)
+            engine.setPaused(false)
+            onConsumeSceneSeek()
+        }
+
+        // If launched with a pending voice scene query ("Play Interstellar docking scene"), resolve once duration is ready
+        var pendingSceneTriggered by remember(hubSession) { mutableStateOf(false) }
+        LaunchedEffect(hubSession, uiState.durationSec, uiState.chapters) {
+            if (!pendingSceneTriggered &&
+                hubSession?.pendingSceneQuery != null &&
+                uiState.durationSec > 10.0
+            ) {
+                pendingSceneTriggered = true
+                onTriggerPendingSceneQuery?.invoke(uiState.durationSec, uiState.chapters)
+            }
+        }
+
+        // Periodic watch-progress snapshot every 15s while playing in Hub mode
+        LaunchedEffect(engine, hubSession) {
+            if (hubSession == null || onProgressSnapshot == null) return@LaunchedEffect
+            while (isActive) {
+                delay(15_000)
+                val dur = engine.getDurationMs()
+                val pos = engine.getPositionMs()
+                if (dur > 0L && pos > 0L) {
+                    onProgressSnapshot(pos, dur, false)
+                }
+            }
         }
 
         var surfaceView by remember { mutableStateOf<SurfaceView?>(null) }
         var chromeVisible by remember { mutableStateOf(true) }
         var moodAccent by remember { mutableStateOf(DefaultMoodAccent) }
 
-        // Sample only while HUD/sheet is visible; the loop is cancelled the moment chrome hides
+        // Sample only while HUD/sheet is visible and a video frame is ready; cancelled the moment chrome hides
         val samplerDisabled = remember(engine) { java.util.concurrent.atomic.AtomicBoolean(false) }
         val hdrSurface = uiState.engineName == ENGINE_MEDIA3 && uiState.hdrBadge.isNotBlank()
-        LaunchedEffect(engine, chromeVisible, surfaceView, hdrSurface) {
+        val videoReady = !uiState.isBuffering && uiState.videoWidth > 0
+        LaunchedEffect(engine, chromeVisible, surfaceView, hdrSurface, videoReady) {
             val view = surfaceView ?: return@LaunchedEffect
-            while (chromeVisible && !hdrSurface && !samplerDisabled.get() && isActive) {
+            while (chromeVisible && videoReady && !hdrSurface && !samplerDisabled.get() && isActive) {
                 when (val sample = sampleMoodAccent(view) { samplerDisabled.set(true) }) {
                     is MoodSample.Ok -> moodAccent = sample.color
                     MoodSample.NotReady -> Unit
@@ -254,7 +491,7 @@ class MainActivity : ComponentActivity() {
                     ?.let { (w, h) -> Modifier.requiredSize(w.dp, h.dp) } ?: Modifier.fillMaxSize()
             } else Modifier.fillMaxSize()
 
-            key(session.id) {
+            key(engine) {
                 AndroidView(
                     modifier = videoModifier,
                     factory = { ctx ->
@@ -282,32 +519,131 @@ class MainActivity : ComponentActivity() {
                 onTogglePlayPause = { engine.togglePlayPause() },
                 onSeekRelative = { engine.seekRelative(it) },
                 onSeekAbsolute = { engine.seekAbsolute(it) },
-                onSelectAudio = { engine.selectAudioTrack(it) },
-                onSelectSubtitle = { engine.selectSubtitleTrack(it) },
+                onSelectAudio = { trackId ->
+                    engine.selectAudioTrack(trackId)
+                    val chosenAudioLang = uiState.audioTracks.firstOrNull { it.id == trackId }
+                        ?.lang?.takeIf { it.isNotBlank() }
+                    val currentSub = uiState.subtitleTracks.firstOrNull { it.selected }
+                    onUserTrackChoiceChanged?.invoke(
+                        chosenAudioLang,
+                        currentSub?.lang?.takeIf { it.isNotBlank() },
+                        currentSub == null
+                    )
+                },
+                onSelectSubtitle = { trackId ->
+                    engine.selectSubtitleTrack(trackId)
+                    val currentAudioLang = uiState.audioTracks.firstOrNull { it.selected }
+                        ?.lang?.takeIf { it.isNotBlank() }
+                    if (trackId == null) {
+                        onUserTrackChoiceChanged?.invoke(currentAudioLang, null, true)
+                    } else {
+                        val chosenSubLang = uiState.subtitleTracks.firstOrNull { it.id == trackId }
+                            ?.lang?.takeIf { it.isNotBlank() }
+                        onUserTrackChoiceChanged?.invoke(currentAudioLang, chosenSubLang, false)
+                    }
+                },
                 onCycleSetting = { setting ->
-                    if (setting == PlayerSetting.ENGINE) {
+                    if (setting == PlayerSetting.NIGHT_MODE) {
+                        val next = !uiState.nightMode
+                        if (engine.engineName == ENGINE_MEDIA3 && !prefs.dialogueBoost && !prefs.audioPassthrough) {
+                            prefs.nightMode = next
+                            switchEngine(engine.engineName, engine.handoff(), "Night Mode: ${if (next) "On" else "Off"}")
+                        } else {
+                            engine.setNightMode(next)
+                            engineToast = "Night Mode: ${if (next) "On" else "Off"}"
+                            engineToastNonce++
+                        }
+                    } else if (setting == PlayerSetting.SLEEP_TIMER) {
+                        sleepTimerMode = sleepTimerMode.next()
+                        sleepTimerTriggered = false
+                    } else if (setting == PlayerSetting.ENGINE) {
                         val next = ENGINES.nextAfter { it == engine.engineName }
                         prefs.engine = next
                         switchEngine(next, engine.handoff(), "Switched to ${engineLabel(next)}")
                     } else if (setting == PlayerSetting.AUDIO_PASSTHROUGH ||
                         setting == PlayerSetting.DIALOGUE_BOOST
                     ) {
-                        if (setting == PlayerSetting.AUDIO_PASSTHROUGH) {
-                            prefs.audioPassthrough = !prefs.audioPassthrough
+                        val (handoff, enabled) = if (setting == PlayerSetting.AUDIO_PASSTHROUGH) {
+                            val next = !prefs.audioPassthrough
+                            prefs.audioPassthrough = next
+                            val raw = engine.handoff()
+                            val cleaned = if (!next) {
+                                raw.copy(
+                                    media3Overrides = raw.media3Overrides.filterNot {
+                                        it.type == androidx.media3.common.C.TRACK_TYPE_AUDIO
+                                    }
+                                )
+                            } else raw
+                            cleaned to next
                         } else if (engine.engineName == ENGINE_MEDIA3 && !prefs.audioPassthrough) {
-                            prefs.dialogueBoost = !prefs.dialogueBoost
+                            val next = !prefs.dialogueBoost
+                            prefs.dialogueBoost = next
+                            engine.handoff() to next
                         } else return@MinimalGlassOverlay
-                        switchEngine(engine.engineName, engine.handoff(), setting.label)
+                        switchEngine(engine.engineName, handoff, "${setting.label}: ${if (enabled) "On" else "Off"}")
                     } else {
                         engine.cycleSetting(setting)
                     }
                 },
                 onToggleLanguage = { engine.togglePreferredLanguage(it) },
                 onAdjustSubDelay = { engine.adjustSubDelay(it) },
-                onExit = { finishWithProgress(engine) },
+                onSetPlaybackSpeed = { engine.setPlaybackSpeed(it) },
+                onExit = {
+                    pendingSourceSwitchHandoff = null
+                    onExitEngine(engine)
+                },
                 moodAccent = moodAccent,
                 engineToast = engineToast,
-                onChromeVisibilityChanged = { chromeVisible = it }
+                onChromeVisibilityChanged = { chromeVisible = it },
+                onVoiceClick = if (onVoiceFromPlayer != null) {
+                    {
+                        // Pause playback before opening AudioRecord so TV audio doesn't drown out the remote mic
+                        engine.setPaused(true)
+                        val meta = hubSession?.meta
+                        val ctx = ActiveMovieContext(
+                            title = meta?.title ?: uiState.title,
+                            year = meta?.year,
+                            tmdbId = meta?.tmdbId,
+                            durationSec = uiState.durationSec.takeIf { it > 0.0 },
+                            currentPositionSec = uiState.positionSec,
+                            mediaType = if (meta?.isTv == true) MediaKind.TV else MediaKind.MOVIE
+                        )
+                        onVoiceFromPlayer(ctx, uiState.chapters)
+                    }
+                } else null,
+                voiceOverlayVisible = voiceOverlayVisible,
+                upNextLabel = effectiveNextLabel,
+                onUpNextClick = effectivePlayNext,
+                availableSources = availableSources,
+                activeSourceId = activeSourceId,
+                onSwitchSource = onSwitchSource?.let { callback ->
+                    { source, posMs ->
+                        val liveHandoff = engine.handoff()
+                        val exactPosMs = liveHandoff.positionMs.takeIf { it > 0L } ?: posMs
+                        pendingSourceSwitchHandoff = source.id to liveHandoff.copy(positionMs = exactPosMs)
+                        callback(source, exactPosMs)
+                    }
+                },
+                nextEpisodeLabel = effectiveNextLabel,
+                onPlayNextEpisode = effectivePlayNext,
+                externalSkipSegments = externalSkipSegments,
+                onlineSubtitles = onlineSubtitles,
+                isSearchingOnlineSubtitles = isSearchingOnlineSubtitles,
+                onSearchOnlineSubtitles = onSearchOnlineSubtitles,
+                onSelectOnlineSubtitle = onSelectOnlineSubtitle,
+                onAddAndSelectExternalSubtitle = { uri, label, lang ->
+                    engine.addAndSelectExternalSubtitle(uri, label, lang)
+                    val currentAudioLang = uiState.audioTracks.firstOrNull { it.selected }
+                        ?.lang?.takeIf { it.isNotBlank() }
+                    onUserTrackChoiceChanged?.invoke(currentAudioLang, lang?.takeIf { it.isNotBlank() }, false)
+                },
+                sleepTimerMode = sleepTimerMode,
+                sleepTimerRemainingMs = sleepTimerRemainingMs,
+                onSetSleepTimer = { mode ->
+                    sleepTimerMode = mode
+                    sleepTimerTriggered = false
+                },
+                castMembers = castMembers
             )
         }
     }
@@ -325,9 +661,12 @@ class MainActivity : ComponentActivity() {
     override fun onPause() {
         super.onPause()
         activeEngine?.setPaused(true)
+        activeHubProgressFlush?.invoke()
+        activeHubViewModel?.onAppBackground()
     }
 
     override fun onDestroy() {
+        pendingSourceSwitchHandoff = null
         activeEngine?.release()
         activeEngine = null
         samplerThread.quitSafely()
@@ -349,7 +688,11 @@ class MainActivity : ComponentActivity() {
             val bitmap = Bitmap.createBitmap(16, 9, Bitmap.Config.ARGB_8888)
             PixelCopy.request(view, bitmap, { result ->
                 val accent = try {
-                    if (result == PixelCopy.SUCCESS) MoodSample.Ok(moodAccentFrom(bitmap)) else MoodSample.Unsupported
+                    when (result) {
+                        PixelCopy.SUCCESS -> MoodSample.Ok(moodAccentFrom(bitmap))
+                        PixelCopy.ERROR_SOURCE_NO_DATA -> MoodSample.NotReady
+                        else -> MoodSample.Unsupported
+                    }
                 } catch (e: Exception) {
                     MoodSample.Unsupported
                 } finally {
@@ -413,7 +756,7 @@ private fun moodAccentFrom(bitmap: Bitmap): Color {
 private fun MinimalGlassHome(onLaunchSample: () -> Unit) {
     val focusRequester = remember { FocusRequester() }
     LaunchedEffect(Unit) {
-        focusRequester.requestFocus()
+        runCatching { focusRequester.requestFocus() }
     }
     Box(
         modifier = Modifier

@@ -12,8 +12,8 @@ android {
         applicationId = "com.glassplayer.tv"
         minSdk = 26
         targetSdk = 35
-        versionCode = 10
-        versionName = "2.2.2"
+        versionCode = 14
+        versionName = "3.3.0"
 
         ndk {
             abiFilters += listOf("arm64-v8a", "armeabi-v7a")
@@ -67,6 +67,7 @@ android {
 
 dependencies {
     testImplementation("junit:junit:4.13.2")
+    testImplementation("org.json:json:20240303")
     implementation("dev.jdtech.mpv:libmpv:0.5.1")
 
     val media3 = "1.5.1"
@@ -85,4 +86,9 @@ dependencies {
     implementation("androidx.compose.ui:ui-graphics")
     implementation("androidx.compose.material3:material3")
     implementation("androidx.compose.material:material-icons-extended")
+
+    implementation("com.squareup.okhttp3:okhttp:4.12.0")
+    implementation("io.coil-kt.coil3:coil-compose:3.0.4")
+    implementation("io.coil-kt.coil3:coil-network-okhttp:3.0.4")
+    implementation("com.google.zxing:core:3.5.3")
 }

@@ -46,6 +46,21 @@ class PlayerEngineTest {
         assertFalse(processor.isActive)
     }
 
+    @Test fun dialogueBoostIgnoresTrailingPartialFrame() {
+        val processor = DialogueBoostAudioProcessor().apply {
+            enabled = true
+            configure(AudioFormat(48000, 2, C.ENCODING_PCM_16BIT))
+            flush()
+        }
+        // 6 bytes = 1 full stereo 16-bit frame (4 bytes) + 2 trailing bytes
+        val input = ByteBuffer.allocateDirect(6).order(ByteOrder.nativeOrder())
+        input.putShort(512).putShort(-512).putShort(123).flip()
+        processor.queueInput(input)
+        assertEquals(2, input.remaining())
+        val output = processor.output
+        assertEquals(4, output.remaining())
+    }
+
     @Test fun audioSettingAvailabilityMatchesEngineSupport() {
         assertTrue(PlayerSetting.AUDIO_PASSTHROUGH in MEDIA3_SETTINGS)
         assertTrue(PlayerSetting.AUDIO_PASSTHROUGH in MPV_SETTINGS)
@@ -179,5 +194,222 @@ class PlayerEngineTest {
 
         val dtsOnly = listOf(audioTrack("eng", supported = false))
         assertEquals("no supported audio decoder", unsupportedMediaReason(video, dtsOnly, emptySet()) { true })
+    }
+
+    @Test fun skipSegmentMatchesIntroAndRecapKeywords() {
+        val introTitles = listOf("Intro", "OPENING", "OP", "Title Sequence", "Main Title", "Main Titles", "Opening Credits")
+        for (title in introTitles) {
+            val chapters = listOf(
+                MediaChapter(0, title, 10.0),
+                MediaChapter(1, "Act 1", 100.0)
+            )
+            val seg = findActiveSkipSegment(chapters, positionMs = 25_000L)
+            assertNotNull("Expected match for '$title'", seg)
+            assertEquals(SkipSegmentKind.INTRO, seg!!.kind)
+            assertEquals("Skip Intro →", seg.kind.label)
+            assertEquals(10_000L, seg.startMs)
+            assertEquals(100_000L, seg.endMs)
+        }
+
+        val recapTitles = listOf("Recap", "Previously", "Previously On", "Season 1 Recap")
+        for (title in recapTitles) {
+            val chapters = listOf(
+                MediaChapter(0, title, 0.0),
+                MediaChapter(1, "Episode Start", 45.0)
+            )
+            val seg = findActiveSkipSegment(chapters, positionMs = 5_000L)
+            assertNotNull("Expected match for '$title'", seg)
+            assertEquals(SkipSegmentKind.RECAP, seg!!.kind)
+            assertEquals("Skip Recap →", seg.kind.label)
+            assertEquals(45_000L, seg.endMs)
+        }
+
+        val nonMatching = listOf("Chapter 1", "Top Gun", "Stop the Press", "Introduction", "Prologue", "Credits")
+        for (title in nonMatching) {
+            val chapters = listOf(
+                MediaChapter(0, title, 0.0),
+                MediaChapter(1, "Next", 60.0)
+            )
+            assertNull("Expected no match for '$title'", findActiveSkipSegment(chapters, positionMs = 10_000L))
+        }
+    }
+
+    @Test fun skipSegmentRejectsTooShortOrTooLongChapters() {
+        // 5-second chapter -> rejected
+        val fiveSec = listOf(MediaChapter(0, "Intro", 0.0), MediaChapter(1, "Act 1", 5.0))
+        assertNull(findActiveSkipSegment(fiveSec, positionMs = 1_000L))
+
+        // 14.999s chapter -> rejected
+        val justUnderMin = listOf(MediaChapter(0, "Intro", 0.0), MediaChapter(1, "Act 1", 14.999))
+        assertNull(findActiveSkipSegment(justUnderMin, positionMs = 1_000L))
+
+        // Exact 15s chapter -> accepted
+        val exactMin = listOf(MediaChapter(0, "Intro", 0.0), MediaChapter(1, "Act 1", 15.0))
+        assertNotNull(findActiveSkipSegment(exactMin, positionMs = 0L))
+
+        // Exact 210s chapter -> accepted
+        val exactMax = listOf(MediaChapter(0, "Opening", 0.0), MediaChapter(1, "Act 1", 210.0))
+        assertNotNull(findActiveSkipSegment(exactMax, positionMs = 100_000L))
+
+        // 210.001s chapter -> rejected
+        val justOverMax = listOf(MediaChapter(0, "Opening", 0.0), MediaChapter(1, "Act 1", 210.001))
+        assertNull(findActiveSkipSegment(justOverMax, positionMs = 100_000L))
+
+        // 10-minute chapter -> rejected
+        val tenMin = listOf(MediaChapter(0, "Previously On", 0.0), MediaChapter(1, "Act 1", 600.0))
+        assertNull(findActiveSkipSegment(tenMin, positionMs = 30_000L))
+    }
+
+    @Test fun skipSegmentEnforcesPositionWindowBoundaries() {
+        val chapters = listOf(
+            MediaChapter(0, "Cold Open", 0.0),
+            MediaChapter(1, "Intro", 60.0),
+            MediaChapter(2, "Act 1", 150.0)
+        )
+        // Before startMs (60_000)
+        assertNull(findActiveSkipSegment(chapters, positionMs = 59_999L))
+        // Exactly at startMs
+        val atStart = findActiveSkipSegment(chapters, positionMs = 60_000L)
+        assertNotNull(atStart)
+        assertEquals(1, atStart!!.chapterIndex)
+        assertEquals(150_000L, atStart.endMs)
+        // Exactly at endMs - 2000ms (148_000)
+        assertNotNull(findActiveSkipSegment(chapters, positionMs = 148_000L))
+        // 1ms past endMs - 2000ms (148_001) -> disappears
+        assertNull(findActiveSkipSegment(chapters, positionMs = 148_001L))
+        // At endMs (150_000) -> disappears
+        assertNull(findActiveSkipSegment(chapters, positionMs = 150_000L))
+        // Empty chapters or negative position -> null
+        assertNull(findActiveSkipSegment(emptyList(), positionMs = 10_000L))
+        assertNull(findActiveSkipSegment(chapters, positionMs = -1L))
+    }
+
+    @Test fun skipSegmentSupportsExternalFallbackChapterPriorityAndUniqueIds() {
+        val externalIntro = SkippableSegment(
+            chapterIndex = -1,
+            title = "IntroDB Intro",
+            kind = SkipSegmentKind.INTRO,
+            startMs = 30_000L,
+            endMs = 90_000L
+        )
+        val externalRecap = SkippableSegment(
+            chapterIndex = -1,
+            title = "IntroDB Recap",
+            kind = SkipSegmentKind.RECAP,
+            startMs = 0L,
+            endMs = 25_000L
+        )
+        assertEquals("INTRO:30000:90000", externalIntro.id)
+        assertEquals("RECAP:0:25000", externalRecap.id)
+        assertNotEquals(externalIntro.id, externalRecap.id)
+
+        // Fallback to external segments when chapters are empty
+        val matched = findActiveSkipSegment(
+            chapters = emptyList(),
+            positionMs = 45_000L,
+            externalSegments = listOf(externalRecap, externalIntro)
+        )
+        assertEquals(externalIntro, matched)
+
+        // Respects [startMs, endMs - 2000L] boundary on external segments
+        assertEquals(externalIntro, findActiveSkipSegment(emptyList(), positionMs = 30_000L, externalSegments = listOf(externalIntro)))
+        assertEquals(externalIntro, findActiveSkipSegment(emptyList(), positionMs = 88_000L, externalSegments = listOf(externalIntro)))
+        assertNull(findActiveSkipSegment(emptyList(), positionMs = 88_001L, externalSegments = listOf(externalIntro)))
+        assertNull(findActiveSkipSegment(emptyList(), positionMs = 29_999L, externalSegments = listOf(externalIntro)))
+
+        // Chapter match takes priority over overlapping external segment
+        val chapters = listOf(
+            MediaChapter(0, "Opening", 25.0),
+            MediaChapter(1, "Act 1", 100.0)
+        )
+        val chapterPreferred = findActiveSkipSegment(
+            chapters = chapters,
+            positionMs = 45_000L,
+            externalSegments = listOf(externalIntro)
+        )
+        assertNotNull(chapterPreferred)
+        assertEquals(0, chapterPreferred!!.chapterIndex)
+        assertEquals("Opening", chapterPreferred.title)
+        assertEquals("INTRO:25000:100000", chapterPreferred.id)
+    }
+
+    @Test fun playbackSpeedsAreMonotonicallyOrdered() {
+        assertEquals(listOf(0.75, 1.0, 1.25, 1.5, 2.0), PLAYBACK_SPEEDS)
+        assertEquals(PLAYBACK_SPEEDS.sorted(), PLAYBACK_SPEEDS)
+    }
+
+    @Test fun rebufferTrackerTriggersOnThreeRebuffersWithinWindow() {
+        val tracker = RebufferTracker(windowMs = 60_000L, threshold = 3)
+        assertFalse(tracker.recordRebuffer(10_000L))
+        assertFalse(tracker.recordRebuffer(30_000L))
+        assertTrue(tracker.recordRebuffer(70_000L)) // 70_000 - 10_000 == 60_000 (within window)
+    }
+
+    @Test fun rebufferTrackerExpiresEventsOlderThanWindow() {
+        val tracker = RebufferTracker(windowMs = 60_000L, threshold = 3)
+        assertFalse(tracker.recordRebuffer(10_000L))
+        assertFalse(tracker.recordRebuffer(40_000L))
+        // 70_001L is >60s after 10_000L, so the first rebuffer expires -> only 2 in window
+        assertFalse(tracker.recordRebuffer(70_001L))
+        // Adding a 3rd within 60s of 40_000L triggers
+        assertTrue(tracker.recordRebuffer(99_000L))
+    }
+
+    @Test fun rebufferTrackerIgnoresSeekAndStartupGraceWindows() {
+        val tracker = RebufferTracker(windowMs = 60_000L, threshold = 3)
+        tracker.recordPlaybackStart(1_000L)
+        // Within 5_000ms of startup -> ignored
+        assertFalse(tracker.recordRebuffer(1_500L))
+        assertFalse(tracker.recordRebuffer(3_000L))
+        assertFalse(tracker.recordRebuffer(6_000L))
+
+        // After startup grace window -> counted
+        assertFalse(tracker.recordRebuffer(10_000L))
+        assertFalse(tracker.recordRebuffer(20_000L))
+
+        // User seek at 25_000L -> rebuffers through 30_000L ignored
+        tracker.recordUserSeek(25_000L)
+        assertFalse(tracker.recordRebuffer(25_500L))
+        assertFalse(tracker.recordRebuffer(30_000L))
+
+        // Rebuffer after seek grace window -> 3rd valid event triggers
+        assertTrue(tracker.recordRebuffer(30_001L))
+
+        // New playback start clears prior timestamps
+        tracker.recordPlaybackStart(40_000L)
+        assertFalse(tracker.recordRebuffer(50_000L))
+        assertFalse(tracker.recordRebuffer(55_000L))
+    }
+
+    @Test fun sleepTimerModeCyclesForwardAndBackward() {
+        assertEquals("Off", SleepTimerMode.OFF.label)
+        assertNull(SleepTimerMode.OFF.durationMs)
+        assertEquals("30 min", SleepTimerMode.MIN_30.label)
+        assertEquals(30 * 60_000L, SleepTimerMode.MIN_30.durationMs)
+        assertEquals("60 min", SleepTimerMode.MIN_60.label)
+        assertEquals(60 * 60_000L, SleepTimerMode.MIN_60.durationMs)
+        assertEquals("End of Episode", SleepTimerMode.END_OF_EPISODE.label)
+        assertNull(SleepTimerMode.END_OF_EPISODE.durationMs)
+
+        // Forward cycling
+        assertEquals(SleepTimerMode.MIN_30, SleepTimerMode.OFF.next())
+        assertEquals(SleepTimerMode.MIN_60, SleepTimerMode.MIN_30.next())
+        assertEquals(SleepTimerMode.END_OF_EPISODE, SleepTimerMode.MIN_60.next())
+        assertEquals(SleepTimerMode.OFF, SleepTimerMode.END_OF_EPISODE.next())
+
+        // Backward cycling
+        assertEquals(SleepTimerMode.END_OF_EPISODE, SleepTimerMode.OFF.previous())
+        assertEquals(SleepTimerMode.MIN_60, SleepTimerMode.END_OF_EPISODE.previous())
+        assertEquals(SleepTimerMode.MIN_30, SleepTimerMode.MIN_60.previous())
+        assertEquals(SleepTimerMode.OFF, SleepTimerMode.MIN_30.previous())
+    }
+
+    @Test fun nightModeAndSleepTimerAvailableOnBothEngines() {
+        assertTrue(PlayerSetting.NIGHT_MODE in MEDIA3_SETTINGS)
+        assertTrue(PlayerSetting.NIGHT_MODE in MPV_SETTINGS)
+        assertTrue(PlayerSetting.SLEEP_TIMER in MEDIA3_SETTINGS)
+        assertTrue(PlayerSetting.SLEEP_TIMER in MPV_SETTINGS)
+        assertEquals("#99D8D8D8", NIGHT_MODE_SUB_COLOR_HEX)
+        assertEquals(0x99D8D8D8.toInt(), NIGHT_MODE_SUB_COLOR_INT)
     }
 }

@@ -34,20 +34,23 @@ class DialogueBoostAudioProcessor : BaseAudioProcessor() {
             output.put(inputBuffer)
         } else {
             val channels = inputAudioFormat.channelCount
-            while (inputBuffer.hasRemaining()) {
-                var framePower = 0.0
-                for (channel in 0 until channels) {
-                    val sample = inputBuffer.getShort(inputBuffer.position() + channel * 2) / 32768.0
-                    framePower += sample * sample
-                }
-                val difference = framePower / channels - power
-                power += difference * (if (difference > 0) attack else release)
-                // Nearly +6 dB at quiet levels, falling smoothly as the RMS envelope rises.
-                val gain = 2.0 / (1.0 + 2.0 * sqrt(power))
-                repeat(channels) {
-                    val level = inputBuffer.short / 32768.0 * gain
-                    val limited = 0.98 * tanh(level / 0.98)
-                    output.putShort((limited * 32768.0).roundToInt().toShort())
+            val frameBytes = channels * 2
+            if (frameBytes > 0) {
+                while (inputBuffer.remaining() >= frameBytes) {
+                    var framePower = 0.0
+                    for (channel in 0 until channels) {
+                        val sample = inputBuffer.getShort(inputBuffer.position() + channel * 2) / 32768.0
+                        framePower += sample * sample
+                    }
+                    val difference = framePower / channels - power
+                    power += difference * (if (difference > 0) attack else release)
+                    // Nearly +6 dB at quiet levels, falling smoothly as the RMS envelope rises.
+                    val gain = 2.0 / (1.0 + 2.0 * sqrt(power))
+                    repeat(channels) {
+                        val level = inputBuffer.short / 32768.0 * gain
+                        val limited = 0.98 * tanh(level / 0.98)
+                        output.putShort((limited * 32768.0).roundToInt().toShort())
+                    }
                 }
             }
         }

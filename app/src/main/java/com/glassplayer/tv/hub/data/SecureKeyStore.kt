@@ -1,0 +1,386 @@
+package com.glassplayer.tv.hub.data
+
+import android.content.Context
+import android.content.SharedPreferences
+import android.security.keystore.KeyGenParameterSpec
+import android.security.keystore.KeyProperties
+import android.util.Base64
+import java.nio.charset.StandardCharsets
+import java.security.KeyStore
+import javax.crypto.Cipher
+import javax.crypto.KeyGenerator
+import javax.crypto.SecretKey
+import javax.crypto.spec.GCMParameterSpec
+
+/**
+ * Minimal credential store contract for [RealDebridClient] and [LanConfigServer].
+ */
+interface CredentialStore {
+    fun getCredentials(): HubCredentials
+    fun saveRdClientCreds(clientId: String, clientSecret: String)
+    fun saveRdTokens(accessToken: String, refreshToken: String, expiresInSec: Long)
+    fun setRdApiKey(apiKey: String) {}
+    fun updateFromLanConfig(
+        openAiKey: String? = null,
+        tmdbKey: String? = null,
+        subdlKey: String? = null,
+        openSubtitlesKey: String? = null,
+        scraperUrls: List<String>? = null,
+        watchRegion: String? = null
+    )
+    fun updateExtendedLanConfig(
+        traktClientId: String? = null,
+        traktClientSecret: String? = null,
+        preferredSubtitleLang: String? = null,
+        tvSupportsDolbyVision: Boolean? = null
+    ) {}
+}
+
+/**
+ * Lightweight Android Keystore AES/GCM/NoPadding wrapper over SharedPreferences.
+ * Stores sensitive API keys and OAuth tokens encrypted at rest without extra Gradle dependencies.
+ */
+class SecureKeyStore(context: Context) : CredentialStore {
+
+    private val prefs: SharedPreferences =
+        context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+
+    @Volatile
+    private var cachedSecretKey: SecretKey? = null
+
+    @Volatile
+    private var cachedCredentials: HubCredentials? = null
+
+    @Synchronized
+    override fun getCredentials(): HubCredentials {
+        cachedCredentials?.let { return it }
+        val scraperUrlsRaw = getEncrypted(KEY_SCRAPER_URLS)
+        val parsedUrls = scraperUrlsRaw
+            ?.split('\n', ',')
+            ?.map { it.trim().trimEnd('/') }
+            ?.filter { it.startsWith("http://") || it.startsWith("https://") }
+            ?.distinct()
+            ?.takeIf { it.isNotEmpty() }
+            ?: HubCredentials.DEFAULT_SCRAPER_URLS
+
+        val region = prefs.getString(KEY_WATCH_REGION, DEFAULT_WATCH_REGION)
+            ?.trim()
+            ?.uppercase()
+            ?.takeIf { it.length == 2 }
+            ?: DEFAULT_WATCH_REGION
+
+        val subLang = prefs.getString(KEY_PREFERRED_SUB_LANG, DEFAULT_SUB_LANG)
+            ?.trim()
+            ?.lowercase()
+            ?.takeIf { it.length == 2 }
+            ?: DEFAULT_SUB_LANG
+
+        val supportsDv = prefs.getBoolean(KEY_TV_SUPPORTS_DV, false)
+        val hideCam = prefs.getBoolean(KEY_HIDE_CAM_STREAMS, false)
+
+        val creds = HubCredentials(
+            rdAccessToken = getEncrypted(KEY_RD_ACCESS_TOKEN),
+            rdRefreshToken = getEncrypted(KEY_RD_REFRESH_TOKEN),
+            rdClientId = getEncrypted(KEY_RD_CLIENT_ID),
+            rdClientSecret = getEncrypted(KEY_RD_CLIENT_SECRET),
+            rdTokenExpiresAtMs = prefs.getLong(KEY_RD_EXPIRES_AT, 0L),
+            traktAccessToken = getEncrypted(KEY_TRAKT_ACCESS_TOKEN),
+            traktRefreshToken = getEncrypted(KEY_TRAKT_REFRESH_TOKEN),
+            traktClientId = getEncrypted(KEY_TRAKT_CLIENT_ID),
+            traktClientSecret = getEncrypted(KEY_TRAKT_CLIENT_SECRET),
+            traktTokenExpiresAtMs = prefs.getLong(KEY_TRAKT_EXPIRES_AT, 0L),
+            openAiApiKey = getEncrypted(KEY_OPENAI_API_KEY),
+            tmdbApiKey = getEncrypted(KEY_TMDB_API_KEY),
+            subdlApiKey = getEncrypted(KEY_SUBDL_API_KEY),
+            openSubtitlesApiKey = getEncrypted(KEY_OPENSUBTITLES_API_KEY),
+            scraperBaseUrls = parsedUrls,
+            watchRegion = region,
+            preferredSubtitleLang = subLang,
+            tvSupportsDolbyVision = supportsDv,
+            hideCamStreams = hideCam
+        )
+        cachedCredentials = creds
+        return creds
+    }
+
+    @Synchronized
+    override fun saveRdClientCreds(clientId: String, clientSecret: String) {
+        putEncrypted(KEY_RD_CLIENT_ID, clientId.trim())
+        putEncrypted(KEY_RD_CLIENT_SECRET, clientSecret.trim())
+        cachedCredentials = null
+    }
+
+    @Synchronized
+    override fun saveRdTokens(accessToken: String, refreshToken: String, expiresInSec: Long) {
+        putEncrypted(KEY_RD_ACCESS_TOKEN, accessToken.trim())
+        putEncrypted(KEY_RD_REFRESH_TOKEN, refreshToken.trim())
+        val expiresAt = System.currentTimeMillis() + (expiresInSec.coerceAtLeast(60L) * 1000L)
+        prefs.edit().putLong(KEY_RD_EXPIRES_AT, expiresAt).apply()
+        cachedCredentials = null
+    }
+
+    @Synchronized
+    override fun setRdApiKey(apiKey: String) {
+        val clean = apiKey.trim()
+        if (clean.isEmpty()) return
+        putEncrypted(KEY_RD_ACCESS_TOKEN, clean)
+        prefs.edit()
+            .remove(KEY_RD_REFRESH_TOKEN)
+            .remove(KEY_RD_CLIENT_ID)
+            .remove(KEY_RD_CLIENT_SECRET)
+            .putLong(KEY_RD_EXPIRES_AT, Long.MAX_VALUE)
+            .apply()
+        cachedCredentials = null
+    }
+
+    @Synchronized
+    fun clearRdAuth() {
+        prefs.edit()
+            .remove(KEY_RD_ACCESS_TOKEN)
+            .remove(KEY_RD_REFRESH_TOKEN)
+            .remove(KEY_RD_CLIENT_ID)
+            .remove(KEY_RD_CLIENT_SECRET)
+            .remove(KEY_RD_EXPIRES_AT)
+            .apply()
+        cachedCredentials = null
+    }
+
+    @Synchronized
+    fun saveTraktClientCreds(clientId: String, clientSecret: String) {
+        putEncrypted(KEY_TRAKT_CLIENT_ID, clientId.trim())
+        putEncrypted(KEY_TRAKT_CLIENT_SECRET, clientSecret.trim())
+        cachedCredentials = null
+    }
+
+    @Synchronized
+    fun saveTraktTokens(accessToken: String, refreshToken: String, expiresInSec: Long) {
+        putEncrypted(KEY_TRAKT_ACCESS_TOKEN, accessToken.trim())
+        putEncrypted(KEY_TRAKT_REFRESH_TOKEN, refreshToken.trim())
+        val expiresAt = System.currentTimeMillis() + (expiresInSec.coerceAtLeast(60L) * 1000L)
+        prefs.edit().putLong(KEY_TRAKT_EXPIRES_AT, expiresAt).apply()
+        cachedCredentials = null
+    }
+
+    @Synchronized
+    fun clearTraktAuth() {
+        prefs.edit()
+            .remove(KEY_TRAKT_ACCESS_TOKEN)
+            .remove(KEY_TRAKT_REFRESH_TOKEN)
+            .remove(KEY_TRAKT_EXPIRES_AT)
+            .apply()
+        cachedCredentials = null
+    }
+
+    fun getOpenAiApiKey(): String? = getCredentials().openAiApiKey
+    @Synchronized
+    fun setOpenAiApiKey(key: String?) {
+        putEncrypted(KEY_OPENAI_API_KEY, key?.trim())
+        cachedCredentials = null
+    }
+
+    fun getTmdbApiKey(): String? = getCredentials().tmdbApiKey
+    @Synchronized
+    fun setTmdbApiKey(key: String?) {
+        putEncrypted(KEY_TMDB_API_KEY, key?.trim())
+        cachedCredentials = null
+    }
+
+    fun getSubdlApiKey(): String? = getCredentials().subdlApiKey
+    @Synchronized
+    fun setSubdlApiKey(key: String?) {
+        putEncrypted(KEY_SUBDL_API_KEY, key?.trim())
+        cachedCredentials = null
+    }
+
+    fun getOpenSubtitlesApiKey(): String? = getCredentials().openSubtitlesApiKey
+    @Synchronized
+    fun setOpenSubtitlesApiKey(key: String?) {
+        putEncrypted(KEY_OPENSUBTITLES_API_KEY, key?.trim())
+        cachedCredentials = null
+    }
+
+    fun getScraperBaseUrls(): List<String> = getCredentials().scraperBaseUrls
+
+    @Synchronized
+    fun setScraperBaseUrls(urls: List<String>) {
+        val cleaned = urls.map { it.trim().trimEnd('/') }
+            .filter { it.startsWith("http://") || it.startsWith("https://") }
+            .distinct()
+        if (cleaned.isEmpty()) {
+            prefs.edit().remove(KEY_SCRAPER_URLS).apply()
+        } else {
+            putEncrypted(KEY_SCRAPER_URLS, cleaned.joinToString("\n"))
+        }
+        cachedCredentials = null
+    }
+
+    fun getWatchRegion(): String = getCredentials().watchRegion
+
+    @Synchronized
+    fun setWatchRegion(region: String) {
+        val clean = region.trim().uppercase()
+        if (clean.length == 2 && clean.all { it in 'A'..'Z' }) {
+            prefs.edit().putString(KEY_WATCH_REGION, clean).apply()
+            cachedCredentials = null
+        }
+    }
+
+    fun getPreferredSubtitleLang(): String = getCredentials().preferredSubtitleLang
+
+    @Synchronized
+    fun setPreferredSubtitleLang(lang: String) {
+        val clean = lang.trim().lowercase()
+        if (clean.length == 2 && clean.all { it in 'a'..'z' }) {
+            prefs.edit().putString(KEY_PREFERRED_SUB_LANG, clean).apply()
+            cachedCredentials = null
+        }
+    }
+
+    fun getTvSupportsDolbyVision(): Boolean = getCredentials().tvSupportsDolbyVision
+
+    @Synchronized
+    fun setTvSupportsDolbyVision(supported: Boolean) {
+        prefs.edit().putBoolean(KEY_TV_SUPPORTS_DV, supported).apply()
+        cachedCredentials = null
+    }
+
+    fun getHideCamStreams(): Boolean = getCredentials().hideCamStreams
+
+    @Synchronized
+    fun setHideCamStreams(hide: Boolean) {
+        prefs.edit().putBoolean(KEY_HIDE_CAM_STREAMS, hide).apply()
+        cachedCredentials = null
+    }
+
+    /**
+     * Updates only non-blank fields submitted from the LAN configuration page.
+     */
+    @Synchronized
+    override fun updateFromLanConfig(
+        openAiKey: String?,
+        tmdbKey: String?,
+        subdlKey: String?,
+        openSubtitlesKey: String?,
+        scraperUrls: List<String>?,
+        watchRegion: String?
+    ) {
+        if (!openAiKey.isNullOrBlank()) setOpenAiApiKey(openAiKey)
+        if (!tmdbKey.isNullOrBlank()) setTmdbApiKey(tmdbKey)
+        if (!subdlKey.isNullOrBlank()) setSubdlApiKey(subdlKey)
+        if (!openSubtitlesKey.isNullOrBlank()) setOpenSubtitlesApiKey(openSubtitlesKey)
+        if (!scraperUrls.isNullOrEmpty()) setScraperBaseUrls(scraperUrls)
+        if (!watchRegion.isNullOrBlank()) setWatchRegion(watchRegion)
+    }
+
+    @Synchronized
+    override fun updateExtendedLanConfig(
+        traktClientId: String?,
+        traktClientSecret: String?,
+        preferredSubtitleLang: String?,
+        tvSupportsDolbyVision: Boolean?
+    ) {
+        if (!traktClientId.isNullOrBlank()) {
+            putEncrypted(KEY_TRAKT_CLIENT_ID, traktClientId.trim())
+            cachedCredentials = null
+        }
+        if (!traktClientSecret.isNullOrBlank()) {
+            putEncrypted(KEY_TRAKT_CLIENT_SECRET, traktClientSecret.trim())
+            cachedCredentials = null
+        }
+        if (!preferredSubtitleLang.isNullOrBlank()) {
+            setPreferredSubtitleLang(preferredSubtitleLang)
+        }
+        if (tvSupportsDolbyVision != null) {
+            setTvSupportsDolbyVision(tvSupportsDolbyVision)
+        }
+    }
+
+    private fun putEncrypted(key: String, value: String?) {
+        if (value.isNullOrBlank()) {
+            prefs.edit().remove(key).apply()
+            return
+        }
+        val secretKey = getOrCreateSecretKey()
+        val cipher = Cipher.getInstance(TRANSFORMATION)
+        cipher.init(Cipher.ENCRYPT_MODE, secretKey)
+        val iv = cipher.iv
+        val ciphertext = cipher.doFinal(value.toByteArray(StandardCharsets.UTF_8))
+        val payload = ByteArray(1 + iv.size + ciphertext.size)
+        payload[0] = iv.size.toByte()
+        System.arraycopy(iv, 0, payload, 1, iv.size)
+        System.arraycopy(ciphertext, 0, payload, 1 + iv.size, ciphertext.size)
+        val encoded = Base64.encodeToString(payload, Base64.NO_WRAP)
+        prefs.edit().putString(key, encoded).apply()
+    }
+
+    private fun getEncrypted(key: String): String? {
+        val encoded = prefs.getString(key, null) ?: return null
+        return try {
+            val payload = Base64.decode(encoded, Base64.NO_WRAP)
+            if (payload.size < 2) return null
+            val ivLen = payload[0].toInt() and 0xFF
+            if (payload.size <= 1 + ivLen) return null
+            val iv = payload.copyOfRange(1, 1 + ivLen)
+            val ciphertext = payload.copyOfRange(1 + ivLen, payload.size)
+            val cipher = Cipher.getInstance(TRANSFORMATION)
+            cipher.init(Cipher.DECRYPT_MODE, getOrCreateSecretKey(), GCMParameterSpec(GCM_TAG_BITS, iv))
+            String(cipher.doFinal(ciphertext), StandardCharsets.UTF_8)
+        } catch (_: Throwable) {
+            null
+        }
+    }
+
+    private fun getOrCreateSecretKey(): SecretKey {
+        cachedSecretKey?.let { return it }
+        val keyStore = KeyStore.getInstance(ANDROID_KEYSTORE).apply { load(null) }
+        val existing = keyStore.getKey(KEY_ALIAS, null) as? SecretKey
+        if (existing != null) {
+            cachedSecretKey = existing
+            return existing
+        }
+
+        val generator = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, ANDROID_KEYSTORE)
+        val spec = KeyGenParameterSpec.Builder(
+            KEY_ALIAS,
+            KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT
+        )
+            .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
+            .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
+            .setKeySize(256)
+            .build()
+        generator.init(spec)
+        return generator.generateKey().also { cachedSecretKey = it }
+    }
+
+    companion object {
+        private const val ANDROID_KEYSTORE = "AndroidKeyStore"
+        private const val KEY_ALIAS = "glassplayer_hub_aes_gcm_v1"
+        private const val TRANSFORMATION = "AES/GCM/NoPadding"
+        private const val GCM_TAG_BITS = 128
+        private const val PREFS_NAME = "glassplayer_hub_secure_prefs"
+        private const val DEFAULT_WATCH_REGION = "US"
+        private const val DEFAULT_SUB_LANG = "en"
+
+        private const val KEY_RD_ACCESS_TOKEN = "rd_access_token"
+        private const val KEY_RD_REFRESH_TOKEN = "rd_refresh_token"
+        private const val KEY_RD_CLIENT_ID = "rd_client_id"
+        private const val KEY_RD_CLIENT_SECRET = "rd_client_secret"
+        private const val KEY_RD_EXPIRES_AT = "rd_expires_at"
+
+        private const val KEY_TRAKT_ACCESS_TOKEN = "trakt_access_token"
+        private const val KEY_TRAKT_REFRESH_TOKEN = "trakt_refresh_token"
+        private const val KEY_TRAKT_CLIENT_ID = "trakt_client_id"
+        private const val KEY_TRAKT_CLIENT_SECRET = "trakt_client_secret"
+        private const val KEY_TRAKT_EXPIRES_AT = "trakt_expires_at"
+
+        private const val KEY_OPENAI_API_KEY = "openai_api_key"
+        private const val KEY_TMDB_API_KEY = "tmdb_api_key"
+        private const val KEY_SUBDL_API_KEY = "subdl_api_key"
+        private const val KEY_OPENSUBTITLES_API_KEY = "opensubtitles_api_key"
+        private const val KEY_SCRAPER_URLS = "scraper_urls"
+        private const val KEY_WATCH_REGION = "watch_region"
+        private const val KEY_PREFERRED_SUB_LANG = "preferred_subtitle_lang"
+        private const val KEY_TV_SUPPORTS_DV = "tv_supports_dolby_vision"
+        private const val KEY_HIDE_CAM_STREAMS = "hide_cam_streams"
+    }
+}

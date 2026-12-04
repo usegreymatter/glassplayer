@@ -1,0 +1,299 @@
+package com.glassplayer.tv.hub.ui
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyGridState
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.rounded.*
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Icon
+import androidx.compose.material3.Text
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.glassplayer.tv.hub.data.MediaItemMeta
+import java.util.Locale
+
+private data class QuickSearchChip(
+    val label: String,
+    val genreName: String? = null,
+    val mediaType: String = "movie"
+)
+
+private val QUICK_SEARCH_CHIPS = listOf(
+    QuickSearchChip("Trending Movies", null, "movie"),
+    QuickSearchChip("Trending TV", null, "tv"),
+    QuickSearchChip("Sci-Fi", "Science Fiction", "movie"),
+    QuickSearchChip("Thriller", "Thriller", "movie"),
+    QuickSearchChip("Action", "Action", "movie"),
+    QuickSearchChip("Comedy", "Comedy", "movie"),
+    QuickSearchChip("Animation", "Animation", "movie"),
+    QuickSearchChip("Drama Series", "Drama", "tv"),
+    QuickSearchChip("Documentary", "Documentary", "movie")
+)
+
+/**
+ * Minimal Glass TV Search screen — works with or without an OpenAI key.
+ * Provides an on-screen TV search field, quick trending/genre chips, and a 5-column TMDB poster grid.
+ */
+@Composable
+fun HubSearchScreen(
+    state: HubSearchUiState,
+    gridState: LazyGridState = rememberLazyGridState(),
+    onBack: () -> Unit,
+    onQueryChange: (String) -> Unit,
+    onClearQuery: () -> Unit,
+    onSelectQuickChip: (label: String, genreName: String?, mediaType: String) -> Unit,
+    onOpenDetails: (MediaItemMeta) -> Unit,
+    onVoiceClick: () -> Unit
+) {
+    val searchFieldFocus = remember { FocusRequester() }
+    val firstChipFocus = remember { FocusRequester() }
+    var fieldFocused by remember { mutableStateOf(false) }
+
+    // Only auto-focus text input when fresh & empty — returning from Detail preserves grid scroll & avoids reopening TV IME
+    LaunchedEffect(Unit) {
+        if (state.results.isEmpty() && state.query.isEmpty()) {
+            runCatching { searchFieldFocus.requestFocus() }
+        }
+    }
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(HubTokens.BackgroundBrush)
+            .padding(horizontal = 44.dp, vertical = 24.dp)
+    ) {
+        // Top Header + Search Bar + Voice Shortcut
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(14.dp)
+        ) {
+            HubGlassPill(
+                label = "Back",
+                icon = Icons.AutoMirrored.Rounded.ArrowBack,
+                onClick = onBack
+            )
+
+            Row(
+                modifier = Modifier
+                    .weight(1f)
+                    .height(48.dp)
+                    .clip(RoundedCornerShape(999.dp))
+                    .background(if (fieldFocused) HubTokens.GlassFillFocused else HubTokens.GlassFill)
+                    .border(
+                        width = if (fieldFocused) 2.dp else 1.dp,
+                        color = if (fieldFocused) HubTokens.GlassBorderFocused else HubTokens.GlassBorder,
+                        shape = RoundedCornerShape(999.dp)
+                    )
+                    .padding(horizontal = 18.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.Search,
+                    contentDescription = "Search",
+                    tint = Color.White,
+                    modifier = Modifier.size(20.dp)
+                )
+                Box(modifier = Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
+                    if (state.query.isEmpty()) {
+                        Text(
+                            text = "Search movies, TV shows, actors...",
+                            color = HubTokens.TextMuted,
+                            fontSize = 15.sp
+                        )
+                    }
+                    BasicTextField(
+                        value = state.query,
+                        onValueChange = onQueryChange,
+                        singleLine = true,
+                        textStyle = TextStyle(
+                            color = Color.White,
+                            fontSize = 15.sp,
+                            fontWeight = FontWeight.Medium
+                        ),
+                        cursorBrush = SolidColor(Color.White),
+                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                        keyboardActions = KeyboardActions(onSearch = { onQueryChange(state.query) }),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .focusRequester(searchFieldFocus)
+                            .onFocusChanged { fieldFocused = it.isFocused }
+                            .onPreviewKeyEvent { keyEvent ->
+                                if (keyEvent.type == KeyEventType.KeyDown && keyEvent.key == Key.DirectionDown) {
+                                    runCatching { firstChipFocus.requestFocus() }
+                                    true
+                                } else {
+                                    false
+                                }
+                            }
+                    )
+                }
+                if (state.isSearching) {
+                    CircularProgressIndicator(
+                        color = Color.White,
+                        strokeWidth = 2.dp,
+                        modifier = Modifier.size(16.dp)
+                    )
+                }
+            }
+
+            if (state.query.isNotEmpty() || state.activeChip != null) {
+                HubGlassPill(
+                    label = "Clear",
+                    icon = Icons.Rounded.Close,
+                    onClick = onClearQuery
+                )
+            }
+
+            HubGlassPill(
+                label = "Voice",
+                icon = Icons.Rounded.Mic,
+                accentBorder = Color(0x88FFFFFF),
+                onClick = onVoiceClick
+            )
+        }
+
+        Spacer(modifier = Modifier.height(14.dp))
+
+        // Quick Genre & Trending Chips
+        LazyRow(
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            itemsIndexed(QUICK_SEARCH_CHIPS, key = { _, chip -> chip.label }) { idx, chip ->
+                HubGlassPill(
+                    label = chip.label,
+                    selected = state.activeChip == chip.label,
+                    onClick = { onSelectQuickChip(chip.label, chip.genreName, chip.mediaType) },
+                    modifier = if (idx == 0) Modifier.focusRequester(firstChipFocus) else Modifier
+                )
+            }
+        }
+
+        Spacer(modifier = Modifier.height(18.dp))
+
+        // Results / Status Area
+        when {
+            !state.errorMessage.isNullOrBlank() -> {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(16.dp))
+                        .background(Color(0xCC241216))
+                        .border(1.dp, HubTokens.AccentDanger.copy(alpha = 0.6f), RoundedCornerShape(16.dp))
+                        .padding(20.dp)
+                ) {
+                    Text(text = state.errorMessage, color = Color.White, fontSize = 14.sp)
+                }
+            }
+
+            state.results.isNotEmpty() -> {
+                val heading = when {
+                    state.query.isNotBlank() -> "${state.results.size} results for \"${state.query}\""
+                    !state.activeChip.isNullOrBlank() -> "${state.activeChip} · ${state.results.size} titles"
+                    else -> "${state.results.size} titles"
+                }
+                Text(
+                    text = heading,
+                    color = HubTokens.TextSecondary,
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.Medium,
+                    modifier = Modifier.padding(bottom = 12.dp)
+                )
+                LazyVerticalGrid(
+                    state = gridState,
+                    columns = GridCells.Fixed(5),
+                    modifier = Modifier.weight(1f),
+                    horizontalArrangement = Arrangement.spacedBy(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(20.dp),
+                    contentPadding = PaddingValues(bottom = 28.dp)
+                ) {
+                    items(state.results, key = { "${it.mediaType}_${it.tmdbId}" }) { item ->
+                        val sub = listOfNotNull(
+                            item.year?.toString(),
+                            if (item.rating > 0.1) String.format(Locale.US, "★ %.1f", item.rating) else null
+                        ).joinToString(" · ")
+                        HubPosterCard(
+                            title = item.title,
+                            subtitle = sub,
+                            posterUrl = item.posterUrl("w185"),
+                            badge = if (item.isTv) "TV" else "MOVIE",
+                            width = 160.dp,
+                            height = 230.dp,
+                            onClick = { onOpenDetails(item) }
+                        )
+                    }
+                }
+            }
+
+            state.isSearching -> {
+                Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                    CircularProgressIndicator(color = Color.White, strokeWidth = 2.5.dp)
+                }
+            }
+
+            state.query.isNotBlank() -> {
+                Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                    Text(
+                        text = "No movies or TV shows matched \"${state.query}\".",
+                        color = HubTokens.TextMuted,
+                        fontSize = 15.sp
+                    )
+                }
+            }
+
+            else -> {
+                Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                    Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Search,
+                            contentDescription = null,
+                            tint = HubTokens.TextMuted,
+                            modifier = Modifier.size(36.dp)
+                        )
+                        Text(
+                            text = "Type a title above or pick a quick genre chip to browse.",
+                            color = HubTokens.TextSecondary,
+                            fontSize = 15.sp
+                        )
+                    }
+                }
+            }
+        }
+    }
+}

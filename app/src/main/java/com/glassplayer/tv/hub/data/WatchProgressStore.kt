@@ -1,0 +1,992 @@
+package com.glassplayer.tv.hub.data
+
+import android.content.Context
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import okhttp3.RequestBody.Companion.toRequestBody
+import org.json.JSONArray
+import org.json.JSONObject
+import java.io.File
+import java.io.IOException
+import java.util.concurrent.TimeUnit
+
+data class TraktDeviceCode(
+    val deviceCode: String,
+    val userCode: String,
+    val verificationUrl: String,
+    val expiresInSec: Int,
+    val intervalSec: Int
+)
+
+data class TraktTokenResponse(
+    val accessToken: String,
+    val refreshToken: String,
+    val expiresInSec: Long
+)
+
+/**
+ * Local JSON-backed persistence for Continue Watching + Trakt OAuth2 Device Flow & Scrobble Sync.
+ * Local file persistence uses a self-contained pure-Kotlin JSON encoder/decoder so it is 100%
+ * testable on the JVM without Android framework stubs.
+ */
+class WatchProgressStore(
+    private val storageFile: File,
+    httpClient: OkHttpClient? = null
+) {
+    constructor(context: Context) : this(File(context.applicationContext.filesDir, FILE_NAME))
+
+    private val traktClient: OkHttpClient by lazy {
+        (httpClient ?: HubHttpClient.shared)
+            .newBuilder()
+            .cache(null)
+            .connectTimeout(10, TimeUnit.SECONDS)
+            .readTimeout(15, TimeUnit.SECONDS)
+            .build()
+    }
+
+    private val entries = LinkedHashMap<String, WatchProgressEntry>()
+    private var loaded = false
+
+    private val watchlistFile: File = File(storageFile.parentFile ?: File("."), WATCHLIST_FILE_NAME)
+    private val homeCacheFile: File = File(storageFile.parentFile ?: File("."), HOME_CACHE_FILE_NAME)
+    private val radarFile: File = File(storageFile.parentFile ?: File("."), QUALITY_RADAR_FILE_NAME)
+    private val showTrackPrefsFile: File = File(storageFile.parentFile ?: File("."), SHOW_TRACK_PREFS_FILE_NAME)
+    private val watchlist = LinkedHashMap<String, WatchlistItem>()
+    private var watchlistLoaded = false
+    private val radarItems = LinkedHashMap<String, QualityRadarItem>()
+    private var radarLoaded = false
+    private val showTrackPrefs = LinkedHashMap<Int, ShowTrackPreference>()
+    private var showTrackPrefsLoaded = false
+
+    @Synchronized
+    fun upsertProgress(entry: WatchProgressEntry) {
+        ensureLoaded()
+        val sanitized = entry.copy(
+            positionMs = entry.positionMs.coerceAtLeast(0L),
+            durationMs = entry.durationMs.coerceAtLeast(0L)
+        )
+        entries[sanitized.storageKey] = sanitized
+        persistLocked()
+    }
+
+    @Synchronized
+    fun getEntry(
+        tmdbId: Int,
+        mediaType: String,
+        season: Int? = null,
+        episode: Int? = null
+    ): WatchProgressEntry? {
+        ensureLoaded()
+        val key = buildKey(tmdbId, mediaType, season, episode)
+        return entries[key]
+    }
+
+    @Synchronized
+    fun getAllEntries(): List<WatchProgressEntry> {
+        ensureLoaded()
+        return entries.values.sortedByDescending { it.updatedAtMs }
+    }
+
+    /**
+     * Returns in-progress items suitable for the Continue Watching rail:
+     * - Excludes completed items (>= 90%)
+     * - Excludes barely-started items (< 3% or positionMs < 30s when duration > 0)
+     * - For TV shows, keeps only the most recently watched episode per show
+     * - Sorted by most recently updated first
+     */
+    @Synchronized
+    fun getContinueWatching(limit: Int = 20): List<WatchProgressEntry> {
+        ensureLoaded()
+        val eligible = entries.values
+            .filter { entry ->
+                entry.durationMs > 0L &&
+                    !entry.isCompleted &&
+                    entry.progressPercent >= MIN_CONTINUE_PERCENT
+            }
+            .sortedByDescending { it.updatedAtMs }
+
+        val dedupedByShow = LinkedHashMap<String, WatchProgressEntry>()
+        for (item in eligible) {
+            val groupKey = if (item.mediaType.equals("tv", ignoreCase = true)) {
+                "tv:${item.tmdbId}"
+            } else {
+                item.storageKey
+            }
+            if (groupKey !in dedupedByShow) {
+                dedupedByShow[groupKey] = item
+            }
+        }
+        return dedupedByShow.values.take(limit.coerceAtLeast(1))
+    }
+
+    @Synchronized
+    fun markCompleted(
+        tmdbId: Int,
+        mediaType: String,
+        season: Int? = null,
+        episode: Int? = null
+    ) {
+        ensureLoaded()
+        val key = buildKey(tmdbId, mediaType, season, episode)
+        val existing = entries[key] ?: return
+        val completedPos = if (existing.durationMs > 0L) existing.durationMs else existing.positionMs
+        entries[key] = existing.copy(
+            positionMs = completedPos,
+            updatedAtMs = System.currentTimeMillis()
+        )
+        persistLocked()
+    }
+
+    @Synchronized
+    fun removeEntry(
+        tmdbId: Int,
+        mediaType: String,
+        season: Int? = null,
+        episode: Int? = null
+    ) {
+        ensureLoaded()
+        if (entries.remove(buildKey(tmdbId, mediaType, season, episode)) != null) {
+            persistLocked()
+        }
+    }
+
+    /**
+     * Dismisses a movie or TV show from Continue Watching (for TV shows, removes all episode entries for that show).
+     */
+    @Synchronized
+    fun removeProgress(tmdbId: Int, mediaType: String) {
+        ensureLoaded()
+        val lowerType = mediaType.lowercase()
+        val removed = if (lowerType == "tv") {
+            val prefix = "tv:$tmdbId"
+            val keysToRemove = entries.keys.filter { it == prefix || it.startsWith("$prefix:") }
+            keysToRemove.forEach { entries.remove(it) }
+            keysToRemove.isNotEmpty()
+        } else {
+            entries.remove("$lowerType:$tmdbId") != null
+        }
+        if (removed) {
+            persistLocked()
+        }
+    }
+
+    /**
+     * Returns a map of `episodeNumber -> WatchProgressEntry` for a specific TV show & season.
+     */
+    @Synchronized
+    fun getEpisodeProgressMap(tmdbId: Int, season: Int): Map<Int, WatchProgressEntry> {
+        ensureLoaded()
+        val result = LinkedHashMap<Int, WatchProgressEntry>()
+        for (entry in entries.values) {
+            if (entry.mediaType.equals("tv", ignoreCase = true) &&
+                entry.tmdbId == tmdbId &&
+                entry.season == season &&
+                entry.episode != null
+            ) {
+                result[entry.episode] = entry
+            }
+        }
+        return result
+    }
+
+    /**
+     * Computes the next unwatched `(seasonNumber, episodeNumber)` across seasons (supporting cross-season S(n+1)E1 advance).
+     * Ignores specials (`seasonNumber <= 0`) and returns `null` when all episodes are completed or seasons is empty.
+     */
+    @Synchronized
+    fun getNextUnwatchedEpisode(
+        tmdbId: Int,
+        seasons: List<TvSeasonSummary>
+    ): Pair<Int, Int>? {
+        ensureLoaded()
+        val regularSeasons = seasons
+            .filter { it.seasonNumber > 0 && it.episodeCount > 0 }
+            .sortedBy { it.seasonNumber }
+        if (regularSeasons.isEmpty()) return null
+
+        for (season in regularSeasons) {
+            val epMap = getEpisodeProgressMap(tmdbId, season.seasonNumber)
+            for (ep in 1..season.episodeCount) {
+                val progress = epMap[ep]
+                if (progress == null || !progress.isCompleted) {
+                    return season.seasonNumber to ep
+                }
+            }
+        }
+        return null
+    }
+
+    // --- Watchlist ("My List") Persistence ---
+
+    @Synchronized
+    fun addToWatchlist(item: WatchlistItem) {
+        ensureWatchlistLoaded()
+        val key = watchlistKey(item.tmdbId, item.mediaType)
+        watchlist[key] = item
+        persistWatchlistLocked()
+    }
+
+    @Synchronized
+    fun removeFromWatchlist(tmdbId: Int, mediaType: String) {
+        ensureWatchlistLoaded()
+        if (watchlist.remove(watchlistKey(tmdbId, mediaType)) != null) {
+            persistWatchlistLocked()
+        }
+    }
+
+    @Synchronized
+    fun isInWatchlist(tmdbId: Int, mediaType: String): Boolean {
+        ensureWatchlistLoaded()
+        return watchlistKey(tmdbId, mediaType) in watchlist
+    }
+
+    @Synchronized
+    fun getWatchlist(): List<WatchlistItem> {
+        ensureWatchlistLoaded()
+        return watchlist.values.sortedByDescending { it.addedAt }
+    }
+
+    // --- Quality Radar ("Watch for 4K / Clean HD") Persistence ---
+
+    @Synchronized
+    fun addRadarItem(item: QualityRadarItem) {
+        ensureRadarLoaded()
+        radarItems[watchlistKey(item.tmdbId, item.mediaType)] = item
+        persistRadarLocked()
+    }
+
+    @Synchronized
+    fun removeRadarItem(tmdbId: Int, mediaType: String) {
+        ensureRadarLoaded()
+        if (radarItems.remove(watchlistKey(tmdbId, mediaType)) != null) {
+            persistRadarLocked()
+        }
+    }
+
+    @Synchronized
+    fun getRadarItems(): List<QualityRadarItem> {
+        ensureRadarLoaded()
+        return radarItems.values.sortedWith(
+            compareByDescending<QualityRadarItem> { it.isReady }
+                .thenByDescending { it.addedAt }
+        )
+    }
+
+    @Synchronized
+    fun isOnRadar(tmdbId: Int, mediaType: String): Boolean {
+        ensureRadarLoaded()
+        return watchlistKey(tmdbId, mediaType) in radarItems
+    }
+
+    @Synchronized
+    fun updateRadarStatus(
+        tmdbId: Int,
+        mediaType: String,
+        isReady: Boolean,
+        foundBadge: String?,
+        checkedAt: Long = System.currentTimeMillis()
+    ) {
+        ensureRadarLoaded()
+        val key = watchlistKey(tmdbId, mediaType)
+        val existing = radarItems[key] ?: return
+        radarItems[key] = existing.copy(
+            isReady = isReady,
+            foundQualityBadge = foundBadge,
+            lastCheckedAt = checkedAt
+        )
+        persistRadarLocked()
+    }
+
+    // --- Per-Show Track Preference Persistence ---
+
+    @Synchronized
+    fun saveShowTrackPreference(pref: ShowTrackPreference) {
+        ensureShowTrackPrefsLoaded()
+        showTrackPrefs[pref.tmdbId] = pref
+        persistShowTrackPrefsLocked()
+    }
+
+    @Synchronized
+    fun getShowTrackPreference(tmdbId: Int): ShowTrackPreference? {
+        ensureShowTrackPrefsLoaded()
+        return showTrackPrefs[tmdbId]
+    }
+
+    // --- Lightweight Offline Disk HomeCache (atomic .tmp rename) ---
+
+    @Synchronized
+    fun saveHomeCache(json: String) {
+        atomicWriteText(homeCacheFile, json)
+    }
+
+    @Synchronized
+    fun loadHomeCache(): String? {
+        if (!homeCacheFile.exists()) return null
+        return runCatching { homeCacheFile.readText(Charsets.UTF_8) }
+            .getOrNull()
+            ?.takeIf { it.isNotBlank() }
+    }
+
+    @Synchronized
+    fun clearAll() {
+        entries.clear()
+        loaded = true
+        if (storageFile.exists()) {
+            storageFile.delete()
+        }
+        watchlist.clear()
+        watchlistLoaded = true
+        if (watchlistFile.exists()) {
+            watchlistFile.delete()
+        }
+        radarItems.clear()
+        radarLoaded = true
+        if (radarFile.exists()) {
+            radarFile.delete()
+        }
+        showTrackPrefs.clear()
+        showTrackPrefsLoaded = true
+        if (showTrackPrefsFile.exists()) {
+            showTrackPrefsFile.delete()
+        }
+        if (homeCacheFile.exists()) {
+            homeCacheFile.delete()
+        }
+    }
+
+    private fun ensureLoaded() {
+        if (loaded) return
+        loaded = true
+        if (!storageFile.exists()) return
+        val raw = runCatching { storageFile.readText(Charsets.UTF_8) }.getOrNull() ?: return
+        val parsed = decodeEntriesJson(raw)
+        entries.clear()
+        for (item in parsed) {
+            entries[item.storageKey] = item
+        }
+    }
+
+    private fun ensureWatchlistLoaded() {
+        if (watchlistLoaded) return
+        watchlistLoaded = true
+        if (!watchlistFile.exists()) return
+        val raw = runCatching { watchlistFile.readText(Charsets.UTF_8) }.getOrNull() ?: return
+        val parsed = decodeWatchlistJson(raw)
+        watchlist.clear()
+        for (item in parsed) {
+            watchlist[watchlistKey(item.tmdbId, item.mediaType)] = item
+        }
+    }
+
+    private fun ensureRadarLoaded() {
+        if (radarLoaded) return
+        radarLoaded = true
+        if (!radarFile.exists()) return
+        val raw = runCatching { radarFile.readText(Charsets.UTF_8) }.getOrNull() ?: return
+        val parsed = decodeRadarJson(raw)
+        radarItems.clear()
+        for (item in parsed) {
+            radarItems[watchlistKey(item.tmdbId, item.mediaType)] = item
+        }
+    }
+
+    private fun ensureShowTrackPrefsLoaded() {
+        if (showTrackPrefsLoaded) return
+        showTrackPrefsLoaded = true
+        if (!showTrackPrefsFile.exists()) return
+        val raw = runCatching { showTrackPrefsFile.readText(Charsets.UTF_8) }.getOrNull() ?: return
+        val parsed = decodeShowTrackPrefsJson(raw)
+        showTrackPrefs.clear()
+        for (pref in parsed) {
+            showTrackPrefs[pref.tmdbId] = pref
+        }
+    }
+
+    private fun persistLocked() {
+        atomicWriteText(storageFile, encodeEntriesJson(entries.values.toList()))
+    }
+
+    private fun persistWatchlistLocked() {
+        atomicWriteText(watchlistFile, encodeWatchlistJson(watchlist.values.toList()))
+    }
+
+    private fun persistRadarLocked() {
+        atomicWriteText(radarFile, encodeRadarJson(radarItems.values.toList()))
+    }
+
+    private fun persistShowTrackPrefsLocked() {
+        atomicWriteText(showTrackPrefsFile, encodeShowTrackPrefsJson(showTrackPrefs.values.toList()))
+    }
+
+    private fun atomicWriteText(target: File, content: String) {
+        target.parentFile?.mkdirs()
+        val tmp = File(target.parentFile, "${target.name}.tmp")
+        tmp.writeText(content, Charsets.UTF_8)
+        if (!tmp.renameTo(target)) {
+            target.writeText(content, Charsets.UTF_8)
+            tmp.delete()
+        }
+    }
+
+    private fun watchlistKey(tmdbId: Int, mediaType: String): String =
+        "${mediaType.lowercase()}:$tmdbId"
+
+    private fun buildKey(tmdbId: Int, mediaType: String, season: Int?, episode: Int?): String =
+        if (mediaType.equals("tv", ignoreCase = true) && season != null && episode != null) {
+            "tv:$tmdbId:s${season}e${episode}"
+        } else {
+            "${mediaType.lowercase()}:$tmdbId"
+        }
+
+    // --- Trakt OAuth2 Device Flow & Scrobble Sync ---
+
+    suspend fun requestTraktDeviceCode(creds: HubCredentials): TraktDeviceCode {
+        val clientId = creds.traktClientId?.trim()?.takeIf { it.isNotEmpty() }
+            ?: throw IOException("Trakt Client ID is not configured. Add it in TV Setup.")
+        return requestTraktDeviceCode(clientId)
+    }
+
+    suspend fun pollTraktDeviceToken(
+        creds: HubCredentials,
+        deviceCode: String
+    ): TraktTokenResponse? {
+        val clientId = creds.traktClientId?.trim()?.takeIf { it.isNotEmpty() }
+            ?: throw IOException("Trakt Client ID is not configured.")
+        val clientSecret = creds.traktClientSecret?.trim()?.takeIf { it.isNotEmpty() }
+            ?: throw IOException("Trakt Client Secret is not configured.")
+        return pollTraktDeviceToken(clientId, clientSecret, deviceCode)
+    }
+
+    suspend fun refreshTraktToken(creds: HubCredentials): TraktTokenResponse? {
+        val clientId = creds.traktClientId?.trim()?.takeIf { it.isNotEmpty() } ?: return null
+        val clientSecret = creds.traktClientSecret?.trim()?.takeIf { it.isNotEmpty() } ?: return null
+        val refreshToken = creds.traktRefreshToken?.trim()?.takeIf { it.isNotEmpty() } ?: return null
+        return refreshTraktToken(clientId, clientSecret, refreshToken)
+    }
+
+    suspend fun scrobbleToTrakt(
+        action: String,
+        entry: WatchProgressEntry,
+        creds: HubCredentials
+    ): Boolean {
+        val clientId = creds.traktClientId?.trim()?.takeIf { it.isNotEmpty() } ?: return false
+        val accessToken = creds.traktAccessToken?.trim()?.takeIf { it.isNotEmpty() } ?: return false
+        return scrobbleToTrakt(action, entry, clientId, accessToken)
+    }
+
+    suspend fun pullTraktPlaybackProgress(creds: HubCredentials): List<WatchProgressEntry> {
+        val clientId = creds.traktClientId?.trim()?.takeIf { it.isNotEmpty() } ?: return emptyList()
+        val accessToken = creds.traktAccessToken?.trim()?.takeIf { it.isNotEmpty() } ?: return emptyList()
+        return pullTraktPlaybackProgress(clientId, accessToken)
+    }
+
+    suspend fun requestTraktDeviceCode(clientId: String): TraktDeviceCode = withContext(Dispatchers.IO) {
+        val payload = JSONObject().put("client_id", clientId.trim()).toString()
+        val resp = traktRequest("POST", "$TRAKT_BASE/oauth/device/code", clientId, null, payload)
+        val json = JSONObject(resp)
+        TraktDeviceCode(
+            deviceCode = json.getString("device_code"),
+            userCode = json.getString("user_code"),
+            verificationUrl = json.optString("verification_url", "https://trakt.tv/activate"),
+            expiresInSec = json.optInt("expires_in", 600),
+            intervalSec = json.optInt("interval", 5).coerceAtLeast(3)
+        )
+    }
+
+    suspend fun pollTraktDeviceToken(
+        clientId: String,
+        clientSecret: String,
+        deviceCode: String
+    ): TraktTokenResponse? = withContext(Dispatchers.IO) {
+        val payload = JSONObject()
+            .put("code", deviceCode)
+            .put("client_id", clientId.trim())
+            .put("client_secret", clientSecret.trim())
+            .toString()
+        val request = buildTraktRequest("POST", "$TRAKT_BASE/oauth/device/token", clientId, null, payload)
+        traktClient.newCall(request).execute().use { resp ->
+            val code = resp.code
+            if (code == 400) return@withContext null // pending authorization
+            val body = resp.body?.string().orEmpty()
+            if (!resp.isSuccessful) {
+                throw IOException("Trakt device token HTTP $code: ${body.take(180)}")
+            }
+            val json = JSONObject(body)
+            TraktTokenResponse(
+                accessToken = json.getString("access_token"),
+                refreshToken = json.getString("refresh_token"),
+                expiresInSec = json.optLong("expires_in", 7776000L)
+            )
+        }
+    }
+
+    suspend fun refreshTraktToken(
+        clientId: String,
+        clientSecret: String,
+        refreshToken: String
+    ): TraktTokenResponse? = withContext(Dispatchers.IO) {
+        val payload = JSONObject()
+            .put("refresh_token", refreshToken)
+            .put("client_id", clientId.trim())
+            .put("client_secret", clientSecret.trim())
+            .put("redirect_uri", "urn:ietf:wg:oauth:2.0:oob")
+            .put("grant_type", "refresh_token")
+            .toString()
+        runCatching {
+            val body = traktRequest("POST", "$TRAKT_BASE/oauth/token", clientId, null, payload)
+            val json = JSONObject(body)
+            TraktTokenResponse(
+                accessToken = json.getString("access_token"),
+                refreshToken = json.optString("refresh_token", refreshToken),
+                expiresInSec = json.optLong("expires_in", 7776000L)
+            )
+        }.getOrNull()
+    }
+
+    /**
+     * Scrobbles playback state (`start`, `pause`, or `stop`) to Trakt.
+     */
+    suspend fun scrobbleToTrakt(
+        action: String,
+        entry: WatchProgressEntry,
+        clientId: String,
+        accessToken: String
+    ): Boolean = withContext(Dispatchers.IO) {
+        val safeAction = when (action.lowercase()) {
+            "start", "pause", "stop" -> action.lowercase()
+            else -> "pause"
+        }
+        val ids = JSONObject().apply {
+            if (entry.tmdbId > 0) put("tmdb", entry.tmdbId)
+            if (!entry.imdbId.isNullOrBlank()) put("imdb", entry.imdbId)
+        }
+        val body = JSONObject().apply {
+            put("progress", entry.progressPercent.toDouble())
+            if (entry.mediaType.equals("tv", ignoreCase = true) && entry.season != null && entry.episode != null) {
+                put("show", JSONObject().put("ids", ids))
+                put(
+                    "episode",
+                    JSONObject()
+                        .put("season", entry.season)
+                        .put("number", entry.episode)
+                )
+            } else {
+                put("movie", JSONObject().put("ids", ids))
+            }
+        }
+        runCatching {
+            traktRequest("POST", "$TRAKT_BASE/scrobble/$safeAction", clientId, accessToken, body.toString())
+            true
+        }.getOrDefault(false)
+    }
+
+    suspend fun pullTraktPlaybackProgress(
+        clientId: String,
+        accessToken: String
+    ): List<WatchProgressEntry> = withContext(Dispatchers.IO) {
+        val raw = traktRequest("GET", "$TRAKT_BASE/sync/playback", clientId, accessToken, null)
+        val arr = JSONArray(raw)
+        val pulled = mutableListOf<WatchProgressEntry>()
+        for (i in 0 until arr.length()) {
+            val item = arr.optJSONObject(i) ?: continue
+            val type = item.optString("type")
+            val progress = item.optDouble("progress", 0.0)
+            val syntheticDuration = 100_000L
+            val syntheticPos = ((progress / 100.0) * syntheticDuration).toLong()
+            if (type == "movie") {
+                val movie = item.optJSONObject("movie") ?: continue
+                val ids = movie.optJSONObject("ids") ?: continue
+                val tmdbId = ids.optInt("tmdb", -1)
+                if (tmdbId <= 0) continue
+                pulled += WatchProgressEntry(
+                    tmdbId = tmdbId,
+                    imdbId = ids.optString("imdb").takeIf { it.isNotBlank() && it != "null" },
+                    mediaType = "movie",
+                    title = movie.optString("title", "Movie"),
+                    positionMs = syntheticPos,
+                    durationMs = syntheticDuration,
+                    updatedAtMs = System.currentTimeMillis()
+                )
+            } else if (type == "episode") {
+                val show = item.optJSONObject("show") ?: continue
+                val ep = item.optJSONObject("episode") ?: continue
+                val ids = show.optJSONObject("ids") ?: continue
+                val tmdbId = ids.optInt("tmdb", -1)
+                if (tmdbId <= 0) continue
+                pulled += WatchProgressEntry(
+                    tmdbId = tmdbId,
+                    imdbId = ids.optString("imdb").takeIf { it.isNotBlank() && it != "null" },
+                    mediaType = "tv",
+                    title = show.optString("title", "Series"),
+                    season = ep.optInt("season", 1),
+                    episode = ep.optInt("number", 1),
+                    episodeTitle = ep.optString("title").takeIf { it.isNotBlank() && it != "null" },
+                    positionMs = syntheticPos,
+                    durationMs = syntheticDuration,
+                    updatedAtMs = System.currentTimeMillis()
+                )
+            }
+        }
+        pulled
+    }
+
+    private fun traktRequest(
+        method: String,
+        url: String,
+        clientId: String,
+        accessToken: String?,
+        jsonBody: String?
+    ): String {
+        val request = buildTraktRequest(method, url, clientId, accessToken, jsonBody)
+        return traktClient.newCall(request).execute().use { resp ->
+            val code = resp.code
+            val body = resp.body?.string().orEmpty()
+            if (!resp.isSuccessful) {
+                throw IOException("Trakt HTTP $code: ${body.take(180)}")
+            }
+            body
+        }
+    }
+
+    private fun buildTraktRequest(
+        method: String,
+        url: String,
+        clientId: String,
+        accessToken: String?,
+        jsonBody: String?
+    ): Request {
+        val builder = Request.Builder()
+            .url(url)
+            .header("Accept", "application/json")
+            .header("trakt-api-version", "2")
+            .header("trakt-api-key", clientId.trim())
+        if (!accessToken.isNullOrBlank()) {
+            builder.header("Authorization", "Bearer $accessToken")
+        }
+        val body = jsonBody?.toRequestBody("application/json; charset=utf-8".toMediaType())
+        return builder.method(method.uppercase(), body).build()
+    }
+
+    companion object {
+        private const val FILE_NAME = "hub_watch_progress.json"
+        private const val WATCHLIST_FILE_NAME = "hub_watchlist.json"
+        private const val QUALITY_RADAR_FILE_NAME = "hub_quality_radar.json"
+        private const val SHOW_TRACK_PREFS_FILE_NAME = "hub_show_track_prefs.json"
+        private const val HOME_CACHE_FILE_NAME = "hub_home_cache.json"
+        private const val TRAKT_BASE = "https://api.trakt.tv"
+        const val MIN_CONTINUE_PERCENT = 3f
+
+        internal fun encodeRadarJson(items: List<QualityRadarItem>): String {
+            val sb = StringBuilder()
+            sb.append('[')
+            items.forEachIndexed { idx, r ->
+                if (idx > 0) sb.append(',')
+                sb.append('{')
+                sb.append("\"tmdbId\":").append(r.tmdbId)
+                sb.append(",\"mediaType\":").append(jsonStr(r.mediaType))
+                sb.append(",\"title\":").append(jsonStr(r.title))
+                sb.append(",\"posterPath\":").append(jsonStr(r.posterPath))
+                sb.append(",\"year\":").append(r.year?.toString() ?: "null")
+                sb.append(",\"imdbId\":").append(jsonStr(r.imdbId))
+                sb.append(",\"targetQuality\":").append(jsonStr(r.targetQuality.name))
+                sb.append(",\"addedAt\":").append(r.addedAt)
+                sb.append(",\"lastCheckedAt\":").append(r.lastCheckedAt)
+                sb.append(",\"foundQualityBadge\":").append(jsonStr(r.foundQualityBadge))
+                sb.append(",\"isReady\":").append(r.isReady)
+                sb.append('}')
+            }
+            sb.append(']')
+            return sb.toString()
+        }
+
+        internal fun decodeRadarJson(raw: String): List<QualityRadarItem> {
+            val parser = SimpleJsonReader(raw)
+            val root = runCatching { parser.readValue() }.getOrNull() as? List<*> ?: return emptyList()
+            return root.mapNotNull { elem ->
+                val map = elem as? Map<*, *> ?: return@mapNotNull null
+                val tmdbId = (map["tmdbId"] as? Number)?.toInt() ?: return@mapNotNull null
+                val mediaType = map["mediaType"] as? String ?: "movie"
+                val title = map["title"] as? String ?: return@mapNotNull null
+                val targetRaw = map["targetQuality"] as? String
+                val target = targetRaw?.let {
+                    runCatching { RadarTargetQuality.valueOf(it) }.getOrNull()
+                } ?: RadarTargetQuality.FOUR_K
+                QualityRadarItem(
+                    tmdbId = tmdbId,
+                    mediaType = mediaType,
+                    title = title,
+                    posterPath = map["posterPath"] as? String,
+                    year = (map["year"] as? Number)?.toInt(),
+                    imdbId = map["imdbId"] as? String,
+                    targetQuality = target,
+                    addedAt = (map["addedAt"] as? Number)?.toLong() ?: 0L,
+                    lastCheckedAt = (map["lastCheckedAt"] as? Number)?.toLong() ?: 0L,
+                    foundQualityBadge = map["foundQualityBadge"] as? String,
+                    isReady = (map["isReady"] as? Boolean) ?: false
+                )
+            }
+        }
+
+        internal fun encodeShowTrackPrefsJson(items: List<ShowTrackPreference>): String {
+            val sb = StringBuilder()
+            sb.append('[')
+            items.forEachIndexed { idx, p ->
+                if (idx > 0) sb.append(',')
+                sb.append('{')
+                sb.append("\"tmdbId\":").append(p.tmdbId)
+                sb.append(",\"audioLang\":").append(jsonStr(p.audioLang))
+                sb.append(",\"subtitleLang\":").append(jsonStr(p.subtitleLang))
+                sb.append(",\"subtitlesOff\":").append(p.subtitlesOff)
+                sb.append('}')
+            }
+            sb.append(']')
+            return sb.toString()
+        }
+
+        internal fun decodeShowTrackPrefsJson(raw: String): List<ShowTrackPreference> {
+            val parser = SimpleJsonReader(raw)
+            val root = runCatching { parser.readValue() }.getOrNull() as? List<*> ?: return emptyList()
+            return root.mapNotNull { elem ->
+                val map = elem as? Map<*, *> ?: return@mapNotNull null
+                val tmdbId = (map["tmdbId"] as? Number)?.toInt() ?: return@mapNotNull null
+                ShowTrackPreference(
+                    tmdbId = tmdbId,
+                    audioLang = map["audioLang"] as? String,
+                    subtitleLang = map["subtitleLang"] as? String,
+                    subtitlesOff = (map["subtitlesOff"] as? Boolean) ?: false
+                )
+            }
+        }
+
+        internal fun encodeWatchlistJson(items: List<WatchlistItem>): String {
+            val sb = StringBuilder()
+            sb.append('[')
+            items.forEachIndexed { idx, w ->
+                if (idx > 0) sb.append(',')
+                sb.append('{')
+                sb.append("\"tmdbId\":").append(w.tmdbId)
+                sb.append(",\"mediaType\":").append(jsonStr(w.mediaType))
+                sb.append(",\"title\":").append(jsonStr(w.title))
+                sb.append(",\"posterPath\":").append(jsonStr(w.posterPath))
+                sb.append(",\"year\":").append(jsonStr(w.year))
+                sb.append(",\"addedAt\":").append(w.addedAt)
+                sb.append('}')
+            }
+            sb.append(']')
+            return sb.toString()
+        }
+
+        internal fun decodeWatchlistJson(raw: String): List<WatchlistItem> {
+            val parser = SimpleJsonReader(raw)
+            val root = runCatching { parser.readValue() }.getOrNull() as? List<*> ?: return emptyList()
+            return root.mapNotNull { elem ->
+                val map = elem as? Map<*, *> ?: return@mapNotNull null
+                val tmdbId = (map["tmdbId"] as? Number)?.toInt() ?: return@mapNotNull null
+                val mediaType = map["mediaType"] as? String ?: "movie"
+                val title = map["title"] as? String ?: return@mapNotNull null
+                WatchlistItem(
+                    tmdbId = tmdbId,
+                    mediaType = mediaType,
+                    title = title,
+                    posterPath = map["posterPath"] as? String,
+                    year = map["year"] as? String,
+                    addedAt = (map["addedAt"] as? Number)?.toLong() ?: 0L
+                )
+            }
+        }
+
+        // --- Self-contained pure-Kotlin JSON serializer/parser for WatchProgressEntry ---
+
+        internal fun encodeEntriesJson(items: List<WatchProgressEntry>): String {
+            val sb = StringBuilder()
+            sb.append('[')
+            items.forEachIndexed { idx, e ->
+                if (idx > 0) sb.append(',')
+                sb.append('{')
+                sb.append("\"tmdbId\":").append(e.tmdbId)
+                sb.append(",\"imdbId\":").append(jsonStr(e.imdbId))
+                sb.append(",\"mediaType\":").append(jsonStr(e.mediaType))
+                sb.append(",\"title\":").append(jsonStr(e.title))
+                sb.append(",\"posterPath\":").append(jsonStr(e.posterPath))
+                sb.append(",\"backdropPath\":").append(jsonStr(e.backdropPath))
+                sb.append(",\"season\":").append(e.season?.toString() ?: "null")
+                sb.append(",\"episode\":").append(e.episode?.toString() ?: "null")
+                sb.append(",\"episodeTitle\":").append(jsonStr(e.episodeTitle))
+                sb.append(",\"positionMs\":").append(e.positionMs)
+                sb.append(",\"durationMs\":").append(e.durationMs)
+                sb.append(",\"updatedAtMs\":").append(e.updatedAtMs)
+                sb.append('}')
+            }
+            sb.append(']')
+            return sb.toString()
+        }
+
+        internal fun decodeEntriesJson(raw: String): List<WatchProgressEntry> {
+            val parser = SimpleJsonReader(raw)
+            val root = runCatching { parser.readValue() }.getOrNull() as? List<*> ?: return emptyList()
+            return root.mapNotNull { elem ->
+                val map = elem as? Map<*, *> ?: return@mapNotNull null
+                val tmdbId = (map["tmdbId"] as? Number)?.toInt() ?: return@mapNotNull null
+                val mediaType = map["mediaType"] as? String ?: "movie"
+                val title = map["title"] as? String ?: return@mapNotNull null
+                WatchProgressEntry(
+                    tmdbId = tmdbId,
+                    imdbId = map["imdbId"] as? String,
+                    mediaType = mediaType,
+                    title = title,
+                    posterPath = map["posterPath"] as? String,
+                    backdropPath = map["backdropPath"] as? String,
+                    season = (map["season"] as? Number)?.toInt(),
+                    episode = (map["episode"] as? Number)?.toInt(),
+                    episodeTitle = map["episodeTitle"] as? String,
+                    positionMs = (map["positionMs"] as? Number)?.toLong() ?: 0L,
+                    durationMs = (map["durationMs"] as? Number)?.toLong() ?: 0L,
+                    updatedAtMs = (map["updatedAtMs"] as? Number)?.toLong() ?: 0L
+                )
+            }
+        }
+
+        private fun jsonStr(value: String?): String {
+            if (value == null) return "null"
+            val sb = StringBuilder(value.length + 2)
+            sb.append('"')
+            for (ch in value) {
+                when (ch) {
+                    '"' -> sb.append("\\\"")
+                    '\\' -> sb.append("\\\\")
+                    '\b' -> sb.append("\\b")
+                    '\u000C' -> sb.append("\\f")
+                    '\n' -> sb.append("\\n")
+                    '\r' -> sb.append("\\r")
+                    '\t' -> sb.append("\\t")
+                    else -> if (ch.code < 0x20) {
+                        sb.append(String.format("\\u%04x", ch.code))
+                    } else {
+                        sb.append(ch)
+                    }
+                }
+            }
+            sb.append('"')
+            return sb.toString()
+        }
+    }
+}
+
+private class SimpleJsonReader(private val src: String) {
+    private var pos = 0
+
+    fun readValue(): Any? {
+        skipWs()
+        if (pos >= src.length) return null
+        return when (src[pos]) {
+            '[' -> readArray()
+            '{' -> readObject()
+            '"' -> readString()
+            't' -> { pos += 4; true }
+            'f' -> { pos += 5; false }
+            'n' -> { pos += 4; null }
+            else -> readNumber()
+        }
+    }
+
+    private fun readArray(): List<Any?> {
+        pos++ // '['
+        val list = mutableListOf<Any?>()
+        skipWs()
+        if (pos < src.length && src[pos] == ']') {
+            pos++
+            return list
+        }
+        while (pos < src.length) {
+            list += readValue()
+            skipWs()
+            if (pos < src.length && src[pos] == ',') {
+                pos++
+            } else if (pos < src.length && src[pos] == ']') {
+                pos++
+                break
+            } else {
+                break
+            }
+        }
+        return list
+    }
+
+    private fun readObject(): Map<String, Any?> {
+        pos++ // '{'
+        val map = LinkedHashMap<String, Any?>()
+        skipWs()
+        if (pos < src.length && src[pos] == '}') {
+            pos++
+            return map
+        }
+        while (pos < src.length) {
+            skipWs()
+            val key = readString()
+            skipWs()
+            if (pos < src.length && src[pos] == ':') pos++
+            val value = readValue()
+            map[key] = value
+            skipWs()
+            if (pos < src.length && src[pos] == ',') {
+                pos++
+            } else if (pos < src.length && src[pos] == '}') {
+                pos++
+                break
+            } else {
+                break
+            }
+        }
+        return map
+    }
+
+    private fun readString(): String {
+        pos++ // '"'
+        val sb = StringBuilder()
+        while (pos < src.length) {
+            val ch = src[pos++]
+            if (ch == '"') return sb.toString()
+            if (ch == '\\' && pos < src.length) {
+                when (val esc = src[pos++]) {
+                    '"' -> sb.append('"')
+                    '\\' -> sb.append('\\')
+                    '/' -> sb.append('/')
+                    'b' -> sb.append('\b')
+                    'f' -> sb.append('\u000C')
+                    'n' -> sb.append('\n')
+                    'r' -> sb.append('\r')
+                    't' -> sb.append('\t')
+                    'u' -> {
+                        if (pos + 4 <= src.length) {
+                            val hex = src.substring(pos, pos + 4)
+                            sb.append(hex.toInt(16).toChar())
+                            pos += 4
+                        }
+                    }
+                    else -> sb.append(esc)
+                }
+            } else {
+                sb.append(ch)
+            }
+        }
+        return sb.toString()
+    }
+
+    private fun readNumber(): Number {
+        val start = pos
+        while (pos < src.length && src[pos] in "-0123456789.eE+") pos++
+        val token = src.substring(start, pos)
+        return if ('.' in token || 'e' in token || 'E' in token) {
+            token.toDouble()
+        } else {
+            token.toLong()
+        }
+    }
+
+    private fun skipWs() {
+        while (pos < src.length && src[pos].isWhitespace()) pos++
+    }
+}

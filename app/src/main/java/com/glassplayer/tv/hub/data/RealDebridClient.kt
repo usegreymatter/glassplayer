@@ -1,0 +1,820 @@
+package com.glassplayer.tv.hub.data
+
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
+import okhttp3.FormBody
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import okhttp3.RequestBody.Companion.toRequestBody
+import org.json.JSONArray
+import org.json.JSONObject
+import java.io.IOException
+import java.net.URLEncoder
+import java.util.concurrent.TimeUnit
+import kotlin.math.abs
+
+class RealDebridException(
+    val httpCode: Int,
+    val errorCode: Int? = null,
+    val userMessage: String
+) : IOException(userMessage) {
+    val isSingleIpError: Boolean get() = errorCode == RealDebridClient.ERROR_CODE_PERMISSION_DENIED
+}
+
+/**
+ * Real-Debrid OAuth2 Device Code & REST v1.0 client backed by [HubHttpClient.shared]
+ * (HTTP/2 + shared connection pool + transparent gzip).
+ * Handles auto-refresh on 401, filename/size -> 1-based fileIdx file selection,
+ * 30s torrents list caching, 30-minute unrestricted stream URL caching,
+ * cached-stream resolution with auto-deletion of uncached torrents, and error_code: 9 handling.
+ */
+class RealDebridClient(
+    private val keyStore: CredentialStore,
+    private val oauthBaseUrl: String = OAUTH_BASE,
+    private val apiBaseUrl: String = API_BASE,
+    httpClient: OkHttpClient? = null,
+    private val torrentsCacheTtlMs: Long = if (apiBaseUrl == API_BASE) DEFAULT_TORRENTS_CACHE_TTL_MS else 0L,
+    private val magnetPollDelayMs: Long = MAGNET_CONVERSION_POLL_DELAY_MS
+) {
+    private val client: OkHttpClient = (httpClient ?: HubHttpClient.shared)
+        .newBuilder()
+        .cache(null)
+        .connectTimeout(CONNECT_TIMEOUT_MS.toLong(), TimeUnit.MILLISECONDS)
+        .readTimeout(READ_TIMEOUT_MS.toLong(), TimeUnit.MILLISECONDS)
+        .build()
+
+    private val refreshMutex = Mutex()
+
+    private data class TorrentsCacheEntry(val torrents: List<RdTorrent>, val storedAtMs: Long)
+    private data class CachedUnrestrictedStream(
+        val unrestrictedLink: RdUnrestrictedLink,
+        val torrentId: String?,
+        val storedAtMs: Long
+    )
+    private data class CachedLinkEntry(val link: RdUnrestrictedLink, val storedAtMs: Long)
+
+    private val torrentsCache = HashMap<String, TorrentsCacheEntry>()
+
+    private val resolvedStreamCache = object : LinkedHashMap<String, CachedUnrestrictedStream>(MAX_UNRESTRICT_CACHE, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, CachedUnrestrictedStream>?): Boolean =
+            size > MAX_UNRESTRICT_CACHE
+    }
+
+    private val unrestrictLinkCache = object : LinkedHashMap<String, CachedLinkEntry>(MAX_UNRESTRICT_CACHE, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, CachedLinkEntry>?): Boolean =
+            size > MAX_UNRESTRICT_CACHE
+    }
+
+    fun invalidateTorrentsCache() {
+        synchronized(torrentsCache) {
+            torrentsCache.clear()
+        }
+    }
+
+    fun clearAllCaches() {
+        invalidateTorrentsCache()
+        synchronized(resolvedStreamCache) {
+            resolvedStreamCache.clear()
+        }
+        synchronized(unrestrictLinkCache) {
+            unrestrictLinkCache.clear()
+        }
+    }
+
+    suspend fun requestDeviceCode(): RdDeviceCode = withContext(Dispatchers.IO) {
+        val url = "$oauthBaseUrl/device/code?client_id=$OPENSOURCE_CLIENT_ID&new_credentials=yes"
+        val body = rawHttpRequest("GET", url)
+        val json = JSONObject(body)
+        RdDeviceCode(
+            deviceCode = json.getString("device_code"),
+            userCode = json.getString("user_code"),
+            verificationUrl = json.optString("verification_url", "https://real-debrid.com/device"),
+            directVerificationUrl = json.optString("direct_verification_url").takeIf { it.isNotBlank() },
+            expiresInSec = json.optInt("expires_in", 1800),
+            intervalSec = json.optInt("interval", 5).coerceAtLeast(3)
+        )
+    }
+
+    /**
+     * Polls for device client credentials once user enters userCode on real-debrid.com/device.
+     * Returns Pair(clientId, clientSecret) when authorized, or null if still waiting.
+     */
+    suspend fun pollCredentials(deviceCode: String): Pair<String, String>? = withContext(Dispatchers.IO) {
+        val encoded = URLEncoder.encode(deviceCode, "UTF-8")
+        val url = "$oauthBaseUrl/device/credentials?client_id=$OPENSOURCE_CLIENT_ID&code=$encoded"
+        val request = Request.Builder()
+            .url(url)
+            .get()
+            .header("Accept", "application/json")
+            .build()
+        client.newCall(request).execute().use { resp ->
+            val code = resp.code
+            val body = resp.body?.string().orEmpty()
+            if (code == 403 || code == 400) {
+                return@withContext null
+            }
+            if (!resp.isSuccessful) {
+                throw parseRdError(code, body)
+            }
+            val json = JSONObject(body)
+            val clientId = json.optString("client_id")
+            val clientSecret = json.optString("client_secret")
+            if (clientId.isBlank() || clientSecret.isBlank()) return@withContext null
+            keyStore.saveRdClientCreds(clientId, clientSecret)
+            clientId to clientSecret
+        }
+    }
+
+    suspend fun exchangeToken(
+        clientId: String,
+        clientSecret: String,
+        deviceCode: String
+    ): RdTokenResponse = withContext(Dispatchers.IO) {
+        val form = mapOf(
+            "client_id" to clientId,
+            "client_secret" to clientSecret,
+            "code" to deviceCode,
+            "grant_type" to GRANT_TYPE_DEVICE
+        )
+        val body = rawHttpRequest("POST", "$oauthBaseUrl/token", formBody = form)
+        val json = JSONObject(body)
+        val token = RdTokenResponse(
+            accessToken = json.getString("access_token"),
+            refreshToken = json.getString("refresh_token"),
+            expiresInSec = json.optLong("expires_in", 3600L),
+            tokenType = json.optString("token_type", "Bearer")
+        )
+        keyStore.saveRdClientCreds(clientId, clientSecret)
+        keyStore.saveRdTokens(token.accessToken, token.refreshToken, token.expiresInSec)
+        token
+    }
+
+    suspend fun refreshAccessToken(failedToken: String? = null): Boolean = refreshMutex.withLock {
+        withContext(Dispatchers.IO) {
+            val creds = keyStore.getCredentials()
+            // Another coroutine already rotated the access token while we waited for the lock.
+            if (failedToken != null && !creds.rdAccessToken.isNullOrBlank() && creds.rdAccessToken != failedToken) {
+                return@withContext true
+            }
+            val refreshToken = creds.rdRefreshToken?.takeIf { it.isNotBlank() } ?: return@withContext false
+            val clientId = creds.rdClientId?.takeIf { it.isNotBlank() } ?: return@withContext false
+            val clientSecret = creds.rdClientSecret?.takeIf { it.isNotBlank() } ?: return@withContext false
+            return@withContext try {
+                val form = mapOf(
+                    "client_id" to clientId,
+                    "client_secret" to clientSecret,
+                    "code" to refreshToken,
+                    "grant_type" to GRANT_TYPE_DEVICE
+                )
+                val body = rawHttpRequest("POST", "$oauthBaseUrl/token", formBody = form)
+                val json = JSONObject(body)
+                val newAccess = json.getString("access_token")
+                val newRefresh = json.optString("refresh_token", refreshToken)
+                val expiresIn = json.optLong("expires_in", 3600L)
+                keyStore.saveRdTokens(newAccess, newRefresh, expiresIn)
+                true
+            } catch (ce: CancellationException) {
+                throw ce
+            } catch (_: Throwable) {
+                false
+            }
+        }
+    }
+
+    suspend fun getTorrents(
+        limit: Int = 50,
+        page: Int = 1,
+        forceRefresh: Boolean = false
+    ): List<RdTorrent> = withContext(Dispatchers.IO) {
+        val safeLimit = limit.coerceIn(1, 100)
+        val cacheKey = "$safeLimit:$page"
+        if (!forceRefresh && torrentsCacheTtlMs > 0L) {
+            val now = System.currentTimeMillis()
+            synchronized(torrentsCache) {
+                val cached = torrentsCache[cacheKey]
+                if (cached != null && now - cached.storedAtMs < torrentsCacheTtlMs) {
+                    return@withContext cached.torrents
+                }
+            }
+        }
+        val body = authorizedRequest("GET", "$apiBaseUrl/torrents?limit=$safeLimit&page=$page")
+        val arr = JSONArray(body)
+        val parsed = buildList(arr.length()) {
+            for (i in 0 until arr.length()) {
+                val obj = arr.optJSONObject(i) ?: continue
+                add(parseTorrent(obj))
+            }
+        }
+        if (torrentsCacheTtlMs > 0L) {
+            synchronized(torrentsCache) {
+                torrentsCache[cacheKey] = TorrentsCacheEntry(parsed, System.currentTimeMillis())
+            }
+        }
+        parsed
+    }
+
+    suspend fun getTorrentInfo(torrentId: String): RdTorrent = withContext(Dispatchers.IO) {
+        val body = authorizedRequest("GET", "$apiBaseUrl/torrents/info/$torrentId")
+        parseTorrent(JSONObject(body))
+    }
+
+    suspend fun addMagnet(magnetUri: String): String = withContext(Dispatchers.IO) {
+        invalidateTorrentsCache()
+        val body = authorizedRequest(
+            "POST",
+            "$apiBaseUrl/torrents/addMagnet",
+            formBody = mapOf("magnet" to magnetUri)
+        )
+        JSONObject(body).getString("id")
+    }
+
+    suspend fun selectFiles(torrentId: String, fileIds: List<Int>) = withContext(Dispatchers.IO) {
+        invalidateTorrentsCache()
+        val filesParam = if (fileIds.isEmpty()) "all" else fileIds.joinToString(",")
+        authorizedRequest(
+            "POST",
+            "$apiBaseUrl/torrents/selectFiles/$torrentId",
+            formBody = mapOf("files" to filesParam)
+        )
+    }
+
+    suspend fun deleteTorrent(torrentId: String) = withContext(NonCancellable + Dispatchers.IO) {
+        invalidateTorrentsCache()
+        synchronized(resolvedStreamCache) {
+            resolvedStreamCache.entries.removeAll { it.value.torrentId == torrentId }
+        }
+        try {
+            authorizedRequest("DELETE", "$apiBaseUrl/torrents/delete/$torrentId")
+        } catch (_: Throwable) {
+            // Best-effort cleanup
+        }
+    }
+
+    suspend fun unrestrictLink(hosterLink: String): RdUnrestrictedLink = withContext(Dispatchers.IO) {
+        val now = System.currentTimeMillis()
+        synchronized(unrestrictLinkCache) {
+            val cached = unrestrictLinkCache[hosterLink]
+            if (cached != null && now - cached.storedAtMs < UNRESTRICT_CACHE_TTL_MS) {
+                return@withContext cached.link
+            }
+        }
+        val body = authorizedRequest(
+            "POST",
+            "$apiBaseUrl/unrestrict/link",
+            formBody = mapOf("link" to hosterLink)
+        )
+        val json = JSONObject(body)
+        val link = RdUnrestrictedLink(
+            id = json.optString("id"),
+            filename = json.optString("filename"),
+            mimeType = json.optString("mimeType").takeIf { it.isNotBlank() && it != "null" },
+            fileSize = json.optLong("filesize", 0L),
+            downloadUrl = json.getString("download"),
+            streamable = json.optInt("streamable", 1) != 0
+        )
+        synchronized(unrestrictLinkCache) {
+            unrestrictLinkCache[hosterLink] = CachedLinkEntry(link, System.currentTimeMillis())
+        }
+        link
+    }
+
+    /**
+     * Public helper for playing a picked file link from a season-pack or cloud torrent.
+     */
+    suspend fun unrestrictDirectLink(link: String): Result<String> = withContext(Dispatchers.IO) {
+        try {
+            val clean = link.trim()
+            if (clean.isEmpty()) {
+                return@withContext Result.failure(IllegalArgumentException("Link is empty."))
+            }
+            Result.success(unrestrictLink(clean).downloadUrl)
+        } catch (ce: CancellationException) {
+            throw ce
+        } catch (t: Throwable) {
+            Result.failure(t)
+        }
+    }
+
+    /**
+     * "Order Now" — queues a magnet URI or bare 40-char hex / 32-char base32 infoHash onto
+     * Real-Debrid, selects all non-sample video files (or "all" if none match), and returns
+     * the live [RdTorrent] with status & progress WITHOUT deleting uncached torrents.
+     */
+    suspend fun orderMagnet(magnetOrHash: String): Result<RdTorrent> = withContext(Dispatchers.IO) {
+        try {
+            val magnetUri = normalizeMagnetOrHash(magnetOrHash)
+            val torrentId = addMagnet(magnetUri)
+            var info = getTorrentInfo(torrentId)
+
+            var waitAttempts = 0
+            while (info.status == "magnet_conversion" && waitAttempts < MAX_MAGNET_CONVERSION_POLLS) {
+                if (magnetPollDelayMs > 0L) delay(magnetPollDelayMs)
+                info = getTorrentInfo(torrentId)
+                waitAttempts++
+            }
+
+            if (info.files.isNotEmpty()) {
+                val videoIds = selectOrderableVideoFileIds(info.files)
+                selectFiles(torrentId, videoIds)
+                if (magnetPollDelayMs > 0L) delay((magnetPollDelayMs / 2L).coerceAtMost(250L))
+                info = getTorrentInfo(torrentId)
+            } else if (info.status == "waiting_files_selection") {
+                selectFiles(torrentId, emptyList())
+                if (magnetPollDelayMs > 0L) delay((magnetPollDelayMs / 2L).coerceAtMost(250L))
+                info = getTorrentInfo(torrentId)
+            }
+
+            Result.success(info)
+        } catch (ce: CancellationException) {
+            throw ce
+        } catch (t: Throwable) {
+            Result.failure(t)
+        }
+    }
+
+    /**
+     * Fetches a torrent's video files mapped to their corresponding `links` index
+     * when `status == "downloaded"`, for the Season-Pack / Cloud File Picker.
+     */
+    suspend fun getTorrentDetails(torrentId: String): Result<RdTorrentDetails> = withContext(Dispatchers.IO) {
+        try {
+            val info = getTorrentInfo(torrentId)
+            val selectedFiles = info.files.filter { it.selected }
+            val linkIndexByFileId = HashMap<Int, Int>()
+            if (info.status.equals("downloaded", ignoreCase = true) && info.links.isNotEmpty()) {
+                if (selectedFiles.size == info.links.size) {
+                    selectedFiles.forEachIndexed { idx, file ->
+                        linkIndexByFileId[file.id] = idx
+                    }
+                } else if (info.links.size == 1) {
+                    selectedFiles.forEach { file ->
+                        linkIndexByFileId[file.id] = 0
+                    }
+                } else {
+                    val selectedVideos = selectedFiles.filter { isVideoPath(it.path) }
+                    if (selectedVideos.size == info.links.size) {
+                        selectedVideos.forEachIndexed { idx, file ->
+                            linkIndexByFileId[file.id] = idx
+                        }
+                    }
+                }
+            }
+
+            val videoFiles = info.files.filter { isVideoPath(it.path) }.ifEmpty { info.files }
+            val mappedFiles = videoFiles.map { file ->
+                file.copy(linkIndex = linkIndexByFileId[file.id])
+            }
+
+            Result.success(
+                RdTorrentDetails(
+                    id = info.id,
+                    filename = info.filename,
+                    status = info.status,
+                    progress = info.progress.toInt().coerceIn(0, 100),
+                    files = mappedFiles,
+                    links = info.links
+                )
+            )
+        } catch (ce: CancellationException) {
+            throw ce
+        } catch (t: Throwable) {
+            Result.failure(t)
+        }
+    }
+
+    /**
+     * Resolves the highest-ranked cached stream on Real-Debrid.
+     * - Automatically deletes any uncached torrent added during probing.
+     * - Immediately stops and propagates a clean error on RD error_code 9 (single-IP / VPN block).
+     */
+    suspend fun resolveBestCachedStream(
+        rankedStreams: List<RankedStream>,
+        maxAttempts: Int = 8,
+        season: Int? = null,
+        episode: Int? = null,
+        onProgress: ((String) -> Unit)? = null
+    ): ResolvedStreamResult = withContext(Dispatchers.IO) {
+        if (rankedStreams.isEmpty()) {
+            throw RealDebridException(404, null, "No streams available to resolve.")
+        }
+
+        var lastFailure: String = "No cached Real-Debrid stream found."
+        val candidates = rankedStreams.take(maxAttempts.coerceAtLeast(1))
+
+        for ((index, ranked) in candidates.withIndex()) {
+            val stream = ranked.stream
+            if (!stream.directUrl.isNullOrBlank()) {
+                return@withContext ResolvedStreamResult(
+                    rankedStream = ranked,
+                    unrestrictedLink = RdUnrestrictedLink(
+                        id = "direct_${index}",
+                        filename = stream.filename ?: stream.title,
+                        downloadUrl = stream.directUrl
+                    ),
+                    torrentId = null
+                )
+            }
+            if (stream.infoHash.isBlank()) continue
+
+            val streamCacheKey = "${stream.infoHash.lowercase()}:${stream.fileIdx ?: -1}:${season ?: -1}:${episode ?: -1}"
+            val nowMs = System.currentTimeMillis()
+            val cachedResolved = synchronized(resolvedStreamCache) {
+                resolvedStreamCache[streamCacheKey]?.takeIf { nowMs - it.storedAtMs < UNRESTRICT_CACHE_TTL_MS }
+            }
+            if (cachedResolved != null) {
+                return@withContext ResolvedStreamResult(
+                    rankedStream = ranked,
+                    unrestrictedLink = cachedResolved.unrestrictedLink,
+                    torrentId = cachedResolved.torrentId
+                )
+            }
+
+            onProgress?.invoke("Checking stream ${index + 1}/${candidates.size} (${ranked.badges.take(3).joinToString(" · ")})...")
+
+            var torrentId: String? = null
+            try {
+                torrentId = addMagnet(magnetFromInfoHash(stream.infoHash))
+                var info = getTorrentInfo(torrentId)
+
+                // Wait briefly if magnet metadata is still converting
+                var waitAttempts = 0
+                while (info.status == "magnet_conversion" && waitAttempts < 4) {
+                    delay(500)
+                    info = getTorrentInfo(torrentId)
+                    waitAttempts++
+                }
+
+                var selectedTargetFileId: Int? = null
+                if (info.files.isNotEmpty()) {
+                    val targetFileId = matchTargetFileId(
+                        files = info.files,
+                        targetFilename = stream.filename,
+                        targetSizeBytes = stream.sizeBytes,
+                        stremioFileIdx = stream.fileIdx,
+                        season = season,
+                        episode = episode
+                    )
+                    selectedTargetFileId = targetFileId
+                    if (targetFileId != null) {
+                        selectFiles(torrentId, listOf(targetFileId))
+                    } else {
+                        selectFiles(torrentId, emptyList())
+                    }
+                    delay(350)
+                    info = getTorrentInfo(torrentId)
+                }
+
+                // Cached torrents transition immediately to "downloaded" with non-empty links
+                if (info.status.equals("downloaded", ignoreCase = true) && info.links.isNotEmpty()) {
+                    val chosenLink = pickTargetLink(info, selectedTargetFileId)
+                    val unrestricted = unrestrictLink(chosenLink)
+                    invalidateTorrentsCache()
+                    synchronized(resolvedStreamCache) {
+                        val entry = CachedUnrestrictedStream(unrestricted, torrentId, System.currentTimeMillis())
+                        resolvedStreamCache[streamCacheKey] = entry
+                        if (selectedTargetFileId != null) {
+                            val fileIdKey = "${stream.infoHash.lowercase()}:$selectedTargetFileId:${season ?: -1}:${episode ?: -1}"
+                            resolvedStreamCache[fileIdKey] = entry
+                        }
+                    }
+                    return@withContext ResolvedStreamResult(
+                        rankedStream = ranked,
+                        unrestrictedLink = unrestricted,
+                        torrentId = torrentId
+                    )
+                } else {
+                    lastFailure = "Stream ${index + 1} not cached (${info.status})."
+                    deleteTorrent(torrentId)
+                }
+            } catch (ce: CancellationException) {
+                torrentId?.let { id ->
+                    withContext(NonCancellable + Dispatchers.IO) { deleteTorrent(id) }
+                }
+                throw ce
+            } catch (e: RealDebridException) {
+                torrentId?.let { id ->
+                    withContext(NonCancellable + Dispatchers.IO) { deleteTorrent(id) }
+                }
+                if (e.isSingleIpError || e.httpCode == 401 || e.errorCode == 8 || e.httpCode == 429 || e.errorCode == 34) {
+                    throw e
+                }
+                lastFailure = e.userMessage
+            } catch (t: Throwable) {
+                torrentId?.let { id ->
+                    withContext(NonCancellable + Dispatchers.IO) { deleteTorrent(id) }
+                }
+                lastFailure = t.message ?: "Failed to resolve stream ${index + 1}."
+            }
+        }
+
+        throw RealDebridException(404, null, lastFailure)
+    }
+
+    private fun pickTargetLink(info: RdTorrent, selectedTargetFileId: Int?): String {
+        if (info.links.size == 1) return info.links.first()
+        val selectedFiles = info.files.filter { it.selected }
+        if (selectedFiles.size == info.links.size && selectedFiles.isNotEmpty()) {
+            val targetIdx = if (selectedTargetFileId != null) {
+                selectedFiles.indexOfFirst { it.id == selectedTargetFileId }
+            } else {
+                val videoCandidates = selectedFiles.withIndex().filter { isVideoPath(it.value.path) }
+                (videoCandidates.maxByOrNull { it.value.bytes } ?: selectedFiles.withIndex().maxByOrNull { it.value.bytes })?.index ?: -1
+            }
+            if (targetIdx in info.links.indices) {
+                return info.links[targetIdx]
+            }
+        }
+        return info.links.first()
+    }
+
+    private suspend fun authorizedRequest(
+        method: String,
+        url: String,
+        formBody: Map<String, String>? = null,
+        allowRefreshRetry: Boolean = true,
+        rateLimitRetriesLeft: Int = 2
+    ): String {
+        val creds = keyStore.getCredentials()
+        val isDirectApiKey = !creds.rdAccessToken.isNullOrBlank() && creds.rdRefreshToken.isNullOrBlank()
+        if (allowRefreshRetry &&
+            !isDirectApiKey &&
+            creds.rdTokenExpiresAtMs > 0L &&
+            creds.rdTokenExpiresAtMs != Long.MAX_VALUE &&
+            !creds.rdRefreshToken.isNullOrBlank() &&
+            System.currentTimeMillis() >= creds.rdTokenExpiresAtMs - 60_000L
+        ) {
+            refreshAccessToken(creds.rdAccessToken)
+        }
+        val currentCreds = keyStore.getCredentials()
+        val accessToken = currentCreds.rdAccessToken?.takeIf { it.isNotBlank() }
+            ?: throw RealDebridException(401, 8, "Real-Debrid is not connected. Pair your account in Settings.")
+
+        val request = buildRequest(method, url, accessToken, formBody)
+        val code: Int
+        val body: String
+        val retryAfterHeader: String?
+        client.newCall(request).execute().use { resp ->
+            code = resp.code
+            retryAfterHeader = resp.header("Retry-After")
+            body = resp.body?.string().orEmpty()
+        }
+
+        if (code == 401) {
+            val latestCreds = keyStore.getCredentials()
+            if (latestCreds.rdRefreshToken.isNullOrBlank()) {
+                throw RealDebridException(
+                    httpCode = 401,
+                    errorCode = 8,
+                    userMessage = "Real-Debrid API key is invalid or expired — update it in Settings"
+                )
+            }
+            if (allowRefreshRetry && refreshAccessToken(accessToken)) {
+                return authorizedRequest(method, url, formBody, allowRefreshRetry = false, rateLimitRetriesLeft = rateLimitRetriesLeft)
+            }
+        }
+        if (code == 429 && rateLimitRetriesLeft > 0) {
+            val attemptIndex = 2 - rateLimitRetriesLeft
+            val retryAfterSec = retryAfterHeader?.trim()?.toLongOrNull()?.coerceIn(1L, 5L)
+            val delayMs = retryAfterSec?.times(1000L) ?: (1000L shl attemptIndex)
+            delay(delayMs)
+            return authorizedRequest(method, url, formBody, allowRefreshRetry = allowRefreshRetry, rateLimitRetriesLeft = rateLimitRetriesLeft - 1)
+        }
+        if (code !in 200..299) {
+            throw parseRdError(code, body)
+        }
+        return body
+    }
+
+    private fun rawHttpRequest(
+        method: String,
+        url: String,
+        formBody: Map<String, String>? = null
+    ): String {
+        val request = buildRequest(method, url, bearerToken = null, formBody = formBody)
+        return client.newCall(request).execute().use { resp ->
+            val code = resp.code
+            val body = resp.body?.string().orEmpty()
+            if (!resp.isSuccessful) {
+                throw parseRdError(code, body)
+            }
+            body
+        }
+    }
+
+    private fun buildRequest(
+        method: String,
+        url: String,
+        bearerToken: String?,
+        formBody: Map<String, String>?
+    ): Request {
+        val builder = Request.Builder()
+            .url(url)
+            .header("Accept", "application/json")
+        if (!bearerToken.isNullOrBlank()) {
+            builder.header("Authorization", "Bearer $bearerToken")
+        }
+        val body = if (formBody != null) {
+            FormBody.Builder().apply {
+                for ((k, v) in formBody) {
+                    add(k, v)
+                }
+            }.build()
+        } else if (method.equals("POST", ignoreCase = true) || method.equals("PUT", ignoreCase = true)) {
+            ByteArray(0).toRequestBody(null)
+        } else {
+            null
+        }
+        return builder.method(method.uppercase(), body).build()
+    }
+
+    private fun parseTorrent(obj: JSONObject): RdTorrent {
+        val linksArr = obj.optJSONArray("links")
+        val links = buildList {
+            if (linksArr != null) {
+                for (i in 0 until linksArr.length()) {
+                    val link = linksArr.optString(i)
+                    if (link.isNotBlank()) add(link)
+                }
+            }
+        }
+        val filesArr = obj.optJSONArray("files")
+        val files = buildList {
+            if (filesArr != null) {
+                for (i in 0 until filesArr.length()) {
+                    val f = filesArr.optJSONObject(i) ?: continue
+                    add(
+                        RdTorrentFile(
+                            id = f.optInt("id"),
+                            path = f.optString("path"),
+                            bytes = f.optLong("bytes", 0L),
+                            selected = f.optInt("selected", 0) == 1
+                        )
+                    )
+                }
+            }
+        }
+        return RdTorrent(
+            id = obj.optString("id"),
+            filename = obj.optString("filename"),
+            hash = obj.optString("hash"),
+            bytes = obj.optLong("bytes", 0L),
+            status = obj.optString("status"),
+            progress = obj.optDouble("progress", 0.0),
+            links = links,
+            files = files,
+            added = obj.optString("added").takeIf { it.isNotBlank() && it != "null" }
+        )
+    }
+
+    companion object {
+        private const val MAX_MAGNET_CONVERSION_POLLS = 10
+        private const val MAGNET_CONVERSION_POLL_DELAY_MS = 500L
+        const val OPENSOURCE_CLIENT_ID = "X245A4XAIBGVM"
+        const val ERROR_CODE_PERMISSION_DENIED = 9
+        const val DEFAULT_TORRENTS_CACHE_TTL_MS = 30_000L // 30 seconds
+        const val UNRESTRICT_CACHE_TTL_MS = 30L * 60L * 1000L // 30 minutes
+        private const val MAX_UNRESTRICT_CACHE = 64
+        private const val OAUTH_BASE = "https://api.real-debrid.com/oauth/v2"
+        private const val API_BASE = "https://api.real-debrid.com/rest/1.0"
+        private const val GRANT_TYPE_DEVICE = "http://oauth.net/grant_type/device/code"
+        private const val CONNECT_TIMEOUT_MS = 10_000
+        private const val READ_TIMEOUT_MS = 20_000
+
+        private val VIDEO_EXTENSIONS = setOf(
+            "mkv", "mp4", "m4v", "avi", "mov", "ts", "m2ts", "webm", "wmv", "mpg", "mpeg"
+        )
+        private val HEX_HASH_REGEX = Regex("^[0-9a-fA-F]{40}$")
+        private val BASE32_HASH_REGEX = Regex("^[A-Za-z2-7]{32}$")
+        private val SAMPLE_REGEX = Regex("(?i)(?:^|[/\\\\._\\-\\s])sample(?:$|[/\\\\._\\-\\s])")
+
+        fun magnetFromInfoHash(infoHash: String): String =
+            "magnet:?xt=urn:btih:${infoHash.trim().lowercase()}"
+
+        fun normalizeMagnetOrHash(raw: String): String {
+            val clean = raw.trim()
+            if (clean.isEmpty()) {
+                throw IllegalArgumentException("Magnet URI or infoHash cannot be blank.")
+            }
+            if (clean.startsWith("magnet:", ignoreCase = true)) {
+                return clean
+            }
+            if (HEX_HASH_REGEX.matches(clean) || BASE32_HASH_REGEX.matches(clean)) {
+                return magnetFromInfoHash(clean)
+            }
+            throw IllegalArgumentException("Expected a magnet:?xt=... URI or a 40-char hex / 32-char base32 infoHash.")
+        }
+
+        fun selectOrderableVideoFileIds(files: List<RdTorrentFile>): List<Int> {
+            val videoFiles = files.filter { isVideoPath(it.path) }
+            if (videoFiles.isEmpty()) return emptyList()
+            val nonSamples = videoFiles.filterNot { SAMPLE_REGEX.containsMatchIn(it.path) }
+            val chosen = nonSamples.ifEmpty { videoFiles }
+            return chosen.map { it.id }
+        }
+
+        internal fun parseRdError(httpCode: Int, body: String): RealDebridException {
+            val trimmed = body.trimStart().removePrefix("\uFEFF").trimStart()
+            val json = try {
+                if (trimmed.startsWith("{")) JSONObject(trimmed) else null
+            } catch (_: Throwable) {
+                null
+            }
+            val errorCode = json?.optInt("error_code", -1)?.takeIf { it >= 0 }
+            val apiMsg = json?.optString("error").orEmpty()
+            val message = when (errorCode) {
+                ERROR_CODE_PERMISSION_DENIED ->
+                    "Real-Debrid blocked this request (error_code: 9). Only one public IP address may stream at a time — check for active streams on another network or VPN."
+                8 -> "Real-Debrid session expired. Please re-link your account."
+                21 -> "Too many active Real-Debrid downloads."
+                34 -> "Real-Debrid rate limit reached. Please try again in a moment."
+                else -> apiMsg.ifBlank { "Real-Debrid request failed (HTTP $httpCode)." }
+            }
+            return RealDebridException(httpCode = httpCode, errorCode = errorCode, userMessage = message)
+        }
+
+        /**
+         * Matches the target file inside a Real-Debrid torrent:
+         * 1. Exact basename match (case-insensitive) against targetFilename (tie-breaking by closest size).
+         * 2. 1-based `stremioFileIdx + 1` if present and pointing to a video file (or any file when no video files exist).
+         * 3. Season/episode regex match (`S0?{s}E0?{e}` or `{s}x0?{e}`) among video files when season & episode are known.
+         * 4. Size match within 1% tolerance among video files.
+         * 5. Largest video file fallback (or largest file if no video extension detected).
+         */
+        fun matchTargetFileId(
+            files: List<RdTorrentFile>,
+            targetFilename: String?,
+            targetSizeBytes: Long?,
+            stremioFileIdx: Int?,
+            season: Int? = null,
+            episode: Int? = null
+        ): Int? {
+            if (files.isEmpty()) return null
+
+            val cleanTargetName = targetFilename
+                ?.substringAfterLast('/')
+                ?.substringAfterLast('\\')
+                ?.trim()
+                ?.takeIf { it.isNotEmpty() }
+
+            // 1. Exact basename match
+            if (cleanTargetName != null) {
+                val nameMatches = files.filter { file ->
+                    val base = file.path.substringAfterLast('/').substringAfterLast('\\').trim()
+                    base.equals(cleanTargetName, ignoreCase = true)
+                }
+                if (nameMatches.isNotEmpty()) {
+                    return if (targetSizeBytes != null && targetSizeBytes > 0L) {
+                        nameMatches.minByOrNull { abs(it.bytes - targetSizeBytes) }?.id
+                    } else {
+                        nameMatches.maxByOrNull { it.bytes }?.id
+                    }
+                }
+            }
+
+            val videoFiles = files.filter { isVideoPath(it.path) }.ifEmpty { files }
+
+            // 2. Exact 1-based Stremio fileIdx + 1 (checked BEFORE 1% size tolerance to avoid mis-picking similarly sized episodes)
+            if (stremioFileIdx != null && stremioFileIdx >= 0) {
+                val oneBased = stremioFileIdx + 1
+                videoFiles.firstOrNull { it.id == oneBased }?.let { return it.id }
+            }
+
+            // 3. Season/Episode regex match for season packs when filename/fileIdx didn't match
+            if (season != null && episode != null && season > 0 && episode > 0) {
+                val seRegex = Regex(
+                    """(?i)(?:^|[^a-z0-9])(?:s0?$season\s*[.\-_ ]*e0?$episode|${season}x0?$episode)(?:[^0-9]|$)"""
+                )
+                val epMatches = videoFiles.filter { seRegex.containsMatchIn(it.path) }
+                if (epMatches.isNotEmpty()) {
+                    return if (targetSizeBytes != null && targetSizeBytes > 0L) {
+                        epMatches.minByOrNull { abs(it.bytes - targetSizeBytes) }?.id
+                    } else {
+                        epMatches.maxByOrNull { it.bytes }?.id
+                    }
+                }
+            }
+
+            // 4. Size match within 1% tolerance
+            if (targetSizeBytes != null && targetSizeBytes > 0L) {
+                val tolerance = (targetSizeBytes * 0.01).toLong().coerceAtLeast(1024L * 1024L)
+                val closest = videoFiles.minByOrNull { abs(it.bytes - targetSizeBytes) }
+                if (closest != null && abs(closest.bytes - targetSizeBytes) <= tolerance) {
+                    return closest.id
+                }
+            }
+
+            // 5. Largest video file fallback
+            return videoFiles.maxByOrNull { it.bytes }?.id
+        }
+
+        private fun isVideoPath(path: String): Boolean {
+            val ext = path.substringAfterLast('.', "").lowercase()
+            return ext in VIDEO_EXTENSIONS
+        }
+    }
+}

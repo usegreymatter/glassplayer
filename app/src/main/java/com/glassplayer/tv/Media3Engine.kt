@@ -72,7 +72,7 @@ class Media3Engine(
         private const val TAG = "GlassPlayerMedia3"
         private const val TRACK_ID_STRIDE = 1000
         private const val SCRUB_SNAP_TOLERANCE_US = 1_500_000L
-        private const val TARGET_BUFFER_BYTES = 192 * 1024 * 1024 // needs android:largeHeap (512 MB on Streamer)
+        private const val TARGET_BUFFER_BYTES = 64 * 1024 * 1024 // 64 MiB cap prevents 80 Mbps Remuxes from exhausting TV heap
     }
 
     override val engineName = ENGINE_MEDIA3
@@ -97,6 +97,9 @@ class Media3Engine(
     private val transferredBytes = java.util.concurrent.atomic.AtomicLong(0L)
     private var bitrateBaseBytes = 0L
     private var bitrateBaseMs = startHandoff.positionMs.coerceAtLeast(0L)
+    private val extraSubtitles = mutableListOf<MediaItem.SubtitleConfiguration>()
+    private var liveSubtitleCounter = 0
+    private var pendingSelectSubId: String? = null
 
     /** Counts media bytes on the loader thread so the HUD can show the real stream bitrate. */
     private val transferListener = object : androidx.media3.datasource.TransferListener {
@@ -118,7 +121,8 @@ class Media3Engine(
             subSize = prefs.subSize,
             subBrightness = prefs.subBrightness,
             preferredLanguages = prefs.preferredLanguages,
-            dialogueBoost = prefs.dialogueBoost,
+            nightMode = prefs.nightMode,
+            dialogueBoost = prefs.dialogueBoost || prefs.nightMode,
             audioPassthrough = prefs.audioPassthrough,
             isPaused = startHandoff.isPaused,
             subDelaySec = startHandoff.subDelaySec,
@@ -155,7 +159,7 @@ class Media3Engine(
                 // The no-context builder defaults to PCM-only capabilities.
                 val builder = if (passthrough) DefaultAudioSink.Builder(context) else DefaultAudioSink.Builder()
                 val dialogueBoostProcessor = DialogueBoostAudioProcessor().apply {
-                    enabled = prefs.dialogueBoost && !passthrough
+                    enabled = (prefs.dialogueBoost || prefs.nightMode) && !passthrough
                 }
                 return builder.setAudioProcessors(arrayOf(dialogueBoostProcessor))
                     .setEnableAudioTrackPlaybackParams(enableAudioTrackPlaybackParams)
@@ -174,7 +178,7 @@ class Media3Engine(
                 for (i in start until out.size) {
                     out[i] = object : ForwardingRenderer(out[i]) {
                         override fun render(positionUs: Long, elapsedRealtimeUs: Long) {
-                            super.render(positionUs - subtitleDelayUs, elapsedRealtimeUs)
+                            super.render((positionUs - subtitleDelayUs).coerceAtLeast(0L), elapsedRealtimeUs)
                         }
                     }
                 }
@@ -183,8 +187,8 @@ class Media3Engine(
             .setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_PREFER)
             .setEnableDecoderFallback(true)
         val loadControl = DefaultLoadControl.Builder()
-            .setBufferDurationsMs(15_000, 60_000, 1_500, 3_000)
-            .setBackBuffer(15_000, /* retainBackBufferFromKeyframe = */ true)
+            .setBufferDurationsMs(15_000, 35_000, 1_500, 3_000)
+            .setBackBuffer(10_000, /* retainBackBufferFromKeyframe = */ true)
             .setTargetBufferBytes(TARGET_BUFFER_BYTES)
             .build()
         val http = DefaultHttpDataSource.Factory()
@@ -235,6 +239,7 @@ class Media3Engine(
         override fun onTracksChanged(tracks: Tracks) {
             if (tracks.groups.isEmpty()) return
             if (checkUnsupportedMedia(tracks)) return
+            selectPendingExternalSubtitleIfPresent(tracks)
             rebuildTracks(tracks)
         }
 
@@ -332,7 +337,7 @@ class Media3Engine(
         ) {
             if (reason == Player.DISCONTINUITY_REASON_SEEK) {
                 bitrateBaseBytes = transferredBytes.get()
-                bitrateBaseMs = newPosition.positionMs
+                bitrateBaseMs = maxOf(newPosition.positionMs, player.bufferedPosition)
             }
         }
     }
@@ -349,19 +354,38 @@ class Media3Engine(
     }
 
     private fun buildMediaItem(): MediaItem {
-        val subs = request.externalSubtitles.filter { it.isNotBlank() }.mapIndexed { i, url ->
+        val initialSubs = request.externalSubtitles.filter { it.isNotBlank() }.mapIndexed { i, url ->
             MediaItem.SubtitleConfiguration.Builder(Uri.parse(url))
                 .setMimeType(subtitleMimeFor(url))
                 .setId("glass-ext-$i")
                 .setLabel("External ${i + 1}")
                 .build()
         }
+        val subs = initialSubs + extraSubtitles
         return MediaItem.Builder()
             .setUri(request.url)
             .setMimeType(containerMimeFor(request.mimeType, request.url))
             .setSubtitleConfigurations(subs)
             .setMediaMetadata(MediaMetadata.Builder().setTitle(cleanInitialTitle.ifBlank { null }).build())
             .build()
+    }
+
+    private fun selectPendingExternalSubtitleIfPresent(tracks: Tracks) {
+        val targetSubId = pendingSelectSubId ?: return
+        for (group in tracks.groups) {
+            if (group.type != C.TRACK_TYPE_TEXT) continue
+            for (ti in 0 until group.length) {
+                val f = group.getTrackFormat(ti)
+                if (f.id?.contains(targetSubId) == true) {
+                    pendingSelectSubId = null
+                    player.trackSelectionParameters = player.trackSelectionParameters.buildUpon()
+                        .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, false)
+                        .setOverrideForType(TrackSelectionOverride(group.mediaTrackGroup, ti))
+                        .build()
+                    return
+                }
+            }
+        }
     }
 
     /** Position/buffer/dropped-frame poller: ExoPlayer pushes no position events. */
@@ -565,6 +589,28 @@ class Media3Engine(
         }
     }
 
+    override fun addAndSelectExternalSubtitle(uri: String, label: String, language: String?) {
+        if (released || uri.isBlank()) return
+        val n = ++liveSubtitleCounter
+        val subId = "glass-ext-live-$n"
+        val parsedUri = if (uri.startsWith("/")) Uri.fromFile(java.io.File(uri)) else Uri.parse(uri)
+        val config = MediaItem.SubtitleConfiguration.Builder(parsedUri)
+            .setMimeType(subtitleMimeFor(uri))
+            .setId(subId)
+            .setLabel(label.ifBlank { "Online $n" })
+            .apply { language?.takeIf { it.isNotBlank() }?.let { setLanguage(it) } }
+            .setSelectionFlags(C.SELECTION_FLAG_DEFAULT)
+            .build()
+        extraSubtitles.add(config)
+        pendingSelectSubId = subId
+
+        val pos = player.currentPosition.coerceAtLeast(0L)
+        val wasPlaying = player.playWhenReady
+        player.setMediaItem(buildMediaItem(), pos)
+        player.playWhenReady = wasPlaying
+        player.prepare()
+    }
+
     private fun selectTrack(type: Int, trackId: Int) {
         if (released) return
         val gi = trackId / TRACK_ID_STRIDE
@@ -578,12 +624,14 @@ class Media3Engine(
     }
 
     override fun adjustSubDelay(deltaSec: Double) {
-        val tenths = Math.round((_state.value.subDelaySec + deltaSec) * 10)
+        if (released) return
+        val tenths = Math.round((_state.value.subDelaySec + deltaSec) * 10).coerceIn(-600L, 600L)
         subtitleDelayUs = tenths * 100_000L
         _state.update { it.copy(subDelaySec = tenths / 10.0) }
     }
 
     override fun togglePreferredLanguage(code: String?) {
+        if (released) return
         val next = toggledLanguages(_state.value.preferredLanguages, code)
         prefs.preferredLanguages = next
         _state.update { it.copy(preferredLanguages = next) }
@@ -597,9 +645,30 @@ class Media3Engine(
         rebuildTracks(player.currentTracks)
     }
 
+    override fun setPlaybackSpeed(speed: Double) {
+        if (released) return
+        val clamped = speed.coerceIn(0.25, 4.0)
+        player.setPlaybackSpeed(clamped.toFloat())
+        _state.update { it.copy(playbackSpeed = clamped) }
+    }
+
+    override fun setNightMode(enabled: Boolean) {
+        if (released) return
+        prefs.nightMode = enabled
+        _state.update {
+            it.copy(
+                nightMode = enabled,
+                dialogueBoost = prefs.dialogueBoost || enabled
+            )
+        }
+    }
+
     override fun cycleSetting(setting: PlayerSetting) {
+        if (released) return
         val cur = _state.value
         when (setting) {
+            PlayerSetting.NIGHT_MODE -> setNightMode(!cur.nightMode)
+            PlayerSetting.SLEEP_TIMER -> Unit // managed by MainActivity / MinimalGlassOverlay
             PlayerSetting.LANGUAGE_FILTER -> Unit // the overlay opens the Languages sheet instead
             PlayerSetting.SUB_SIZE -> {
                 val next = SUB_SIZES.nextAfter { it.first == cur.subSize }.first
@@ -613,8 +682,7 @@ class Media3Engine(
             }
             PlayerSetting.SPEED -> {
                 val next = PLAYBACK_SPEEDS.nextAfter { kotlin.math.abs(it - cur.playbackSpeed) < 0.05 }
-                player.setPlaybackSpeed(next.toFloat())
-                _state.update { it.copy(playbackSpeed = next) }
+                setPlaybackSpeed(next)
             }
             PlayerSetting.ASPECT -> {
                 // Applied by MainActivity resizing the SurfaceView (letterbox / crop / forced ratio)
@@ -636,6 +704,15 @@ class Media3Engine(
     }
 
     override fun handoff(): EngineHandoff {
+        if (released) {
+            val s = _state.value
+            return EngineHandoff(
+                positionMs = (s.positionSec * 1000).toLong().coerceAtLeast(0L),
+                playbackSpeed = s.playbackSpeed,
+                isPaused = s.isPaused,
+                subDelaySec = s.subDelaySec
+            )
+        }
         val tracks = player.currentTracks
         fun selectedFormat(type: Int): Format? = tracks.groups.firstOrNull { it.type == type && it.isSelected }
             ?.let { g -> (0 until g.length).firstOrNull { g.isTrackSelected(it) }?.let { g.getTrackFormat(it) } }
@@ -649,7 +726,7 @@ class Media3Engine(
             isPaused = !player.playWhenReady,
             subDelaySec = _state.value.subDelaySec,
             media3Overrides = player.trackSelectionParameters.overrides.values.toList(),
-            subtitlesOff = textDisabled || (tracks.groups.isNotEmpty() && sub == null)
+            subtitlesOff = textDisabled
         )
     }
 
@@ -800,7 +877,7 @@ private fun audioProbes(tracks: Tracks): List<AudioTrackProbe> =
             }
         }
 
-private fun isAdaptive(mime: String?, url: String): Boolean {
+internal fun isAdaptive(mime: String?, url: String): Boolean {
     val m = mime.orEmpty().lowercase()
     val path = Uri.parse(url).path.orEmpty().lowercase()
     return m.contains("mpegurl") || m.contains("dash") || path.endsWith(".m3u8") || path.endsWith(".mpd")

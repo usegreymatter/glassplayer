@@ -33,6 +33,10 @@ class PlayerPrefs(context: Context) {
         get() = prefs.getString(KEY_HWDEC, null)?.takeIf { it in HWDEC_MODES } ?: HWDEC_MODES.first()
         set(v) = prefs.edit().putString(KEY_HWDEC, v).apply()
 
+    var nightMode: Boolean
+        get() = prefs.getBoolean(KEY_NIGHT_MODE, false)
+        set(v) = prefs.edit().putBoolean(KEY_NIGHT_MODE, v).apply()
+
     var dialogueBoost: Boolean
         get() = prefs.getBoolean("media3DialogueBoost", false)
         set(v) = prefs.edit().putBoolean("media3DialogueBoost", v).apply()
@@ -80,6 +84,7 @@ class PlayerPrefs(context: Context) {
         private const val KEY_ASPECT = "aspectMode"
         private const val KEY_HWDEC = "hwdecMode"
         private const val KEY_STATS = "showStats"
+        private const val KEY_NIGHT_MODE = "nightMode"
         private const val KEY_PREF_LANGS = "preferredLanguages"
         private const val KEY_LEGACY_LANG_FILTER = "languageFilter"
     }

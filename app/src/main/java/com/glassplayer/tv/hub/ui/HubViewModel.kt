@@ -1,0 +1,2784 @@
+package com.glassplayer.tv.hub.ui
+
+import android.content.Context
+import android.net.Uri
+import com.glassplayer.tv.EngineHandoff
+import com.glassplayer.tv.MediaChapter
+import com.glassplayer.tv.MediaRequest
+import com.glassplayer.tv.OnlineSubtitleOption
+import com.glassplayer.tv.SkipSegmentKind
+import com.glassplayer.tv.SkippableSegment
+import com.glassplayer.tv.SwitchableSource
+import com.glassplayer.tv.XRayCastMember
+import com.glassplayer.tv.hub.data.*
+import com.glassplayer.tv.hub.voice.*
+import kotlinx.coroutines.*
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
+import org.json.JSONArray
+import org.json.JSONObject
+import java.io.File
+
+data class HubPlaybackSession(
+    val request: MediaRequest,
+    val startPosMs: Long = 0L,
+    val meta: MediaItemMeta? = null,
+    val season: Int? = null,
+    val episode: Int? = null,
+    val episodeTitle: String? = null,
+    val nextEpisode: TvEpisodeMeta? = null,
+    val pendingSceneQuery: String? = null,
+    val subtitleSrtFilePath: String? = null,
+    val availableSources: List<SwitchableSource> = emptyList(),
+    val activeSourceId: String? = null,
+    val rankedCandidates: List<RankedStream> = emptyList(),
+    val initialPlaybackSpeed: Double = 1.0,
+    val initialSubDelaySec: Double = 0.0,
+    val castMembers: List<XRayCastMember> = emptyList(),
+    val preferredShowAudioLang: String? = null,
+    val preferredShowSubLang: String? = null,
+    val preferredShowSubsOff: Boolean = false
+) {
+    val upNextLabel: String?
+        get() = nextEpisode?.let { "Up Next · S${it.seasonNumber}E${it.episodeNumber} ${it.title}" }
+}
+
+sealed interface HubRoute {
+    data object Home : HubRoute
+    data object Search : HubRoute
+    data class Detail(val meta: MediaItemMeta) : HubRoute
+    data class PosterGrid(
+        val title: String,
+        val subtitle: String,
+        val items: List<MediaItemMeta>,
+        val providerFilter: StreamingProvider? = null,
+        val providerMediaType: String = "movie",
+        val referenceTitle: String? = null,
+        val routeKey: String = title,
+        val page: Int = 1,
+        val hasMore: Boolean = false,
+        val isLoadingMore: Boolean = false
+    ) : HubRoute
+    data object Cloud : HubRoute
+    data object Settings : HubRoute
+    data class Player(val session: HubPlaybackSession) : HubRoute
+}
+
+data class HubHomeUiState(
+    val continueWatching: List<WatchProgressEntry> = emptyList(),
+    val trendingMovies: List<MediaItemMeta> = emptyList(),
+    val trendingShows: List<MediaItemMeta> = emptyList(),
+    val selectedProvider: StreamingProvider = StreamingProvider.ALL,
+    val providerMediaType: String = "movie",
+    val providerPicks: List<MediaItemMeta> = emptyList(),
+    val providerPage: Int = 1,
+    val providerHasMore: Boolean = false,
+    val isLoadingMoreProvider: Boolean = false,
+    val heroMeta: MediaItemMeta? = null,
+    val isLoadingHome: Boolean = false,
+    val isLoadingProvider: Boolean = false,
+    val isOfflineCache: Boolean = false,
+    val hasNetworkError: Boolean = false,
+    val errorMessage: String? = null,
+    val credentials: HubCredentials = HubCredentials()
+)
+
+data class HubSearchUiState(
+    val query: String = "",
+    val results: List<MediaItemMeta> = emptyList(),
+    val isSearching: Boolean = false,
+    val activeChip: String? = null,
+    val errorMessage: String? = null
+)
+
+data class HubDetailUiState(
+    val meta: MediaItemMeta? = null,
+    val details: MediaDetailsResult? = null,
+    val selectedSeason: Int = 1,
+    val seasonEpisodes: List<TvEpisodeMeta> = emptyList(),
+    val selectedEpisode: TvEpisodeMeta? = null,
+    val episodeProgressMap: Map<Int, WatchProgressEntry> = emptyMap(),
+    val rankedStreams: List<RankedStream> = emptyList(),
+    val isInWatchlist: Boolean = false,
+    val isOnRadar: Boolean = false,
+    val isLoadingDetails: Boolean = false,
+    val isLoadingStreams: Boolean = false,
+    val isResolvingStream: Boolean = false,
+    val resolvingStatus: String? = null,
+    val isLoadingRecap: Boolean = false,
+    val recapBullets: List<String>? = null,
+    val recapError: String? = null,
+    val isLoadingEnding: Boolean = false,
+    val endingBullets: List<String>? = null,
+    val endingError: String? = null,
+    val isOrderingStream: Boolean = false,
+    val uncachedOrderAvailable: Boolean = false,
+    val errorMessage: String? = null
+)
+
+data class RdCloudUiState(
+    val torrents: List<RdTorrent> = emptyList(),
+    val isLoading: Boolean = false,
+    val resolvingTorrentId: String? = null,
+    val activeDetailsTorrent: RdTorrent? = null,
+    val activeTorrentDetails: RdTorrentDetails? = null,
+    val isLoadingDetails: Boolean = false,
+    val errorMessage: String? = null
+)
+
+data class HubSettingsUiState(
+    val credentials: HubCredentials = HubCredentials(),
+    val lanServerUrl: String? = null,
+    val lanServerError: String? = null,
+    val rdDeviceCode: RdDeviceCode? = null,
+    val rdStatusMessage: String? = null,
+    val isPollingRd: Boolean = false,
+    val traktDeviceCode: TraktDeviceCode? = null,
+    val traktStatusMessage: String? = null,
+    val isPollingTrakt: Boolean = false
+)
+
+/**
+ * Central state holder wiring all `hub.data` and `hub.voice` services into Compose StateFlows.
+ */
+class HubViewModel(context: Context) {
+    private val appContext = context.applicationContext
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+
+    val keyStore = SecureKeyStore(appContext)
+    val tmdbClient = TmdbClient(keyStore)
+    val realDebridClient = RealDebridClient(keyStore)
+    val scraperClient = StreamScraperClient(keyStore)
+    val subtitleClient = SubtitleDownloadClient(appContext, keyStore)
+    val watchProgressStore = WatchProgressStore(appContext)
+    val introDbClient = IntroDbClient()
+
+    private val openAiClient = OpenAiVoiceClient(apiKeyProvider = { keyStore.getOpenAiApiKey().orEmpty() })
+    private val sceneJumpResolver = SceneJumpResolver(
+        matcherClient = openAiClient,
+        cacheDir = File(appContext.cacheDir, "scene_transcripts")
+    )
+    private val voiceAudioCapture = VoiceAudioCapture()
+
+    private var lanConfigServer: LanConfigServer? = null
+    private var lanServerJob: Job? = null
+    private var rdPollJob: Job? = null
+    private var traktPollJob: Job? = null
+    private var cloudOrderPollJob: Job? = null
+    private var voiceCaptureJob: Job? = null
+    private var resolveJob: Job? = null
+    private var homeRefreshJob: Job? = null
+    private var providerLoadJob: Job? = null
+    private var providerMoreJob: Job? = null
+    private var posterGridMoreJob: Job? = null
+    private var searchJob: Job? = null
+    private var detailJob: Job? = null
+    private var seasonJob: Job? = null
+    private var streamsJob: Job? = null
+    private var episodeStreamJob: Job? = null
+    private var introDbJob: Job? = null
+    private var onlineSubtitlesJob: Job? = null
+    private var personCreditsJob: Job? = null
+    private var collectionJob: Job? = null
+    private var radarCheckJob: Job? = null
+    private var newEpisodeCheckJob: Job? = null
+    private var explainEndingJob: Job? = null
+    private var lastNewEpisodeCheckAtMs: Long = 0L
+    private var lastNewEpisodeCheckKey: String = ""
+    private val shownSurpriseIds = LinkedHashSet<Int>()
+    private val providerPicksCache = LinkedHashMap<String, List<MediaItemMeta>>()
+    private var activePlayerChapters: List<MediaChapter> = emptyList()
+    private var activePlayerSrtPath: String? = null
+    private var lastVoiceMovieContext: ActiveMovieContext? = null
+    private val trackedOrderingIds = LinkedHashSet<String>()
+    private var onlineSubtitleCandidates: List<OnlineSubtitleCandidate> = emptyList()
+    private var engineHandoffProvider: (() -> EngineHandoff)? = null
+
+    private val backStack = mutableListOf<HubRoute>(HubRoute.Home)
+    private val _currentRoute = MutableStateFlow<HubRoute>(HubRoute.Home)
+    val currentRoute: StateFlow<HubRoute> = _currentRoute.asStateFlow()
+
+    private val _homeState = MutableStateFlow(HubHomeUiState())
+    val homeState: StateFlow<HubHomeUiState> = _homeState.asStateFlow()
+
+    private val _watchlist = MutableStateFlow<List<WatchlistItem>>(emptyList())
+    val watchlist: StateFlow<List<WatchlistItem>> = _watchlist.asStateFlow()
+
+    private val _providerMediaType = MutableStateFlow("movie")
+    val providerMediaType: StateFlow<String> = _providerMediaType.asStateFlow()
+
+    private val _searchState = MutableStateFlow(HubSearchUiState())
+    val searchState: StateFlow<HubSearchUiState> = _searchState.asStateFlow()
+
+    private val _detailState = MutableStateFlow(HubDetailUiState())
+    val detailState: StateFlow<HubDetailUiState> = _detailState.asStateFlow()
+
+    private val _cloudState = MutableStateFlow(RdCloudUiState())
+    val cloudState: StateFlow<RdCloudUiState> = _cloudState.asStateFlow()
+
+    private val _settingsState = MutableStateFlow(HubSettingsUiState())
+    val settingsState: StateFlow<HubSettingsUiState> = _settingsState.asStateFlow()
+
+    private val _voiceAmplitude = MutableStateFlow(0f)
+    val voiceAmplitude: StateFlow<Float> = _voiceAmplitude.asStateFlow()
+
+    private val _speechFallbackNonce = MutableStateFlow(0)
+    val speechFallbackNonce: StateFlow<Int> = _speechFallbackNonce.asStateFlow()
+
+    private val _toastMessage = MutableStateFlow<String?>(null)
+    val toastMessage: StateFlow<String?> = _toastMessage.asStateFlow()
+
+    private val _pendingSceneSeekSec = MutableStateFlow<Double?>(null)
+    val pendingSceneSeekSec: StateFlow<Double?> = _pendingSceneSeekSec.asStateFlow()
+
+    private val _externalSkipSegments = MutableStateFlow<List<SkippableSegment>>(emptyList())
+    val externalSkipSegments: StateFlow<List<SkippableSegment>> = _externalSkipSegments.asStateFlow()
+
+    private val _onlineSubtitles = MutableStateFlow<List<OnlineSubtitleOption>>(emptyList())
+    val onlineSubtitles: StateFlow<List<OnlineSubtitleOption>> = _onlineSubtitles.asStateFlow()
+
+    private val _isSearchingOnlineSubtitles = MutableStateFlow(false)
+    val isSearchingOnlineSubtitles: StateFlow<Boolean> = _isSearchingOnlineSubtitles.asStateFlow()
+
+    private val _radarItems = MutableStateFlow<List<QualityRadarItem>>(emptyList())
+    val radarItems: StateFlow<List<QualityRadarItem>> = _radarItems.asStateFlow()
+
+    private val _collectionInfo = MutableStateFlow<CollectionInfo?>(null)
+    val collectionInfo: StateFlow<CollectionInfo?> = _collectionInfo.asStateFlow()
+
+    private val _newEpisodeBadges = MutableStateFlow<Map<Int, String>>(emptyMap())
+    val newEpisodeBadges: StateFlow<Map<Int, String>> = _newEpisodeBadges.asStateFlow()
+
+    private val _surprisePick = MutableStateFlow<MediaItemMeta?>(null)
+    val surprisePick: StateFlow<MediaItemMeta?> = _surprisePick.asStateFlow()
+
+    private val voiceDelegate = object : VoiceHubDelegate {
+        override suspend fun searchTitles(
+            query: String,
+            mediaType: MediaKind,
+            yearHint: Int?,
+            animatedHint: Boolean?
+        ): List<VoiceMediaCandidate> {
+            val raw = runCatching { tmdbClient.searchMulti(query) }.getOrDefault(emptyList())
+            val filtered = when (mediaType) {
+                MediaKind.MOVIE -> raw.filter { it.isMovie }.ifEmpty { raw }
+                MediaKind.TV -> raw.filter { it.isTv }.ifEmpty { raw }
+                MediaKind.ANY -> raw
+            }
+            return filtered.mapIndexed { idx, item ->
+                item.toVoiceCandidate(popularityRank = (filtered.size - idx).toDouble())
+            }
+        }
+
+        override suspend fun findSimilar(
+            referenceTitle: String,
+            filters: RecommendationFilters,
+            curatedTitles: List<String>
+        ): List<VoiceMediaCandidate> {
+            val collected = LinkedHashMap<Int, MediaItemMeta>()
+            val refMatch = runCatching { tmdbClient.searchMulti(referenceTitle).firstOrNull() }.getOrNull()
+            if (refMatch != null) {
+                val details = runCatching {
+                    if (refMatch.isTv) tmdbClient.tvDetails(refMatch.tmdbId, keyStore.getWatchRegion())
+                    else tmdbClient.movieDetails(refMatch.tmdbId, keyStore.getWatchRegion())
+                }.getOrNull()
+                details?.recommendations?.forEach { collected[it.tmdbId] = it }
+                details?.similar?.forEach { collected.putIfAbsent(it.tmdbId, it) }
+            }
+            val curatedHits = coroutineScope {
+                curatedTitles.take(8).map { title ->
+                    async(Dispatchers.IO) {
+                        runCatching { tmdbClient.searchMulti(title).firstOrNull() }.getOrNull()
+                    }
+                }.awaitAll()
+            }
+            curatedHits.filterNotNull().forEach { hit ->
+                collected.putIfAbsent(hit.tmdbId, hit)
+            }
+            val filtered = collected.values.filter { item ->
+                (filters.minYear == null || (item.year ?: 9999) >= filters.minYear) &&
+                    (filters.maxYear == null || (item.year ?: 0) <= filters.maxYear) &&
+                    (filters.maxRuntimeMin == null || (item.runtimeMin ?: 0) <= filters.maxRuntimeMin) &&
+                    (filters.animatedHint == null || item.genres.any { it.equals("Animation", true) } == filters.animatedHint) &&
+                    (filters.genre.isNullOrBlank() || item.genres.any { it.contains(filters.genre, true) })
+            }.ifEmpty { collected.values.toList() }
+
+            return filtered.take(20).mapIndexed { idx, item ->
+                item.toVoiceCandidate(popularityRank = (20 - idx).toDouble())
+            }
+        }
+
+        override suspend fun discoverByProvider(
+            providerName: String,
+            genre: String?,
+            maxRuntimeMin: Int?,
+            minYear: Int?,
+            mediaType: MediaKind
+        ): List<VoiceMediaCandidate> = discoverWithConstraints(
+            providerName = providerName,
+            genre = genre,
+            maxRuntimeMin = maxRuntimeMin,
+            minYear = minYear,
+            maxYear = null,
+            originalLanguage = null,
+            mediaType = mediaType
+        )
+
+        override suspend fun discoverWithConstraints(
+            providerName: String,
+            genre: String?,
+            maxRuntimeMin: Int?,
+            minYear: Int?,
+            maxYear: Int?,
+            originalLanguage: String?,
+            mediaType: MediaKind
+        ): List<VoiceMediaCandidate> {
+            val provider = StreamingProvider.fromName(providerName) ?: StreamingProvider.ALL
+            val typeStr = if (mediaType == MediaKind.TV) "tv" else "movie"
+            val items = runCatching {
+                tmdbClient.discoverByProvider(
+                    provider = provider,
+                    mediaType = typeStr,
+                    watchRegion = keyStore.getWatchRegion(),
+                    genreName = genre,
+                    minYear = minYear,
+                    maxYear = maxYear,
+                    maxRuntimeMin = maxRuntimeMin,
+                    withOriginalLanguage = originalLanguage
+                )
+            }.getOrDefault(emptyList())
+            return items.take(20).mapIndexed { idx, item ->
+                item.toVoiceCandidate(popularityRank = (20 - idx).toDouble())
+            }
+        }
+
+        override suspend fun generateRecap(
+            title: String,
+            mediaType: MediaKind,
+            season: Int?,
+            episode: Int?
+        ): List<String> {
+            val match = runCatching { tmdbClient.searchMulti(title).firstOrNull() }.getOrNull()
+            val resolvedType = when (mediaType) {
+                MediaKind.TV -> "tv"
+                MediaKind.MOVIE -> "movie"
+                MediaKind.ANY -> if (match?.isTv == true) "tv" else "movie"
+            }
+            val result = openAiClient.generateSpoilerFreeRecap(
+                title = match?.title ?: title,
+                mediaType = resolvedType,
+                season = season,
+                episode = episode,
+                overview = match?.overview
+            )
+            return result.getOrElse { err ->
+                throw IllegalStateException(err.message ?: "Unable to generate recap")
+            }
+        }
+
+        override suspend fun resolveSceneInActiveMovie(
+            sceneQuery: String,
+            activeMovie: ActiveMovieContext
+        ): List<SceneCandidate> {
+            val durationMs = ((activeMovie.durationSec ?: 0.0) * 1000.0).toLong()
+            val srtPath = activePlayerSrtPath
+            val preferredLang = keyStore.getPreferredSubtitleLang()
+            return sceneJumpResolver.resolve(
+                movieTitle = activeMovie.title,
+                year = activeMovie.year,
+                tmdbId = activeMovie.tmdbId,
+                sceneQuery = sceneQuery,
+                durationMs = durationMs,
+                chapters = activePlayerChapters,
+                season = activeMovie.season,
+                episode = activeMovie.episode,
+                srtProvider = {
+                    val existing = srtPath?.let { File(it) }?.takeIf { it.exists() }
+                    if (existing != null) {
+                        runCatching { existing.readText(Charsets.UTF_8) }.getOrNull()
+                    } else {
+                        val downloaded = runCatching {
+                            subtitleClient.searchAndDownloadBestSubtitle(
+                                tmdbId = activeMovie.tmdbId,
+                                title = activeMovie.title,
+                                mediaType = if (activeMovie.mediaType == MediaKind.TV) "tv" else "movie",
+                                season = activeMovie.season,
+                                episode = activeMovie.episode,
+                                preferredLang = preferredLang
+                            )
+                        }.getOrNull()
+                        downloaded?.takeIf { it.exists() }?.let { file ->
+                            activePlayerSrtPath = file.absolutePath
+                            runCatching { file.readText(Charsets.UTF_8) }.getOrNull()
+                        }
+                    }
+                }
+            )
+        }
+    }
+
+    val voiceController = VoiceSessionController(
+        intentClient = openAiClient,
+        delegate = voiceDelegate
+    )
+    val voiceState: StateFlow<VoiceSessionState> = voiceController.state
+
+    init {
+        refreshHome()
+    }
+
+    // --- Navigation ---
+
+    fun navigateTo(route: HubRoute) {
+        if (backStack.lastOrNull() == route) return
+        when {
+            route == HubRoute.Home -> {
+                backStack.clear()
+                backStack.add(HubRoute.Home)
+            }
+            route is HubRoute.Player && backStack.lastOrNull() is HubRoute.Player -> {
+                // Replace current Player entry so Auto-Play Next Episode / Switch Source doesn't pile up history.
+                backStack[backStack.lastIndex] = route
+            }
+            else -> backStack.add(route)
+        }
+        _currentRoute.value = route
+        when (route) {
+            HubRoute.Home -> refreshContinueWatchingAndCreds()
+            is HubRoute.Detail -> loadDetails(route.meta)
+            HubRoute.Cloud -> refreshCloudTorrents()
+            HubRoute.Settings -> refreshCredentials()
+            HubRoute.Search -> Unit
+            else -> Unit
+        }
+    }
+
+    fun navigateBack(): Boolean {
+        if (backStack.size <= 1) return false
+        val popped = backStack.removeAt(backStack.lastIndex)
+        if (popped is HubRoute.Player) {
+            introDbJob?.cancel()
+            onlineSubtitlesJob?.cancel()
+            _externalSkipSegments.value = emptyList()
+            _onlineSubtitles.value = emptyList()
+            _isSearchingOnlineSubtitles.value = false
+            onlineSubtitleCandidates = emptyList()
+        }
+        if (popped is HubRoute.Detail) {
+            collectionJob?.cancel()
+            _collectionInfo.value = null
+        }
+        val top = backStack.last()
+        _currentRoute.value = top
+        when (top) {
+            HubRoute.Home -> refreshContinueWatchingAndCreds()
+            is HubRoute.Detail -> {
+                if (_detailState.value.meta?.tmdbId != top.meta.tmdbId) {
+                    loadDetails(top.meta)
+                } else {
+                    refreshDetailWatchlistAndProgress()
+                }
+            }
+            else -> Unit
+        }
+        return true
+    }
+
+    fun showToast(message: String, durationMs: Long = 3_200L) {
+        _toastMessage.value = message
+        scope.launch {
+            delay(durationMs)
+            if (_toastMessage.value == message) _toastMessage.value = null
+        }
+    }
+
+    // --- Watchlist & Continue Watching ---
+
+    fun toggleWatchlist(item: WatchlistItem) {
+        scope.launch(Dispatchers.IO) {
+            val exists = watchProgressStore.isInWatchlist(item.tmdbId, item.mediaType)
+            if (exists) {
+                watchProgressStore.removeFromWatchlist(item.tmdbId, item.mediaType)
+            } else {
+                watchProgressStore.addToWatchlist(item)
+            }
+            val updated = watchProgressStore.getWatchlist()
+            withContext(Dispatchers.Main.immediate) {
+                _watchlist.value = updated
+                val detailMeta = _detailState.value.meta
+                if (detailMeta != null &&
+                    detailMeta.tmdbId == item.tmdbId &&
+                    detailMeta.mediaType.equals(item.mediaType, ignoreCase = true)
+                ) {
+                    _detailState.update { it.copy(isInWatchlist = !exists) }
+                }
+                showToast(if (exists) "Removed from My List" else "Added to My List")
+            }
+        }
+    }
+
+    fun removeContinueWatching(tmdbId: Int, mediaType: String) {
+        scope.launch(Dispatchers.IO) {
+            watchProgressStore.removeProgress(tmdbId, mediaType)
+            val cw = watchProgressStore.getContinueWatching()
+            withContext(Dispatchers.Main.immediate) {
+                _homeState.update { it.copy(continueWatching = cw) }
+                showToast("Removed from Continue Watching")
+            }
+        }
+    }
+
+    // --- Home & Offline Cache ---
+
+    fun refreshContinueWatchingAndCreds() {
+        scope.launch(Dispatchers.IO) {
+            val creds = keyStore.getCredentials()
+            val cw = watchProgressStore.getContinueWatching()
+            val wl = watchProgressStore.getWatchlist()
+            val radar = watchProgressStore.getRadarItems()
+            withContext(Dispatchers.Main.immediate) {
+                _watchlist.value = wl
+                _radarItems.value = radar
+                _homeState.update { it.copy(continueWatching = cw, credentials = creds) }
+                _settingsState.update { it.copy(credentials = creds) }
+            }
+        }
+    }
+
+    // --- Quality Radar, New Episode Badges & Surprise Me ---
+
+    fun toggleQualityRadar(
+        detail: MediaDetailsResult,
+        target: RadarTargetQuality = RadarTargetQuality.FOUR_K
+    ) {
+        val meta = detail.meta
+        scope.launch(Dispatchers.IO) {
+            val exists = watchProgressStore.isOnRadar(meta.tmdbId, meta.mediaType)
+            if (exists) {
+                watchProgressStore.removeRadarItem(meta.tmdbId, meta.mediaType)
+            } else {
+                watchProgressStore.addRadarItem(
+                    QualityRadarItem(
+                        tmdbId = meta.tmdbId,
+                        mediaType = meta.mediaType,
+                        title = meta.title,
+                        posterPath = meta.posterPath,
+                        year = meta.year,
+                        imdbId = meta.imdbId,
+                        targetQuality = target
+                    )
+                )
+            }
+            val updated = watchProgressStore.getRadarItems()
+            withContext(Dispatchers.Main.immediate) {
+                _radarItems.value = updated
+                val detailMeta = _detailState.value.meta
+                if (detailMeta != null &&
+                    detailMeta.tmdbId == meta.tmdbId &&
+                    detailMeta.mediaType.equals(meta.mediaType, ignoreCase = true)
+                ) {
+                    _detailState.update { it.copy(isOnRadar = !exists) }
+                }
+                showToast(
+                    if (exists) "Removed from Quality Radar"
+                    else "Watching for ${target.label} on Quality Radar"
+                )
+            }
+        }
+    }
+
+    fun removeRadarItem(tmdbId: Int, mediaType: String) {
+        scope.launch(Dispatchers.IO) {
+            watchProgressStore.removeRadarItem(tmdbId, mediaType)
+            val updated = watchProgressStore.getRadarItems()
+            withContext(Dispatchers.Main.immediate) {
+                _radarItems.value = updated
+                val detailMeta = _detailState.value.meta
+                if (detailMeta != null &&
+                    detailMeta.tmdbId == tmdbId &&
+                    detailMeta.mediaType.equals(mediaType, ignoreCase = true)
+                ) {
+                    _detailState.update { it.copy(isOnRadar = false) }
+                }
+                showToast("Removed from Quality Radar")
+            }
+        }
+    }
+
+    fun checkQualityRadar() {
+        if (radarCheckJob?.isActive == true) return
+        radarCheckJob = scope.launch(Dispatchers.IO) {
+            val creds = keyStore.getCredentials()
+            val now = System.currentTimeMillis()
+            val pending = watchProgressStore.getRadarItems().filter { item ->
+                !item.isReady && (now - item.lastCheckedAt) >= RADAR_CHECK_THROTTLE_MS
+            }
+            if (pending.isEmpty()) return@launch
+
+            var anyChanged = false
+            for (item in pending) {
+                if (!isActive) break
+                val imdbId = item.imdbId?.takeIf { it.isNotBlank() } ?: run {
+                    if (!creds.hasTmdbKey) null
+                    else runCatching {
+                        if (item.mediaType.equals("tv", ignoreCase = true)) {
+                            tmdbClient.tvDetails(item.tmdbId, creds.watchRegion).meta.imdbId
+                        } else {
+                            tmdbClient.movieDetails(item.tmdbId, creds.watchRegion).meta.imdbId
+                        }
+                    }.getOrNull()
+                }
+                val checkedAt = System.currentTimeMillis()
+                if (imdbId.isNullOrBlank()) {
+                    watchProgressStore.updateRadarStatus(
+                        tmdbId = item.tmdbId,
+                        mediaType = item.mediaType,
+                        isReady = false,
+                        foundBadge = null,
+                        checkedAt = checkedAt
+                    )
+                    anyChanged = true
+                    continue
+                }
+                val streams = runCatching {
+                    if (item.mediaType.equals("tv", ignoreCase = true)) {
+                        scraperClient.fetchAndRankEpisodeStreams(
+                            imdbId = imdbId,
+                            season = 1,
+                            episode = 1,
+                            tvSupportsDolbyVision = creds.tvSupportsDolbyVision,
+                            hideCamStreams = creds.hideCamStreams
+                        )
+                    } else {
+                        scraperClient.fetchAndRankMovieStreams(
+                            imdbId = imdbId,
+                            tvSupportsDolbyVision = creds.tvSupportsDolbyVision,
+                            hideCamStreams = creds.hideCamStreams
+                        )
+                    }
+                }.getOrDefault(emptyList())
+
+                val foundBadge = StreamRanker.meetsTargetQuality(streams, item.targetQuality)
+                val ready = foundBadge != null
+                watchProgressStore.updateRadarStatus(
+                    tmdbId = item.tmdbId,
+                    mediaType = item.mediaType,
+                    isReady = ready,
+                    foundBadge = foundBadge,
+                    checkedAt = checkedAt
+                )
+                anyChanged = true
+                if (ready) {
+                    val refreshed = watchProgressStore.getRadarItems()
+                    withContext(Dispatchers.Main.immediate) {
+                        _radarItems.value = refreshed
+                        showToast("Now Available: ${item.title} ($foundBadge)", 5_000L)
+                    }
+                }
+            }
+            if (anyChanged) {
+                val refreshed = watchProgressStore.getRadarItems()
+                withContext(Dispatchers.Main.immediate) {
+                    _radarItems.value = refreshed
+                }
+            }
+        }
+    }
+
+    private fun checkNewEpisodesAsync(
+        continueWatching: List<WatchProgressEntry>,
+        watchlist: List<WatchlistItem>,
+        hasTmdbKey: Boolean
+    ) {
+        if (!hasTmdbKey) return
+        newEpisodeCheckJob?.cancel()
+        newEpisodeCheckJob = scope.launch(Dispatchers.IO) {
+            val tvProgressByShow = LinkedHashMap<Int, Pair<Int, Int>>()
+            // Include completed episodes from full watch history so finishing S2E5 still detects newly aired S2E6
+            val allHistory = watchProgressStore.getAllEntries()
+            (continueWatching + allHistory)
+                .filter { it.mediaType.equals("tv", ignoreCase = true) && it.season != null && it.episode != null }
+                .forEach { entry ->
+                    val current = tvProgressByShow[entry.tmdbId]
+                    val candidate = entry.season!! to entry.episode!!
+                    if (current == null ||
+                        candidate.first > current.first ||
+                        (candidate.first == current.first && candidate.second > current.second)
+                    ) {
+                        tvProgressByShow[entry.tmdbId] = candidate
+                    }
+                }
+
+            val candidateShowIds = LinkedHashSet<Int>()
+            candidateShowIds.addAll(tvProgressByShow.keys)
+            watchlist
+                .filter { it.mediaType.equals("tv", ignoreCase = true) }
+                .forEach { candidateShowIds.add(it.tmdbId) }
+
+            val showsToCheck = candidateShowIds
+                .filter { it in tvProgressByShow }
+                .take(MAX_NEW_EPISODE_CHECKS_PER_REFRESH)
+            if (showsToCheck.isEmpty()) {
+                withContext(Dispatchers.Main.immediate) { _newEpisodeBadges.value = emptyMap() }
+                return@launch
+            }
+
+            val now = System.currentTimeMillis()
+            val checkKey = showsToCheck.joinToString(",") { id ->
+                val p = tvProgressByShow[id]
+                "$id:${p?.first}x${p?.second}"
+            }
+            if (checkKey == lastNewEpisodeCheckKey &&
+                (now - lastNewEpisodeCheckAtMs) < NEW_EPISODE_CHECK_THROTTLE_MS
+            ) {
+                return@launch
+            }
+
+            val badges = LinkedHashMap<Int, String>()
+            for (tvId in showsToCheck) {
+                if (!isActive) break
+                val lastWatched = tvProgressByShow[tvId] ?: continue
+                val latest = runCatching { tmdbClient.getLatestAiredEpisode(tvId) }.getOrNull() ?: continue
+                val (latestS, latestE) = latest
+                val (watchedS, watchedE) = lastWatched
+                if (latestS > watchedS || (latestS == watchedS && latestE > watchedE)) {
+                    badges[tvId] = "NEW S${latestS}E${latestE}"
+                }
+            }
+            lastNewEpisodeCheckAtMs = now
+            lastNewEpisodeCheckKey = checkKey
+            withContext(Dispatchers.Main.immediate) {
+                _newEpisodeBadges.value = badges
+            }
+        }
+    }
+
+    fun pickSurprise() {
+        val state = _homeState.value
+        val watchedIds = state.continueWatching.mapTo(HashSet()) { it.tmdbId }
+        val basePool = (state.trendingMovies + state.providerPicks.filter { it.isMovie })
+            .distinctBy { it.tmdbId }
+            .ifEmpty { state.trendingShows.distinctBy { it.tmdbId } }
+
+        if (basePool.isEmpty()) {
+            showToast("Catalog is still loading — try Surprise Me in a moment")
+            return
+        }
+
+        val unwatched = basePool.filterNot { it.tmdbId in watchedIds }.ifEmpty { basePool }
+        var candidates = unwatched.filterNot { it.tmdbId in shownSurpriseIds }
+        if (candidates.isEmpty()) {
+            shownSurpriseIds.clear()
+            candidates = unwatched
+        }
+        val highRated = candidates.filter { it.rating >= 6.8 }
+        val pool = highRated.ifEmpty { candidates }
+        val pick = pool.randomOrNull() ?: return
+        shownSurpriseIds.add(pick.tmdbId)
+        _surprisePick.value = pick
+    }
+
+    fun dismissSurprisePick() {
+        _surprisePick.value = null
+    }
+
+    fun loadHome() = refreshHome()
+
+    fun refreshHome() {
+        homeRefreshJob?.cancel()
+        homeRefreshJob = scope.launch {
+            // Hydrate credentials, Continue Watching, Watchlist, Quality Radar, and cached Home rails off Main thread
+            val hydrated = withContext(Dispatchers.IO) {
+                val creds = keyStore.getCredentials()
+                val cw = watchProgressStore.getContinueWatching()
+                val wl = watchProgressStore.getWatchlist()
+                val radar = watchProgressStore.getRadarItems()
+                val cached = if (_homeState.value.trendingMovies.isEmpty() && _homeState.value.trendingShows.isEmpty()) {
+                    runCatching { watchProgressStore.loadHomeCache()?.let { decodeHomeCacheJson(it) } }.getOrNull()
+                } else null
+                Pair(creds to radar, (cw to wl) to cached)
+            }
+            val (creds, radar) = hydrated.first
+            val (cw, wl) = hydrated.second.first
+            val cached = hydrated.second.second
+
+            _watchlist.value = wl
+            _radarItems.value = radar
+            _settingsState.update { it.copy(credentials = creds) }
+            _homeState.update { state ->
+                val base = state.copy(continueWatching = cw, credentials = creds)
+                if (cached != null && (cached.movies.isNotEmpty() || cached.shows.isNotEmpty())) {
+                    base.copy(
+                        trendingMovies = cached.movies,
+                        trendingShows = cached.shows,
+                        heroMeta = base.heroMeta ?: cached.movies.firstOrNull() ?: cached.shows.firstOrNull(),
+                        isOfflineCache = true
+                    )
+                } else base
+            }
+
+            // Pull Trakt playback progress in background when Trakt is connected.
+            if (creds.hasTraktAuth) {
+                scope.launch(Dispatchers.IO) {
+                    val pulled = runCatching { watchProgressStore.pullTraktPlaybackProgress(creds) }
+                        .getOrDefault(emptyList())
+                    if (pulled.isNotEmpty()) {
+                        pulled.forEach { entry ->
+                            val local = watchProgressStore.getEntry(
+                                entry.tmdbId, entry.mediaType, entry.season, entry.episode
+                            )
+                            if (local == null || entry.updatedAtMs > local.updatedAtMs) {
+                                watchProgressStore.upsertProgress(entry)
+                            }
+                        }
+                        val mergedCw = watchProgressStore.getContinueWatching()
+                        withContext(Dispatchers.Main.immediate) {
+                            _homeState.update { it.copy(continueWatching = mergedCw) }
+                        }
+                    }
+                }
+            }
+
+            if (!creds.hasTmdbKey) {
+                _homeState.update {
+                    it.copy(
+                        isLoadingHome = false,
+                        hasNetworkError = false,
+                        errorMessage = null
+                    )
+                }
+                return@launch
+            }
+
+            _homeState.update { it.copy(isLoadingHome = true, hasNetworkError = false, errorMessage = null) }
+            try {
+                val moviesDeferred = async(Dispatchers.IO) { tmdbClient.trending("movie", "week") }
+                val showsDeferred = async(Dispatchers.IO) { tmdbClient.trending("tv", "week") }
+                val movies = moviesDeferred.await()
+                val shows = showsDeferred.await()
+                _homeState.update { state ->
+                    state.copy(
+                        trendingMovies = movies,
+                        trendingShows = shows,
+                        heroMeta = state.heroMeta ?: movies.firstOrNull() ?: shows.firstOrNull(),
+                        isLoadingHome = false,
+                        isOfflineCache = false,
+                        hasNetworkError = false,
+                        errorMessage = null
+                    )
+                }
+                launch(Dispatchers.IO) {
+                    val snapshot = HomeCacheSnapshot(
+                        trending = (movies.take(10) + shows.take(10)),
+                        movies = movies,
+                        shows = shows,
+                        cachedAtMs = System.currentTimeMillis()
+                    )
+                    runCatching { watchProgressStore.saveHomeCache(encodeHomeCacheJson(snapshot)) }
+                }
+                // Lazy provider loading: only fetch a specific provider if the user has selected one.
+                val selected = _homeState.value.selectedProvider
+                if (selected != StreamingProvider.ALL) {
+                    selectProvider(selected)
+                }
+                // Non-blocking background checks for Quality Radar (6h throttled) and New Episode badges
+                checkQualityRadar()
+                checkNewEpisodesAsync(_homeState.value.continueWatching, _watchlist.value, creds.hasTmdbKey)
+            } catch (ce: CancellationException) {
+                throw ce
+            } catch (e: Exception) {
+                val hasCachedContent = _homeState.value.trendingMovies.isNotEmpty() ||
+                    _homeState.value.trendingShows.isNotEmpty()
+                _homeState.update {
+                    it.copy(
+                        isLoadingHome = false,
+                        hasNetworkError = true,
+                        isOfflineCache = hasCachedContent,
+                        errorMessage = if (hasCachedContent) {
+                            "Offline mode · Showing cached catalog"
+                        } else {
+                            e.message ?: "Failed to load TMDB catalog"
+                        }
+                    )
+                }
+            }
+        }
+    }
+
+    fun updateHeroSpotlight(meta: MediaItemMeta) {
+        _homeState.update { it.copy(heroMeta = meta) }
+    }
+
+    fun setProviderMediaType(mediaType: String) {
+        val normalized = if (mediaType.equals("tv", ignoreCase = true)) "tv" else "movie"
+        if (_providerMediaType.value == normalized) return
+        _providerMediaType.value = normalized
+        _homeState.update { it.copy(providerMediaType = normalized) }
+        val selected = _homeState.value.selectedProvider
+        if (selected != StreamingProvider.ALL) {
+            selectProvider(selected)
+        }
+    }
+
+    fun selectProvider(provider: StreamingProvider) {
+        providerLoadJob?.cancel()
+        providerMoreJob?.cancel()
+        _homeState.update {
+            it.copy(
+                selectedProvider = provider,
+                providerPage = 1,
+                providerHasMore = false,
+                isLoadingMoreProvider = false
+            )
+        }
+        if (provider == StreamingProvider.ALL) {
+            _homeState.update { it.copy(providerPicks = emptyList(), isLoadingProvider = false) }
+            return
+        }
+        providerLoadJob = scope.launch {
+            val creds = withContext(Dispatchers.IO) { keyStore.getCredentials() }
+            if (!creds.hasTmdbKey) return@launch
+            val mediaType = _providerMediaType.value
+            val region = creds.watchRegion
+            val cacheKey = "${provider.name}_${mediaType}_$region"
+            val cached = providerPicksCache[cacheKey]
+            if (cached != null) {
+                _homeState.update { state ->
+                    state.copy(
+                        providerPicks = cached,
+                        providerPage = (cached.size / 20).coerceAtLeast(1),
+                        providerHasMore = cached.size >= 15,
+                        heroMeta = cached.firstOrNull() ?: state.heroMeta,
+                        isLoadingProvider = false
+                    )
+                }
+                return@launch
+            }
+            _homeState.update { it.copy(isLoadingProvider = true) }
+            // Debounce rapid D-pad provider/filter switching to avoid wasted TMDB requests
+            delay(180)
+            val picks = runCatching {
+                tmdbClient.discoverByProvider(
+                    provider = provider,
+                    mediaType = mediaType,
+                    watchRegion = region,
+                    page = 1
+                )
+            }.getOrDefault(emptyList())
+            if (picks.isNotEmpty()) {
+                providerPicksCache[cacheKey] = picks
+            }
+            _homeState.update { state ->
+                state.copy(
+                    providerPicks = picks,
+                    providerPage = 1,
+                    providerHasMore = picks.size >= 15,
+                    heroMeta = picks.firstOrNull() ?: state.heroMeta,
+                    isLoadingProvider = false
+                )
+            }
+        }
+    }
+
+    fun loadMoreProviderPicks() {
+        val state = _homeState.value
+        val provider = state.selectedProvider
+        if (provider == StreamingProvider.ALL || state.isLoadingProvider || state.isLoadingMoreProvider || !state.providerHasMore) {
+            return
+        }
+        if (providerMoreJob?.isActive == true) return
+        val nextPage = state.providerPage + 1
+        if (nextPage > 10) {
+            _homeState.update { it.copy(providerHasMore = false) }
+            return
+        }
+        val mediaType = state.providerMediaType
+        val region = state.credentials.watchRegion
+        providerMoreJob = scope.launch {
+            _homeState.update { it.copy(isLoadingMoreProvider = true) }
+            val more = runCatching {
+                tmdbClient.discoverByProvider(
+                    provider = provider,
+                    mediaType = mediaType,
+                    watchRegion = region,
+                    page = nextPage
+                )
+            }.getOrDefault(emptyList())
+            _homeState.update { current ->
+                if (current.selectedProvider != provider || current.providerMediaType != mediaType) {
+                    return@update current.copy(isLoadingMoreProvider = false)
+                }
+                val merged = (current.providerPicks + more).distinctBy { "${it.mediaType}_${it.tmdbId}" }
+                val cacheKey = "${provider.name}_${mediaType}_$region"
+                if (merged.isNotEmpty()) providerPicksCache[cacheKey] = merged
+                current.copy(
+                    providerPicks = merged,
+                    providerPage = nextPage,
+                    providerHasMore = more.size >= 15,
+                    isLoadingMoreProvider = false
+                )
+            }
+        }
+    }
+
+    fun openProviderGrid(provider: StreamingProvider) {
+        val mediaType = _providerMediaType.value
+        val typeLabel = if (mediaType == "tv") "TV Shows" else "Movies"
+        val home = _homeState.value
+        val items = if (provider == StreamingProvider.ALL) {
+            home.trendingMovies + home.trendingShows
+        } else {
+            home.providerPicks
+        }
+        val region = home.credentials.watchRegion
+        navigateTo(
+            HubRoute.PosterGrid(
+                title = "${provider.displayName} $typeLabel",
+                subtitle = "Region $region · Press OK for instant Smart Play",
+                items = items,
+                providerFilter = provider,
+                providerMediaType = mediaType,
+                routeKey = "provider_${provider.name}_${mediaType}_$region",
+                page = if (provider == StreamingProvider.ALL) 1 else home.providerPage,
+                hasMore = provider != StreamingProvider.ALL && items.size >= 15
+            )
+        )
+    }
+
+    fun loadMorePosterGrid() {
+        val current = _currentRoute.value as? HubRoute.PosterGrid ?: return
+        val provider = current.providerFilter ?: return
+        if (provider == StreamingProvider.ALL || current.isLoadingMore || !current.hasMore) return
+        if (posterGridMoreJob?.isActive == true) return
+        val nextPage = current.page + 1
+        if (nextPage > 10) {
+            updateCurrentPosterGrid { it.copy(hasMore = false) }
+            return
+        }
+        posterGridMoreJob = scope.launch {
+            updateCurrentPosterGrid { it.copy(isLoadingMore = true) }
+            val region = withContext(Dispatchers.IO) { keyStore.getWatchRegion() }
+            val more = runCatching {
+                tmdbClient.discoverByProvider(
+                    provider = provider,
+                    mediaType = current.providerMediaType,
+                    watchRegion = region,
+                    page = nextPage
+                )
+            }.getOrDefault(emptyList())
+            updateCurrentPosterGrid { grid ->
+                if (grid.routeKey != current.routeKey) return@updateCurrentPosterGrid grid
+                val merged = (grid.items + more).distinctBy { "${it.mediaType}_${it.tmdbId}" }
+                grid.copy(
+                    items = merged,
+                    page = nextPage,
+                    hasMore = more.size >= 15,
+                    isLoadingMore = false
+                )
+            }
+        }
+    }
+
+    private fun updateCurrentPosterGrid(transform: (HubRoute.PosterGrid) -> HubRoute.PosterGrid) {
+        val current = _currentRoute.value as? HubRoute.PosterGrid ?: return
+        val updated = transform(current)
+        if (backStack.lastOrNull() is HubRoute.PosterGrid) {
+            backStack[backStack.lastIndex] = updated
+        }
+        _currentRoute.value = updated
+    }
+
+    fun openPersonCredits(person: CastMember) {
+        personCreditsJob?.cancel()
+        personCreditsJob = scope.launch {
+            showToast("Loading filmography for ${person.name}...")
+            val credits = runCatching { tmdbClient.getPersonCredits(person.personId) }
+                .getOrDefault(emptyList())
+            if (credits.isEmpty()) {
+                showToast("No credits found for ${person.name}")
+                return@launch
+            }
+            navigateTo(
+                HubRoute.PosterGrid(
+                    title = person.name,
+                    subtitle = person.character?.takeIf { it.isNotBlank() }
+                        ?.let { "Known for $it · ${credits.size} titles" }
+                        ?: "Filmography · ${credits.size} titles",
+                    items = credits,
+                    routeKey = "person_${person.personId}",
+                    page = 1,
+                    hasMore = false
+                )
+            )
+        }
+    }
+
+    // --- Manual TV Search (works with or without OpenAI key) ---
+
+    fun searchManual(query: String) {
+        _searchState.update { it.copy(query = query, activeChip = null, errorMessage = null) }
+        searchJob?.cancel()
+        val trimmed = query.trim()
+        if (trimmed.isEmpty()) {
+            _searchState.update { it.copy(results = emptyList(), isSearching = false) }
+            return
+        }
+        if (!keyStore.getCredentials().hasTmdbKey) {
+            _searchState.update {
+                it.copy(isSearching = false, errorMessage = "Add a TMDB API key in Settings to search.")
+            }
+            return
+        }
+        searchJob = scope.launch {
+            delay(320)
+            _searchState.update { it.copy(isSearching = true, errorMessage = null) }
+            try {
+                val results = tmdbClient.searchMulti(trimmed)
+                _searchState.update { it.copy(results = results, isSearching = false) }
+            } catch (ce: CancellationException) {
+                throw ce
+            } catch (e: Exception) {
+                _searchState.update {
+                    it.copy(isSearching = false, errorMessage = e.message ?: "Search failed")
+                }
+            }
+        }
+    }
+
+    fun searchQuickChip(label: String, genreName: String? = null, mediaType: String = "movie") {
+        searchJob?.cancel()
+        if (!keyStore.getCredentials().hasTmdbKey) {
+            _searchState.update {
+                it.copy(activeChip = label, errorMessage = "Add a TMDB API key in Settings to browse.")
+            }
+            return
+        }
+        _searchState.update { it.copy(query = "", activeChip = label, isSearching = true, errorMessage = null) }
+        searchJob = scope.launch {
+            try {
+                val results = if (genreName == null) {
+                    tmdbClient.trending(mediaType, "week")
+                } else {
+                    tmdbClient.discoverByProvider(
+                        provider = StreamingProvider.ALL,
+                        mediaType = mediaType,
+                        watchRegion = keyStore.getWatchRegion(),
+                        genreName = genreName
+                    )
+                }
+                _searchState.update { it.copy(results = results, isSearching = false) }
+            } catch (ce: CancellationException) {
+                throw ce
+            } catch (e: Exception) {
+                _searchState.update {
+                    it.copy(isSearching = false, errorMessage = e.message ?: "Could not load $label")
+                }
+            }
+        }
+    }
+
+    fun clearSearch() {
+        searchJob?.cancel()
+        _searchState.value = HubSearchUiState()
+    }
+
+    // --- Detail, Streams, AI Recap & Order Uncached ---
+
+    private fun refreshDetailWatchlistAndProgress() {
+        val current = _detailState.value
+        val meta = current.meta ?: return
+        scope.launch(Dispatchers.IO) {
+            val inList = watchProgressStore.isInWatchlist(meta.tmdbId, meta.mediaType)
+            val onRadar = watchProgressStore.isOnRadar(meta.tmdbId, meta.mediaType)
+            val epMap = if (meta.isTv) {
+                watchProgressStore.getEpisodeProgressMap(meta.tmdbId, current.selectedSeason)
+            } else emptyMap()
+            withContext(Dispatchers.Main.immediate) {
+                _detailState.update {
+                    it.copy(isInWatchlist = inList, isOnRadar = onRadar, episodeProgressMap = epMap)
+                }
+            }
+        }
+    }
+
+    fun loadDetails(meta: MediaItemMeta) {
+        detailJob?.cancel()
+        seasonJob?.cancel()
+        streamsJob?.cancel()
+        episodeStreamJob?.cancel()
+        collectionJob?.cancel()
+        explainEndingJob?.cancel()
+        _collectionInfo.value = null
+        val inListHint = _watchlist.value.any {
+            it.tmdbId == meta.tmdbId && it.mediaType.equals(meta.mediaType, ignoreCase = true)
+        }
+        val onRadarHint = _radarItems.value.any {
+            it.tmdbId == meta.tmdbId && it.mediaType.equals(meta.mediaType, ignoreCase = true)
+        }
+        _detailState.value = HubDetailUiState(
+            meta = meta,
+            isInWatchlist = inListHint,
+            isOnRadar = onRadarHint,
+            isLoadingDetails = true
+        )
+        detailJob = scope.launch {
+            try {
+                val (region, initialFlags) = withContext(Dispatchers.IO) {
+                    keyStore.getWatchRegion() to (
+                        watchProgressStore.isInWatchlist(meta.tmdbId, meta.mediaType) to
+                            watchProgressStore.isOnRadar(meta.tmdbId, meta.mediaType)
+                        )
+                }
+                _detailState.update {
+                    it.copy(isInWatchlist = initialFlags.first, isOnRadar = initialFlags.second)
+                }
+                val result = if (meta.isTv) {
+                    tmdbClient.tvDetails(meta.tmdbId, region)
+                } else {
+                    tmdbClient.movieDetails(meta.tmdbId, region)
+                }
+                val nextUnwatched = if (result.meta.isTv) {
+                    withContext(Dispatchers.IO) {
+                        watchProgressStore.getNextUnwatchedEpisode(result.meta.tmdbId, result.seasons)
+                    }
+                } else null
+
+                val targetSeason = nextUnwatched?.first
+                    ?: result.seasons.firstOrNull { it.seasonNumber > 0 }?.seasonNumber
+                    ?: result.seasons.firstOrNull()?.seasonNumber
+                    ?: 1
+                val targetEpNum = nextUnwatched?.second
+                val (inList, onRadar) = withContext(Dispatchers.IO) {
+                    watchProgressStore.isInWatchlist(result.meta.tmdbId, result.meta.mediaType) to
+                        watchProgressStore.isOnRadar(result.meta.tmdbId, result.meta.mediaType)
+                }
+                _detailState.update {
+                    it.copy(
+                        meta = result.meta,
+                        details = result,
+                        selectedSeason = targetSeason,
+                        isInWatchlist = inList,
+                        isOnRadar = onRadar,
+                        isLoadingDetails = false
+                    )
+                }
+                result.collectionId?.let { colId ->
+                    loadCollectionAsync(colId, result.meta.tmdbId)
+                }
+                if (result.meta.isTv) {
+                    loadSeasonEpisodes(result.meta, targetSeason, preferredEpisodeNum = targetEpNum)
+                } else {
+                    loadStreamsForMovie(result.meta)
+                }
+            } catch (ce: CancellationException) {
+                throw ce
+            } catch (e: Exception) {
+                _detailState.update {
+                    it.copy(isLoadingDetails = false, errorMessage = e.message ?: "Failed to load details")
+                }
+            }
+        }
+    }
+
+    private fun loadCollectionAsync(collectionId: Int, ownerTmdbId: Int) {
+        collectionJob?.cancel()
+        collectionJob = scope.launch(Dispatchers.IO) {
+            val info = runCatching { tmdbClient.getCollection(collectionId) }.getOrNull()
+            if (isActive && _detailState.value.meta?.tmdbId == ownerTmdbId) {
+                withContext(Dispatchers.Main.immediate) {
+                    _collectionInfo.value = info
+                }
+            }
+        }
+    }
+
+    fun selectSeason(seasonNumber: Int) {
+        val meta = _detailState.value.meta ?: return
+        _detailState.update { it.copy(selectedSeason = seasonNumber, rankedStreams = emptyList()) }
+        loadSeasonEpisodes(meta, seasonNumber, preferredEpisodeNum = null)
+    }
+
+    private fun loadSeasonEpisodes(
+        meta: MediaItemMeta,
+        seasonNumber: Int,
+        preferredEpisodeNum: Int? = null
+    ) {
+        seasonJob?.cancel()
+        seasonJob = scope.launch {
+            val episodes = runCatching { tmdbClient.seasonEpisodes(meta.tmdbId, seasonNumber) }
+                .getOrDefault(emptyList())
+            val epMap = withContext(Dispatchers.IO) {
+                watchProgressStore.getEpisodeProgressMap(meta.tmdbId, seasonNumber)
+            }
+            val selectedEp = preferredEpisodeNum?.let { num ->
+                episodes.firstOrNull { it.episodeNumber == num }
+            } ?: episodes.firstOrNull()
+            _detailState.update {
+                it.copy(
+                    seasonEpisodes = episodes,
+                    selectedEpisode = selectedEp,
+                    episodeProgressMap = epMap
+                )
+            }
+            if (selectedEp != null && !meta.imdbId.isNullOrBlank()) {
+                loadStreamsForEpisode(meta.imdbId, selectedEp.seasonNumber, selectedEp.episodeNumber)
+            }
+        }
+    }
+
+    fun selectEpisode(episode: TvEpisodeMeta, debounceMs: Long = 0L) {
+        val meta = _detailState.value.meta ?: return
+        _detailState.update { it.copy(selectedEpisode = episode) }
+        val imdbId = meta.imdbId ?: return
+        episodeStreamJob?.cancel()
+        episodeStreamJob = scope.launch {
+            if (debounceMs > 0L) delay(debounceMs)
+            loadStreamsForEpisodeInternal(imdbId, episode.seasonNumber, episode.episodeNumber)
+        }
+    }
+
+    private fun loadStreamsForMovie(meta: MediaItemMeta) {
+        val imdbId = meta.imdbId ?: return
+        streamsJob?.cancel()
+        streamsJob = scope.launch {
+            val (dvSupported, hideCam) = withContext(Dispatchers.IO) {
+                keyStore.getTvSupportsDolbyVision() to keyStore.getHideCamStreams()
+            }
+            _detailState.update { it.copy(isLoadingStreams = true, uncachedOrderAvailable = false) }
+            val ranked = runCatching {
+                scraperClient.fetchAndRankMovieStreams(
+                    imdbId,
+                    tvSupportsDolbyVision = dvSupported,
+                    hideCamStreams = hideCam
+                )
+            }.getOrDefault(emptyList())
+            _detailState.update {
+                it.copy(
+                    rankedStreams = ranked,
+                    isLoadingStreams = false,
+                    uncachedOrderAvailable = ranked.any { r -> r.stream.infoHash.isNotBlank() }
+                )
+            }
+        }
+    }
+
+    private fun loadStreamsForEpisode(imdbId: String, season: Int, episode: Int) {
+        episodeStreamJob?.cancel()
+        episodeStreamJob = scope.launch {
+            loadStreamsForEpisodeInternal(imdbId, season, episode)
+        }
+    }
+
+    private suspend fun loadStreamsForEpisodeInternal(imdbId: String, season: Int, episode: Int) {
+        val (dvSupported, hideCam) = withContext(Dispatchers.IO) {
+            keyStore.getTvSupportsDolbyVision() to keyStore.getHideCamStreams()
+        }
+        _detailState.update { it.copy(isLoadingStreams = true, uncachedOrderAvailable = false) }
+        val ranked = runCatching {
+            scraperClient.fetchAndRankEpisodeStreams(
+                imdbId,
+                season,
+                episode,
+                tvSupportsDolbyVision = dvSupported,
+                hideCamStreams = hideCam
+            )
+        }.getOrDefault(emptyList())
+        _detailState.update {
+            it.copy(
+                rankedStreams = ranked,
+                isLoadingStreams = false,
+                uncachedOrderAvailable = ranked.any { r -> r.stream.infoHash.isNotBlank() }
+            )
+        }
+    }
+
+    fun requestRecap(
+        title: String,
+        mediaType: String,
+        season: Int? = null,
+        episode: Int? = null,
+        overview: String? = null
+    ) {
+        if (!keyStore.getCredentials().hasOpenAiKey) {
+            showToast("Add your OpenAI API key in Settings (LAN QR) for AI Recap")
+            return
+        }
+        scope.launch {
+            _detailState.update {
+                it.copy(isLoadingRecap = true, recapBullets = null, recapError = null)
+            }
+            val result = openAiClient.generateSpoilerFreeRecap(
+                title = title,
+                mediaType = mediaType,
+                season = season,
+                episode = episode,
+                overview = overview
+            )
+            result.onSuccess { bullets ->
+                _detailState.update {
+                    it.copy(isLoadingRecap = false, recapBullets = bullets, recapError = null)
+                }
+            }.onFailure { err ->
+                _detailState.update {
+                    it.copy(
+                        isLoadingRecap = false,
+                        recapBullets = null,
+                        recapError = err.message ?: "Unable to generate recap"
+                    )
+                }
+            }
+        }
+    }
+
+    fun dismissRecap() {
+        _detailState.update { it.copy(isLoadingRecap = false, recapBullets = null, recapError = null) }
+    }
+
+    fun requestExplainEnding(
+        title: String,
+        mediaType: String,
+        season: Int? = null,
+        episode: Int? = null,
+        overview: String? = null
+    ) {
+        explainEndingJob?.cancel()
+        if (!keyStore.getCredentials().hasOpenAiKey) {
+            val msg = "Add your OpenAI API key in Settings (LAN QR) for Explain Ending"
+            _detailState.update {
+                it.copy(isLoadingEnding = false, endingBullets = null, endingError = msg)
+            }
+            showToast(msg)
+            return
+        }
+        explainEndingJob = scope.launch {
+            _detailState.update {
+                it.copy(isLoadingEnding = true, endingBullets = null, endingError = null)
+            }
+            val result = openAiClient.explainEnding(
+                title = title,
+                mediaType = mediaType,
+                season = season,
+                episode = episode,
+                overview = overview
+            )
+            result.onSuccess { bullets ->
+                _detailState.update {
+                    it.copy(isLoadingEnding = false, endingBullets = bullets, endingError = null)
+                }
+            }.onFailure { err ->
+                _detailState.update {
+                    it.copy(
+                        isLoadingEnding = false,
+                        endingBullets = null,
+                        endingError = err.message ?: "Unable to explain ending"
+                    )
+                }
+            }
+        }
+    }
+
+    fun dismissExplainEnding() {
+        explainEndingJob?.cancel()
+        _detailState.update { it.copy(isLoadingEnding = false, endingBullets = null, endingError = null) }
+    }
+
+    fun orderUncachedStream(stream: RankedStream) {
+        if (!keyStore.getCredentials().hasRdAuth) {
+            showToast("Connect Real-Debrid in Settings first")
+            navigateTo(HubRoute.Settings)
+            return
+        }
+        val hashOrMagnet = stream.stream.infoHash.trim()
+        if (hashOrMagnet.isBlank()) {
+            showToast("This stream does not have a magnet/infoHash to order")
+            return
+        }
+        scope.launch {
+            _detailState.update { it.copy(isOrderingStream = true) }
+            val result = realDebridClient.orderMagnet(hashOrMagnet)
+            _detailState.update { it.copy(isOrderingStream = false) }
+            result.onSuccess { torrent ->
+                val name = torrent.filename.ifBlank { stream.stream.filename ?: "Torrent" }
+                if (torrent.status.equals("downloaded", ignoreCase = true)) {
+                    showToast("Ready to Play: $name", 4_500L)
+                } else {
+                    trackedOrderingIds.add(torrent.id)
+                    showToast("Ordered to RD Cloud: $name")
+                    startCloudPollingIfNeeded()
+                }
+                refreshCloudTorrents(silent = true)
+            }.onFailure { err ->
+                showToast(err.message ?: "Failed to order torrent to RD Cloud")
+            }
+        }
+    }
+
+    // --- Smart Play, Cancelable Resolve & In-Player Source Hot-Swap ---
+
+    fun cancelSmartPlay() {
+        resolveJob?.cancel()
+        resolveJob = null
+        _detailState.update {
+            it.copy(isResolvingStream = false, resolvingStatus = null)
+        }
+        showToast("Cancelled")
+    }
+
+    /**
+     * 1-click Smart Play: resolves IMDb ID -> ranks streams for TV HDR profile ->
+     * unrestricts best cached Real-Debrid stream -> downloads preferred subtitle -> launches Player.
+     */
+    fun smartPlay(
+        meta: MediaItemMeta,
+        season: Int? = null,
+        episode: Int? = null,
+        episodeTitle: String? = null,
+        pendingSceneQuery: String? = null,
+        onFailure: (() -> Unit)? = null
+    ) {
+        val creds = keyStore.getCredentials()
+        if (!creds.hasRdAuth) {
+            showToast("Connect Real-Debrid in Settings to stream")
+            navigateTo(HubRoute.Settings)
+            return
+        }
+
+        resolveJob?.cancel()
+        resolveJob = scope.launch {
+            val hdrLabel = if (creds.tvSupportsDolbyVision) "4K HDR / DV" else "4K HDR10+"
+            _detailState.update {
+                it.copy(
+                    isResolvingStream = true,
+                    resolvingStatus = "Finding best $hdrLabel stream...",
+                    errorMessage = null
+                )
+            }
+            showToast("Finding best $hdrLabel stream for ${meta.title}...")
+            try {
+                val resolvedMeta = ensureImdbId(meta)
+                val imdbId = resolvedMeta.imdbId
+                    ?: throw IllegalStateException("No IMDb ID found for ${resolvedMeta.title}")
+
+                val targetSeason = if (resolvedMeta.isTv) season ?: 1 else null
+                val targetEpisode = if (resolvedMeta.isTv) episode ?: 1 else null
+
+                val currentDetail = _detailState.value
+                val canReuseDetailStreams = currentDetail.rankedStreams.isNotEmpty() &&
+                    currentDetail.meta?.tmdbId == resolvedMeta.tmdbId &&
+                    (!resolvedMeta.isTv || (currentDetail.selectedSeason == targetSeason && currentDetail.selectedEpisode?.episodeNumber == targetEpisode))
+
+                val ranked = if (canReuseDetailStreams) {
+                    currentDetail.rankedStreams
+                } else if (resolvedMeta.isTv && targetSeason != null && targetEpisode != null) {
+                    scraperClient.fetchAndRankEpisodeStreams(
+                        imdbId,
+                        targetSeason,
+                        targetEpisode,
+                        tvSupportsDolbyVision = creds.tvSupportsDolbyVision,
+                        hideCamStreams = creds.hideCamStreams
+                    )
+                } else {
+                    scraperClient.fetchAndRankMovieStreams(
+                        imdbId,
+                        tvSupportsDolbyVision = creds.tvSupportsDolbyVision,
+                        hideCamStreams = creds.hideCamStreams
+                    )
+                }
+                if (ranked.isEmpty()) {
+                    throw IllegalStateException("No streams found from configured scrapers.")
+                }
+
+                resolveAndLaunch(
+                    meta = resolvedMeta,
+                    candidates = ranked,
+                    allRankedForSwitching = ranked,
+                    season = targetSeason,
+                    episode = targetEpisode,
+                    episodeTitle = episodeTitle,
+                    pendingSceneQuery = pendingSceneQuery
+                )
+            } catch (ce: CancellationException) {
+                _detailState.update { it.copy(isResolvingStream = false, resolvingStatus = null) }
+                throw ce
+            } catch (e: Exception) {
+                val msg = e.message ?: "Unable to resolve stream"
+                _detailState.update {
+                    it.copy(
+                        isResolvingStream = false,
+                        resolvingStatus = null,
+                        uncachedOrderAvailable = it.rankedStreams.any { r -> r.stream.infoHash.isNotBlank() },
+                        errorMessage = msg
+                    )
+                }
+                val toastDuration = if (e is RealDebridException && e.isSingleIpError) 7_500L else 3_200L
+                showToast(msg, toastDuration)
+                onFailure?.invoke()
+            }
+        }
+    }
+
+    fun playManualStream(
+        meta: MediaItemMeta,
+        rankedStream: RankedStream,
+        season: Int? = null,
+        episode: Int? = null,
+        episodeTitle: String? = null
+    ) {
+        if (!keyStore.getCredentials().hasRdAuth) {
+            showToast("Connect Real-Debrid in Settings to stream")
+            navigateTo(HubRoute.Settings)
+            return
+        }
+        resolveJob?.cancel()
+        resolveJob = scope.launch {
+            _detailState.update {
+                it.copy(isResolvingStream = true, resolvingStatus = "Unrestricting selected stream...", errorMessage = null)
+            }
+            try {
+                val allRanked = _detailState.value.rankedStreams.ifEmpty { listOf(rankedStream) }
+                resolveAndLaunch(
+                    meta = meta,
+                    candidates = listOf(rankedStream),
+                    allRankedForSwitching = allRanked,
+                    season = season,
+                    episode = episode,
+                    episodeTitle = episodeTitle,
+                    pendingSceneQuery = null
+                )
+            } catch (ce: CancellationException) {
+                _detailState.update { it.copy(isResolvingStream = false, resolvingStatus = null) }
+                throw ce
+            } catch (e: Exception) {
+                val msg = e.message ?: "Stream resolution failed"
+                _detailState.update { it.copy(isResolvingStream = false, resolvingStatus = null, errorMessage = msg) }
+                val toastDuration = if (e is RealDebridException && e.isSingleIpError) 7_500L else 3_200L
+                showToast(msg, toastDuration)
+            }
+        }
+    }
+
+    fun setEngineHandoffProvider(provider: (() -> EngineHandoff)?) {
+        engineHandoffProvider = provider
+    }
+
+    private fun fetchExternalSkipSegmentsAsync(imdbId: String?, season: Int?, episode: Int?) {
+        introDbJob?.cancel()
+        _externalSkipSegments.value = emptyList()
+        if (imdbId.isNullOrBlank() || season == null || episode == null) return
+        introDbJob = scope.launch(Dispatchers.IO) {
+            val intro = runCatching { introDbClient.getIntroSegment(imdbId, season, episode) }.getOrNull()
+            if (intro != null && isActive) {
+                _externalSkipSegments.value = listOf(
+                    SkippableSegment(
+                        chapterIndex = -1,
+                        title = "Intro",
+                        kind = SkipSegmentKind.INTRO,
+                        startMs = intro.startMs,
+                        endMs = intro.endMs
+                    )
+                )
+            }
+        }
+    }
+
+    fun searchOnlineSubtitlesForActiveSession() {
+        val session = (_currentRoute.value as? HubRoute.Player)?.session ?: return
+        onlineSubtitlesJob?.cancel()
+        onlineSubtitlesJob = scope.launch {
+            _isSearchingOnlineSubtitles.value = true
+            try {
+                val (preferredLang, candidates) = withContext(Dispatchers.IO) {
+                    val lang = keyStore.getPreferredSubtitleLang()
+                    val title = session.meta?.title?.takeIf { it.isNotBlank() } ?: session.request.title
+                    val found = subtitleClient.searchSubtitlesList(
+                        imdbId = session.meta?.imdbId,
+                        title = title,
+                        year = session.meta?.year,
+                        season = session.season,
+                        episode = session.episode,
+                        language = lang,
+                        limit = 8
+                    )
+                    lang to found
+                }
+                onlineSubtitleCandidates = candidates
+                _onlineSubtitles.value = candidates.map { c ->
+                    OnlineSubtitleOption(
+                        id = c.id,
+                        label = c.releaseName.ifBlank { "${c.language.uppercase()} (${c.source})" },
+                        language = c.language.ifBlank { preferredLang },
+                        source = c.source,
+                        isHearingImpaired = c.isHearingImpaired
+                    )
+                }
+                if (candidates.isEmpty()) {
+                    showToast("No online subtitles found for ${preferredLang.uppercase()}")
+                }
+            } catch (ce: CancellationException) {
+                throw ce
+            } catch (e: Exception) {
+                showToast(e.message ?: "Online subtitle search failed")
+            } finally {
+                _isSearchingOnlineSubtitles.value = false
+            }
+        }
+    }
+
+    fun downloadOnlineSubtitle(
+        option: OnlineSubtitleOption,
+        onLoaded: (uri: String, label: String, lang: String?) -> Unit
+    ) {
+        val candidate = onlineSubtitleCandidates.firstOrNull { it.id == option.id }
+        if (candidate == null) {
+            showToast("Subtitle option expired — search again")
+            return
+        }
+        val session = (_currentRoute.value as? HubRoute.Player)?.session
+        scope.launch {
+            showToast("Downloading ${option.language.uppercase()} subtitle...")
+            val file = withContext(Dispatchers.IO) {
+                val baseKey = session?.meta?.imdbId?.takeIf { it.isNotBlank() }
+                    ?: session?.meta?.tmdbId?.toString()
+                    ?: "live"
+                val epSuffix = if (session?.season != null && session.episode != null) {
+                    "_s${session.season}e${session.episode}"
+                } else ""
+                runCatching {
+                    subtitleClient.downloadCandidate(candidate, "$baseKey$epSuffix")
+                }.getOrNull()
+            }
+            if (file != null && file.exists()) {
+                activePlayerSrtPath = file.absolutePath
+                onLoaded(Uri.fromFile(file).toString(), option.label, option.language)
+                showToast("Subtitle loaded (${option.language.uppercase()})")
+            } else {
+                showToast("Could not download selected subtitle")
+            }
+        }
+    }
+
+    fun switchPlaybackSource(source: SwitchableSource, currentPositionMs: Long) {
+        val currentSession = (_currentRoute.value as? HubRoute.Player)?.session ?: return
+        val targetRanked = currentSession.rankedCandidates.firstOrNull { rankedSourceId(it) == source.id }
+        if (targetRanked == null) {
+            showToast("Selected source is no longer available")
+            return
+        }
+        resolveJob?.cancel()
+        resolveJob = scope.launch {
+            showToast("Switching to ${source.qualityBadge} ${source.label.take(28)}...")
+            try {
+                val resolved = realDebridClient.resolveBestCachedStream(
+                    rankedStreams = listOf(targetRanked),
+                    season = currentSession.season,
+                    episode = currentSession.episode
+                )
+                // Read live playback state AFTER stream resolution completes so position/speed/subDelay never jump backward
+                val liveHandoff = engineHandoffProvider?.invoke()
+                val livePositionMs = (liveHandoff?.positionMs ?: currentPositionMs).coerceAtLeast(0L)
+                val updatedSession = currentSession.copy(
+                    request = currentSession.request.copy(
+                        url = resolved.unrestrictedLink.downloadUrl,
+                        mimeType = resolved.unrestrictedLink.mimeType
+                    ),
+                    startPosMs = livePositionMs,
+                    activeSourceId = source.id,
+                    initialPlaybackSpeed = liveHandoff?.playbackSpeed ?: currentSession.initialPlaybackSpeed,
+                    initialSubDelaySec = liveHandoff?.subDelaySec ?: currentSession.initialSubDelaySec
+                )
+                navigateTo(HubRoute.Player(updatedSession))
+                showToast("Switched source (${source.qualityBadge})")
+            } catch (ce: CancellationException) {
+                throw ce
+            } catch (e: Exception) {
+                showToast(e.message ?: "Could not switch to that source")
+            }
+        }
+    }
+
+    fun resumeContinueWatching(entry: WatchProgressEntry) {
+        val meta = MediaItemMeta(
+            tmdbId = entry.tmdbId,
+            imdbId = entry.imdbId,
+            mediaType = entry.mediaType,
+            title = entry.title,
+            posterPath = entry.posterPath,
+            backdropPath = entry.backdropPath
+        )
+        smartPlay(
+            meta = meta,
+            season = entry.season,
+            episode = entry.episode,
+            episodeTitle = entry.episodeTitle
+        )
+    }
+
+    fun playNextEpisode(currentSession: HubPlaybackSession, exitOnFailure: Boolean = false) {
+        val meta = currentSession.meta ?: return
+        val next = currentSession.nextEpisode ?: return
+        smartPlay(
+            meta = meta,
+            season = next.seasonNumber,
+            episode = next.episodeNumber,
+            episodeTitle = next.title,
+            onFailure = if (exitOnFailure) ({ navigateBack() }) else null
+        )
+    }
+
+    private suspend fun ensureImdbId(meta: MediaItemMeta): MediaItemMeta {
+        if (!meta.imdbId.isNullOrBlank()) return meta
+        val region = keyStore.getWatchRegion()
+        val details = if (meta.isTv) {
+            tmdbClient.tvDetails(meta.tmdbId, region)
+        } else {
+            tmdbClient.movieDetails(meta.tmdbId, region)
+        }
+        return details.meta
+    }
+
+    private suspend fun computeNextEpisode(
+        meta: MediaItemMeta,
+        season: Int,
+        episode: Int
+    ): TvEpisodeMeta? {
+        val detail = _detailState.value
+        val cachedEps = detail.seasonEpisodes.takeIf {
+            it.isNotEmpty() && detail.meta?.tmdbId == meta.tmdbId && detail.selectedSeason == season
+        }
+        val eps = cachedEps
+            ?: runCatching { tmdbClient.seasonEpisodes(meta.tmdbId, season) }.getOrDefault(emptyList())
+        val sameSeasonNext = eps.firstOrNull { it.episodeNumber == episode + 1 }
+        if (sameSeasonNext != null) return sameSeasonNext
+
+        // Cross-season advance: check if season + 1 exists via TmdbDetail.seasons
+        val seasons = detail.details?.takeIf { detail.meta?.tmdbId == meta.tmdbId }?.seasons
+            ?: runCatching { tmdbClient.tvDetails(meta.tmdbId, keyStore.getWatchRegion()).seasons }
+                .getOrDefault(emptyList())
+        val nextSeasonSummary = seasons
+            .filter { it.seasonNumber > season && it.episodeCount > 0 }
+            .minByOrNull { it.seasonNumber }
+            ?: return null
+        val nextSeasonEps = runCatching {
+            tmdbClient.seasonEpisodes(meta.tmdbId, nextSeasonSummary.seasonNumber)
+        }.getOrDefault(emptyList())
+        return nextSeasonEps.firstOrNull { it.episodeNumber == 1 } ?: nextSeasonEps.firstOrNull()
+    }
+
+    private suspend fun resolveAndLaunch(
+        meta: MediaItemMeta,
+        candidates: List<RankedStream>,
+        allRankedForSwitching: List<RankedStream>,
+        season: Int?,
+        episode: Int?,
+        episodeTitle: String?,
+        pendingSceneQuery: String?
+    ) {
+        val resolved = realDebridClient.resolveBestCachedStream(
+            rankedStreams = candidates,
+            season = season,
+            episode = episode,
+            onProgress = { status ->
+                _detailState.update { it.copy(resolvingStatus = status) }
+            }
+        )
+
+        val preferredLang = keyStore.getPreferredSubtitleLang()
+        _detailState.update { it.copy(resolvingStatus = "Fetching subtitles (${preferredLang.uppercase()})...") }
+        val subFile = runCatching {
+            subtitleClient.searchAndDownloadBestSubtitle(
+                imdbId = meta.imdbId,
+                tmdbId = meta.tmdbId,
+                title = meta.title,
+                mediaType = meta.mediaType,
+                season = season,
+                episode = episode,
+                preferredLang = preferredLang
+            )
+        }.getOrNull()
+
+        val nextEp = if (meta.isTv && season != null && episode != null) {
+            computeNextEpisode(meta, season, episode)
+        } else null
+
+        val (saved, showTrackPref, tvSupportsDv) = withContext(Dispatchers.IO) {
+            Triple(
+                watchProgressStore.getEntry(meta.tmdbId, meta.mediaType, season, episode),
+                watchProgressStore.getShowTrackPreference(meta.tmdbId),
+                keyStore.getTvSupportsDolbyVision()
+            )
+        }
+        val resumeMs = if (saved != null && !saved.isCompleted && saved.positionMs > 15_000L) {
+            saved.positionMs
+        } else 0L
+
+        val detailCast = _detailState.value
+            .takeIf { it.meta?.tmdbId == meta.tmdbId }
+            ?.details?.cast
+            ?.takeIf { it.isNotEmpty() }
+            ?: withContext(Dispatchers.IO) {
+                val creds = keyStore.getCredentials()
+                if (!creds.hasTmdbKey) emptyList()
+                else runCatching {
+                    if (meta.isTv) tmdbClient.tvDetails(meta.tmdbId, creds.watchRegion).cast
+                    else tmdbClient.movieDetails(meta.tmdbId, creds.watchRegion).cast
+                }.getOrDefault(emptyList())
+            }
+        val xRayCast = detailCast.take(12).map { member ->
+            XRayCastMember(
+                name = member.name,
+                character = member.character,
+                photoUrl = member.profileUrl("w185")
+            )
+        }
+
+        val displayTitle = if (meta.isTv && season != null && episode != null) {
+            val epSuffix = episodeTitle?.takeIf { it.isNotBlank() }?.let { " · $it" }.orEmpty()
+            "${meta.title} S${season}E${episode}$epSuffix"
+        } else {
+            meta.title
+        }
+
+        val topRanked = allRankedForSwitching.take(10)
+        val switchableSources = topRanked.map { it.toSwitchableSource(tvSupportsDv) }
+        val activeSourceId = rankedSourceId(resolved.rankedStream)
+
+        val externalSubs = subFile?.takeIf { it.exists() }?.let { listOf(Uri.fromFile(it).toString()) }.orEmpty()
+        activePlayerSrtPath = subFile?.absolutePath
+        onlineSubtitleCandidates = emptyList()
+        _onlineSubtitles.value = emptyList()
+        _isSearchingOnlineSubtitles.value = false
+        val session = HubPlaybackSession(
+            request = MediaRequest(
+                url = resolved.unrestrictedLink.downloadUrl,
+                title = displayTitle,
+                mimeType = resolved.unrestrictedLink.mimeType,
+                externalSubtitles = externalSubs
+            ),
+            startPosMs = resumeMs,
+            meta = meta,
+            season = season,
+            episode = episode,
+            episodeTitle = episodeTitle,
+            nextEpisode = nextEp,
+            pendingSceneQuery = pendingSceneQuery,
+            subtitleSrtFilePath = subFile?.absolutePath,
+            availableSources = switchableSources,
+            activeSourceId = activeSourceId,
+            rankedCandidates = topRanked,
+            castMembers = xRayCast,
+            preferredShowAudioLang = showTrackPref?.audioLang,
+            preferredShowSubLang = showTrackPref?.subtitleLang,
+            preferredShowSubsOff = showTrackPref?.subtitlesOff ?: false
+        )
+
+        // Non-blocking IntroDB fetch in background (0ms startup delay)
+        fetchExternalSkipSegmentsAsync(meta.imdbId, season, episode)
+
+        _detailState.update { it.copy(isResolvingStream = false, resolvingStatus = null) }
+        navigateTo(HubRoute.Player(session))
+    }
+
+    fun recordPlaybackProgress(
+        session: HubPlaybackSession,
+        positionMs: Long,
+        durationMs: Long,
+        ended: Boolean
+    ) {
+        val meta = session.meta ?: return
+        if (durationMs <= 0L) return
+        val effectivePos = if (ended) durationMs else positionMs
+        val entry = WatchProgressEntry(
+            tmdbId = meta.tmdbId,
+            imdbId = meta.imdbId,
+            mediaType = meta.mediaType,
+            title = meta.title,
+            posterPath = meta.posterPath,
+            backdropPath = meta.backdropPath,
+            season = session.season,
+            episode = session.episode,
+            episodeTitle = session.episodeTitle,
+            positionMs = effectivePos,
+            durationMs = durationMs,
+            updatedAtMs = System.currentTimeMillis()
+        )
+        scope.launch(Dispatchers.IO) {
+            watchProgressStore.upsertProgress(entry)
+            val cw = watchProgressStore.getContinueWatching()
+            val creds = keyStore.getCredentials()
+            withContext(Dispatchers.Main.immediate) {
+                _homeState.update { it.copy(continueWatching = cw, credentials = creds) }
+            }
+            if (creds.hasTraktAuth) {
+                watchProgressStore.scrobbleToTrakt(
+                    action = if (ended) "stop" else "pause",
+                    entry = entry,
+                    creds = creds
+                )
+            }
+        }
+    }
+
+    // --- Real-Debrid Cloud, Season-Pack File Picker & Live Download Polling ---
+
+    fun refreshCloudTorrents(silent: Boolean = false) {
+        scope.launch {
+            val hasRd = withContext(Dispatchers.IO) { keyStore.getCredentials().hasRdAuth }
+            if (!hasRd) {
+                if (!silent) {
+                    _cloudState.value = RdCloudUiState(errorMessage = "Real-Debrid is not connected. Link it in Settings.")
+                }
+                return@launch
+            }
+            if (!silent) _cloudState.update { it.copy(isLoading = true, errorMessage = null) }
+            try {
+                val list = realDebridClient.getTorrents(limit = 50, forceRefresh = !silent)
+                _cloudState.update { it.copy(torrents = list, isLoading = false, errorMessage = null) }
+                val hasActiveDownloads = list.any { isTorrentInProgress(it.status) }
+                if (hasActiveDownloads || trackedOrderingIds.isNotEmpty()) {
+                    startCloudPollingIfNeeded()
+                }
+            } catch (e: Exception) {
+                if (!silent) {
+                    _cloudState.update {
+                        it.copy(isLoading = false, errorMessage = e.message ?: "Failed to load Real-Debrid cloud")
+                    }
+                }
+            }
+        }
+    }
+
+    private fun isTorrentInProgress(status: String): Boolean {
+        val s = status.lowercase()
+        return s == "downloading" || s == "queued" || s == "magnet_conversion" || s == "compressing" || s == "uploading"
+    }
+
+    private fun startCloudPollingIfNeeded() {
+        if (cloudOrderPollJob?.isActive == true) return
+        cloudOrderPollJob = scope.launch {
+            while (isActive) {
+                delay(5_000L)
+                if (!withContext(Dispatchers.IO) { keyStore.getCredentials().hasRdAuth }) break
+                val list = runCatching { realDebridClient.getTorrents(limit = 50, forceRefresh = true) }.getOrNull() ?: continue
+                _cloudState.update { it.copy(torrents = list) }
+
+                val completedNow = trackedOrderingIds.filter { id ->
+                    list.any { it.id == id && it.status.equals("downloaded", ignoreCase = true) }
+                }
+                completedNow.forEach { id ->
+                    trackedOrderingIds.remove(id)
+                    val torrent = list.firstOrNull { it.id == id }
+                    val name = torrent?.filename?.takeIf { it.isNotBlank() } ?: "Your torrent"
+                    showToast("Ready to Play: $name", 5_500L)
+                }
+
+                // Clean up IDs that disappeared or errored out
+                trackedOrderingIds.removeAll { id ->
+                    val t = list.firstOrNull { it.id == id }
+                    t == null || t.status.equals("error", true) || t.status.equals("dead", true) || t.status.equals("virus", true)
+                }
+
+                val anyStillActive = list.any { isTorrentInProgress(it.status) } || trackedOrderingIds.isNotEmpty()
+                if (!anyStillActive) break
+            }
+        }
+    }
+
+    fun loadTorrentDetails(torrent: RdTorrent) {
+        scope.launch {
+            _cloudState.update {
+                it.copy(
+                    activeDetailsTorrent = torrent,
+                    activeTorrentDetails = null,
+                    isLoadingDetails = true
+                )
+            }
+            val result = realDebridClient.getTorrentDetails(torrent.id)
+            result.onSuccess { details ->
+                _cloudState.update {
+                    it.copy(activeTorrentDetails = details, isLoadingDetails = false)
+                }
+            }.onFailure { err ->
+                _cloudState.update {
+                    it.copy(activeDetailsTorrent = null, activeTorrentDetails = null, isLoadingDetails = false)
+                }
+                showToast(err.message ?: "Failed to load torrent files")
+            }
+        }
+    }
+
+    fun dismissTorrentDetails() {
+        _cloudState.update {
+            it.copy(activeDetailsTorrent = null, activeTorrentDetails = null, isLoadingDetails = false)
+        }
+    }
+
+    fun playTorrentFile(torrent: RdTorrent, file: RdTorrentFile, details: RdTorrentDetails) {
+        scope.launch {
+            _cloudState.update { it.copy(resolvingTorrentId = torrent.id) }
+            try {
+                val linkIdx = file.linkIndex
+                val hosterLink = when {
+                    linkIdx != null && linkIdx in details.links.indices -> details.links[linkIdx]
+                    details.links.size == 1 -> details.links.first()
+                    else -> throw IllegalStateException("File is not downloadable yet (${details.status}).")
+                }
+                val directUrl = realDebridClient.unrestrictDirectLink(hosterLink).getOrThrow()
+                val displayName = file.path.substringAfterLast('/').ifBlank { torrent.filename }
+                val session = HubPlaybackSession(
+                    request = MediaRequest(
+                        url = directUrl,
+                        title = displayName
+                    )
+                )
+                _cloudState.update {
+                    it.copy(
+                        resolvingTorrentId = null,
+                        activeDetailsTorrent = null,
+                        activeTorrentDetails = null
+                    )
+                }
+                navigateTo(HubRoute.Player(session))
+            } catch (e: Exception) {
+                val msg = e.message ?: "Could not play selected file"
+                _cloudState.update { it.copy(resolvingTorrentId = null) }
+                showToast(msg)
+            }
+        }
+    }
+
+    fun playRdTorrent(torrent: RdTorrent) {
+        // Multi-file downloaded torrents open the Season-Pack File Picker so the user can pick any episode.
+        if (torrent.links.size > 1) {
+            loadTorrentDetails(torrent)
+            return
+        }
+        scope.launch {
+            _cloudState.update { it.copy(resolvingTorrentId = torrent.id, errorMessage = null) }
+            try {
+                val info = if (torrent.links.isNotEmpty()) torrent else realDebridClient.getTorrentInfo(torrent.id)
+                if (info.links.size > 1) {
+                    _cloudState.update { it.copy(resolvingTorrentId = null) }
+                    loadTorrentDetails(info)
+                    return@launch
+                }
+                val firstLink = info.links.firstOrNull()
+                    ?: throw IllegalStateException("Torrent has no downloadable links yet (${info.status}).")
+                val unrestricted = realDebridClient.unrestrictLink(firstLink)
+                val session = HubPlaybackSession(
+                    request = MediaRequest(
+                        url = unrestricted.downloadUrl,
+                        title = unrestricted.filename.ifBlank { info.filename },
+                        mimeType = unrestricted.mimeType
+                    )
+                )
+                _cloudState.update { it.copy(resolvingTorrentId = null) }
+                navigateTo(HubRoute.Player(session))
+            } catch (e: Exception) {
+                val msg = e.message ?: "Could not play cloud torrent"
+                _cloudState.update { it.copy(resolvingTorrentId = null, errorMessage = msg) }
+                showToast(msg)
+            }
+        }
+    }
+
+    fun deleteRdTorrent(torrent: RdTorrent) {
+        scope.launch {
+            realDebridClient.deleteTorrent(torrent.id)
+            trackedOrderingIds.remove(torrent.id)
+            _cloudState.update { state ->
+                state.copy(torrents = state.torrents.filterNot { it.id == torrent.id })
+            }
+            showToast("Deleted from Real-Debrid")
+        }
+    }
+
+    // --- Settings, QR Onboarding & LAN Config ---
+
+    fun refreshCredentials() {
+        scope.launch(Dispatchers.IO) {
+            val creds = keyStore.getCredentials()
+            withContext(Dispatchers.Main.immediate) {
+                _settingsState.update { it.copy(credentials = creds) }
+                _homeState.update { it.copy(credentials = creds) }
+            }
+        }
+    }
+
+    fun startLanConfigServer() {
+        if (lanConfigServer?.isRunning == true || lanServerJob?.isActive == true) {
+            lanConfigServer?.localUrl()?.let { url ->
+                _settingsState.update { it.copy(lanServerUrl = url, lanServerError = null) }
+            }
+            return
+        }
+        _settingsState.update { it.copy(lanServerError = null) }
+        lanServerJob = scope.launch(Dispatchers.IO) {
+            val server = LanConfigServer(
+                keyStore = keyStore,
+                onOrderMagnet = { magnet, titleHint ->
+                    if (!keyStore.getCredentials().hasRdAuth) {
+                        Result.failure(IllegalStateException("Connect Real-Debrid on your TV first."))
+                    } else {
+                        val ordered = realDebridClient.orderMagnet(magnet)
+                        ordered.map { torrent ->
+                            val label = torrent.filename.ifBlank { titleHint ?: torrent.hash }
+                            scope.launch {
+                                if (torrent.status.equals("downloaded", ignoreCase = true)) {
+                                    showToast("Ready to Play: $label", 5_000L)
+                                } else {
+                                    trackedOrderingIds.add(torrent.id)
+                                    showToast("Ordered to RD Cloud: $label")
+                                    startCloudPollingIfNeeded()
+                                }
+                                refreshCloudTorrents(silent = true)
+                            }
+                            "Ordered: $label (${torrent.status})"
+                        }
+                    }
+                },
+                onConfigSaved = { updated ->
+                    scope.launch {
+                        _settingsState.update { it.copy(credentials = updated) }
+                        _homeState.update { it.copy(credentials = updated) }
+                        showToast("Settings saved from phone!")
+                        refreshHome()
+                    }
+                }
+            )
+            try {
+                val url = server.start()
+                if (!isActive) {
+                    server.stop()
+                    return@launch
+                }
+                lanConfigServer = server
+                _settingsState.update { it.copy(lanServerUrl = url, lanServerError = null) }
+            } catch (ce: CancellationException) {
+                server.stop()
+                throw ce
+            } catch (e: Throwable) {
+                server.stop()
+                _settingsState.update {
+                    it.copy(
+                        lanServerUrl = null,
+                        lanServerError = "Unable to start local server on port ${LanConfigServer.DEFAULT_PORT}: ${e.message ?: e.javaClass.simpleName}"
+                    )
+                }
+            }
+        }
+    }
+
+    fun stopLanConfigServer() {
+        lanServerJob?.cancel()
+        lanServerJob = null
+        lanConfigServer?.stop()
+        lanConfigServer = null
+        _settingsState.update { it.copy(lanServerUrl = null, lanServerError = null) }
+    }
+
+    fun startRdDeviceAuth() {
+        rdPollJob?.cancel()
+        rdPollJob = scope.launch {
+            _settingsState.update { it.copy(isPollingRd = true, rdStatusMessage = "Requesting Real-Debrid code...") }
+            try {
+                val code = realDebridClient.requestDeviceCode()
+                _settingsState.update {
+                    it.copy(
+                        rdDeviceCode = code,
+                        rdStatusMessage = "Scan QR or visit ${code.verificationUrl} and enter ${code.userCode}"
+                    )
+                }
+                val deadline = System.currentTimeMillis() + (code.expiresInSec * 1000L)
+                while (isActive && System.currentTimeMillis() < deadline) {
+                    delay(code.intervalSec * 1000L)
+                    val credsPair = runCatching { realDebridClient.pollCredentials(code.deviceCode) }.getOrNull()
+                    if (credsPair != null) {
+                        realDebridClient.exchangeToken(credsPair.first, credsPair.second, code.deviceCode)
+                        refreshCredentials()
+                        _settingsState.update {
+                            it.copy(
+                                rdDeviceCode = null,
+                                isPollingRd = false,
+                                rdStatusMessage = "Real-Debrid connected!"
+                            )
+                        }
+                        showToast("Real-Debrid connected!")
+                        return@launch
+                    }
+                }
+                _settingsState.update {
+                    it.copy(isPollingRd = false, rdStatusMessage = "Code expired. Start again.")
+                }
+            } catch (e: Exception) {
+                _settingsState.update {
+                    it.copy(isPollingRd = false, rdStatusMessage = e.message ?: "Real-Debrid auth failed")
+                }
+            }
+        }
+    }
+
+    fun disconnectRd() {
+        rdPollJob?.cancel()
+        cloudOrderPollJob?.cancel()
+        realDebridClient.clearAllCaches()
+        keyStore.clearRdAuth()
+        refreshCredentials()
+        _cloudState.value = RdCloudUiState()
+        _settingsState.update {
+            it.copy(rdDeviceCode = null, isPollingRd = false, rdStatusMessage = "Disconnected")
+        }
+    }
+
+    fun startTraktDeviceAuth() {
+        val creds = keyStore.getCredentials()
+        if (!creds.hasTraktClientCreds) {
+            _settingsState.update {
+                it.copy(traktStatusMessage = "Set Trakt Client ID & Secret first via Phone LAN Config QR.")
+            }
+            return
+        }
+        traktPollJob?.cancel()
+        traktPollJob = scope.launch {
+            _settingsState.update { it.copy(isPollingTrakt = true, traktStatusMessage = "Requesting Trakt code...") }
+            try {
+                val code = watchProgressStore.requestTraktDeviceCode(creds)
+                _settingsState.update {
+                    it.copy(
+                        traktDeviceCode = code,
+                        traktStatusMessage = "Scan QR or visit ${code.verificationUrl} and enter ${code.userCode}"
+                    )
+                }
+                val deadline = System.currentTimeMillis() + (code.expiresInSec * 1000L)
+                while (isActive && System.currentTimeMillis() < deadline) {
+                    delay(code.intervalSec * 1000L)
+                    val token = runCatching {
+                        watchProgressStore.pollTraktDeviceToken(creds, code.deviceCode)
+                    }.getOrNull()
+                    if (token != null) {
+                        keyStore.saveTraktTokens(token.accessToken, token.refreshToken, token.expiresInSec)
+                        refreshCredentials()
+                        _settingsState.update {
+                            it.copy(
+                                traktDeviceCode = null,
+                                isPollingTrakt = false,
+                                traktStatusMessage = "Trakt connected!"
+                            )
+                        }
+                        showToast("Trakt connected!")
+                        return@launch
+                    }
+                }
+                _settingsState.update {
+                    it.copy(isPollingTrakt = false, traktStatusMessage = "Trakt code expired. Try again.")
+                }
+            } catch (e: Exception) {
+                _settingsState.update {
+                    it.copy(isPollingTrakt = false, traktStatusMessage = e.message ?: "Trakt auth failed")
+                }
+            }
+        }
+    }
+
+    fun disconnectTrakt() {
+        traktPollJob?.cancel()
+        keyStore.clearTraktAuth()
+        refreshCredentials()
+        _settingsState.update {
+            it.copy(traktDeviceCode = null, isPollingTrakt = false, traktStatusMessage = "Disconnected")
+        }
+    }
+
+    fun setWatchRegion(region: String) {
+        keyStore.setWatchRegion(region)
+        refreshCredentials()
+        val provider = _homeState.value.selectedProvider
+        if (provider != StreamingProvider.ALL) {
+            selectProvider(provider)
+        }
+    }
+
+    fun setPreferredSubtitleLang(lang: String) {
+        keyStore.setPreferredSubtitleLang(lang)
+        refreshCredentials()
+        showToast("Subtitle language: ${lang.uppercase()}")
+    }
+
+    fun saveShowTrackPreference(
+        tmdbId: Int,
+        audioLang: String?,
+        subLang: String?,
+        subsOff: Boolean
+    ) {
+        scope.launch(Dispatchers.IO) {
+            watchProgressStore.saveShowTrackPreference(
+                ShowTrackPreference(
+                    tmdbId = tmdbId,
+                    audioLang = audioLang,
+                    subtitleLang = subLang,
+                    subtitlesOff = subsOff
+                )
+            )
+        }
+    }
+
+    fun setTvSupportsDolbyVision(supported: Boolean) {
+        keyStore.setTvSupportsDolbyVision(supported)
+        refreshCredentials()
+        showToast(if (supported) "HDR Profile: Dolby Vision TV" else "HDR Profile: Samsung HDR10+")
+    }
+
+    fun setHideCamStreams(hide: Boolean) {
+        keyStore.setHideCamStreams(hide)
+        refreshCredentials()
+        showToast(if (hide) "CAM / Screener streams hidden" else "Showing all streams (CAMs labeled)")
+    }
+
+    // --- Voice & Scene Jumping ---
+
+    fun startVoiceCapture(
+        activeMovie: ActiveMovieContext? = null,
+        chapters: List<MediaChapter> = emptyList(),
+        srtPath: String? = null
+    ) {
+        if (!keyStore.getCredentials().hasOpenAiKey) {
+            showToast("Add your OpenAI API key in Settings (LAN QR) to use Voice AI")
+            navigateTo(HubRoute.Settings)
+            return
+        }
+        lastVoiceMovieContext = activeMovie
+        if (activeMovie == null) {
+            activePlayerChapters = emptyList()
+        } else if (chapters.isNotEmpty()) {
+            activePlayerChapters = chapters
+        }
+        if (srtPath != null) activePlayerSrtPath = srtPath
+
+        voiceCaptureJob?.cancel()
+        voiceController.startListening()
+        _voiceAmplitude.value = 0.1f
+
+        voiceCaptureJob = scope.launch {
+            val captureResult = voiceAudioCapture.capture { rms ->
+                val normalized = ((rms / 4500.0).toFloat()).coerceIn(0.08f, 1f)
+                _voiceAmplitude.value = normalized
+            }
+            _voiceAmplitude.value = 0f
+
+            when (captureResult) {
+                is VoiceAudioCapture.CaptureResult.AudioWav -> {
+                    val transcript = runCatching {
+                        openAiClient.transcribeAudio(captureResult.wavBytes)
+                    }.getOrElse { err ->
+                        showToast(err.message ?: "Voice transcription failed")
+                        voiceController.reset()
+                        return@launch
+                    }
+                    processVoiceTranscript(transcript, activeMovie)
+                }
+                is VoiceAudioCapture.CaptureResult.FallbackToSpeechRecognizer -> {
+                    _speechFallbackNonce.update { it + 1 }
+                }
+                is VoiceAudioCapture.CaptureResult.Failed -> {
+                    showToast(captureResult.message)
+                    voiceController.reset()
+                }
+            }
+        }
+    }
+
+    fun retryVoiceCapture() {
+        startVoiceCapture(
+            activeMovie = lastVoiceMovieContext,
+            chapters = activePlayerChapters,
+            srtPath = activePlayerSrtPath
+        )
+    }
+
+    fun stopVoiceCapture() {
+        voiceAudioCapture.stop()
+    }
+
+    fun handleFallbackSpeechTranscript(
+        transcript: String,
+        activeMovie: ActiveMovieContext? = null,
+        chapters: List<MediaChapter> = emptyList()
+    ) {
+        val effectiveMovie = activeMovie ?: lastVoiceMovieContext
+        if (chapters.isNotEmpty()) activePlayerChapters = chapters
+        scope.launch {
+            processVoiceTranscript(transcript, effectiveMovie)
+        }
+    }
+
+    fun dismissVoice() {
+        voiceAudioCapture.stop()
+        voiceCaptureJob?.cancel()
+        _voiceAmplitude.value = 0f
+        voiceController.reset()
+    }
+
+    fun selectDisambiguationCandidate(index: Int) {
+        val next = voiceController.selectCandidate(index)
+        handleVoiceResolution(next)
+    }
+
+    fun selectSceneCandidate(candidate: SceneCandidate) {
+        _pendingSceneSeekSec.value = candidate.timestampSec
+        voiceController.reset()
+    }
+
+    fun consumePendingSceneSeek() {
+        _pendingSceneSeekSec.value = null
+    }
+
+    fun triggerPendingSceneJumpIfNeeded(
+        session: HubPlaybackSession,
+        durationSec: Double,
+        chapters: List<MediaChapter>
+    ) {
+        val query = session.pendingSceneQuery?.takeIf { it.isNotBlank() } ?: return
+        val meta = session.meta ?: return
+        activePlayerChapters = chapters
+        activePlayerSrtPath = session.subtitleSrtFilePath
+        scope.launch {
+            val candidates = voiceDelegate.resolveSceneInActiveMovie(
+                sceneQuery = query,
+                activeMovie = ActiveMovieContext(
+                    title = meta.title,
+                    year = meta.year,
+                    tmdbId = meta.tmdbId,
+                    durationSec = durationSec,
+                    mediaType = if (meta.isTv) MediaKind.TV else MediaKind.MOVIE,
+                    season = session.season,
+                    episode = session.episode
+                )
+            )
+            if (candidates.size == 1 && candidates.first().confidence >= 0.80) {
+                _pendingSceneSeekSec.value = candidates.first().timestampSec
+                showToast("Jumped to ${candidates.first().label}")
+            } else if (candidates.isNotEmpty()) {
+                voiceController.presentSceneCandidates(query, candidates)
+            }
+        }
+    }
+
+    private suspend fun processVoiceTranscript(
+        transcript: String,
+        activeMovie: ActiveMovieContext?
+    ) {
+        val nextState = voiceController.handleTranscript(transcript, activeMovie)
+        handleVoiceResolution(nextState)
+    }
+
+    private fun handleVoiceResolution(state: VoiceSessionState) {
+        when (state) {
+            is VoiceSessionState.ResolvedPlay -> {
+                val c = state.candidate
+                val meta = MediaItemMeta(
+                    tmdbId = c.tmdbId,
+                    mediaType = if (c.mediaType == MediaKind.TV) "tv" else "movie",
+                    title = c.title,
+                    year = c.year,
+                    overview = c.overview,
+                    posterPath = c.posterUrl
+                )
+                voiceController.reset()
+                smartPlay(meta = meta, pendingSceneQuery = state.sceneQuery)
+            }
+            is VoiceSessionState.ResolvedRecommendations -> {
+                val items = state.results.map { it.toMediaItemMeta() }
+                voiceController.reset()
+                navigateTo(
+                    HubRoute.PosterGrid(
+                        title = "Similar to ${state.referenceTitle}",
+                        subtitle = buildFilterSummary(state.filters),
+                        items = items,
+                        referenceTitle = state.referenceTitle
+                    )
+                )
+            }
+            is VoiceSessionState.ResolvedDiscovery -> {
+                val items = state.results.map { it.toMediaItemMeta() }
+                val provider = StreamingProvider.fromName(state.providerName)
+                voiceController.reset()
+                navigateTo(
+                    HubRoute.PosterGrid(
+                        title = "${provider?.displayName ?: state.providerName} Picks",
+                        subtitle = listOfNotNull(
+                            state.genre,
+                            state.minYear?.let { "$it+" },
+                            state.maxYear?.let { "≤$it" },
+                            state.originalLanguage?.uppercase(),
+                            state.maxRuntimeMin?.let { "Under ${it}m" }
+                        ).joinToString(" · ").ifBlank { "Press OK for instant Smart Play" },
+                        items = items,
+                        providerFilter = provider
+                    )
+                )
+            }
+            is VoiceSessionState.ResolvedSceneJump -> {
+                val top = state.candidates.firstOrNull()
+                if (state.candidates.size == 1 && top != null && top.confidence >= 0.80) {
+                    _pendingSceneSeekSec.value = top.timestampSec
+                    showToast("Jumping to ${top.label} (${formatSecondsClock(top.timestampSec)})")
+                    voiceController.reset()
+                }
+            }
+            is VoiceSessionState.ResolvedRecap -> {
+                // Rendered directly in VoiceOverlay as a 3-bullet spoiler-free glass card.
+            }
+            else -> Unit
+        }
+    }
+
+    private fun buildFilterSummary(filters: RecommendationFilters): String =
+        listOfNotNull(
+            filters.genre,
+            filters.minYear?.let { "$it+" },
+            filters.maxYear?.let { "≤$it" },
+            filters.originalLanguage?.uppercase(),
+            filters.maxRuntimeMin?.let { "Under ${it}m" },
+            filters.providerName
+        ).joinToString(" · ").ifBlank { "Ask a follow-up to filter · Press OK to Smart Play" }
+
+    fun onAppBackground() {
+        dismissVoice()
+        stopLanConfigServer()
+    }
+
+    fun close() {
+        cloudOrderPollJob?.cancel()
+        homeRefreshJob?.cancel()
+        providerLoadJob?.cancel()
+        providerMoreJob?.cancel()
+        posterGridMoreJob?.cancel()
+        searchJob?.cancel()
+        detailJob?.cancel()
+        seasonJob?.cancel()
+        streamsJob?.cancel()
+        episodeStreamJob?.cancel()
+        introDbJob?.cancel()
+        onlineSubtitlesJob?.cancel()
+        personCreditsJob?.cancel()
+        collectionJob?.cancel()
+        radarCheckJob?.cancel()
+        newEpisodeCheckJob?.cancel()
+        resolveJob?.cancel()
+        stopLanConfigServer()
+        voiceAudioCapture.stop()
+        scope.cancel()
+    }
+
+    // --- Mapping & Cache JSON Helpers ---
+
+    private fun rankedSourceId(ranked: RankedStream): String =
+        "${ranked.stream.infoHash}:${ranked.stream.fileIdx ?: -1}:${ranked.stream.source}"
+
+    private fun RankedStream.toSwitchableSource(tvSupportsDv: Boolean): SwitchableSource {
+        val s = stream
+        val (headline, secondary) = StreamRanker.formatStreamHeadline(this, tvSupportsDv)
+        val quality = listOfNotNull(
+            s.resolution?.uppercase(),
+            s.hdrTag?.takeIf { it.isNotBlank() }
+        ).joinToString(" ").ifBlank { badges.firstOrNull() ?: "HD" }
+        return SwitchableSource(
+            id = rankedSourceId(this),
+            label = headline.ifBlank { secondary.ifBlank { s.title.replace("\n", " · ") } },
+            qualityBadge = quality,
+            sizeBadge = formatFileSize(s.sizeBytes),
+            audioBadge = s.audioTag.orEmpty()
+        )
+    }
+
+    private fun MediaItemMeta.toVoiceCandidate(popularityRank: Double): VoiceMediaCandidate =
+        VoiceMediaCandidate(
+            tmdbId = tmdbId,
+            title = title,
+            year = year,
+            mediaType = if (isTv) MediaKind.TV else MediaKind.MOVIE,
+            isAnimated = genres.any { it.equals("Animation", ignoreCase = true) },
+            posterUrl = posterUrl("w185"),
+            overview = overview,
+            popularity = (rating * 10.0) + popularityRank,
+            voteCount = if (rating > 0.0) 100 else 10,
+            subtitle = listOfNotNull(year?.toString(), if (isTv) "TV Series" else "Movie").joinToString(" · ")
+        )
+
+    private fun VoiceMediaCandidate.toMediaItemMeta(): MediaItemMeta =
+        MediaItemMeta(
+            tmdbId = tmdbId,
+            mediaType = if (mediaType == MediaKind.TV) "tv" else "movie",
+            title = title,
+            year = year,
+            overview = overview,
+            posterPath = posterUrl
+        )
+
+    private fun encodeHomeCacheJson(snapshot: HomeCacheSnapshot): String {
+        val root = JSONObject()
+        root.put("cachedAtMs", snapshot.cachedAtMs)
+        root.put("movies", encodeMediaList(snapshot.movies))
+        root.put("shows", encodeMediaList(snapshot.shows))
+        return root.toString()
+    }
+
+    private fun decodeHomeCacheJson(raw: String): HomeCacheSnapshot? {
+        val root = JSONObject(raw)
+        val movies = decodeMediaList(root.optJSONArray("movies"))
+        val shows = decodeMediaList(root.optJSONArray("shows"))
+        return HomeCacheSnapshot(
+            movies = movies,
+            shows = shows,
+            cachedAtMs = root.optLong("cachedAtMs", 0L)
+        )
+    }
+
+    private fun encodeMediaList(items: List<MediaItemMeta>): JSONArray {
+        val arr = JSONArray()
+        items.take(24).forEach { item ->
+            arr.put(
+                JSONObject()
+                    .put("tmdbId", item.tmdbId)
+                    .put("mediaType", item.mediaType)
+                    .put("title", item.title)
+                    .put("year", item.year ?: JSONObject.NULL)
+                    .put("overview", item.overview)
+                    .put("rating", item.rating)
+                    .put("runtimeMin", item.runtimeMin ?: JSONObject.NULL)
+                    .put("posterPath", item.posterPath ?: JSONObject.NULL)
+                    .put("backdropPath", item.backdropPath ?: JSONObject.NULL)
+            )
+        }
+        return arr
+    }
+
+    private fun decodeMediaList(arr: JSONArray?): List<MediaItemMeta> {
+        if (arr == null) return emptyList()
+        return buildList(arr.length()) {
+            for (i in 0 until arr.length()) {
+                val obj = arr.optJSONObject(i) ?: continue
+                add(
+                    MediaItemMeta(
+                        tmdbId = obj.optInt("tmdbId"),
+                        mediaType = obj.optString("mediaType", "movie"),
+                        title = obj.optString("title", ""),
+                        year = if (obj.isNull("year")) null else obj.optInt("year"),
+                        overview = obj.optString("overview", ""),
+                        rating = obj.optDouble("rating", 0.0),
+                        runtimeMin = if (obj.isNull("runtimeMin")) null else obj.optInt("runtimeMin"),
+                        posterPath = obj.optString("posterPath").takeIf { it.isNotBlank() && it != "null" },
+                        backdropPath = obj.optString("backdropPath").takeIf { it.isNotBlank() && it != "null" }
+                    )
+                )
+            }
+        }
+    }
+
+    companion object {
+        private const val RADAR_CHECK_THROTTLE_MS = 6L * 60L * 60L * 1000L // 6 hours per item
+        private const val NEW_EPISODE_CHECK_THROTTLE_MS = 30L * 60L * 1000L // 30 min cooldown
+        private const val MAX_NEW_EPISODE_CHECKS_PER_REFRESH = 6
+    }
+}

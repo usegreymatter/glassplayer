@@ -1,0 +1,384 @@
+package com.glassplayer.tv.hub.ui
+
+import android.Manifest
+import android.app.Activity
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.speech.RecognizerIntent
+import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Text
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.core.content.ContextCompat
+import com.glassplayer.tv.EngineHandoff
+import com.glassplayer.tv.MediaChapter
+import com.glassplayer.tv.OnlineSubtitleOption
+import com.glassplayer.tv.SkippableSegment
+import com.glassplayer.tv.SwitchableSource
+import com.glassplayer.tv.hub.voice.ActiveMovieContext
+import com.glassplayer.tv.hub.voice.VoiceSessionState
+
+/**
+ * Top-level Minimal Glass TV Hub navigation host.
+ * Screens: Home, Search, Detail, PosterGrid, Cloud, Settings, Player.
+ */
+@Composable
+fun GlassHubNavHost(
+    viewModel: HubViewModel,
+    renderPlayer: @Composable (
+        session: HubPlaybackSession,
+        voiceOverlayVisible: Boolean,
+        pendingSceneSeekSec: Double?,
+        externalSkipSegments: List<SkippableSegment>,
+        onlineSubtitles: List<OnlineSubtitleOption>,
+        isSearchingOnlineSubtitles: Boolean,
+        onConsumeSceneSeek: () -> Unit,
+        onVoiceFromPlayer: (ActiveMovieContext?, List<MediaChapter>) -> Unit,
+        onProgressSnapshot: (positionMs: Long, durationMs: Long, ended: Boolean) -> Unit,
+        onSwitchSource: (SwitchableSource, Long) -> Unit,
+        onPlayNextEpisode: (exitOnFailure: Boolean) -> Unit,
+        onSearchOnlineSubtitles: () -> Unit,
+        onSelectOnlineSubtitle: (OnlineSubtitleOption, onLoaded: (uri: String, label: String, lang: String?) -> Unit) -> Unit,
+        onUserTrackChoiceChanged: (audioLang: String?, subLang: String?, subsOff: Boolean) -> Unit,
+        onEngineHandoffProvider: ((() -> EngineHandoff)?) -> Unit,
+        onExitPlayer: () -> Unit
+    ) -> Unit
+) {
+    val context = LocalContext.current
+    val route by viewModel.currentRoute.collectAsState()
+    val homeState by viewModel.homeState.collectAsState()
+    val watchlist by viewModel.watchlist.collectAsState()
+    val radarItems by viewModel.radarItems.collectAsState()
+    val collectionInfo by viewModel.collectionInfo.collectAsState()
+    val newEpisodeBadges by viewModel.newEpisodeBadges.collectAsState()
+    val surprisePick by viewModel.surprisePick.collectAsState()
+    val searchState by viewModel.searchState.collectAsState()
+    val detailState by viewModel.detailState.collectAsState()
+    val cloudState by viewModel.cloudState.collectAsState()
+    val settingsState by viewModel.settingsState.collectAsState()
+    val voiceState by viewModel.voiceState.collectAsState()
+    val voiceAmplitude by viewModel.voiceAmplitude.collectAsState()
+    val speechFallbackNonce by viewModel.speechFallbackNonce.collectAsState()
+    val toastMessage by viewModel.toastMessage.collectAsState()
+    val pendingSceneSeekSec by viewModel.pendingSceneSeekSec.collectAsState()
+    val externalSkipSegments by viewModel.externalSkipSegments.collectAsState()
+    val onlineSubtitles by viewModel.onlineSubtitles.collectAsState()
+    val isSearchingOnlineSubtitles by viewModel.isSearchingOnlineSubtitles.collectAsState()
+
+    // Hoisted scroll states so returning from Detail preserves exact scroll position
+    val homeListState = rememberLazyListState()
+    val posterGridState = rememberLazyGridState()
+    val searchGridState = rememberLazyGridState()
+
+    var pendingVoiceContext by remember { mutableStateOf<Pair<ActiveMovieContext?, List<MediaChapter>>?>(null) }
+
+    val micPermissionLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        val pending = pendingVoiceContext
+        pendingVoiceContext = null
+        if (granted) {
+            val activeSession = (route as? HubRoute.Player)?.session
+            viewModel.startVoiceCapture(
+                activeMovie = pending?.first,
+                chapters = pending?.second.orEmpty(),
+                srtPath = activeSession?.subtitleSrtFilePath
+            )
+        } else {
+            viewModel.showToast("Microphone permission is needed for Voice AI")
+        }
+    }
+
+    val speechFallbackLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.StartActivityForResult()
+    ) { result ->
+        if (result.resultCode == Activity.RESULT_OK) {
+            val matches = result.data?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)
+            val transcript = matches?.firstOrNull().orEmpty()
+            if (transcript.isNotBlank()) {
+                viewModel.handleFallbackSpeechTranscript(transcript)
+            } else {
+                viewModel.dismissVoice()
+            }
+        } else {
+            viewModel.dismissVoice()
+        }
+    }
+
+    LaunchedEffect(speechFallbackNonce) {
+        if (speechFallbackNonce > 0) {
+            val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+                putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+                putExtra(RecognizerIntent.EXTRA_PROMPT, "Ask GlassPlayer...")
+            }
+            runCatching { speechFallbackLauncher.launch(intent) }
+                .onFailure {
+                    viewModel.showToast("Voice recognition unavailable on this device")
+                    viewModel.dismissVoice()
+                }
+        }
+    }
+
+    fun launchVoice(activeMovie: ActiveMovieContext? = null, chapters: List<MediaChapter> = emptyList()) {
+        val granted = ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) ==
+            PackageManager.PERMISSION_GRANTED
+        if (granted) {
+            val activeSession = (route as? HubRoute.Player)?.session
+            viewModel.startVoiceCapture(
+                activeMovie = activeMovie,
+                chapters = chapters,
+                srtPath = activeSession?.subtitleSrtFilePath
+            )
+        } else {
+            pendingVoiceContext = activeMovie to chapters
+            micPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
+        }
+    }
+
+    val voiceOverlayVisible = voiceState != VoiceSessionState.Idle
+
+    // Pop Hub navigation stack on non-Player screens when VoiceOverlay is closed
+    BackHandler(enabled = !voiceOverlayVisible && route != HubRoute.Home && route !is HubRoute.Player) {
+        viewModel.navigateBack()
+    }
+
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .onPreviewKeyEvent { keyEvent ->
+                if (!voiceOverlayVisible &&
+                    route !is HubRoute.Player &&
+                    keyEvent.type == KeyEventType.KeyDown &&
+                    keyEvent.nativeKeyEvent.repeatCount == 0
+                ) {
+                    when (keyEvent.key) {
+                        Key.Search, Key.Menu, Key.Info -> {
+                            launchVoice()
+                            return@onPreviewKeyEvent true
+                        }
+                        else -> Unit
+                    }
+                }
+                false
+            }
+    ) {
+        when (val current = route) {
+            HubRoute.Home -> {
+                HubHomeScreen(
+                    state = homeState,
+                    watchlist = watchlist,
+                    radarItems = radarItems,
+                    newEpisodeBadges = newEpisodeBadges,
+                    surprisePick = surprisePick,
+                    listState = homeListState,
+                    onNavigateSearch = { viewModel.navigateTo(HubRoute.Search) },
+                    onNavigateCloud = { viewModel.navigateTo(HubRoute.Cloud) },
+                    onNavigateSettings = { viewModel.navigateTo(HubRoute.Settings) },
+                    onVoiceClick = { launchVoice() },
+                    onSurpriseMe = viewModel::pickSurprise,
+                    onDismissSurprise = viewModel::dismissSurprisePick,
+                    onRemoveRadarItem = viewModel::removeRadarItem,
+                    onHeroDebouncedFocus = viewModel::updateHeroSpotlight,
+                    onSelectProvider = viewModel::selectProvider,
+                    onSelectProviderMediaType = viewModel::setProviderMediaType,
+                    onOpenProviderGrid = viewModel::openProviderGrid,
+                    onLoadMoreProviderPicks = viewModel::loadMoreProviderPicks,
+                    onSmartPlay = { meta -> viewModel.smartPlay(meta) },
+                    onOpenDetails = { meta -> viewModel.navigateTo(HubRoute.Detail(meta)) },
+                    onResumeWatching = viewModel::resumeContinueWatching,
+                    onDismissContinueWatching = { entry ->
+                        viewModel.removeContinueWatching(entry.tmdbId, entry.mediaType)
+                    },
+                    onRefresh = viewModel::refreshHome
+                )
+            }
+
+            HubRoute.Search -> {
+                HubSearchScreen(
+                    state = searchState,
+                    gridState = searchGridState,
+                    onBack = { viewModel.navigateBack() },
+                    onQueryChange = viewModel::searchManual,
+                    onClearQuery = viewModel::clearSearch,
+                    onSelectQuickChip = viewModel::searchQuickChip,
+                    onOpenDetails = { meta -> viewModel.navigateTo(HubRoute.Detail(meta)) },
+                    onVoiceClick = { launchVoice() }
+                )
+            }
+
+            is HubRoute.Detail -> {
+                HubDetailScreen(
+                    state = detailState,
+                    lanServerUrl = settingsState.lanServerUrl,
+                    lanServerError = settingsState.lanServerError,
+                    tvSupportsDolbyVision = settingsState.credentials.tvSupportsDolbyVision,
+                    hasOpenAiKey = settingsState.credentials.hasOpenAiKey,
+                    collectionInfo = collectionInfo,
+                    onBack = { viewModel.navigateBack() },
+                    onSmartPlay = { meta, s, e, epTitle -> viewModel.smartPlay(meta, s, e, epTitle) },
+                    onCancelSmartPlay = viewModel::cancelSmartPlay,
+                    onPlayStream = { meta, ranked, s, e, epTitle ->
+                        viewModel.playManualStream(meta, ranked, s, e, epTitle)
+                    },
+                    onOrderUncachedStream = viewModel::orderUncachedStream,
+                    onToggleWatchlist = viewModel::toggleWatchlist,
+                    onToggleRadar = viewModel::toggleQualityRadar,
+                    onRequestRecap = viewModel::requestRecap,
+                    onDismissRecap = viewModel::dismissRecap,
+                    onRequestExplainEnding = viewModel::requestExplainEnding,
+                    onDismissExplainEnding = viewModel::dismissExplainEnding,
+                    onEnsureLanServer = viewModel::startLanConfigServer,
+                    onSelectSeason = viewModel::selectSeason,
+                    onSelectEpisode = viewModel::selectEpisode,
+                    onOpenPersonCredits = viewModel::openPersonCredits,
+                    onOpenSimilar = { sim -> viewModel.navigateTo(HubRoute.Detail(sim)) }
+                )
+            }
+
+            is HubRoute.PosterGrid -> {
+                PosterGridScreen(
+                    routeKey = current.routeKey,
+                    title = current.title,
+                    subtitle = current.subtitle,
+                    items = current.items,
+                    gridState = posterGridState,
+                    isLoadingMore = current.isLoadingMore,
+                    hasMore = current.hasMore,
+                    onLoadMore = viewModel::loadMorePosterGrid,
+                    onBack = { viewModel.navigateBack() },
+                    onVoiceFollowUp = { launchVoice() },
+                    onSmartPlay = { meta -> viewModel.smartPlay(meta) },
+                    onOpenDetails = { meta -> viewModel.navigateTo(HubRoute.Detail(meta)) }
+                )
+            }
+
+            HubRoute.Cloud -> {
+                RdCloudScreen(
+                    state = cloudState,
+                    lanServerUrl = settingsState.lanServerUrl,
+                    lanServerError = settingsState.lanServerError,
+                    onBack = { viewModel.navigateBack() },
+                    onRefresh = { viewModel.refreshCloudTorrents(silent = false) },
+                    onEnsureLanServer = viewModel::startLanConfigServer,
+                    onPlayTorrent = viewModel::playRdTorrent,
+                    onOpenTorrentFiles = viewModel::loadTorrentDetails,
+                    onPlayTorrentFile = viewModel::playTorrentFile,
+                    onDismissTorrentDetails = viewModel::dismissTorrentDetails,
+                    onDeleteTorrent = viewModel::deleteRdTorrent
+                )
+            }
+
+            HubRoute.Settings -> {
+                HubSettingsScreen(
+                    state = settingsState,
+                    onBack = { viewModel.navigateBack() },
+                    onStartLanServer = viewModel::startLanConfigServer,
+                    onStopLanServer = viewModel::stopLanConfigServer,
+                    onStartRdAuth = viewModel::startRdDeviceAuth,
+                    onDisconnectRd = viewModel::disconnectRd,
+                    onStartTraktAuth = viewModel::startTraktDeviceAuth,
+                    onDisconnectTrakt = viewModel::disconnectTrakt,
+                    onSelectRegion = viewModel::setWatchRegion,
+                    onSelectSubtitleLang = viewModel::setPreferredSubtitleLang,
+                    onSelectDolbyVision = viewModel::setTvSupportsDolbyVision,
+                    onSelectHideCamStreams = viewModel::setHideCamStreams
+                )
+            }
+
+            is HubRoute.Player -> {
+                key(current.session) {
+                    renderPlayer(
+                        current.session,
+                        voiceOverlayVisible,
+                        pendingSceneSeekSec,
+                        externalSkipSegments,
+                        onlineSubtitles,
+                        isSearchingOnlineSubtitles,
+                        viewModel::consumePendingSceneSeek,
+                        { activeMovie, chapters -> launchVoice(activeMovie, chapters) },
+                        { posMs, durMs, ended ->
+                            viewModel.recordPlaybackProgress(current.session, posMs, durMs, ended)
+                        },
+                        { source, posMs ->
+                            viewModel.switchPlaybackSource(source, posMs)
+                        },
+                        { exitOnFailure -> viewModel.playNextEpisode(current.session, exitOnFailure) },
+                        viewModel::searchOnlineSubtitlesForActiveSession,
+                        viewModel::downloadOnlineSubtitle,
+                        { audioLang, subLang, subsOff ->
+                            current.session.meta?.tmdbId?.let { tmdbId ->
+                                viewModel.saveShowTrackPreference(tmdbId, audioLang, subLang, subsOff)
+                            }
+                        },
+                        viewModel::setEngineHandoffProvider,
+                        { viewModel.navigateBack() }
+                    )
+                }
+            }
+        }
+
+        // VoiceOverlay BackHandler composed AFTER PlayerScreen so Back always dismisses VoiceOverlay first
+        BackHandler(enabled = voiceOverlayVisible) {
+            viewModel.dismissVoice()
+        }
+
+        // Global Minimal Glass Voice Overlay (Listening, Disambiguation Strip, Recap & Scene Matches)
+        VoiceOverlay(
+            voiceState = voiceState,
+            amplitude = voiceAmplitude,
+            onStopListening = viewModel::stopVoiceCapture,
+            onRetryVoice = { viewModel.retryVoiceCapture() },
+            onDismiss = viewModel::dismissVoice,
+            onSelectCandidate = viewModel::selectDisambiguationCandidate,
+            onSelectScene = viewModel::selectSceneCandidate
+        )
+
+        // Subtle Top-Center Glass Toast
+        AnimatedVisibility(
+            visible = !toastMessage.isNullOrBlank(),
+            enter = fadeIn(),
+            exit = fadeOut(),
+            modifier = Modifier
+                .align(Alignment.TopCenter)
+                .padding(top = 26.dp)
+        ) {
+            Box(
+                modifier = Modifier
+                    .clip(RoundedCornerShape(999.dp))
+                    .background(HubTokens.GlassFillFocused)
+                    .border(1.dp, Color(0x77FFFFFF), RoundedCornerShape(999.dp))
+                    .padding(horizontal = 22.dp, vertical = 10.dp)
+            ) {
+                Text(
+                    text = toastMessage.orEmpty(),
+                    color = Color.White,
+                    fontSize = 14.sp,
+                    fontWeight = FontWeight.Medium
+                )
+            }
+        }
+    }
+}

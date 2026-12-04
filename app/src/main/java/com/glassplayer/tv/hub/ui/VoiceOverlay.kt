@@ -1,0 +1,669 @@
+package com.glassplayer.tv.hub.ui
+
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.focusGroup
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.*
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Icon
+import androidx.compose.material3.Text
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.ExperimentalComposeUiApi
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusProperties
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.key.*
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import coil3.compose.AsyncImage
+import com.glassplayer.tv.hub.voice.SceneCandidate
+import com.glassplayer.tv.hub.voice.SceneSource
+import com.glassplayer.tv.hub.voice.VoiceMediaCandidate
+import com.glassplayer.tv.hub.voice.VoiceSessionState
+import kotlin.math.roundToInt
+
+/**
+ * Minimal Glass Voice Overlay rendered globally over the Hub or inside PlayerScreen:
+ * - Listening wave + live transcript bar
+ * - 2–4 card Disambiguation Strip (e.g. Moana 2016 Animated vs 2026 Live-Action)
+ * - 3-pill Scene Matches bar for PlayerScreen scene jumps
+ */
+@OptIn(ExperimentalComposeUiApi::class)
+@Composable
+fun VoiceOverlay(
+    voiceState: VoiceSessionState,
+    amplitude: Float,
+    onStopListening: () -> Unit,
+    onRetryVoice: () -> Unit,
+    onDismiss: () -> Unit,
+    onSelectCandidate: (Int) -> Unit,
+    onSelectScene: (SceneCandidate) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val visible = voiceState != VoiceSessionState.Idle
+    AnimatedVisibility(
+        visible = visible,
+        enter = fadeIn(tween(180)),
+        exit = fadeOut(tween(150)),
+        modifier = modifier.fillMaxSize()
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(Color.Black.copy(alpha = 0.56f))
+                .focusProperties { exit = { FocusRequester.Cancel } }
+                .focusGroup()
+                .padding(horizontal = 48.dp, vertical = 36.dp)
+        ) {
+            when (voiceState) {
+                is VoiceSessionState.Listening -> {
+                    ListeningBar(
+                        amplitude = amplitude,
+                        onStop = onStopListening,
+                        onCancel = onDismiss,
+                        modifier = Modifier.align(Alignment.BottomCenter)
+                    )
+                }
+
+                is VoiceSessionState.Processing -> {
+                    ProcessingBar(
+                        transcript = voiceState.transcript,
+                        onCancel = onDismiss,
+                        modifier = Modifier.align(Alignment.BottomCenter)
+                    )
+                }
+
+                is VoiceSessionState.Disambiguating -> {
+                    DisambiguationStrip(
+                        prompt = voiceState.prompt,
+                        candidates = voiceState.candidates,
+                        onSelect = onSelectCandidate,
+                        onVoiceRefine = onRetryVoice,
+                        onDismiss = onDismiss,
+                        modifier = Modifier.align(Alignment.BottomCenter)
+                    )
+                }
+
+                is VoiceSessionState.ResolvedSceneJump -> {
+                    SceneMatchesBar(
+                        sceneQuery = voiceState.sceneQuery,
+                        candidates = voiceState.candidates,
+                        onSelectScene = onSelectScene,
+                        onDismiss = onDismiss,
+                        modifier = Modifier.align(Alignment.BottomCenter)
+                    )
+                }
+
+                is VoiceSessionState.ResolvedRecap -> {
+                    VoiceRecapCard(
+                        recap = voiceState,
+                        onDismiss = onDismiss,
+                        modifier = Modifier.align(Alignment.BottomCenter)
+                    )
+                }
+
+                is VoiceSessionState.Clarifying -> {
+                    MessageActionBar(
+                        icon = Icons.Rounded.Mic,
+                        title = voiceState.message,
+                        primaryLabel = "Try Again",
+                        onPrimary = onRetryVoice,
+                        onDismiss = onDismiss,
+                        modifier = Modifier.align(Alignment.BottomCenter)
+                    )
+                }
+
+                is VoiceSessionState.Error -> {
+                    MessageActionBar(
+                        icon = Icons.Rounded.ErrorOutline,
+                        title = voiceState.message,
+                        primaryLabel = "Retry Voice",
+                        onPrimary = onRetryVoice,
+                        onDismiss = onDismiss,
+                        modifier = Modifier.align(Alignment.BottomCenter)
+                    )
+                }
+
+                else -> Unit
+            }
+        }
+    }
+}
+
+@Composable
+private fun ListeningBar(
+    amplitude: Float,
+    onStop: () -> Unit,
+    onCancel: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val stopFocus = remember { FocusRequester() }
+    LaunchedEffect(Unit) { runCatching { stopFocus.requestFocus() } }
+
+    Row(
+        modifier = modifier
+            .clip(RoundedCornerShape(999.dp))
+            .background(Color(0xE810131A))
+            .border(1.5.dp, Color(0xCCFFFFFF), RoundedCornerShape(999.dp))
+            .padding(horizontal = 24.dp, vertical = 16.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(18.dp)
+    ) {
+        Icon(
+            imageVector = Icons.Rounded.Mic,
+            contentDescription = "Listening",
+            tint = Color.White,
+            modifier = Modifier.size(24.dp)
+        )
+
+        // PowerVR-safe amplitude bars
+        Row(
+            horizontalArrangement = Arrangement.spacedBy(5.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier.height(28.dp)
+        ) {
+            val weights = listOf(0.45f, 0.85f, 1.0f, 0.72f, 0.92f, 0.52f)
+            weights.forEachIndexed { idx, w ->
+                val targetHeight = (6f + (amplitude.coerceIn(0.08f, 1f) * 22f * w)).dp
+                val animH by animateDpAsState(targetHeight, tween(90), label = "wave_$idx")
+                Box(
+                    modifier = Modifier
+                        .width(4.dp)
+                        .height(animH)
+                        .clip(RoundedCornerShape(999.dp))
+                        .background(Color.White)
+                )
+            }
+        }
+
+        Column {
+            Text(
+                text = "Listening...",
+                color = Color.White,
+                fontSize = 16.sp,
+                fontWeight = FontWeight.SemiBold
+            )
+            Text(
+                text = "Say a title, \"movies like Interstellar\", or \"skip to the docking scene\"",
+                color = HubTokens.TextSecondary,
+                fontSize = 12.sp
+            )
+        }
+
+        HubGlassPill(
+            label = "Done",
+            icon = Icons.Rounded.Stop,
+            selected = true,
+            onClick = onStop,
+            modifier = Modifier.focusRequester(stopFocus)
+        )
+        HubGlassPill(
+            label = "Cancel",
+            onClick = onCancel
+        )
+    }
+}
+
+@Composable
+private fun ProcessingBar(
+    transcript: String?,
+    onCancel: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val cancelFocus = remember { FocusRequester() }
+    LaunchedEffect(Unit) { runCatching { cancelFocus.requestFocus() } }
+
+    Row(
+        modifier = modifier
+            .clip(RoundedCornerShape(999.dp))
+            .background(Color(0xE810131A))
+            .border(1.dp, HubTokens.GlassBorder, RoundedCornerShape(999.dp))
+            .padding(horizontal = 24.dp, vertical = 14.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(14.dp)
+    ) {
+        CircularProgressIndicator(
+            color = Color.White,
+            strokeWidth = 2.5.dp,
+            modifier = Modifier.size(20.dp)
+        )
+        Text(
+            text = if (!transcript.isNullOrBlank()) "\"$transcript\"" else "Thinking...",
+            color = Color.White,
+            fontSize = 15.sp,
+            fontWeight = FontWeight.Medium,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
+        HubGlassPill(
+            label = "Cancel",
+            onClick = onCancel,
+            modifier = Modifier.focusRequester(cancelFocus)
+        )
+    }
+}
+
+@Composable
+private fun DisambiguationStrip(
+    prompt: String,
+    candidates: List<VoiceMediaCandidate>,
+    onSelect: (Int) -> Unit,
+    onVoiceRefine: () -> Unit,
+    onDismiss: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val firstFocus = remember { FocusRequester() }
+    LaunchedEffect(candidates) { runCatching { firstFocus.requestFocus() } }
+
+    Column(
+        modifier = modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(22.dp))
+            .background(Color(0xF00E1118))
+            .border(1.dp, Color(0x66FFFFFF), RoundedCornerShape(22.dp))
+            .padding(24.dp),
+        verticalArrangement = Arrangement.spacedBy(16.dp)
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = prompt,
+                    color = Color.White,
+                    fontSize = 18.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Text(
+                    text = "Select with OK, or tap Refine to say \"the animated one\" / \"the 2016 one\"",
+                    color = HubTokens.TextSecondary,
+                    fontSize = 12.sp
+                )
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                HubGlassPill(
+                    label = "Refine by Voice",
+                    icon = Icons.Rounded.Mic,
+                    onClick = onVoiceRefine
+                )
+                HubGlassPill(
+                label = "Close",
+                onClick = onDismiss,
+                modifier = if (candidates.isEmpty()) Modifier.focusRequester(firstFocus) else Modifier
+            )
+            }
+        }
+
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(16.dp)
+        ) {
+            candidates.take(4).forEachIndexed { idx, candidate ->
+                DisambiguationCard(
+                    index = idx,
+                    candidate = candidate,
+                    onClick = { onSelect(idx) },
+                    modifier = Modifier
+                        .weight(1f)
+                        .then(if (idx == 0) Modifier.focusRequester(firstFocus) else Modifier)
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun DisambiguationCard(
+    index: Int,
+    candidate: VoiceMediaCandidate,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    var focused by remember { mutableStateOf(false) }
+
+    Row(
+        modifier = modifier
+            .clip(RoundedCornerShape(16.dp))
+            .background(if (focused) HubTokens.GlassFillFocused else HubTokens.GlassFill)
+            .border(
+                width = if (focused) 2.5.dp else 1.dp,
+                color = if (focused) HubTokens.GlassBorderFocused else HubTokens.GlassBorder,
+                shape = RoundedCornerShape(16.dp)
+            )
+            .onFocusChanged { focused = it.isFocused }
+            .clickable(onClick = onClick)
+            .padding(12.dp),
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Box(
+            modifier = Modifier
+                .width(64.dp)
+                .height(94.dp)
+                .clip(RoundedCornerShape(10.dp))
+                .background(HubTokens.BgSurface)
+        ) {
+            val posterRequest = rememberOptimizedImageRequest(
+                context = LocalContext.current,
+                url = candidate.posterUrl,
+                widthDp = 64.dp,
+                heightDp = 94.dp
+            )
+            if (posterRequest != null) {
+                AsyncImage(
+                    model = posterRequest,
+                    contentDescription = candidate.title,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.fillMaxSize()
+                )
+            }
+        }
+        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+            Text(
+                text = "${index + 1}. ${candidate.title}",
+                color = Color.White,
+                fontSize = 15.sp,
+                fontWeight = FontWeight.SemiBold,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis
+            )
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                candidate.year?.let { HubBadge(text = it.toString()) }
+                if (candidate.isAnimated) {
+                    HubBadge(
+                        text = "ANIMATED",
+                        tint = Color(0x337CE8A8),
+                        textColor = HubTokens.AccentSuccess
+                    )
+                }
+            }
+            if (candidate.subtitle.isNotBlank()) {
+                Text(
+                    text = candidate.subtitle,
+                    color = HubTokens.TextMuted,
+                    fontSize = 11.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun SceneMatchesBar(
+    sceneQuery: String,
+    candidates: List<SceneCandidate>,
+    onSelectScene: (SceneCandidate) -> Unit,
+    onDismiss: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val firstFocus = remember { FocusRequester() }
+    LaunchedEffect(candidates) { runCatching { firstFocus.requestFocus() } }
+
+    Column(
+        modifier = modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(20.dp))
+            .background(Color(0xF00E1118))
+            .border(1.dp, Color(0x66FFFFFF), RoundedCornerShape(20.dp))
+            .padding(22.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp)
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Column {
+                Text(
+                    text = "Scene Matches · \"$sceneQuery\"",
+                    color = Color.White,
+                    fontSize = 17.sp,
+                    fontWeight = FontWeight.SemiBold
+                )
+                Text(
+                    text = "Pick a timestamp to jump immediately (includes 5s pre-roll)",
+                    color = HubTokens.TextSecondary,
+                    fontSize = 12.sp
+                )
+            }
+            HubGlassPill(
+                label = "Close",
+                onClick = onDismiss,
+                modifier = if (candidates.isEmpty()) Modifier.focusRequester(firstFocus) else Modifier
+            )
+        }
+
+        if (candidates.isEmpty()) {
+            Text(
+                text = "No matching scenes found for \"$sceneQuery\".",
+                color = HubTokens.TextMuted,
+                fontSize = 14.sp
+            )
+        } else {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                candidates.take(3).forEachIndexed { idx, scene ->
+                    SceneMatchPillCard(
+                        candidate = scene,
+                        onClick = { onSelectScene(scene) },
+                        modifier = Modifier
+                            .weight(1f)
+                            .then(if (idx == 0) Modifier.focusRequester(firstFocus) else Modifier)
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SceneMatchPillCard(
+    candidate: SceneCandidate,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    var focused by remember { mutableStateOf(false) }
+    val sourceLabel = when (candidate.source) {
+        SceneSource.CHAPTER -> "CHAPTER"
+        SceneSource.SUBTITLE -> "SUBTITLE"
+        SceneSource.ESTIMATE -> "ESTIMATE"
+    }
+    val pct = (candidate.confidence * 100.0).roundToInt().coerceIn(0, 100)
+
+    Column(
+        modifier = modifier
+            .clip(RoundedCornerShape(14.dp))
+            .background(if (focused) HubTokens.GlassFillFocused else HubTokens.GlassFill)
+            .border(
+                width = if (focused) 2.dp else 1.dp,
+                color = if (focused) HubTokens.GlassBorderFocused else HubTokens.GlassBorder,
+                shape = RoundedCornerShape(14.dp)
+            )
+            .onFocusChanged { focused = it.isFocused }
+            .clickable(onClick = onClick)
+            .padding(14.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp)
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                text = formatSecondsClock(candidate.timestampSec),
+                color = Color.White,
+                fontSize = 18.sp,
+                fontFamily = FontFamily.Monospace,
+                fontWeight = FontWeight.Bold
+            )
+            HubBadge(
+                text = "$sourceLabel · $pct%",
+                tint = if (candidate.source == SceneSource.ESTIMATE) Color(0x33FFCF7D) else Color(0x337CE8A8),
+                textColor = if (candidate.source == SceneSource.ESTIMATE) HubTokens.AccentWarn else HubTokens.AccentSuccess
+            )
+        }
+        Text(
+            text = candidate.label,
+            color = Color.White,
+            fontSize = 14.sp,
+            fontWeight = FontWeight.Medium,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis
+        )
+    }
+}
+
+@Composable
+private fun MessageActionBar(
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    title: String,
+    primaryLabel: String,
+    onPrimary: () -> Unit,
+    onDismiss: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val focus = remember { FocusRequester() }
+    LaunchedEffect(Unit) { runCatching { focus.requestFocus() } }
+
+    Row(
+        modifier = modifier
+            .clip(RoundedCornerShape(999.dp))
+            .background(Color(0xEE11141C))
+            .border(1.dp, HubTokens.GlassBorder, RoundedCornerShape(999.dp))
+            .padding(horizontal = 22.dp, vertical = 14.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(14.dp)
+    ) {
+        Icon(icon, contentDescription = null, tint = Color.White, modifier = Modifier.size(20.dp))
+        Text(
+            text = title,
+            color = Color.White,
+            fontSize = 14.sp,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.widthIn(max = 520.dp)
+        )
+        HubGlassPill(
+            label = primaryLabel,
+            selected = true,
+            onClick = onPrimary,
+            modifier = Modifier.focusRequester(focus)
+        )
+        HubGlassPill(label = "Close", onClick = onDismiss)
+    }
+}
+
+@Composable
+private fun VoiceRecapCard(
+    recap: VoiceSessionState.ResolvedRecap,
+    onDismiss: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val closeFocus = remember { FocusRequester() }
+    LaunchedEffect(recap) { runCatching { closeFocus.requestFocus() } }
+
+    val epLabel = if (recap.season != null && recap.episode != null) {
+        "Before S${recap.season}E${recap.episode} · Spoiler-Free"
+    } else {
+        "Spoiler-Free Catch-Up"
+    }
+
+    Column(
+        modifier = modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(22.dp))
+            .background(Color(0xF20E121B))
+            .border(1.5.dp, Color(0x88FFFFFF), RoundedCornerShape(22.dp))
+            .padding(24.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp)
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                modifier = Modifier.weight(1f)
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.AutoAwesome,
+                    contentDescription = null,
+                    tint = HubTokens.AccentWarn,
+                    modifier = Modifier.size(22.dp)
+                )
+                Column {
+                    Text(
+                        text = recap.title,
+                        color = Color.White,
+                        fontSize = 18.sp,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Text(
+                        text = epLabel,
+                        color = HubTokens.TextSecondary,
+                        fontSize = 12.sp
+                    )
+                }
+            }
+            HubGlassPill(
+                label = "Close",
+                selected = true,
+                onClick = onDismiss,
+                modifier = Modifier.focusRequester(closeFocus)
+            )
+        }
+
+        Column(verticalArrangement = Arrangement.spacedBy(9.dp)) {
+            recap.bullets.take(5).forEachIndexed { idx, bullet ->
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    verticalAlignment = Alignment.Top
+                ) {
+                    HubBadge(
+                        text = "${idx + 1}",
+                        tint = Color(0x337CE8A8),
+                        textColor = HubTokens.AccentSuccess
+                    )
+                    Text(
+                        text = bullet,
+                        color = Color.White,
+                        fontSize = 14.sp,
+                        lineHeight = 20.sp,
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+            }
+        }
+    }
+}

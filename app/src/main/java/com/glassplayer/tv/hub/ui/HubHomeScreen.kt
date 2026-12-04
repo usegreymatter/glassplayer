@@ -1,0 +1,1116 @@
+package com.glassplayer.tv.hub.ui
+
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.focusGroup
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.*
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Icon
+import androidx.compose.material3.Text
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.ExperimentalComposeUiApi
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusProperties
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import coil3.compose.AsyncImage
+import com.glassplayer.tv.hub.data.MediaItemMeta
+import com.glassplayer.tv.hub.data.QualityRadarItem
+import com.glassplayer.tv.hub.data.StreamingProvider
+import com.glassplayer.tv.hub.data.WatchProgressEntry
+import com.glassplayer.tv.hub.data.WatchlistItem
+import kotlinx.coroutines.delay
+import java.util.Locale
+
+@Composable
+fun HubHomeScreen(
+    state: HubHomeUiState,
+    watchlist: List<WatchlistItem>,
+    radarItems: List<QualityRadarItem> = emptyList(),
+    newEpisodeBadges: Map<Int, String> = emptyMap(),
+    surprisePick: MediaItemMeta? = null,
+    listState: LazyListState = rememberLazyListState(),
+    onNavigateSearch: () -> Unit,
+    onNavigateCloud: () -> Unit,
+    onNavigateSettings: () -> Unit,
+    onVoiceClick: () -> Unit,
+    onSurpriseMe: () -> Unit = {},
+    onDismissSurprise: () -> Unit = {},
+    onRemoveRadarItem: (Int, String) -> Unit = { _, _ -> },
+    onHeroDebouncedFocus: (MediaItemMeta) -> Unit,
+    onSelectProvider: (StreamingProvider) -> Unit,
+    onSelectProviderMediaType: (String) -> Unit,
+    onOpenProviderGrid: (StreamingProvider) -> Unit,
+    onLoadMoreProviderPicks: () -> Unit = {},
+    onSmartPlay: (MediaItemMeta) -> Unit,
+    onOpenDetails: (MediaItemMeta) -> Unit,
+    onResumeWatching: (WatchProgressEntry) -> Unit,
+    onDismissContinueWatching: (WatchProgressEntry) -> Unit,
+    onRefresh: () -> Unit
+) {
+    var pendingHero by remember { mutableStateOf<MediaItemMeta?>(null) }
+    var focusedContinueEntry by remember(state.continueWatching) {
+        mutableStateOf(state.continueWatching.firstOrNull())
+    }
+    val readyRadarItems = remember(radarItems) { radarItems.filter { it.isReady } }
+    var focusedRadarItem by remember(readyRadarItems) {
+        mutableStateOf(readyRadarItems.firstOrNull())
+    }
+    val initialFocus = remember { FocusRequester() }
+    val surprisePillFocus = remember { FocusRequester() }
+
+    // Restore focus cleanly to Surprise Me pill when SurprisePickModal dismisses
+    var hadSurpriseModal by remember { mutableStateOf(false) }
+    LaunchedEffect(surprisePick != null) {
+        if (surprisePick != null) {
+            hadSurpriseModal = true
+        } else if (hadSurpriseModal) {
+            hadSurpriseModal = false
+            runCatching { surprisePillFocus.requestFocus() }
+        }
+    }
+
+    // 350ms debounced Hero Spotlight on focus change
+    LaunchedEffect(pendingHero) {
+        val target = pendingHero ?: return@LaunchedEffect
+        delay(350)
+        onHeroDebouncedFocus(target)
+    }
+
+    // Only auto-focus top element on fresh Home entry at scroll position 0 (preserves scroll/focus on Back from Detail)
+    LaunchedEffect(Unit) {
+        if (listState.firstVisibleItemIndex == 0 && listState.firstVisibleItemScrollOffset == 0) {
+            runCatching { initialFocus.requestFocus() }
+        }
+    }
+
+    val hero = state.heroMeta
+        ?: state.providerPicks.firstOrNull()
+        ?: state.trendingMovies.firstOrNull()
+        ?: state.trendingShows.firstOrNull()
+
+    val isEmptyCatalog = state.trendingMovies.isEmpty() && state.trendingShows.isEmpty()
+
+    val context = LocalContext.current
+    val heroBackdropRequest = rememberOptimizedImageRequest(
+        context = context,
+        url = hero?.backdropUrl("w780"),
+        widthDp = 960.dp,
+        heightDp = 340.dp
+    )
+
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(HubTokens.BackgroundBrush)
+    ) {
+        // Full-bleed Hero Backdrop (top ~62% with smooth obsidian scrims)
+        if (hero != null && heroBackdropRequest != null) {
+            AsyncImage(
+                model = heroBackdropRequest,
+                contentDescription = hero.title,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .fillMaxHeight(0.62f)
+                    .align(Alignment.TopCenter)
+            )
+            // Left-to-right obsidian scrim for title legibility
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .fillMaxHeight(0.64f)
+                    .align(Alignment.TopCenter)
+                    .background(
+                        Brush.horizontalGradient(
+                            0.0f to HubTokens.BgDeep.copy(alpha = 0.94f),
+                            0.45f to HubTokens.BgDeep.copy(alpha = 0.68f),
+                            1.0f to Color.Transparent
+                        )
+                    )
+            )
+            // Bottom-up scrim blending hero into the poster rails
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .fillMaxHeight(0.64f)
+                    .align(Alignment.TopCenter)
+                    .background(
+                        Brush.verticalGradient(
+                            0.0f to Color.Black.copy(alpha = 0.45f),
+                            0.55f to Color.Transparent,
+                            0.85f to HubTokens.BgDeep.copy(alpha = 0.88f),
+                            1.0f to HubTokens.BgDeep
+                        )
+                    )
+            )
+        }
+
+        LazyColumn(
+            state = listState,
+            modifier = Modifier.fillMaxSize(),
+            contentPadding = PaddingValues(bottom = 44.dp)
+        ) {
+            // 1. Minimal Glass Top Navigation Bar + Search + Ask GlassPlayer Voice Pill
+            item(key = "top_nav") {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 48.dp, vertical = 22.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        Text(
+                            text = "GlassPlayer",
+                            color = Color.White,
+                            fontSize = 22.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            modifier = Modifier.padding(end = 10.dp)
+                        )
+                        HubGlassPill(
+                            label = "Home",
+                            icon = Icons.Rounded.Home,
+                            selected = true,
+                            onClick = onRefresh
+                        )
+                        HubGlassPill(
+                            label = "Search",
+                            icon = Icons.Rounded.Search,
+                            onClick = onNavigateSearch
+                        )
+                        HubGlassPill(
+                            label = "RD Cloud",
+                            icon = Icons.Rounded.CloudQueue,
+                            onClick = onNavigateCloud
+                        )
+                        HubGlassPill(
+                            label = "Settings",
+                            icon = Icons.Rounded.Settings,
+                            onClick = onNavigateSettings
+                        )
+                    }
+
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        if (state.credentials.hasTmdbKey) {
+                            HubGlassPill(
+                                label = "Surprise Me",
+                                icon = Icons.Rounded.Shuffle,
+                                accentBorder = HubTokens.AccentWarn.copy(alpha = 0.55f),
+                                onClick = onSurpriseMe,
+                                modifier = Modifier.focusRequester(surprisePillFocus)
+                            )
+                        }
+                        HubGlassPill(
+                            label = "Ask GlassPlayer...",
+                            icon = Icons.Rounded.Mic,
+                            accentBorder = Color(0x88FFFFFF),
+                            onClick = onVoiceClick,
+                            modifier = if (state.credentials.hasTmdbKey && state.credentials.hasRdAuth) {
+                                Modifier.focusRequester(initialFocus)
+                            } else Modifier
+                        )
+                    }
+                }
+            }
+
+            // 2. First-Run 3-Step Setup Card whenever TMDB or Real-Debrid isn't set up yet
+            val needsSetup = !state.credentials.hasTmdbKey || !state.credentials.hasRdAuth
+            if (needsSetup) {
+                item(key = "setup_card") {
+                    SetupOnboardingCard(
+                        hasRd = state.credentials.hasRdAuth,
+                        hasTmdb = state.credentials.hasTmdbKey,
+                        hasOptionalVoiceOrSubs = state.credentials.hasOpenAiKey || state.credentials.hasSubdlKey,
+                        onOpenSettings = onNavigateSettings,
+                        ctaFocusRequester = initialFocus
+                    )
+                }
+            }
+
+            // 2b. Hero Spotlight (when TMDB catalog is available)
+            if (state.credentials.hasTmdbKey) {
+                item(key = "hero") {
+                    if (hero != null) {
+                        HeroSpotlightSection(
+                            meta = hero,
+                            onPlay = { onSmartPlay(hero) },
+                            onDetails = { onOpenDetails(hero) }
+                        )
+                    } else if (state.isLoadingHome) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(220.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            CircularProgressIndicator(color = Color.White, strokeWidth = 2.5.dp)
+                        }
+                    }
+                }
+            }
+
+            // 3. Streaming Provider Filter Strip + Movies/TV Toggle
+            if (state.credentials.hasTmdbKey) {
+                item(key = "provider_strip") {
+                    Column(modifier = Modifier.padding(top = 8.dp, bottom = 14.dp)) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 48.dp, vertical = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                Text(
+                                    text = "Streaming Catalog",
+                                    color = HubTokens.TextSecondary,
+                                    fontSize = 14.sp,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                                HubGlassPill(
+                                    label = "Movies",
+                                    selected = state.providerMediaType == "movie",
+                                    onClick = { onSelectProviderMediaType("movie") }
+                                )
+                                HubGlassPill(
+                                    label = "TV Shows",
+                                    selected = state.providerMediaType == "tv",
+                                    onClick = { onSelectProviderMediaType("tv") }
+                                )
+                            }
+                            if (state.selectedProvider != StreamingProvider.ALL && state.providerPicks.isNotEmpty()) {
+                                HubGlassPill(
+                                    label = "Browse All ${state.selectedProvider.displayName}",
+                                    icon = Icons.Rounded.GridView,
+                                    onClick = { onOpenProviderGrid(state.selectedProvider) }
+                                )
+                            }
+                        }
+                        LazyRow(
+                            contentPadding = PaddingValues(horizontal = 48.dp),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            items(StreamingProvider.selectableProviders, key = { it.name }) { provider ->
+                                HubGlassPill(
+                                    label = provider.displayName,
+                                    selected = state.selectedProvider == provider,
+                                    onClick = { onSelectProvider(provider) }
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
+            // 4. Error / Offline Banner with clean Retry pill when network failed
+            if (!state.errorMessage.isNullOrBlank() || (state.hasNetworkError && isEmptyCatalog)) {
+                item(key = "home_error") {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 48.dp, vertical = 8.dp)
+                            .clip(RoundedCornerShape(14.dp))
+                            .background(if (state.isOfflineCache) Color(0xCC181E2B) else Color(0xCC241216))
+                            .border(
+                                1.dp,
+                                if (state.isOfflineCache) HubTokens.AccentWarn.copy(alpha = 0.55f)
+                                else HubTokens.AccentDanger.copy(alpha = 0.6f),
+                                RoundedCornerShape(14.dp)
+                            )
+                            .padding(horizontal = 18.dp, vertical = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Text(
+                            text = state.errorMessage ?: "Unable to reach TMDB. Check your connection.",
+                            color = Color.White,
+                            fontSize = 13.sp,
+                            modifier = Modifier.weight(1f)
+                        )
+                        if (state.hasNetworkError) {
+                            Spacer(modifier = Modifier.width(12.dp))
+                            HubGlassPill(
+                                label = "Retry",
+                                icon = Icons.Rounded.Refresh,
+                                selected = isEmptyCatalog,
+                                onClick = onRefresh
+                            )
+                        }
+                    }
+                }
+            }
+
+            // 4b. Quality Radar · Now Available! Rail
+            if (readyRadarItems.isNotEmpty()) {
+                item(key = "quality_radar_ready") {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 48.dp, vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Radar,
+                                contentDescription = null,
+                                tint = HubTokens.AccentSuccess,
+                                modifier = Modifier.size(20.dp)
+                            )
+                            Text(
+                                text = "Quality Radar · Now Available!",
+                                color = Color.White,
+                                fontSize = 18.sp,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                            HubBadge(
+                                text = "${readyRadarItems.size} READY",
+                                tint = Color(0x337CE8A8),
+                                borderTint = Color(0x777CE8A8),
+                                textColor = HubTokens.AccentSuccess
+                            )
+                        }
+                        focusedRadarItem?.let { activeRadar ->
+                            HubGlassPill(
+                                label = "Clear Radar",
+                                icon = Icons.Rounded.Close,
+                                accentBorder = HubTokens.AccentDanger.copy(alpha = 0.45f),
+                                onClick = { onRemoveRadarItem(activeRadar.tmdbId, activeRadar.mediaType) }
+                            )
+                        }
+                    }
+                    LazyRow(
+                        contentPadding = PaddingValues(horizontal = 48.dp),
+                        horizontalArrangement = Arrangement.spacedBy(16.dp)
+                    ) {
+                        items(readyRadarItems, key = { "radar_${it.mediaType}_${it.tmdbId}" }) { item ->
+                            val meta = remember(item.tmdbId, item.mediaType, item.title, item.year, item.posterPath, item.imdbId) {
+                                MediaItemMeta(
+                                    tmdbId = item.tmdbId,
+                                    imdbId = item.imdbId,
+                                    mediaType = item.mediaType,
+                                    title = item.title,
+                                    year = item.year,
+                                    posterPath = item.posterPath
+                                )
+                            }
+                            HubPosterCard(
+                                title = item.title,
+                                subtitle = item.year?.toString().orEmpty(),
+                                posterUrl = item.posterUrl("w185"),
+                                badge = item.foundQualityBadge ?: item.targetQuality.label,
+                                badgeTint = Color(0xE00E2418),
+                                badgeBorderTint = HubTokens.AccentSuccess.copy(alpha = 0.85f),
+                                badgeTextColor = HubTokens.AccentSuccess,
+                                onClick = { onOpenDetails(meta) },
+                                onFocused = {
+                                    focusedRadarItem = item
+                                    pendingHero = meta
+                                }
+                            )
+                        }
+                    }
+                    Spacer(modifier = Modifier.height(22.dp))
+                }
+            }
+
+            // 5. Continue Watching Rail (with progress bars + quick Details / Dismiss actions)
+            if (state.continueWatching.isNotEmpty()) {
+                item(key = "continue_watching") {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 48.dp, vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Text(
+                            text = "Continue Watching",
+                            color = Color.White,
+                            fontSize = 18.sp,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                        focusedContinueEntry?.let { activeEntry ->
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                HubGlassPill(
+                                    label = "Details",
+                                    icon = Icons.Rounded.Info,
+                                    onClick = {
+                                        onOpenDetails(
+                                            MediaItemMeta(
+                                                tmdbId = activeEntry.tmdbId,
+                                                imdbId = activeEntry.imdbId,
+                                                mediaType = activeEntry.mediaType,
+                                                title = activeEntry.title,
+                                                posterPath = activeEntry.posterPath,
+                                                backdropPath = activeEntry.backdropPath
+                                            )
+                                        )
+                                    }
+                                )
+                                HubGlassPill(
+                                    label = "Dismiss",
+                                    icon = Icons.Rounded.Close,
+                                    accentBorder = HubTokens.AccentDanger.copy(alpha = 0.45f),
+                                    onClick = { onDismissContinueWatching(activeEntry) }
+                                )
+                            }
+                        }
+                    }
+                    LazyRow(
+                        contentPadding = PaddingValues(horizontal = 48.dp),
+                        horizontalArrangement = Arrangement.spacedBy(16.dp)
+                    ) {
+                        items(state.continueWatching, key = { it.storageKey }) { entry ->
+                            val posterUrl = remember(entry.posterPath) {
+                                entry.posterPath?.let { p ->
+                                    if (p.startsWith("http")) p else "https://image.tmdb.org/t/p/w185$p"
+                                }
+                            }
+                            val sub = remember(entry.season, entry.episode, entry.progressPercent) {
+                                if (entry.season != null && entry.episode != null) {
+                                    "S${entry.season}E${entry.episode} · ${entry.progressPercent.toInt()}%"
+                                } else {
+                                    "${entry.progressPercent.toInt()}% watched"
+                                }
+                            }
+                            val newEpBadge = if (entry.mediaType.equals("tv", true)) {
+                                newEpisodeBadges[entry.tmdbId]
+                            } else null
+                            HubPosterCard(
+                                title = entry.title,
+                                subtitle = sub,
+                                posterUrl = posterUrl,
+                                badge = newEpBadge ?: if (entry.mediaType.equals("tv", true)) "TV" else null,
+                                badgeTint = if (newEpBadge != null) Color(0xE61F2A12) else Color(0xCC0D1017),
+                                badgeBorderTint = if (newEpBadge != null) HubTokens.AccentWarn.copy(alpha = 0.9f) else Color(0x66FFFFFF),
+                                badgeTextColor = if (newEpBadge != null) HubTokens.AccentWarn else Color.White,
+                                progressFraction = entry.progressPercent / 100f,
+                                onClick = { onResumeWatching(entry) },
+                                onFocused = {
+                                    focusedContinueEntry = entry
+                                    pendingHero = MediaItemMeta(
+                                        tmdbId = entry.tmdbId,
+                                        imdbId = entry.imdbId,
+                                        mediaType = entry.mediaType,
+                                        title = entry.title,
+                                        posterPath = entry.posterPath,
+                                        backdropPath = entry.backdropPath
+                                    )
+                                }
+                            )
+                        }
+                    }
+                    Spacer(modifier = Modifier.height(22.dp))
+                }
+            }
+
+            // 6. My List (Watchlist) Rail when non-empty
+            if (watchlist.isNotEmpty()) {
+                item(key = "my_list") {
+                    RailSectionHeader(
+                        title = "My List",
+                        trailing = "${watchlist.size} saved"
+                    )
+                    LazyRow(
+                        contentPadding = PaddingValues(horizontal = 48.dp),
+                        horizontalArrangement = Arrangement.spacedBy(16.dp)
+                    ) {
+                        items(watchlist, key = { "${it.mediaType}_${it.tmdbId}" }) { item ->
+                            val meta = remember(item.tmdbId, item.mediaType, item.title, item.year, item.posterPath) {
+                                MediaItemMeta(
+                                    tmdbId = item.tmdbId,
+                                    mediaType = item.mediaType,
+                                    title = item.title,
+                                    year = item.year?.toIntOrNull(),
+                                    posterPath = item.posterPath
+                                )
+                            }
+                            val newEpBadge = if (item.mediaType.equals("tv", true)) {
+                                newEpisodeBadges[item.tmdbId]
+                            } else null
+                            HubPosterCard(
+                                title = item.title,
+                                subtitle = item.year.orEmpty(),
+                                posterUrl = item.posterUrl("w185"),
+                                badge = newEpBadge ?: if (item.mediaType.equals("tv", true)) "TV" else null,
+                                badgeTint = if (newEpBadge != null) Color(0xE61F2A12) else Color(0xCC0D1017),
+                                badgeBorderTint = if (newEpBadge != null) HubTokens.AccentWarn.copy(alpha = 0.9f) else Color(0x66FFFFFF),
+                                badgeTextColor = if (newEpBadge != null) HubTokens.AccentWarn else Color.White,
+                                onClick = { onOpenDetails(meta) },
+                                onFocused = { pendingHero = meta }
+                            )
+                        }
+                    }
+                    Spacer(modifier = Modifier.height(22.dp))
+                }
+            }
+
+            // 7. Provider Picks Rail (when a specific provider is selected)
+            if (state.credentials.hasTmdbKey && state.selectedProvider != StreamingProvider.ALL) {
+                val typeLabel = if (state.providerMediaType == "tv") "TV Shows" else "Movies"
+                item(key = "provider_picks") {
+                    RailSectionHeader(
+                        title = "${state.selectedProvider.displayName} $typeLabel",
+                        trailing = if (state.isLoadingProvider) "Loading..." else null
+                    )
+                    if (state.providerPicks.isEmpty() && !state.isLoadingProvider) {
+                        Text(
+                            text = "No $typeLabel found for ${state.selectedProvider.displayName} in region ${state.credentials.watchRegion}.",
+                            color = HubTokens.TextMuted,
+                            fontSize = 13.sp,
+                            modifier = Modifier.padding(horizontal = 48.dp, vertical = 8.dp)
+                        )
+                    } else {
+                        MediaPosterRail(
+                            items = state.providerPicks,
+                            onItemClick = onOpenDetails,
+                            onItemFocused = { pendingHero = it },
+                            isLoadingMore = state.isLoadingMoreProvider,
+                            hasMore = state.providerHasMore,
+                            onLoadMore = onLoadMoreProviderPicks
+                        )
+                    }
+                    Spacer(modifier = Modifier.height(22.dp))
+                }
+            }
+
+            // 8. Trending Movies Rail
+            if (state.trendingMovies.isNotEmpty()) {
+                item(key = "trending_movies") {
+                    RailSectionHeader(title = "Trending Movies")
+                    MediaPosterRail(
+                        items = state.trendingMovies,
+                        onItemClick = onOpenDetails,
+                        onItemFocused = { pendingHero = it }
+                    )
+                    Spacer(modifier = Modifier.height(22.dp))
+                }
+            }
+
+            // 9. Trending Shows Rail
+            if (state.trendingShows.isNotEmpty()) {
+                item(key = "trending_shows") {
+                    RailSectionHeader(title = "Trending Shows")
+                    MediaPosterRail(
+                        items = state.trendingShows,
+                        onItemClick = onOpenDetails,
+                        onItemFocused = { pendingHero = it }
+                    )
+                }
+            }
+        }
+
+        // Surprise Me Pick Modal
+        if (surprisePick != null) {
+            SurprisePickModal(
+                pick = surprisePick,
+                onPlayNow = {
+                    onDismissSurprise()
+                    onSmartPlay(surprisePick)
+                },
+                onNextPick = onSurpriseMe,
+                onDetails = {
+                    onDismissSurprise()
+                    onOpenDetails(surprisePick)
+                },
+                onClose = onDismissSurprise
+            )
+        }
+    }
+}
+
+@OptIn(ExperimentalComposeUiApi::class)
+@Composable
+private fun SurprisePickModal(
+    pick: MediaItemMeta,
+    onPlayNow: () -> Unit,
+    onNextPick: () -> Unit,
+    onDetails: () -> Unit,
+    onClose: () -> Unit
+) {
+    val playNowFocus = remember { FocusRequester() }
+    LaunchedEffect(pick.tmdbId) {
+        runCatching { playNowFocus.requestFocus() }
+    }
+    BackHandler(onBack = onClose)
+
+    val context = LocalContext.current
+    val backdropRequest = rememberOptimizedImageRequest(
+        context = context,
+        url = pick.backdropUrl("w780") ?: pick.posterUrl("w342"),
+        widthDp = 680.dp,
+        heightDp = 240.dp
+    )
+
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(Color.Black.copy(alpha = 0.76f))
+            .focusProperties { exit = { FocusRequester.Cancel } }
+            .focusGroup()
+            .padding(48.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        Column(
+            modifier = Modifier
+                .widthIn(max = 680.dp)
+                .clip(RoundedCornerShape(22.dp))
+                .background(Color(0xF210141E))
+                .border(1.5.dp, Color(0x88FFFFFF), RoundedCornerShape(22.dp))
+        ) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(220.dp)
+                    .background(HubTokens.BgSurface)
+            ) {
+                if (backdropRequest != null) {
+                    AsyncImage(
+                        model = backdropRequest,
+                        contentDescription = pick.title,
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier.fillMaxSize()
+                    )
+                }
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(
+                            Brush.verticalGradient(
+                                0.0f to Color.Black.copy(alpha = 0.35f),
+                                0.55f to Color.Transparent,
+                                1.0f to Color(0xF210141E)
+                            )
+                        )
+                )
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.TopStart)
+                        .padding(16.dp)
+                ) {
+                    HubBadge(
+                        text = "SURPRISE PICK",
+                        tint = Color(0xD91F2414),
+                        borderTint = HubTokens.AccentWarn.copy(alpha = 0.8f),
+                        textColor = HubTokens.AccentWarn
+                    )
+                }
+            }
+
+            Column(
+                modifier = Modifier.padding(horizontal = 26.dp, vertical = 20.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Text(
+                    text = pick.title,
+                    color = Color.White,
+                    fontSize = 26.sp,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
+                )
+
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    pick.year?.let { HubBadge(text = it.toString()) }
+                    if (pick.rating > 0.1) {
+                        HubBadge(
+                            text = String.format(Locale.US, "★ %.1f", pick.rating),
+                            tint = Color(0x33FFCF7D),
+                            borderTint = Color(0x66FFCF7D),
+                            textColor = HubTokens.AccentWarn
+                        )
+                    }
+                    HubBadge(text = if (pick.isTv) "TV SERIES" else "MOVIE")
+                    pick.genres.take(2).forEach { g -> HubBadge(text = g) }
+                }
+
+                if (pick.overview.isNotBlank()) {
+                    Text(
+                        text = pick.overview,
+                        color = HubTokens.TextSecondary,
+                        fontSize = 14.sp,
+                        lineHeight = 20.sp,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+
+                Spacer(modifier = Modifier.height(4.dp))
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    HubGlassPill(
+                        label = "Play Now",
+                        icon = Icons.Rounded.PlayArrow,
+                        selected = true,
+                        accentBorder = Color(0xDDFFFFFF),
+                        onClick = onPlayNow,
+                        modifier = Modifier.focusRequester(playNowFocus)
+                    )
+                    HubGlassPill(
+                        label = "Next Pick",
+                        icon = Icons.Rounded.Shuffle,
+                        onClick = onNextPick
+                    )
+                    HubGlassPill(
+                        label = "Details",
+                        icon = Icons.Rounded.Info,
+                        onClick = onDetails
+                    )
+                    HubGlassPill(
+                        label = "Close",
+                        icon = Icons.Rounded.Close,
+                        onClick = onClose
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun HeroSpotlightSection(
+    meta: MediaItemMeta,
+    onPlay: () -> Unit,
+    onDetails: () -> Unit
+) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 48.dp, vertical = 14.dp)
+            .widthIn(max = 640.dp)
+    ) {
+        Text(
+            text = meta.title,
+            color = Color.White,
+            fontSize = 36.sp,
+            fontWeight = FontWeight.Bold,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
+            lineHeight = 40.sp
+        )
+        Spacer(modifier = Modifier.height(10.dp))
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            meta.year?.let { HubBadge(text = it.toString()) }
+            if (meta.rating > 0.1) {
+                HubBadge(
+                    text = String.format(Locale.US, "★ %.1f", meta.rating),
+                    tint = Color(0x33FFCF7D),
+                    borderTint = Color(0x66FFCF7D),
+                    textColor = HubTokens.AccentWarn
+                )
+            }
+            HubBadge(text = if (meta.isTv) "TV SERIES" else "MOVIE")
+            val rt = formatRuntimeMinutes(meta.runtimeMin)
+            if (rt.isNotBlank()) HubBadge(text = rt)
+            meta.genres.take(2).forEach { genre -> HubBadge(text = genre) }
+        }
+        if (meta.overview.isNotBlank()) {
+            Spacer(modifier = Modifier.height(12.dp))
+            Text(
+                text = meta.overview,
+                color = HubTokens.TextSecondary,
+                fontSize = 14.sp,
+                lineHeight = 20.sp,
+                maxLines = 3,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.fillMaxWidth(0.62f)
+            )
+        }
+        Spacer(modifier = Modifier.height(18.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            HubGlassPill(
+                label = "Play",
+                icon = Icons.Rounded.PlayArrow,
+                selected = true,
+                accentBorder = Color(0xCCFFFFFF),
+                onClick = onPlay
+            )
+            HubGlassPill(
+                label = "Details",
+                icon = Icons.Rounded.Info,
+                onClick = onDetails
+            )
+        }
+    }
+}
+
+@Composable
+private fun SetupOnboardingCard(
+    hasRd: Boolean,
+    hasTmdb: Boolean,
+    hasOptionalVoiceOrSubs: Boolean,
+    onOpenSettings: () -> Unit,
+    ctaFocusRequester: FocusRequester
+) {
+    val completedCount = (if (hasRd) 1 else 0) + (if (hasTmdb) 1 else 0) + (if (hasOptionalVoiceOrSubs) 1 else 0)
+    Column(
+        modifier = Modifier
+            .padding(horizontal = 48.dp, vertical = 14.dp)
+            .fillMaxWidth(0.78f)
+            .clip(RoundedCornerShape(22.dp))
+            .background(HubTokens.GlassFill)
+            .border(1.dp, HubTokens.GlassBorder, RoundedCornerShape(22.dp))
+            .padding(24.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = "Quick TV Setup",
+                    color = Color.White,
+                    fontSize = 24.sp,
+                    fontWeight = FontWeight.SemiBold
+                )
+                Text(
+                    text = "Scan a single QR code from your phone in Settings — zero remote typing.",
+                    color = HubTokens.TextSecondary,
+                    fontSize = 13.sp
+                )
+            }
+            HubBadge(
+                text = "$completedCount/3 complete",
+                tint = if (completedCount >= 2) Color(0x337CE8A8) else Color(0x33FFCF7D),
+                borderTint = if (completedCount >= 2) Color(0x667CE8A8) else Color(0x66FFCF7D),
+                textColor = if (completedCount >= 2) HubTokens.AccentSuccess else HubTokens.AccentWarn
+            )
+        }
+
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            SetupStepRow(
+                stepNumber = 1,
+                title = "Connect Real-Debrid",
+                detail = "Instant cached 4K HDR streaming & RD Cloud",
+                completed = hasRd
+            )
+            SetupStepRow(
+                stepNumber = 2,
+                title = "Add TMDB Key via Phone QR",
+                detail = "Posters, trailers, cast & streaming catalogs",
+                completed = hasTmdb
+            )
+            SetupStepRow(
+                stepNumber = 3,
+                title = "Optional Voice AI & Subtitles",
+                detail = "OpenAI Voice Search, Scene Jump & SubDL auto-subs",
+                completed = hasOptionalVoiceOrSubs,
+                optional = true
+            )
+        }
+
+        Spacer(modifier = Modifier.height(2.dp))
+        HubGlassPill(
+            label = "Open Setup in Settings",
+            icon = Icons.Rounded.QrCode2,
+            selected = true,
+            onClick = onOpenSettings,
+            modifier = Modifier.focusRequester(ctaFocusRequester)
+        )
+
+        Text(
+            text = "GlassPlayer is a clean media player and does not host or provide content. Users are solely responsible for the cloud accounts and third-party addons they connect.",
+            color = HubTokens.TextMuted,
+            fontSize = 11.sp,
+            lineHeight = 16.sp,
+            maxLines = 2
+        )
+    }
+}
+
+@Composable
+private fun SetupStepRow(
+    stepNumber: Int,
+    title: String,
+    detail: String,
+    completed: Boolean,
+    optional: Boolean = false
+) {
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        Box(
+            modifier = Modifier
+                .size(26.dp)
+                .clip(RoundedCornerShape(999.dp))
+                .background(
+                    when {
+                        completed -> Color(0x337CE8A8)
+                        optional -> Color(0x22FFFFFF)
+                        else -> Color(0x33FFCF7D)
+                    }
+                )
+                .border(
+                    1.dp,
+                    when {
+                        completed -> HubTokens.AccentSuccess.copy(alpha = 0.7f)
+                        optional -> HubTokens.GlassBorder
+                        else -> HubTokens.AccentWarn.copy(alpha = 0.7f)
+                    },
+                    RoundedCornerShape(999.dp)
+                ),
+            contentAlignment = Alignment.Center
+        ) {
+            if (completed) {
+                Icon(
+                    imageVector = Icons.Rounded.Check,
+                    contentDescription = "Done",
+                    tint = HubTokens.AccentSuccess,
+                    modifier = Modifier.size(16.dp)
+                )
+            } else {
+                Text(
+                    text = stepNumber.toString(),
+                    color = if (optional) HubTokens.TextSecondary else HubTokens.AccentWarn,
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.Bold
+                )
+            }
+        }
+        Column {
+            Text(
+                text = title,
+                color = if (completed) HubTokens.AccentSuccess else Color.White,
+                fontSize = 14.sp,
+                fontWeight = FontWeight.SemiBold
+            )
+            Text(
+                text = detail,
+                color = HubTokens.TextMuted,
+                fontSize = 12.sp
+            )
+        }
+    }
+}
+
+@Composable
+private fun RailSectionHeader(title: String, trailing: String? = null) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 48.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween
+    ) {
+        Text(
+            text = title,
+            color = Color.White,
+            fontSize = 18.sp,
+            fontWeight = FontWeight.SemiBold
+        )
+        if (!trailing.isNullOrBlank()) {
+            Text(text = trailing, color = HubTokens.TextMuted, fontSize = 13.sp)
+        }
+    }
+}
+
+@Composable
+private fun MediaPosterRail(
+    items: List<MediaItemMeta>,
+    onItemClick: (MediaItemMeta) -> Unit,
+    onItemFocused: (MediaItemMeta) -> Unit,
+    isLoadingMore: Boolean = false,
+    hasMore: Boolean = false,
+    onLoadMore: (() -> Unit)? = null
+) {
+    val rowState = rememberLazyListState()
+    if (onLoadMore != null && hasMore) {
+        val shouldLoadMore by remember(items.size, hasMore, isLoadingMore) {
+            derivedStateOf {
+                if (!hasMore || isLoadingMore || items.isEmpty()) return@derivedStateOf false
+                val lastVisible = rowState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0
+                lastVisible >= (items.size - 4).coerceAtLeast(0)
+            }
+        }
+        LaunchedEffect(shouldLoadMore) {
+            if (shouldLoadMore) onLoadMore()
+        }
+    }
+
+    LazyRow(
+        state = rowState,
+        contentPadding = PaddingValues(horizontal = 48.dp),
+        horizontalArrangement = Arrangement.spacedBy(16.dp),
+        verticalAlignment = Alignment.Top
+    ) {
+        items(items, key = { "${it.mediaType}_${it.tmdbId}" }) { item ->
+            val sub = remember(item.year, item.rating) {
+                listOfNotNull(
+                    item.year?.toString(),
+                    if (item.rating > 0.1) String.format(Locale.US, "★ %.1f", item.rating) else null
+                ).joinToString(" · ")
+            }
+            HubPosterCard(
+                title = item.title,
+                subtitle = sub,
+                posterUrl = item.posterUrl("w185"),
+                badge = if (item.isTv) "TV" else null,
+                onClick = { onItemClick(item) },
+                onFocused = { onItemFocused(item) }
+            )
+        }
+        if (isLoadingMore) {
+            item(key = "rail_loading_more") {
+                Box(
+                    modifier = Modifier
+                        .width(64.dp)
+                        .height(212.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    CircularProgressIndicator(
+                        color = HubTokens.TextSecondary,
+                        strokeWidth = 2.dp,
+                        modifier = Modifier.size(22.dp)
+                    )
+                }
+            }
+        }
+    }
+}

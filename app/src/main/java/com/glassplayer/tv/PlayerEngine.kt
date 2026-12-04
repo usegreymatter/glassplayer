@@ -28,9 +28,12 @@ interface PlayerEngine {
 
     fun selectAudioTrack(trackId: Int)
     fun selectSubtitleTrack(trackId: Int?)
+    fun addAndSelectExternalSubtitle(uri: String, label: String, language: String? = null)
 
     /** Advances a Settings row. MainActivity handles rows that restart the engine or audio sink. */
     fun cycleSetting(setting: PlayerSetting)
+    fun setPlaybackSpeed(speed: Double)
+    fun setNightMode(enabled: Boolean)
 
     /** Toggles one language in the Language Filter; `null` clears it back to All Languages. */
     fun togglePreferredLanguage(code: String?)
@@ -93,6 +96,154 @@ data class MediaChapter(
     val timeSec: Double
 )
 
+/** A selectable stream source shown in the in-player Switch Source sheet for zero-interruption hot-swapping. */
+data class SwitchableSource(
+    val id: String,
+    val label: String,
+    val qualityBadge: String,
+    val sizeBadge: String,
+    val audioBadge: String
+)
+
+/** A downloadable subtitle candidate shown in the in-player Online Subtitles picker. */
+data class OnlineSubtitleOption(
+    val id: String,
+    val label: String,
+    val language: String,
+    val source: String,
+    val isHearingImpaired: Boolean = false
+)
+
+/** One cast member shown in the in-player X-Ray Cast sheet over the paused frame. */
+data class XRayCastMember(
+    val name: String,
+    val character: String? = null,
+    val photoUrl: String? = null
+)
+
+/** Sleep timer presets selectable from Player Settings. */
+enum class SleepTimerMode(val label: String, val durationMs: Long?) {
+    OFF("Off", null),
+    MIN_30("30 min", 30 * 60_000L),
+    MIN_60("60 min", 60 * 60_000L),
+    END_OF_EPISODE("End of Episode", null);
+
+    fun next(): SleepTimerMode = entries[(ordinal + 1) % entries.size]
+    fun previous(): SleepTimerMode = entries[(ordinal - 1 + entries.size) % entries.size]
+}
+
+/**
+ * Tracks non-seek rebuffer events inside a sliding time window. Ignores rebuffers within
+ * 5,000 ms of playback start or a user seek so normal startup/scrub buffering never triggers
+ * a false stream-switch rescue prompt.
+ */
+class RebufferTracker(
+    private val windowMs: Long = 60_000L,
+    private val threshold: Int = 3
+) {
+    private val rebufferTimestamps = ArrayDeque<Long>()
+    private var lastGraceEventMs: Long = Long.MIN_VALUE
+
+    fun recordPlaybackStart(nowMs: Long) {
+        lastGraceEventMs = nowMs
+        rebufferTimestamps.clear()
+    }
+
+    fun recordUserSeek(nowMs: Long) {
+        lastGraceEventMs = nowMs
+    }
+
+    fun recordRebuffer(nowMs: Long): Boolean {
+        if (lastGraceEventMs != Long.MIN_VALUE && nowMs - lastGraceEventMs in 0L..GRACE_WINDOW_MS) {
+            return false
+        }
+        val cutoff = nowMs - windowMs
+        while (rebufferTimestamps.isNotEmpty() && rebufferTimestamps.first() < cutoff) {
+            rebufferTimestamps.removeFirst()
+        }
+        rebufferTimestamps.addLast(nowMs)
+        return rebufferTimestamps.size >= threshold
+    }
+
+    fun reset() {
+        rebufferTimestamps.clear()
+        lastGraceEventMs = Long.MIN_VALUE
+    }
+
+    companion object {
+        private const val GRACE_WINDOW_MS = 5_000L
+    }
+}
+
+const val NIGHT_MODE_SUB_COLOR_HEX = "#99D8D8D8"
+const val NIGHT_MODE_SUB_COLOR_INT: Int = 0x99D8D8D8.toInt()
+
+enum class SkipSegmentKind(val label: String) {
+    INTRO("Skip Intro →"),
+    RECAP("Skip Recap →")
+}
+
+data class SkippableSegment(
+    val chapterIndex: Int,
+    val title: String,
+    val kind: SkipSegmentKind,
+    val startMs: Long,
+    val endMs: Long,
+    val id: String = "${kind.name}:${startMs}:${endMs}"
+)
+
+private val INTRO_RECAP_CHAPTER_REGEX =
+    Regex("(?i)\\b(intro|opening|op|recap|previously(\\s+on)?|title\\s+sequence|main\\s+titles?)\\b")
+private val RECAP_CHAPTER_REGEX =
+    Regex("(?i)\\b(recap|previously(\\s+on)?)\\b")
+
+private const val MIN_SKIP_CHAPTER_MS = 15_000L
+private const val MAX_SKIP_CHAPTER_MS = 210_000L
+private const val SKIP_END_MARGIN_MS = 2_000L
+
+/**
+ * Finds an active skippable Intro or Recap segment for the given playback position.
+ * Prefers a matching chapter (title matches intro/recap keywords, length 15s..210s inclusive,
+ * [positionMs] inside [startMs, endMs - 2000ms]), and falls back to [externalSegments]
+ * (e.g. IntroDB) matching [startMs, endMs - 2000ms].
+ */
+fun findActiveSkipSegment(
+    chapters: List<MediaChapter>,
+    positionMs: Long,
+    durationMs: Long = 0L,
+    externalSegments: List<SkippableSegment> = emptyList()
+): SkippableSegment? {
+    if (positionMs < 0L) return null
+    for (i in chapters.indices) {
+        val chapter = chapters[i]
+        val startMs = (chapter.timeSec * 1000.0).toLong()
+        val endMs = chapters.getOrNull(i + 1)?.let { (it.timeSec * 1000.0).toLong() } ?: durationMs
+        val lengthMs = endMs - startMs
+        if (lengthMs !in MIN_SKIP_CHAPTER_MS..MAX_SKIP_CHAPTER_MS) continue
+        if (positionMs < startMs || positionMs > endMs - SKIP_END_MARGIN_MS) continue
+        if (!INTRO_RECAP_CHAPTER_REGEX.containsMatchIn(chapter.title)) continue
+        val kind = if (RECAP_CHAPTER_REGEX.containsMatchIn(chapter.title)) {
+            SkipSegmentKind.RECAP
+        } else {
+            SkipSegmentKind.INTRO
+        }
+        return SkippableSegment(
+            chapterIndex = i,
+            title = chapter.title,
+            kind = kind,
+            startMs = startMs,
+            endMs = endMs
+        )
+    }
+    for (seg in externalSegments) {
+        if (seg.endMs - seg.startMs <= SKIP_END_MARGIN_MS) continue
+        if (positionMs in seg.startMs..(seg.endMs - SKIP_END_MARGIN_MS)) {
+            return seg
+        }
+    }
+    return null
+}
+
 /** A bitmap subtitle cue (PGS/VobSub/DVB) in Media3's fractional screen coordinates. */
 data class SubtitleImage(
     val bitmap: Bitmap,
@@ -131,16 +282,18 @@ val LANGUAGE_OPTIONS = listOf(
     LanguageOption("hi", "Hindi", setOf("hi", "hin", "hindi")),
     LanguageOption("zh", "Chinese", setOf("zh", "zho", "chi", "chinese"))
 )
-val PLAYBACK_SPEEDS = listOf(1.0, 1.25, 1.5, 2.0, 0.75)
+val PLAYBACK_SPEEDS = listOf(0.75, 1.0, 1.25, 1.5, 2.0)
 
 /** Rows of the Settings sheet, in display order. Each engine lists only the rows it truly applies. */
 enum class PlayerSetting(val label: String) {
+    NIGHT_MODE("Night Mode"),
+    SLEEP_TIMER("Sleep Timer (◀ / ▶)"),
     ENGINE("Engine"),
     LANGUAGE_FILTER("Language Filter"),
     SUB_SIZE("Subtitle Size"),
     SUB_BRIGHTNESS("Subtitle Brightness"),
     SUB_DELAY("Subtitle Delay (◀ / ▶)"),
-    SPEED("Playback Speed"),
+    SPEED("Playback Speed (◀ / ▶)"),
     ASPECT("Aspect Ratio"),
     HWDEC("Hardware Decoding"),
     DIALOGUE_BOOST("Dialogue Boost"),
@@ -178,6 +331,7 @@ data class PlayerUiState(
     val subBrightness: String = "Soft HDR",
     /** Empty = All Languages. Otherwise 2-letter codes from [LANGUAGE_OPTIONS]. */
     val preferredLanguages: Set<String> = emptySet(),
+    val nightMode: Boolean = false,
     val dialogueBoost: Boolean = false,
     val audioPassthrough: Boolean = false,
     val showStats: Boolean = false,

@@ -4,6 +4,7 @@
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <uses-permission android:name="android.permission.WAKE_LOCK" />
+    <uses-permission android:name="android.permission.RECORD_AUDIO" />
 
     <uses-feature
         android:name="android.software.leanback"
@@ -11,8 +12,12 @@
     <uses-feature
         android:name="android.hardware.touchscreen"
         android:required="false" />
+    <uses-feature
+        android:name="android.hardware.microphone"
+        android:required="false" />
 
     <application
+        android:name=".GlassPlayerApp"
         android:allowBackup="true"
         android:banner="@drawable/tv_banner"
         android:icon="@drawable/ic_launcher"
@@ -24,7 +29,7 @@
 
         <activity
             android:name=".MainActivity"
-            android:configChanges="keyboard|keyboardHidden|navigation|orientation|screenLayout|screenSize|smallestScreenSize|uiMode"
+            android:configChanges="density|fontScale|keyboard|keyboardHidden|layoutDirection|locale|navigation|orientation|screenLayout|screenSize|smallestScreenSize|uiMode"
             android:exported="true"
             android:launchMode="singleTop"
             android:resizeableActivity="true"
@@ -58,12 +63,12 @@
                 <action android:name="android.intent.action.VIEW" />
                 <category android:name="android.intent.category.DEFAULT" />
                 <category android:name="android.intent.category.BROWSABLE" />
-                <data android:scheme="http" android:pathPattern=".*\\.mkv" />
-                <data android:scheme="https" android:pathPattern=".*\\.mkv" />
-                <data android:scheme="http" android:pathPattern=".*\\.mp4" />
-                <data android:scheme="https" android:pathPattern=".*\\.mp4" />
-                <data android:scheme="http" android:pathPattern=".*\\.m3u8" />
-                <data android:scheme="https" android:pathPattern=".*\\.m3u8" />
+                <data android:scheme="http" android:host="*" android:pathPattern=".*\\.mkv" />
+                <data android:scheme="https" android:host="*" android:pathPattern=".*\\.mkv" />
+                <data android:scheme="http" android:host="*" android:pathPattern=".*\\.mp4" />
+                <data android:scheme="https" android:host="*" android:pathPattern=".*\\.mp4" />
+                <data android:scheme="http" android:host="*" android:pathPattern=".*\\.m3u8" />
+                <data android:scheme="https" android:host="*" android:pathPattern=".*\\.m3u8" />
             </intent-filter>
 
         </activity>
