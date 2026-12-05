@@ -31,6 +31,11 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
@@ -167,6 +172,26 @@ fun HubDetailScreen(
         modifier = Modifier
             .fillMaxSize()
             .background(HubTokens.BackgroundBrush)
+            .onPreviewKeyEvent { keyEvent ->
+                if (keyEvent.type == KeyEventType.KeyDown &&
+                    keyEvent.nativeKeyEvent.repeatCount == 0 &&
+                    (keyEvent.key == Key.MediaPlayPause || keyEvent.key == Key.MediaPlay) &&
+                    !showOrderQrModal &&
+                    !showRecapModal &&
+                    !showEndingModal &&
+                    !state.isResolvingStream
+                ) {
+                    onSmartPlay(
+                        meta,
+                        activeEpisode?.seasonNumber,
+                        activeEpisode?.episodeNumber,
+                        activeEpisode?.title
+                    )
+                    true
+                } else {
+                    false
+                }
+            }
     ) {
         // Backdrop + Obsidian Scrim
         if (backdropRequest != null) {

@@ -2,14 +2,14 @@ package com.glassplayer.tv.hub.ui
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
-import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.grid.itemsIndexed
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
@@ -35,6 +35,7 @@ import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
@@ -71,19 +72,49 @@ fun HubSearchScreen(
     gridState: LazyGridState = rememberLazyGridState(),
     onBack: () -> Unit,
     onQueryChange: (String) -> Unit,
+    onSubmitSearch: (String) -> Unit = onQueryChange,
     onClearQuery: () -> Unit,
     onSelectQuickChip: (label: String, genreName: String?, mediaType: String) -> Unit,
     onOpenDetails: (MediaItemMeta) -> Unit,
     onVoiceClick: () -> Unit
 ) {
+    val keyboardController = LocalSoftwareKeyboardController.current
     val searchFieldFocus = remember { FocusRequester() }
     val firstChipFocus = remember { FocusRequester() }
+    val firstResultFocus = remember { FocusRequester() }
+    var containerFocused by remember { mutableStateOf(false) }
     var fieldFocused by remember { mutableStateOf(false) }
+    var focusResultsAfterSubmit by remember { mutableStateOf(false) }
+    val barFocused = containerFocused || fieldFocused
+
+    fun activateKeyboard() {
+        runCatching { searchFieldFocus.requestFocus() }
+        keyboardController?.show()
+    }
+
+    fun submitAndFocusResults() {
+        keyboardController?.hide()
+        focusResultsAfterSubmit = true
+        onSubmitSearch(state.query)
+        if (state.results.isNotEmpty()) {
+            focusResultsAfterSubmit = false
+            runCatching { firstResultFocus.requestFocus() }
+        }
+    }
 
     // Only auto-focus text input when fresh & empty — returning from Detail preserves grid scroll & avoids reopening TV IME
     LaunchedEffect(Unit) {
         if (state.results.isEmpty() && state.query.isEmpty()) {
             runCatching { searchFieldFocus.requestFocus() }
+        }
+    }
+
+    LaunchedEffect(state.results, state.isSearching, focusResultsAfterSubmit) {
+        if (focusResultsAfterSubmit && !state.isSearching) {
+            focusResultsAfterSubmit = false
+            if (state.results.isNotEmpty()) {
+                runCatching { firstResultFocus.requestFocus() }
+            }
         }
     }
 
@@ -110,12 +141,31 @@ fun HubSearchScreen(
                     .weight(1f)
                     .height(48.dp)
                     .clip(RoundedCornerShape(999.dp))
-                    .background(if (fieldFocused) HubTokens.GlassFillFocused else HubTokens.GlassFill)
+                    .background(if (barFocused) HubTokens.GlassFillFocused else HubTokens.GlassFill)
                     .border(
-                        width = if (fieldFocused) 2.dp else 1.dp,
-                        color = if (fieldFocused) HubTokens.GlassBorderFocused else HubTokens.GlassBorder,
+                        width = if (barFocused) 2.dp else 1.dp,
+                        color = if (barFocused) HubTokens.GlassBorderFocused else HubTokens.GlassBorder,
                         shape = RoundedCornerShape(999.dp)
                     )
+                    .onFocusChanged { containerFocused = it.isFocused }
+                    .clickable { activateKeyboard() }
+                    .onPreviewKeyEvent { keyEvent ->
+                        if (keyEvent.type == KeyEventType.KeyDown) {
+                            when (keyEvent.key) {
+                                Key.DirectionCenter, Key.Enter, Key.NumPadEnter -> {
+                                    activateKeyboard()
+                                    true
+                                }
+                                Key.DirectionDown -> {
+                                    runCatching { firstChipFocus.requestFocus() }
+                                    true
+                                }
+                                else -> false
+                            }
+                        } else {
+                            false
+                        }
+                    }
                     .padding(horizontal = 18.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(10.dp)
@@ -145,15 +195,24 @@ fun HubSearchScreen(
                         ),
                         cursorBrush = SolidColor(Color.White),
                         keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                        keyboardActions = KeyboardActions(onSearch = { onQueryChange(state.query) }),
+                        keyboardActions = KeyboardActions(onSearch = { submitAndFocusResults() }),
                         modifier = Modifier
                             .fillMaxWidth()
                             .focusRequester(searchFieldFocus)
                             .onFocusChanged { fieldFocused = it.isFocused }
                             .onPreviewKeyEvent { keyEvent ->
-                                if (keyEvent.type == KeyEventType.KeyDown && keyEvent.key == Key.DirectionDown) {
-                                    runCatching { firstChipFocus.requestFocus() }
-                                    true
+                                if (keyEvent.type == KeyEventType.KeyDown) {
+                                    when (keyEvent.key) {
+                                        Key.DirectionCenter, Key.Enter, Key.NumPadEnter -> {
+                                            keyboardController?.show()
+                                            true
+                                        }
+                                        Key.DirectionDown -> {
+                                            runCatching { firstChipFocus.requestFocus() }
+                                            true
+                                        }
+                                        else -> false
+                                    }
                                 } else {
                                     false
                                 }
@@ -185,7 +244,14 @@ fun HubSearchScreen(
             )
         }
 
-        Spacer(modifier = Modifier.height(14.dp))
+        Text(
+            text = "Press OK to type · or click 🎤 Voice",
+            color = HubTokens.TextMuted,
+            fontSize = 12.sp,
+            modifier = Modifier.padding(start = 104.dp, top = 6.dp)
+        )
+
+        Spacer(modifier = Modifier.height(10.dp))
 
         // Quick Genre & Trending Chips
         LazyRow(
@@ -240,7 +306,7 @@ fun HubSearchScreen(
                     verticalArrangement = Arrangement.spacedBy(20.dp),
                     contentPadding = PaddingValues(bottom = 28.dp)
                 ) {
-                    items(state.results, key = { "${it.mediaType}_${it.tmdbId}" }) { item ->
+                    itemsIndexed(state.results, key = { _, it -> "${it.mediaType}_${it.tmdbId}" }) { idx, item ->
                         val sub = listOfNotNull(
                             item.year?.toString(),
                             if (item.rating > 0.1) String.format(Locale.US, "★ %.1f", item.rating) else null
@@ -252,6 +318,7 @@ fun HubSearchScreen(
                             badge = if (item.isTv) "TV" else "MOVIE",
                             width = 160.dp,
                             height = 230.dp,
+                            modifier = if (idx == 0) Modifier.focusRequester(firstResultFocus) else Modifier,
                             onClick = { onOpenDetails(item) }
                         )
                     }

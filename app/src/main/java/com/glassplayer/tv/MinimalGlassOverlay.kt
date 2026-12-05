@@ -57,6 +57,7 @@ import coil3.request.CachePolicy
 import coil3.request.ImageRequest
 import coil3.request.allowRgb565
 import coil3.request.crossfade
+import com.glassplayer.tv.hub.ui.isVoiceShortcutKey
 import kotlinx.coroutines.delay
 import java.time.LocalTime
 import java.time.format.DateTimeFormatter
@@ -460,8 +461,9 @@ fun MinimalGlassOverlay(
                         bumpHud()
                         true
                     }
-                    Key.Search -> {
-                        if (keyEvent.nativeKeyEvent.repeatCount == 0 &&
+                    Key.Search, Key.Bookmark -> {
+                        if (isVoiceShortcutKey(keyEvent.key) &&
+                            keyEvent.nativeKeyEvent.repeatCount == 0 &&
                             activeSheet == ActiveSheet.NONE &&
                             onVoiceClick != null
                         ) {

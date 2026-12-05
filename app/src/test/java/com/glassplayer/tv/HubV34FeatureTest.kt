@@ -1,10 +1,13 @@
 package com.glassplayer.tv
 
+import androidx.compose.ui.input.key.Key
 import com.glassplayer.tv.hub.data.AppUpdateChecker
 import com.glassplayer.tv.hub.data.CredentialStore
 import com.glassplayer.tv.hub.data.HubCredentials
 import com.glassplayer.tv.hub.data.LanConfigServer
+import com.glassplayer.tv.hub.data.MediaItemMeta
 import com.glassplayer.tv.hub.data.ProfileStore
+import com.glassplayer.tv.hub.data.RdTorrent
 import com.glassplayer.tv.hub.data.RealDebridClient
 import com.glassplayer.tv.hub.data.RealDebridException
 import com.glassplayer.tv.hub.data.StreamScraperClient
@@ -13,7 +16,18 @@ import com.glassplayer.tv.hub.data.TmdbClient
 import com.glassplayer.tv.hub.data.WatchProgressEntry
 import com.glassplayer.tv.hub.data.WatchProgressStore
 import com.glassplayer.tv.hub.data.WatchlistItem
+import com.glassplayer.tv.hub.data.matchMediaItemsInCloud
+import com.glassplayer.tv.hub.ui.isNaturalLanguageVoiceQuery
+import com.glassplayer.tv.hub.ui.isVoiceShortcutKey
+import com.glassplayer.tv.hub.voice.CuratedTitleQuery
+import com.glassplayer.tv.hub.voice.MediaKind
 import com.glassplayer.tv.hub.voice.OpenAiVoiceClient
+import com.glassplayer.tv.hub.voice.RecommendationFilters
+import com.glassplayer.tv.hub.voice.VoiceHubDelegate
+import com.glassplayer.tv.hub.voice.VoiceMediaCandidate
+import com.glassplayer.tv.hub.voice.VoiceSessionController
+import com.glassplayer.tv.hub.voice.VoiceSessionState
+import org.json.JSONObject
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -665,6 +679,170 @@ class HubV34FeatureTest {
             )
             val emptyResult = emptyClient.testApiKey()
             assertTrue(emptyResult.isFailure)
+        }
+    }
+
+    @Test
+    fun isNaturalLanguageVoiceQuery_distinguishesNaturalIntentFromShortTitles() {
+        val naturalQueries = listOf(
+            "show me the hobbit movies along with lord of the rings",
+            "all the parts of dune",
+            "movies like interstellar",
+            "play inception and jump to the hallway fight",
+            "what lord of the rings movies do i have",
+            "best 90 minute sci-fi thrillers",
+            "best sci-fi movies from the 90s",
+            "similar to blade runner",
+            "find me a good thriller",
+            "catch me up on severance"
+        )
+        for (q in naturalQueries) {
+            assertTrue("Expected natural-language query to return true: '$q'", isNaturalLanguageVoiceQuery(q))
+        }
+
+        val literalTitleQueries = listOf(
+            "Interstellar",
+            "The Dark Knight",
+            "Lord of the Rings",
+            "Dune Part Two",
+            "Dune",
+            "",
+            "   "
+        )
+        for (q in literalTitleQueries) {
+            assertFalse("Expected literal title search to return false: '$q'", isNaturalLanguageVoiceQuery(q))
+        }
+    }
+
+    @Test
+    fun isVoiceShortcutKey_matchesStarSearchMenuInfoGuideOnly() {
+        assertTrue(isVoiceShortcutKey(Key.Bookmark)) // Google TV Streamer Star (★) button
+        assertTrue(isVoiceShortcutKey(Key.Search))
+        assertTrue(isVoiceShortcutKey(Key.Menu))
+        assertTrue(isVoiceShortcutKey(Key.Info))
+        assertTrue(isVoiceShortcutKey(Key.Guide))
+
+        assertFalse(isVoiceShortcutKey(Key.DirectionUp))
+        assertFalse(isVoiceShortcutKey(Key.DirectionDown))
+        assertFalse(isVoiceShortcutKey(Key.Back))
+        assertFalse(isVoiceShortcutKey(Key.Enter))
+        assertFalse(isVoiceShortcutKey(Key.MediaPlayPause))
+    }
+
+    @Test
+    fun curatedList_endToEndLocalSocket_openAiVoiceClient_cloudMatch_andVoiceSessionController() = runBlocking {
+        val chatHits = AtomicInteger(0)
+        var lastRequestModel: String? = null
+        val assistantPayload = """
+            {
+              "intentType": "curated_list",
+              "query": null,
+              "mediaType": "movie",
+              "yearHint": null,
+              "animatedHint": null,
+              "sceneQuery": null,
+              "providerHint": null,
+              "choiceIndex": null,
+              "refinement": null,
+              "referenceTitle": null,
+              "curatedTitles": [],
+              "heading": "Middle-earth: The Hobbit & The Lord of the Rings",
+              "curated_titles": [
+                {"title": "The Hobbit: An Unexpected Journey", "year": 2012, "media_type": "movie"},
+                {"title": "The Hobbit: The Desolation of Smaug", "year": 2013, "media_type": "movie"},
+                {"title": "The Hobbit: The Battle of the Five Armies", "year": 2014, "media_type": "movie"},
+                {"title": "The Lord of the Rings: The Fellowship of the Ring", "year": 2001, "media_type": "movie"},
+                {"title": "The Lord of the Rings: The Two Towers", "year": 2002, "media_type": "movie"},
+                {"title": "The Lord of the Rings: The Return of the King", "year": 2003, "media_type": "movie"}
+              ],
+              "only_in_cloud": false,
+              "genre": null,
+              "maxRuntimeMin": null,
+              "minYear": null,
+              "maxYear": null,
+              "originalLanguage": null,
+              "season": null,
+              "episode": null,
+              "clarifyMessage": null
+            }
+        """.trimIndent()
+
+        val mockCatalog = listOf(
+            MediaItemMeta(49051, mediaType = "movie", title = "The Hobbit: An Unexpected Journey", year = 2012),
+            MediaItemMeta(57158, mediaType = "movie", title = "The Hobbit: The Desolation of Smaug", year = 2013),
+            MediaItemMeta(122917, mediaType = "movie", title = "The Hobbit: The Battle of the Five Armies", year = 2014),
+            MediaItemMeta(120, mediaType = "movie", title = "The Lord of the Rings: The Fellowship of the Ring", year = 2001),
+            MediaItemMeta(121, mediaType = "movie", title = "The Lord of the Rings: The Two Towers", year = 2002),
+            MediaItemMeta(122, mediaType = "movie", title = "The Lord of the Rings: The Return of the King", year = 2003)
+        )
+
+        val mockTorrents = listOf(
+            RdTorrent("t1", "The.Hobbit.An.Unexpected.Journey.2012.2160p.UHD.BluRay.REMUX.mkv", hash = "h1", bytes = 58_000_000_000L, status = "downloaded"),
+            RdTorrent("t2", "The.Lord.of.the.Rings.The.Fellowship.of.the.Ring.2001.EXTENDED.2160p.mkv", hash = "h2", bytes = 72_000_000_000L, status = "downloaded"),
+            RdTorrent("t3", "The.Lord.of.the.Rings.The.Return.of.the.King.2003.2160p.HDR.mkv", hash = "h3", bytes = 75_000_000_000L, status = "downloaded"),
+            RdTorrent("t4", "The.Hobbit.The.Desolation.of.Smaug.2013.2160p.mkv", hash = "h4", bytes = 55_000_000_000L, status = "error"),
+            RdTorrent("t5", "Interstellar.2014.2160p.IMAX.mkv", hash = "h5", bytes = 68_000_000_000L, status = "downloaded")
+        )
+
+        LocalMockServer { method, path, authHeader, reqBody ->
+            if (method == "POST" && path == "/chat/completions" && authHeader == "Bearer sk-e2e-curated") {
+                chatHits.incrementAndGet()
+                lastRequestModel = runCatching { JSONObject(reqBody).optString("model") }.getOrNull()
+                val chatResp = JSONObject()
+                    .put("id", "chatcmpl-e2e-curated")
+                    .put(
+                        "choices",
+                        org.json.JSONArray().put(
+                            JSONObject().put(
+                                "message",
+                                JSONObject().put("role", "assistant").put("content", assistantPayload)
+                            )
+                        )
+                    )
+                MockResponse(200, chatResp.toString())
+            } else {
+                MockResponse(404, """{"error":{"message":"not found"}}""")
+            }
+        }.use { server ->
+            val openAiClient = OpenAiVoiceClient(
+                apiKeyProvider = { "sk-e2e-curated" },
+                baseUrl = server.baseUrl
+            )
+            var resolvedHeading: String? = null
+            val delegate = object : VoiceHubDelegate {
+                override suspend fun searchTitles(query: String, mediaType: MediaKind, yearHint: Int?, animatedHint: Boolean?) = emptyList<VoiceMediaCandidate>()
+                override suspend fun findSimilar(referenceTitle: String, filters: RecommendationFilters, curatedTitles: List<String>) = emptyList<VoiceMediaCandidate>()
+                override suspend fun discoverByProvider(providerName: String, genre: String?, maxRuntimeMin: Int?, minYear: Int?, mediaType: MediaKind) = emptyList<VoiceMediaCandidate>()
+                override suspend fun resolveCuratedList(
+                    heading: String,
+                    titles: List<CuratedTitleQuery>,
+                    onlyInCloud: Boolean
+                ): List<MediaItemMeta> {
+                    resolvedHeading = heading
+                    return titles.mapNotNull { q ->
+                        mockCatalog.firstOrNull { it.title.equals(q.title, ignoreCase = true) }
+                    }
+                }
+            }
+
+            val controller = VoiceSessionController(openAiClient, delegate)
+            val transcript = "Show me the Hobbit movies along with Lord of the Rings"
+            assertTrue(isNaturalLanguageVoiceQuery(transcript))
+
+            val state = controller.handleTranscript(transcript)
+            assertEquals(1, chatHits.get())
+            assertEquals(OpenAiVoiceClient.DEFAULT_INTENT_MODEL, lastRequestModel)
+            assertTrue("Expected ResolvedCuratedList, got $state", state is VoiceSessionState.ResolvedCuratedList)
+
+            val curated = state as VoiceSessionState.ResolvedCuratedList
+            assertEquals("Middle-earth: The Hobbit & The Lord of the Rings", curated.heading)
+            assertEquals("Middle-earth: The Hobbit & The Lord of the Rings", resolvedHeading)
+            assertEquals(6, curated.items.size)
+            assertEquals(listOf(49051, 57158, 122917, 120, 121, 122), curated.items.map { it.tmdbId })
+
+            // Cross-reference curated items against Real-Debrid cloud torrents
+            val inCloudKeys = matchMediaItemsInCloud(curated.items, mockTorrents)
+            assertEquals(setOf("movie:49051", "movie:120", "movie:122"), inCloudKeys)
         }
     }
 

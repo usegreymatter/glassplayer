@@ -11,6 +11,8 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.Icon
@@ -26,8 +28,15 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -513,7 +522,17 @@ fun CreateProfileModal(
     var name by remember { mutableStateOf("") }
     var selectedColor by remember { mutableStateOf(PROFILE_AVATAR_COLORS.first()) }
     var isKids by remember { mutableStateOf(false) }
+    val keyboardController = LocalSoftwareKeyboardController.current
+    val nameFieldFocus = remember { FocusRequester() }
     val firstChipFocus = remember { FocusRequester() }
+    var nameContainerFocused by remember { mutableStateOf(false) }
+    var nameFieldFocused by remember { mutableStateOf(false) }
+    val nameBoxFocused = nameContainerFocused || nameFieldFocused
+
+    fun activateNameKeyboard() {
+        runCatching { nameFieldFocus.requestFocus() }
+        keyboardController?.show()
+    }
 
     LaunchedEffect(Unit) {
         runCatching { firstChipFocus.requestFocus() }
@@ -550,13 +569,29 @@ fun CreateProfileModal(
                 modifier = Modifier
                     .fillMaxWidth()
                     .clip(RoundedCornerShape(12.dp))
-                    .background(HubTokens.BgSurface)
-                    .border(1.dp, HubTokens.GlassBorder, RoundedCornerShape(12.dp))
+                    .background(if (nameBoxFocused) HubTokens.GlassFillFocused else HubTokens.BgSurface)
+                    .border(
+                        width = if (nameBoxFocused) 2.dp else 1.dp,
+                        color = if (nameBoxFocused) HubTokens.GlassBorderFocused else HubTokens.GlassBorder,
+                        shape = RoundedCornerShape(12.dp)
+                    )
+                    .onFocusChanged { nameContainerFocused = it.isFocused }
+                    .clickable { activateNameKeyboard() }
+                    .onPreviewKeyEvent { keyEvent ->
+                        if (keyEvent.type == KeyEventType.KeyDown &&
+                            (keyEvent.key == Key.DirectionCenter || keyEvent.key == Key.Enter || keyEvent.key == Key.NumPadEnter)
+                        ) {
+                            activateNameKeyboard()
+                            true
+                        } else {
+                            false
+                        }
+                    }
                     .padding(horizontal = 16.dp, vertical = 12.dp)
             ) {
                 if (name.isEmpty()) {
                     Text(
-                        text = "Enter name or pick a quick preset below...",
+                        text = "Press OK to type name or pick a quick preset below...",
                         color = HubTokens.TextMuted,
                         fontSize = 15.sp
                     )
@@ -567,7 +602,22 @@ fun CreateProfileModal(
                     singleLine = true,
                     textStyle = TextStyle(color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.Medium),
                     cursorBrush = SolidColor(Color.White),
-                    modifier = Modifier.fillMaxWidth()
+                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                    keyboardActions = KeyboardActions(onDone = { keyboardController?.hide() }),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .focusRequester(nameFieldFocus)
+                        .onFocusChanged { nameFieldFocused = it.isFocused }
+                        .onPreviewKeyEvent { keyEvent ->
+                            if (keyEvent.type == KeyEventType.KeyDown &&
+                                (keyEvent.key == Key.DirectionCenter || keyEvent.key == Key.Enter || keyEvent.key == Key.NumPadEnter)
+                            ) {
+                                keyboardController?.show()
+                                true
+                            } else {
+                                false
+                            }
+                        }
                 )
             }
 

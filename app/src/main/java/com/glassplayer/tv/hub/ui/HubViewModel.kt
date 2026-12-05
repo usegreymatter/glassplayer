@@ -1554,6 +1554,63 @@ class HubViewModel(context: Context) {
             try {
                 val results = tmdbClient.searchMulti(trimmed, kidsMode = _activeProfile.value.isKids)
                 _searchState.update { it.copy(results = results, isSearching = false) }
+                // If user dictated or typed a natural-language request (e.g. "show me the hobbit
+                // movies along with lord of the rings") and literal TMDB search returned nothing,
+                // seamlessly route it through our OpenAI Smart Brain!
+                if (results.isEmpty() &&
+                    keyStore.getCredentials().hasOpenAiKey &&
+                    trimmed.split(Regex("\\s+")).size >= 3
+                ) {
+                    processVoiceTranscript(trimmed, null)
+                }
+            } catch (ce: CancellationException) {
+                throw ce
+            } catch (e: Exception) {
+                _searchState.update {
+                    it.copy(isSearching = false, errorMessage = e.message ?: "Search failed")
+                }
+            }
+        }
+    }
+
+    /**
+     * Explicit search submission (IME Search / Done on TV keyboard).
+     * Routes natural-language queries straight to the OpenAI Smart Brain when an OpenAI key is configured;
+     * otherwise runs TMDB search immediately and falls back to Smart Brain if 0 results for 3+ words.
+     */
+    fun submitSearch(query: String) {
+        _searchState.update { it.copy(query = query, activeChip = null, errorMessage = null) }
+        searchJob?.cancel()
+        val trimmed = query.trim()
+        if (trimmed.isEmpty()) {
+            _searchState.update { it.copy(results = emptyList(), isSearching = false) }
+            return
+        }
+        val creds = keyStore.getCredentials()
+        if (isNaturalLanguageVoiceQuery(trimmed) && creds.hasOpenAiKey) {
+            searchJob = scope.launch {
+                _searchState.update { it.copy(isSearching = false, errorMessage = null) }
+                processVoiceTranscript(trimmed, null)
+            }
+            return
+        }
+        if (!creds.hasTmdbKey) {
+            _searchState.update {
+                it.copy(isSearching = false, errorMessage = "Add a TMDB API key in Settings to search.")
+            }
+            return
+        }
+        searchJob = scope.launch {
+            _searchState.update { it.copy(isSearching = true, errorMessage = null) }
+            try {
+                val results = tmdbClient.searchMulti(trimmed, kidsMode = _activeProfile.value.isKids)
+                _searchState.update { it.copy(results = results, isSearching = false) }
+                if (results.isEmpty() &&
+                    creds.hasOpenAiKey &&
+                    trimmed.split(Regex("\\s+")).size >= 3
+                ) {
+                    processVoiceTranscript(trimmed, null)
+                }
             } catch (ce: CancellationException) {
                 throw ce
             } catch (e: Exception) {
@@ -3001,7 +3058,33 @@ class HubViewModel(context: Context) {
         }
     }
 
+    fun prepareAndLaunchSystemVoice(
+        activeMovie: ActiveMovieContext? = null,
+        chapters: List<MediaChapter> = emptyList(),
+        srtPath: String? = null
+    ) {
+        if (!keyStore.getCredentials().hasOpenAiKey) {
+            showToast("Add an OpenAI API key in Settings to use Smart Voice.")
+            navigateTo(HubRoute.Settings)
+            return
+        }
+        voiceCaptureJob?.cancel()
+        lastVoiceMovieContext = activeMovie
+        activePlayerChapters = chapters
+        activePlayerSrtPath = srtPath
+        _speechFallbackNonce.update { it + 1 }
+    }
+
     fun retryVoiceCapture() {
+        val isAndroidTv = appContext.packageManager.hasSystemFeature(android.content.pm.PackageManager.FEATURE_LEANBACK)
+        if (isAndroidTv) {
+            prepareAndLaunchSystemVoice(
+                activeMovie = lastVoiceMovieContext,
+                chapters = activePlayerChapters,
+                srtPath = activePlayerSrtPath
+            )
+            return
+        }
         startVoiceCapture(
             activeMovie = lastVoiceMovieContext,
             chapters = activePlayerChapters,
@@ -3316,4 +3399,25 @@ class HubViewModel(context: Context) {
         private const val NEW_EPISODE_CHECK_THROTTLE_MS = 30L * 60L * 1000L // 30 min cooldown
         private const val MAX_NEW_EPISODE_CHECKS_PER_REFRESH = 6
     }
+}
+
+private val NATURAL_LANGUAGE_PATTERNS: List<Regex> = listOf(
+    Regex("^(show me|find me|give me|recommend|suggest|catch me up|explain|jump to|skip to)\\b"),
+    Regex("^play\\b.+\\b(and jump|scene|from|with)\\b"),
+    Regex("\\b(all the|parts of|along with|movies like|shows like|films like|similar to|in my cloud|catch me up)\\b"),
+    Regex("\\bwhat\\b.+\\bdo i have\\b"),
+    Regex("\\bbest\\b.+\\b(from|minute|min|under|movies|shows|thrillers|comedies|sci-fi|action|horror|drama)\\b")
+)
+
+/**
+ * Pure-Kotlin classifier that distinguishes natural-language AI requests
+ * (e.g. "show me the hobbit movies along with lord of the rings", "all the parts of dune",
+ * "movies like interstellar") from short literal title lookups ("Interstellar", "Dune Part Two").
+ */
+fun isNaturalLanguageVoiceQuery(query: String): Boolean {
+    val normalized = query.trim().lowercase().replace(Regex("\\s+"), " ")
+    if (normalized.isEmpty()) return false
+    if (NATURAL_LANGUAGE_PATTERNS.any { it.containsMatchIn(normalized) }) return true
+    val words = normalized.split(' ')
+    return words.size >= 5
 }

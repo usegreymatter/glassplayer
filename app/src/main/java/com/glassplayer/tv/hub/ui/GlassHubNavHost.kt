@@ -42,6 +42,15 @@ import com.glassplayer.tv.hub.voice.ActiveMovieContext
 import com.glassplayer.tv.hub.voice.VoiceSessionState
 
 /**
+ * Pure-Kotlin helper identifying TV remote buttons that invoke GlassPlayer Voice AI:
+ * Search, Google TV Streamer Star (`★` / Bookmark), Menu, Info, and Guide.
+ */
+fun isVoiceShortcutKey(key: Key): Boolean = when (key) {
+    Key.Search, Key.Bookmark, Key.Menu, Key.Info, Key.Guide -> true
+    else -> false
+}
+
+/**
  * Top-level Minimal Glass TV Hub navigation host.
  * Screens: Home, Search, Detail, PosterGrid, Cloud, Settings, Player.
  */
@@ -163,10 +172,21 @@ fun GlassHubNavHost(
     }
 
     fun launchVoice(activeMovie: ActiveMovieContext? = null, chapters: List<MediaChapter> = emptyList()) {
+        val activeSession = (route as? HubRoute.Player)?.session
+        val isAndroidTv = context.packageManager.hasSystemFeature(PackageManager.FEATURE_LEANBACK)
+        if (isAndroidTv) {
+            // Android TV / Google TV Bluetooth remote mics wake reliably via native RecognizerIntent,
+            // then hand the exact transcript directly to our OpenAI gpt-4.1-mini Smart Brain.
+            viewModel.prepareAndLaunchSystemVoice(
+                activeMovie = activeMovie,
+                chapters = chapters,
+                srtPath = activeSession?.subtitleSrtFilePath
+            )
+            return
+        }
         val granted = ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) ==
             PackageManager.PERMISSION_GRANTED
         if (granted) {
-            val activeSession = (route as? HubRoute.Player)?.session
             viewModel.startVoiceCapture(
                 activeMovie = activeMovie,
                 chapters = chapters,
@@ -192,15 +212,11 @@ fun GlassHubNavHost(
                 if (!voiceOverlayVisible &&
                     route !is HubRoute.Player &&
                     keyEvent.type == KeyEventType.KeyDown &&
-                    keyEvent.nativeKeyEvent.repeatCount == 0
+                    keyEvent.nativeKeyEvent.repeatCount == 0 &&
+                    isVoiceShortcutKey(keyEvent.key)
                 ) {
-                    when (keyEvent.key) {
-                        Key.Search, Key.Menu, Key.Info -> {
-                            launchVoice()
-                            return@onPreviewKeyEvent true
-                        }
-                        else -> Unit
-                    }
+                    launchVoice()
+                    return@onPreviewKeyEvent true
                 }
                 false
             }
@@ -248,6 +264,7 @@ fun GlassHubNavHost(
                     gridState = searchGridState,
                     onBack = { viewModel.navigateBack() },
                     onQueryChange = viewModel::searchManual,
+                    onSubmitSearch = viewModel::submitSearch,
                     onClearQuery = viewModel::clearSearch,
                     onSelectQuickChip = viewModel::searchQuickChip,
                     onOpenDetails = { meta -> viewModel.navigateTo(HubRoute.Detail(meta)) },
