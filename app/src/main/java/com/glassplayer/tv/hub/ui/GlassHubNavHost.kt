@@ -87,6 +87,8 @@ fun GlassHubNavHost(
     val updateDismissed by viewModel.updateDismissed.collectAsState()
     val isCheckingUpdate by viewModel.isCheckingUpdate.collectAsState()
     val updateDownloadProgress by viewModel.updateDownloadProgress.collectAsState()
+    val openAiKeyTestStatus by viewModel.openAiKeyTestStatus.collectAsState()
+    val isTestingOpenAiKey by viewModel.isTestingOpenAiKey.collectAsState()
     val searchState by viewModel.searchState.collectAsState()
     val detailState by viewModel.detailState.collectAsState()
     val cloudState by viewModel.cloudState.collectAsState()
@@ -321,8 +323,8 @@ fun GlassHubNavHost(
             HubRoute.Settings -> {
                 HubSettingsScreen(
                     state = settingsState,
+                    profiles = profiles,
                     activeProfile = activeProfile,
-                    profileCount = profiles.size,
                     rdAccountInfo = rdAccountInfo,
                     addonHealth = addonHealth,
                     isCheckingAddons = isCheckingAddons,
@@ -330,9 +332,12 @@ fun GlassHubNavHost(
                     availableUpdate = availableUpdate,
                     isCheckingUpdate = isCheckingUpdate,
                     updateDownloadProgress = updateDownloadProgress,
+                    openAiKeyTestStatus = openAiKeyTestStatus,
+                    isTestingOpenAiKey = isTestingOpenAiKey,
                     onBack = { viewModel.navigateBack() },
                     onStartLanServer = viewModel::startLanConfigServer,
                     onStopLanServer = viewModel::stopLanConfigServer,
+                    onTestOpenAiKey = viewModel::testOpenAiKey,
                     onStartRdAuth = viewModel::startRdDeviceAuth,
                     onDisconnectRd = viewModel::disconnectRd,
                     onStartTraktAuth = viewModel::startTraktDeviceAuth,
@@ -342,6 +347,9 @@ fun GlassHubNavHost(
                     onSelectDolbyVision = viewModel::setTvSupportsDolbyVision,
                     onSelectHideCamStreams = viewModel::setHideCamStreams,
                     onOpenProfilePicker = { viewModel.navigateTo(HubRoute.Profiles) },
+                    onCreateProfile = { name, colorHex, isKids ->
+                        viewModel.createProfile(name, colorHex, isKids)
+                    },
                     onToggleActiveKidsMode = { viewModel.toggleProfileKidsMode(activeProfile.id) },
                     onSetActiveProfilePin = { pin -> viewModel.setProfilePin(activeProfile.id, pin) },
                     onDeleteActiveProfile = { viewModel.deleteProfile(activeProfile.id) },

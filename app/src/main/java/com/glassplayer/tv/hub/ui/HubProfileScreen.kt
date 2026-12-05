@@ -506,7 +506,7 @@ private fun PinDigitKey(
 
 @OptIn(ExperimentalComposeUiApi::class)
 @Composable
-private fun CreateProfileModal(
+fun CreateProfileModal(
     onCreate: (name: String, avatarColorHex: Long, isKids: Boolean) -> Unit,
     onDismiss: () -> Unit
 ) {

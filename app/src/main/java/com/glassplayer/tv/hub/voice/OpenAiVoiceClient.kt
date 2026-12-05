@@ -45,6 +45,46 @@ class OpenAiVoiceClient(
     ) : IOException("OpenAI API error ($statusCode): $message")
 
     /**
+     * Tests the configured OpenAI API key against `GET /v1/models` with a short 8s timeout.
+     */
+    suspend fun testApiKey(
+        apiKey: String = apiKeyProvider()
+    ): Result<String> = withContext(Dispatchers.IO) {
+        val cleanKey = sanitizeApiKey(apiKey)
+        if (cleanKey.isBlank()) {
+            return@withContext Result.failure(
+                OpenAiApiException(401, "OpenAI API key is not configured.")
+            )
+        }
+        try {
+            val testClient = client.newBuilder()
+                .connectTimeout(8, TimeUnit.SECONDS)
+                .readTimeout(8, TimeUnit.SECONDS)
+                .writeTimeout(8, TimeUnit.SECONDS)
+                .build()
+            val request = Request.Builder()
+                .url("$baseUrl/models")
+                .get()
+                .header("Authorization", "Bearer $cleanKey")
+                .header("Accept", "application/json")
+                .build()
+            testClient.newCall(request).execute().use { resp ->
+                val code = resp.code
+                val body = resp.body?.string().orEmpty()
+                if (code == 200) {
+                    Result.success("OpenAI API key verified ✓")
+                } else {
+                    Result.failure(OpenAiApiException(code, mapErrorMessage(code, body)))
+                }
+            }
+        } catch (ce: CancellationException) {
+            throw ce
+        } catch (t: Throwable) {
+            Result.failure(t)
+        }
+    }
+
+    /**
      * Transcribes 16 kHz mono WAV audio via `POST /v1/audio/transcriptions` using multipart/form-data.
      */
     suspend fun transcribeAudio(
@@ -53,7 +93,7 @@ class OpenAiVoiceClient(
         model: String = DEFAULT_TRANSCRIBE_MODEL,
         promptHint: String = DEFAULT_TRANSCRIPTION_PROMPT
     ): String = withContext(Dispatchers.IO) {
-        require(apiKey.isNotBlank()) { "OpenAI API key is not configured." }
+        require(sanitizeApiKey(apiKey).isNotBlank()) { "OpenAI API key is not configured." }
         require(wavBytes.size > MIN_WAV_BYTES) { "Recording was too short. Please try again." }
 
         val boundary = "GlassPlayerVoice-${UUID.randomUUID()}"
@@ -884,10 +924,11 @@ class OpenAiVoiceClient(
         payload: ByteArray,
         retriesLeft: Int = 1
     ): String {
+        val cleanKey = sanitizeApiKey(apiKey)
         val request = Request.Builder()
             .url(endpoint)
             .post(payload.toRequestBody(contentType.toMediaType()))
-            .header("Authorization", "Bearer $apiKey")
+            .header("Authorization", "Bearer $cleanKey")
             .header("Accept", "application/json")
             .build()
 
@@ -948,8 +989,20 @@ class OpenAiVoiceClient(
             "Voice commands for movies, TV shows, streaming services (Netflix, Apple TV+, Disney+, Prime Video, Max), " +
                 "and famous movie scenes (Interstellar docking scene, Council of Elrond, Moana, Dune, Inception, Oppenheimer)."
 
+        internal fun sanitizeApiKey(raw: String): String =
+            raw.trim().trim('"', '\'').trim()
+
         internal fun mapErrorMessage(code: Int, rawBody: String): String = when {
-            code == 401 -> "Invalid OpenAI API key. Check your key in Settings."
+            code == 401 -> {
+                val parsed = runCatching {
+                    JSONObject(rawBody.trim()).optJSONObject("error")?.optString("message")?.trim()
+                }.getOrNull()
+                if (!parsed.isNullOrEmpty()) {
+                    "Invalid OpenAI API key: ${parsed.take(160)}"
+                } else {
+                    "Invalid OpenAI API key. Check your key in Settings."
+                }
+            }
             code == 429 -> "OpenAI rate limit reached. Please try again in a moment."
             code in 500..599 -> "OpenAI service is temporarily unavailable (HTTP $code)."
             else -> {

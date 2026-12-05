@@ -163,7 +163,7 @@ class HubViewModel(context: Context) {
 
     val currentAppVersion: String = runCatching {
         appContext.packageManager.getPackageInfo(appContext.packageName, 0).versionName
-    }.getOrNull()?.takeIf { it.isNotBlank() } ?: "3.4.1"
+    }.getOrNull()?.takeIf { it.isNotBlank() } ?: "3.4.2"
 
     private val openAiClient = OpenAiVoiceClient(apiKeyProvider = { keyStore.getOpenAiApiKey().orEmpty() })
     private val sceneJumpResolver = SceneJumpResolver(
@@ -199,6 +199,7 @@ class HubViewModel(context: Context) {
     private var addonHealthJob: Job? = null
     private var updateCheckJob: Job? = null
     private var updateDownloadJob: Job? = null
+    private var openAiKeyTestJob: Job? = null
     private var lastNewEpisodeCheckAtMs: Long = 0L
     private var lastNewEpisodeCheckKey: String = ""
     private val shownSurpriseIds = LinkedHashSet<Int>()
@@ -298,6 +299,12 @@ class HubViewModel(context: Context) {
 
     private val _updateDownloadProgress = MutableStateFlow<Int?>(null)
     val updateDownloadProgress: StateFlow<Int?> = _updateDownloadProgress.asStateFlow()
+
+    private val _openAiKeyTestStatus = MutableStateFlow<String?>(null)
+    val openAiKeyTestStatus: StateFlow<String?> = _openAiKeyTestStatus.asStateFlow()
+
+    private val _isTestingOpenAiKey = MutableStateFlow(false)
+    val isTestingOpenAiKey: StateFlow<Boolean> = _isTestingOpenAiKey.asStateFlow()
 
     private val _hiddenKeys = MutableStateFlow<Set<String>>(emptySet())
     val hiddenKeys: StateFlow<Set<String>> = _hiddenKeys.asStateFlow()
@@ -765,6 +772,26 @@ class HubViewModel(context: Context) {
             val statuses = runCatching { scraperClient.checkAddonsHealth(urls) }.getOrDefault(emptyList())
             _addonHealth.value = statuses
             _isCheckingAddons.value = false
+        }
+    }
+
+    fun testOpenAiKey() {
+        openAiKeyTestJob?.cancel()
+        openAiKeyTestJob = scope.launch {
+            _isTestingOpenAiKey.value = true
+            _openAiKeyTestStatus.value = "Testing OpenAI API key..."
+            val result = withContext(Dispatchers.IO) {
+                openAiClient.testApiKey()
+            }
+            _isTestingOpenAiKey.value = false
+            result.onSuccess { msg ->
+                _openAiKeyTestStatus.value = msg
+                showToast(msg)
+            }.onFailure { err ->
+                val detail = err.message?.takeIf { it.isNotBlank() } ?: "OpenAI key verification failed."
+                _openAiKeyTestStatus.value = detail
+                showToast(detail, durationMs = 4_500L)
+            }
         }
     }
 

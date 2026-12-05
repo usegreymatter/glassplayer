@@ -2,24 +2,30 @@ package com.glassplayer.tv.hub.ui
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.*
+import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -27,6 +33,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.glassplayer.tv.hub.data.AddonHealthStatus
 import com.glassplayer.tv.hub.data.AppUpdateInfo
+import com.glassplayer.tv.hub.data.HubCredentials
 import com.glassplayer.tv.hub.data.RdAccountInfo
 import com.glassplayer.tv.hub.data.UserProfile
 
@@ -43,21 +50,36 @@ private val SUBTITLE_LANGS = listOf(
     "ko" to "Korean"
 )
 
+private enum class SettingsCategory(
+    val title: String,
+    val subtitle: String,
+    val icon: ImageVector
+) {
+    SETUP_QR("Setup & QR", "Phone config & key check", Icons.Rounded.QrCode2),
+    PROFILES_PIN("Profiles & PIN", "Household & Kids lock", Icons.Rounded.People),
+    ACCOUNTS_ADDONS("Accounts & Addons", "Real-Debrid, Trakt & health", Icons.Rounded.CloudQueue),
+    PLAYBACK_APP("Playback & App", "HDR, subtitles & updates", Icons.Rounded.Tune)
+}
+
+@OptIn(ExperimentalComposeUiApi::class)
 @Composable
 fun HubSettingsScreen(
     state: HubSettingsUiState,
+    profiles: List<UserProfile> = emptyList(),
     activeProfile: UserProfile? = null,
-    profileCount: Int = 1,
     rdAccountInfo: RdAccountInfo? = null,
     addonHealth: List<AddonHealthStatus> = emptyList(),
     isCheckingAddons: Boolean = false,
-    currentAppVersion: String = "3.4.0",
+    currentAppVersion: String = "3.4.2",
     availableUpdate: AppUpdateInfo? = null,
     isCheckingUpdate: Boolean = false,
     updateDownloadProgress: Int? = null,
+    openAiKeyTestStatus: String? = null,
+    isTestingOpenAiKey: Boolean = false,
     onBack: () -> Unit,
     onStartLanServer: () -> Unit,
     onStopLanServer: () -> Unit,
+    onTestOpenAiKey: () -> Unit = {},
     onStartRdAuth: () -> Unit,
     onDisconnectRd: () -> Unit,
     onStartTraktAuth: () -> Unit,
@@ -67,6 +89,7 @@ fun HubSettingsScreen(
     onSelectDolbyVision: (Boolean) -> Unit,
     onSelectHideCamStreams: (Boolean) -> Unit = {},
     onOpenProfilePicker: () -> Unit = {},
+    onCreateProfile: (name: String, avatarColorHex: Long, isKids: Boolean) -> Unit = { _, _, _ -> },
     onToggleActiveKidsMode: () -> Unit = {},
     onSetActiveProfilePin: (String?) -> Unit = {},
     onDeleteActiveProfile: () -> Unit = {},
@@ -80,19 +103,49 @@ fun HubSettingsScreen(
         onDispose { onStopLanServer() }
     }
 
-    val initialFocus = remember { FocusRequester() }
-    val orderQrPillFocus = remember { FocusRequester() }
+    var selectedCategory by remember { mutableStateOf(SettingsCategory.SETUP_QR) }
+
+    val sidebarRequesters = remember {
+        SettingsCategory.entries.associateWith { FocusRequester() }
+    }
+    val setupFirstFocus = remember { FocusRequester() }
+    val addProfilePillFocus = remember { FocusRequester() }
     val pinPillFocus = remember { FocusRequester() }
+    val accountsFirstFocus = remember { FocusRequester() }
+    val playbackFirstFocus = remember { FocusRequester() }
+    val orderQrPillFocus = remember { FocusRequester() }
+
+    val activeSidebarFocus = sidebarRequesters.getValue(selectedCategory)
+    val activeRightPaneFocus = when (selectedCategory) {
+        SettingsCategory.SETUP_QR -> setupFirstFocus
+        SettingsCategory.PROFILES_PIN -> addProfilePillFocus
+        SettingsCategory.ACCOUNTS_ADDONS -> accountsFirstFocus
+        SettingsCategory.PLAYBACK_APP -> playbackFirstFocus
+    }
+
     var showOrderQrModal by remember { mutableStateOf(false) }
     var hadOrderQrModal by remember { mutableStateOf(false) }
+    var showCreateProfileModal by remember { mutableStateOf(false) }
+    var hadCreateProfileModal by remember { mutableStateOf(false) }
     var showSetPinModal by remember { mutableStateOf(false) }
     var hadSetPinModal by remember { mutableStateOf(false) }
-    LaunchedEffect(Unit) { runCatching { initialFocus.requestFocus() } }
+
+    LaunchedEffect(Unit) {
+        runCatching { sidebarRequesters.getValue(SettingsCategory.SETUP_QR).requestFocus() }
+    }
+
     LaunchedEffect(showOrderQrModal) {
         if (showOrderQrModal) hadOrderQrModal = true
         else if (hadOrderQrModal) {
             hadOrderQrModal = false
             runCatching { orderQrPillFocus.requestFocus() }
+        }
+    }
+    LaunchedEffect(showCreateProfileModal) {
+        if (showCreateProfileModal) hadCreateProfileModal = true
+        else if (hadCreateProfileModal) {
+            hadCreateProfileModal = false
+            runCatching { addProfilePillFocus.requestFocus() }
         }
     }
     LaunchedEffect(showSetPinModal) {
@@ -110,756 +163,155 @@ fun HubSettingsScreen(
             .fillMaxSize()
             .background(HubTokens.BackgroundBrush)
     ) {
-        LazyColumn(
-            modifier = Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(horizontal = 48.dp, vertical = 26.dp),
-            verticalArrangement = Arrangement.spacedBy(20.dp)
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(horizontal = 48.dp, vertical = 28.dp),
+            verticalArrangement = Arrangement.spacedBy(22.dp)
         ) {
-            // Header
-            item(key = "settings_header") {
+            // Compact Apple-TV-style Header
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
                 Row(
-                    modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween
+                    horizontalArrangement = Arrangement.spacedBy(16.dp)
                 ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(14.dp)
-                    ) {
-                        HubGlassPill(
-                            label = "Back",
-                            icon = Icons.AutoMirrored.Rounded.ArrowBack,
-                            onClick = onBack,
-                            modifier = Modifier.focusRequester(initialFocus)
-                        )
-                        Column {
-                            Text(
-                                text = "Settings & QR Onboarding",
-                                color = Color.White,
-                                fontSize = 26.sp,
-                                fontWeight = FontWeight.Bold
-                            )
-                            Text(
-                                text = "Zero-typing TV setup · Scan QR codes from your phone",
-                                color = HubTokens.TextSecondary,
-                                fontSize = 13.sp
-                            )
-                        }
-                    }
-
                     HubGlassPill(
-                        label = "Order Magnet (QR)",
-                        icon = Icons.Rounded.QrCode2,
-                        accentBorder = Color(0x88FFFFFF),
-                        onClick = {
-                            onStartLanServer()
-                            showOrderQrModal = true
-                        },
-                        modifier = Modifier.focusRequester(orderQrPillFocus)
+                        label = "Back",
+                        icon = Icons.AutoMirrored.Rounded.ArrowBack,
+                        onClick = onBack
                     )
-                }
-            }
-
-            // 1. LAN Config QR Card (OpenAI, TMDB, SubDL, OpenSubtitles, Trakt Client, Scrapers)
-            item(key = "lan_qr_card") {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(20.dp))
-                        .background(HubTokens.GlassFill)
-                        .border(1.dp, HubTokens.GlassBorder, RoundedCornerShape(20.dp))
-                        .padding(24.dp),
-                    horizontalArrangement = Arrangement.spacedBy(24.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    if (!state.lanServerUrl.isNullOrBlank()) {
-                        QrCodeCard(content = state.lanServerUrl, size = 152.dp)
-                    }
-                    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Text(
-                            text = "Phone LAN Config (Real-Debrid, API Keys & Addons)",
-                            color = Color.White,
-                            fontSize = 19.sp,
-                            fontWeight = FontWeight.SemiBold
-                        )
-                        Text(
-                            text = "Scan with your phone on the same Wi-Fi to paste Real-Debrid API Key, TMDB, OpenAI, SubDL, OpenSubtitles, Trakt Client ID/Secret, and addon URLs.",
-                            color = HubTokens.TextSecondary,
-                            fontSize = 13.sp,
-                            lineHeight = 19.sp
-                        )
-                        Text(
-                            text = state.lanServerUrl
-                                ?: state.lanServerError
-                                ?: "Starting local server on port 8765...",
-                            color = if (state.lanServerError != null) HubTokens.AccentDanger else HubTokens.AccentSuccess,
-                            fontSize = 15.sp,
-                            fontFamily = FontFamily.Monospace,
-                            fontWeight = FontWeight.SemiBold
-                        )
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            StatusBadge("TMDB", creds.hasTmdbKey)
-                            StatusBadge("OpenAI", creds.hasOpenAiKey)
-                            StatusBadge("SubDL", creds.hasSubdlKey)
-                            if (creds.scraperBaseUrls.isEmpty()) {
-                                StatusBadge("Addons", active = false)
-                            } else {
-                                HubBadge(text = "${creds.scraperBaseUrls.size} Addon(s)")
-                            }
-                        }
-
-                        // Live Addon Health Dots + Latency
-                        if (creds.scraperBaseUrls.isNotEmpty()) {
-                            Spacer(modifier = Modifier.height(4.dp))
-                            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(10.dp)
-                                ) {
-                                    Text(
-                                        text = if (isCheckingAddons) "Checking Addon Health..." else "Configured Addons",
-                                        color = HubTokens.TextMuted,
-                                        fontSize = 12.sp,
-                                        fontWeight = FontWeight.SemiBold
-                                    )
-                                    HubGlassPill(
-                                        label = "Re-check",
-                                        icon = Icons.Rounded.Refresh,
-                                        onClick = onRecheckAddons
-                                    )
-                                }
-                                creds.scraperBaseUrls.forEach { url ->
-                                    val status = addonHealth.firstOrNull {
-                                        it.baseUrl.trimEnd('/').equals(url.trimEnd('/'), ignoreCase = true)
-                                    }
-                                    Row(
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                                    ) {
-                                        Box(
-                                            modifier = Modifier
-                                                .size(9.dp)
-                                                .clip(CircleShape)
-                                                .background(
-                                                    when {
-                                                        status == null -> HubTokens.TextMuted
-                                                        status.isHealthy -> HubTokens.AccentSuccess
-                                                        else -> HubTokens.AccentDanger
-                                                    }
-                                                )
-                                        )
-                                        Text(
-                                            text = status?.name?.takeIf { it.isNotBlank() } ?: url,
-                                            color = Color.White,
-                                            fontSize = 12.sp,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis,
-                                            modifier = Modifier.weight(1f, fill = false)
-                                        )
-                                        val latencyLabel = when {
-                                            status == null -> if (isCheckingAddons) "checking..." else ""
-                                            status.isHealthy -> "${status.latencyMs}ms"
-                                            else -> "unreachable (${status.latencyMs}ms)"
-                                        }
-                                        if (latencyLabel.isNotBlank()) {
-                                            Text(
-                                                text = latencyLabel,
-                                                color = if (status?.isHealthy == true) HubTokens.AccentSuccess else HubTokens.AccentDanger,
-                                                fontSize = 11.sp,
-                                                fontFamily = FontFamily.Monospace
-                                            )
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-
-            // 2. Real-Debrid & Trakt OAuth2 Device Flow Cards side-by-side
-            item(key = "oauth_cards") {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(18.dp)
-                ) {
-                    // Real-Debrid Card
-                    Column(
-                        modifier = Modifier
-                            .weight(1f)
-                            .clip(RoundedCornerShape(20.dp))
-                            .background(HubTokens.GlassFill)
-                            .border(1.dp, HubTokens.GlassBorder, RoundedCornerShape(20.dp))
-                            .padding(22.dp),
-                        verticalArrangement = Arrangement.spacedBy(12.dp)
-                    ) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Text(
-                                text = "Real-Debrid",
-                                color = Color.White,
-                                fontSize = 18.sp,
-                                fontWeight = FontWeight.SemiBold
-                            )
-                            Row(
-                                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                if (rdAccountInfo != null) {
-                                    val isLow = !rdAccountInfo.isPremium || rdAccountInfo.daysRemaining <= 5
-                                    HubBadge(
-                                        text = if (!rdAccountInfo.isPremium || rdAccountInfo.daysRemaining <= 0) "Expired" else "${rdAccountInfo.daysRemaining}d left",
-                                        tint = if (isLow) Color(0x33FFCF7D) else Color(0x337CE8A8),
-                                        borderTint = if (isLow) Color(0x88FFCF7D) else Color(0x667CE8A8),
-                                        textColor = if (isLow) HubTokens.AccentWarn else HubTokens.AccentSuccess
-                                    )
-                                }
-                                if (creds.hasBackupRdKey) {
-                                    HubBadge(
-                                        text = "Backup Key: Set",
-                                        tint = Color(0x337CE8A8),
-                                        borderTint = Color(0x667CE8A8),
-                                        textColor = HubTokens.AccentSuccess
-                                    )
-                                }
-                                StatusBadge(
-                                    label = if (creds.hasRdAuth && creds.rdRefreshToken.isNullOrBlank()) "API Key" else "OAuth2",
-                                    active = creds.hasRdAuth
-                                )
-                            }
-                        }
-
-                        val rdCode = state.rdDeviceCode
-                        if (rdCode != null) {
-                            Row(
-                                horizontalArrangement = Arrangement.spacedBy(16.dp),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                QrCodeCard(
-                                    content = rdCode.directVerificationUrl ?: rdCode.verificationUrl,
-                                    size = 128.dp
-                                )
-                                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                                    Text(
-                                        text = "Device Code",
-                                        color = HubTokens.TextMuted,
-                                        fontSize = 12.sp
-                                    )
-                                    Text(
-                                        text = rdCode.userCode,
-                                        color = Color.White,
-                                        fontSize = 26.sp,
-                                        fontFamily = FontFamily.Monospace,
-                                        fontWeight = FontWeight.Bold
-                                    )
-                                    Text(
-                                        text = rdCode.verificationUrl,
-                                        color = HubTokens.TextSecondary,
-                                        fontSize = 12.sp
-                                    )
-                                }
-                            }
-                        } else {
-                            Text(
-                                text = if (creds.hasRdAuth) {
-                                    "Connected for instant cached 4K streaming, Paste Magnet & RD Cloud."
-                                } else {
-                                    "Link your Real-Debrid account with a one-tap Device Code QR, or paste your Real-Debrid API Key via Phone LAN Config above."
-                                },
-                                color = HubTokens.TextSecondary,
-                                fontSize = 13.sp
-                            )
-                        }
-
-                        if (!state.rdStatusMessage.isNullOrBlank()) {
-                            Text(
-                                text = state.rdStatusMessage,
-                                color = HubTokens.AccentWarn,
-                                fontSize = 12.sp
-                            )
-                        }
-
-                        Text(
-                            text = "All profiles on your home Wi-Fi can share one key. Just don't stream from two different networks (like home Wi-Fi + cellular/VPN) at the same time.",
-                            color = HubTokens.TextMuted,
-                            fontSize = 12.sp,
-                            lineHeight = 17.sp
-                        )
-
-                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                            if (creds.hasRdAuth) {
-                                HubGlassPill(
-                                    label = "Disconnect RD",
-                                    icon = Icons.Rounded.LinkOff,
-                                    accentBorder = HubTokens.AccentDanger.copy(alpha = 0.5f),
-                                    onClick = onDisconnectRd
-                                )
-                            } else {
-                                HubGlassPill(
-                                    label = if (state.isPollingRd) "Waiting for Approval..." else "Connect Real-Debrid",
-                                    icon = Icons.Rounded.QrCode2,
-                                    selected = true,
-                                    onClick = onStartRdAuth
-                                )
-                            }
-                        }
-                    }
-
-                    // Trakt Card
-                    Column(
-                        modifier = Modifier
-                            .weight(1f)
-                            .clip(RoundedCornerShape(20.dp))
-                            .background(HubTokens.GlassFill)
-                            .border(1.dp, HubTokens.GlassBorder, RoundedCornerShape(20.dp))
-                            .padding(22.dp),
-                        verticalArrangement = Arrangement.spacedBy(12.dp)
-                    ) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Text(
-                                text = "Trakt Sync",
-                                color = Color.White,
-                                fontSize = 18.sp,
-                                fontWeight = FontWeight.SemiBold
-                            )
-                            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                StatusBadge("App Keys", creds.hasTraktClientCreds)
-                                StatusBadge("Sync", creds.hasTraktAuth)
-                            }
-                        }
-
-                        val traktCode = state.traktDeviceCode
-                        if (traktCode != null) {
-                            Row(
-                                horizontalArrangement = Arrangement.spacedBy(16.dp),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                QrCodeCard(content = traktCode.verificationUrl, size = 128.dp)
-                                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                                    Text("Activate Code", color = HubTokens.TextMuted, fontSize = 12.sp)
-                                    Text(
-                                        text = traktCode.userCode,
-                                        color = Color.White,
-                                        fontSize = 26.sp,
-                                        fontFamily = FontFamily.Monospace,
-                                        fontWeight = FontWeight.Bold
-                                    )
-                                    Text(
-                                        text = traktCode.verificationUrl,
-                                        color = HubTokens.TextSecondary,
-                                        fontSize = 12.sp
-                                    )
-                                }
-                            }
-                        } else {
-                            Text(
-                                text = when {
-                                    creds.hasTraktAuth -> "Scrobbling & Continue Watching sync active."
-                                    creds.hasTraktClientCreds -> "Trakt App keys configured. Tap Connect Trakt to pair."
-                                    else -> "Add Trakt Client ID & Secret via Phone LAN Config QR above, then pair here."
-                                },
-                                color = HubTokens.TextSecondary,
-                                fontSize = 13.sp
-                            )
-                        }
-
-                        if (!state.traktStatusMessage.isNullOrBlank()) {
-                            Text(
-                                text = state.traktStatusMessage,
-                                color = HubTokens.AccentWarn,
-                                fontSize = 12.sp
-                            )
-                        }
-
-                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                            if (creds.hasTraktAuth) {
-                                HubGlassPill(
-                                    label = "Disconnect Trakt",
-                                    icon = Icons.Rounded.LinkOff,
-                                    accentBorder = HubTokens.AccentDanger.copy(alpha = 0.5f),
-                                    onClick = onDisconnectTrakt
-                                )
-                            } else {
-                                HubGlassPill(
-                                    label = if (state.isPollingTrakt) "Waiting..." else "Connect Trakt",
-                                    icon = Icons.Rounded.Sync,
-                                    onClick = onStartTraktAuth
-                                )
-                            }
-                        }
-                    }
-                }
-            }
-
-            // 2b. Profiles & PIN Lock Card
-            if (activeProfile != null) {
-                item(key = "profiles_pin_card") {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(20.dp))
-                            .background(HubTokens.GlassFill)
-                            .border(1.dp, HubTokens.GlassBorder, RoundedCornerShape(20.dp))
-                            .padding(22.dp),
-                        verticalArrangement = Arrangement.spacedBy(12.dp)
-                    ) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(12.dp)
-                            ) {
-                                Box(
-                                    modifier = Modifier
-                                        .size(34.dp)
-                                        .clip(CircleShape)
-                                        .background(Color(activeProfile.avatarColorHex)),
-                                    contentAlignment = Alignment.Center
-                                ) {
-                                    Text(
-                                        text = activeProfile.name.firstOrNull()?.uppercaseChar()?.toString() ?: "G",
-                                        color = Color.White,
-                                        fontSize = 15.sp,
-                                        fontWeight = FontWeight.Bold
-                                    )
-                                }
-                                Text(
-                                    text = "Profiles & PIN Lock · ${activeProfile.name} ($profileCount total)",
-                                    color = Color.White,
-                                    fontSize = 17.sp,
-                                    fontWeight = FontWeight.SemiBold
-                                )
-                            }
-                            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                if (activeProfile.isKids) {
-                                    HubBadge(
-                                        text = "KIDS MODE",
-                                        tint = Color(0x337CE8A8),
-                                        borderTint = Color(0x777CE8A8),
-                                        textColor = HubTokens.AccentSuccess
-                                    )
-                                }
-                                HubBadge(
-                                    text = if (activeProfile.hasPin) "PIN Locked" else "No PIN",
-                                    tint = if (activeProfile.hasPin) Color(0x33FFCF7D) else Color(0x28FFFFFF),
-                                    borderTint = if (activeProfile.hasPin) Color(0x88FFCF7D) else Color(0x44FFFFFF),
-                                    textColor = if (activeProfile.hasPin) HubTokens.AccentWarn else HubTokens.TextMuted
-                                )
-                            }
-                        }
-
-                        Text(
-                            text = if (activeProfile.hasOwnRdKey) {
-                                "Using Personal Key for this profile · Optional personal key per profile"
-                            } else {
-                                "Using Household Key (safe on this Wi-Fi) · Optional personal key per profile"
-                            },
-                            color = HubTokens.TextSecondary,
-                            fontSize = 13.sp
-                        )
-
-                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                            HubGlassPill(
-                                label = "Switch / Add Profile",
-                                icon = Icons.Rounded.Groups,
-                                selected = true,
-                                onClick = onOpenProfilePicker
-                            )
-                            HubGlassPill(
-                                label = if (activeProfile.isKids) "Kids Mode: ON" else "Kids Mode: OFF",
-                                icon = Icons.Rounded.ChildCare,
-                                selected = activeProfile.isKids,
-                                accentBorder = if (activeProfile.isKids) HubTokens.AccentSuccess.copy(alpha = 0.7f) else null,
-                                onClick = onToggleActiveKidsMode
-                            )
-                            if (activeProfile.hasPin) {
-                                HubGlassPill(
-                                    label = "Clear PIN",
-                                    icon = Icons.Rounded.LockOpen,
-                                    accentBorder = HubTokens.AccentWarn.copy(alpha = 0.65f),
-                                    onClick = { onSetActiveProfilePin(null) },
-                                    modifier = Modifier.focusRequester(pinPillFocus)
-                                )
-                            } else {
-                                HubGlassPill(
-                                    label = "Set 4-Digit PIN",
-                                    icon = Icons.Rounded.Lock,
-                                    onClick = { showSetPinModal = true },
-                                    modifier = Modifier.focusRequester(pinPillFocus)
-                                )
-                            }
-                            if (activeProfile.id != "default") {
-                                HubGlassPill(
-                                    label = "Delete Profile",
-                                    icon = Icons.Rounded.DeleteOutline,
-                                    accentBorder = HubTokens.AccentDanger.copy(alpha = 0.55f),
-                                    onClick = onDeleteActiveProfile
-                                )
-                            }
-                        }
-                    }
-                }
-            }
-
-            // 3. TV HDR Profile Selector (Samsung HDR10+ vs Dolby Vision TV)
-            item(key = "hdr_profile") {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(20.dp))
-                        .background(HubTokens.GlassFill)
-                        .border(1.dp, HubTokens.GlassBorder, RoundedCornerShape(20.dp))
-                        .padding(22.dp),
-                    verticalArrangement = Arrangement.spacedBy(12.dp)
-                ) {
                     Text(
-                        text = "TV HDR Profile (${if (creds.tvSupportsDolbyVision) "Dolby Vision TV" else "Samsung HDR10+"})",
+                        text = "Settings",
                         color = Color.White,
-                        fontSize = 17.sp,
-                        fontWeight = FontWeight.SemiBold
+                        fontSize = 28.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        letterSpacing = (-0.3).sp
                     )
-                    Text(
-                        text = "Samsung TVs prioritize HDR10+ / HDR10+DV hybrid streams and avoid DV-only releases (no green/purple tint). Enable Dolby Vision TV if your display natively supports DV.",
-                        color = HubTokens.TextSecondary,
-                        fontSize = 13.sp
-                    )
-                    Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                        HubGlassPill(
-                            label = "Samsung HDR10+",
-                            icon = Icons.Rounded.Tv,
-                            selected = !creds.tvSupportsDolbyVision,
-                            onClick = { onSelectDolbyVision(false) }
-                        )
-                        HubGlassPill(
-                            label = "Dolby Vision TV",
-                            icon = Icons.Rounded.HighQuality,
-                            selected = creds.tvSupportsDolbyVision,
-                            onClick = { onSelectDolbyVision(true) }
-                        )
-                    }
                 }
+
+                HubGlassPill(
+                    label = "Order Magnet (QR)",
+                    icon = Icons.Rounded.QrCode2,
+                    accentBorder = Color(0x77FFFFFF),
+                    onClick = {
+                        onStartLanServer()
+                        showOrderQrModal = true
+                    },
+                    modifier = Modifier.focusRequester(orderQrPillFocus)
+                )
             }
 
-            // 3b. Hide CAM / Screener Streams Toggle
-            item(key = "hide_cam_streams") {
+            // 2-Column TV Settings Layout: Left Sidebar (240.dp) + Right Obsidian Glass Pane
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(1f),
+                horizontalArrangement = Arrangement.spacedBy(24.dp)
+            ) {
+                // Left Sidebar (4 focused category pills — zero endless scrolling)
                 Column(
                     modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(20.dp))
-                        .background(HubTokens.GlassFill)
-                        .border(1.dp, HubTokens.GlassBorder, RoundedCornerShape(20.dp))
-                        .padding(22.dp),
-                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                        .width(240.dp)
+                        .fillMaxHeight(),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    Text(
-                        text = "Hide CAM / Screener Streams (${if (creds.hideCamStreams) "On" else "Off"})",
-                        color = Color.White,
-                        fontSize = 17.sp,
-                        fontWeight = FontWeight.SemiBold
-                    )
-                    Text(
-                        text = "Filters out low-quality CAM, HDCAM, Telesync (TS), and Telecine (TC) releases from Smart Play and stream lists. When Off, CAM streams are still pushed to the bottom and labeled with a warning.",
-                        color = HubTokens.TextSecondary,
-                        fontSize = 13.sp
-                    )
-                    Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                        HubGlassPill(
-                            label = "Hide CAMs",
-                            icon = Icons.Rounded.VisibilityOff,
-                            selected = creds.hideCamStreams,
-                            accentBorder = if (creds.hideCamStreams) HubTokens.AccentSuccess.copy(alpha = 0.7f) else null,
-                            onClick = { onSelectHideCamStreams(true) }
-                        )
-                        HubGlassPill(
-                            label = "Show with ⚠ CAM Warning",
-                            icon = Icons.Rounded.Warning,
-                            selected = !creds.hideCamStreams,
-                            onClick = { onSelectHideCamStreams(false) }
-                        )
-                    }
-                }
-            }
-
-            // 4. Preferred Subtitle Language Selector
-            item(key = "subtitle_lang") {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(20.dp))
-                        .background(HubTokens.GlassFill)
-                        .border(1.dp, HubTokens.GlassBorder, RoundedCornerShape(20.dp))
-                        .padding(22.dp),
-                    verticalArrangement = Arrangement.spacedBy(12.dp)
-                ) {
-                    Text(
-                        text = "Preferred Subtitle Language (${creds.preferredSubtitleLang.uppercase()})",
-                        color = Color.White,
-                        fontSize = 17.sp,
-                        fontWeight = FontWeight.SemiBold
-                    )
-                    Text(
-                        text = "Used automatically by SubDL & OpenSubtitles when starting Smart Play.",
-                        color = HubTokens.TextSecondary,
-                        fontSize = 13.sp
-                    )
-                    LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        items(SUBTITLE_LANGS, key = { it.first }) { (code, name) ->
-                            HubGlassPill(
-                                label = "$name (${code.uppercase()})",
-                                selected = creds.preferredSubtitleLang.equals(code, ignoreCase = true),
-                                onClick = { onSelectSubtitleLang(code) }
-                            )
-                        }
-                    }
-                }
-            }
-
-            // 5. Watch Region Selector
-            item(key = "watch_region") {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(20.dp))
-                        .background(HubTokens.GlassFill)
-                        .border(1.dp, HubTokens.GlassBorder, RoundedCornerShape(20.dp))
-                        .padding(22.dp),
-                    verticalArrangement = Arrangement.spacedBy(12.dp)
-                ) {
-                    Text(
-                        text = "Streaming Provider Region (${creds.watchRegion})",
-                        color = Color.White,
-                        fontSize = 17.sp,
-                        fontWeight = FontWeight.SemiBold
-                    )
-                    Text(
-                        text = "Used for Netflix, Disney+, Apple TV+, Max, Hulu, Prime Video & Paramount+ catalogs.",
-                        color = HubTokens.TextSecondary,
-                        fontSize = 13.sp
-                    )
-                    LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        items(WATCH_REGIONS, key = { it }) { region ->
-                            HubGlassPill(
-                                label = region,
-                                selected = creds.watchRegion.equals(region, ignoreCase = true),
-                                onClick = { onSelectRegion(region) }
-                            )
-                        }
-                    }
-                }
-            }
-
-            // 5b. App Updates Card (GitHub Releases 1-Click Auto-Updater)
-            item(key = "app_updates_card") {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(20.dp))
-                        .background(HubTokens.GlassFill)
-                        .border(1.dp, HubTokens.GlassBorder, RoundedCornerShape(20.dp))
-                        .padding(22.dp),
-                    verticalArrangement = Arrangement.spacedBy(12.dp)
-                ) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text(
-                            text = "App Updates (v$currentAppVersion)",
-                            color = Color.White,
-                            fontSize = 17.sp,
-                            fontWeight = FontWeight.SemiBold
-                        )
-                        if (availableUpdate != null) {
-                            HubBadge(
-                                text = "v${availableUpdate.versionName} Available",
-                                tint = Color(0x337CE8A8),
-                                borderTint = Color(0x777CE8A8),
-                                textColor = HubTokens.AccentSuccess
-                            )
-                        }
-                    }
-
-                    Text(
-                        text = when {
-                            updateDownloadProgress != null -> "Downloading GlassPlayer v${availableUpdate?.versionName}... $updateDownloadProgress%"
-                            availableUpdate != null -> availableUpdate.releaseNotes.takeIf { it.isNotBlank() }?.take(180)
-                                ?: "A newer GlassPlayer release (v${availableUpdate.versionName}) is ready to install."
-                            isCheckingUpdate -> "Checking GitHub Releases for updates..."
-                            else -> "Check GitHub Releases for the latest GlassPlayer APK update."
-                        },
-                        color = HubTokens.TextSecondary,
-                        fontSize = 13.sp,
-                        lineHeight = 18.sp
-                    )
-
-                    if (updateDownloadProgress != null) {
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(6.dp)
-                                .clip(RoundedCornerShape(999.dp))
-                                .background(Color.White.copy(alpha = 0.2f))
-                        ) {
-                            Box(
+                    SettingsCategory.entries.forEach { category ->
+                        key(category.name) {
+                            SidebarCategoryItem(
+                                category = category,
+                                selected = selectedCategory == category,
                                 modifier = Modifier
-                                    .fillMaxHeight()
-                                    .fillMaxWidth((updateDownloadProgress / 100f).coerceIn(0.03f, 1f))
-                                    .clip(RoundedCornerShape(999.dp))
-                                    .background(HubTokens.AccentSuccess)
+                                    .focusRequester(sidebarRequesters.getValue(category))
+                                    .focusProperties { right = activeRightPaneFocus },
+                                onFocused = { selectedCategory = category },
+                                onClick = {
+                                    selectedCategory = category
+                                    runCatching { activeRightPaneFocus.requestFocus() }
+                                }
                             )
                         }
                     }
 
-                    Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                        if (availableUpdate != null && updateDownloadProgress == null) {
-                            HubGlassPill(
-                                label = "Update to v${availableUpdate.versionName}",
-                                icon = Icons.Rounded.SystemUpdate,
-                                selected = true,
-                                accentBorder = HubTokens.AccentSuccess.copy(alpha = 0.8f),
-                                onClick = onInstallUpdate
-                            )
-                        }
-                        HubGlassPill(
-                            label = if (isCheckingUpdate) "Checking..." else "Check for Update",
-                            icon = Icons.Rounded.Refresh,
-                            onClick = onCheckForUpdate
+                    Spacer(modifier = Modifier.weight(1f))
+
+                    // Subtle version watermark at bottom of sidebar
+                    Text(
+                        text = "GlassPlayer v$currentAppVersion",
+                        color = HubTokens.TextMuted,
+                        fontSize = 12.sp,
+                        modifier = Modifier.padding(start = 14.dp, bottom = 6.dp)
+                    )
+                }
+
+                // Right Detail Pane (spacious obsidian glass panel)
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxHeight()
+                        .clip(RoundedCornerShape(22.dp))
+                        .background(HubTokens.GlassFill)
+                        .border(1.dp, HubTokens.GlassBorder, RoundedCornerShape(22.dp))
+                ) {
+                    when (selectedCategory) {
+                        SettingsCategory.SETUP_QR -> SetupQrPane(
+                            state = state,
+                            creds = creds,
+                            openAiKeyTestStatus = openAiKeyTestStatus,
+                            isTestingOpenAiKey = isTestingOpenAiKey,
+                            firstFocusRequester = setupFirstFocus,
+                            leftSidebarFocus = activeSidebarFocus,
+                            onTestOpenAiKey = onTestOpenAiKey
+                        )
+
+                        SettingsCategory.PROFILES_PIN -> ProfilesPinPane(
+                            profiles = profiles,
+                            activeProfile = activeProfile,
+                            addProfileFocus = addProfilePillFocus,
+                            pinPillFocus = pinPillFocus,
+                            leftSidebarFocus = activeSidebarFocus,
+                            onOpenCreateProfile = { showCreateProfileModal = true },
+                            onOpenProfilePicker = onOpenProfilePicker,
+                            onOpenSetPin = { showSetPinModal = true },
+                            onRemovePin = { onSetActiveProfilePin(null) },
+                            onToggleActiveKidsMode = onToggleActiveKidsMode,
+                            onDeleteActiveProfile = onDeleteActiveProfile
+                        )
+
+                        SettingsCategory.ACCOUNTS_ADDONS -> AccountsAddonsPane(
+                            state = state,
+                            creds = creds,
+                            rdAccountInfo = rdAccountInfo,
+                            addonHealth = addonHealth,
+                            isCheckingAddons = isCheckingAddons,
+                            firstFocusRequester = accountsFirstFocus,
+                            leftSidebarFocus = activeSidebarFocus,
+                            onStartRdAuth = onStartRdAuth,
+                            onDisconnectRd = onDisconnectRd,
+                            onStartTraktAuth = onStartTraktAuth,
+                            onDisconnectTrakt = onDisconnectTrakt,
+                            onRecheckAddons = onRecheckAddons
+                        )
+
+                        SettingsCategory.PLAYBACK_APP -> PlaybackAppPane(
+                            creds = creds,
+                            currentAppVersion = currentAppVersion,
+                            availableUpdate = availableUpdate,
+                            isCheckingUpdate = isCheckingUpdate,
+                            updateDownloadProgress = updateDownloadProgress,
+                            firstFocusRequester = playbackFirstFocus,
+                            leftSidebarFocus = activeSidebarFocus,
+                            onSelectDolbyVision = onSelectDolbyVision,
+                            onSelectSubtitleLang = onSelectSubtitleLang,
+                            onSelectHideCamStreams = onSelectHideCamStreams,
+                            onSelectRegion = onSelectRegion,
+                            onCheckForUpdate = onCheckForUpdate,
+                            onInstallUpdate = onInstallUpdate
                         )
                     }
-                }
-            }
-
-            // 6. Legal & TMDB Attribution Footer
-            item(key = "legal_attribution_footer") {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 6.dp, vertical = 6.dp),
-                    verticalArrangement = Arrangement.spacedBy(4.dp)
-                ) {
-                    Text(
-                        text = "GlassPlayer is a clean media player and does not host or provide content. Users are solely responsible for the cloud accounts and third-party addons they connect.",
-                        color = HubTokens.TextMuted,
-                        fontSize = 12.sp,
-                        lineHeight = 17.sp
-                    )
-                    Text(
-                        text = "This product uses the TMDB API but is not endorsed or certified by TMDB.",
-                        color = HubTokens.TextMuted,
-                        fontSize = 12.sp,
-                        lineHeight = 17.sp
-                    )
                 }
             }
         }
@@ -872,9 +324,23 @@ fun HubSettingsScreen(
             )
         }
 
+        if (showCreateProfileModal) {
+            CreateProfileModal(
+                onCreate = { name, colorHex, isKids ->
+                    onCreateProfile(name, colorHex, isKids)
+                    showCreateProfileModal = false
+                },
+                onDismiss = { showCreateProfileModal = false }
+            )
+        }
+
         if (showSetPinModal && activeProfile != null) {
             PinEntryModal(
-                title = "Set 4-Digit PIN for ${activeProfile.name}",
+                title = if (activeProfile.hasPin) {
+                    "Change 4-Digit PIN for ${activeProfile.name}"
+                } else {
+                    "Set 4-Digit PIN for ${activeProfile.name}"
+                },
                 subtitle = "Choose a 4-digit PIN to lock this profile.",
                 onSubmitPin = { entered ->
                     onSetActiveProfilePin(entered)
@@ -887,11 +353,1052 @@ fun HubSettingsScreen(
 }
 
 @Composable
-private fun StatusBadge(label: String, active: Boolean) {
+private fun SidebarCategoryItem(
+    category: SettingsCategory,
+    selected: Boolean,
+    modifier: Modifier = Modifier,
+    onFocused: () -> Unit,
+    onClick: () -> Unit
+) {
+    var focused by remember { mutableStateOf(false) }
+    val bg = when {
+        focused -> HubTokens.GlassFillFocused
+        selected -> Color(0xCC1E2432)
+        else -> Color(0x66111318)
+    }
+    val borderColor = when {
+        focused -> HubTokens.GlassBorderFocused
+        selected -> Color(0x88FFFFFF)
+        else -> HubTokens.GlassBorder
+    }
+
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(16.dp))
+            .background(bg)
+            .border(if (focused) 2.dp else 1.dp, borderColor, RoundedCornerShape(16.dp))
+            .onFocusChanged { state ->
+                focused = state.isFocused
+                if (state.isFocused) onFocused()
+            }
+            .clickable(onClick = onClick)
+            .padding(horizontal = 16.dp, vertical = 14.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        Icon(
+            imageVector = category.icon,
+            contentDescription = category.title,
+            tint = if (focused || selected) Color.White else HubTokens.TextSecondary,
+            modifier = Modifier.size(22.dp)
+        )
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = category.title,
+                color = if (focused || selected) Color.White else HubTokens.TextSecondary,
+                fontSize = 15.sp,
+                fontWeight = if (focused || selected) FontWeight.SemiBold else FontWeight.Medium,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            Text(
+                text = category.subtitle,
+                color = HubTokens.TextMuted,
+                fontSize = 11.sp,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+    }
+}
+
+@OptIn(ExperimentalComposeUiApi::class)
+@Composable
+private fun SetupQrPane(
+    state: HubSettingsUiState,
+    creds: HubCredentials,
+    openAiKeyTestStatus: String?,
+    isTestingOpenAiKey: Boolean,
+    firstFocusRequester: FocusRequester,
+    leftSidebarFocus: FocusRequester,
+    onTestOpenAiKey: () -> Unit
+) {
+    LazyColumn(
+        modifier = Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(28.dp),
+        verticalArrangement = Arrangement.spacedBy(22.dp)
+    ) {
+        item(key = "setup_header") {
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text(
+                    text = "Setup & QR",
+                    color = Color.White,
+                    fontSize = 22.sp,
+                    fontWeight = FontWeight.SemiBold
+                )
+                Text(
+                    text = "Scan with your phone on the same Wi-Fi to paste API keys and addon URLs without typing on TV.",
+                    color = HubTokens.TextSecondary,
+                    fontSize = 13.sp
+                )
+            }
+        }
+
+        item(key = "setup_qr_row") {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(18.dp))
+                    .background(HubTokens.BgSurface.copy(alpha = 0.72f))
+                    .border(1.dp, HubTokens.GlassBorder, RoundedCornerShape(18.dp))
+                    .padding(22.dp),
+                horizontalArrangement = Arrangement.spacedBy(24.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                if (!state.lanServerUrl.isNullOrBlank()) {
+                    QrCodeCard(content = state.lanServerUrl, size = 160.dp)
+                }
+
+                Column(
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    Text(
+                        text = "Phone LAN Config URL",
+                        color = HubTokens.TextMuted,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Medium
+                    )
+                    Text(
+                        text = state.lanServerUrl
+                            ?: state.lanServerError
+                            ?: "Starting local server on port 8765...",
+                        color = if (state.lanServerError != null) HubTokens.AccentDanger else HubTokens.AccentSuccess,
+                        fontSize = 16.sp,
+                        fontFamily = FontFamily.Monospace,
+                        fontWeight = FontWeight.SemiBold
+                    )
+
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        CompactStatusPill("RD", creds.hasRdAuth)
+                        CompactStatusPill("TMDB", creds.hasTmdbKey)
+                        CompactStatusPill("OpenAI", creds.hasOpenAiKey)
+                        CompactStatusPill("SubDL", creds.hasSubdlKey)
+                        CompactStatusPill(
+                            label = if (creds.scraperBaseUrls.isEmpty()) "Addons" else "${creds.scraperBaseUrls.size} Addons",
+                            active = creds.scraperBaseUrls.isNotEmpty()
+                        )
+                    }
+                }
+            }
+        }
+
+        item(key = "openai_key_diagnostics") {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(18.dp))
+                    .background(HubTokens.BgSurface.copy(alpha = 0.72f))
+                    .border(1.dp, HubTokens.GlassBorder, RoundedCornerShape(18.dp))
+                    .padding(20.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text(
+                            text = "OpenAI Voice & AI Key",
+                            color = Color.White,
+                            fontSize = 16.sp,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                        Text(
+                            text = "Verify your OpenAI key directly against api.openai.com/v1/models.",
+                            color = HubTokens.TextSecondary,
+                            fontSize = 12.sp
+                        )
+                    }
+
+                    HubGlassPill(
+                        label = if (isTestingOpenAiKey) "Testing..." else "Test OpenAI Key",
+                        icon = Icons.Rounded.VpnKey,
+                        selected = true,
+                        onClick = onTestOpenAiKey,
+                        modifier = Modifier
+                            .focusRequester(firstFocusRequester)
+                            .focusProperties { left = leftSidebarFocus }
+                    )
+                }
+
+                if (!openAiKeyTestStatus.isNullOrBlank()) {
+                    val isVerified = openAiKeyTestStatus.contains("verified", ignoreCase = true)
+                    val isPending = openAiKeyTestStatus.startsWith("Testing", ignoreCase = true)
+                    val statusColor = when {
+                        isVerified -> HubTokens.AccentSuccess
+                        isPending -> HubTokens.TextSecondary
+                        else -> HubTokens.AccentDanger
+                    }
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(statusColor.copy(alpha = 0.12f))
+                            .border(1.dp, statusColor.copy(alpha = 0.45f), RoundedCornerShape(12.dp))
+                            .padding(horizontal = 14.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Icon(
+                            imageVector = if (isVerified) Icons.Rounded.CheckCircle else Icons.Rounded.Info,
+                            contentDescription = null,
+                            tint = statusColor,
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Text(
+                            text = openAiKeyTestStatus,
+                            color = statusColor,
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.Medium
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalComposeUiApi::class)
+@Composable
+private fun ProfilesPinPane(
+    profiles: List<UserProfile>,
+    activeProfile: UserProfile?,
+    addProfileFocus: FocusRequester,
+    pinPillFocus: FocusRequester,
+    leftSidebarFocus: FocusRequester,
+    onOpenCreateProfile: () -> Unit,
+    onOpenProfilePicker: () -> Unit,
+    onOpenSetPin: () -> Unit,
+    onRemovePin: () -> Unit,
+    onToggleActiveKidsMode: () -> Unit,
+    onDeleteActiveProfile: () -> Unit
+) {
+    val displayProfiles = remember(profiles, activeProfile) {
+        if (profiles.isNotEmpty()) profiles else listOfNotNull(activeProfile)
+    }
+
+    LazyColumn(
+        modifier = Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(28.dp),
+        verticalArrangement = Arrangement.spacedBy(20.dp)
+    ) {
+        item(key = "profiles_header") {
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text(
+                    text = "Profiles & PIN",
+                    color = Color.White,
+                    fontSize = 22.sp,
+                    fontWeight = FontWeight.SemiBold
+                )
+                Text(
+                    text = "All profiles on this home Wi-Fi share your Household RD key safely.",
+                    color = HubTokens.TextSecondary,
+                    fontSize = 13.sp
+                )
+            }
+        }
+
+        // All Profiles Strip
+        item(key = "profiles_list") {
+            LazyRow(
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                items(displayProfiles, key = { it.id }) { profile ->
+                    val isActive = activeProfile?.id == profile.id
+                    Row(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(16.dp))
+                            .background(
+                                if (isActive) Color(0x33242D3F) else HubTokens.BgSurface.copy(alpha = 0.72f)
+                            )
+                            .border(
+                                width = if (isActive) 1.5.dp else 1.dp,
+                                color = if (isActive) HubTokens.AccentSuccess.copy(alpha = 0.75f) else HubTokens.GlassBorder,
+                                shape = RoundedCornerShape(16.dp)
+                            )
+                            .padding(horizontal = 14.dp, vertical = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(38.dp)
+                                .clip(CircleShape)
+                                .background(Color(profile.avatarColorHex)),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                text = profile.name.firstOrNull()?.uppercaseChar()?.toString() ?: "G",
+                                color = Color.White,
+                                fontSize = 16.sp,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+                        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Text(
+                                text = profile.name,
+                                color = Color.White,
+                                fontSize = 15.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                if (isActive) {
+                                    HubBadge(
+                                        text = "Active",
+                                        tint = Color(0x337CE8A8),
+                                        borderTint = Color(0x667CE8A8),
+                                        textColor = HubTokens.AccentSuccess
+                                    )
+                                }
+                                if (profile.isKids) {
+                                    HubBadge(
+                                        text = "KIDS",
+                                        tint = Color(0x337CE8A8),
+                                        borderTint = Color(0x777CE8A8),
+                                        textColor = HubTokens.AccentSuccess
+                                    )
+                                }
+                                if (profile.hasPin) {
+                                    HubBadge(
+                                        text = "🔒 PIN",
+                                        tint = Color(0x33FFCF7D),
+                                        borderTint = Color(0x88FFCF7D),
+                                        textColor = HubTokens.AccentWarn
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // Direct 1-Click Profile Actions
+        item(key = "profiles_primary_actions") {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(18.dp))
+                    .background(HubTokens.BgSurface.copy(alpha = 0.72f))
+                    .border(1.dp, HubTokens.GlassBorder, RoundedCornerShape(18.dp))
+                    .padding(20.dp),
+                verticalArrangement = Arrangement.spacedBy(14.dp)
+            ) {
+                Text(
+                    text = if (activeProfile != null) "Manage ${activeProfile.name}" else "Manage Profiles",
+                    color = Color.White,
+                    fontSize = 16.sp,
+                    fontWeight = FontWeight.SemiBold
+                )
+
+                // Row 1: Add & Switch
+                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    HubGlassPill(
+                        label = "+ Add Profile",
+                        icon = Icons.Rounded.Add,
+                        selected = true,
+                        onClick = onOpenCreateProfile,
+                        modifier = Modifier
+                            .focusRequester(addProfileFocus)
+                            .focusProperties { left = leftSidebarFocus }
+                    )
+                    HubGlassPill(
+                        label = "Switch Profile",
+                        icon = Icons.Rounded.Groups,
+                        onClick = onOpenProfilePicker
+                    )
+                }
+
+                // Row 2: PIN Controls
+                if (activeProfile != null) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        HubGlassPill(
+                            label = if (activeProfile.hasPin) "Change 4-Digit PIN" else "Set 4-Digit PIN",
+                            icon = Icons.Rounded.Lock,
+                            onClick = onOpenSetPin,
+                            modifier = Modifier
+                                .focusRequester(pinPillFocus)
+                                .focusProperties { left = leftSidebarFocus }
+                        )
+                        if (activeProfile.hasPin) {
+                            HubGlassPill(
+                                label = "Remove PIN",
+                                icon = Icons.Rounded.LockOpen,
+                                accentBorder = HubTokens.AccentWarn.copy(alpha = 0.65f),
+                                onClick = onRemovePin
+                            )
+                        }
+                    }
+
+                    // Row 3: Kids Mode & Delete Profile
+                    Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        HubGlassPill(
+                            label = if (activeProfile.isKids) "Kids Mode: On" else "Kids Mode: Off",
+                            icon = Icons.Rounded.ChildCare,
+                            selected = activeProfile.isKids,
+                            accentBorder = if (activeProfile.isKids) HubTokens.AccentSuccess.copy(alpha = 0.75f) else null,
+                            onClick = onToggleActiveKidsMode,
+                            modifier = Modifier.focusProperties { left = leftSidebarFocus }
+                        )
+                        if (activeProfile.id != "default") {
+                            HubGlassPill(
+                                label = "Delete Profile",
+                                icon = Icons.Rounded.DeleteOutline,
+                                accentBorder = HubTokens.AccentDanger.copy(alpha = 0.55f),
+                                onClick = onDeleteActiveProfile
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalComposeUiApi::class)
+@Composable
+private fun AccountsAddonsPane(
+    state: HubSettingsUiState,
+    creds: HubCredentials,
+    rdAccountInfo: RdAccountInfo?,
+    addonHealth: List<AddonHealthStatus>,
+    isCheckingAddons: Boolean,
+    firstFocusRequester: FocusRequester,
+    leftSidebarFocus: FocusRequester,
+    onStartRdAuth: () -> Unit,
+    onDisconnectRd: () -> Unit,
+    onStartTraktAuth: () -> Unit,
+    onDisconnectTrakt: () -> Unit,
+    onRecheckAddons: () -> Unit
+) {
+    LazyColumn(
+        modifier = Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(28.dp),
+        verticalArrangement = Arrangement.spacedBy(18.dp)
+    ) {
+        item(key = "accounts_header") {
+            Text(
+                text = "Accounts & Addons",
+                color = Color.White,
+                fontSize = 22.sp,
+                fontWeight = FontWeight.SemiBold
+            )
+        }
+
+        // Real-Debrid Card
+        item(key = "rd_card") {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(18.dp))
+                    .background(HubTokens.BgSurface.copy(alpha = 0.72f))
+                    .border(1.dp, HubTokens.GlassBorder, RoundedCornerShape(18.dp))
+                    .padding(20.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = "Real-Debrid",
+                        color = Color.White,
+                        fontSize = 17.sp,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        if (rdAccountInfo != null) {
+                            val isLow = !rdAccountInfo.isPremium || rdAccountInfo.daysRemaining <= 5
+                            HubBadge(
+                                text = if (!rdAccountInfo.isPremium || rdAccountInfo.daysRemaining <= 0) "Expired" else "${rdAccountInfo.daysRemaining}d left",
+                                tint = if (isLow) Color(0x33FFCF7D) else Color(0x337CE8A8),
+                                borderTint = if (isLow) Color(0x88FFCF7D) else Color(0x667CE8A8),
+                                textColor = if (isLow) HubTokens.AccentWarn else HubTokens.AccentSuccess
+                            )
+                        }
+                        if (creds.hasBackupRdKey) {
+                            HubBadge(
+                                text = "Backup Key",
+                                tint = Color(0x337CE8A8),
+                                borderTint = Color(0x667CE8A8),
+                                textColor = HubTokens.AccentSuccess
+                            )
+                        }
+                        CompactStatusPill(
+                            label = if (creds.hasRdAuth && creds.rdRefreshToken.isNullOrBlank()) "API Key" else "OAuth2",
+                            active = creds.hasRdAuth
+                        )
+                    }
+                }
+
+                val rdCode = state.rdDeviceCode
+                if (rdCode != null) {
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(16.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        QrCodeCard(
+                            content = rdCode.directVerificationUrl ?: rdCode.verificationUrl,
+                            size = 116.dp
+                        )
+                        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Text("Device Code", color = HubTokens.TextMuted, fontSize = 12.sp)
+                            Text(
+                                text = rdCode.userCode,
+                                color = Color.White,
+                                fontSize = 24.sp,
+                                fontFamily = FontFamily.Monospace,
+                                fontWeight = FontWeight.Bold
+                            )
+                            Text(
+                                text = rdCode.verificationUrl,
+                                color = HubTokens.TextSecondary,
+                                fontSize = 12.sp
+                            )
+                        }
+                    }
+                } else {
+                    Text(
+                        text = if (creds.hasRdAuth) {
+                            "Connected for instant cached 4K streaming & RD Cloud."
+                        } else {
+                            "Connect via Device Code QR below, or paste your API Key in Setup & QR."
+                        },
+                        color = HubTokens.TextSecondary,
+                        fontSize = 13.sp
+                    )
+                }
+
+                if (!state.rdStatusMessage.isNullOrBlank()) {
+                    Text(
+                        text = state.rdStatusMessage,
+                        color = HubTokens.AccentWarn,
+                        fontSize = 12.sp
+                    )
+                }
+
+                Text(
+                    text = "All profiles on your home Wi-Fi can share one key. Avoid streaming from two different networks (like home Wi-Fi + cellular/VPN) at the same time.",
+                    color = HubTokens.TextMuted,
+                    fontSize = 12.sp,
+                    lineHeight = 16.sp
+                )
+
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    if (creds.hasRdAuth) {
+                        HubGlassPill(
+                            label = "Disconnect",
+                            icon = Icons.Rounded.LinkOff,
+                            accentBorder = HubTokens.AccentDanger.copy(alpha = 0.5f),
+                            onClick = onDisconnectRd,
+                            modifier = Modifier
+                                .focusRequester(firstFocusRequester)
+                                .focusProperties { left = leftSidebarFocus }
+                        )
+                    } else {
+                        HubGlassPill(
+                            label = if (state.isPollingRd) "Waiting for Approval..." else "Connect Real-Debrid",
+                            icon = Icons.Rounded.QrCode2,
+                            selected = true,
+                            onClick = onStartRdAuth,
+                            modifier = Modifier
+                                .focusRequester(firstFocusRequester)
+                                .focusProperties { left = leftSidebarFocus }
+                        )
+                    }
+                }
+            }
+        }
+
+        // Trakt Sync Card
+        item(key = "trakt_card") {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(18.dp))
+                    .background(HubTokens.BgSurface.copy(alpha = 0.72f))
+                    .border(1.dp, HubTokens.GlassBorder, RoundedCornerShape(18.dp))
+                    .padding(20.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = "Trakt Sync",
+                        color = Color.White,
+                        fontSize = 17.sp,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        CompactStatusPill("App Keys", creds.hasTraktClientCreds)
+                        CompactStatusPill("Sync", creds.hasTraktAuth)
+                    }
+                }
+
+                val traktCode = state.traktDeviceCode
+                if (traktCode != null) {
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(16.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        QrCodeCard(content = traktCode.verificationUrl, size = 116.dp)
+                        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Text("Activate Code", color = HubTokens.TextMuted, fontSize = 12.sp)
+                            Text(
+                                text = traktCode.userCode,
+                                color = Color.White,
+                                fontSize = 24.sp,
+                                fontFamily = FontFamily.Monospace,
+                                fontWeight = FontWeight.Bold
+                            )
+                            Text(
+                                text = traktCode.verificationUrl,
+                                color = HubTokens.TextSecondary,
+                                fontSize = 12.sp
+                            )
+                        }
+                    }
+                } else {
+                    Text(
+                        text = when {
+                            creds.hasTraktAuth -> "Scrobbling & Continue Watching sync active."
+                            creds.hasTraktClientCreds -> "Trakt App keys configured. Connect to pair."
+                            else -> "Add Trakt Client ID & Secret via Setup & QR first, then pair here."
+                        },
+                        color = HubTokens.TextSecondary,
+                        fontSize = 13.sp
+                    )
+                }
+
+                if (!state.traktStatusMessage.isNullOrBlank()) {
+                    Text(
+                        text = state.traktStatusMessage,
+                        color = HubTokens.AccentWarn,
+                        fontSize = 12.sp
+                    )
+                }
+
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    if (creds.hasTraktAuth) {
+                        HubGlassPill(
+                            label = "Disconnect",
+                            icon = Icons.Rounded.LinkOff,
+                            accentBorder = HubTokens.AccentDanger.copy(alpha = 0.5f),
+                            onClick = onDisconnectTrakt,
+                            modifier = Modifier.focusProperties { left = leftSidebarFocus }
+                        )
+                    } else {
+                        HubGlassPill(
+                            label = if (state.isPollingTrakt) "Waiting..." else "Connect Trakt",
+                            icon = Icons.Rounded.Sync,
+                            onClick = onStartTraktAuth,
+                            modifier = Modifier.focusProperties { left = leftSidebarFocus }
+                        )
+                    }
+                }
+            }
+        }
+
+        // Connected Addons Card
+        item(key = "addons_card") {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(18.dp))
+                    .background(HubTokens.BgSurface.copy(alpha = 0.72f))
+                    .border(1.dp, HubTokens.GlassBorder, RoundedCornerShape(18.dp))
+                    .padding(20.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = "Connected Addons (${creds.scraperBaseUrls.size})",
+                        color = Color.White,
+                        fontSize = 17.sp,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                    HubGlassPill(
+                        label = if (isCheckingAddons) "Checking..." else "Refresh Health",
+                        icon = Icons.Rounded.Refresh,
+                        onClick = onRecheckAddons,
+                        modifier = Modifier.focusProperties { left = leftSidebarFocus }
+                    )
+                }
+
+                if (creds.scraperBaseUrls.isEmpty()) {
+                    Text(
+                        text = "No addons configured yet. Add Stremio-compatible addon URLs via Setup & QR.",
+                        color = HubTokens.TextSecondary,
+                        fontSize = 13.sp
+                    )
+                } else {
+                    creds.scraperBaseUrls.forEach { url ->
+                        key(url) {
+                            val status = addonHealth.firstOrNull {
+                                it.baseUrl.trimEnd('/').equals(url.trimEnd('/'), ignoreCase = true)
+                            }
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(9.dp)
+                                        .clip(CircleShape)
+                                        .background(
+                                            when {
+                                                status == null -> HubTokens.TextMuted
+                                                status.isHealthy -> HubTokens.AccentSuccess
+                                                else -> HubTokens.AccentDanger
+                                            }
+                                        )
+                                )
+                                Text(
+                                    text = status?.name?.takeIf { it.isNotBlank() } ?: url,
+                                    color = Color.White,
+                                    fontSize = 13.sp,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f)
+                                )
+                                val latencyLabel = when {
+                                    status == null -> if (isCheckingAddons) "checking..." else "—"
+                                    status.isHealthy -> "${status.latencyMs}ms"
+                                    else -> "offline (${status.latencyMs}ms)"
+                                }
+                                Text(
+                                    text = latencyLabel,
+                                    color = when {
+                                        status == null -> HubTokens.TextMuted
+                                        status.isHealthy -> HubTokens.AccentSuccess
+                                        else -> HubTokens.AccentDanger
+                                    },
+                                    fontSize = 12.sp,
+                                    fontFamily = FontFamily.Monospace
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalComposeUiApi::class)
+@Composable
+private fun PlaybackAppPane(
+    creds: HubCredentials,
+    currentAppVersion: String,
+    availableUpdate: AppUpdateInfo?,
+    isCheckingUpdate: Boolean,
+    updateDownloadProgress: Int?,
+    firstFocusRequester: FocusRequester,
+    leftSidebarFocus: FocusRequester,
+    onSelectDolbyVision: (Boolean) -> Unit,
+    onSelectSubtitleLang: (String) -> Unit,
+    onSelectHideCamStreams: (Boolean) -> Unit,
+    onSelectRegion: (String) -> Unit,
+    onCheckForUpdate: () -> Unit,
+    onInstallUpdate: () -> Unit
+) {
+    LazyColumn(
+        modifier = Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(28.dp),
+        verticalArrangement = Arrangement.spacedBy(18.dp)
+    ) {
+        item(key = "playback_header") {
+            Text(
+                text = "Playback & App",
+                color = Color.White,
+                fontSize = 22.sp,
+                fontWeight = FontWeight.SemiBold
+            )
+        }
+
+        // TV HDR Profile
+        item(key = "hdr_profile") {
+            SettingsRowSection(
+                title = "TV HDR Profile",
+                subtitle = "Samsung HDR10+ avoids DV-only green/purple tint; enable Dolby Vision TV for native DV displays."
+            ) {
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    HubGlassPill(
+                        label = "Samsung HDR10+",
+                        icon = Icons.Rounded.Tv,
+                        selected = !creds.tvSupportsDolbyVision,
+                        onClick = { onSelectDolbyVision(false) },
+                        modifier = Modifier
+                            .focusRequester(firstFocusRequester)
+                            .focusProperties { left = leftSidebarFocus }
+                    )
+                    HubGlassPill(
+                        label = "Dolby Vision TV",
+                        icon = Icons.Rounded.HighQuality,
+                        selected = creds.tvSupportsDolbyVision,
+                        onClick = { onSelectDolbyVision(true) }
+                    )
+                }
+            }
+        }
+
+        // Preferred Subtitle Language
+        item(key = "subtitle_lang") {
+            SettingsRowSection(
+                title = "Preferred Subtitle Language (${creds.preferredSubtitleLang.uppercase()})",
+                subtitle = "Used automatically by SubDL & OpenSubtitles on Smart Play."
+            ) {
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    itemsIndexed(SUBTITLE_LANGS, key = { _, item -> item.first }) { idx, (code, name) ->
+                        HubGlassPill(
+                            label = "$name (${code.uppercase()})",
+                            selected = creds.preferredSubtitleLang.equals(code, ignoreCase = true),
+                            onClick = { onSelectSubtitleLang(code) },
+                            horizontalPadding = 14.dp,
+                            verticalPadding = 8.dp,
+                            modifier = if (idx == 0) {
+                                Modifier.focusProperties { left = leftSidebarFocus }
+                            } else {
+                                Modifier
+                            }
+                        )
+                    }
+                }
+            }
+        }
+
+        // Hide CAM / Screener Streams
+        item(key = "hide_cam_streams") {
+            SettingsRowSection(
+                title = "Hide CAM / Screener Streams (${if (creds.hideCamStreams) "On" else "Off"})",
+                subtitle = "Filter low-quality CAM, TS, and Telecine releases from Smart Play and stream lists."
+            ) {
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    HubGlassPill(
+                        label = "Hide CAMs",
+                        icon = Icons.Rounded.VisibilityOff,
+                        selected = creds.hideCamStreams,
+                        accentBorder = if (creds.hideCamStreams) HubTokens.AccentSuccess.copy(alpha = 0.7f) else null,
+                        onClick = { onSelectHideCamStreams(true) },
+                        modifier = Modifier.focusProperties { left = leftSidebarFocus }
+                    )
+                    HubGlassPill(
+                        label = "Show with ⚠ CAM Warning",
+                        icon = Icons.Rounded.Warning,
+                        selected = !creds.hideCamStreams,
+                        onClick = { onSelectHideCamStreams(false) }
+                    )
+                }
+            }
+        }
+
+        // Watch Region
+        item(key = "watch_region") {
+            SettingsRowSection(
+                title = "Watch Region (${creds.watchRegion})",
+                subtitle = "Streaming provider catalogs for Netflix, Disney+, Apple TV+, Max & Prime Video."
+            ) {
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    itemsIndexed(WATCH_REGIONS, key = { _, region -> region }) { idx, region ->
+                        HubGlassPill(
+                            label = region,
+                            selected = creds.watchRegion.equals(region, ignoreCase = true),
+                            onClick = { onSelectRegion(region) },
+                            horizontalPadding = 14.dp,
+                            verticalPadding = 8.dp,
+                            modifier = if (idx == 0) {
+                                Modifier.focusProperties { left = leftSidebarFocus }
+                            } else {
+                                Modifier
+                            }
+                        )
+                    }
+                }
+            }
+        }
+
+        // App Updates
+        item(key = "app_updates") {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(18.dp))
+                    .background(HubTokens.BgSurface.copy(alpha = 0.72f))
+                    .border(1.dp, HubTokens.GlassBorder, RoundedCornerShape(18.dp))
+                    .padding(18.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = "App Updates (v$currentAppVersion)",
+                        color = Color.White,
+                        fontSize = 16.sp,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                    if (availableUpdate != null) {
+                        HubBadge(
+                            text = "v${availableUpdate.versionName} Available",
+                            tint = Color(0x337CE8A8),
+                            borderTint = Color(0x777CE8A8),
+                            textColor = HubTokens.AccentSuccess
+                        )
+                    }
+                }
+
+                Text(
+                    text = when {
+                        updateDownloadProgress != null -> "Downloading GlassPlayer v${availableUpdate?.versionName}... $updateDownloadProgress%"
+                        availableUpdate != null -> availableUpdate.releaseNotes.takeIf { it.isNotBlank() }?.take(160)
+                            ?: "GlassPlayer v${availableUpdate.versionName} is ready to install."
+                        isCheckingUpdate -> "Checking GitHub Releases..."
+                        else -> "Check GitHub Releases for the latest GlassPlayer APK."
+                    },
+                    color = HubTokens.TextSecondary,
+                    fontSize = 12.sp,
+                    lineHeight = 17.sp
+                )
+
+                if (updateDownloadProgress != null) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(6.dp)
+                            .clip(RoundedCornerShape(999.dp))
+                            .background(Color.White.copy(alpha = 0.2f))
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxHeight()
+                                .fillMaxWidth((updateDownloadProgress / 100f).coerceIn(0.03f, 1f))
+                                .clip(RoundedCornerShape(999.dp))
+                                .background(HubTokens.AccentSuccess)
+                        )
+                    }
+                }
+
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    val hasInstall = availableUpdate != null && updateDownloadProgress == null
+                    if (hasInstall) {
+                        HubGlassPill(
+                            label = "Install Update (v${availableUpdate!!.versionName})",
+                            icon = Icons.Rounded.SystemUpdate,
+                            selected = true,
+                            accentBorder = HubTokens.AccentSuccess.copy(alpha = 0.8f),
+                            onClick = onInstallUpdate,
+                            modifier = Modifier.focusProperties { left = leftSidebarFocus }
+                        )
+                    }
+                    HubGlassPill(
+                        label = if (isCheckingUpdate) "Checking..." else "Check for Updates",
+                        icon = Icons.Rounded.Refresh,
+                        onClick = onCheckForUpdate,
+                        modifier = if (!hasInstall) {
+                            Modifier.focusProperties { left = leftSidebarFocus }
+                        } else {
+                            Modifier
+                        }
+                    )
+                }
+            }
+        }
+
+        // Muted BYO-source & TMDB Attribution Footer
+        item(key = "legal_footer") {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 4.dp, vertical = 2.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                Text(
+                    text = "GlassPlayer is a BYO-source media player and does not host or provide content. Users are responsible for the accounts and addons they connect.",
+                    color = HubTokens.TextMuted,
+                    fontSize = 11.sp,
+                    lineHeight = 16.sp
+                )
+                Text(
+                    text = "This product uses the TMDB API but is not endorsed or certified by TMDB.",
+                    color = HubTokens.TextMuted,
+                    fontSize = 11.sp,
+                    lineHeight = 16.sp
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun SettingsRowSection(
+    title: String,
+    subtitle: String,
+    content: @Composable () -> Unit
+) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(18.dp))
+            .background(HubTokens.BgSurface.copy(alpha = 0.72f))
+            .border(1.dp, HubTokens.GlassBorder, RoundedCornerShape(18.dp))
+            .padding(18.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        Text(
+            text = title,
+            color = Color.White,
+            fontSize = 16.sp,
+            fontWeight = FontWeight.SemiBold
+        )
+        Text(
+            text = subtitle,
+            color = HubTokens.TextSecondary,
+            fontSize = 12.sp,
+            lineHeight = 17.sp
+        )
+        content()
+    }
+}
+
+@Composable
+private fun CompactStatusPill(label: String, active: Boolean) {
     HubBadge(
-        text = if (active) "$label: Connected" else "$label: Not Set",
-        tint = if (active) Color(0x337CE8A8) else Color(0x28FFFFFF),
-        borderTint = if (active) Color(0x667CE8A8) else Color(0x44FFFFFF),
+        text = if (active) "$label ✓" else label,
+        tint = if (active) Color(0x337CE8A8) else Color(0x22FFFFFF),
+        borderTint = if (active) Color(0x667CE8A8) else Color(0x38FFFFFF),
         textColor = if (active) HubTokens.AccentSuccess else HubTokens.TextMuted
     )
 }

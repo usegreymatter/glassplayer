@@ -205,8 +205,12 @@ class HardeningEdgeCaseTest {
     @Test
     fun openAiErrorMapperSanitizesRawJsonAndRejectsShortWav() = runBlocking {
         assertEquals(
-            "Invalid OpenAI API key. Check your key in Settings.",
+            "Invalid OpenAI API key: Incorrect API key",
             OpenAiVoiceClient.mapErrorMessage(401, """{"error":{"message":"Incorrect API key","type":"invalid_request_error"}}""")
+        )
+        assertEquals(
+            "Invalid OpenAI API key. Check your key in Settings.",
+            OpenAiVoiceClient.mapErrorMessage(401, "")
         )
         assertEquals(
             "OpenAI rate limit reached. Please try again in a moment.",

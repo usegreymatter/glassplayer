@@ -13,6 +13,7 @@ import com.glassplayer.tv.hub.data.TmdbClient
 import com.glassplayer.tv.hub.data.WatchProgressEntry
 import com.glassplayer.tv.hub.data.WatchProgressStore
 import com.glassplayer.tv.hub.data.WatchlistItem
+import com.glassplayer.tv.hub.voice.OpenAiVoiceClient
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -612,6 +613,58 @@ class HubV34FeatureTest {
 
             val searchKids = tmdb.searchMulti("Nemo", kidsMode = true)
             assertEquals(listOf("Finding Nemo"), searchKids.map { it.title })
+        }
+    }
+
+    @Test
+    fun openAiTestApiKeyTrimsQuotesAndReportsExact401Diagnostics() = runBlocking {
+        var lastAuth: String? = null
+        var lastPath: String? = null
+        LocalMockServer { method, path, authHeader, _ ->
+            lastPath = "$method $path"
+            lastAuth = authHeader
+            when (authHeader) {
+                "Bearer sk-valid-key-123" -> MockResponse(200, """{"data":[{"id":"gpt-4.1-mini"}]}""")
+                else -> MockResponse(
+                    401,
+                    """{"error":{"message":"Incorrect API key provided: sk-bad***","type":"invalid_request_error"}}"""
+                )
+            }
+        }.use { server ->
+            // Accidental quotes, spaces, and newlines should be trimmed cleanly
+            val okClient = OpenAiVoiceClient(
+                apiKeyProvider = { "  \"sk-valid-key-123\"\n " },
+                baseUrl = server.baseUrl
+            )
+            val okResult = okClient.testApiKey()
+            assertTrue("Expected key verification success, got: $okResult", okResult.isSuccess)
+            assertEquals("OpenAI API key verified ✓", okResult.getOrNull())
+            assertEquals("GET /models", lastPath)
+            assertEquals("Bearer sk-valid-key-123", lastAuth)
+
+            // Invalid key should surface OpenAI's parsed error.message
+            val badClient = OpenAiVoiceClient(
+                apiKeyProvider = { "'sk-bad-key'" },
+                baseUrl = server.baseUrl
+            )
+            val badResult = badClient.testApiKey()
+            assertTrue("Expected failure on 401", badResult.isFailure)
+            val ex = badResult.exceptionOrNull() as? OpenAiVoiceClient.OpenAiApiException
+            assertNotNull("Expected OpenAiApiException", ex)
+            assertEquals(401, ex!!.statusCode)
+            assertTrue(
+                "Expected parsed OpenAI 401 error message, got: ${ex.message}",
+                ex.message.orEmpty().contains("Invalid OpenAI API key: Incorrect API key provided")
+            )
+            assertEquals("Bearer sk-bad-key", lastAuth)
+
+            // Blank key should fail fast without throwing unhandled exception
+            val emptyClient = OpenAiVoiceClient(
+                apiKeyProvider = { "  \"\"  " },
+                baseUrl = server.baseUrl
+            )
+            val emptyResult = emptyClient.testApiKey()
+            assertTrue(emptyResult.isFailure)
         }
     }
 
