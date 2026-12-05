@@ -1,0 +1,102 @@
+package com.glassplayer.tv.hub.data
+
+import android.annotation.SuppressLint
+import android.content.Context
+import android.net.Uri
+import androidx.tvprovider.media.tv.TvContractCompat
+import androidx.tvprovider.media.tv.WatchNextProgram
+
+/**
+ * Safe wrapper around Google TV / Android TV's `WatchNextProgram` provider.
+ * All ContentResolver calls are wrapped in `runCatching` so non-Google-TV devices
+ * and JVM unit tests never crash.
+ */
+object WatchNextPublisher {
+
+    fun buildDeepLinkUri(mediaType: String, tmdbId: Int): Uri =
+        Uri.parse("glassplayer://detail/${mediaType.lowercase()}/$tmdbId")
+
+    fun buildInternalProviderId(mediaType: String, tmdbId: Int): String =
+        "${mediaType.lowercase()}:$tmdbId"
+
+    @SuppressLint("RestrictedApi")
+    fun publishWatchNext(context: Context, entry: WatchProgressEntry): Boolean = runCatching {
+        if (entry.isCompleted) {
+            return@runCatching removeWatchNext(context, entry.tmdbId, entry.mediaType)
+        }
+        val appContext = context.applicationContext
+        val resolver = appContext.contentResolver
+        val providerId = buildInternalProviderId(entry.mediaType, entry.tmdbId)
+
+        val builder = WatchNextProgram.Builder()
+            .setType(
+                if (entry.mediaType.equals("tv", ignoreCase = true)) {
+                    TvContractCompat.WatchNextPrograms.TYPE_TV_EPISODE
+                } else {
+                    TvContractCompat.WatchNextPrograms.TYPE_MOVIE
+                }
+            )
+            .setWatchNextType(TvContractCompat.WatchNextPrograms.WATCH_NEXT_TYPE_CONTINUE)
+            .setLastEngagementTimeUtcMillis(entry.updatedAtMs)
+            .setTitle(entry.title)
+            .setIntentUri(buildDeepLinkUri(entry.mediaType, entry.tmdbId))
+            .setInternalProviderId(providerId)
+
+        if (entry.mediaType.equals("tv", ignoreCase = true)) {
+            entry.season?.let { builder.setSeasonNumber(it) }
+            entry.episode?.let { builder.setEpisodeNumber(it) }
+            entry.episodeTitle?.takeIf { it.isNotBlank() }?.let { builder.setEpisodeTitle(it) }
+        }
+        if (entry.durationMs > 0L) {
+            builder.setDurationMillis(entry.durationMs.coerceAtMost(Int.MAX_VALUE.toLong()).toInt())
+        }
+        if (entry.positionMs > 0L) {
+            builder.setLastPlaybackPositionMillis(entry.positionMs.coerceAtMost(Int.MAX_VALUE.toLong()).toInt())
+        }
+        val artUrl = tmdbImageUrl(entry.backdropPath ?: entry.posterPath, "w780")
+        if (!artUrl.isNullOrBlank()) {
+            builder.setPosterArtUri(Uri.parse(artUrl))
+        }
+
+        val values = builder.build().toContentValues()
+        val existingId = findExistingProgramId(appContext, providerId)
+        if (existingId != null) {
+            val uri = TvContractCompat.buildWatchNextProgramUri(existingId)
+            resolver.update(uri, values, null, null) > 0
+        } else {
+            resolver.insert(TvContractCompat.WatchNextPrograms.CONTENT_URI, values) != null
+        }
+    }.getOrDefault(false)
+
+    fun removeWatchNext(context: Context, tmdbId: Int, mediaType: String): Boolean = runCatching {
+        val appContext = context.applicationContext
+        val providerId = buildInternalProviderId(mediaType, tmdbId)
+        val existingId = findExistingProgramId(appContext, providerId) ?: return@runCatching true
+        val uri = TvContractCompat.buildWatchNextProgramUri(existingId)
+        appContext.contentResolver.delete(uri, null, null) > 0
+    }.getOrDefault(false)
+
+    private fun findExistingProgramId(context: Context, internalProviderId: String): Long? {
+        val projection = arrayOf(
+            TvContractCompat.WatchNextPrograms._ID,
+            TvContractCompat.WatchNextPrograms.COLUMN_INTERNAL_PROVIDER_ID
+        )
+        context.contentResolver.query(
+            TvContractCompat.WatchNextPrograms.CONTENT_URI,
+            projection,
+            null,
+            null,
+            null
+        )?.use { cursor ->
+            val idIdx = cursor.getColumnIndex(TvContractCompat.WatchNextPrograms._ID)
+            val providerIdx = cursor.getColumnIndex(TvContractCompat.WatchNextPrograms.COLUMN_INTERNAL_PROVIDER_ID)
+            if (idIdx < 0 || providerIdx < 0) return null
+            while (cursor.moveToNext()) {
+                if (cursor.getString(providerIdx) == internalProviderId) {
+                    return cursor.getLong(idIdx)
+                }
+            }
+        }
+        return null
+    }
+}

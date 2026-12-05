@@ -1,7 +1,9 @@
 package com.glassplayer.tv.hub.ui
 
 import android.content.Context
+import android.content.Intent
 import android.net.Uri
+import androidx.core.content.FileProvider
 import com.glassplayer.tv.EngineHandoff
 import com.glassplayer.tv.MediaChapter
 import com.glassplayer.tv.MediaRequest
@@ -63,6 +65,7 @@ sealed interface HubRoute {
     ) : HubRoute
     data object Cloud : HubRoute
     data object Settings : HubRoute
+    data object Profiles : HubRoute
     data class Player(val session: HubPlaybackSession) : HubRoute
 }
 
@@ -148,12 +151,18 @@ class HubViewModel(context: Context) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
 
     val keyStore = SecureKeyStore(appContext)
+    val profileStore = ProfileStore(appContext, keyStore)
+    val updateChecker = AppUpdateChecker()
     val tmdbClient = TmdbClient(keyStore)
     val realDebridClient = RealDebridClient(keyStore)
     val scraperClient = StreamScraperClient(keyStore)
     val subtitleClient = SubtitleDownloadClient(appContext, keyStore)
     val watchProgressStore = WatchProgressStore(appContext)
     val introDbClient = IntroDbClient()
+
+    val currentAppVersion: String = runCatching {
+        appContext.packageManager.getPackageInfo(appContext.packageName, 0).versionName
+    }.getOrNull()?.takeIf { it.isNotBlank() } ?: "3.4.0"
 
     private val openAiClient = OpenAiVoiceClient(apiKeyProvider = { keyStore.getOpenAiApiKey().orEmpty() })
     private val sceneJumpResolver = SceneJumpResolver(
@@ -185,6 +194,10 @@ class HubViewModel(context: Context) {
     private var radarCheckJob: Job? = null
     private var newEpisodeCheckJob: Job? = null
     private var explainEndingJob: Job? = null
+    private var rdAccountJob: Job? = null
+    private var addonHealthJob: Job? = null
+    private var updateCheckJob: Job? = null
+    private var updateDownloadJob: Job? = null
     private var lastNewEpisodeCheckAtMs: Long = 0L
     private var lastNewEpisodeCheckKey: String = ""
     private val shownSurpriseIds = LinkedHashSet<Int>()
@@ -251,6 +264,41 @@ class HubViewModel(context: Context) {
     private val _surprisePick = MutableStateFlow<MediaItemMeta?>(null)
     val surprisePick: StateFlow<MediaItemMeta?> = _surprisePick.asStateFlow()
 
+    private val _profiles = MutableStateFlow<List<UserProfile>>(emptyList())
+    val profiles: StateFlow<List<UserProfile>> = _profiles.asStateFlow()
+
+    private val _activeProfile = MutableStateFlow(
+        UserProfile(id = "default", name = "Main", avatarColorHex = 0xFF4A90E2L)
+    )
+    val activeProfile: StateFlow<UserProfile> = _activeProfile.asStateFlow()
+
+    private val _showProfilePickerOnLaunch = MutableStateFlow(false)
+    val showProfilePickerOnLaunch: StateFlow<Boolean> = _showProfilePickerOnLaunch.asStateFlow()
+
+    private val _rdAccountInfo = MutableStateFlow<RdAccountInfo?>(null)
+    val rdAccountInfo: StateFlow<RdAccountInfo?> = _rdAccountInfo.asStateFlow()
+
+    private val _addonHealth = MutableStateFlow<List<AddonHealthStatus>>(emptyList())
+    val addonHealth: StateFlow<List<AddonHealthStatus>> = _addonHealth.asStateFlow()
+
+    private val _isCheckingAddons = MutableStateFlow(false)
+    val isCheckingAddons: StateFlow<Boolean> = _isCheckingAddons.asStateFlow()
+
+    private val _availableUpdate = MutableStateFlow<AppUpdateInfo?>(null)
+    val availableUpdate: StateFlow<AppUpdateInfo?> = _availableUpdate.asStateFlow()
+
+    private val _updateDismissed = MutableStateFlow(false)
+    val updateDismissed: StateFlow<Boolean> = _updateDismissed.asStateFlow()
+
+    private val _isCheckingUpdate = MutableStateFlow(false)
+    val isCheckingUpdate: StateFlow<Boolean> = _isCheckingUpdate.asStateFlow()
+
+    private val _updateDownloadProgress = MutableStateFlow<Int?>(null)
+    val updateDownloadProgress: StateFlow<Int?> = _updateDownloadProgress.asStateFlow()
+
+    private val _hiddenKeys = MutableStateFlow<Set<String>>(emptySet())
+    val hiddenKeys: StateFlow<Set<String>> = _hiddenKeys.asStateFlow()
+
     private val voiceDelegate = object : VoiceHubDelegate {
         override suspend fun searchTitles(
             query: String,
@@ -258,7 +306,7 @@ class HubViewModel(context: Context) {
             yearHint: Int?,
             animatedHint: Boolean?
         ): List<VoiceMediaCandidate> {
-            val raw = runCatching { tmdbClient.searchMulti(query) }.getOrDefault(emptyList())
+            val raw = runCatching { tmdbClient.searchMulti(query, kidsMode = _activeProfile.value.isKids) }.getOrDefault(emptyList())
             val filtered = when (mediaType) {
                 MediaKind.MOVIE -> raw.filter { it.isMovie }.ifEmpty { raw }
                 MediaKind.TV -> raw.filter { it.isTv }.ifEmpty { raw }
@@ -343,7 +391,8 @@ class HubViewModel(context: Context) {
                     minYear = minYear,
                     maxYear = maxYear,
                     maxRuntimeMin = maxRuntimeMin,
-                    withOriginalLanguage = originalLanguage
+                    withOriginalLanguage = originalLanguage,
+                    kidsMode = _activeProfile.value.isKids
                 )
             }.getOrDefault(emptyList())
             return items.take(20).mapIndexed { idx, item ->
@@ -423,7 +472,17 @@ class HubViewModel(context: Context) {
     val voiceState: StateFlow<VoiceSessionState> = voiceController.state
 
     init {
+        val loadedProfiles = profileStore.getProfiles()
+        val active = profileStore.getActiveProfile()
+        _profiles.value = loadedProfiles
+        _activeProfile.value = active
+        watchProgressStore.setActiveProfileId(active.id)
+        if (loadedProfiles.size > 1) {
+            _showProfilePickerOnLaunch.value = true
+            navigateTo(HubRoute.Profiles)
+        }
         refreshHome()
+        checkForAppUpdate(forceRefresh = false)
     }
 
     // --- Navigation ---
@@ -446,9 +505,268 @@ class HubViewModel(context: Context) {
             HubRoute.Home -> refreshContinueWatchingAndCreds()
             is HubRoute.Detail -> loadDetails(route.meta)
             HubRoute.Cloud -> refreshCloudTorrents()
-            HubRoute.Settings -> refreshCredentials()
+            HubRoute.Settings -> {
+                refreshCredentials()
+                checkAddonsHealth()
+            }
+            HubRoute.Profiles -> {
+                _profiles.value = profileStore.getProfiles()
+                _activeProfile.value = profileStore.getActiveProfile()
+            }
             HubRoute.Search -> Unit
             else -> Unit
+        }
+    }
+
+    fun openDeepLink(mediaType: String, tmdbId: Int) {
+        val normalized = if (mediaType.equals("tv", ignoreCase = true)) "tv" else "movie"
+        _showProfilePickerOnLaunch.value = false
+        navigateTo(
+            HubRoute.Detail(
+                MediaItemMeta(
+                    tmdbId = tmdbId,
+                    mediaType = normalized,
+                    title = "Loading..."
+                )
+            )
+        )
+    }
+
+    // --- Multi-Profile, PIN Lock & Kids Mode ---
+
+    fun dismissProfilePickerOnLaunch() {
+        _showProfilePickerOnLaunch.value = false
+        if (_currentRoute.value == HubRoute.Profiles) {
+            navigateTo(HubRoute.Home)
+        }
+    }
+
+    fun switchProfile(profileId: String, pinAttempt: String? = null): Boolean {
+        val target = profileStore.getProfiles().firstOrNull { it.id == profileId } ?: return false
+        if (target.hasPin) {
+            val attempt = pinAttempt?.trim().orEmpty()
+            if (attempt.length != 4 || !profileStore.verifyPin(target.id, attempt)) {
+                return false
+            }
+        }
+        val switched = profileStore.setActiveProfile(target.id) ?: return false
+        watchProgressStore.setActiveProfileId(switched.id)
+        realDebridClient.clearAllCaches()
+        providerPicksCache.clear()
+        shownSurpriseIds.clear()
+        lastNewEpisodeCheckAtMs = 0L
+        lastNewEpisodeCheckKey = ""
+        _rdAccountInfo.value = null
+        _newEpisodeBadges.value = emptyMap()
+        _profiles.value = profileStore.getProfiles()
+        _activeProfile.value = switched
+        _showProfilePickerOnLaunch.value = false
+        _homeState.update {
+            it.copy(
+                trendingMovies = emptyList(),
+                trendingShows = emptyList(),
+                providerPicks = emptyList(),
+                heroMeta = null,
+                isOfflineCache = false
+            )
+        }
+        navigateTo(HubRoute.Home)
+        refreshHome()
+        refreshCredentials()
+        showToast("Switched to ${switched.name}")
+        return true
+    }
+
+    fun createProfile(name: String, avatarColorHex: Long, isKids: Boolean): UserProfile {
+        val created = profileStore.createProfile(name, avatarColorHex, isKids)
+        _profiles.value = profileStore.getProfiles()
+        showToast("Created profile: ${created.name}")
+        return created
+    }
+
+    fun toggleProfileKidsMode(profileId: String) {
+        val current = profileStore.getProfiles().firstOrNull { it.id == profileId } ?: return
+        val updated = profileStore.updateProfile(profileId, isKids = !current.isKids) ?: return
+        _profiles.value = profileStore.getProfiles()
+        if (_activeProfile.value.id == updated.id) {
+            _activeProfile.value = updated
+            providerPicksCache.clear()
+            _homeState.update {
+                it.copy(
+                    trendingMovies = emptyList(),
+                    trendingShows = emptyList(),
+                    providerPicks = emptyList(),
+                    heroMeta = null
+                )
+            }
+            refreshHome()
+        }
+        showToast(if (updated.isKids) "${updated.name}: Kids Mode ON" else "${updated.name}: Kids Mode OFF")
+    }
+
+    fun setProfilePin(profileId: String, pin4Digits: String?) {
+        if (pin4Digits.isNullOrBlank()) {
+            profileStore.clearPin(profileId)
+            showToast("Profile PIN cleared")
+        } else {
+            runCatching { profileStore.setPin(profileId, pin4Digits) }
+                .onSuccess { showToast("4-digit PIN saved") }
+                .onFailure { showToast(it.message ?: "PIN must be 4 digits") }
+        }
+        _profiles.value = profileStore.getProfiles()
+        _activeProfile.value = profileStore.getActiveProfile()
+    }
+
+    fun setProfileRdKey(profileId: String, key: String?) {
+        keyStore.setProfileRdApiKey(profileId, key)
+        realDebridClient.clearAllCaches()
+        _profiles.value = profileStore.getProfiles()
+        _activeProfile.value = profileStore.getActiveProfile()
+        refreshCredentials()
+        showToast(if (key.isNullOrBlank()) "Using Household Real-Debrid key" else "Saved personal Real-Debrid key")
+    }
+
+    fun deleteProfile(profileId: String): Boolean {
+        val deleted = profileStore.deleteProfile(profileId)
+        if (!deleted) {
+            showToast("Main profile cannot be deleted")
+            return false
+        }
+        val active = profileStore.getActiveProfile()
+        watchProgressStore.setActiveProfileId(active.id)
+        realDebridClient.clearAllCaches()
+        providerPicksCache.clear()
+        _profiles.value = profileStore.getProfiles()
+        _activeProfile.value = active
+        refreshHome()
+        refreshCredentials()
+        showToast("Profile deleted · Active: ${active.name}")
+        return true
+    }
+
+    // --- Hidden / Not Interested Items ---
+
+    private fun isMetaHidden(meta: MediaItemMeta, hidden: Set<String>): Boolean {
+        val key = "${meta.mediaType.lowercase()}_${meta.tmdbId}"
+        return key in hidden
+    }
+
+    fun hideFromDiscovery(tmdbId: Int, mediaType: String) {
+        scope.launch(Dispatchers.IO) {
+            watchProgressStore.hideItem(tmdbId, mediaType)
+            val updatedHidden = watchProgressStore.getHiddenKeys()
+            withContext(Dispatchers.Main.immediate) {
+                _hiddenKeys.value = updatedHidden
+                _homeState.update { state ->
+                    val filteredMovies = state.trendingMovies.filterNot { isMetaHidden(it, updatedHidden) }
+                    val filteredShows = state.trendingShows.filterNot { isMetaHidden(it, updatedHidden) }
+                    val filteredPicks = state.providerPicks.filterNot { isMetaHidden(it, updatedHidden) }
+                    val nextHero = state.heroMeta?.takeUnless { isMetaHidden(it, updatedHidden) }
+                        ?: filteredMovies.firstOrNull()
+                        ?: filteredShows.firstOrNull()
+                    state.copy(
+                        trendingMovies = filteredMovies,
+                        trendingShows = filteredShows,
+                        providerPicks = filteredPicks,
+                        heroMeta = nextHero
+                    )
+                }
+                showToast("Hidden from discovery")
+                if ((_currentRoute.value as? HubRoute.Detail)?.meta?.tmdbId == tmdbId) {
+                    navigateBack()
+                }
+            }
+        }
+    }
+
+    // --- Real-Debrid Account Expiry, Addon Health & GitHub Auto-Updater ---
+
+    fun refreshRdAccountStatus(forceRefresh: Boolean = false) {
+        rdAccountJob?.cancel()
+        rdAccountJob = scope.launch(Dispatchers.IO) {
+            val hasRd = keyStore.getCredentials().hasRdAuth
+            if (!hasRd) {
+                withContext(Dispatchers.Main.immediate) { _rdAccountInfo.value = null }
+                return@launch
+            }
+            val result = realDebridClient.getAccountStatus(forceRefresh = forceRefresh)
+            result.onSuccess { info ->
+                withContext(Dispatchers.Main.immediate) { _rdAccountInfo.value = info }
+            }
+        }
+    }
+
+    fun checkAddonsHealth() {
+        addonHealthJob?.cancel()
+        addonHealthJob = scope.launch {
+            val urls = withContext(Dispatchers.IO) { keyStore.getCredentials().scraperBaseUrls }
+            if (urls.isEmpty()) {
+                _addonHealth.value = emptyList()
+                _isCheckingAddons.value = false
+                return@launch
+            }
+            _isCheckingAddons.value = true
+            val statuses = runCatching { scraperClient.checkAddonsHealth(urls) }.getOrDefault(emptyList())
+            _addonHealth.value = statuses
+            _isCheckingAddons.value = false
+        }
+    }
+
+    fun checkForAppUpdate(forceRefresh: Boolean = false) {
+        updateCheckJob?.cancel()
+        updateCheckJob = scope.launch {
+            _isCheckingUpdate.value = true
+            val result = updateChecker.checkForUpdate(currentAppVersion, forceRefresh = forceRefresh)
+            _isCheckingUpdate.value = false
+            result.onSuccess { info ->
+                _availableUpdate.value = info
+                if (info != null) {
+                    _updateDismissed.value = false
+                    if (forceRefresh) showToast("Update available: v${info.versionName}")
+                } else if (forceRefresh) {
+                    showToast("GlassPlayer v$currentAppVersion is up to date")
+                }
+            }.onFailure { err ->
+                if (forceRefresh) {
+                    showToast(err.message ?: "Could not check for updates")
+                }
+            }
+        }
+    }
+
+    fun dismissUpdateBanner() {
+        _updateDismissed.value = true
+    }
+
+    fun downloadAndInstallUpdate(context: Context) {
+        val info = _availableUpdate.value ?: return
+        if (updateDownloadJob?.isActive == true) return
+        updateDownloadJob = scope.launch {
+            _updateDownloadProgress.value = 0
+            val destFile = File(File(appContext.cacheDir, "updates"), "glassplayer-${info.versionName}.apk")
+            val result = updateChecker.downloadApk(info.apkDownloadUrl, destFile) { progress ->
+                _updateDownloadProgress.value = (progress * 100f).toInt().coerceIn(0, 100)
+            }
+            _updateDownloadProgress.value = null
+            result.onSuccess { apkFile ->
+                runCatching {
+                    val uri = FileProvider.getUriForFile(
+                        context,
+                        "${context.packageName}.fileprovider",
+                        apkFile
+                    )
+                    val installIntent = Intent(Intent.ACTION_VIEW).apply {
+                        setDataAndType(uri, "application/vnd.android.package-archive")
+                        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                    }
+                    context.startActivity(installIntent)
+                }.onFailure { err ->
+                    showToast("Installer error: ${err.message ?: "Allow unknown apps in Android TV Settings"}", 5_000L)
+                }
+            }.onFailure { err ->
+                showToast(err.message ?: "Update download failed")
+            }
         }
     }
 
@@ -519,6 +837,7 @@ class HubViewModel(context: Context) {
     fun removeContinueWatching(tmdbId: Int, mediaType: String) {
         scope.launch(Dispatchers.IO) {
             watchProgressStore.removeProgress(tmdbId, mediaType)
+            WatchNextPublisher.removeWatchNext(appContext, tmdbId, mediaType)
             val cw = watchProgressStore.getContinueWatching()
             withContext(Dispatchers.Main.immediate) {
                 _homeState.update { it.copy(continueWatching = cw) }
@@ -535,11 +854,14 @@ class HubViewModel(context: Context) {
             val cw = watchProgressStore.getContinueWatching()
             val wl = watchProgressStore.getWatchlist()
             val radar = watchProgressStore.getRadarItems()
+            val hidden = watchProgressStore.getHiddenKeys()
             withContext(Dispatchers.Main.immediate) {
                 _watchlist.value = wl
                 _radarItems.value = radar
+                _hiddenKeys.value = hidden
                 _homeState.update { it.copy(continueWatching = cw, credentials = creds) }
                 _settingsState.update { it.copy(credentials = creds) }
+                if (creds.hasRdAuth) refreshRdAccountStatus(forceRefresh = false)
             }
         }
     }
@@ -754,10 +1076,12 @@ class HubViewModel(context: Context) {
 
     fun pickSurprise() {
         val state = _homeState.value
+        val hidden = _hiddenKeys.value
         val watchedIds = state.continueWatching.mapTo(HashSet()) { it.tmdbId }
         val basePool = (state.trendingMovies + state.providerPicks.filter { it.isMovie })
+            .filterNot { isMetaHidden(it, hidden) }
             .distinctBy { it.tmdbId }
-            .ifEmpty { state.trendingShows.distinctBy { it.tmdbId } }
+            .ifEmpty { state.trendingShows.filterNot { isMetaHidden(it, hidden) }.distinctBy { it.tmdbId } }
 
         if (basePool.isEmpty()) {
             showToast("Catalog is still loading — try Surprise Me in a moment")
@@ -790,28 +1114,38 @@ class HubViewModel(context: Context) {
                 val cw = watchProgressStore.getContinueWatching()
                 val wl = watchProgressStore.getWatchlist()
                 val radar = watchProgressStore.getRadarItems()
+                val hidden = watchProgressStore.getHiddenKeys()
                 val cached = if (_homeState.value.trendingMovies.isEmpty() && _homeState.value.trendingShows.isEmpty()) {
                     runCatching { watchProgressStore.loadHomeCache()?.let { decodeHomeCacheJson(it) } }.getOrNull()
                 } else null
-                Pair(creds to radar, (cw to wl) to cached)
+                Triple(creds to radar, (cw to wl) to cached, hidden)
             }
             val (creds, radar) = hydrated.first
             val (cw, wl) = hydrated.second.first
             val cached = hydrated.second.second
+            val hidden = hydrated.third
+            val isKids = _activeProfile.value.isKids
 
             _watchlist.value = wl
             _radarItems.value = radar
+            _hiddenKeys.value = hidden
             _settingsState.update { it.copy(credentials = creds) }
             _homeState.update { state ->
                 val base = state.copy(continueWatching = cw, credentials = creds)
                 if (cached != null && (cached.movies.isNotEmpty() || cached.shows.isNotEmpty())) {
+                    val cMovies = cached.movies.filterNot { isMetaHidden(it, hidden) }
+                    val cShows = cached.shows.filterNot { isMetaHidden(it, hidden) }
                     base.copy(
-                        trendingMovies = cached.movies,
-                        trendingShows = cached.shows,
-                        heroMeta = base.heroMeta ?: cached.movies.firstOrNull() ?: cached.shows.firstOrNull(),
+                        trendingMovies = cMovies,
+                        trendingShows = cShows,
+                        heroMeta = base.heroMeta ?: cMovies.firstOrNull() ?: cShows.firstOrNull(),
                         isOfflineCache = true
                     )
                 } else base
+            }
+
+            if (creds.hasRdAuth) {
+                refreshRdAccountStatus(forceRefresh = false)
             }
 
             // Pull Trakt playback progress in background when Trakt is connected.
@@ -849,10 +1183,10 @@ class HubViewModel(context: Context) {
 
             _homeState.update { it.copy(isLoadingHome = true, hasNetworkError = false, errorMessage = null) }
             try {
-                val moviesDeferred = async(Dispatchers.IO) { tmdbClient.trending("movie", "week") }
-                val showsDeferred = async(Dispatchers.IO) { tmdbClient.trending("tv", "week") }
-                val movies = moviesDeferred.await()
-                val shows = showsDeferred.await()
+                val moviesDeferred = async(Dispatchers.IO) { tmdbClient.trending("movie", "week", kidsMode = isKids) }
+                val showsDeferred = async(Dispatchers.IO) { tmdbClient.trending("tv", "week", kidsMode = isKids) }
+                val movies = moviesDeferred.await().filterNot { isMetaHidden(it, _hiddenKeys.value) }
+                val shows = showsDeferred.await().filterNot { isMetaHidden(it, _hiddenKeys.value) }
                 _homeState.update { state ->
                     state.copy(
                         trendingMovies = movies,
@@ -936,15 +1270,17 @@ class HubViewModel(context: Context) {
             if (!creds.hasTmdbKey) return@launch
             val mediaType = _homeState.value.providerMediaType
             val region = creds.watchRegion
-            val cacheKey = "${provider.name}_${mediaType}_$region"
+            val isKids = _activeProfile.value.isKids
+            val cacheKey = "${provider.name}_${mediaType}_${region}_kids$isKids"
             val cached = providerPicksCache[cacheKey]
             if (cached != null) {
+                val visibleCached = cached.filterNot { isMetaHidden(it, _hiddenKeys.value) }
                 _homeState.update { state ->
                     state.copy(
-                        providerPicks = cached,
-                        providerPage = (cached.size / 20).coerceAtLeast(1),
-                        providerHasMore = cached.size >= 15,
-                        heroMeta = cached.firstOrNull() ?: state.heroMeta,
+                        providerPicks = visibleCached,
+                        providerPage = (visibleCached.size / 20).coerceAtLeast(1),
+                        providerHasMore = visibleCached.size >= 15,
+                        heroMeta = visibleCached.firstOrNull() ?: state.heroMeta,
                         isLoadingProvider = false
                     )
                 }
@@ -958,9 +1294,10 @@ class HubViewModel(context: Context) {
                     provider = provider,
                     mediaType = mediaType,
                     watchRegion = region,
-                    page = 1
+                    page = 1,
+                    kidsMode = isKids
                 )
-            }.getOrDefault(emptyList())
+            }.getOrDefault(emptyList()).filterNot { isMetaHidden(it, _hiddenKeys.value) }
             if (picks.isNotEmpty()) {
                 providerPicksCache[cacheKey] = picks
             }
@@ -992,20 +1329,22 @@ class HubViewModel(context: Context) {
         val region = state.credentials.watchRegion
         providerMoreJob = scope.launch {
             _homeState.update { it.copy(isLoadingMoreProvider = true) }
+            val isKids = _activeProfile.value.isKids
             val more = runCatching {
                 tmdbClient.discoverByProvider(
                     provider = provider,
                     mediaType = mediaType,
                     watchRegion = region,
-                    page = nextPage
+                    page = nextPage,
+                    kidsMode = isKids
                 )
-            }.getOrDefault(emptyList())
+            }.getOrDefault(emptyList()).filterNot { isMetaHidden(it, _hiddenKeys.value) }
             _homeState.update { current ->
                 if (current.selectedProvider != provider || current.providerMediaType != mediaType) {
                     return@update current.copy(isLoadingMoreProvider = false)
                 }
                 val merged = (current.providerPicks + more).distinctBy { "${it.mediaType}_${it.tmdbId}" }
-                val cacheKey = "${provider.name}_${mediaType}_$region"
+                val cacheKey = "${provider.name}_${mediaType}_${region}_kids$isKids"
                 if (merged.isNotEmpty()) providerPicksCache[cacheKey] = merged
                 current.copy(
                     providerPicks = merged,
@@ -1059,7 +1398,8 @@ class HubViewModel(context: Context) {
                     provider = provider,
                     mediaType = current.providerMediaType,
                     watchRegion = region,
-                    page = nextPage
+                    page = nextPage,
+                    kidsMode = _activeProfile.value.isKids
                 )
             }.getOrDefault(emptyList())
             updateCurrentPosterGrid { grid ->
@@ -1129,7 +1469,7 @@ class HubViewModel(context: Context) {
             delay(320)
             _searchState.update { it.copy(isSearching = true, errorMessage = null) }
             try {
-                val results = tmdbClient.searchMulti(trimmed)
+                val results = tmdbClient.searchMulti(trimmed, kidsMode = _activeProfile.value.isKids)
                 _searchState.update { it.copy(results = results, isSearching = false) }
             } catch (ce: CancellationException) {
                 throw ce
@@ -1152,14 +1492,16 @@ class HubViewModel(context: Context) {
         _searchState.update { it.copy(query = "", activeChip = label, isSearching = true, errorMessage = null) }
         searchJob = scope.launch {
             try {
+                val isKids = _activeProfile.value.isKids
                 val results = if (genreName == null) {
-                    tmdbClient.trending(mediaType, "week")
+                    tmdbClient.trending(mediaType, "week", kidsMode = isKids)
                 } else {
                     tmdbClient.discoverByProvider(
                         provider = StreamingProvider.ALL,
                         mediaType = mediaType,
                         watchRegion = keyStore.getWatchRegion(),
-                        genreName = genreName
+                        genreName = genreName,
+                        kidsMode = isKids
                     )
                 }
                 _searchState.update { it.copy(results = results, isSearching = false) }
@@ -1901,12 +2243,16 @@ class HubViewModel(context: Context) {
             computeNextEpisode(meta, season, episode)
         } else null
 
+        val subDelayKey = subtitleDelayMediaKey(meta, season, episode)
         val (saved, showTrackPref, tvSupportsDv) = withContext(Dispatchers.IO) {
             Triple(
                 watchProgressStore.getEntry(meta.tmdbId, meta.mediaType, season, episode),
                 watchProgressStore.getShowTrackPreference(meta.tmdbId),
                 keyStore.getTvSupportsDolbyVision()
             )
+        }
+        val savedSubDelaySec = withContext(Dispatchers.IO) {
+            subDelayKey?.let { watchProgressStore.getSubtitleDelay(it) } ?: 0.0
         }
         val resumeMs = if (saved != null && !saved.isCompleted && saved.positionMs > 15_000L) {
             saved.positionMs
@@ -1966,6 +2312,7 @@ class HubViewModel(context: Context) {
             availableSources = switchableSources,
             activeSourceId = activeSourceId,
             rankedCandidates = topRanked,
+            initialSubDelaySec = savedSubDelaySec,
             castMembers = xRayCast,
             preferredShowAudioLang = showTrackPref?.audioLang,
             preferredShowSubLang = showTrackPref?.subtitleLang,
@@ -2004,6 +2351,11 @@ class HubViewModel(context: Context) {
         )
         scope.launch(Dispatchers.IO) {
             watchProgressStore.upsertProgress(entry)
+            if (entry.isCompleted || ended) {
+                WatchNextPublisher.removeWatchNext(appContext, entry.tmdbId, entry.mediaType)
+            } else {
+                WatchNextPublisher.publishWatchNext(appContext, entry)
+            }
             val cw = watchProgressStore.getContinueWatching()
             val creds = keyStore.getCredentials()
             withContext(Dispatchers.Main.immediate) {
@@ -2016,6 +2368,22 @@ class HubViewModel(context: Context) {
                     creds = creds
                 )
             }
+        }
+    }
+
+    private fun subtitleDelayMediaKey(meta: MediaItemMeta?, season: Int?, episode: Int?): String? {
+        if (meta == null) return null
+        return if (meta.isTv && season != null && episode != null) {
+            "tv_${meta.tmdbId}_s${season}e${episode}"
+        } else {
+            "${meta.mediaType.lowercase()}_${meta.tmdbId}"
+        }
+    }
+
+    fun saveSubtitleDelay(session: HubPlaybackSession, delaySec: Double) {
+        val key = subtitleDelayMediaKey(session.meta, session.season, session.episode) ?: return
+        scope.launch(Dispatchers.IO) {
+            watchProgressStore.saveSubtitleDelay(key, delaySec)
         }
     }
 
@@ -2201,8 +2569,69 @@ class HubViewModel(context: Context) {
             withContext(Dispatchers.Main.immediate) {
                 _settingsState.update { it.copy(credentials = creds) }
                 _homeState.update { it.copy(credentials = creds) }
+                if (creds.hasRdAuth) {
+                    refreshRdAccountStatus(forceRefresh = false)
+                } else {
+                    _rdAccountInfo.value = null
+                }
             }
         }
+    }
+
+    private suspend fun handleRemotePlayFromPhone(rawQuery: String): Result<String> {
+        val query = rawQuery.trim()
+        if (query.isBlank()) {
+            return Result.failure(IllegalArgumentException("Enter a movie/show title, IMDb ID, or TMDB link."))
+        }
+        val creds = withContext(Dispatchers.IO) { keyStore.getCredentials() }
+        if (!creds.hasTmdbKey) {
+            return Result.failure(IllegalStateException("Add a TMDB API key in Settings first."))
+        }
+        val region = creds.watchRegion
+        val isKids = _activeProfile.value.isKids
+
+        // Support direct TMDB URLs: themoviedb.org/movie/12345 or /tv/12345
+        val tmdbUrlMatch = Regex("themoviedb\\.org/(movie|tv)/(\\d+)", RegexOption.IGNORE_CASE).find(query)
+        val imdbMatch = Regex("\\b(tt\\d{6,10})\\b", RegexOption.IGNORE_CASE).find(query)
+
+        val matchedMeta: MediaItemMeta? = when {
+            tmdbUrlMatch != null -> {
+                val type = tmdbUrlMatch.groupValues[1].lowercase()
+                val id = tmdbUrlMatch.groupValues[2].toIntOrNull()
+                if (id != null) {
+                    runCatching {
+                        if (type == "tv") tmdbClient.tvDetails(id, region).meta
+                        else tmdbClient.movieDetails(id, region).meta
+                    }.getOrNull()
+                } else null
+            }
+            imdbMatch != null -> {
+                val imdbId = imdbMatch.groupValues[1].lowercase()
+                runCatching {
+                    tmdbClient.searchMulti(imdbId, kidsMode = isKids).firstOrNull()
+                }.getOrNull()
+            }
+            else -> {
+                runCatching {
+                    tmdbClient.searchMulti(query, kidsMode = isKids).firstOrNull()
+                }.getOrNull()
+            }
+        }
+
+        if (matchedMeta == null) {
+            return Result.failure(IllegalStateException("No match found for \"$query\"."))
+        }
+
+        withContext(Dispatchers.Main.immediate) {
+            showToast("Sent from phone: ${matchedMeta.title}", 4_000L)
+            if (!matchedMeta.isTv && creds.hasRdAuth && creds.scraperBaseUrls.isNotEmpty()) {
+                navigateTo(HubRoute.Detail(matchedMeta))
+                smartPlay(matchedMeta)
+            } else {
+                navigateTo(HubRoute.Detail(matchedMeta))
+            }
+        }
+        return Result.success("Sent to TV: ${matchedMeta.title}")
     }
 
     fun startLanConfigServer() {
@@ -2243,8 +2672,10 @@ class HubViewModel(context: Context) {
                         _homeState.update { it.copy(credentials = updated) }
                         showToast("Settings saved from phone!")
                         refreshHome()
+                        checkAddonsHealth()
                     }
-                }
+                },
+                onRemotePlayRequest = { query -> handleRemotePlayFromPhone(query) }
             )
             try {
                 val url = server.start()
@@ -2664,6 +3095,10 @@ class HubViewModel(context: Context) {
         collectionJob?.cancel()
         radarCheckJob?.cancel()
         newEpisodeCheckJob?.cancel()
+        rdAccountJob?.cancel()
+        addonHealthJob?.cancel()
+        updateCheckJob?.cancel()
+        updateDownloadJob?.cancel()
         resolveJob?.cancel()
         stopLanConfigServer()
         voiceAudioCapture.stop()

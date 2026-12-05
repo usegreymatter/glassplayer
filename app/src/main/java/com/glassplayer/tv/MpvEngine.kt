@@ -1,7 +1,6 @@
 package com.glassplayer.tv
 
 import android.content.Context
-import android.os.Build
 import android.util.Log
 import android.view.Surface
 import dev.jdtech.mpv.MPVLib
@@ -38,6 +37,7 @@ class MpvEngine(
     @Volatile private var currentSurface: Surface? = null
     private var pendingSurfaceSize: Pair<Int, Int>? = null
     private var lastPosUpdateMs: Long = 0L
+    @Volatile private var detectedFrameRate: Float = 0f
     private var lastAppliedFps: Float = 0f
     @Volatile private var allAudio: List<MediaTrack> = emptyList()
     @Volatile private var allSubs: List<MediaTrack> = emptyList()
@@ -90,6 +90,9 @@ class MpvEngine(
         if (isInitialized) {
             MPVLib.attachSurface(surface)
             MPVLib.setOptionString("vo", "gpu")
+            if (detectedFrameRate > 0f) {
+                applyCinemaFrameRate(detectedFrameRate)
+            }
             return
         }
         if (initStarted) return
@@ -251,6 +254,8 @@ class MpvEngine(
     }
 
     override fun detachSurface() {
+        resetSurfaceFrameRate(currentSurface)
+        lastAppliedFps = 0f
         currentSurface = null
         if (!isInitialized) return
         try {
@@ -518,6 +523,8 @@ class MpvEngine(
         probeScope.cancel()
         if (released) return
         released = true
+        resetSurfaceFrameRate(currentSurface)
+        lastAppliedFps = 0f
         currentSurface = null
         if (!isInitialized) return
         isInitialized = false
@@ -575,8 +582,12 @@ class MpvEngine(
             }
             "duration" -> _state.update { it.copy(durationSec = value) }
             "container-fps" -> {
-                _state.update { it.copy(fps = value) }
-                applySeamlessFrameRate(value.toFloat())
+                val normalized = normalizeCinemaFrameRate(value.toFloat())
+                _state.update { it.copy(fps = value, videoFrameRate = normalized ?: it.videoFrameRate) }
+                if (normalized != null) {
+                    detectedFrameRate = normalized
+                    applyCinemaFrameRate(normalized)
+                }
             }
             "video-bitrate" -> _state.update { it.copy(bitrateMbps = value / 1_000_000.0) }
         }
@@ -619,18 +630,11 @@ class MpvEngine(
         }
     }
 
-    private fun applySeamlessFrameRate(fps: Float) {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return
-        if (fps < 20f || fps > 120f) return
-        if (kotlin.math.abs(fps - lastAppliedFps) < 0.05f) return
+    private fun applyCinemaFrameRate(fps: Float) {
+        if (kotlin.math.abs(fps - lastAppliedFps) < 0.005f) return
         val surface = currentSurface ?: return
-        if (!surface.isValid) return
-        try {
-            lastAppliedFps = fps
-            surface.setFrameRate(fps, Surface.FRAME_RATE_COMPATIBILITY_FIXED_SOURCE, Surface.CHANGE_FRAME_RATE_ONLY_IF_SEAMLESS)
-        } catch (e: Exception) {
-            Log.w(TAG, "setFrameRate skipped", e)
-        }
+        lastAppliedFps = fps
+        applySurfaceFrameRate(surface, fps)
     }
 
     private fun updateHdrBadge() {

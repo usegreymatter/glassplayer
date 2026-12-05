@@ -34,6 +34,29 @@ interface CredentialStore {
         preferredSubtitleLang: String? = null,
         tvSupportsDolbyVision: Boolean? = null
     ) {}
+
+    fun getBackupRdApiKey(): String? = null
+    fun setBackupRdApiKey(key: String?) {}
+
+    fun getProfileRdApiKey(profileId: String): String? = null
+    fun setProfileRdApiKey(profileId: String, key: String?) {}
+
+    fun getProfilePinHash(profileId: String): String? = null
+    fun setProfilePinHash(profileId: String, hash: String?) {}
+
+    fun getActiveProfileId(): String = DEFAULT_PROFILE_ID
+    fun setActiveProfileId(profileId: String) {}
+
+    fun getEffectiveRdAccessToken(): String? {
+        val activeId = getActiveProfileId()
+        val profileKey = getProfileRdApiKey(activeId)?.takeIf { it.isNotBlank() }
+        if (profileKey != null) return profileKey
+        return getCredentials().rdAccessToken?.takeIf { it.isNotBlank() }
+    }
+
+    companion object {
+        const val DEFAULT_PROFILE_ID = "default"
+    }
 }
 
 /**
@@ -76,6 +99,7 @@ class SecureKeyStore(context: Context) : CredentialStore {
 
         val supportsDv = prefs.getBoolean(KEY_TV_SUPPORTS_DV, false)
         val hideCam = prefs.getBoolean(KEY_HIDE_CAM_STREAMS, false)
+        val hasBackupRd = !getBackupRdApiKey().isNullOrBlank()
 
         val creds = HubCredentials(
             rdAccessToken = getEncrypted(KEY_RD_ACCESS_TOKEN),
@@ -96,7 +120,8 @@ class SecureKeyStore(context: Context) : CredentialStore {
             watchRegion = region,
             preferredSubtitleLang = subLang,
             tvSupportsDolbyVision = supportsDv,
-            hideCamStreams = hideCam
+            hideCamStreams = hideCam,
+            hasBackupRdKey = hasBackupRd
         )
         cachedCredentials = creds
         return creds
@@ -251,6 +276,62 @@ class SecureKeyStore(context: Context) : CredentialStore {
         cachedCredentials = null
     }
 
+    override fun getBackupRdApiKey(): String? =
+        getEncrypted(KEY_RD_BACKUP_API_KEY)?.takeIf { it.isNotBlank() }
+
+    @Synchronized
+    override fun setBackupRdApiKey(key: String?) {
+        putEncrypted(KEY_RD_BACKUP_API_KEY, key?.trim()?.takeIf { it.isNotEmpty() })
+        cachedCredentials = null
+    }
+
+    override fun getProfileRdApiKey(profileId: String): String? =
+        getEncrypted(profileRdKey(profileId))?.takeIf { it.isNotBlank() }
+
+    @Synchronized
+    override fun setProfileRdApiKey(profileId: String, key: String?) {
+        putEncrypted(profileRdKey(profileId), key?.trim()?.takeIf { it.isNotEmpty() })
+        cachedCredentials = null
+    }
+
+    override fun getProfilePinHash(profileId: String): String? =
+        getEncrypted(profilePinKey(profileId))?.takeIf { it.isNotBlank() }
+
+    @Synchronized
+    override fun setProfilePinHash(profileId: String, hash: String?) {
+        putEncrypted(profilePinKey(profileId), hash?.trim()?.takeIf { it.isNotEmpty() })
+    }
+
+    override fun getActiveProfileId(): String =
+        prefs.getString(KEY_ACTIVE_PROFILE_ID, CredentialStore.DEFAULT_PROFILE_ID)
+            ?.trim()
+            ?.takeIf { it.isNotEmpty() }
+            ?: CredentialStore.DEFAULT_PROFILE_ID
+
+    @Synchronized
+    override fun setActiveProfileId(profileId: String) {
+        val clean = profileId.trim().ifEmpty { CredentialStore.DEFAULT_PROFILE_ID }
+        prefs.edit().putString(KEY_ACTIVE_PROFILE_ID, clean).apply()
+        cachedCredentials = null
+    }
+
+    override fun getEffectiveRdAccessToken(): String? {
+        val activeId = getActiveProfileId()
+        val profileKey = getProfileRdApiKey(activeId)?.takeIf { it.isNotBlank() }
+        if (profileKey != null) return profileKey
+        return getCredentials().rdAccessToken?.takeIf { it.isNotBlank() }
+    }
+
+    private fun profileRdKey(profileId: String): String =
+        "${KEY_PROFILE_RD_PREFIX}${sanitizeProfileKey(profileId)}"
+
+    private fun profilePinKey(profileId: String): String =
+        "${KEY_PROFILE_PIN_PREFIX}${sanitizeProfileKey(profileId)}"
+
+    private fun sanitizeProfileKey(profileId: String): String =
+        profileId.trim().ifEmpty { CredentialStore.DEFAULT_PROFILE_ID }
+            .replace(Regex("[^A-Za-z0-9_-]"), "_")
+
     /**
      * Updates only non-blank fields submitted from the LAN configuration page.
      */
@@ -381,5 +462,9 @@ class SecureKeyStore(context: Context) : CredentialStore {
         private const val KEY_PREFERRED_SUB_LANG = "preferred_subtitle_lang"
         private const val KEY_TV_SUPPORTS_DV = "tv_supports_dolby_vision"
         private const val KEY_HIDE_CAM_STREAMS = "hide_cam_streams"
+        private const val KEY_RD_BACKUP_API_KEY = "rd_backup_api_key"
+        private const val KEY_ACTIVE_PROFILE_ID = "active_profile_id"
+        private const val KEY_PROFILE_RD_PREFIX = "profile_rd_key_"
+        private const val KEY_PROFILE_PIN_PREFIX = "profile_pin_hash_"
     }
 }

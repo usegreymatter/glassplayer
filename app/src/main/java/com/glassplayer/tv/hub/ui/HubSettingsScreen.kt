@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
@@ -18,10 +19,16 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.glassplayer.tv.hub.data.AddonHealthStatus
+import com.glassplayer.tv.hub.data.AppUpdateInfo
+import com.glassplayer.tv.hub.data.RdAccountInfo
+import com.glassplayer.tv.hub.data.UserProfile
 
 private val WATCH_REGIONS = listOf("US", "GB", "CA", "AE", "SA", "KW", "DE", "FR", "AU", "JP")
 private val SUBTITLE_LANGS = listOf(
@@ -39,6 +46,15 @@ private val SUBTITLE_LANGS = listOf(
 @Composable
 fun HubSettingsScreen(
     state: HubSettingsUiState,
+    activeProfile: UserProfile? = null,
+    profileCount: Int = 1,
+    rdAccountInfo: RdAccountInfo? = null,
+    addonHealth: List<AddonHealthStatus> = emptyList(),
+    isCheckingAddons: Boolean = false,
+    currentAppVersion: String = "3.4.0",
+    availableUpdate: AppUpdateInfo? = null,
+    isCheckingUpdate: Boolean = false,
+    updateDownloadProgress: Int? = null,
     onBack: () -> Unit,
     onStartLanServer: () -> Unit,
     onStopLanServer: () -> Unit,
@@ -49,7 +65,14 @@ fun HubSettingsScreen(
     onSelectRegion: (String) -> Unit,
     onSelectSubtitleLang: (String) -> Unit,
     onSelectDolbyVision: (Boolean) -> Unit,
-    onSelectHideCamStreams: (Boolean) -> Unit = {}
+    onSelectHideCamStreams: (Boolean) -> Unit = {},
+    onOpenProfilePicker: () -> Unit = {},
+    onToggleActiveKidsMode: () -> Unit = {},
+    onSetActiveProfilePin: (String?) -> Unit = {},
+    onDeleteActiveProfile: () -> Unit = {},
+    onRecheckAddons: () -> Unit = {},
+    onCheckForUpdate: () -> Unit = {},
+    onInstallUpdate: () -> Unit = {}
 ) {
     // Automatically run LanConfigServer while Settings is open, stopping cleanly on exit
     DisposableEffect(Unit) {
@@ -59,14 +82,24 @@ fun HubSettingsScreen(
 
     val initialFocus = remember { FocusRequester() }
     val orderQrPillFocus = remember { FocusRequester() }
+    val pinPillFocus = remember { FocusRequester() }
     var showOrderQrModal by remember { mutableStateOf(false) }
     var hadOrderQrModal by remember { mutableStateOf(false) }
+    var showSetPinModal by remember { mutableStateOf(false) }
+    var hadSetPinModal by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) { runCatching { initialFocus.requestFocus() } }
     LaunchedEffect(showOrderQrModal) {
         if (showOrderQrModal) hadOrderQrModal = true
         else if (hadOrderQrModal) {
             hadOrderQrModal = false
             runCatching { orderQrPillFocus.requestFocus() }
+        }
+    }
+    LaunchedEffect(showSetPinModal) {
+        if (showSetPinModal) hadSetPinModal = true
+        else if (hadSetPinModal) {
+            hadSetPinModal = false
+            runCatching { pinPillFocus.requestFocus() }
         }
     }
 
@@ -174,6 +207,72 @@ fun HubSettingsScreen(
                                 HubBadge(text = "${creds.scraperBaseUrls.size} Addon(s)")
                             }
                         }
+
+                        // Live Addon Health Dots + Latency
+                        if (creds.scraperBaseUrls.isNotEmpty()) {
+                            Spacer(modifier = Modifier.height(4.dp))
+                            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                ) {
+                                    Text(
+                                        text = if (isCheckingAddons) "Checking Addon Health..." else "Configured Addons",
+                                        color = HubTokens.TextMuted,
+                                        fontSize = 12.sp,
+                                        fontWeight = FontWeight.SemiBold
+                                    )
+                                    HubGlassPill(
+                                        label = "Re-check",
+                                        icon = Icons.Rounded.Refresh,
+                                        onClick = onRecheckAddons
+                                    )
+                                }
+                                creds.scraperBaseUrls.forEach { url ->
+                                    val status = addonHealth.firstOrNull {
+                                        it.baseUrl.trimEnd('/').equals(url.trimEnd('/'), ignoreCase = true)
+                                    }
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                    ) {
+                                        Box(
+                                            modifier = Modifier
+                                                .size(9.dp)
+                                                .clip(CircleShape)
+                                                .background(
+                                                    when {
+                                                        status == null -> HubTokens.TextMuted
+                                                        status.isHealthy -> HubTokens.AccentSuccess
+                                                        else -> HubTokens.AccentDanger
+                                                    }
+                                                )
+                                        )
+                                        Text(
+                                            text = status?.name?.takeIf { it.isNotBlank() } ?: url,
+                                            color = Color.White,
+                                            fontSize = 12.sp,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                            modifier = Modifier.weight(1f, fill = false)
+                                        )
+                                        val latencyLabel = when {
+                                            status == null -> if (isCheckingAddons) "checking..." else ""
+                                            status.isHealthy -> "${status.latencyMs}ms"
+                                            else -> "unreachable (${status.latencyMs}ms)"
+                                        }
+                                        if (latencyLabel.isNotBlank()) {
+                                            Text(
+                                                text = latencyLabel,
+                                                color = if (status?.isHealthy == true) HubTokens.AccentSuccess else HubTokens.AccentDanger,
+                                                fontSize = 11.sp,
+                                                fontFamily = FontFamily.Monospace
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
                     }
                 }
             }
@@ -205,10 +304,32 @@ fun HubSettingsScreen(
                                 fontSize = 18.sp,
                                 fontWeight = FontWeight.SemiBold
                             )
-                            StatusBadge(
-                                label = if (creds.hasRdAuth && creds.rdRefreshToken.isNullOrBlank()) "API Key" else "OAuth2",
-                                active = creds.hasRdAuth
-                            )
+                            Row(
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                if (rdAccountInfo != null) {
+                                    val isLow = !rdAccountInfo.isPremium || rdAccountInfo.daysRemaining <= 5
+                                    HubBadge(
+                                        text = if (!rdAccountInfo.isPremium || rdAccountInfo.daysRemaining <= 0) "Expired" else "${rdAccountInfo.daysRemaining}d left",
+                                        tint = if (isLow) Color(0x33FFCF7D) else Color(0x337CE8A8),
+                                        borderTint = if (isLow) Color(0x88FFCF7D) else Color(0x667CE8A8),
+                                        textColor = if (isLow) HubTokens.AccentWarn else HubTokens.AccentSuccess
+                                    )
+                                }
+                                if (creds.hasBackupRdKey) {
+                                    HubBadge(
+                                        text = "Backup Key: Set",
+                                        tint = Color(0x337CE8A8),
+                                        borderTint = Color(0x667CE8A8),
+                                        textColor = HubTokens.AccentSuccess
+                                    )
+                                }
+                                StatusBadge(
+                                    label = if (creds.hasRdAuth && creds.rdRefreshToken.isNullOrBlank()) "API Key" else "OAuth2",
+                                    active = creds.hasRdAuth
+                                )
+                            }
                         }
 
                         val rdCode = state.rdDeviceCode
@@ -260,6 +381,13 @@ fun HubSettingsScreen(
                                 fontSize = 12.sp
                             )
                         }
+
+                        Text(
+                            text = "All profiles on your home Wi-Fi can share one key. Just don't stream from two different networks (like home Wi-Fi + cellular/VPN) at the same time.",
+                            color = HubTokens.TextMuted,
+                            fontSize = 12.sp,
+                            lineHeight = 17.sp
+                        )
 
                         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                             if (creds.hasRdAuth) {
@@ -363,6 +491,119 @@ fun HubSettingsScreen(
                                     label = if (state.isPollingTrakt) "Waiting..." else "Connect Trakt",
                                     icon = Icons.Rounded.Sync,
                                     onClick = onStartTraktAuth
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
+            // 2b. Profiles & PIN Lock Card
+            if (activeProfile != null) {
+                item(key = "profiles_pin_card") {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(20.dp))
+                            .background(HubTokens.GlassFill)
+                            .border(1.dp, HubTokens.GlassBorder, RoundedCornerShape(20.dp))
+                            .padding(22.dp),
+                        verticalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(12.dp)
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(34.dp)
+                                        .clip(CircleShape)
+                                        .background(Color(activeProfile.avatarColorHex)),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Text(
+                                        text = activeProfile.name.firstOrNull()?.uppercaseChar()?.toString() ?: "G",
+                                        color = Color.White,
+                                        fontSize = 15.sp,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                }
+                                Text(
+                                    text = "Profiles & PIN Lock · ${activeProfile.name} ($profileCount total)",
+                                    color = Color.White,
+                                    fontSize = 17.sp,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                            }
+                            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                if (activeProfile.isKids) {
+                                    HubBadge(
+                                        text = "KIDS MODE",
+                                        tint = Color(0x337CE8A8),
+                                        borderTint = Color(0x777CE8A8),
+                                        textColor = HubTokens.AccentSuccess
+                                    )
+                                }
+                                HubBadge(
+                                    text = if (activeProfile.hasPin) "PIN Locked" else "No PIN",
+                                    tint = if (activeProfile.hasPin) Color(0x33FFCF7D) else Color(0x28FFFFFF),
+                                    borderTint = if (activeProfile.hasPin) Color(0x88FFCF7D) else Color(0x44FFFFFF),
+                                    textColor = if (activeProfile.hasPin) HubTokens.AccentWarn else HubTokens.TextMuted
+                                )
+                            }
+                        }
+
+                        Text(
+                            text = if (activeProfile.hasOwnRdKey) {
+                                "Using Personal Key for this profile · Optional personal key per profile"
+                            } else {
+                                "Using Household Key (safe on this Wi-Fi) · Optional personal key per profile"
+                            },
+                            color = HubTokens.TextSecondary,
+                            fontSize = 13.sp
+                        )
+
+                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                            HubGlassPill(
+                                label = "Switch / Add Profile",
+                                icon = Icons.Rounded.Groups,
+                                selected = true,
+                                onClick = onOpenProfilePicker
+                            )
+                            HubGlassPill(
+                                label = if (activeProfile.isKids) "Kids Mode: ON" else "Kids Mode: OFF",
+                                icon = Icons.Rounded.ChildCare,
+                                selected = activeProfile.isKids,
+                                accentBorder = if (activeProfile.isKids) HubTokens.AccentSuccess.copy(alpha = 0.7f) else null,
+                                onClick = onToggleActiveKidsMode
+                            )
+                            if (activeProfile.hasPin) {
+                                HubGlassPill(
+                                    label = "Clear PIN",
+                                    icon = Icons.Rounded.LockOpen,
+                                    accentBorder = HubTokens.AccentWarn.copy(alpha = 0.65f),
+                                    onClick = { onSetActiveProfilePin(null) },
+                                    modifier = Modifier.focusRequester(pinPillFocus)
+                                )
+                            } else {
+                                HubGlassPill(
+                                    label = "Set 4-Digit PIN",
+                                    icon = Icons.Rounded.Lock,
+                                    onClick = { showSetPinModal = true },
+                                    modifier = Modifier.focusRequester(pinPillFocus)
+                                )
+                            }
+                            if (activeProfile.id != "default") {
+                                HubGlassPill(
+                                    label = "Delete Profile",
+                                    icon = Icons.Rounded.DeleteOutline,
+                                    accentBorder = HubTokens.AccentDanger.copy(alpha = 0.55f),
+                                    onClick = onDeleteActiveProfile
                                 )
                             }
                         }
@@ -517,6 +758,88 @@ fun HubSettingsScreen(
                 }
             }
 
+            // 5b. App Updates Card (GitHub Releases 1-Click Auto-Updater)
+            item(key = "app_updates_card") {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(20.dp))
+                        .background(HubTokens.GlassFill)
+                        .border(1.dp, HubTokens.GlassBorder, RoundedCornerShape(20.dp))
+                        .padding(22.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = "App Updates (v$currentAppVersion)",
+                            color = Color.White,
+                            fontSize = 17.sp,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                        if (availableUpdate != null) {
+                            HubBadge(
+                                text = "v${availableUpdate.versionName} Available",
+                                tint = Color(0x337CE8A8),
+                                borderTint = Color(0x777CE8A8),
+                                textColor = HubTokens.AccentSuccess
+                            )
+                        }
+                    }
+
+                    Text(
+                        text = when {
+                            updateDownloadProgress != null -> "Downloading GlassPlayer v${availableUpdate?.versionName}... $updateDownloadProgress%"
+                            availableUpdate != null -> availableUpdate.releaseNotes.takeIf { it.isNotBlank() }?.take(180)
+                                ?: "A newer GlassPlayer release (v${availableUpdate.versionName}) is ready to install."
+                            isCheckingUpdate -> "Checking GitHub Releases for updates..."
+                            else -> "Check GitHub Releases for the latest GlassPlayer APK update."
+                        },
+                        color = HubTokens.TextSecondary,
+                        fontSize = 13.sp,
+                        lineHeight = 18.sp
+                    )
+
+                    if (updateDownloadProgress != null) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(6.dp)
+                                .clip(RoundedCornerShape(999.dp))
+                                .background(Color.White.copy(alpha = 0.2f))
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxHeight()
+                                    .fillMaxWidth((updateDownloadProgress / 100f).coerceIn(0.03f, 1f))
+                                    .clip(RoundedCornerShape(999.dp))
+                                    .background(HubTokens.AccentSuccess)
+                            )
+                        }
+                    }
+
+                    Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        if (availableUpdate != null && updateDownloadProgress == null) {
+                            HubGlassPill(
+                                label = "Update to v${availableUpdate.versionName}",
+                                icon = Icons.Rounded.SystemUpdate,
+                                selected = true,
+                                accentBorder = HubTokens.AccentSuccess.copy(alpha = 0.8f),
+                                onClick = onInstallUpdate
+                            )
+                        }
+                        HubGlassPill(
+                            label = if (isCheckingUpdate) "Checking..." else "Check for Update",
+                            icon = Icons.Rounded.Refresh,
+                            onClick = onCheckForUpdate
+                        )
+                    }
+                }
+            }
+
             // 6. Legal & TMDB Attribution Footer
             item(key = "legal_attribution_footer") {
                 Column(
@@ -546,6 +869,18 @@ fun HubSettingsScreen(
                 lanServerUrl = state.lanServerUrl,
                 lanServerError = state.lanServerError,
                 onDismiss = { showOrderQrModal = false }
+            )
+        }
+
+        if (showSetPinModal && activeProfile != null) {
+            PinEntryModal(
+                title = "Set 4-Digit PIN for ${activeProfile.name}",
+                subtitle = "Choose a 4-digit PIN to lock this profile.",
+                onSubmitPin = { entered ->
+                    onSetActiveProfilePin(entered)
+                    showSetPinModal = false
+                },
+                onDismiss = { showSetPinModal = false }
             )
         }
     }

@@ -294,6 +294,37 @@ data class WatchProgressEntry(
         }
 }
 
+data class UserProfile(
+    val id: String,
+    val name: String,
+    val avatarColorHex: Long = 0xFF4F8EF7,
+    val isKids: Boolean = false,
+    val hasPin: Boolean = false,
+    val hasOwnRdKey: Boolean = false,
+    val createdAt: Long = System.currentTimeMillis()
+)
+
+data class RdAccountInfo(
+    val username: String,
+    val isPremium: Boolean,
+    val daysRemaining: Int,
+    val expirationIso: String
+)
+
+data class AppUpdateInfo(
+    val versionTag: String,
+    val versionName: String,
+    val apkDownloadUrl: String,
+    val releaseNotes: String
+)
+
+data class AddonHealthStatus(
+    val baseUrl: String,
+    val name: String,
+    val isHealthy: Boolean,
+    val latencyMs: Long
+)
+
 data class HubCredentials(
     val rdAccessToken: String? = null,
     val rdRefreshToken: String? = null,
@@ -313,7 +344,8 @@ data class HubCredentials(
     val watchRegion: String = "US",
     val preferredSubtitleLang: String = "en",
     val tvSupportsDolbyVision: Boolean = false,
-    val hideCamStreams: Boolean = false
+    val hideCamStreams: Boolean = false,
+    val hasBackupRdKey: Boolean = false
 ) {
     val hasRdAuth: Boolean get() = !rdAccessToken.isNullOrBlank()
     val hasTraktAuth: Boolean get() = !traktAccessToken.isNullOrBlank()

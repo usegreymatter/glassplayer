@@ -412,4 +412,45 @@ class PlayerEngineTest {
         assertEquals("#99D8D8D8", NIGHT_MODE_SUB_COLOR_HEX)
         assertEquals(0x99D8D8D8.toInt(), NIGHT_MODE_SUB_COLOR_INT)
     }
+
+    @Test fun normalizeCinemaFrameRateSnapsStandardRatesAndRejectsInvalid() {
+        assertEquals(23.976f, normalizeCinemaFrameRate(23.976f)!!, 0.0001f)
+        assertEquals(23.976f, normalizeCinemaFrameRate(23.98f)!!, 0.0001f)
+        assertEquals(24.0f, normalizeCinemaFrameRate(24.0f)!!, 0.0001f)
+        assertEquals(25.0f, normalizeCinemaFrameRate(25.0f)!!, 0.0001f)
+        assertEquals(29.97f, normalizeCinemaFrameRate(29.97f)!!, 0.0001f)
+        assertEquals(59.94f, normalizeCinemaFrameRate(59.94f)!!, 0.0001f)
+        assertEquals(48.0f, normalizeCinemaFrameRate(48.0f)!!, 0.0001f)
+        assertEquals(60.0f, normalizeCinemaFrameRate(60.0f)!!, 0.0001f)
+
+        assertNull(normalizeCinemaFrameRate(0f))
+        assertNull(normalizeCinemaFrameRate(-1f))
+        assertNull(normalizeCinemaFrameRate(Float.NaN))
+        assertNull(normalizeCinemaFrameRate(Float.POSITIVE_INFINITY))
+        assertNull(normalizeCinemaFrameRate(14.9f))
+        assertNull(normalizeCinemaFrameRate(200f))
+
+        assertEquals("23.98p", formatCinemaFrameRateBadge(23.976f))
+        assertEquals("24p", formatCinemaFrameRateBadge(24.0f))
+        assertEquals("25p", formatCinemaFrameRateBadge(25.0f))
+        assertEquals("", formatCinemaFrameRateBadge(0f))
+    }
+
+    @Test fun parseGlassDeepLinkParsesMovieAndTvAndRejectsInvalid() {
+        assertEquals("movie" to 157336, parseGlassDeepLink("glassplayer://detail/movie/157336"))
+        assertEquals("tv" to 95396, parseGlassDeepLink("glassplayer://detail/tv/95396"))
+        assertEquals("tv" to 95396, parseGlassDeepLink("glassplayer://detail/tv/95396?source=watchnext"))
+        assertEquals("movie" to 42, parseGlassDeepLink("GLASSPLAYER://DETAIL/MOVIE/42/"))
+
+        assertNull(parseGlassDeepLink(null))
+        assertNull(parseGlassDeepLink(""))
+        assertNull(parseGlassDeepLink("https://example.com/detail/movie/157336"))
+        assertNull(parseGlassDeepLink("glassplayer://play/movie/157336"))
+        assertNull(parseGlassDeepLink("glassplayer://detail/anime/157336"))
+        assertNull(parseGlassDeepLink("glassplayer://detail/movie/abc"))
+        assertNull(parseGlassDeepLink("glassplayer://detail/movie/0"))
+        assertNull(parseGlassDeepLink("glassplayer://detail/movie/-5"))
+        assertNull(parseGlassDeepLink("glassplayer://detail/movie"))
+        assertNull(parseGlassDeepLink("glassplayer://detail/movie/157336/extra"))
+    }
 }

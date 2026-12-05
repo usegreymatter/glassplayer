@@ -23,7 +23,8 @@ class LanConfigServer(
     private val keyStore: CredentialStore,
     private val port: Int = DEFAULT_PORT,
     private val onOrderMagnet: (suspend (magnet: String, titleHint: String?) -> Result<String>)? = null,
-    private val onConfigSaved: ((HubCredentials) -> Unit)? = null
+    private val onConfigSaved: ((HubCredentials) -> Unit)? = null,
+    private val onRemotePlayRequest: (suspend (query: String) -> Result<String>)? = null
 ) {
     private val running = AtomicBoolean(false)
     @Volatile
@@ -161,6 +162,9 @@ class LanConfigServer(
                         params["rd_api_key"]?.trim()?.takeIf { it.isNotEmpty() }?.let { rdKey ->
                             keyStore.setRdApiKey(rdKey)
                         }
+                        params["rd_backup_api_key"]?.trim()?.takeIf { it.isNotEmpty() }?.let { backupKey ->
+                            keyStore.setBackupRdApiKey(backupKey)
+                        }
 
                         keyStore.updateFromLanConfig(
                             openAiKey = params["openai_key"],
@@ -225,6 +229,46 @@ class LanConfigServer(
                             statusText,
                             "text/html; charset=utf-8",
                             renderOrderHtml(successMessage = okMsg, errorMessage = errMsg)
+                        )
+                    }
+                    method == "GET" && path == "/play" -> {
+                        val queryParams = parseFormUrlEncoded(queryString)
+                        val prefillQuery = queryParams["q"]?.trim()?.takeIf { it.isNotEmpty() }
+                            ?: queryParams["query"]?.trim()?.takeIf { it.isNotEmpty() }
+                        writeResponse(
+                            output,
+                            200,
+                            "OK",
+                            "text/html; charset=utf-8",
+                            renderPlayHtml(prefillQuery = prefillQuery)
+                        )
+                    }
+                    method == "POST" && path == "/play" -> {
+                        val body = readBody(input, headers)
+                        val params = parseFormUrlEncoded(body)
+                        val query = params["query"]?.trim().orEmpty()
+
+                        val playCallback = onRemotePlayRequest
+                        val (okMsg, errMsg) = when {
+                            query.isEmpty() -> null to "Please enter a movie/show name or paste an IMDb / TMDB link."
+                            playCallback == null -> null to "Send to TV is not active on this TV right now."
+                            else -> {
+                                val res = runCatching { runBlocking { playCallback.invoke(query) } }
+                                    .getOrElse { Result.failure(it) }
+                                res.fold(
+                                    onSuccess = { msg -> msg.ifBlank { "Sent to GlassPlayer TV." } to null },
+                                    onFailure = { err -> null to (err.message ?: "Could not open on TV.") }
+                                )
+                            }
+                        }
+                        val statusCode = if (errMsg == null) 200 else 400
+                        val statusText = if (errMsg == null) "OK" else "Bad Request"
+                        writeResponse(
+                            output,
+                            statusCode,
+                            statusText,
+                            "text/html; charset=utf-8",
+                            renderPlayHtml(successMessage = okMsg, errorMessage = errMsg)
                         )
                     }
                     else -> {
@@ -325,10 +369,7 @@ class LanConfigServer(
             </head>
             <body>
               <div class="card">
-                <div class="nav">
-                  <a href="/" class="active">TV Setup</a>
-                  <a href="/order">Order Magnet</a>
-                </div>
+                ${renderNav("/")}
                 <h1>GlassPlayer TV Setup</h1>
                 <p class="sub">Paste your keys below. Blank fields keep their existing saved values.</p>
                 $banner
@@ -336,7 +377,11 @@ class LanConfigServer(
                   <div class="rd-box">
                     <label>Real-Debrid API Key (Direct Paste) <span class="status">${statusLabel(creds.rdAccessToken)}</span></label>
                     <input type="password" name="rd_api_key" placeholder="Paste private API token from real-debrid.com/apitoken" autocomplete="off">
-                    <div class="field-hint">Get yours at real-debrid.com/apitoken — stays 100% local on your TV, or use QR Device Pairing in Settings</div>
+                    <div class="field-hint">All profiles on your home Wi-Fi can share one key. Just don't stream from two different networks (like home Wi-Fi + cellular/VPN) at the same time.</div>
+
+                    <label style="margin-top:14px;">Backup Real-Debrid API Key (Optional Failover) <span class="status">${statusLabel(keyStore.getBackupRdApiKey())}</span></label>
+                    <input type="password" name="rd_backup_api_key" placeholder="Optional backup API token for automatic failover" autocomplete="off">
+                    <div class="field-hint">Used automatically if the main key hits a 2-network conflict or expires.</div>
                   </div>
 
                   <label>OpenAI API Key <span class="status">${statusLabel(creds.openAiApiKey)}</span></label>
@@ -509,10 +554,7 @@ class LanConfigServer(
             </head>
             <body>
               <div class="card">
-                <div class="nav">
-                  <a href="/">TV Setup</a>
-                  <a href="/order" class="active">Order Magnet</a>
-                </div>
+                ${renderNav("/order")}
                 <h1>Order Now to Real-Debrid</h1>
                 <p class="sub">Paste a magnet:?xt= URI or bare 40-char infoHash. Video files will be queued on your TV's Real-Debrid cloud.</p>
                 $banner
@@ -531,6 +573,96 @@ class LanConfigServer(
               $copyScript
             </body>
             </html>
+        """.trimIndent()
+    }
+
+    private fun renderPlayHtml(
+        successMessage: String? = null,
+        errorMessage: String? = null,
+        prefillQuery: String? = null
+    ): String {
+        val banner = when {
+            !successMessage.isNullOrBlank() ->
+                """<div class="banner">${escapeHtml(successMessage)}</div>"""
+            !errorMessage.isNullOrBlank() ->
+                """<div class="banner err">${escapeHtml(errorMessage)}</div>"""
+            else -> ""
+        }
+        val queryValue = escapeHtml(prefillQuery.orEmpty())
+        return """
+            <!doctype html>
+            <html lang="en">
+            <head>
+              <meta charset="utf-8">
+              <meta name="viewport" content="width=device-width,initial-scale=1">
+              <title>Send to TV — GlassPlayer TV</title>
+              <style>
+                :root { color-scheme: dark; }
+                body {
+                  margin: 0; padding: 20px; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+                  background: #0a0c10; color: #f2f5fa;
+                }
+                .card {
+                  max-width: 520px; margin: 0 auto; padding: 24px; border-radius: 18px;
+                  background: rgba(255,255,255,0.06); border: 1px solid rgba(255,255,255,0.12);
+                }
+                .nav { display: flex; gap: 8px; margin-bottom: 18px; }
+                .nav a {
+                  flex: 1; text-align: center; padding: 9px 10px; border-radius: 10px;
+                  text-decoration: none; font-size: 13px; font-weight: 600;
+                  color: #c7d0dd; background: rgba(255,255,255,0.05); border: 1px solid rgba(255,255,255,0.10);
+                }
+                .nav a.active { background: rgba(59,130,246,0.22); border-color: rgba(59,130,246,0.55); color: #fff; }
+                h1 { margin: 0 0 6px; font-size: 22px; font-weight: 600; }
+                p.sub { margin: 0 0 20px; font-size: 13px; color: #9aa4b2; }
+                .banner {
+                  background: rgba(52, 199, 89, 0.18); border: 1px solid rgba(52, 199, 89, 0.45);
+                  color: #b7f5c6; padding: 12px 14px; border-radius: 12px; margin-bottom: 18px; font-size: 14px;
+                }
+                .banner.err {
+                  background: rgba(239, 68, 68, 0.18); border-color: rgba(239, 68, 68, 0.45); color: #fecaca;
+                }
+                label { display: block; font-size: 13px; color: #c7d0dd; margin: 14px 0 6px; }
+                input {
+                  width: 100%; box-sizing: border-box; padding: 14px; border-radius: 12px;
+                  border: 1px solid rgba(255,255,255,0.16); background: rgba(0,0,0,0.35);
+                  color: #fff; font-size: 15px;
+                }
+                button {
+                  margin-top: 20px; width: 100%; padding: 14px; border: 0; border-radius: 12px;
+                  background: #3b82f6; color: #fff; font-size: 15px; font-weight: 600; cursor: pointer;
+                }
+                .hint { font-size: 12px; color: #8b95a5; margin-top: 14px; line-height: 1.5; }
+              </style>
+            </head>
+            <body>
+              <div class="card">
+                ${renderNav("/play")}
+                <h1>Send to TV</h1>
+                <p class="sub">Type any movie or TV show name, or paste an IMDb (tt...) or TMDB link to open it right on your TV.</p>
+                $banner
+                <form method="POST" action="/play">
+                  <label>Movie, Show, IMDb ID, or TMDB Link</label>
+                  <input type="text" name="query" value="$queryValue" placeholder="e.g. Interstellar, tt0816692, or themoviedb.org/movie/157336" autocomplete="off" required>
+                  <button type="submit">Play on TV</button>
+                </form>
+                <p class="hint">Works instantly over your home Wi-Fi without typing on the TV remote.</p>
+              </div>
+            </body>
+            </html>
+        """.trimIndent()
+    }
+
+    private fun renderNav(activePath: String): String {
+        val setupClass = if (activePath == "/") """ class="active"""" else ""
+        val playClass = if (activePath == "/play") """ class="active"""" else ""
+        val orderClass = if (activePath == "/order") """ class="active"""" else ""
+        return """
+            <div class="nav">
+              <a href="/"$setupClass>Setup</a>
+              <a href="/play"$playClass>Send to TV</a>
+              <a href="/order"$orderClass>Order Magnet</a>
+            </div>
         """.trimIndent()
     }
 

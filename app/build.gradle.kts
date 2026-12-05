@@ -12,8 +12,8 @@ android {
         applicationId = "com.glassplayer.tv"
         minSdk = 26
         targetSdk = 35
-        versionCode = 15
-        versionName = "3.3.1"
+        versionCode = 16
+        versionName = "3.4.0"
 
         ndk {
             abiFilters += listOf("arm64-v8a", "armeabi-v7a")
@@ -91,4 +91,5 @@ dependencies {
     implementation("io.coil-kt.coil3:coil-compose:3.0.4")
     implementation("io.coil-kt.coil3:coil-network-okhttp:3.0.4")
     implementation("com.google.zxing:core:3.5.3")
+    implementation("androidx.tvprovider:tvprovider:1.0.0")
 }

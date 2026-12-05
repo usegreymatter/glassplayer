@@ -15,6 +15,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.io.IOException
 import java.net.URLEncoder
+import java.time.Instant
 import java.util.concurrent.TimeUnit
 import kotlin.math.abs
 
@@ -61,6 +62,10 @@ class RealDebridClient(
         val storedAtMs: Long
     )
     private data class CachedLinkEntry(val link: RdUnrestrictedLink, val storedAtMs: Long)
+    private data class CachedAccountInfo(val info: RdAccountInfo, val token: String, val storedAtMs: Long)
+
+    @Volatile
+    private var cachedAccountInfo: CachedAccountInfo? = null
 
     private val torrentsCache = HashMap<String, TorrentsCacheEntry>()
 
@@ -82,11 +87,51 @@ class RealDebridClient(
 
     override fun clearAllCaches() {
         invalidateTorrentsCache()
+        cachedAccountInfo = null
         synchronized(resolvedStreamCache) {
             resolvedStreamCache.clear()
         }
         synchronized(unrestrictLinkCache) {
             unrestrictLinkCache.clear()
+        }
+    }
+
+    /**
+     * Fetches Real-Debrid account status (`GET /rest/1.0/user`) with a 12-hour in-memory cache.
+     */
+    suspend fun getAccountStatus(forceRefresh: Boolean = false): Result<RdAccountInfo> = withContext(Dispatchers.IO) {
+        try {
+            val activeToken = keyStore.getEffectiveRdAccessToken().orEmpty()
+            val nowMs = System.currentTimeMillis()
+            if (!forceRefresh && activeToken.isNotEmpty()) {
+                val cached = cachedAccountInfo
+                if (cached != null && cached.token == activeToken && nowMs - cached.storedAtMs < ACCOUNT_STATUS_CACHE_TTL_MS) {
+                    return@withContext Result.success(cached.info)
+                }
+            }
+            val body = authorizedRequest("GET", "$apiBaseUrl/user")
+            val json = JSONObject(body)
+            val username = json.optString("username", "")
+            val type = json.optString("type", "")
+            val premiumSeconds = json.optLong("premium", 0L)
+            val isPremium = type.equals("premium", ignoreCase = true) || premiumSeconds > 0L
+            val expirationIso = json.optString("expiration", "").takeIf { it != "null" }.orEmpty()
+            val daysRemaining = computeDaysRemaining(expirationIso, premiumSeconds, nowMs)
+            val info = RdAccountInfo(
+                username = username,
+                isPremium = isPremium,
+                daysRemaining = daysRemaining,
+                expirationIso = expirationIso
+            )
+            val latestToken = keyStore.getEffectiveRdAccessToken().orEmpty()
+            if (latestToken.isNotEmpty()) {
+                cachedAccountInfo = CachedAccountInfo(info, latestToken, nowMs)
+            }
+            Result.success(info)
+        } catch (ce: CancellationException) {
+            throw ce
+        } catch (t: Throwable) {
+            Result.failure(t)
         }
     }
 
@@ -542,21 +587,27 @@ class RealDebridClient(
         url: String,
         formBody: Map<String, String>? = null,
         allowRefreshRetry: Boolean = true,
-        rateLimitRetriesLeft: Int = 2
+        rateLimitRetriesLeft: Int = 2,
+        allowBackupFailover: Boolean = true,
+        overrideToken: String? = null
     ): String {
-        val creds = keyStore.getCredentials()
-        val isDirectApiKey = !creds.rdAccessToken.isNullOrBlank() && creds.rdRefreshToken.isNullOrBlank()
-        if (allowRefreshRetry &&
-            !isDirectApiKey &&
-            creds.rdTokenExpiresAtMs > 0L &&
-            creds.rdTokenExpiresAtMs != Long.MAX_VALUE &&
-            !creds.rdRefreshToken.isNullOrBlank() &&
-            System.currentTimeMillis() >= creds.rdTokenExpiresAtMs - 60_000L
-        ) {
-            refreshAccessToken(creds.rdAccessToken)
+        val usingProfileKey = overrideToken == null &&
+            !keyStore.getProfileRdApiKey(keyStore.getActiveProfileId()).isNullOrBlank()
+        if (overrideToken == null && !usingProfileKey) {
+            val creds = keyStore.getCredentials()
+            val isDirectApiKey = !creds.rdAccessToken.isNullOrBlank() && creds.rdRefreshToken.isNullOrBlank()
+            if (allowRefreshRetry &&
+                !isDirectApiKey &&
+                creds.rdTokenExpiresAtMs > 0L &&
+                creds.rdTokenExpiresAtMs != Long.MAX_VALUE &&
+                !creds.rdRefreshToken.isNullOrBlank() &&
+                System.currentTimeMillis() >= creds.rdTokenExpiresAtMs - 60_000L
+            ) {
+                refreshAccessToken(creds.rdAccessToken)
+            }
         }
-        val currentCreds = keyStore.getCredentials()
-        val accessToken = currentCreds.rdAccessToken?.takeIf { it.isNotBlank() }
+        val accessToken = overrideToken?.takeIf { it.isNotBlank() }
+            ?: keyStore.getEffectiveRdAccessToken()?.takeIf { it.isNotBlank() }
             ?: throw RealDebridException(401, 8, "Real-Debrid is not connected. Pair your account in Settings.")
 
         val request = buildRequest(method, url, accessToken, formBody)
@@ -571,15 +622,37 @@ class RealDebridClient(
 
         if (code == 401) {
             val latestCreds = keyStore.getCredentials()
-            if (latestCreds.rdRefreshToken.isNullOrBlank()) {
+            val canRefreshHousehold = overrideToken == null && !usingProfileKey && !latestCreds.rdRefreshToken.isNullOrBlank()
+            if (canRefreshHousehold && allowRefreshRetry && refreshAccessToken(accessToken)) {
+                return authorizedRequest(
+                    method = method,
+                    url = url,
+                    formBody = formBody,
+                    allowRefreshRetry = false,
+                    rateLimitRetriesLeft = rateLimitRetriesLeft,
+                    allowBackupFailover = allowBackupFailover
+                )
+            }
+            if (allowBackupFailover) {
+                val backupKey = keyStore.getBackupRdApiKey()?.trim()?.takeIf { it.isNotEmpty() && it != accessToken }
+                if (backupKey != null) {
+                    return authorizedRequest(
+                        method = method,
+                        url = url,
+                        formBody = formBody,
+                        allowRefreshRetry = false,
+                        rateLimitRetriesLeft = rateLimitRetriesLeft,
+                        allowBackupFailover = false,
+                        overrideToken = backupKey
+                    )
+                }
+            }
+            if (!canRefreshHousehold) {
                 throw RealDebridException(
                     httpCode = 401,
                     errorCode = 8,
                     userMessage = "Real-Debrid API key is invalid or expired — update it in Settings"
                 )
-            }
-            if (allowRefreshRetry && refreshAccessToken(accessToken)) {
-                return authorizedRequest(method, url, formBody, allowRefreshRetry = false, rateLimitRetriesLeft = rateLimitRetriesLeft)
             }
         }
         if (code == 429 && rateLimitRetriesLeft > 0) {
@@ -587,10 +660,33 @@ class RealDebridClient(
             val retryAfterSec = retryAfterHeader?.trim()?.toLongOrNull()?.coerceIn(1L, 5L)
             val delayMs = retryAfterSec?.times(1000L) ?: (1000L shl attemptIndex)
             delay(delayMs)
-            return authorizedRequest(method, url, formBody, allowRefreshRetry = allowRefreshRetry, rateLimitRetriesLeft = rateLimitRetriesLeft - 1)
+            return authorizedRequest(
+                method = method,
+                url = url,
+                formBody = formBody,
+                allowRefreshRetry = allowRefreshRetry,
+                rateLimitRetriesLeft = rateLimitRetriesLeft - 1,
+                allowBackupFailover = allowBackupFailover,
+                overrideToken = overrideToken
+            )
         }
         if (code !in 200..299) {
-            throw parseRdError(code, body)
+            val err = parseRdError(code, body)
+            if (allowBackupFailover && (err.errorCode == ERROR_CODE_PERMISSION_DENIED || err.errorCode == 8)) {
+                val backupKey = keyStore.getBackupRdApiKey()?.trim()?.takeIf { it.isNotEmpty() && it != accessToken }
+                if (backupKey != null) {
+                    return authorizedRequest(
+                        method = method,
+                        url = url,
+                        formBody = formBody,
+                        allowRefreshRetry = false,
+                        rateLimitRetriesLeft = rateLimitRetriesLeft,
+                        allowBackupFailover = false,
+                        overrideToken = backupKey
+                    )
+                }
+            }
+            throw err
         }
         return body
     }
@@ -683,6 +779,7 @@ class RealDebridClient(
         const val ERROR_CODE_PERMISSION_DENIED = 9
         const val DEFAULT_TORRENTS_CACHE_TTL_MS = 30_000L // 30 seconds
         const val UNRESTRICT_CACHE_TTL_MS = 30L * 60L * 1000L // 30 minutes
+        const val ACCOUNT_STATUS_CACHE_TTL_MS = 12L * 60L * 60L * 1000L // 12 hours
         private const val MAX_UNRESTRICT_CACHE = 64
         private const val OAUTH_BASE = "https://api.real-debrid.com/oauth/v2"
         private const val API_BASE = "https://api.real-debrid.com/rest/1.0"
@@ -733,13 +830,28 @@ class RealDebridClient(
             val apiMsg = json?.optString("error").orEmpty()
             val message = when (errorCode) {
                 ERROR_CODE_PERMISSION_DENIED ->
-                    "Real-Debrid blocked this request (error_code: 9). Only one public IP address may stream at a time — check for active streams on another network or VPN."
+                    "This Real-Debrid key is currently streaming from another network (cellular, another house, or a VPN). Stop the other stream — or add a Backup Key in Settings. (error_code: 9)"
                 8 -> "Real-Debrid session expired. Please re-link your account."
                 21 -> "Too many active Real-Debrid downloads."
                 34 -> "Real-Debrid rate limit reached. Please try again in a moment."
                 else -> apiMsg.ifBlank { "Real-Debrid request failed (HTTP $httpCode)." }
             }
             return RealDebridException(httpCode = httpCode, errorCode = errorCode, userMessage = message)
+        }
+
+        internal fun computeDaysRemaining(
+            expirationIso: String,
+            premiumSeconds: Long = 0L,
+            nowMs: Long = System.currentTimeMillis()
+        ): Int {
+            if (expirationIso.isNotBlank()) {
+                val parsedMs = runCatching { Instant.parse(expirationIso.trim()).toEpochMilli() }.getOrNull()
+                if (parsedMs != null) {
+                    val diffMs = parsedMs - nowMs
+                    return if (diffMs <= 0L) 0 else (diffMs / 86_400_000L).toInt()
+                }
+            }
+            return if (premiumSeconds > 0L) (premiumSeconds / 86_400L).toInt() else 0
         }
 
         /**

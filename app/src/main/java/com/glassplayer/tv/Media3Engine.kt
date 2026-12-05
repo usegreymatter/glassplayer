@@ -87,6 +87,9 @@ class Media3Engine(
     private var fallbackTriggered = false
     private var firstReady = false
     private var analyticsDropped = 0L
+    private var attachedSurface: Surface? = null
+    private var detectedFrameRate: Float = 0f
+    private var lastAppliedFrameRate: Float = 0f
     @Volatile private var subtitleDelayUs = Math.round(startHandoff.subDelaySec * 1_000_000)
     private var httpFilename: String? = null
     private var probedTitle: String? = null
@@ -241,6 +244,16 @@ class Media3Engine(
             if (checkUnsupportedMedia(tracks)) return
             selectPendingExternalSubtitleIfPresent(tracks)
             rebuildTracks(tracks)
+            val videoFps = tracks.groups
+                .firstOrNull { it.type == C.TRACK_TYPE_VIDEO && it.isSelected }
+                ?.let { group ->
+                    (0 until group.length)
+                        .firstOrNull { group.isTrackSelected(it) }
+                        ?.let { group.getTrackFormat(it).frameRate }
+                }
+            if (videoFps != null && videoFps > 0f) {
+                updateVideoFrameRate(videoFps)
+            }
         }
 
         override fun onCues(cueGroup: CueGroup) {
@@ -311,6 +324,9 @@ class Media3Engine(
                 else -> ""
             }
             Log.i(TAG, "Video format: ${format.sampleMimeType} ${format.codecs} ${format.width}x${format.height} @${format.frameRate} color=$color")
+            if (format.frameRate > 0f) {
+                updateVideoFrameRate(format.frameRate)
+            }
             _state.update {
                 it.copy(
                     hdrBadge = hdr,
@@ -536,13 +552,32 @@ class Media3Engine(
         _state.update { it.copy(audioTracks = filteredAudio, subtitleTracks = filteredSubs) }
     }
 
+    private fun updateVideoFrameRate(rawFps: Float) {
+        val normalized = normalizeCinemaFrameRate(rawFps) ?: return
+        detectedFrameRate = normalized
+        _state.update { it.copy(videoFrameRate = normalized) }
+        val surface = attachedSurface
+        if (surface != null && kotlin.math.abs(normalized - lastAppliedFrameRate) >= 0.005f) {
+            lastAppliedFrameRate = normalized
+            applySurfaceFrameRate(surface, normalized)
+        }
+    }
+
     override fun attachSurface(surface: Surface) {
         if (released) return
+        attachedSurface = surface
         player.setVideoSurface(surface)
+        if (detectedFrameRate > 0f) {
+            lastAppliedFrameRate = detectedFrameRate
+            applySurfaceFrameRate(surface, detectedFrameRate)
+        }
     }
 
     override fun detachSurface() {
         if (released) return
+        resetSurfaceFrameRate(attachedSurface)
+        attachedSurface = null
+        lastAppliedFrameRate = 0f
         player.clearVideoSurface()
     }
 
@@ -737,6 +772,9 @@ class Media3Engine(
     override fun release() {
         if (released) return
         released = true
+        resetSurfaceFrameRate(attachedSurface)
+        attachedSurface = null
+        lastAppliedFrameRate = 0f
         scope.cancel()
         mainHandler.removeCallbacksAndMessages(null)
         player.removeListener(playerListener)

@@ -61,6 +61,7 @@ class MainActivity : ComponentActivity() {
     private var activeHubViewModel: HubViewModel? = null
     private var activeHubProgressFlush: (() -> Unit)? = null
     private var pendingSourceSwitchHandoff: Pair<String, EngineHandoff>? = null
+    private val pendingDeepLinkState = mutableStateOf<Pair<String, Int>?>(null)
     private val prefs by lazy { PlayerPrefs(this) }
 
     // Adaptive Cinema Glass: tiny PixelCopy samples run off the main thread, only while chrome is visible
@@ -112,6 +113,11 @@ class MainActivity : ComponentActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
+        val deepLink = parseGlassDeepLink(intent.dataString)
+        if (deepLink != null && activeHubViewModel != null) {
+            pendingDeepLinkState.value = deepLink
+            return
+        }
         pendingSourceSwitchHandoff = null
         activeEngine?.release()
         activeEngine = null
@@ -126,7 +132,11 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun renderIntent(intent: Intent?) {
-        val mediaUrl = intent?.data?.toString().orEmpty()
+        val deepLink = parseGlassDeepLink(intent?.dataString)
+        if (deepLink != null) {
+            pendingDeepLinkState.value = deepLink
+        }
+        val mediaUrl = if (deepLink == null) intent?.data?.toString().orEmpty() else ""
 
         android.util.Log.i("GlassPlayerIntent", "Extra keys: ${intent?.extras?.keySet().orEmpty()}")
 
@@ -171,6 +181,12 @@ class MainActivity : ComponentActivity() {
                     )
                 } else {
                     // TV Launcher Mode — Minimal Glass TV Hub
+                    val initialDeepLink by remember { pendingDeepLinkState }
+                    LaunchedEffect(initialDeepLink) {
+                        if (initialDeepLink != null) {
+                            android.util.Log.i("GlassPlayerDeepLink", "Pending Watch Next deep link: $initialDeepLink")
+                        }
+                    }
                     val hubViewModel = remember { HubViewModel(applicationContext) }
                     DisposableEffect(hubViewModel) {
                         activeHubViewModel = hubViewModel
@@ -181,7 +197,9 @@ class MainActivity : ComponentActivity() {
                     }
                     GlassHubNavHost(
                         viewModel = hubViewModel,
-                        renderPlayer = { session, voiceOverlayVisible, pendingSceneSeekSec, externalSkipSegments, onlineSubtitles, isSearchingOnlineSubtitles, onConsumeSceneSeek, onVoiceFromPlayer, onProgressSnapshot, onSwitchSource, onPlayNextEpisode, onSearchOnlineSubtitles, onSelectOnlineSubtitle, onUserTrackChoiceChanged, onEngineHandoffProvider, onExitPlayer ->
+                        initialDeepLink = initialDeepLink,
+                        onConsumeDeepLink = { pendingDeepLinkState.value = null },
+                        renderPlayer = { session, voiceOverlayVisible, pendingSceneSeekSec, externalSkipSegments, onlineSubtitles, isSearchingOnlineSubtitles, onConsumeSceneSeek, onVoiceFromPlayer, onProgressSnapshot, onSwitchSource, onPlayNextEpisode, onSearchOnlineSubtitles, onSelectOnlineSubtitle, onUserTrackChoiceChanged, onEngineHandoffProvider, onSubDelayChanged, onExitPlayer ->
                             PlayerScreen(
                                 request = session.request,
                                 startPosMs = session.startPosMs,
@@ -212,6 +230,7 @@ class MainActivity : ComponentActivity() {
                                 preferredShowSubsOff = session.preferredShowSubsOff,
                                 onUserTrackChoiceChanged = onUserTrackChoiceChanged,
                                 onEngineHandoffProvider = onEngineHandoffProvider,
+                                onSubDelayChanged = onSubDelayChanged,
                                 onExitEngine = { engine ->
                                     onProgressSnapshot(
                                         engine.getPositionMs(),
@@ -257,6 +276,7 @@ class MainActivity : ComponentActivity() {
         preferredShowSubsOff: Boolean = false,
         onUserTrackChoiceChanged: ((audioLang: String?, subLang: String?, subsOff: Boolean) -> Unit)? = null,
         onEngineHandoffProvider: ((() -> EngineHandoff)?) -> Unit = {},
+        onSubDelayChanged: ((Double) -> Unit)? = null,
         onExitEngine: (PlayerEngine) -> Unit = { finishWithProgress(it) }
     ) {
         var session by remember(request) {
@@ -630,7 +650,8 @@ class MainActivity : ComponentActivity() {
                     sleepTimerMode = mode
                     sleepTimerTriggered = false
                 },
-                castMembers = castMembers
+                castMembers = castMembers,
+                onSubDelayChanged = onSubDelayChanged
             )
         }
     }
@@ -737,4 +758,26 @@ private fun moodAccentFrom(bitmap: Bitmap): Color {
     hsl[1] = (hsl[1] * 1.15f).coerceIn(0.22f, 0.55f)
     hsl[2] = 0.76f
     return Color(ColorUtils.HSLToColor(hsl))
+}
+
+/**
+ * Parses Google TV "Watch Next" deep-link URIs of the form `glassplayer://detail/<mediaType>/<tmdbId>`
+ * (e.g. `glassplayer://detail/movie/157336` -> `"movie" to 157336`, `glassplayer://detail/tv/95396` -> `"tv" to 95396`).
+ * Pure Kotlin so it runs cleanly in JVM unit tests without Android URI mocks.
+ */
+fun parseGlassDeepLink(uriString: String?): Pair<String, Int>? {
+    val trimmed = uriString?.trim()?.takeIf { it.isNotEmpty() } ?: return null
+    val prefix = "glassplayer://"
+    if (!trimmed.startsWith(prefix, ignoreCase = true)) return null
+    val rest = trimmed.substring(prefix.length)
+        .substringBefore('?')
+        .substringBefore('#')
+        .trimEnd('/')
+    val parts = rest.split('/')
+    if (parts.size != 3) return null
+    if (!parts[0].equals("detail", ignoreCase = true)) return null
+    val mediaType = parts[1].lowercase()
+    if (mediaType != "movie" && mediaType != "tv") return null
+    val tmdbId = parts[2].toIntOrNull()?.takeIf { it > 0 } ?: return null
+    return mediaType to tmdbId
 }

@@ -48,15 +48,57 @@ class TmdbClient(
     suspend fun trending(
         mediaType: String = "all",
         timeWindow: String = "week",
-        page: Int = 1
+        page: Int = 1,
+        kidsMode: Boolean = false
     ): List<MediaItemMeta> = withContext(Dispatchers.IO) {
         val safeType = when (mediaType.lowercase()) {
             "movie", "tv", "all" -> mediaType.lowercase()
             else -> "all"
         }
         val safeWindow = if (timeWindow.equals("day", ignoreCase = true)) "day" else "week"
-        val json = getJson("/trending/$safeType/$safeWindow", mapOf("page" to page.toString()))
-        parseResultsArray(json.optJSONArray("results"), defaultMediaType = if (safeType == "all") null else safeType)
+        val params = linkedMapOf("page" to page.toString())
+        if (kidsMode) {
+            params["include_adult"] = "false"
+        }
+        val json = getJson("/trending/$safeType/$safeWindow", params)
+        parseResultsArray(
+            json.optJSONArray("results"),
+            defaultMediaType = if (safeType == "all") null else safeType,
+            excludeAdult = kidsMode
+        )
+    }
+
+    suspend fun popular(
+        mediaType: String = "movie",
+        page: Int = 1,
+        kidsMode: Boolean = false
+    ): List<MediaItemMeta> = withContext(Dispatchers.IO) {
+        val safeType = if (mediaType.equals("tv", ignoreCase = true)) "tv" else "movie"
+        if (kidsMode && safeType == "movie") {
+            val params = linkedMapOf(
+                "sort_by" to "popularity.desc",
+                "include_adult" to "false",
+                "certification_country" to "US",
+                "certification.lte" to "PG-13",
+                "page" to page.toString()
+            )
+            val json = getJson("/discover/movie", params)
+            return@withContext parseResultsArray(
+                json.optJSONArray("results"),
+                defaultMediaType = "movie",
+                excludeAdult = true
+            )
+        }
+        val params = linkedMapOf("page" to page.toString())
+        if (kidsMode) {
+            params["include_adult"] = "false"
+        }
+        val json = getJson("/$safeType/popular", params)
+        parseResultsArray(
+            json.optJSONArray("results"),
+            defaultMediaType = safeType,
+            excludeAdult = kidsMode
+        )
     }
 
     suspend fun movieDetails(
@@ -229,7 +271,8 @@ class TmdbClient(
 
     suspend fun searchMulti(
         query: String,
-        page: Int = 1
+        page: Int = 1,
+        kidsMode: Boolean = false
     ): List<MediaItemMeta> = withContext(Dispatchers.IO) {
         val clean = query.trim()
         if (clean.isEmpty()) return@withContext emptyList()
@@ -241,7 +284,7 @@ class TmdbClient(
                 "page" to page.toString()
             )
         )
-        parseMultiSearchResults(json.optJSONArray("results"))
+        parseMultiSearchResults(json.optJSONArray("results"), excludeAdult = kidsMode)
     }
 
     suspend fun discoverByProvider(
@@ -257,7 +300,8 @@ class TmdbClient(
         sortBy: String = "popularity.desc",
         page: Int = 1,
         withGenres: String? = null,
-        withOriginalLanguage: String? = null
+        withOriginalLanguage: String? = null,
+        kidsMode: Boolean = false
     ): List<MediaItemMeta> = withContext(Dispatchers.IO) {
         val safeType = if (mediaType.equals("tv", ignoreCase = true)) "tv" else "movie"
         val resolvedGenres = resolveGenresParam(withGenres, genreId, genreName, safeType)
@@ -267,6 +311,10 @@ class TmdbClient(
             "page" to page.toString(),
             "watch_region" to watchRegion.uppercase()
         )
+        if (kidsMode && safeType == "movie") {
+            params["certification_country"] = "US"
+            params["certification.lte"] = "PG-13"
+        }
         provider.tmdbProviderId?.let { params["with_watch_providers"] = it.toString() }
         resolvedGenres?.let { params["with_genres"] = it }
         minRating?.let { params["vote_average.gte"] = it.toString() }
@@ -284,7 +332,11 @@ class TmdbClient(
         }
 
         val json = getJson("/discover/$safeType", params)
-        val items = parseResultsArray(json.optJSONArray("results"), defaultMediaType = safeType)
+        val items = parseResultsArray(
+            json.optJSONArray("results"),
+            defaultMediaType = safeType,
+            excludeAdult = kidsMode
+        )
         if (provider != StreamingProvider.ALL) {
             items.map { item ->
                 if (provider in item.providers) item else item.copy(providers = item.providers + provider)
@@ -371,11 +423,12 @@ class TmdbClient(
         }
     }
 
-    private fun parseMultiSearchResults(arr: JSONArray?): List<MediaItemMeta> {
+    private fun parseMultiSearchResults(arr: JSONArray?, excludeAdult: Boolean = false): List<MediaItemMeta> {
         if (arr == null) return emptyList()
         val dedup = LinkedHashMap<String, MediaItemMeta>()
         for (i in 0 until arr.length()) {
             val obj = arr.optJSONObject(i) ?: continue
+            if (excludeAdult && obj.optBoolean("adult", false)) continue
             val mediaType = obj.optString("media_type").lowercase()
             when (mediaType) {
                 "movie", "tv" -> {
@@ -387,6 +440,7 @@ class TmdbClient(
                     val knownFor = obj.optJSONArray("known_for") ?: continue
                     for (k in 0 until knownFor.length()) {
                         val kfObj = knownFor.optJSONObject(k) ?: continue
+                        if (excludeAdult && kfObj.optBoolean("adult", false)) continue
                         val kfType = kfObj.optString("media_type").lowercase()
                         if (kfType == "movie" || kfType == "tv") {
                             parseSingleMediaResult(kfObj, kfType)?.let { item ->
@@ -400,11 +454,16 @@ class TmdbClient(
         return dedup.values.toList()
     }
 
-    private fun parseResultsArray(arr: JSONArray?, defaultMediaType: String?): List<MediaItemMeta> {
+    private fun parseResultsArray(
+        arr: JSONArray?,
+        defaultMediaType: String?,
+        excludeAdult: Boolean = false
+    ): List<MediaItemMeta> {
         if (arr == null) return emptyList()
         return buildList(arr.length()) {
             for (i in 0 until arr.length()) {
                 val obj = arr.optJSONObject(i) ?: continue
+                if (excludeAdult && obj.optBoolean("adult", false)) continue
                 val mediaType = (defaultMediaType ?: obj.optString("media_type")).lowercase()
                 if (mediaType != "movie" && mediaType != "tv") continue
                 parseSingleMediaResult(obj, mediaType)?.let { add(it) }

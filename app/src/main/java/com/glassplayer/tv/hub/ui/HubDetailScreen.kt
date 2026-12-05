@@ -75,6 +75,7 @@ fun HubDetailScreen(
     onSelectSeason: (Int) -> Unit,
     onSelectEpisode: (TvEpisodeMeta, Long) -> Unit,
     onOpenPersonCredits: (CastMember) -> Unit = {},
+    onHideFromDiscovery: (tmdbId: Int, mediaType: String) -> Unit = { _, _ -> },
     onOpenSimilar: (MediaItemMeta) -> Unit
 ) {
     val meta = state.meta ?: return
@@ -425,6 +426,11 @@ fun HubDetailScreen(
                                     }
                                 )
                             }
+                            HubGlassPill(
+                                label = "Not Interested",
+                                icon = Icons.Rounded.VisibilityOff,
+                                onClick = { onHideFromDiscovery(meta.tmdbId, meta.mediaType) }
+                            )
                         }
 
                         if (state.isResolvingStream && !state.resolvingStatus.isNullOrBlank()) {

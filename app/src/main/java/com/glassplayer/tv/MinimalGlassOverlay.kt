@@ -113,7 +113,8 @@ fun MinimalGlassOverlay(
     sleepTimerMode: SleepTimerMode = SleepTimerMode.OFF,
     sleepTimerRemainingMs: Long? = null,
     onSetSleepTimer: ((SleepTimerMode) -> Unit)? = null,
-    castMembers: List<XRayCastMember> = emptyList()
+    castMembers: List<XRayCastMember> = emptyList(),
+    onSubDelayChanged: ((Double) -> Unit)? = null
 ) {
     var hudVisible by remember { mutableStateOf(true) }
     var activeSheet by remember { mutableStateOf(ActiveSheet.NONE) }
@@ -165,6 +166,12 @@ fun MinimalGlassOverlay(
     fun seekRelativeWithTracking(deltaSec: Double) {
         rebufferTracker.recordUserSeek(System.currentTimeMillis())
         onSeekRelative(deltaSec)
+    }
+
+    fun adjustSubDelayWithCallback(deltaSec: Double) {
+        val nextDelay = Math.round((state.subDelaySec + deltaSec) * 10).coerceIn(-600L, 600L) / 10.0
+        onAdjustSubDelay(deltaSec)
+        onSubDelayChanged?.invoke(nextDelay)
     }
 
     LaunchedEffect(hudVisible, activeSheet, voiceOverlayVisible) {
@@ -488,7 +495,7 @@ fun MinimalGlassOverlay(
                                 true
                             }
                             activeSheet == ActiveSheet.SETTINGS && focusedSetting() == PlayerSetting.SUB_DELAY -> {
-                                onAdjustSubDelay(-0.1)
+                                adjustSubDelayWithCallback(-0.1)
                                 true
                             }
                             activeSheet == ActiveSheet.SETTINGS && focusedSetting() == PlayerSetting.SPEED -> {
@@ -523,7 +530,7 @@ fun MinimalGlassOverlay(
                                 true
                             }
                             activeSheet == ActiveSheet.SETTINGS && focusedSetting() == PlayerSetting.SUB_DELAY -> {
-                                onAdjustSubDelay(0.1)
+                                adjustSubDelayWithCallback(0.1)
                                 true
                             }
                             activeSheet == ActiveSheet.SETTINGS && focusedSetting() == PlayerSetting.SPEED -> {
@@ -673,6 +680,10 @@ fun MinimalGlassOverlay(
                                     }
                                     PlayerSetting.SLEEP_TIMER -> {
                                         onSetSleepTimer?.invoke(sleepTimerMode.next())
+                                    }
+                                    PlayerSetting.SUB_DELAY -> {
+                                        onCycleSetting(PlayerSetting.SUB_DELAY)
+                                        onSubDelayChanged?.invoke(0.0)
                                     }
                                     else -> setting?.let(onCycleSetting)
                                 }
@@ -910,6 +921,7 @@ fun MinimalGlassOverlay(
                         overflow = TextOverflow.Ellipsis
                     )
                     Spacer(modifier = Modifier.height(10.dp))
+                    val fpsBadge = formatCinemaFrameRateBadge(state.videoFrameRate)
                     val speedBadge = if (abs(state.playbackSpeed - 1.0) > 0.01) "${state.playbackSpeed}x" else ""
                     val nightBadge = if (state.nightMode) "🌙 Night" else ""
                     val sleepBadge = when (sleepTimerMode) {
@@ -925,6 +937,7 @@ fun MinimalGlassOverlay(
                         listOf(
                             state.resolutionBadge,
                             state.hdrBadge,
+                            fpsBadge,
                             state.audioBadge,
                             speedBadge,
                             nightBadge,
@@ -1759,6 +1772,10 @@ fun MinimalGlassOverlay(
                                                 }
                                                 PlayerSetting.SLEEP_TIMER -> {
                                                     onSetSleepTimer?.invoke(sleepTimerMode.next())
+                                                }
+                                                PlayerSetting.SUB_DELAY -> {
+                                                    onCycleSetting(PlayerSetting.SUB_DELAY)
+                                                    onSubDelayChanged?.invoke(0.0)
                                                 }
                                                 else -> onCycleSetting(setting)
                                             }

@@ -48,6 +48,8 @@ import com.glassplayer.tv.hub.voice.VoiceSessionState
 @Composable
 fun GlassHubNavHost(
     viewModel: HubViewModel,
+    initialDeepLink: Pair<String, Int>? = null,
+    onConsumeDeepLink: () -> Unit = {},
     renderPlayer: @Composable (
         session: HubPlaybackSession,
         voiceOverlayVisible: Boolean,
@@ -64,6 +66,7 @@ fun GlassHubNavHost(
         onSelectOnlineSubtitle: (OnlineSubtitleOption, onLoaded: (uri: String, label: String, lang: String?) -> Unit) -> Unit,
         onUserTrackChoiceChanged: (audioLang: String?, subLang: String?, subsOff: Boolean) -> Unit,
         onEngineHandoffProvider: ((() -> EngineHandoff)?) -> Unit,
+        onSubDelayChanged: (Double) -> Unit,
         onExitPlayer: () -> Unit
     ) -> Unit
 ) {
@@ -75,6 +78,15 @@ fun GlassHubNavHost(
     val collectionInfo by viewModel.collectionInfo.collectAsState()
     val newEpisodeBadges by viewModel.newEpisodeBadges.collectAsState()
     val surprisePick by viewModel.surprisePick.collectAsState()
+    val profiles by viewModel.profiles.collectAsState()
+    val activeProfile by viewModel.activeProfile.collectAsState()
+    val rdAccountInfo by viewModel.rdAccountInfo.collectAsState()
+    val addonHealth by viewModel.addonHealth.collectAsState()
+    val isCheckingAddons by viewModel.isCheckingAddons.collectAsState()
+    val availableUpdate by viewModel.availableUpdate.collectAsState()
+    val updateDismissed by viewModel.updateDismissed.collectAsState()
+    val isCheckingUpdate by viewModel.isCheckingUpdate.collectAsState()
+    val updateDownloadProgress by viewModel.updateDownloadProgress.collectAsState()
     val searchState by viewModel.searchState.collectAsState()
     val detailState by viewModel.detailState.collectAsState()
     val cloudState by viewModel.cloudState.collectAsState()
@@ -87,6 +99,12 @@ fun GlassHubNavHost(
     val externalSkipSegments by viewModel.externalSkipSegments.collectAsState()
     val onlineSubtitles by viewModel.onlineSubtitles.collectAsState()
     val isSearchingOnlineSubtitles by viewModel.isSearchingOnlineSubtitles.collectAsState()
+
+    LaunchedEffect(initialDeepLink) {
+        val link = initialDeepLink ?: return@LaunchedEffect
+        viewModel.openDeepLink(link.first, link.second)
+        onConsumeDeepLink()
+    }
 
     // Hoisted scroll states so returning from Detail preserves exact scroll position
     val homeListState = rememberLazyListState()
@@ -193,10 +211,16 @@ fun GlassHubNavHost(
                     radarItems = radarItems,
                     newEpisodeBadges = newEpisodeBadges,
                     surprisePick = surprisePick,
+                    activeProfile = activeProfile,
+                    rdAccountInfo = rdAccountInfo,
+                    availableUpdate = availableUpdate,
+                    updateDismissed = updateDismissed,
                     listState = homeListState,
                     onNavigateSearch = { viewModel.navigateTo(HubRoute.Search) },
                     onNavigateCloud = { viewModel.navigateTo(HubRoute.Cloud) },
                     onNavigateSettings = { viewModel.navigateTo(HubRoute.Settings) },
+                    onNavigateProfiles = { viewModel.navigateTo(HubRoute.Profiles) },
+                    onDismissUpdateBanner = viewModel::dismissUpdateBanner,
                     onVoiceClick = { launchVoice() },
                     onSurpriseMe = viewModel::pickSurprise,
                     onDismissSurprise = viewModel::dismissSurprisePick,
@@ -255,6 +279,7 @@ fun GlassHubNavHost(
                     onSelectSeason = viewModel::selectSeason,
                     onSelectEpisode = viewModel::selectEpisode,
                     onOpenPersonCredits = viewModel::openPersonCredits,
+                    onHideFromDiscovery = viewModel::hideFromDiscovery,
                     onOpenSimilar = { sim -> viewModel.navigateTo(HubRoute.Detail(sim)) }
                 )
             }
@@ -295,6 +320,15 @@ fun GlassHubNavHost(
             HubRoute.Settings -> {
                 HubSettingsScreen(
                     state = settingsState,
+                    activeProfile = activeProfile,
+                    profileCount = profiles.size,
+                    rdAccountInfo = rdAccountInfo,
+                    addonHealth = addonHealth,
+                    isCheckingAddons = isCheckingAddons,
+                    currentAppVersion = viewModel.currentAppVersion,
+                    availableUpdate = availableUpdate,
+                    isCheckingUpdate = isCheckingUpdate,
+                    updateDownloadProgress = updateDownloadProgress,
                     onBack = { viewModel.navigateBack() },
                     onStartLanServer = viewModel::startLanConfigServer,
                     onStopLanServer = viewModel::stopLanConfigServer,
@@ -305,7 +339,27 @@ fun GlassHubNavHost(
                     onSelectRegion = viewModel::setWatchRegion,
                     onSelectSubtitleLang = viewModel::setPreferredSubtitleLang,
                     onSelectDolbyVision = viewModel::setTvSupportsDolbyVision,
-                    onSelectHideCamStreams = viewModel::setHideCamStreams
+                    onSelectHideCamStreams = viewModel::setHideCamStreams,
+                    onOpenProfilePicker = { viewModel.navigateTo(HubRoute.Profiles) },
+                    onToggleActiveKidsMode = { viewModel.toggleProfileKidsMode(activeProfile.id) },
+                    onSetActiveProfilePin = { pin -> viewModel.setProfilePin(activeProfile.id, pin) },
+                    onDeleteActiveProfile = { viewModel.deleteProfile(activeProfile.id) },
+                    onRecheckAddons = viewModel::checkAddonsHealth,
+                    onCheckForUpdate = { viewModel.checkForAppUpdate(forceRefresh = true) },
+                    onInstallUpdate = { viewModel.downloadAndInstallUpdate(context) }
+                )
+            }
+
+            HubRoute.Profiles -> {
+                HubProfileScreen(
+                    profiles = profiles,
+                    activeProfile = activeProfile,
+                    onSelectProfile = viewModel::switchProfile,
+                    onCreateProfile = { name, colorHex, isKids ->
+                        val created = viewModel.createProfile(name, colorHex, isKids)
+                        viewModel.switchProfile(created.id, null)
+                    },
+                    onClose = { viewModel.dismissProfilePickerOnLaunch() }
                 )
             }
 
@@ -335,6 +389,7 @@ fun GlassHubNavHost(
                             }
                         },
                         viewModel::setEngineHandoffProvider,
+                        { delaySec -> viewModel.saveSubtitleDelay(current.session, delaySec) },
                         { viewModel.navigateBack() }
                     )
                 }

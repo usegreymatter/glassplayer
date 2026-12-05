@@ -49,6 +49,69 @@ class StreamScraperClient(
         }
     }
 
+    /**
+     * Checks each Stremio addon URL in parallel (`GET <base>/manifest.json` with 4s timeout)
+     * and returns its health status and measured latency.
+     */
+    suspend fun checkAddonsHealth(urls: List<String>): List<AddonHealthStatus> = coroutineScope {
+        val cleaned = urls
+            .map { normalizeBaseUrl(it) }
+            .filter { it.startsWith("http://") || it.startsWith("https://") }
+            .distinct()
+        if (cleaned.isEmpty()) return@coroutineScope emptyList()
+
+        val healthClient = client.newBuilder()
+            .cache(null)
+            .connectTimeout(HEALTH_CHECK_TIMEOUT_MS, TimeUnit.MILLISECONDS)
+            .readTimeout(HEALTH_CHECK_TIMEOUT_MS, TimeUnit.MILLISECONDS)
+            .callTimeout(HEALTH_CHECK_TIMEOUT_MS, TimeUnit.MILLISECONDS)
+            .build()
+
+        cleaned.map { baseUrl ->
+            async(Dispatchers.IO) {
+                val startNs = System.nanoTime()
+                val fallbackName = deriveSourceName(baseUrl)
+                try {
+                    val request = Request.Builder()
+                        .url("$baseUrl/manifest.json")
+                        .get()
+                        .header("Accept", "application/json")
+                        .header("User-Agent", "GlassPlayerTV/3.4")
+                        .build()
+                    healthClient.newCall(request).execute().use { resp ->
+                        val latencyMs = ((System.nanoTime() - startNs) / 1_000_000L).coerceAtLeast(0L)
+                        if (!resp.isSuccessful) {
+                            return@async AddonHealthStatus(
+                                baseUrl = baseUrl,
+                                name = fallbackName,
+                                isHealthy = false,
+                                latencyMs = latencyMs
+                            )
+                        }
+                        val body = resp.body?.string().orEmpty()
+                        val manifestName = runCatching {
+                            JSONObject(body).optString("name").trim().takeIf { it.isNotEmpty() && it != "null" }
+                        }.getOrNull() ?: fallbackName
+                        AddonHealthStatus(
+                            baseUrl = baseUrl,
+                            name = manifestName,
+                            isHealthy = true,
+                            latencyMs = latencyMs
+                        )
+                    }
+                } catch (_: Throwable) {
+                    val latencyMs = ((System.nanoTime() - startNs) / 1_000_000L).coerceAtLeast(0L)
+                    AddonHealthStatus(
+                        baseUrl = baseUrl,
+                        name = fallbackName,
+                        isHealthy = false,
+                        latencyMs = latencyMs
+                    )
+                }
+            }
+        }.awaitAll()
+    }
+
     suspend fun fetchMovieStreams(imdbId: String): List<ScraperStream> {
         val cleanId = imdbId.trim()
         if (cleanId.isEmpty()) return emptyList()
@@ -193,6 +256,7 @@ class StreamScraperClient(
     companion object {
         private const val CONNECT_TIMEOUT_MS = 8_000
         private const val READ_TIMEOUT_MS = 12_000
+        private const val HEALTH_CHECK_TIMEOUT_MS = 4_000L
         private const val CACHE_TTL_MS = 5L * 60L * 1000L // 5 minutes
         private const val MAX_CACHE_ENTRIES = 64
 

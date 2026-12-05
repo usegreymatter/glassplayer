@@ -10,6 +10,7 @@ import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.*
@@ -33,9 +34,12 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil3.compose.AsyncImage
+import com.glassplayer.tv.hub.data.AppUpdateInfo
 import com.glassplayer.tv.hub.data.MediaItemMeta
 import com.glassplayer.tv.hub.data.QualityRadarItem
+import com.glassplayer.tv.hub.data.RdAccountInfo
 import com.glassplayer.tv.hub.data.StreamingProvider
+import com.glassplayer.tv.hub.data.UserProfile
 import com.glassplayer.tv.hub.data.WatchProgressEntry
 import com.glassplayer.tv.hub.data.WatchlistItem
 import kotlinx.coroutines.delay
@@ -48,10 +52,16 @@ fun HubHomeScreen(
     radarItems: List<QualityRadarItem> = emptyList(),
     newEpisodeBadges: Map<Int, String> = emptyMap(),
     surprisePick: MediaItemMeta? = null,
+    activeProfile: UserProfile? = null,
+    rdAccountInfo: RdAccountInfo? = null,
+    availableUpdate: AppUpdateInfo? = null,
+    updateDismissed: Boolean = false,
     listState: LazyListState = rememberLazyListState(),
     onNavigateSearch: () -> Unit,
     onNavigateCloud: () -> Unit,
     onNavigateSettings: () -> Unit,
+    onNavigateProfiles: () -> Unit = {},
+    onDismissUpdateBanner: () -> Unit = {},
     onVoiceClick: () -> Unit,
     onSurpriseMe: () -> Unit = {},
     onDismissSurprise: () -> Unit = {},
@@ -217,6 +227,14 @@ fun HubHomeScreen(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
+                        if (activeProfile != null) {
+                            HubGlassPill(
+                                label = if (activeProfile.isKids) "${activeProfile.name} · KIDS" else activeProfile.name,
+                                icon = if (activeProfile.isKids) Icons.Rounded.ChildCare else Icons.Rounded.Person,
+                                accentBorder = Color(activeProfile.avatarColorHex).copy(alpha = 0.75f),
+                                onClick = onNavigateProfiles
+                            )
+                        }
                         if (state.credentials.hasTmdbKey) {
                             HubGlassPill(
                                 label = "Surprise Me",
@@ -234,6 +252,103 @@ fun HubHomeScreen(
                             modifier = if (state.credentials.hasTmdbKey && state.credentials.hasRdAuth) {
                                 Modifier.focusRequester(initialFocus)
                             } else Modifier
+                        )
+                    }
+                }
+            }
+
+            // 1b. Subtle Dismissible Update Available Pill + RD Expiry Amber Banner
+            val showUpdateBanner = availableUpdate != null && !updateDismissed
+            val showRdExpiryBanner = rdAccountInfo != null && (!rdAccountInfo.isPremium || rdAccountInfo.daysRemaining <= 5)
+            if (showUpdateBanner) {
+                item(key = "update_available_banner") {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 48.dp, vertical = 4.dp)
+                            .clip(RoundedCornerShape(14.dp))
+                            .background(Color(0xCC111D2B))
+                            .border(1.dp, HubTokens.AccentSuccess.copy(alpha = 0.55f), RoundedCornerShape(14.dp))
+                            .padding(horizontal = 18.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.SystemUpdate,
+                                contentDescription = null,
+                                tint = HubTokens.AccentSuccess,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Text(
+                                text = "Update Available: v${availableUpdate!!.versionName}",
+                                color = Color.White,
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                        }
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            HubGlassPill(
+                                label = "Install in Settings",
+                                icon = Icons.Rounded.Download,
+                                accentBorder = HubTokens.AccentSuccess.copy(alpha = 0.7f),
+                                onClick = onNavigateSettings
+                            )
+                            HubGlassPill(
+                                label = "Dismiss",
+                                icon = Icons.Rounded.Close,
+                                onClick = onDismissUpdateBanner
+                            )
+                        }
+                    }
+                }
+            }
+            if (showRdExpiryBanner) {
+                item(key = "rd_expiry_banner") {
+                    val info = rdAccountInfo!!
+                    val warningText = if (!info.isPremium || info.daysRemaining <= 0) {
+                        "Real-Debrid Premium expired · Renew your account to keep streaming in 4K."
+                    } else {
+                        "Real-Debrid expires in ${info.daysRemaining} day(s) · Renew soon to avoid interruptions."
+                    }
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 48.dp, vertical = 4.dp)
+                            .clip(RoundedCornerShape(14.dp))
+                            .background(Color(0xCC261D0D))
+                            .border(1.dp, HubTokens.AccentWarn.copy(alpha = 0.7f), RoundedCornerShape(14.dp))
+                            .padding(horizontal = 18.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Row(
+                            modifier = Modifier.weight(1f),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Warning,
+                                contentDescription = null,
+                                tint = HubTokens.AccentWarn,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Text(
+                                text = warningText,
+                                color = HubTokens.AccentWarn,
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.Medium
+                            )
+                        }
+                        Spacer(modifier = Modifier.width(12.dp))
+                        HubGlassPill(
+                            label = "Settings",
+                            icon = Icons.Rounded.Settings,
+                            accentBorder = HubTokens.AccentWarn.copy(alpha = 0.7f),
+                            onClick = onNavigateSettings
                         )
                     }
                 }

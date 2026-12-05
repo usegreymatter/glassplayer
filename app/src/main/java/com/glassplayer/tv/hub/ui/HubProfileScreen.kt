@@ -1,0 +1,660 @@
+package com.glassplayer.tv.hub.ui
+
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.focusGroup
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.*
+import androidx.compose.material3.Icon
+import androidx.compose.material3.Text
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.ExperimentalComposeUiApi
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusProperties
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.glassplayer.tv.hub.data.UserProfile
+
+private val PROFILE_AVATAR_COLORS = listOf(
+    0xFF4A90E2L, // Sky Blue
+    0xFF7CE8A8L, // Mint
+    0xFFE57373L, // Coral
+    0xFFFFB74DL, // Amber
+    0xFFBA68C8L, // Violet
+    0xFF4DD0E1L  // Cyan
+)
+
+private val QUICK_PROFILE_NAMES = listOf("Kids", "Guest", "Living Room", "Bedroom", "Movies")
+
+@Composable
+fun HubProfileScreen(
+    profiles: List<UserProfile>,
+    activeProfile: UserProfile,
+    onSelectProfile: (profileId: String, pinAttempt: String?) -> Boolean,
+    onCreateProfile: (name: String, avatarColorHex: Long, isKids: Boolean) -> Unit,
+    onClose: () -> Unit
+) {
+    var pinTargetProfile by remember { mutableStateOf<UserProfile?>(null) }
+    var pinError by remember { mutableStateOf<String?>(null) }
+    var showCreateModal by remember { mutableStateOf(false) }
+
+    val firstProfileFocus = remember { FocusRequester() }
+    val addProfileFocus = remember { FocusRequester() }
+
+    LaunchedEffect(Unit) {
+        runCatching { firstProfileFocus.requestFocus() }
+    }
+
+    var hadPinModal by remember { mutableStateOf(false) }
+    LaunchedEffect(pinTargetProfile != null) {
+        if (pinTargetProfile != null) {
+            hadPinModal = true
+        } else if (hadPinModal) {
+            hadPinModal = false
+            runCatching { firstProfileFocus.requestFocus() }
+        }
+    }
+
+    var hadCreateModal by remember { mutableStateOf(false) }
+    LaunchedEffect(showCreateModal) {
+        if (showCreateModal) {
+            hadCreateModal = true
+        } else if (hadCreateModal) {
+            hadCreateModal = false
+            runCatching { addProfileFocus.requestFocus() }
+        }
+    }
+
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(HubTokens.BackgroundBrush)
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(horizontal = 56.dp, vertical = 44.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.Center
+        ) {
+            Text(
+                text = "GlassPlayer",
+                color = HubTokens.TextMuted,
+                fontSize = 15.sp,
+                fontWeight = FontWeight.SemiBold,
+                letterSpacing = 1.4.sp
+            )
+            Spacer(modifier = Modifier.height(10.dp))
+            Text(
+                text = "Who's Watching?",
+                color = Color.White,
+                fontSize = 36.sp,
+                fontWeight = FontWeight.Bold
+            )
+            Spacer(modifier = Modifier.height(8.dp))
+            Text(
+                text = "Each profile keeps its own Continue Watching, My List, Quality Radar & Kids filter.",
+                color = HubTokens.TextSecondary,
+                fontSize = 14.sp
+            )
+
+            Spacer(modifier = Modifier.height(42.dp))
+
+            LazyRow(
+                horizontalArrangement = Arrangement.spacedBy(26.dp, Alignment.CenterHorizontally),
+                verticalAlignment = Alignment.Top,
+                contentPadding = PaddingValues(horizontal = 24.dp)
+            ) {
+                items(profiles, key = { it.id }) { profile ->
+                    val isFirst = profiles.firstOrNull()?.id == profile.id
+                    ProfileAvatarTile(
+                        profile = profile,
+                        isActive = profile.id == activeProfile.id,
+                        modifier = if (isFirst) Modifier.focusRequester(firstProfileFocus) else Modifier,
+                        onClick = {
+                            if (profile.hasPin) {
+                                pinError = null
+                                pinTargetProfile = profile
+                            } else {
+                                onSelectProfile(profile.id, null)
+                            }
+                        }
+                    )
+                }
+
+                item(key = "add_profile_tile") {
+                    AddProfileTile(
+                        modifier = Modifier.focusRequester(addProfileFocus),
+                        onClick = { showCreateModal = true }
+                    )
+                }
+            }
+
+            Spacer(modifier = Modifier.height(40.dp))
+
+            HubGlassPill(
+                label = "Continue as ${activeProfile.name}",
+                icon = Icons.Rounded.PlayArrow,
+                onClick = onClose
+            )
+        }
+
+        pinTargetProfile?.let { target ->
+            PinEntryModal(
+                title = "Enter PIN for ${target.name}",
+                subtitle = "Enter the 4-digit PIN using your TV remote.",
+                errorMessage = pinError,
+                onSubmitPin = { entered ->
+                    val ok = onSelectProfile(target.id, entered)
+                    if (ok) {
+                        pinTargetProfile = null
+                        pinError = null
+                    } else {
+                        pinError = "Incorrect PIN. Try again."
+                    }
+                },
+                onDismiss = {
+                    pinTargetProfile = null
+                    pinError = null
+                }
+            )
+        }
+
+        if (showCreateModal) {
+            CreateProfileModal(
+                onCreate = { name, colorHex, isKids ->
+                    onCreateProfile(name, colorHex, isKids)
+                    showCreateModal = false
+                },
+                onDismiss = { showCreateModal = false }
+            )
+        }
+    }
+}
+
+@Composable
+private fun ProfileAvatarTile(
+    profile: UserProfile,
+    isActive: Boolean,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit
+) {
+    var focused by remember { mutableStateOf(false) }
+    val avatarColor = remember(profile.avatarColorHex) { Color(profile.avatarColorHex) }
+    val initial = remember(profile.name) {
+        profile.name.trim().firstOrNull()?.uppercaseChar()?.toString() ?: "G"
+    }
+
+    Column(
+        modifier = modifier
+            .width(146.dp)
+            .onFocusChanged { focused = it.isFocused }
+            .clickable(onClick = onClick),
+        horizontalAlignment = Alignment.CenterHorizontally
+    ) {
+        Box(
+            modifier = Modifier
+                .size(124.dp)
+                .clip(CircleShape)
+                .background(
+                    if (focused) avatarColor.copy(alpha = 0.92f)
+                    else avatarColor.copy(alpha = 0.65f)
+                )
+                .border(
+                    width = if (focused) 3.5.dp else if (isActive) 2.dp else 1.dp,
+                    color = when {
+                        focused -> Color.White
+                        isActive -> HubTokens.AccentSuccess
+                        else -> HubTokens.GlassBorder
+                    },
+                    shape = CircleShape
+                ),
+            contentAlignment = Alignment.Center
+        ) {
+            Text(
+                text = initial,
+                color = Color.White,
+                fontSize = 46.sp,
+                fontWeight = FontWeight.Bold
+            )
+
+            if (profile.hasPin) {
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.BottomEnd)
+                        .padding(8.dp)
+                        .size(28.dp)
+                        .clip(CircleShape)
+                        .background(Color(0xE6111318))
+                        .border(1.dp, Color(0x88FFFFFF), CircleShape),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Lock,
+                        contentDescription = "PIN Protected",
+                        tint = HubTokens.AccentWarn,
+                        modifier = Modifier.size(15.dp)
+                    )
+                }
+            }
+        }
+
+        Spacer(modifier = Modifier.height(12.dp))
+
+        Text(
+            text = profile.name,
+            color = if (focused) Color.White else HubTokens.TextSecondary,
+            fontSize = 16.sp,
+            fontWeight = if (focused || isActive) FontWeight.SemiBold else FontWeight.Medium,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            textAlign = TextAlign.Center
+        )
+
+        Spacer(modifier = Modifier.height(6.dp))
+
+        Row(
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            if (profile.isKids) {
+                HubBadge(
+                    text = "KIDS",
+                    tint = Color(0x407CE8A8),
+                    borderTint = Color(0x997CE8A8),
+                    textColor = HubTokens.AccentSuccess
+                )
+            }
+            if (isActive) {
+                HubBadge(
+                    text = "ACTIVE",
+                    tint = Color(0x33FFFFFF),
+                    borderTint = Color(0x77FFFFFF),
+                    textColor = Color.White
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun AddProfileTile(
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit
+) {
+    var focused by remember { mutableStateOf(false) }
+    Column(
+        modifier = modifier
+            .width(146.dp)
+            .onFocusChanged { focused = it.isFocused }
+            .clickable(onClick = onClick),
+        horizontalAlignment = Alignment.CenterHorizontally
+    ) {
+        Box(
+            modifier = Modifier
+                .size(124.dp)
+                .clip(CircleShape)
+                .background(if (focused) HubTokens.GlassFillFocused else HubTokens.GlassFill)
+                .border(
+                    width = if (focused) 3.dp else 1.5.dp,
+                    color = if (focused) Color.White else HubTokens.GlassBorder,
+                    shape = CircleShape
+                ),
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(
+                imageVector = Icons.Rounded.Add,
+                contentDescription = "Add Profile",
+                tint = Color.White,
+                modifier = Modifier.size(44.dp)
+            )
+        }
+        Spacer(modifier = Modifier.height(12.dp))
+        Text(
+            text = "Add Profile",
+            color = if (focused) Color.White else HubTokens.TextSecondary,
+            fontSize = 16.sp,
+            fontWeight = if (focused) FontWeight.SemiBold else FontWeight.Medium,
+            maxLines = 1
+        )
+    }
+}
+
+/**
+ * TV-remote-friendly 4-digit PIN Modal used both for unlocking a profile and setting a new PIN.
+ * Enforces strict focus trapping while mounted.
+ */
+@OptIn(ExperimentalComposeUiApi::class)
+@Composable
+fun PinEntryModal(
+    title: String,
+    subtitle: String,
+    errorMessage: String? = null,
+    onSubmitPin: (String) -> Unit,
+    onDismiss: () -> Unit
+) {
+    var digits by remember { mutableStateOf("") }
+    var localError by remember(errorMessage) { mutableStateOf(errorMessage) }
+    val firstDigitFocus = remember { FocusRequester() }
+
+    LaunchedEffect(Unit) {
+        runCatching { firstDigitFocus.requestFocus() }
+    }
+    BackHandler(onBack = onDismiss)
+
+    fun appendDigit(d: String) {
+        if (digits.length >= 4) return
+        localError = null
+        val next = digits + d
+        digits = next
+        if (next.length == 4) {
+            onSubmitPin(next)
+            digits = ""
+        }
+    }
+
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(Color.Black.copy(alpha = 0.78f))
+            .focusProperties { exit = { FocusRequester.Cancel } }
+            .focusGroup()
+            .padding(40.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        Column(
+            modifier = Modifier
+                .widthIn(min = 480.dp, max = 640.dp)
+                .clip(RoundedCornerShape(22.dp))
+                .background(Color(0xF510141E))
+                .border(1.5.dp, Color(0x88FFFFFF), RoundedCornerShape(22.dp))
+                .padding(28.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(16.dp)
+        ) {
+            Icon(
+                imageVector = Icons.Rounded.Lock,
+                contentDescription = null,
+                tint = HubTokens.AccentWarn,
+                modifier = Modifier.size(30.dp)
+            )
+            Text(
+                text = title,
+                color = Color.White,
+                fontSize = 22.sp,
+                fontWeight = FontWeight.Bold,
+                textAlign = TextAlign.Center
+            )
+            Text(
+                text = subtitle,
+                color = HubTokens.TextSecondary,
+                fontSize = 13.sp,
+                textAlign = TextAlign.Center
+            )
+
+            // 4 PIN dot indicators
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(16.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.padding(vertical = 6.dp)
+            ) {
+                for (i in 0 until 4) {
+                    val filled = i < digits.length
+                    Box(
+                        modifier = Modifier
+                            .size(18.dp)
+                            .clip(CircleShape)
+                            .background(if (filled) Color.White else Color.Transparent)
+                            .border(2.dp, if (filled) Color.White else HubTokens.GlassBorder, CircleShape)
+                    )
+                }
+            }
+
+            if (!localError.isNullOrBlank()) {
+                Text(
+                    text = localError.orEmpty(),
+                    color = HubTokens.AccentDanger,
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.Medium
+                )
+            }
+
+            // 0-9 D-pad friendly horizontal row
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                for (n in 0..9) {
+                    val digitStr = n.toString()
+                    PinDigitKey(
+                        label = digitStr,
+                        modifier = if (n == 1) Modifier.focusRequester(firstDigitFocus) else Modifier,
+                        onClick = { appendDigit(digitStr) }
+                    )
+                }
+            }
+
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                HubGlassPill(
+                    label = "Backspace",
+                    icon = Icons.Rounded.Backspace,
+                    onClick = {
+                        if (digits.isNotEmpty()) digits = digits.dropLast(1)
+                    }
+                )
+                HubGlassPill(
+                    label = "Cancel",
+                    icon = Icons.Rounded.Close,
+                    onClick = onDismiss
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun PinDigitKey(
+    label: String,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit
+) {
+    var focused by remember { mutableStateOf(false) }
+    Box(
+        modifier = modifier
+            .size(46.dp)
+            .clip(RoundedCornerShape(12.dp))
+            .background(if (focused) HubTokens.GlassFillFocused else HubTokens.GlassFill)
+            .border(
+                width = if (focused) 2.dp else 1.dp,
+                color = if (focused) Color.White else HubTokens.GlassBorder,
+                shape = RoundedCornerShape(12.dp)
+            )
+            .onFocusChanged { focused = it.isFocused }
+            .clickable(onClick = onClick),
+        contentAlignment = Alignment.Center
+    ) {
+        Text(
+            text = label,
+            color = Color.White,
+            fontSize = 18.sp,
+            fontWeight = FontWeight.SemiBold
+        )
+    }
+}
+
+@OptIn(ExperimentalComposeUiApi::class)
+@Composable
+private fun CreateProfileModal(
+    onCreate: (name: String, avatarColorHex: Long, isKids: Boolean) -> Unit,
+    onDismiss: () -> Unit
+) {
+    var name by remember { mutableStateOf("") }
+    var selectedColor by remember { mutableStateOf(PROFILE_AVATAR_COLORS.first()) }
+    var isKids by remember { mutableStateOf(false) }
+    val firstChipFocus = remember { FocusRequester() }
+
+    LaunchedEffect(Unit) {
+        runCatching { firstChipFocus.requestFocus() }
+    }
+    BackHandler(onBack = onDismiss)
+
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(Color.Black.copy(alpha = 0.78f))
+            .focusProperties { exit = { FocusRequester.Cancel } }
+            .focusGroup()
+            .padding(40.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        Column(
+            modifier = Modifier
+                .widthIn(min = 520.dp, max = 680.dp)
+                .clip(RoundedCornerShape(22.dp))
+                .background(Color(0xF510141E))
+                .border(1.5.dp, Color(0x88FFFFFF), RoundedCornerShape(22.dp))
+                .padding(28.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp)
+        ) {
+            Text(
+                text = "Create Profile",
+                color = Color.White,
+                fontSize = 24.sp,
+                fontWeight = FontWeight.Bold
+            )
+
+            // Name input box
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(HubTokens.BgSurface)
+                    .border(1.dp, HubTokens.GlassBorder, RoundedCornerShape(12.dp))
+                    .padding(horizontal = 16.dp, vertical = 12.dp)
+            ) {
+                if (name.isEmpty()) {
+                    Text(
+                        text = "Enter name or pick a quick preset below...",
+                        color = HubTokens.TextMuted,
+                        fontSize = 15.sp
+                    )
+                }
+                BasicTextField(
+                    value = name,
+                    onValueChange = { if (it.length <= 20) name = it },
+                    singleLine = true,
+                    textStyle = TextStyle(color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.Medium),
+                    cursorBrush = SolidColor(Color.White),
+                    modifier = Modifier.fillMaxWidth()
+                )
+            }
+
+            // Quick TV-remote name presets
+            LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                items(QUICK_PROFILE_NAMES, key = { it }) { preset ->
+                    val isFirst = preset == QUICK_PROFILE_NAMES.first()
+                    HubGlassPill(
+                        label = preset,
+                        selected = name.equals(preset, ignoreCase = true),
+                        modifier = if (isFirst) Modifier.focusRequester(firstChipFocus) else Modifier,
+                        onClick = {
+                            name = preset
+                            if (preset.equals("Kids", ignoreCase = true)) {
+                                isKids = true
+                            }
+                        }
+                    )
+                }
+            }
+
+            // Avatar Color Chips
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Text(
+                    text = "Avatar Color",
+                    color = HubTokens.TextSecondary,
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.Medium
+                )
+                PROFILE_AVATAR_COLORS.forEach { hex ->
+                    var focused by remember { mutableStateOf(false) }
+                    val selected = selectedColor == hex
+                    Box(
+                        modifier = Modifier
+                            .size(34.dp)
+                            .clip(CircleShape)
+                            .background(Color(hex))
+                            .border(
+                                width = if (focused || selected) 3.dp else 1.dp,
+                                color = if (focused) Color.White else if (selected) Color(0xDDFFFFFF) else Color(0x44FFFFFF),
+                                shape = CircleShape
+                            )
+                            .onFocusChanged { focused = it.isFocused }
+                            .clickable { selectedColor = hex }
+                    )
+                }
+            }
+
+            // Kids Mode Toggle
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                HubGlassPill(
+                    label = if (isKids) "Kids Mode: ON (PG-13 & Family)" else "Kids Mode: OFF",
+                    icon = Icons.Rounded.ChildCare,
+                    selected = isKids,
+                    accentBorder = if (isKids) HubTokens.AccentSuccess.copy(alpha = 0.8f) else null,
+                    onClick = { isKids = !isKids }
+                )
+            }
+
+            Spacer(modifier = Modifier.height(4.dp))
+
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                HubGlassPill(
+                    label = "Create Profile",
+                    icon = Icons.Rounded.Check,
+                    selected = true,
+                    accentBorder = HubTokens.AccentSuccess.copy(alpha = 0.8f),
+                    onClick = {
+                        val finalName = name.trim().ifEmpty { if (isKids) "Kids" else "Profile" }
+                        onCreate(finalName, selectedColor, isKids)
+                    }
+                )
+                HubGlassPill(
+                    label = "Cancel",
+                    icon = Icons.Rounded.Close,
+                    onClick = onDismiss
+                )
+            }
+        }
+    }
+}

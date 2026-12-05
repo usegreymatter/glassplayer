@@ -1,0 +1,285 @@
+package com.glassplayer.tv.hub.data
+
+import android.content.Context
+import org.json.JSONArray
+import org.json.JSONObject
+import java.io.File
+import java.nio.charset.StandardCharsets
+import java.security.MessageDigest
+import java.security.SecureRandom
+import java.util.UUID
+
+/**
+ * Multi-profile persistence with atomic JSON writes, Kids Mode flag, and salted SHA-256 4-digit PIN lock.
+ * Always guarantees a `"default"` ("Main") profile exists so existing installs migrate with zero data loss.
+ */
+class ProfileStore(
+    private val indexFile: File,
+    private val credentialStore: CredentialStore
+) {
+    constructor(context: Context, credentialStore: CredentialStore) : this(
+        File(context.applicationContext.filesDir, INDEX_FILE_NAME),
+        credentialStore
+    )
+
+    private val profiles = LinkedHashMap<String, UserProfile>()
+    private var loaded = false
+
+    @Synchronized
+    fun getProfiles(): List<UserProfile> {
+        ensureLoaded()
+        return profiles.values.map { hydrate(it) }
+    }
+
+    @Synchronized
+    fun getActiveProfile(): UserProfile {
+        ensureLoaded()
+        val activeId = credentialStore.getActiveProfileId()
+        val found = profiles[activeId] ?: profiles[DEFAULT_PROFILE_ID] ?: ensureDefaultProfileLocked()
+        return hydrate(found)
+    }
+
+    @Synchronized
+    fun setActiveProfile(id: String): UserProfile? {
+        ensureLoaded()
+        val target = profiles[id.trim()] ?: return null
+        credentialStore.setActiveProfileId(target.id)
+        return hydrate(target)
+    }
+
+    @Synchronized
+    fun createProfile(
+        name: String,
+        avatarColorHex: Long = DEFAULT_AVATAR_COLOR,
+        isKids: Boolean = false
+    ): UserProfile {
+        ensureLoaded()
+        val cleanName = name.trim().ifEmpty { "Profile ${profiles.size + 1}" }
+        val id = generateUniqueId()
+        val created = UserProfile(
+            id = id,
+            name = cleanName,
+            avatarColorHex = avatarColorHex,
+            isKids = isKids,
+            hasPin = false,
+            hasOwnRdKey = false,
+            createdAt = System.currentTimeMillis()
+        )
+        profiles[id] = created
+        persistLocked()
+        return hydrate(created)
+    }
+
+    @Synchronized
+    fun updateProfile(
+        id: String,
+        name: String? = null,
+        isKids: Boolean? = null,
+        avatarColorHex: Long? = null
+    ): UserProfile? {
+        ensureLoaded()
+        val existing = profiles[id.trim()] ?: return null
+        val updated = existing.copy(
+            name = name?.trim()?.takeIf { it.isNotEmpty() } ?: existing.name,
+            isKids = isKids ?: existing.isKids,
+            avatarColorHex = avatarColorHex ?: existing.avatarColorHex
+        )
+        profiles[updated.id] = updated
+        persistLocked()
+        return hydrate(updated)
+    }
+
+    @Synchronized
+    fun deleteProfile(id: String): Boolean {
+        ensureLoaded()
+        val cleanId = id.trim()
+        if (cleanId == DEFAULT_PROFILE_ID) return false
+        if (profiles.remove(cleanId) == null) return false
+
+        credentialStore.setProfilePinHash(cleanId, null)
+        credentialStore.setProfileRdApiKey(cleanId, null)
+        if (credentialStore.getActiveProfileId() == cleanId) {
+            credentialStore.setActiveProfileId(DEFAULT_PROFILE_ID)
+        }
+        // Best-effort cleanup of profile-isolated data directory
+        runCatching {
+            val profileDir = File(File(indexFile.parentFile ?: File("."), "profiles"), cleanId)
+            if (profileDir.exists()) profileDir.deleteRecursively()
+        }
+        persistLocked()
+        return true
+    }
+
+    @Synchronized
+    fun setPin(profileId: String, pin4Digits: String) {
+        val cleanId = profileId.trim()
+        require(pin4Digits.length == 4 && pin4Digits.all { it.isDigit() }) {
+            "PIN must be exactly 4 digits."
+        }
+        ensureLoaded()
+        val saltBytes = ByteArray(16).also { secureRandom.nextBytes(it) }
+        val saltHex = toHex(saltBytes)
+        val digestHex = sha256Hex("$saltHex:$pin4Digits")
+        credentialStore.setProfilePinHash(cleanId, "$saltHex:$digestHex")
+        profiles[cleanId]?.let { existing ->
+            profiles[cleanId] = existing.copy(hasPin = true)
+            persistLocked()
+        }
+    }
+
+    @Synchronized
+    fun clearPin(profileId: String) {
+        val cleanId = profileId.trim()
+        ensureLoaded()
+        credentialStore.setProfilePinHash(cleanId, null)
+        profiles[cleanId]?.let { existing ->
+            profiles[cleanId] = existing.copy(hasPin = false)
+            persistLocked()
+        }
+    }
+
+    @Synchronized
+    fun verifyPin(profileId: String, attempt: String): Boolean {
+        val stored = credentialStore.getProfilePinHash(profileId.trim()) ?: return false
+        val sep = stored.indexOf(':')
+        if (sep <= 0 || sep >= stored.length - 1) return false
+        val saltHex = stored.substring(0, sep)
+        val expectedHex = stored.substring(sep + 1)
+        val actualHex = sha256Hex("$saltHex:$attempt")
+        return MessageDigest.isEqual(
+            expectedHex.toByteArray(StandardCharsets.UTF_8),
+            actualHex.toByteArray(StandardCharsets.UTF_8)
+        )
+    }
+
+    private fun hydrate(profile: UserProfile): UserProfile {
+        val hasPin = !credentialStore.getProfilePinHash(profile.id).isNullOrBlank()
+        val hasOwnRdKey = !credentialStore.getProfileRdApiKey(profile.id).isNullOrBlank()
+        return if (profile.hasPin == hasPin && profile.hasOwnRdKey == hasOwnRdKey) {
+            profile
+        } else {
+            profile.copy(hasPin = hasPin, hasOwnRdKey = hasOwnRdKey)
+        }
+    }
+
+    private fun ensureLoaded() {
+        if (loaded) return
+        loaded = true
+        if (indexFile.exists()) {
+            val raw = runCatching { indexFile.readText(Charsets.UTF_8) }.getOrNull()
+            if (!raw.isNullOrBlank()) {
+                val parsed = decodeProfilesJson(raw)
+                profiles.clear()
+                for (p in parsed) {
+                    profiles[p.id] = p
+                }
+            }
+        }
+        if (DEFAULT_PROFILE_ID !in profiles) {
+            ensureDefaultProfileLocked()
+            persistLocked()
+        }
+    }
+
+    private fun ensureDefaultProfileLocked(): UserProfile {
+        val existing = profiles[DEFAULT_PROFILE_ID]
+        if (existing != null) return existing
+        val defaultProfile = UserProfile(
+            id = DEFAULT_PROFILE_ID,
+            name = DEFAULT_PROFILE_NAME,
+            avatarColorHex = DEFAULT_AVATAR_COLOR,
+            isKids = false,
+            hasPin = !credentialStore.getProfilePinHash(DEFAULT_PROFILE_ID).isNullOrBlank(),
+            hasOwnRdKey = !credentialStore.getProfileRdApiKey(DEFAULT_PROFILE_ID).isNullOrBlank(),
+            createdAt = System.currentTimeMillis()
+        )
+        // Keep "default" first in insertion order
+        val copy = LinkedHashMap<String, UserProfile>()
+        copy[DEFAULT_PROFILE_ID] = defaultProfile
+        copy.putAll(profiles)
+        profiles.clear()
+        profiles.putAll(copy)
+        return defaultProfile
+    }
+
+    private fun generateUniqueId(): String {
+        while (true) {
+            val candidate = "p_${UUID.randomUUID().toString().replace("-", "").take(8)}"
+            if (candidate !in profiles) return candidate
+        }
+    }
+
+    private fun persistLocked() {
+        val content = encodeProfilesJson(profiles.values.map { hydrate(it) })
+        indexFile.parentFile?.mkdirs()
+        val tmp = File(indexFile.parentFile, "${indexFile.name}.tmp")
+        tmp.writeText(content, Charsets.UTF_8)
+        if (!tmp.renameTo(indexFile)) {
+            indexFile.writeText(content, Charsets.UTF_8)
+            tmp.delete()
+        }
+    }
+
+    companion object {
+        const val INDEX_FILE_NAME = "profiles_index.json"
+        const val DEFAULT_PROFILE_ID = CredentialStore.DEFAULT_PROFILE_ID
+        const val DEFAULT_PROFILE_NAME = "Main"
+        const val DEFAULT_AVATAR_COLOR = 0xFF4F8EF7L
+
+        private val secureRandom = SecureRandom()
+
+        private fun sha256Hex(input: String): String {
+            val md = MessageDigest.getInstance("SHA-256")
+            return toHex(md.digest(input.toByteArray(StandardCharsets.UTF_8)))
+        }
+
+        private fun toHex(bytes: ByteArray): String {
+            val sb = StringBuilder(bytes.size * 2)
+            for (b in bytes) {
+                sb.append(String.format("%02x", b.toInt() and 0xFF))
+            }
+            return sb.toString()
+        }
+
+        internal fun encodeProfilesJson(items: List<UserProfile>): String {
+            val arr = JSONArray()
+            for (p in items) {
+                arr.put(
+                    JSONObject().apply {
+                        put("id", p.id)
+                        put("name", p.name)
+                        put("avatarColorHex", p.avatarColorHex)
+                        put("isKids", p.isKids)
+                        put("hasPin", p.hasPin)
+                        put("hasOwnRdKey", p.hasOwnRdKey)
+                        put("createdAt", p.createdAt)
+                    }
+                )
+            }
+            return arr.toString()
+        }
+
+        internal fun decodeProfilesJson(raw: String): List<UserProfile> {
+            val arr = runCatching { JSONArray(raw) }.getOrNull() ?: return emptyList()
+            return buildList(arr.length()) {
+                for (i in 0 until arr.length()) {
+                    val obj = arr.optJSONObject(i) ?: continue
+                    val id = obj.optString("id").trim()
+                    val name = obj.optString("name").trim()
+                    if (id.isEmpty() || name.isEmpty()) continue
+                    add(
+                        UserProfile(
+                            id = id,
+                            name = name,
+                            avatarColorHex = obj.optLong("avatarColorHex", DEFAULT_AVATAR_COLOR),
+                            isKids = obj.optBoolean("isKids", false),
+                            hasPin = obj.optBoolean("hasPin", false),
+                            hasOwnRdKey = obj.optBoolean("hasOwnRdKey", false),
+                            createdAt = obj.optLong("createdAt", 0L)
+                        )
+                    )
+                }
+            }
+        }
+    }
+}

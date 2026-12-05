@@ -1,9 +1,13 @@
 package com.glassplayer.tv
 
 import android.graphics.Bitmap
+import android.os.Build
 import android.view.Surface
 import androidx.media3.common.TrackSelectionOverride
 import kotlinx.coroutines.flow.StateFlow
+import java.util.Locale
+import kotlin.math.abs
+import kotlin.math.roundToInt
 
 /**
  * One playback backend. Both [Media3Engine] (primary: hardware decode straight onto the HWC plane,
@@ -322,6 +326,7 @@ data class PlayerUiState(
     val videoCodec: String = "",
     val decoderName: String = "",
     val fps: Double = 0.0,
+    val videoFrameRate: Float = 0f,
     val bitrateMbps: Double = 0.0,
     val hwdecMode: String = HWDEC_MODES.first(),
     val playbackSpeed: Double = 1.0,
@@ -430,3 +435,64 @@ fun cleanTitle(raw: String?): String {
 }
 
 internal fun titleFromUrl(url: String): String = cleanTitle(android.net.Uri.parse(url).lastPathSegment)
+
+/**
+ * Validates and snaps raw container/decoder frame rates to canonical cinema/broadcast values.
+ * Returns `null` for non-finite, non-positive, or out-of-range (`< 15f` or `> 120f`) values.
+ */
+fun normalizeCinemaFrameRate(rawFps: Float): Float? {
+    if (!rawFps.isFinite() || rawFps < 15f || rawFps > 120f) return null
+    return when {
+        rawFps in 23.95f..23.99f -> 23.976f
+        rawFps in 23.991f..24.05f -> 24.0f
+        rawFps in 24.95f..25.05f -> 25.0f
+        rawFps in 29.94f..29.99f -> 29.97f
+        rawFps in 59.90f..59.98f -> 59.94f
+        else -> rawFps
+    }
+}
+
+/**
+ * Applies a cinema/broadcast refresh rate hint to [surface] for true 24p/23.976p playback.
+ * Uses API 31+ `CHANGE_FRAME_RATE_ALWAYS` when available, falling back to API 30 2-arg API.
+ */
+fun applySurfaceFrameRate(surface: Surface?, rawFps: Float) {
+    if (surface == null) return
+    val fps = normalizeCinemaFrameRate(rawFps) ?: return
+    runCatching {
+        if (!surface.isValid) return
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            surface.setFrameRate(
+                fps,
+                Surface.FRAME_RATE_COMPATIBILITY_FIXED_SOURCE,
+                Surface.CHANGE_FRAME_RATE_ALWAYS
+            )
+        } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            surface.setFrameRate(
+                fps,
+                Surface.FRAME_RATE_COMPATIBILITY_FIXED_SOURCE
+            )
+        }
+    }
+}
+
+/** Resets [surface] frame rate hint back to default so TV menus return smoothly to 60Hz. */
+fun resetSurfaceFrameRate(surface: Surface?) {
+    if (surface == null) return
+    runCatching {
+        if (!surface.isValid) return
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            surface.setFrameRate(0f, Surface.FRAME_RATE_COMPATIBILITY_DEFAULT)
+        }
+    }
+}
+
+/** Compact HUD badge label for matched cinema frame rates (e.g. "23.98p", "24p", "25p"). */
+fun formatCinemaFrameRateBadge(fps: Float): String {
+    val normalized = normalizeCinemaFrameRate(fps) ?: return ""
+    return when {
+        abs(normalized - 23.976f) < 0.01f -> "23.98p"
+        abs(normalized - normalized.roundToInt()) < 0.01f -> "${normalized.roundToInt()}p"
+        else -> String.format(Locale.US, "%.2fp", normalized)
+    }
+}

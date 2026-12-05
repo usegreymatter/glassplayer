@@ -2,24 +2,25 @@
 
 **A standalone 4K HDR Android TV & Google TV media player with Bring-Your-Own Cloud (Real-Debrid) & Addon support.**
 
-GlassPlayer v3.3.1 pairs a **Minimal Glass TV Hub** (TMDB metadata discovery, Streaming Provider Filter Strip, Quality Radar, Smart Play stream ranking, Bring-Your-Own Real-Debrid Cloud & Stremio-protocol addon support, OpenAI Voice AI, and 3-tier Grounded Scene Jumping) with a **Media3 (ExoPlayer) native 4K HDR10/HDR10+ + automatic `libmpv` fallback** playback engine. Launching GlassPlayer from external apps still opens directly into the player with full resume handoff.
+GlassPlayer v3.4.0 pairs a **Minimal Glass TV Hub** (Multi-Profile & Kids Mode, PIN Lock, Multi-RD Backup Failover, Phone-to-TV Quick Play, Google TV Watch Next, TMDB metadata discovery, Quality Radar, Smart Play stream ranking, Bring-Your-Own Real-Debrid Cloud & Stremio-protocol addon support, OpenAI Voice AI, 3-tier Grounded Scene Jumping, and 1-Click GitHub Auto-Updater) with a **Media3 (ExoPlayer) native 4K HDR10/HDR10+ + automatic `libmpv` fallback** playback engine. Launching GlassPlayer from external apps still opens directly into the player with full resume handoff.
 
-`v3.3.1` · `minSdk 26` · Kotlin + Jetpack Compose · MIT licensed
+`v3.4.0` · `minSdk 26` · Kotlin + Jetpack Compose · MIT licensed
 
 > **Notice:** GlassPlayer is a clean media player and does not host, index, or provide any media content. Users are solely responsible for the cloud accounts, API keys, and third-party addons they connect.
 >
 > **TMDB Attribution:** This product uses the TMDB API but is not endorsed or certified by TMDB.
 
-## Highlights in v3.3.1
+## Highlights in v3.4.0
 
-- **Bring-Your-Own Cloud & Addons (Zero-Typing Setup).** Connect Real-Debrid either by pasting your private API key (`real-debrid.com/apitoken`) in the local **Phone LAN Config Server** (`http://<tv-ip>:8765`) or via one-tap OAuth2 Device Code QR in Settings. Configure your own TMDB, OpenAI, SubDL, OpenSubtitles, Trakt, and Stremio-compatible addon URLs from your phone — encrypted at rest with Android Keystore AES-GCM, with zero hardcoded third-party scrapers.
-- **Quality Radar (Watch for 4K) & CAM Filter.** Add upcoming or low-quality titles to **Quality Radar** (`Watch for 4K`) so GlassPlayer automatically alerts you on the Home screen when a clean 4K release is available. Optionally hide CAM/TS/Screener streams or keep them demoted with a clear `⚠ CAM / Low Quality` label.
-- **Display-Aware HDR Ranking (Samsung HDR10+ & Dolby Vision TV).** Choose your TV's HDR profile in Settings: Samsung HDR10+ mode prioritizes HDR10+ and Hybrid HDR+DV releases while avoiding DV-only streams; Dolby Vision TV mode scores native DV streams equally high.
-- **OpenAI Voice AI, Grounded Scene Jumping & Spoiler-Gated Ending Explainer.** Speak from the Home **Ask GlassPlayer...** pill, Poster Grid follow-up bar, or Player HUD mic pill (`gpt-4o-mini-transcribe` + `gpt-4.1-mini` Structured Outputs, with Android `RecognizerIntent` fallback). Jump straight to named moments via **3-Tier Grounded Scene Jumping** (MKV Chapters → Compressed 30s Subtitle Transcripts → Structural Runtime Estimate), or ask for a 3-bullet spoiler-gated ending explanation.
-- **Night Mode & Sleep Timer.** One-tap **Night Mode** combines Dialogue Boost with dimmed Soft-HDR subtitles for late-night viewing, alongside a built-in **Sleep Timer** (`30 min`, `60 min`, or `End of Episode`).
-- **X-Ray Cast Overlay & In-Player Controls.** Inspect the cast over the paused frame via **X-Ray Cast**, hot-swap stream sources without leaving playback, browse and download online subtitles mid-play, and enjoy automatic **Skip Intro / Skip Recap** (MKV chapters + IntroDB) and **Up Next** auto-play with per-show remembered audio/subtitle preferences.
-- **Wire-Byte & Memory Optimization.** Shared HTTP/2 connection pooling with transparent gzip, ETag/TTL response caching, single-request TMDB `append_to_response` hydration (including Collections & latest aired episode badges), and bounded Coil 3 memory (48 MiB) & disk (100 MiB) caches so UI browsing never competes with 4K video buffers.
-- **Order Now via Phone QR.** Scan the `/order` QR code from Settings or Detail screens to queue magnets or infoHashes onto your Real-Debrid cloud and pick individual files from season packs in the **RD Cloud** tab.
+- **Household Profiles, 4-Digit PIN Lock & Kids Mode.** Create separate profiles with isolated **Continue Watching**, **My List**, **Quality Radar**, **Hidden / Not Interested** items, and per-profile Real-Debrid keys. Protect profiles with a TV-remote-friendly 4-digit PIN modal (SHA-256 salted) and toggle **Kids Mode** (PG-13 / Family TMDB filtering).
+- **Multi-RD Support, Backup Failover & 1-Wi-Fi Clarity.** Add an optional **Backup Real-Debrid API key** alongside your primary household or per-profile key — if the primary key hits 401/403/429/5xx, GlassPlayer transparently fails over to the backup key. Settings clearly highlights Real-Debrid's single-IP rule (*1 Wi-Fi / 1 household IP at a time*).
+- **Phone-to-TV Quick Play & Zero-Typing LAN Setup.** Scan the Settings QR code (`http://<tv-ip>:8765`) to configure API keys, addons, and backup RD keys from your phone, or use the built-in **Play on TV** bar to send a movie/show title, IMDb ID, or TMDB link straight to the TV for instant playback.
+- **24p Auto Frame-Rate Matching.** Media3 uses `CHANGE_FRAME_RATE_STRATEGY_ALWAYS` and `Surface.setFrameRate` (plus Android 11+ seamless display mode switching) to match 23.976 / 24 / 25 / 30 / 50 / 60 fps content with zero judder.
+- **Google TV Watch Next Channel.** Automatically publishes your active Continue Watching movies and next-up TV episodes into the native Google TV Home Screen **Continue Watching / Watch Next** row with `glassplayer://detail/<type>/<tmdbId>` deep-link handoff.
+- **RD Expiry Warning & Addon Health Badges.** Displays your Real-Debrid Premium days remaining in Settings and surfaces a subtle Home warning pill when your subscription is within 7 days of expiry, plus live latency/reachability badges for configured Stremio addons.
+- **Per-Movie / Episode Subtitle Sync Memory & Hide ("Not Interested").** Remembers your subtitle timing offset (`-5.0s` to `+5.0s`) per movie or TV episode across sessions, and lets you hide unwanted titles from discovery rails via the **Not Interested** button on Detail screens.
+- **1-Click GitHub Auto-Updater.** Checks GitHub Releases in the background for newer versions, shows a dismissible update banner on Home, and downloads + triggers the Android package installer directly from Settings via `FileProvider`.
+- **Quality Radar, Display-Aware HDR Ranking, OpenAI Voice AI & Night Mode.** Includes **Quality Radar** (`Watch for 4K`), CAM/TS filtering, Samsung HDR10+ vs. Dolby Vision TV stream ranking, OpenAI Voice AI with **3-Tier Grounded Scene Jumping** & spoiler-gated ending explainer, **Night Mode**, **Sleep Timer**, **X-Ray Cast**, and **Order Now via Phone QR**.
 
 ## Core Playback Engine
 
@@ -42,9 +43,9 @@ All code lives in `app/src/main/java/com/glassplayer/tv/`.
 | `MainActivity` | Routes `ACTION_VIEW` intents directly to `PlayerScreen` (external-player mode) and TV launcher launches to `GlassHubNavHost`. Manages engine lifecycle, audio focus, and pause-time progress flushing. |
 | `PlayerEngine` / `Media3Engine` / `MpvEngine` / `MkvProbe` | Dual playback engines, `EngineHandoff`, `RebufferTracker`, `findActiveSkipSegment`, `SleepTimerMode`, and ranged-HTTP EBML chapter probing. |
 | `MinimalGlassOverlay` | Player HUD: timeline, Voice mic pill, Up Next pill, Skip Intro/Recap, Night Mode, Sleep Timer, X-Ray Cast, Switch Source, Online Subtitles, and Compose Soft-HDR subtitles. |
-| `hub/data/*` | `SecureKeyStore` (AES-GCM Keystore), `HubHttpClient` (shared HTTP/2 + gzip), `TmdbClient`, `DebridProvider` / `RealDebridClient` (Direct API Key & OAuth2 Device Flow, mutex-guarded refresh, 429 backoff, cloud management), `TraktClient`, `StreamScraperClient`, `StreamRanker`, `ReleaseFilenameParser`, `SubtitleDownloadClient`, `IntroDbClient`, `WatchProgressStore` (Continue Watching, Watchlist, Quality Radar, Per-Show Track Prefs), and `LanConfigServer` (`:8765`). |
+| `hub/data/*` | `SecureKeyStore` (AES-GCM Keystore + backup/per-profile RD keys), `ProfileStore` (household profiles, SHA-256 PINs, Kids Mode), `WatchNextPublisher` (Google TV Watch Next channel), `AppUpdateChecker` (GitHub Releases + APK installer), `HubHttpClient` (shared HTTP/2 + gzip), `TmdbClient`, `DebridProvider` / `RealDebridClient` (Direct API Key, backup failover, account expiry, OAuth2 Device Flow, mutex-guarded refresh, 429 backoff, cloud management), `TraktClient`, `StreamScraperClient` (+ addon health probes), `StreamRanker`, `ReleaseFilenameParser`, `SubtitleDownloadClient`, `IntroDbClient`, `WatchProgressStore` (profile-scoped Continue Watching, Watchlist, Quality Radar, Hidden items, Per-Show Track Prefs, Per-Movie Sub Delay), and `LanConfigServer` (`:8765` + Phone-to-TV Quick Play). |
 | `hub/voice/*` | `VoiceAudioCapture` (16 kHz PCM + VAD + BLE zero-frame watchdog), `OpenAiVoiceClient` (transcription, Structured Outputs intent parsing, scene matching, ending explainer), `VoiceSessionController`, and `SceneJumpResolver`. |
-| `hub/ui/*` | `HubViewModel`, `GlassHubNavHost`, `HubHomeScreen`, `HubDetailScreen`, `HubSearchScreen`, `PosterGridScreen`, `RdCloudScreen`, `HubSettingsScreen`, `VoiceOverlay`, and `HubTheme`. |
+| `hub/ui/*` | `HubViewModel`, `GlassHubNavHost`, `HubHomeScreen`, `HubProfileScreen`, `HubDetailScreen`, `HubSearchScreen`, `PosterGridScreen`, `RdCloudScreen`, `HubSettingsScreen`, `VoiceOverlay`, and `HubTheme`. |
 
 ## Remote Control
 

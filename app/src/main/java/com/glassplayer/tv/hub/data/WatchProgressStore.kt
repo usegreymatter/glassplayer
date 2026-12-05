@@ -21,16 +21,62 @@ class WatchProgressStore(
     private val entries = LinkedHashMap<String, WatchProgressEntry>()
     private var loaded = false
 
-    private val watchlistFile: File = File(storageFile.parentFile ?: File("."), WATCHLIST_FILE_NAME)
-    private val homeCacheFile: File = File(storageFile.parentFile ?: File("."), HOME_CACHE_FILE_NAME)
-    private val radarFile: File = File(storageFile.parentFile ?: File("."), QUALITY_RADAR_FILE_NAME)
-    private val showTrackPrefsFile: File = File(storageFile.parentFile ?: File("."), SHOW_TRACK_PREFS_FILE_NAME)
+    @Volatile
+    private var activeProfileId: String = CredentialStore.DEFAULT_PROFILE_ID
+
+    private val baseDir: File get() = storageFile.parentFile ?: File(".")
+    private fun activeDir(): File =
+        if (activeProfileId == CredentialStore.DEFAULT_PROFILE_ID) {
+            baseDir
+        } else {
+            File(File(baseDir, "profiles"), sanitizeProfileId(activeProfileId))
+        }
+
+    private fun activeProgressFile(): File =
+        if (activeProfileId == CredentialStore.DEFAULT_PROFILE_ID) {
+            storageFile
+        } else {
+            File(activeDir(), storageFile.name)
+        }
+
+    private val watchlistFile: File get() = File(activeDir(), WATCHLIST_FILE_NAME)
+    private val homeCacheFile: File get() = File(activeDir(), HOME_CACHE_FILE_NAME)
+    private val radarFile: File get() = File(activeDir(), QUALITY_RADAR_FILE_NAME)
+    private val showTrackPrefsFile: File get() = File(activeDir(), SHOW_TRACK_PREFS_FILE_NAME)
+    private val subtitleDelaysFile: File get() = File(activeDir(), SUBTITLE_DELAYS_FILE_NAME)
+    private val hiddenItemsFile: File get() = File(activeDir(), HIDDEN_ITEMS_FILE_NAME)
+
     private val watchlist = LinkedHashMap<String, WatchlistItem>()
     private var watchlistLoaded = false
     private val radarItems = LinkedHashMap<String, QualityRadarItem>()
     private var radarLoaded = false
     private val showTrackPrefs = LinkedHashMap<Int, ShowTrackPreference>()
     private var showTrackPrefsLoaded = false
+    private val subtitleDelays = LinkedHashMap<String, Double>()
+    private var subtitleDelaysLoaded = false
+    private val hiddenKeys = LinkedHashSet<String>()
+    private var hiddenLoaded = false
+
+    fun getActiveProfileId(): String = activeProfileId
+
+    @Synchronized
+    fun setActiveProfileId(profileId: String) {
+        val clean = profileId.trim().ifEmpty { CredentialStore.DEFAULT_PROFILE_ID }
+        if (clean == activeProfileId) return
+        activeProfileId = clean
+        entries.clear()
+        loaded = false
+        watchlist.clear()
+        watchlistLoaded = false
+        radarItems.clear()
+        radarLoaded = false
+        showTrackPrefs.clear()
+        showTrackPrefsLoaded = false
+        subtitleDelays.clear()
+        subtitleDelaysLoaded = false
+        hiddenKeys.clear()
+        hiddenLoaded = false
+    }
 
     @Synchronized
     fun upsertProgress(entry: WatchProgressEntry) {
@@ -286,6 +332,59 @@ class WatchProgressStore(
         return showTrackPrefs[tmdbId]
     }
 
+    // --- Per-Movie / Episode Subtitle Sync Offset Memory ---
+
+    @Synchronized
+    fun saveSubtitleDelay(mediaKey: String, delaySec: Double) {
+        val cleanKey = mediaKey.trim()
+        if (cleanKey.isEmpty()) return
+        ensureSubtitleDelaysLoaded()
+        if (kotlin.math.abs(delaySec) < 0.0001) {
+            subtitleDelays.remove(cleanKey)
+        } else {
+            subtitleDelays[cleanKey] = delaySec
+        }
+        persistSubtitleDelaysLocked()
+    }
+
+    @Synchronized
+    fun getSubtitleDelay(mediaKey: String): Double {
+        val cleanKey = mediaKey.trim()
+        if (cleanKey.isEmpty()) return 0.0
+        ensureSubtitleDelaysLoaded()
+        return subtitleDelays[cleanKey] ?: 0.0
+    }
+
+    // --- Hidden / "Not Interested" Items ---
+
+    @Synchronized
+    fun hideItem(tmdbId: Int, mediaType: String) {
+        ensureHiddenLoaded()
+        if (hiddenKeys.add(watchlistKey(tmdbId, mediaType))) {
+            persistHiddenLocked()
+        }
+    }
+
+    @Synchronized
+    fun unhideItem(tmdbId: Int, mediaType: String) {
+        ensureHiddenLoaded()
+        if (hiddenKeys.remove(watchlistKey(tmdbId, mediaType))) {
+            persistHiddenLocked()
+        }
+    }
+
+    @Synchronized
+    fun getHiddenKeys(): Set<String> {
+        ensureHiddenLoaded()
+        return hiddenKeys.toSet()
+    }
+
+    @Synchronized
+    fun isHidden(tmdbId: Int, mediaType: String): Boolean {
+        ensureHiddenLoaded()
+        return watchlistKey(tmdbId, mediaType) in hiddenKeys
+    }
+
     // --- Lightweight Offline Disk HomeCache (atomic .tmp rename) ---
 
     @Synchronized
@@ -295,8 +394,9 @@ class WatchProgressStore(
 
     @Synchronized
     fun loadHomeCache(): String? {
-        if (!homeCacheFile.exists()) return null
-        return runCatching { homeCacheFile.readText(Charsets.UTF_8) }
+        val cacheFile = homeCacheFile
+        if (!cacheFile.exists()) return null
+        return runCatching { cacheFile.readText(Charsets.UTF_8) }
             .getOrNull()
             ?.takeIf { it.isNotBlank() }
     }
@@ -305,34 +405,31 @@ class WatchProgressStore(
     fun clearAll() {
         entries.clear()
         loaded = true
-        if (storageFile.exists()) {
-            storageFile.delete()
-        }
+        activeProgressFile().let { if (it.exists()) it.delete() }
         watchlist.clear()
         watchlistLoaded = true
-        if (watchlistFile.exists()) {
-            watchlistFile.delete()
-        }
+        watchlistFile.let { if (it.exists()) it.delete() }
         radarItems.clear()
         radarLoaded = true
-        if (radarFile.exists()) {
-            radarFile.delete()
-        }
+        radarFile.let { if (it.exists()) it.delete() }
         showTrackPrefs.clear()
         showTrackPrefsLoaded = true
-        if (showTrackPrefsFile.exists()) {
-            showTrackPrefsFile.delete()
-        }
-        if (homeCacheFile.exists()) {
-            homeCacheFile.delete()
-        }
+        showTrackPrefsFile.let { if (it.exists()) it.delete() }
+        subtitleDelays.clear()
+        subtitleDelaysLoaded = true
+        subtitleDelaysFile.let { if (it.exists()) it.delete() }
+        hiddenKeys.clear()
+        hiddenLoaded = true
+        hiddenItemsFile.let { if (it.exists()) it.delete() }
+        homeCacheFile.let { if (it.exists()) it.delete() }
     }
 
     private fun ensureLoaded() {
         if (loaded) return
         loaded = true
-        if (!storageFile.exists()) return
-        val raw = runCatching { storageFile.readText(Charsets.UTF_8) }.getOrNull() ?: return
+        val progressFile = activeProgressFile()
+        if (!progressFile.exists()) return
+        val raw = runCatching { progressFile.readText(Charsets.UTF_8) }.getOrNull() ?: return
         val parsed = decodeEntriesJson(raw)
         entries.clear()
         for (item in parsed) {
@@ -343,8 +440,9 @@ class WatchProgressStore(
     private fun ensureWatchlistLoaded() {
         if (watchlistLoaded) return
         watchlistLoaded = true
-        if (!watchlistFile.exists()) return
-        val raw = runCatching { watchlistFile.readText(Charsets.UTF_8) }.getOrNull() ?: return
+        val file = watchlistFile
+        if (!file.exists()) return
+        val raw = runCatching { file.readText(Charsets.UTF_8) }.getOrNull() ?: return
         val parsed = decodeWatchlistJson(raw)
         watchlist.clear()
         for (item in parsed) {
@@ -355,8 +453,9 @@ class WatchProgressStore(
     private fun ensureRadarLoaded() {
         if (radarLoaded) return
         radarLoaded = true
-        if (!radarFile.exists()) return
-        val raw = runCatching { radarFile.readText(Charsets.UTF_8) }.getOrNull() ?: return
+        val file = radarFile
+        if (!file.exists()) return
+        val raw = runCatching { file.readText(Charsets.UTF_8) }.getOrNull() ?: return
         val parsed = decodeRadarJson(raw)
         radarItems.clear()
         for (item in parsed) {
@@ -367,8 +466,9 @@ class WatchProgressStore(
     private fun ensureShowTrackPrefsLoaded() {
         if (showTrackPrefsLoaded) return
         showTrackPrefsLoaded = true
-        if (!showTrackPrefsFile.exists()) return
-        val raw = runCatching { showTrackPrefsFile.readText(Charsets.UTF_8) }.getOrNull() ?: return
+        val file = showTrackPrefsFile
+        if (!file.exists()) return
+        val raw = runCatching { file.readText(Charsets.UTF_8) }.getOrNull() ?: return
         val parsed = decodeShowTrackPrefsJson(raw)
         showTrackPrefs.clear()
         for (pref in parsed) {
@@ -376,8 +476,30 @@ class WatchProgressStore(
         }
     }
 
+    private fun ensureSubtitleDelaysLoaded() {
+        if (subtitleDelaysLoaded) return
+        subtitleDelaysLoaded = true
+        val file = subtitleDelaysFile
+        if (!file.exists()) return
+        val raw = runCatching { file.readText(Charsets.UTF_8) }.getOrNull() ?: return
+        val parsed = decodeSubtitleDelaysJson(raw)
+        subtitleDelays.clear()
+        subtitleDelays.putAll(parsed)
+    }
+
+    private fun ensureHiddenLoaded() {
+        if (hiddenLoaded) return
+        hiddenLoaded = true
+        val file = hiddenItemsFile
+        if (!file.exists()) return
+        val raw = runCatching { file.readText(Charsets.UTF_8) }.getOrNull() ?: return
+        val parsed = decodeHiddenKeysJson(raw)
+        hiddenKeys.clear()
+        hiddenKeys.addAll(parsed)
+    }
+
     private fun persistLocked() {
-        atomicWriteText(storageFile, encodeEntriesJson(entries.values.toList()))
+        atomicWriteText(activeProgressFile(), encodeEntriesJson(entries.values.toList()))
     }
 
     private fun persistWatchlistLocked() {
@@ -391,6 +513,18 @@ class WatchProgressStore(
     private fun persistShowTrackPrefsLocked() {
         atomicWriteText(showTrackPrefsFile, encodeShowTrackPrefsJson(showTrackPrefs.values.toList()))
     }
+
+    private fun persistSubtitleDelaysLocked() {
+        atomicWriteText(subtitleDelaysFile, encodeSubtitleDelaysJson(subtitleDelays))
+    }
+
+    private fun persistHiddenLocked() {
+        atomicWriteText(hiddenItemsFile, encodeHiddenKeysJson(hiddenKeys))
+    }
+
+    private fun sanitizeProfileId(profileId: String): String =
+        profileId.trim().ifEmpty { CredentialStore.DEFAULT_PROFILE_ID }
+            .replace(Regex("[^A-Za-z0-9_-]"), "_")
 
     private fun atomicWriteText(target: File, content: String) {
         target.parentFile?.mkdirs()
@@ -466,8 +600,52 @@ class WatchProgressStore(
         private const val WATCHLIST_FILE_NAME = "hub_watchlist.json"
         private const val QUALITY_RADAR_FILE_NAME = "hub_quality_radar.json"
         private const val SHOW_TRACK_PREFS_FILE_NAME = "hub_show_track_prefs.json"
+        private const val SUBTITLE_DELAYS_FILE_NAME = "hub_subtitle_delays.json"
+        private const val HIDDEN_ITEMS_FILE_NAME = "hub_hidden_items.json"
         private const val HOME_CACHE_FILE_NAME = "hub_home_cache.json"
         const val MIN_CONTINUE_PERCENT = 3f
+
+        internal fun encodeSubtitleDelaysJson(items: Map<String, Double>): String {
+            val sb = StringBuilder()
+            sb.append('{')
+            var first = true
+            for ((k, v) in items) {
+                if (!first) sb.append(',')
+                first = false
+                sb.append(jsonStr(k)).append(':').append(v)
+            }
+            sb.append('}')
+            return sb.toString()
+        }
+
+        internal fun decodeSubtitleDelaysJson(raw: String): Map<String, Double> {
+            val parser = SimpleJsonReader(raw)
+            val root = runCatching { parser.readValue() }.getOrNull() as? Map<*, *> ?: return emptyMap()
+            val out = LinkedHashMap<String, Double>()
+            for ((k, v) in root) {
+                val key = k as? String ?: continue
+                val num = (v as? Number)?.toDouble() ?: continue
+                out[key] = num
+            }
+            return out
+        }
+
+        internal fun encodeHiddenKeysJson(keys: Set<String>): String {
+            val sb = StringBuilder()
+            sb.append('[')
+            keys.forEachIndexed { idx, k ->
+                if (idx > 0) sb.append(',')
+                sb.append(jsonStr(k))
+            }
+            sb.append(']')
+            return sb.toString()
+        }
+
+        internal fun decodeHiddenKeysJson(raw: String): Set<String> {
+            val parser = SimpleJsonReader(raw)
+            val root = runCatching { parser.readValue() }.getOrNull() as? List<*> ?: return emptySet()
+            return root.mapNotNull { (it as? String)?.takeIf { s -> s.isNotBlank() } }.toCollection(LinkedHashSet())
+        }
 
         internal fun encodeRadarJson(items: List<QualityRadarItem>): String {
             val sb = StringBuilder()
