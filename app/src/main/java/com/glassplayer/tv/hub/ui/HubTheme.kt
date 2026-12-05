@@ -83,6 +83,8 @@ fun HubGlassPill(
     icon: ImageVector? = null,
     selected: Boolean = false,
     accentBorder: Color? = null,
+    horizontalPadding: Dp = 18.dp,
+    verticalPadding: Dp = 10.dp,
     onFocused: (() -> Unit)? = null
 ) {
     var focused by remember { mutableStateOf(false) }
@@ -108,9 +110,9 @@ fun HubGlassPill(
                 if (state.isFocused) onFocused?.invoke()
             }
             .clickable(onClick = onClick)
-            .padding(horizontal = 18.dp, vertical = 10.dp),
+            .padding(horizontal = horizontalPadding, vertical = verticalPadding),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(8.dp)
+        horizontalArrangement = Arrangement.spacedBy(6.dp)
     ) {
         if (icon != null) {
             Icon(
@@ -158,25 +160,29 @@ fun HubBadge(
 }
 
 /**
- * Builds a PowerVR-friendly Coil 3 ImageRequest pinned to exact target pixel dimensions with
- * RGB_565 decoding (50% GPU texture RAM reduction for opaque posters/backdrops) and full caching.
+ * Builds a PowerVR-friendly Coil 3 ImageRequest pinned to exact target pixel dimensions.
+ * When [highQuality] is true (e.g. Hero / Detail 4K backdrops), uses ARGB_8888 (`allowRgb565(false)`)
+ * to prevent gradient banding and ensures at least 1280x720 resolution for landscape backdrops.
  */
 @Composable
 fun rememberOptimizedImageRequest(
     context: Context,
     url: String?,
     widthDp: Dp,
-    heightDp: Dp
+    heightDp: Dp,
+    highQuality: Boolean = false
 ): ImageRequest? {
     val density = LocalDensity.current
-    val widthPx = with(density) { widthDp.roundToPx().coerceAtLeast(1) }
-    val heightPx = with(density) { heightDp.roundToPx().coerceAtLeast(1) }
-    return remember(context, url, widthPx, heightPx) {
+    val rawWidthPx = with(density) { widthDp.roundToPx().coerceAtLeast(1) }
+    val rawHeightPx = with(density) { heightDp.roundToPx().coerceAtLeast(1) }
+    val widthPx = if (highQuality && rawWidthPx >= rawHeightPx) maxOf(rawWidthPx, 1280) else rawWidthPx
+    val heightPx = if (highQuality && rawWidthPx >= rawHeightPx) maxOf(rawHeightPx, 720) else rawHeightPx
+    return remember(context, url, widthPx, heightPx, highQuality) {
         url?.takeIf { it.isNotBlank() }?.let { validUrl ->
             ImageRequest.Builder(context)
                 .data(validUrl)
                 .size(widthPx, heightPx)
-                .allowRgb565(true)
+                .allowRgb565(!highQuality)
                 .crossfade(120)
                 .memoryCachePolicy(CachePolicy.ENABLED)
                 .diskCachePolicy(CachePolicy.ENABLED)

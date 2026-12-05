@@ -290,6 +290,7 @@ fun GlassHubNavHost(
                     title = current.title,
                     subtitle = current.subtitle,
                     items = current.items,
+                    inCloudKeys = current.inCloudKeys,
                     gridState = posterGridState,
                     isLoadingMore = current.isLoadingMore,
                     hasMore = current.hasMore,

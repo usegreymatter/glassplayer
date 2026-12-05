@@ -490,6 +490,7 @@ class OpenAiVoiceClient(
         appendLine("- play_title: User wants to play a specific movie or TV show (optionally jumping to a scene, e.g. 'Play Interstellar and go to the docking scene', or specifying year/animated/provider hints).")
         appendLine("- disambiguate_choice: User is choosing from or refining previously presented disambiguation candidates (e.g. 'No, the animated one', 'the 2016 one', 'the second one', 'the live-action remake').")
         appendLine("- recommend_similar: User asks for movies/shows similar to a reference title (e.g. 'Show me movies similar to Interstellar'). Populate referenceTitle, optional filters, and 4-8 strong curatedTitles.")
+        appendLine("- curated_list: Use whenever the user asks for multiple franchises combined (e.g. 'Show me the Hobbit movies along with Lord of the Rings'), a trilogy/saga/cinematic universe in order, a director/actor filmography, or asks what they have from a franchise/collection (e.g. 'Show me what I have from Lord of the Rings', 'What Marvel movies are in my cloud?'). Populate heading (clear title like 'Middle-earth: The Hobbit & The Lord of the Rings'), curated_titles (up to 16 exact movie/show titles with release year and media_type in chronological or logical order), and only_in_cloud (true if the user asks 'what I have', 'in my cloud', or 'in my library', otherwise false).")
         appendLine("- discover_provider: User wants to browse/filter by streaming provider OR by vibe/mood/constraints even without a provider (e.g. 'Show me sci-fi movies on Apple TV+', '90-minute sci-fi thriller from the 2010s', 'best Korean thrillers on Netflix'). Populate providerHint (or null/'All' if none named), genre (comma-separated if multiple), maxRuntimeMin, minYear, maxYear, originalLanguage (2-letter ISO code like 'ko', 'ja', 'es', 'fr'), and mediaType.")
         appendLine("- jump_to_scene: User is currently watching a movie/show and asks to jump to a scene (e.g. 'Jump to the Council of Elrond', 'Take me to the docking scene').")
         appendLine("- recap: User asks for a spoiler-free recap / catch-up (e.g. 'catch me up', 'recap this show', 'recap Severance before season 2'). Populate query (if a title is named, else null for currently playing), and optional season/episode.")
@@ -521,6 +522,21 @@ class OpenAiVoiceClient(
         val intOrNull = JSONObject().put("type", JSONArray().put("integer").put("null"))
         val boolOrNull = JSONObject().put("type", JSONArray().put("boolean").put("null"))
 
+        val curatedTitleItemProps = JSONObject()
+            .put("title", JSONObject().put("type", "string"))
+            .put("year", intOrNull)
+            .put(
+                "media_type",
+                JSONObject()
+                    .put("type", "string")
+                    .put("enum", JSONArray().put("movie").put("tv"))
+            )
+        val curatedTitleItemSchema = JSONObject()
+            .put("type", "object")
+            .put("additionalProperties", false)
+            .put("properties", curatedTitleItemProps)
+            .put("required", JSONArray().put("title").put("year").put("media_type"))
+
         val properties = JSONObject()
             .put(
                 "intentType",
@@ -532,6 +548,7 @@ class OpenAiVoiceClient(
                             .put("play_title")
                             .put("disambiguate_choice")
                             .put("recommend_similar")
+                            .put("curated_list")
                             .put("discover_provider")
                             .put("jump_to_scene")
                             .put("recap")
@@ -558,6 +575,14 @@ class OpenAiVoiceClient(
                     .put("type", "array")
                     .put("items", JSONObject().put("type", "string"))
             )
+            .put("heading", stringOrNull)
+            .put(
+                "curated_titles",
+                JSONObject()
+                    .put("type", "array")
+                    .put("items", curatedTitleItemSchema)
+            )
+            .put("only_in_cloud", boolOrNull)
             .put("genre", stringOrNull)
             .put("maxRuntimeMin", intOrNull)
             .put("minYear", intOrNull)
@@ -579,6 +604,9 @@ class OpenAiVoiceClient(
             .put("refinement")
             .put("referenceTitle")
             .put("curatedTitles")
+            .put("heading")
+            .put("curated_titles")
+            .put("only_in_cloud")
             .put("genre")
             .put("maxRuntimeMin")
             .put("minYear")
@@ -696,7 +724,7 @@ class OpenAiVoiceClient(
             )
     }
 
-    private fun decodeVoiceIntent(obj: JSONObject): VoiceIntent {
+    internal fun decodeVoiceIntent(obj: JSONObject): VoiceIntent {
         fun optNullableString(key: String): String? =
             if (obj.isNull(key)) null else obj.optString(key, "").trim().takeIf { it.isNotEmpty() }
 
@@ -753,6 +781,39 @@ class OpenAiVoiceClient(
                         originalLanguage = optNullableString("originalLanguage")
                     ),
                     curatedTitles = curated
+                )
+            }
+            "curated_list" -> {
+                val parsedTitles = mutableListOf<CuratedTitleQuery>()
+                val arr = obj.optJSONArray("curated_titles")
+                if (arr != null) {
+                    for (i in 0 until arr.length().coerceAtMost(16)) {
+                        val item = arr.optJSONObject(i) ?: continue
+                        val t = item.optString("title", "").trim()
+                        if (t.isEmpty()) continue
+                        val yr = if (item.isNull("year")) null else item.optInt("year")
+                        val mt = item.optString("media_type", "movie").lowercase().let {
+                            if (it == "tv") "tv" else "movie"
+                        }
+                        parsedTitles += CuratedTitleQuery(title = t, year = yr, mediaType = mt)
+                    }
+                }
+                if (parsedTitles.isEmpty() && curated.isNotEmpty()) {
+                    val fallbackType = if (mediaType == MediaKind.TV) "tv" else "movie"
+                    curated.take(16).forEach { t ->
+                        parsedTitles += CuratedTitleQuery(title = t, year = null, mediaType = fallbackType)
+                    }
+                }
+                if (parsedTitles.isEmpty()) {
+                    return VoiceIntent.Clarify("Which movies or franchise would you like me to list?")
+                }
+                val heading = optNullableString("heading")
+                    ?: optNullableString("query")
+                    ?: "Curated Picks"
+                VoiceIntent.CuratedList(
+                    heading = heading,
+                    titles = parsedTitles,
+                    onlyInCloud = optNullableBool("only_in_cloud") ?: false
                 )
             }
             "discover_provider" -> {

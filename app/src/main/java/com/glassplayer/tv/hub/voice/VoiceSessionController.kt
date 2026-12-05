@@ -1,5 +1,6 @@
 package com.glassplayer.tv.hub.voice
 
+import com.glassplayer.tv.hub.data.MediaItemMeta
 import java.util.concurrent.atomic.AtomicLong
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -59,6 +60,12 @@ interface VoiceHubDelegate {
         season: Int?,
         episode: Int?
     ): List<String> = emptyList()
+
+    suspend fun resolveCuratedList(
+        heading: String,
+        titles: List<CuratedTitleQuery>,
+        onlyInCloud: Boolean
+    ): List<MediaItemMeta> = emptyList()
 }
 
 /**
@@ -204,6 +211,7 @@ class VoiceSessionController(
                 is VoiceIntent.PlayTitle -> handlePlayTitle(intent, now, myGen)
                 is VoiceIntent.DisambiguateChoice -> handleDisambiguateChoice(intent, cleanTranscript, now)
                 is VoiceIntent.RecommendSimilar -> handleRecommendSimilar(intent)
+                is VoiceIntent.CuratedList -> handleCuratedList(intent)
                 is VoiceIntent.DiscoverProvider -> handleDiscoverProvider(intent)
                 is VoiceIntent.JumpToScene -> handleJumpToScene(intent, activeMovieContext, now)
                 is VoiceIntent.Recap -> handleRecap(intent, activeMovieContext, now)
@@ -391,6 +399,20 @@ class VoiceSessionController(
             filters = intent.filters,
             curatedTitles = intent.curatedTitles,
             results = results
+        )
+    }
+
+    private suspend fun handleCuratedList(intent: VoiceIntent.CuratedList): VoiceSessionState {
+        synchronized(stateLock) { pendingDisambiguation = null }
+        val items = delegate.resolveCuratedList(
+            heading = intent.heading,
+            titles = intent.titles,
+            onlyInCloud = intent.onlyInCloud
+        )
+        return VoiceSessionState.ResolvedCuratedList(
+            heading = intent.heading,
+            items = items,
+            onlyInCloud = intent.onlyInCloud
         )
     }
 

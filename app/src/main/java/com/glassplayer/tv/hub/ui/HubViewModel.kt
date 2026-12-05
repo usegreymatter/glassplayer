@@ -61,7 +61,8 @@ sealed interface HubRoute {
         val routeKey: String = title,
         val page: Int = 1,
         val hasMore: Boolean = false,
-        val isLoadingMore: Boolean = false
+        val isLoadingMore: Boolean = false,
+        val inCloudKeys: Set<String> = emptySet()
     ) : HubRoute
     data object Cloud : HubRoute
     data object Settings : HubRoute
@@ -162,7 +163,7 @@ class HubViewModel(context: Context) {
 
     val currentAppVersion: String = runCatching {
         appContext.packageManager.getPackageInfo(appContext.packageName, 0).versionName
-    }.getOrNull()?.takeIf { it.isNotBlank() } ?: "3.4.0"
+    }.getOrNull()?.takeIf { it.isNotBlank() } ?: "3.4.1"
 
     private val openAiClient = OpenAiVoiceClient(apiKeyProvider = { keyStore.getOpenAiApiKey().orEmpty() })
     private val sceneJumpResolver = SceneJumpResolver(
@@ -208,6 +209,8 @@ class HubViewModel(context: Context) {
     private val trackedOrderingIds = LinkedHashSet<String>()
     private var onlineSubtitleCandidates: List<OnlineSubtitleCandidate> = emptyList()
     private var engineHandoffProvider: (() -> EngineHandoff)? = null
+    @Volatile
+    private var lastCuratedInCloudKeys: Set<String> = emptySet()
 
     private val backStack = mutableListOf<HubRoute>(HubRoute.Home)
     private val _currentRoute = MutableStateFlow<HubRoute>(HubRoute.Home)
@@ -352,6 +355,59 @@ class HubViewModel(context: Context) {
 
             return filtered.take(20).mapIndexed { idx, item ->
                 item.toVoiceCandidate(popularityRank = (20 - idx).toDouble())
+            }
+        }
+
+        override suspend fun resolveCuratedList(
+            heading: String,
+            titles: List<CuratedTitleQuery>,
+            onlyInCloud: Boolean
+        ): List<MediaItemMeta> = coroutineScope {
+            val isKids = _activeProfile.value.isKids
+            val torrentsDeferred = async(Dispatchers.IO) {
+                if (keyStore.getCredentials().hasRdAuth) {
+                    runCatching { realDebridClient.getTorrents(limit = 200) }.getOrDefault(emptyList())
+                } else {
+                    emptyList()
+                }
+            }
+            val resolvedDeferreds = titles.take(16).map { query ->
+                async(Dispatchers.IO) {
+                    val raw = runCatching {
+                        tmdbClient.searchMulti(query.title, kidsMode = isKids)
+                    }.getOrDefault(emptyList())
+                    if (raw.isEmpty()) return@async null
+                    val byType = when (query.mediaType.lowercase()) {
+                        "tv" -> raw.filter { it.isTv }.ifEmpty { raw }
+                        "movie" -> raw.filter { it.isMovie }.ifEmpty { raw }
+                        else -> raw
+                    }
+                    val normTarget = normalizeTitleForCloudMatch(query.title)
+                    byType.minByOrNull { candidate ->
+                        val exactTitlePenalty = if (normalizeTitleForCloudMatch(candidate.title) == normTarget) 0 else 100
+                        val yearPenalty = if (query.year != null && candidate.year != null) {
+                            kotlin.math.abs(candidate.year - query.year).coerceAtMost(50)
+                        } else if (query.year != null) {
+                            15
+                        } else {
+                            0
+                        }
+                        exactTitlePenalty + yearPenalty
+                    } ?: byType.firstOrNull()
+                }
+            }
+            val ordered = LinkedHashMap<String, MediaItemMeta>()
+            resolvedDeferreds.awaitAll().filterNotNull().forEach { meta ->
+                ordered.putIfAbsent("${meta.mediaType}:${meta.tmdbId}", meta)
+            }
+            val resolvedList = ordered.values.toList()
+            val torrents = torrentsDeferred.await()
+            val cloudKeys = matchMediaItemsInCloud(resolvedList, torrents)
+            lastCuratedInCloudKeys = cloudKeys
+            if (onlyInCloud && cloudKeys.isNotEmpty()) {
+                resolvedList.filter { "${it.mediaType}:${it.tmdbId}" in cloudKeys }
+            } else {
+                resolvedList
             }
         }
 
@@ -3029,6 +3085,24 @@ class HubViewModel(context: Context) {
                     )
                 )
             }
+            is VoiceSessionState.ResolvedCuratedList -> {
+                val inCloud = lastCuratedInCloudKeys
+                voiceController.reset()
+                val cloudCount = state.items.count { "${it.mediaType}:${it.tmdbId}" in inCloud }
+                val sub = buildString {
+                    append("${state.items.size} titles")
+                    if (cloudCount > 0) append(" · $cloudCount in RD Cloud")
+                    if (state.onlyInCloud && cloudCount == 0) append(" · None in RD Cloud (showing all)")
+                }
+                navigateTo(
+                    HubRoute.PosterGrid(
+                        title = state.heading,
+                        subtitle = sub,
+                        items = state.items,
+                        inCloudKeys = inCloud
+                    )
+                )
+            }
             is VoiceSessionState.ResolvedDiscovery -> {
                 val items = state.results.map { it.toMediaItemMeta() }
                 val provider = StreamingProvider.fromName(state.providerName)
@@ -3133,7 +3207,7 @@ class HubViewModel(context: Context) {
             year = year,
             mediaType = if (isTv) MediaKind.TV else MediaKind.MOVIE,
             isAnimated = genres.any { it.equals("Animation", ignoreCase = true) },
-            posterUrl = posterUrl("w185"),
+            posterUrl = posterUrl("w342"),
             overview = overview,
             popularity = (rating * 10.0) + popularityRank,
             voteCount = if (rating > 0.0) 100 else 10,

@@ -151,13 +151,14 @@ fun HubDetailScreen(
     val context = LocalContext.current
     val backdropRequest = rememberOptimizedImageRequest(
         context = context,
-        url = meta.backdropUrl("w780"),
+        url = meta.backdropUrl("w1280"),
         widthDp = 960.dp,
-        heightDp = 370.dp
+        heightDp = 370.dp,
+        highQuality = true
     )
     val detailPosterRequest = rememberOptimizedImageRequest(
         context = context,
-        url = meta.posterUrl("w185"),
+        url = meta.posterUrl("w342"),
         widthDp = 172.dp,
         heightDp = 256.dp
     )
@@ -594,7 +595,7 @@ fun HubDetailScreen(
                                 HubPosterCard(
                                     title = part.title,
                                     subtitle = part.year?.toString().orEmpty(),
-                                    posterUrl = part.posterUrl("w185"),
+                                    posterUrl = part.posterUrl("w342"),
                                     badge = if (isCurrent) "CURRENT" else null,
                                     badgeTint = if (isCurrent) Color(0xE00E2418) else Color(0xCC0D1017),
                                     badgeBorderTint = if (isCurrent) HubTokens.AccentSuccess.copy(alpha = 0.85f) else Color(0x66FFFFFF),
@@ -665,7 +666,7 @@ fun HubDetailScreen(
                                 HubPosterCard(
                                     title = sim.title,
                                     subtitle = sim.year?.toString().orEmpty(),
-                                    posterUrl = sim.posterUrl("w185"),
+                                    posterUrl = sim.posterUrl("w342"),
                                     onClick = { onOpenSimilar(sim) }
                                 )
                             }

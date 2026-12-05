@@ -1,8 +1,13 @@
 package com.glassplayer.tv
 
+import com.glassplayer.tv.hub.data.MediaItemMeta
+import com.glassplayer.tv.hub.data.RdTorrent
+import com.glassplayer.tv.hub.data.matchMediaItemsInCloud
 import com.glassplayer.tv.hub.voice.ActiveMovieContext
 import com.glassplayer.tv.hub.voice.ConversationTurn
+import com.glassplayer.tv.hub.voice.CuratedTitleQuery
 import com.glassplayer.tv.hub.voice.MediaKind
+import com.glassplayer.tv.hub.voice.OpenAiVoiceClient
 import com.glassplayer.tv.hub.voice.RecommendationFilters
 import com.glassplayer.tv.hub.voice.SceneCandidate
 import com.glassplayer.tv.hub.voice.SceneJumpResolver
@@ -21,6 +26,8 @@ import java.nio.ByteOrder
 import java.nio.charset.StandardCharsets
 import java.nio.file.Files
 import kotlinx.coroutines.runBlocking
+import org.json.JSONArray
+import org.json.JSONObject
 import org.junit.Assert.*
 import org.junit.Test
 
@@ -582,5 +589,139 @@ class VoiceSceneTest {
         assertEquals("Apple TV+", (disc as VoiceSessionState.ResolvedDiscovery).providerName)
         assertEquals("Sci-Fi", disc.genre)
         assertEquals(1, disc.results.size)
+    }
+
+    // -------------------------------------------------------------------------
+    // 5. Multi-Franchise Curated Lists & Real-Debrid Cloud Matching (v3.4.1)
+    // -------------------------------------------------------------------------
+
+    @Test
+    fun parsesCuratedListIntentForHobbitAndLordOfTheRingsAndOnlyInCloudFlag() {
+        val client = OpenAiVoiceClient(apiKeyProvider = { "test-key" })
+
+        val middleEarthJson = JSONObject()
+            .put("intentType", "curated_list")
+            .put("query", JSONObject.NULL)
+            .put("mediaType", "movie")
+            .put("yearHint", JSONObject.NULL)
+            .put("animatedHint", JSONObject.NULL)
+            .put("sceneQuery", JSONObject.NULL)
+            .put("providerHint", JSONObject.NULL)
+            .put("choiceIndex", JSONObject.NULL)
+            .put("refinement", JSONObject.NULL)
+            .put("referenceTitle", JSONObject.NULL)
+            .put("curatedTitles", JSONArray())
+            .put("heading", "Middle-earth: The Hobbit & The Lord of the Rings")
+            .put(
+                "curated_titles",
+                JSONArray()
+                    .put(JSONObject().put("title", "The Hobbit: An Unexpected Journey").put("year", 2012).put("media_type", "movie"))
+                    .put(JSONObject().put("title", "The Hobbit: The Desolation of Smaug").put("year", 2013).put("media_type", "movie"))
+                    .put(JSONObject().put("title", "The Hobbit: The Battle of the Five Armies").put("year", 2014).put("media_type", "movie"))
+                    .put(JSONObject().put("title", "The Lord of the Rings: The Fellowship of the Ring").put("year", 2001).put("media_type", "movie"))
+                    .put(JSONObject().put("title", "The Lord of the Rings: The Two Towers").put("year", 2002).put("media_type", "movie"))
+                    .put(JSONObject().put("title", "The Lord of the Rings: The Return of the King").put("year", 2003).put("media_type", "movie"))
+            )
+            .put("only_in_cloud", false)
+            .put("genre", JSONObject.NULL)
+            .put("maxRuntimeMin", JSONObject.NULL)
+            .put("minYear", JSONObject.NULL)
+            .put("maxYear", JSONObject.NULL)
+            .put("originalLanguage", JSONObject.NULL)
+            .put("season", JSONObject.NULL)
+            .put("episode", JSONObject.NULL)
+            .put("clarifyMessage", JSONObject.NULL)
+
+        val intent = client.decodeVoiceIntent(middleEarthJson)
+        assertTrue(intent is VoiceIntent.CuratedList)
+        val curated = intent as VoiceIntent.CuratedList
+        assertEquals("Middle-earth: The Hobbit & The Lord of the Rings", curated.heading)
+        assertFalse(curated.onlyInCloud)
+        assertEquals(6, curated.titles.size)
+        assertEquals(CuratedTitleQuery("The Hobbit: An Unexpected Journey", 2012, "movie"), curated.titles[0])
+        assertEquals(CuratedTitleQuery("The Hobbit: The Desolation of Smaug", 2013, "movie"), curated.titles[1])
+        assertEquals(CuratedTitleQuery("The Hobbit: The Battle of the Five Armies", 2014, "movie"), curated.titles[2])
+        assertEquals(CuratedTitleQuery("The Lord of the Rings: The Fellowship of the Ring", 2001, "movie"), curated.titles[3])
+        assertEquals(CuratedTitleQuery("The Lord of the Rings: The Two Towers", 2002, "movie"), curated.titles[4])
+        assertEquals(CuratedTitleQuery("The Lord of the Rings: The Return of the King", 2003, "movie"), curated.titles[5])
+
+        // Cloud-only request: "Show me what I have from Lord of the Rings"
+        val cloudOnlyJson = JSONObject(middleEarthJson.toString())
+            .put("heading", "Your Lord of the Rings Movies")
+            .put("only_in_cloud", true)
+        val cloudIntent = client.decodeVoiceIntent(cloudOnlyJson) as VoiceIntent.CuratedList
+        assertTrue(cloudIntent.onlyInCloud)
+        assertEquals("Your Lord of the Rings Movies", cloudIntent.heading)
+    }
+
+    @Test
+    fun voiceControllerRoutesCuratedListIntentToResolvedCuratedList() = runBlocking {
+        val fellowship = MediaItemMeta(120, mediaType = "movie", title = "The Lord of the Rings: The Fellowship of the Ring", year = 2001)
+        val hobbit1 = MediaItemMeta(49051, mediaType = "movie", title = "The Hobbit: An Unexpected Journey", year = 2012)
+
+        val fakeIntentClient = object : VoiceIntentClient {
+            override suspend fun parseIntent(
+                transcript: String,
+                conversationHistory: List<ConversationTurn>,
+                activeMovieContext: ActiveMovieContext?,
+                candidates: List<VoiceMediaCandidate>
+            ): VoiceIntent = VoiceIntent.CuratedList(
+                heading = "Middle-earth: The Hobbit & The Lord of the Rings",
+                titles = listOf(
+                    CuratedTitleQuery("The Hobbit: An Unexpected Journey", 2012, "movie"),
+                    CuratedTitleQuery("The Lord of the Rings: The Fellowship of the Ring", 2001, "movie")
+                ),
+                onlyInCloud = false
+            )
+        }
+
+        val fakeDelegate = object : VoiceHubDelegate {
+            override suspend fun searchTitles(query: String, mediaType: MediaKind, yearHint: Int?, animatedHint: Boolean?) = emptyList<VoiceMediaCandidate>()
+            override suspend fun findSimilar(referenceTitle: String, filters: RecommendationFilters, curatedTitles: List<String>) = emptyList<VoiceMediaCandidate>()
+            override suspend fun discoverByProvider(providerName: String, genre: String?, maxRuntimeMin: Int?, minYear: Int?, mediaType: MediaKind) = emptyList<VoiceMediaCandidate>()
+            override suspend fun resolveCuratedList(heading: String, titles: List<CuratedTitleQuery>, onlyInCloud: Boolean): List<MediaItemMeta> {
+                assertEquals(2, titles.size)
+                assertFalse(onlyInCloud)
+                return listOf(hobbit1, fellowship)
+            }
+        }
+
+        val controller = VoiceSessionController(fakeIntentClient, fakeDelegate)
+        val state = controller.handleTranscript("Show me the Hobbit movies along with Lord of the Rings")
+        assertTrue(state is VoiceSessionState.ResolvedCuratedList)
+        val resolved = state as VoiceSessionState.ResolvedCuratedList
+        assertEquals("Middle-earth: The Hobbit & The Lord of the Rings", resolved.heading)
+        assertEquals(listOf(49051, 120), resolved.items.map { it.tmdbId })
+    }
+
+    @Test
+    fun matchesRealDebridCloudTorrentsToCuratedMediaItemsAccurately() {
+        val items = listOf(
+            MediaItemMeta(49051, mediaType = "movie", title = "The Hobbit: An Unexpected Journey", year = 2012),
+            MediaItemMeta(57158, mediaType = "movie", title = "The Hobbit: The Desolation of Smaug", year = 2013),
+            MediaItemMeta(122917, mediaType = "movie", title = "The Hobbit: The Battle of the Five Armies", year = 2014),
+            MediaItemMeta(120, mediaType = "movie", title = "The Lord of the Rings: The Fellowship of the Ring", year = 2001),
+            MediaItemMeta(121, mediaType = "movie", title = "The Lord of the Rings: The Two Towers", year = 2002),
+            MediaItemMeta(122, mediaType = "movie", title = "The Lord of the Rings: The Return of the King", year = 2003)
+        )
+
+        val torrents = listOf(
+            // Exact full title + extended + 4K REMUX
+            RdTorrent("t1", "The.Lord.of.the.Rings.The.Fellowship.of.the.Ring.2001.EXTENDED.2160p.UHD.BluRay.REMUX.mkv", hash = "h1", bytes = 60_000_000_000L, status = "downloaded"),
+            // Subtitle-only release with year
+            RdTorrent("t2", "The.Return.of.the.King.2003.2160p.HDR10+.mkv", hash = "h2", bytes = 60_000_000_000L, status = "downloaded"),
+            // Missing "The" before Desolation
+            RdTorrent("t3", "The.Hobbit.Desolation.of.Smaug.2013.2160p.UHD.BluRay.mkv", hash = "h3", bytes = 50_000_000_000L, status = "downloaded"),
+            // Failed torrent should be ignored
+            RdTorrent("t4", "The.Lord.of.the.Rings.The.Two.Towers.2002.2160p.mkv", hash = "h4", bytes = 55_000_000_000L, status = "error"),
+            // Unrelated movie
+            RdTorrent("t5", "Interstellar.2014.2160p.IMAX.BluRay.mkv", hash = "h5", bytes = 70_000_000_000L, status = "downloaded")
+        )
+
+        val matched = matchMediaItemsInCloud(items, torrents)
+        assertEquals(
+            setOf("movie:120", "movie:122", "movie:57158"),
+            matched
+        )
     }
 }

@@ -39,6 +39,7 @@ fun PosterGridScreen(
     title: String,
     subtitle: String,
     items: List<MediaItemMeta>,
+    inCloudKeys: Set<String> = emptySet(),
     gridState: LazyGridState = rememberLazyGridState(),
     isLoadingMore: Boolean = false,
     hasMore: Boolean = false,
@@ -155,11 +156,19 @@ fun PosterGridScreen(
                         item.year?.toString(),
                         if (item.rating > 0.1) String.format(Locale.US, "★ %.1f", item.rating) else null
                     ).joinToString(" · ")
+                    val isInCloud = "${item.mediaType}:${item.tmdbId}" in inCloudKeys
                     HubPosterCard(
                         title = item.title,
                         subtitle = sub,
-                        posterUrl = item.posterUrl("w185"),
-                        badge = if (item.isTv) "TV" else null,
+                        posterUrl = item.posterUrl("w342"),
+                        badge = when {
+                            isInCloud -> "✓ In Cloud"
+                            item.isTv -> "TV"
+                            else -> null
+                        },
+                        badgeTint = if (isInCloud) Color(0xE00E2418) else Color(0xCC0D1017),
+                        badgeBorderTint = if (isInCloud) HubTokens.AccentSuccess.copy(alpha = 0.85f) else Color(0x66FFFFFF),
+                        badgeTextColor = if (isInCloud) HubTokens.AccentSuccess else Color.White,
                         width = 160.dp,
                         height = 230.dp,
                         onClick = { onOpenDetails(item) },

@@ -248,7 +248,7 @@ fun HubSearchScreen(
                         HubPosterCard(
                             title = item.title,
                             subtitle = sub,
-                            posterUrl = item.posterUrl("w185"),
+                            posterUrl = item.posterUrl("w342"),
                             badge = if (item.isTv) "TV" else "MOVIE",
                             width = 160.dp,
                             height = 230.dp,

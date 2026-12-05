@@ -1,12 +1,19 @@
 package com.glassplayer.tv.hub.voice
 
 import com.glassplayer.tv.MediaChapter
+import com.glassplayer.tv.hub.data.MediaItemMeta
 
 enum class MediaKind {
     MOVIE,
     TV,
     ANY
 }
+
+data class CuratedTitleQuery(
+    val title: String,
+    val year: Int? = null,
+    val mediaType: String = "movie"
+)
 
 data class RecommendationFilters(
     val genre: String? = null,
@@ -57,6 +64,12 @@ sealed interface VoiceIntent {
         val title: String? = null,
         val season: Int? = null,
         val episode: Int? = null
+    ) : VoiceIntent
+
+    data class CuratedList(
+        val heading: String,
+        val titles: List<CuratedTitleQuery>,
+        val onlyInCloud: Boolean = false
     ) : VoiceIntent
 
     data class Clarify(
@@ -147,6 +160,12 @@ sealed interface VoiceSessionState {
         val results: List<VoiceMediaCandidate>,
         val maxYear: Int? = null,
         val originalLanguage: String? = null
+    ) : VoiceSessionState
+
+    data class ResolvedCuratedList(
+        val heading: String,
+        val items: List<MediaItemMeta>,
+        val onlyInCloud: Boolean = false
     ) : VoiceSessionState
 
     data class ResolvedSceneJump(

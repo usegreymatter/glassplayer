@@ -242,3 +242,78 @@ fun formatStreamHeadline(ranked: RankedStream, tvSupportsDv: Boolean): Pair<Stri
 
     return primary to secondary
 }
+
+private val NON_ALNUM_REGEX = Regex("""[^a-z0-9\s]""")
+private val LEADING_ARTICLE_REGEX = Regex("""^(the|a|an)\s+""")
+private val FAILED_TORRENT_STATUSES = setOf("error", "dead", "virus", "magnet_error")
+
+/**
+ * Normalizes a movie/show title for resilient matching against Real-Debrid torrent filenames.
+ */
+fun normalizeTitleForCloudMatch(raw: String): String {
+    val lowered = raw.lowercase(Locale.US)
+        .replace('&', ' ')
+        .replace(NON_ALNUM_REGEX, " ")
+        .replace(MULTI_WHITESPACE_REGEX, " ")
+        .trim()
+    return lowered.replace(LEADING_ARTICLE_REGEX, "").trim()
+}
+
+/**
+ * Matches a list of TMDB [MediaItemMeta] titles against the user's Real-Debrid cloud torrents.
+ * Returns the set of `"${item.mediaType}:${item.tmdbId}"` keys present in RD Cloud.
+ */
+fun matchMediaItemsInCloud(
+    items: List<MediaItemMeta>,
+    torrents: List<RdTorrent>
+): Set<String> {
+    if (items.isEmpty() || torrents.isEmpty()) return emptySet()
+
+    val parsedTorrents = torrents
+        .filter { it.status.lowercase(Locale.US) !in FAILED_TORRENT_STATUSES && it.filename.isNotBlank() }
+        .map { torrent ->
+            val parsed = parseReleaseFilename(torrent.filename)
+            val normTitle = normalizeTitleForCloudMatch(parsed.title)
+            val normRaw = normalizeTitleForCloudMatch(torrent.filename)
+            Triple(normTitle, parsed.year, normRaw)
+        }
+        .filter { it.first.isNotEmpty() }
+
+    if (parsedTorrents.isEmpty()) return emptySet()
+
+    val matched = LinkedHashSet<String>()
+    for (item in items) {
+        val normItem = normalizeTitleForCloudMatch(item.title)
+        if (normItem.isEmpty()) continue
+        val normSubtitle = item.title.substringAfter(':', "")
+            .takeIf { it.isNotBlank() }
+            ?.let { normalizeTitleForCloudMatch(it) }
+            ?.takeIf { it.length >= 6 }
+
+        val hit = parsedTorrents.any { (normTorrent, torrentYear, normRaw) ->
+            val yearCompatible = item.year == null || torrentYear == null ||
+                kotlin.math.abs(item.year - torrentYear) <= 1
+            val yearConfirmed = item.year != null && torrentYear != null &&
+                kotlin.math.abs(item.year - torrentYear) <= 1
+
+            when {
+                // 1. Exact normalized title match with compatible year
+                normTorrent == normItem && yearCompatible -> true
+                // 2. Subtitle or substring match backed by confirmed release year (e.g. "Fellowship of the Ring 2001")
+                yearConfirmed && (
+                    (normItem.length >= 6 && normTorrent.contains(normItem)) ||
+                        (normTorrent.length >= 6 && normItem.contains(normTorrent)) ||
+                        (normSubtitle != null && (normTorrent.contains(normSubtitle) || normRaw.contains(normSubtitle)))
+                    ) -> true
+                // 3. Full title contained inside a longer torrent filename when torrent lacks a parsed year
+                torrentYear == null && normItem.length >= 10 &&
+                    (normTorrent.contains(normItem) || normRaw.contains(normItem)) -> true
+                else -> false
+            }
+        }
+        if (hit) {
+            matched += "${item.mediaType}:${item.tmdbId}"
+        }
+    }
+    return matched
+}
