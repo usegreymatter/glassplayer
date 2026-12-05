@@ -3,6 +3,10 @@ package com.glassplayer.tv.hub.ui
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import android.os.Bundle
+import android.speech.RecognitionListener
+import android.speech.RecognizerIntent
+import android.speech.SpeechRecognizer
 import androidx.core.content.FileProvider
 import com.glassplayer.tv.EngineHandoff
 import com.glassplayer.tv.MediaChapter
@@ -171,6 +175,7 @@ class HubViewModel(context: Context) {
         cacheDir = File(appContext.cacheDir, "scene_transcripts")
     )
     private val voiceAudioCapture = VoiceAudioCapture()
+    private var androidSpeechRecognizer: SpeechRecognizer? = null
 
     private var lanConfigServer: LanConfigServer? = null
     private var lanServerJob: Job? = null
@@ -3072,7 +3077,91 @@ class HubViewModel(context: Context) {
         lastVoiceMovieContext = activeMovie
         activePlayerChapters = chapters
         activePlayerSrtPath = srtPath
-        _speechFallbackNonce.update { it + 1 }
+
+        // Prefer headless Android SpeechRecognizer so our own Minimal Glass VoiceOverlay renders
+        // cleanly (zero white Google Katniss box covering the top bar) and auto-submits on silence.
+        scope.launch(Dispatchers.Main.immediate) {
+            destroyAndroidSpeechRecognizer()
+            if (!SpeechRecognizer.isRecognitionAvailable(appContext)) {
+                _speechFallbackNonce.update { it + 1 }
+                return@launch
+            }
+            val recognizer = runCatching { SpeechRecognizer.createSpeechRecognizer(appContext) }.getOrNull()
+            if (recognizer == null) {
+                _speechFallbackNonce.update { it + 1 }
+                return@launch
+            }
+            androidSpeechRecognizer = recognizer
+            voiceController.startListening()
+            _voiceAmplitude.value = 0.15f
+            recognizer.setRecognitionListener(object : RecognitionListener {
+                override fun onReadyForSpeech(params: Bundle?) {
+                    _voiceAmplitude.value = 0.25f
+                }
+                override fun onBeginningOfSpeech() {
+                    _voiceAmplitude.value = 0.45f
+                }
+                override fun onRmsChanged(rmsdB: Float) {
+                    _voiceAmplitude.value = ((rmsdB + 2f) / 12f).coerceIn(0.08f, 1f)
+                }
+                override fun onBufferReceived(buffer: ByteArray?) = Unit
+                override fun onEndOfSpeech() {
+                    _voiceAmplitude.value = 0f
+                }
+                override fun onError(error: Int) {
+                    destroyAndroidSpeechRecognizer()
+                    _voiceAmplitude.value = 0f
+                    if (error != SpeechRecognizer.ERROR_CLIENT) {
+                        val msg = when (error) {
+                            SpeechRecognizer.ERROR_NO_MATCH,
+                            SpeechRecognizer.ERROR_SPEECH_TIMEOUT -> "Didn't hear anything — click Ask and speak into your remote."
+                            SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS -> "Allow microphone permission in Settings to use Voice."
+                            else -> "Voice mic couldn't listen (code $error) — try again."
+                        }
+                        showToast(msg)
+                    }
+                    voiceController.reset()
+                }
+                override fun onResults(results: Bundle?) {
+                    val transcript = results
+                        ?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
+                        ?.firstOrNull()
+                        ?.trim()
+                        .orEmpty()
+                    destroyAndroidSpeechRecognizer()
+                    _voiceAmplitude.value = 0f
+                    if (transcript.isNotBlank()) {
+                        handleFallbackSpeechTranscript(transcript)
+                    } else {
+                        showToast("Didn't catch that — try speaking again.")
+                        voiceController.reset()
+                    }
+                }
+                override fun onPartialResults(partialResults: Bundle?) = Unit
+                override fun onEvent(eventType: Int, params: Bundle?) = Unit
+            })
+            val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+                putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+                putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
+                putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1)
+                putExtra(RecognizerIntent.EXTRA_CALLING_PACKAGE, appContext.packageName)
+            }
+            runCatching { recognizer.startListening(intent) }.onFailure {
+                destroyAndroidSpeechRecognizer()
+                _voiceAmplitude.value = 0f
+                voiceController.reset()
+                _speechFallbackNonce.update { it + 1 }
+            }
+        }
+    }
+
+    private fun destroyAndroidSpeechRecognizer() {
+        val current = androidSpeechRecognizer
+        androidSpeechRecognizer = null
+        if (current != null) {
+            runCatching { current.cancel() }
+            runCatching { current.destroy() }
+        }
     }
 
     fun retryVoiceCapture() {
@@ -3094,6 +3183,9 @@ class HubViewModel(context: Context) {
 
     fun stopVoiceCapture() {
         voiceAudioCapture.stop()
+        scope.launch(Dispatchers.Main.immediate) {
+            runCatching { androidSpeechRecognizer?.stopListening() }
+        }
     }
 
     fun handleFallbackSpeechTranscript(
@@ -3111,6 +3203,7 @@ class HubViewModel(context: Context) {
     fun dismissVoice() {
         voiceAudioCapture.stop()
         voiceCaptureJob?.cancel()
+        scope.launch(Dispatchers.Main.immediate) { destroyAndroidSpeechRecognizer() }
         _voiceAmplitude.value = 0f
         voiceController.reset()
     }

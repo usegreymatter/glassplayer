@@ -113,6 +113,10 @@ class MainActivity : ComponentActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
+        if (intent.dataString?.startsWith("glassplayer://voice", ignoreCase = true) == true) {
+            activeHubViewModel?.prepareAndLaunchSystemVoice()
+            return
+        }
         val deepLink = parseGlassDeepLink(intent.dataString)
         if (deepLink != null && activeHubViewModel != null) {
             pendingDeepLinkState.value = deepLink
@@ -132,11 +136,12 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun renderIntent(intent: Intent?) {
+        val isVoiceDeepLink = intent?.dataString?.startsWith("glassplayer://voice", ignoreCase = true) == true
         val deepLink = parseGlassDeepLink(intent?.dataString)
         if (deepLink != null) {
             pendingDeepLinkState.value = deepLink
         }
-        val mediaUrl = if (deepLink == null) intent?.data?.toString().orEmpty() else ""
+        val mediaUrl = if (deepLink == null && !isVoiceDeepLink) intent?.data?.toString().orEmpty() else ""
 
         android.util.Log.i("GlassPlayerIntent", "Extra keys: ${intent?.extras?.keySet().orEmpty()}")
 

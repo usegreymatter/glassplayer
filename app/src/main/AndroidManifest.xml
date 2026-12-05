@@ -78,6 +78,7 @@
                 <category android:name="android.intent.category.DEFAULT" />
                 <category android:name="android.intent.category.BROWSABLE" />
                 <data android:scheme="glassplayer" android:host="detail" />
+                <data android:scheme="glassplayer" android:host="voice" />
             </intent-filter>
 
         </activity>

@@ -203,8 +203,16 @@ fun HubSearchScreen(
                             .onPreviewKeyEvent { keyEvent ->
                                 if (keyEvent.type == KeyEventType.KeyDown) {
                                     when (keyEvent.key) {
-                                        Key.DirectionCenter, Key.Enter, Key.NumPadEnter -> {
+                                        Key.DirectionCenter -> {
                                             keyboardController?.show()
+                                            true
+                                        }
+                                        Key.Enter, Key.NumPadEnter -> {
+                                            if (state.query.isNotBlank()) {
+                                                submitAndFocusResults()
+                                            } else {
+                                                keyboardController?.show()
+                                            }
                                             true
                                         }
                                         Key.DirectionDown -> {
@@ -226,6 +234,15 @@ fun HubSearchScreen(
                         modifier = Modifier.size(16.dp)
                     )
                 }
+            }
+
+            if (state.query.isNotBlank()) {
+                HubGlassPill(
+                    label = "Search",
+                    icon = Icons.Rounded.Search,
+                    selected = true,
+                    onClick = { submitAndFocusResults() }
+                )
             }
 
             if (state.query.isNotEmpty() || state.activeChip != null) {
