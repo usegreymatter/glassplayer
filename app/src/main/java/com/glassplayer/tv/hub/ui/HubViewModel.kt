@@ -9,6 +9,7 @@ import android.speech.RecognizerIntent
 import android.speech.SpeechRecognizer
 import androidx.core.content.FileProvider
 import com.glassplayer.tv.EngineHandoff
+import com.glassplayer.tv.LivePlayerBridge
 import com.glassplayer.tv.MediaChapter
 import com.glassplayer.tv.MediaRequest
 import com.glassplayer.tv.OnlineSubtitleOption
@@ -167,7 +168,7 @@ class HubViewModel(context: Context) {
 
     val currentAppVersion: String = runCatching {
         appContext.packageManager.getPackageInfo(appContext.packageName, 0).versionName
-    }.getOrNull()?.takeIf { it.isNotBlank() } ?: "3.4.2"
+    }.getOrNull()?.takeIf { it.isNotBlank() } ?: "3.5.0"
 
     private val openAiClient = OpenAiVoiceClient(apiKeyProvider = { keyStore.getOpenAiApiKey().orEmpty() })
     private val sceneJumpResolver = SceneJumpResolver(
@@ -205,6 +206,11 @@ class HubViewModel(context: Context) {
     private var updateCheckJob: Job? = null
     private var updateDownloadJob: Job? = null
     private var openAiKeyTestJob: Job? = null
+    private var translateSubtitlesJob: Job? = null
+    private var aiChaptersJob: Job? = null
+    private var autoRescueSubJob: Job? = null
+    private var tasteDnaJob: Job? = null
+    private var lastTasteDnaProfileId: String? = null
     private var lastNewEpisodeCheckAtMs: Long = 0L
     private var lastNewEpisodeCheckKey: String = ""
     private val shownSurpriseIds = LinkedHashSet<Int>()
@@ -215,6 +221,8 @@ class HubViewModel(context: Context) {
     private val trackedOrderingIds = LinkedHashSet<String>()
     private var onlineSubtitleCandidates: List<OnlineSubtitleCandidate> = emptyList()
     private var engineHandoffProvider: (() -> EngineHandoff)? = null
+    @Volatile
+    private var livePlayerBridge: LivePlayerBridge? = null
     @Volatile
     private var lastCuratedInCloudKeys: Set<String> = emptySet()
 
@@ -313,6 +321,24 @@ class HubViewModel(context: Context) {
 
     private val _hiddenKeys = MutableStateFlow<Set<String>>(emptySet())
     val hiddenKeys: StateFlow<Set<String>> = _hiddenKeys.asStateFlow()
+
+    private val _whatDidTheySayNonce = MutableStateFlow(0)
+    val whatDidTheySayNonce: StateFlow<Int> = _whatDidTheySayNonce.asStateFlow()
+
+    private val _isTranslatingSubtitles = MutableStateFlow(false)
+    val isTranslatingSubtitles: StateFlow<Boolean> = _isTranslatingSubtitles.asStateFlow()
+
+    private val _aiChapters = MutableStateFlow<List<MediaChapter>>(emptyList())
+    val aiChapters: StateFlow<List<MediaChapter>> = _aiChapters.asStateFlow()
+
+    private val _isGeneratingAiChapters = MutableStateFlow(false)
+    val isGeneratingAiChapters: StateFlow<Boolean> = _isGeneratingAiChapters.asStateFlow()
+
+    private val _tasteDnaTitle = MutableStateFlow<String?>(null)
+    val tasteDnaTitle: StateFlow<String?> = _tasteDnaTitle.asStateFlow()
+
+    private val _tasteDnaItems = MutableStateFlow<List<MediaItemMeta>>(emptyList())
+    val tasteDnaItems: StateFlow<List<MediaItemMeta>> = _tasteDnaItems.asStateFlow()
 
     private val voiceDelegate = object : VoiceHubDelegate {
         override suspend fun searchTitles(
@@ -531,6 +557,55 @@ class HubViewModel(context: Context) {
                 }
             )
         }
+
+        override suspend fun answerMovieQuestionSoFar(
+            question: String,
+            activeMovie: ActiveMovieContext?
+        ): VoiceSessionState.ResolvedMovieAnswer? {
+            val movie = activeMovie ?: return null
+            val cutoffSec = movie.currentPositionSec
+                ?: livePlayerBridge?.getPositionMs()?.takeIf { it > 0L }?.let { it / 1000.0 }
+                ?: 0.0
+            val cutoffLabel = formatSecondsClock(cutoffSec)
+            val session = (_currentRoute.value as? HubRoute.Player)?.session
+            val dialogueUpToNow = withContext(Dispatchers.IO) {
+                val srtFile = ensureActiveSrtFile(movie, session)
+                if (srtFile != null && srtFile.exists()) {
+                    SceneJumpResolver.extractDialogueUpTo(srtFile, cutoffSec)
+                } else {
+                    ""
+                }
+            }
+            val answer = openAiClient.answerMovieQuestionSoFar(
+                title = movie.title,
+                question = question,
+                dialogueUpToNow = dialogueUpToNow,
+                cutoffLabel = cutoffLabel
+            ).getOrElse { err ->
+                throw IllegalStateException(err.message ?: "Unable to answer question")
+            }
+            return VoiceSessionState.ResolvedMovieAnswer(
+                title = movie.title,
+                question = question,
+                answer = answer,
+                cutoffLabel = cutoffLabel
+            )
+        }
+
+        override suspend fun triggerWhatDidTheySay(): Boolean {
+            val bridge = livePlayerBridge
+            if (bridge != null) {
+                withContext(Dispatchers.Main.immediate) {
+                    bridge.triggerWhatDidTheySay()
+                }
+                return true
+            }
+            if (_currentRoute.value is HubRoute.Player) {
+                _whatDidTheySayNonce.update { it + 1 }
+                return true
+            }
+            return false
+        }
     }
 
     val voiceController = VoiceSessionController(
@@ -551,6 +626,8 @@ class HubViewModel(context: Context) {
         }
         refreshHome()
         checkForAppUpdate(forceRefresh = false)
+        // Keep Phone Companion / LAN server lightly reachable for /remote & /play
+        startLanConfigServer()
     }
 
     // --- Navigation ---
@@ -582,6 +659,11 @@ class HubViewModel(context: Context) {
                 _activeProfile.value = profileStore.getActiveProfile()
             }
             HubRoute.Search -> Unit
+            is HubRoute.Player -> {
+                if (lanConfigServer?.isRunning != true) {
+                    startLanConfigServer()
+                }
+            }
             else -> Unit
         }
     }
@@ -624,6 +706,10 @@ class HubViewModel(context: Context) {
         shownSurpriseIds.clear()
         lastNewEpisodeCheckAtMs = 0L
         lastNewEpisodeCheckKey = ""
+        lastTasteDnaProfileId = null
+        tasteDnaJob?.cancel()
+        _tasteDnaTitle.value = null
+        _tasteDnaItems.value = emptyList()
         _rdAccountInfo.value = null
         _newEpisodeBadges.value = emptyMap()
         _profiles.value = profileStore.getProfiles()
@@ -1056,13 +1142,15 @@ class HubViewModel(context: Context) {
                             season = 1,
                             episode = 1,
                             tvSupportsDolbyVision = creds.tvSupportsDolbyVision,
-                            hideCamStreams = creds.hideCamStreams
+                            hideCamStreams = creds.hideCamStreams,
+                            preferredAudioLang = creds.preferredAudioLang
                         )
                     } else {
                         scraperClient.fetchAndRankMovieStreams(
                             imdbId = imdbId,
                             tvSupportsDolbyVision = creds.tvSupportsDolbyVision,
-                            hideCamStreams = creds.hideCamStreams
+                            hideCamStreams = creds.hideCamStreams,
+                            preferredAudioLang = creds.preferredAudioLang
                         )
                     }
                 }.getOrDefault(emptyList())
@@ -1300,9 +1388,10 @@ class HubViewModel(context: Context) {
                 if (selected != StreamingProvider.ALL) {
                     selectProvider(selected)
                 }
-                // Non-blocking background checks for Quality Radar (6h throttled) and New Episode badges
+                // Non-blocking background checks for Quality Radar (6h throttled), New Episode badges, and Taste DNA
                 checkQualityRadar()
                 checkNewEpisodesAsync(_homeState.value.continueWatching, _watchlist.value, creds.hasTmdbKey)
+                refreshTasteDnaAsync(creds)
             } catch (ce: CancellationException) {
                 throw ce
             } catch (e: Exception) {
@@ -1824,15 +1913,20 @@ class HubViewModel(context: Context) {
         val imdbId = meta.imdbId ?: return
         streamsJob?.cancel()
         streamsJob = scope.launch {
-            val (dvSupported, hideCam) = withContext(Dispatchers.IO) {
-                keyStore.getTvSupportsDolbyVision() to keyStore.getHideCamStreams()
+            val (dvSupported, hideCam, audioLang) = withContext(Dispatchers.IO) {
+                Triple(
+                    keyStore.getTvSupportsDolbyVision(),
+                    keyStore.getHideCamStreams(),
+                    keyStore.getPreferredAudioLang()
+                )
             }
             _detailState.update { it.copy(isLoadingStreams = true, uncachedOrderAvailable = false) }
             val ranked = runCatching {
                 scraperClient.fetchAndRankMovieStreams(
                     imdbId,
                     tvSupportsDolbyVision = dvSupported,
-                    hideCamStreams = hideCam
+                    hideCamStreams = hideCam,
+                    preferredAudioLang = audioLang
                 )
             }.getOrDefault(emptyList())
             _detailState.update {
@@ -1853,8 +1947,12 @@ class HubViewModel(context: Context) {
     }
 
     private suspend fun loadStreamsForEpisodeInternal(imdbId: String, season: Int, episode: Int) {
-        val (dvSupported, hideCam) = withContext(Dispatchers.IO) {
-            keyStore.getTvSupportsDolbyVision() to keyStore.getHideCamStreams()
+        val (dvSupported, hideCam, audioLang) = withContext(Dispatchers.IO) {
+            Triple(
+                keyStore.getTvSupportsDolbyVision(),
+                keyStore.getHideCamStreams(),
+                keyStore.getPreferredAudioLang()
+            )
         }
         _detailState.update { it.copy(isLoadingStreams = true, uncachedOrderAvailable = false) }
         val ranked = runCatching {
@@ -1863,7 +1961,8 @@ class HubViewModel(context: Context) {
                 season,
                 episode,
                 tvSupportsDolbyVision = dvSupported,
-                hideCamStreams = hideCam
+                hideCamStreams = hideCam,
+                preferredAudioLang = audioLang
             )
         }.getOrDefault(emptyList())
         _detailState.update {
@@ -2058,13 +2157,15 @@ class HubViewModel(context: Context) {
                         targetSeason,
                         targetEpisode,
                         tvSupportsDolbyVision = creds.tvSupportsDolbyVision,
-                        hideCamStreams = creds.hideCamStreams
+                        hideCamStreams = creds.hideCamStreams,
+                        preferredAudioLang = creds.preferredAudioLang
                     )
                 } else {
                     scraperClient.fetchAndRankMovieStreams(
                         imdbId,
                         tvSupportsDolbyVision = creds.tvSupportsDolbyVision,
-                        hideCamStreams = creds.hideCamStreams
+                        hideCamStreams = creds.hideCamStreams,
+                        preferredAudioLang = creds.preferredAudioLang
                     )
                 }
                 if (ranked.isEmpty()) {
@@ -2147,6 +2248,252 @@ class HubViewModel(context: Context) {
 
     fun setEngineHandoffProvider(provider: (() -> EngineHandoff)?) {
         engineHandoffProvider = provider
+    }
+
+    fun setLivePlayerBridge(bridge: LivePlayerBridge?) {
+        livePlayerBridge = bridge
+    }
+
+    private suspend fun ensureActiveSrtFile(
+        activeMovie: ActiveMovieContext?,
+        session: HubPlaybackSession?
+    ): File? {
+        val existing = (activePlayerSrtPath ?: session?.subtitleSrtFilePath)
+            ?.let { File(it) }
+            ?.takeIf { it.exists() }
+        if (existing != null) return existing
+
+        val meta = session?.meta
+        val title = activeMovie?.title?.takeIf { it.isNotBlank() }
+            ?: meta?.title?.takeIf { it.isNotBlank() }
+            ?: session?.request?.title
+            ?: return null
+        val tmdbId = activeMovie?.tmdbId ?: meta?.tmdbId
+        val imdbId = meta?.imdbId
+        val mediaType = when {
+            activeMovie != null -> if (activeMovie.mediaType == MediaKind.TV) "tv" else "movie"
+            meta != null -> meta.mediaType
+            session?.season != null -> "tv"
+            else -> "movie"
+        }
+        val season = activeMovie?.season ?: session?.season
+        val episode = activeMovie?.episode ?: session?.episode
+        val preferredLang = keyStore.getPreferredSubtitleLang()
+
+        val downloaded = runCatching {
+            subtitleClient.searchAndDownloadBestSubtitle(
+                imdbId = imdbId,
+                tmdbId = tmdbId,
+                title = title,
+                mediaType = mediaType,
+                season = season,
+                episode = episode,
+                preferredLang = preferredLang
+            )
+        }.getOrNull()
+        return downloaded?.takeIf { it.exists() }?.also { file ->
+            activePlayerSrtPath = file.absolutePath
+        }
+    }
+
+    fun translateSubtitlesForActiveSession(
+        targetLang: String,
+        onLoaded: (uri: String, label: String, lang: String) -> Unit
+    ) {
+        if (!keyStore.getCredentials().hasOpenAiKey) {
+            showToast("Add an OpenAI API key in Settings to use AI subtitle translation")
+            return
+        }
+        val session = (_currentRoute.value as? HubRoute.Player)?.session ?: return
+        translateSubtitlesJob?.cancel()
+        translateSubtitlesJob = scope.launch {
+            _isTranslatingSubtitles.value = true
+            showToast("Translating subtitles to $targetLang...")
+            try {
+                val langCode = mapLanguageNameToCode(targetLang)
+                val translated = withContext(Dispatchers.IO) {
+                    val sourceSrt = ensureActiveSrtFile(null, session)
+                        ?: throw IllegalStateException("No source subtitles available to translate")
+                    val outDir = File(appContext.cacheDir, "ai_subtitles").apply { mkdirs() }
+                    val outputFile = File(outDir, "${sourceSrt.nameWithoutExtension}_ai_${langCode}.srt")
+                    openAiClient.translateSrtFile(sourceSrt, targetLang, outputFile).getOrThrow()
+                }
+                if (translated.exists()) {
+                    activePlayerSrtPath = translated.absolutePath
+                    onLoaded(Uri.fromFile(translated).toString(), "AI · $targetLang", langCode)
+                    showToast("AI $targetLang subtitles loaded")
+                } else {
+                    showToast("Subtitle translation produced no file")
+                }
+            } catch (ce: CancellationException) {
+                throw ce
+            } catch (e: Exception) {
+                showToast(e.message ?: "AI subtitle translation failed")
+            } finally {
+                _isTranslatingSubtitles.value = false
+            }
+        }
+    }
+
+    fun generateAiChaptersForActiveSession() {
+        if (!keyStore.getCredentials().hasOpenAiKey) {
+            showToast("Add an OpenAI API key in Settings to generate AI chapters")
+            return
+        }
+        val session = (_currentRoute.value as? HubRoute.Player)?.session ?: return
+        aiChaptersJob?.cancel()
+        aiChaptersJob = scope.launch {
+            _isGeneratingAiChapters.value = true
+            showToast("Generating AI chapters...")
+            try {
+                val chapters = withContext(Dispatchers.IO) {
+                    val srtFile = ensureActiveSrtFile(null, session)
+                        ?: throw IllegalStateException("No subtitle transcript available for AI chapters")
+                    val durationSec = livePlayerBridge?.getDurationMs()?.takeIf { it > 0L }?.let { it / 1000.0 }
+                        ?: 7200.0
+                    val compactTranscript = SceneJumpResolver.extractDialogueUpTo(srtFile, durationSec, 18_000)
+                    val title = session.meta?.title?.takeIf { it.isNotBlank() } ?: session.request.title
+                    val generated = openAiClient.generateAiChapters(title, compactTranscript, durationSec).getOrThrow()
+                    generated.mapIndexed { idx, ch ->
+                        MediaChapter(
+                            index = idx,
+                            title = ch.title,
+                            timeSec = ch.startSec
+                        )
+                    }
+                }
+                _aiChapters.value = chapters
+                if (chapters.isNotEmpty()) {
+                    showToast("${chapters.size} AI chapters ready")
+                } else {
+                    showToast("Could not generate chapters for this video")
+                }
+            } catch (ce: CancellationException) {
+                throw ce
+            } catch (e: Exception) {
+                showToast(e.message ?: "AI chapter generation failed")
+            } finally {
+                _isGeneratingAiChapters.value = false
+            }
+        }
+    }
+
+    fun findNextSrtCueForActiveSession(positionSec: Double): Pair<Double, String>? {
+        val session = (_currentRoute.value as? HubRoute.Player)?.session
+        val srtFile = (activePlayerSrtPath ?: session?.subtitleSrtFilePath)
+            ?.let { File(it) }
+            ?.takeIf { it.exists() }
+            ?: return null
+        return runCatching { SceneJumpResolver.findNextCueAfter(srtFile, positionSec) }.getOrNull()
+    }
+
+    fun autoRescueMissingSubtitles(
+        preferredLang: String,
+        onLoaded: (uri: String, label: String, lang: String?) -> Unit
+    ) {
+        val session = (_currentRoute.value as? HubRoute.Player)?.session ?: return
+        val title = session.meta?.title?.takeIf { it.isNotBlank() } ?: session.request.title
+        if (title.isBlank()) return
+        autoRescueSubJob?.cancel()
+        autoRescueSubJob = scope.launch {
+            val file = withContext(Dispatchers.IO) {
+                runCatching {
+                    subtitleClient.searchAndDownloadBestSubtitle(
+                        imdbId = session.meta?.imdbId,
+                        tmdbId = session.meta?.tmdbId,
+                        title = title,
+                        mediaType = session.meta?.mediaType ?: if (session.season != null) "tv" else "movie",
+                        season = session.season,
+                        episode = session.episode,
+                        preferredLang = preferredLang
+                    )
+                }.getOrNull()
+            }
+            if (file != null && file.exists()) {
+                activePlayerSrtPath = file.absolutePath
+                onLoaded(Uri.fromFile(file).toString(), "Auto · ${preferredLang.uppercase()}", preferredLang)
+                showToast("Auto-loaded ${preferredLang.uppercase()} subtitles")
+            }
+        }
+    }
+
+    private fun refreshTasteDnaAsync(creds: HubCredentials) {
+        if (!creds.hasOpenAiKey || !creds.hasTmdbKey) return
+        val profileId = _activeProfile.value.id
+        if (lastTasteDnaProfileId == profileId && _tasteDnaItems.value.isNotEmpty()) return
+        val isKids = _activeProfile.value.isKids
+        tasteDnaJob?.cancel()
+        tasteDnaJob = scope.launch(Dispatchers.IO) {
+            val allEntries = watchProgressStore.getAllEntries()
+            val wl = watchProgressStore.getWatchlist()
+            val hidden = watchProgressStore.getHiddenKeys()
+            val finishedTitles = allEntries
+                .filter { it.isCompleted || it.progressPercent >= 85f }
+                .map { it.title }
+                .filter { it.isNotBlank() }
+                .distinct()
+                .take(15)
+            val abandonedTitles = allEntries
+                .filter { !it.isCompleted && it.progressPercent in 5f..40f }
+                .map { it.title }
+                .filter { it.isNotBlank() }
+                .distinct()
+                .take(8)
+            val watchlistTitles = wl
+                .map { it.title }
+                .filter { it.isNotBlank() }
+                .distinct()
+                .take(15)
+
+            if (finishedTitles.size + watchlistTitles.size < 2) return@launch
+
+            val dna = openAiClient.generateTasteDnaRecommendations(
+                finishedTitles = finishedTitles,
+                abandonedTitles = abandonedTitles,
+                watchlistTitles = watchlistTitles,
+                hiddenTitles = emptyList()
+            ).getOrNull() ?: return@launch
+
+            val resolved = coroutineScope {
+                dna.titles.map { query ->
+                    async {
+                        val candidates = runCatching {
+                            tmdbClient.searchMulti(query.title, kidsMode = isKids)
+                        }.getOrDefault(emptyList())
+                        candidates.firstOrNull { cand ->
+                            val typeOk = when (query.mediaType.lowercase()) {
+                                "movie" -> cand.isMovie
+                                "tv" -> cand.isTv
+                                else -> true
+                            }
+                            typeOk && (query.year == null || cand.year == null || kotlin.math.abs(cand.year - query.year) <= 1)
+                        } ?: candidates.firstOrNull()
+                    }
+                }.awaitAll()
+            }.filterNotNull()
+                .filterNot { isMetaHidden(it, hidden) }
+                .distinctBy { "${it.mediaType}:${it.tmdbId}" }
+
+            if (resolved.isNotEmpty() && isActive) {
+                lastTasteDnaProfileId = profileId
+                _tasteDnaTitle.value = dna.rowTitle
+                _tasteDnaItems.value = resolved
+            }
+        }
+    }
+
+    private fun mapLanguageNameToCode(targetLang: String): String = when (targetLang.trim().lowercase()) {
+        "arabic", "ar" -> "ar"
+        "english", "en" -> "en"
+        "spanish", "es" -> "es"
+        "french", "fr" -> "fr"
+        "german", "de" -> "de"
+        "japanese", "ja" -> "ja"
+        "korean", "ko" -> "ko"
+        "italian", "it" -> "it"
+        "portuguese", "pt" -> "pt"
+        "turkish", "tr" -> "tr"
+        else -> targetLang.trim().take(2).lowercase().ifBlank { "en" }
     }
 
     private fun fetchExternalSkipSegmentsAsync(imdbId: String?, season: Int?, episode: Int?) {
@@ -2439,6 +2786,12 @@ class HubViewModel(context: Context) {
         onlineSubtitleCandidates = emptyList()
         _onlineSubtitles.value = emptyList()
         _isSearchingOnlineSubtitles.value = false
+        aiChaptersJob?.cancel()
+        _aiChapters.value = emptyList()
+        _isGeneratingAiChapters.value = false
+        translateSubtitlesJob?.cancel()
+        _isTranslatingSubtitles.value = false
+        autoRescueSubJob?.cancel()
         val session = HubPlaybackSession(
             request = MediaRequest(
                 url = resolved.unrestrictedLink.downloadUrl,
@@ -2820,7 +3173,96 @@ class HubViewModel(context: Context) {
                         checkAddonsHealth()
                     }
                 },
-                onRemotePlayRequest = { query -> handleRemotePlayFromPhone(query) }
+                onRemotePlayRequest = { query -> handleRemotePlayFromPhone(query) },
+                nowPlayingProvider = {
+                    val playerRoute = _currentRoute.value as? HubRoute.Player
+                    val bridge = livePlayerBridge
+                    if (playerRoute != null && bridge != null) {
+                        val s = playerRoute.session
+                        val meta = s.meta
+                        val subtitle = if (meta?.isTv == true && s.season != null && s.episode != null) {
+                            val ep = s.episodeTitle?.takeIf { it.isNotBlank() }?.let { " · $it" }.orEmpty()
+                            "S${s.season}E${s.episode}$ep"
+                        } else {
+                            meta?.year?.toString().orEmpty()
+                        }
+                        val detailCast = _detailState.value
+                            .takeIf { it.meta?.tmdbId == meta?.tmdbId }
+                            ?.details?.cast
+                            ?.takeIf { it.isNotEmpty() }
+                            ?: s.castMembers.mapIndexed { idx, x ->
+                                CastMember(
+                                    personId = idx,
+                                    name = x.name,
+                                    character = x.character,
+                                    profilePath = x.photoUrl
+                                )
+                            }
+                        NowPlayingSnapshot(
+                            title = meta?.title?.takeIf { it.isNotBlank() } ?: s.request.title,
+                            subtitle = subtitle,
+                            positionMs = bridge.getPositionMs(),
+                            durationMs = bridge.getDurationMs(),
+                            isPaused = bridge.isPaused(),
+                            nightMode = bridge.isNightMode(),
+                            cast = detailCast
+                        )
+                    } else null
+                },
+                onRemoteCommand = { cmd, value ->
+                    when (cmd.lowercase()) {
+                        "play_pause" -> {
+                            val bridge = livePlayerBridge
+                            if (bridge == null) {
+                                Result.failure(IllegalStateException("Nothing is playing on TV"))
+                            } else {
+                                withContext(Dispatchers.Main.immediate) { bridge.togglePause() }
+                                Result.success("Toggled playback")
+                            }
+                        }
+                        "seek_rel" -> {
+                            val bridge = livePlayerBridge
+                            val deltaSec = value?.toLongOrNull() ?: 0L
+                            if (bridge == null) {
+                                Result.failure(IllegalStateException("Nothing is playing on TV"))
+                            } else {
+                                withContext(Dispatchers.Main.immediate) { bridge.seekRelativeMs(deltaSec * 1000L) }
+                                val sign = if (deltaSec >= 0) "+" else ""
+                                Result.success("Seeked ${sign}${deltaSec}s")
+                            }
+                        }
+                        "what_said" -> {
+                            val bridge = livePlayerBridge
+                            if (bridge == null) {
+                                Result.failure(IllegalStateException("Nothing is playing on TV"))
+                            } else {
+                                withContext(Dispatchers.Main.immediate) { bridge.triggerWhatDidTheySay() }
+                                Result.success("Rewound 10s with temp subtitles")
+                            }
+                        }
+                        "night_mode" -> {
+                            val bridge = livePlayerBridge
+                            if (bridge == null) {
+                                Result.failure(IllegalStateException("Nothing is playing on TV"))
+                            } else {
+                                withContext(Dispatchers.Main.immediate) { bridge.toggleNightMode() }
+                                Result.success("Toggled Night Mode")
+                            }
+                        }
+                        "ask_ai" -> {
+                            val q = value?.trim().orEmpty()
+                            if (q.isBlank()) {
+                                Result.failure(IllegalArgumentException("Enter a question or command"))
+                            } else {
+                                withContext(Dispatchers.Main.immediate) {
+                                    handleFallbackSpeechTranscript(q)
+                                }
+                                Result.success("Sent to GlassPlayer AI: \"$q\"")
+                            }
+                        }
+                        else -> Result.failure(IllegalArgumentException("Unknown command: $cmd"))
+                    }
+                }
             )
             try {
                 val url = server.start()
@@ -2980,6 +3422,12 @@ class HubViewModel(context: Context) {
         showToast("Subtitle language: ${lang.uppercase()}")
     }
 
+    fun setPreferredAudioLang(lang: String) {
+        keyStore.setPreferredAudioLang(lang)
+        refreshCredentials()
+        showToast("Audio language: ${lang.uppercase()}")
+    }
+
     fun saveShowTrackPreference(
         tmdbId: Int,
         audioLang: String?,
@@ -3012,6 +3460,47 @@ class HubViewModel(context: Context) {
 
     // --- Voice & Scene Jumping ---
 
+    private fun resolveLiveVoiceContext(
+        activeMovie: ActiveMovieContext?,
+        chapters: List<MediaChapter>,
+        srtPath: String?
+    ): Triple<ActiveMovieContext?, List<MediaChapter>, String?> {
+        val playerRoute = _currentRoute.value as? HubRoute.Player
+        val bridge = livePlayerBridge
+        val resolvedMovie = when {
+            activeMovie != null -> {
+                val livePos = activeMovie.currentPositionSec
+                    ?: bridge?.getPositionMs()?.takeIf { it > 0L }?.let { it / 1000.0 }
+                val liveDur = activeMovie.durationSec
+                    ?: bridge?.getDurationMs()?.takeIf { it > 0L }?.let { it / 1000.0 }
+                activeMovie.copy(currentPositionSec = livePos, durationSec = liveDur)
+            }
+            playerRoute != null && bridge != null -> {
+                val session = playerRoute.session
+                val meta = session.meta
+                val title = meta?.title?.takeIf { it.isNotBlank() } ?: session.request.title
+                ActiveMovieContext(
+                    title = title,
+                    year = meta?.year,
+                    tmdbId = meta?.tmdbId,
+                    durationSec = bridge.getDurationMs().takeIf { it > 0L }?.let { it / 1000.0 },
+                    currentPositionSec = bridge.getPositionMs().takeIf { it > 0L }?.let { it / 1000.0 },
+                    mediaType = if (meta?.isTv == true || session.season != null) MediaKind.TV else MediaKind.MOVIE,
+                    season = session.season,
+                    episode = session.episode
+                )
+            }
+            else -> null
+        }
+        val resolvedChapters = chapters.ifEmpty {
+            if (playerRoute != null) bridge?.getChapters().orEmpty() else emptyList()
+        }
+        val resolvedSrt = srtPath
+            ?: activePlayerSrtPath
+            ?: playerRoute?.session?.subtitleSrtFilePath
+        return Triple(resolvedMovie, resolvedChapters, resolvedSrt)
+    }
+
     fun startVoiceCapture(
         activeMovie: ActiveMovieContext? = null,
         chapters: List<MediaChapter> = emptyList(),
@@ -3022,13 +3511,14 @@ class HubViewModel(context: Context) {
             navigateTo(HubRoute.Settings)
             return
         }
-        lastVoiceMovieContext = activeMovie
-        if (activeMovie == null) {
+        val (resolvedMovie, resolvedChapters, resolvedSrt) = resolveLiveVoiceContext(activeMovie, chapters, srtPath)
+        lastVoiceMovieContext = resolvedMovie
+        if (resolvedMovie == null) {
             activePlayerChapters = emptyList()
-        } else if (chapters.isNotEmpty()) {
-            activePlayerChapters = chapters
+        } else if (resolvedChapters.isNotEmpty()) {
+            activePlayerChapters = resolvedChapters
         }
-        if (srtPath != null) activePlayerSrtPath = srtPath
+        if (resolvedSrt != null) activePlayerSrtPath = resolvedSrt
 
         voiceCaptureJob?.cancel()
         voiceController.startListening()
@@ -3050,7 +3540,7 @@ class HubViewModel(context: Context) {
                         voiceController.reset()
                         return@launch
                     }
-                    processVoiceTranscript(transcript, activeMovie)
+                    processVoiceTranscript(transcript, resolvedMovie)
                 }
                 is VoiceAudioCapture.CaptureResult.FallbackToSpeechRecognizer -> {
                     _speechFallbackNonce.update { it + 1 }
@@ -3074,9 +3564,10 @@ class HubViewModel(context: Context) {
             return
         }
         voiceCaptureJob?.cancel()
-        lastVoiceMovieContext = activeMovie
-        activePlayerChapters = chapters
-        activePlayerSrtPath = srtPath
+        val (resolvedMovie, resolvedChapters, resolvedSrt) = resolveLiveVoiceContext(activeMovie, chapters, srtPath)
+        lastVoiceMovieContext = resolvedMovie
+        activePlayerChapters = resolvedChapters
+        activePlayerSrtPath = resolvedSrt
 
         // Prefer headless Android SpeechRecognizer so our own Minimal Glass VoiceOverlay renders
         // cleanly (zero white Google Katniss box covering the top bar) and auto-submits on silence.
@@ -3193,10 +3684,15 @@ class HubViewModel(context: Context) {
         activeMovie: ActiveMovieContext? = null,
         chapters: List<MediaChapter> = emptyList()
     ) {
-        val effectiveMovie = activeMovie ?: lastVoiceMovieContext
-        if (chapters.isNotEmpty()) activePlayerChapters = chapters
+        val (resolvedMovie, resolvedChapters, resolvedSrt) = resolveLiveVoiceContext(
+            activeMovie ?: lastVoiceMovieContext,
+            chapters,
+            activePlayerSrtPath
+        )
+        if (resolvedChapters.isNotEmpty()) activePlayerChapters = resolvedChapters
+        if (resolvedSrt != null) activePlayerSrtPath = resolvedSrt
         scope.launch {
-            processVoiceTranscript(transcript, effectiveMovie)
+            processVoiceTranscript(transcript, resolvedMovie)
         }
     }
 
@@ -3336,6 +3832,9 @@ class HubViewModel(context: Context) {
             is VoiceSessionState.ResolvedRecap -> {
                 // Rendered directly in VoiceOverlay as a 3-bullet spoiler-free glass card.
             }
+            is VoiceSessionState.ResolvedMovieAnswer -> {
+                // Rendered directly in VoiceOverlay as a Zero-Spoiler Answer Card.
+            }
             else -> Unit
         }
     }
@@ -3358,6 +3857,10 @@ class HubViewModel(context: Context) {
     fun close() {
         cloudOrderPollJob?.cancel()
         homeRefreshJob?.cancel()
+        translateSubtitlesJob?.cancel()
+        aiChaptersJob?.cancel()
+        autoRescueSubJob?.cancel()
+        tasteDnaJob?.cancel()
         providerLoadJob?.cancel()
         providerMoreJob?.cancel()
         posterGridMoreJob?.cancel()

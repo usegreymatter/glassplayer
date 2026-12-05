@@ -121,6 +121,14 @@ fun VoiceOverlay(
                     )
                 }
 
+                is VoiceSessionState.ResolvedMovieAnswer -> {
+                    ZeroSpoilerAnswerCard(
+                        answer = voiceState,
+                        onDismiss = onDismiss,
+                        modifier = Modifier.align(Alignment.BottomCenter)
+                    )
+                }
+
                 is VoiceSessionState.Clarifying -> {
                     MessageActionBar(
                         icon = Icons.Rounded.Mic,
@@ -665,5 +673,85 @@ private fun VoiceRecapCard(
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun ZeroSpoilerAnswerCard(
+    answer: VoiceSessionState.ResolvedMovieAnswer,
+    onDismiss: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val doneFocus = remember { FocusRequester() }
+    LaunchedEffect(answer) { runCatching { doneFocus.requestFocus() } }
+
+    Column(
+        modifier = modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(22.dp))
+            .background(Color(0xF20E121B))
+            .border(1.5.dp, Color(0x88FFFFFF), RoundedCornerShape(22.dp))
+            .padding(24.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp)
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                modifier = Modifier.weight(1f)
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.AutoAwesome,
+                    contentDescription = null,
+                    tint = HubTokens.AccentSuccess,
+                    modifier = Modifier.size(22.dp)
+                )
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Text(
+                            text = answer.title,
+                            color = Color.White,
+                            fontSize = 18.sp,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        HubBadge(
+                            text = "Zero-Spoiler Answer (up to ${answer.cutoffLabel})",
+                            tint = Color(0x337CE8A8),
+                            textColor = HubTokens.AccentSuccess
+                        )
+                    }
+                    Text(
+                        text = "\"${answer.question}\"",
+                        color = HubTokens.TextSecondary,
+                        fontSize = 13.sp,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
+            Spacer(modifier = Modifier.width(12.dp))
+            HubGlassPill(
+                label = "Done",
+                selected = true,
+                onClick = onDismiss,
+                modifier = Modifier.focusRequester(doneFocus)
+            )
+        }
+
+        Text(
+            text = answer.answer,
+            color = Color.White,
+            fontSize = 15.sp,
+            lineHeight = 22.sp
+        )
     }
 }

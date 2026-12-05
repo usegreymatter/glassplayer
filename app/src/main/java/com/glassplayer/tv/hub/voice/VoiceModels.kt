@@ -72,6 +72,12 @@ sealed interface VoiceIntent {
         val onlyInCloud: Boolean = false
     ) : VoiceIntent
 
+    data class AskMovieSoFar(
+        val question: String
+    ) : VoiceIntent
+
+    data object WhatDidTheySay : VoiceIntent
+
     data class Clarify(
         val message: String
     ) : VoiceIntent
@@ -178,6 +184,13 @@ sealed interface VoiceSessionState {
         val bullets: List<String>,
         val season: Int? = null,
         val episode: Int? = null
+    ) : VoiceSessionState
+
+    data class ResolvedMovieAnswer(
+        val title: String,
+        val question: String,
+        val answer: String,
+        val cutoffLabel: String
     ) : VoiceSessionState
 
     data class Clarifying(

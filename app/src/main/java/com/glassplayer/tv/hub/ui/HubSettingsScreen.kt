@@ -50,6 +50,16 @@ private val SUBTITLE_LANGS = listOf(
     "ko" to "Korean"
 )
 
+private val AUDIO_LANGS = listOf(
+    "en" to "English",
+    "ar" to "Arabic",
+    "es" to "Spanish",
+    "fr" to "French",
+    "de" to "German",
+    "ja" to "Japanese",
+    "ko" to "Korean"
+)
+
 private enum class SettingsCategory(
     val title: String,
     val subtitle: String,
@@ -86,6 +96,7 @@ fun HubSettingsScreen(
     onDisconnectTrakt: () -> Unit,
     onSelectRegion: (String) -> Unit,
     onSelectSubtitleLang: (String) -> Unit,
+    onSelectAudioLang: (String) -> Unit = {},
     onSelectDolbyVision: (Boolean) -> Unit,
     onSelectHideCamStreams: (Boolean) -> Unit = {},
     onOpenProfilePicker: () -> Unit = {},
@@ -97,10 +108,10 @@ fun HubSettingsScreen(
     onCheckForUpdate: () -> Unit = {},
     onInstallUpdate: () -> Unit = {}
 ) {
-    // Automatically run LanConfigServer while Settings is open, stopping cleanly on exit
-    DisposableEffect(Unit) {
+    // Ensure LanConfigServer is running when Settings opens; HubViewModel stops it on background/close
+    // so Phone Remote (/remote) and Send to TV (/play) stay reachable after leaving Settings.
+    LaunchedEffect(Unit) {
         onStartLanServer()
-        onDispose { onStopLanServer() }
     }
 
     var selectedCategory by remember { mutableStateOf(SettingsCategory.SETUP_QR) }
@@ -306,6 +317,7 @@ fun HubSettingsScreen(
                             leftSidebarFocus = activeSidebarFocus,
                             onSelectDolbyVision = onSelectDolbyVision,
                             onSelectSubtitleLang = onSelectSubtitleLang,
+                            onSelectAudioLang = onSelectAudioLang,
                             onSelectHideCamStreams = onSelectHideCamStreams,
                             onSelectRegion = onSelectRegion,
                             onCheckForUpdate = onCheckForUpdate,
@@ -1128,6 +1140,7 @@ private fun PlaybackAppPane(
     leftSidebarFocus: FocusRequester,
     onSelectDolbyVision: (Boolean) -> Unit,
     onSelectSubtitleLang: (String) -> Unit,
+    onSelectAudioLang: (String) -> Unit = {},
     onSelectHideCamStreams: (Boolean) -> Unit,
     onSelectRegion: (String) -> Unit,
     onCheckForUpdate: () -> Unit,
@@ -1185,6 +1198,31 @@ private fun PlaybackAppPane(
                             label = "$name (${code.uppercase()})",
                             selected = creds.preferredSubtitleLang.equals(code, ignoreCase = true),
                             onClick = { onSelectSubtitleLang(code) },
+                            horizontalPadding = 14.dp,
+                            verticalPadding = 8.dp,
+                            modifier = if (idx == 0) {
+                                Modifier.focusProperties { left = leftSidebarFocus }
+                            } else {
+                                Modifier
+                            }
+                        )
+                    }
+                }
+            }
+        }
+
+        // Preferred Audio Language
+        item(key = "audio_lang") {
+            SettingsRowSection(
+                title = "Preferred Audio Language (${creds.preferredAudioLang.uppercase()})",
+                subtitle = "Boosts matching & multi-audio streams and penalizes foreign-dub-only releases."
+            ) {
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    itemsIndexed(AUDIO_LANGS, key = { _, item -> item.first }) { idx, (code, name) ->
+                        HubGlassPill(
+                            label = "$name (${code.uppercase()})",
+                            selected = creds.preferredAudioLang.equals(code, ignoreCase = true),
+                            onClick = { onSelectAudioLang(code) },
                             horizontalPadding = 14.dp,
                             verticalPadding = 8.dp,
                             modifier = if (idx == 0) {

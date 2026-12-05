@@ -1,6 +1,8 @@
 package com.glassplayer.tv.hub.data
 
 import kotlinx.coroutines.runBlocking
+import org.json.JSONArray
+import org.json.JSONObject
 import java.io.BufferedInputStream
 import java.io.ByteArrayOutputStream
 import java.io.OutputStream
@@ -24,7 +26,9 @@ class LanConfigServer(
     private val port: Int = DEFAULT_PORT,
     private val onOrderMagnet: (suspend (magnet: String, titleHint: String?) -> Result<String>)? = null,
     private val onConfigSaved: ((HubCredentials) -> Unit)? = null,
-    private val onRemotePlayRequest: (suspend (query: String) -> Result<String>)? = null
+    private val onRemotePlayRequest: (suspend (query: String) -> Result<String>)? = null,
+    private val nowPlayingProvider: (() -> NowPlayingSnapshot?)? = null,
+    private val onRemoteCommand: (suspend (cmd: String, value: String?) -> Result<String>)? = null
 ) {
     private val running = AtomicBoolean(false)
     @Volatile
@@ -186,6 +190,9 @@ class LanConfigServer(
                             preferredSubtitleLang = params["preferred_sub_lang"],
                             tvSupportsDolbyVision = tvSupportsDv
                         )
+                        params["preferred_audio_lang"]?.trim()?.takeIf { it.isNotEmpty() }?.let { audioLang ->
+                            keyStore.setPreferredAudioLang(audioLang)
+                        }
                         val updated = keyStore.getCredentials()
                         onConfigSaved?.invoke(updated)
                         writeResponse(output, 200, "OK", "text/html; charset=utf-8", renderFormHtml(saved = true))
@@ -270,6 +277,64 @@ class LanConfigServer(
                             "text/html; charset=utf-8",
                             renderPlayHtml(successMessage = okMsg, errorMessage = errMsg)
                         )
+                    }
+                    method == "GET" && path == "/remote" -> {
+                        writeResponse(
+                            output,
+                            200,
+                            "OK",
+                            "text/html; charset=utf-8",
+                            renderRemoteHtml()
+                        )
+                    }
+                    method == "GET" && path == "/api/now-playing" -> {
+                        val snapshot = runCatching { nowPlayingProvider?.invoke() }.getOrNull()
+                        val json = buildNowPlayingJson(snapshot)
+                        writeResponse(
+                            output,
+                            200,
+                            "OK",
+                            "application/json; charset=utf-8",
+                            json.toString()
+                        )
+                    }
+                    method == "POST" && path == "/api/remote-cmd" -> {
+                        val body = readBody(input, headers)
+                        val contentType = headers["content-type"].orEmpty().lowercase()
+                        val (cmd, value) = parseRemoteCmdBody(body, contentType)
+                        val callback = onRemoteCommand
+                        when {
+                            cmd.isEmpty() || cmd !in SUPPORTED_REMOTE_CMDS -> {
+                                val respJson = JSONObject()
+                                    .put("ok", false)
+                                    .put("message", "Unsupported or missing remote command.")
+                                writeResponse(output, 400, "Bad Request", "application/json; charset=utf-8", respJson.toString())
+                            }
+                            callback == null -> {
+                                val respJson = JSONObject()
+                                    .put("ok", false)
+                                    .put("message", "Remote control is not active on this TV right now.")
+                                writeResponse(output, 503, "Service Unavailable", "application/json; charset=utf-8", respJson.toString())
+                            }
+                            else -> {
+                                val res = runCatching { runBlocking { callback.invoke(cmd, value) } }
+                                    .getOrElse { Result.failure(it) }
+                                res.fold(
+                                    onSuccess = { msg ->
+                                        val respJson = JSONObject()
+                                            .put("ok", true)
+                                            .put("message", msg.ifBlank { "OK" })
+                                        writeResponse(output, 200, "OK", "application/json; charset=utf-8", respJson.toString())
+                                    },
+                                    onFailure = { err ->
+                                        val respJson = JSONObject()
+                                            .put("ok", false)
+                                            .put("message", err.message ?: "Remote command failed.")
+                                        writeResponse(output, 400, "Bad Request", "application/json; charset=utf-8", respJson.toString())
+                                    }
+                                )
+                            }
+                        }
                     }
                     else -> {
                         writeResponse(output, 404, "Not Found", "text/plain; charset=utf-8", "Not Found")
@@ -653,15 +718,317 @@ class LanConfigServer(
         """.trimIndent()
     }
 
+    private fun buildNowPlayingJson(snapshot: NowPlayingSnapshot?): JSONObject {
+        if (snapshot == null) {
+            return JSONObject()
+                .put("active", false)
+                .put("title", "")
+                .put("subtitle", "")
+                .put("positionMs", 0L)
+                .put("durationMs", 0L)
+                .put("isPaused", false)
+                .put("nightMode", false)
+                .put("cast", JSONArray())
+        }
+        val castArray = JSONArray()
+        for (member in snapshot.cast) {
+            castArray.put(
+                JSONObject()
+                    .put("personId", member.personId)
+                    .put("name", member.name)
+                    .put("character", member.character.orEmpty())
+                    .put("profileUrl", member.profileUrl().orEmpty())
+            )
+        }
+        return JSONObject()
+            .put("active", true)
+            .put("title", snapshot.title)
+            .put("subtitle", snapshot.subtitle)
+            .put("positionMs", snapshot.positionMs)
+            .put("durationMs", snapshot.durationMs)
+            .put("isPaused", snapshot.isPaused)
+            .put("nightMode", snapshot.nightMode)
+            .put("cast", castArray)
+    }
+
+    private fun parseRemoteCmdBody(body: String, contentType: String): Pair<String, String?> {
+        val trimmed = body.trim()
+        if (contentType.contains("application/json") || trimmed.startsWith("{")) {
+            val parsed = runCatching { JSONObject(trimmed) }.getOrNull()
+            if (parsed != null) {
+                val cmd = parsed.optString("cmd", "").trim().lowercase()
+                val value = if (parsed.isNull("value")) null else parsed.optString("value", "").trim().takeIf { it.isNotEmpty() }
+                return cmd to value
+            }
+        }
+        val params = parseFormUrlEncoded(body)
+        val cmd = params["cmd"]?.trim()?.lowercase().orEmpty()
+        val value = params["value"]?.trim()?.takeIf { it.isNotEmpty() }
+        return cmd to value
+    }
+
+    private fun renderRemoteHtml(): String {
+        return """
+            <!doctype html>
+            <html lang="en">
+            <head>
+              <meta charset="utf-8">
+              <meta name="viewport" content="width=device-width,initial-scale=1">
+              <title>Remote — GlassPlayer TV</title>
+              <style>
+                :root { color-scheme: dark; }
+                body {
+                  margin: 0; padding: 20px; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+                  background: #0a0c10; color: #f2f5fa;
+                }
+                .card {
+                  max-width: 520px; margin: 0 auto; padding: 22px; border-radius: 18px;
+                  background: rgba(255,255,255,0.06); border: 1px solid rgba(255,255,255,0.12);
+                }
+                .nav { display: flex; gap: 6px; margin-bottom: 18px; }
+                .nav a {
+                  flex: 1; text-align: center; padding: 9px 6px; border-radius: 10px;
+                  text-decoration: none; font-size: 12px; font-weight: 600;
+                  color: #c7d0dd; background: rgba(255,255,255,0.05); border: 1px solid rgba(255,255,255,0.10);
+                }
+                .nav a.active { background: rgba(59,130,246,0.22); border-color: rgba(59,130,246,0.55); color: #fff; }
+                h1 { margin: 0 0 4px; font-size: 20px; font-weight: 600; }
+                .sub { margin: 0 0 14px; font-size: 13px; color: #9aa4b2; }
+                .np-box {
+                  padding: 16px; border-radius: 14px; margin-bottom: 16px;
+                  background: rgba(255,255,255,0.04); border: 1px solid rgba(255,255,255,0.10);
+                }
+                .np-title { font-size: 18px; font-weight: 600; color: #fff; }
+                .np-sub { font-size: 13px; color: #9aa4b2; margin-top: 3px; }
+                .progress-wrap {
+                  margin-top: 12px; height: 6px; border-radius: 999px;
+                  background: rgba(255,255,255,0.12); overflow: hidden;
+                }
+                .progress-fill {
+                  height: 100%; width: 0%; background: #3b82f6; border-radius: 999px;
+                  transition: width 0.4s ease;
+                }
+                .time-row {
+                  display: flex; justify-content: space-between; margin-top: 6px;
+                  font-size: 11px; color: #8b95a5; font-variant-numeric: tabular-nums;
+                }
+                .btn-row { display: flex; gap: 8px; margin-top: 12px; }
+                .btn {
+                  flex: 1; padding: 13px 10px; border: 1px solid rgba(255,255,255,0.14);
+                  border-radius: 12px; background: rgba(255,255,255,0.08); color: #fff;
+                  font-size: 14px; font-weight: 600; cursor: pointer;
+                }
+                .btn.primary { background: #3b82f6; border-color: rgba(59,130,246,0.7); }
+                .btn.active-toggle { background: rgba(168,85,247,0.28); border-color: rgba(168,85,247,0.65); color: #e9d5ff; }
+                .section-title {
+                  margin: 18px 0 8px; font-size: 12px; font-weight: 600;
+                  letter-spacing: 0.06em; text-transform: uppercase; color: #8b95a5;
+                }
+                .ask-row { display: flex; gap: 8px; }
+                .ask-row input {
+                  flex: 1; padding: 12px; border-radius: 10px;
+                  border: 1px solid rgba(255,255,255,0.16); background: rgba(0,0,0,0.35);
+                  color: #fff; font-size: 14px;
+                }
+                .ask-row button {
+                  padding: 12px 16px; border: 0; border-radius: 10px;
+                  background: #3b82f6; color: #fff; font-size: 14px; font-weight: 600; cursor: pointer;
+                }
+                .ai-reply {
+                  display: none; margin-top: 10px; padding: 12px 14px; border-radius: 12px;
+                  background: rgba(59,130,246,0.14); border: 1px solid rgba(59,130,246,0.35);
+                  color: #e2e8f0; font-size: 13px; line-height: 1.5;
+                }
+                .toast {
+                  min-height: 18px; margin-top: 8px; font-size: 12px; color: #7dd3fc;
+                }
+                .cast-list { display: flex; flex-direction: column; gap: 8px; }
+                .cast-item {
+                  display: flex; align-items: center; gap: 10px; padding: 9px 11px;
+                  border-radius: 10px; background: rgba(255,255,255,0.04);
+                  border: 1px solid rgba(255,255,255,0.08);
+                }
+                .cast-avatar {
+                  width: 36px; height: 36px; border-radius: 50%; object-fit: cover;
+                  background: rgba(255,255,255,0.10); flex-shrink: 0;
+                }
+                .cast-name { font-size: 14px; font-weight: 600; color: #f2f5fa; }
+                .cast-role { font-size: 12px; color: #9aa4b2; }
+              </style>
+            </head>
+            <body>
+              <div class="card">
+                ${renderNav("/remote")}
+                <h1>Live TV Remote</h1>
+                <p class="sub">Second-screen playback, zero-spoiler AI, and live X-Ray cast.</p>
+
+                <div class="np-box">
+                  <div class="np-title" id="np_title">Nothing playing on TV</div>
+                  <div class="np-sub" id="np_sub">Start a movie or episode on GlassPlayer TV</div>
+                  <div class="progress-wrap"><div class="progress-fill" id="np_progress"></div></div>
+                  <div class="time-row">
+                    <span id="np_pos">00:00</span>
+                    <span id="np_dur">00:00</span>
+                  </div>
+                </div>
+
+                <div class="btn-row">
+                  <button type="button" class="btn" onclick="sendCmd('seek_rel', '-10')">-10s</button>
+                  <button type="button" class="btn primary" id="btn_play_pause" onclick="sendCmd('play_pause')">Play / Pause</button>
+                  <button type="button" class="btn" onclick="sendCmd('seek_rel', '10')">+10s</button>
+                </div>
+
+                <div class="btn-row">
+                  <button type="button" class="btn" onclick="sendCmd('what_said')">What Did They Say?</button>
+                  <button type="button" class="btn" id="btn_night" onclick="sendCmd('night_mode')">Night Mode</button>
+                </div>
+                <div class="toast" id="cmd_toast"></div>
+
+                <div class="section-title">Phone Voice / Ask AI (Zero-Spoiler)</div>
+                <form class="ask-row" onsubmit="askAi(event)">
+                  <input type="text" id="ai_input" placeholder="Ask about this movie so far..." autocomplete="off">
+                  <button type="submit">Ask</button>
+                </form>
+                <div class="ai-reply" id="ai_reply"></div>
+
+                <div class="section-title">X-Ray Cast</div>
+                <div class="cast-list" id="cast_list">
+                  <div class="sub">No cast info yet.</div>
+                </div>
+              </div>
+
+              <script>
+                function fmtTime(ms) {
+                  var total = Math.max(0, Math.floor((ms || 0) / 1000));
+                  var h = Math.floor(total / 3600);
+                  var m = Math.floor((total % 3600) / 60);
+                  var s = total % 60;
+                  var mm = (m < 10 ? '0' : '') + m;
+                  var ss = (s < 10 ? '0' : '') + s;
+                  return h > 0 ? (h + ':' + mm + ':' + ss) : (mm + ':' + ss);
+                }
+
+                function esc(str) {
+                  return String(str || '')
+                    .replace(/&/g, '&amp;')
+                    .replace(/</g, '&lt;')
+                    .replace(/>/g, '&gt;')
+                    .replace(/"/g, '&quot;');
+                }
+
+                function sendCmd(cmd, value) {
+                  var body = 'cmd=' + encodeURIComponent(cmd);
+                  if (value !== undefined && value !== null) {
+                    body += '&value=' + encodeURIComponent(value);
+                  }
+                  return fetch('/api/remote-cmd', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+                    body: body
+                  })
+                  .then(function(r) { return r.json(); })
+                  .then(function(data) {
+                    var toast = document.getElementById('cmd_toast');
+                    if (toast) toast.textContent = data.message || (data.ok ? 'Sent' : 'Failed');
+                    pollNowPlaying();
+                    return data;
+                  })
+                  .catch(function() {
+                    var toast = document.getElementById('cmd_toast');
+                    if (toast) toast.textContent = 'Connection error';
+                  });
+                }
+
+                function askAi(e) {
+                  e.preventDefault();
+                  var input = document.getElementById('ai_input');
+                  var reply = document.getElementById('ai_reply');
+                  var q = (input ? input.value : '').trim();
+                  if (!q) return;
+                  if (reply) {
+                    reply.style.display = 'block';
+                    reply.textContent = 'Thinking...';
+                  }
+                  sendCmd('ask_ai', q).then(function(data) {
+                    if (reply && data) {
+                      reply.style.display = 'block';
+                      reply.textContent = data.message || 'No answer.';
+                    }
+                    if (input && data && data.ok) input.value = '';
+                  });
+                }
+
+                function pollNowPlaying() {
+                  fetch('/api/now-playing')
+                    .then(function(r) { return r.json(); })
+                    .then(function(d) {
+                      var titleEl = document.getElementById('np_title');
+                      var subEl = document.getElementById('np_sub');
+                      var progEl = document.getElementById('np_progress');
+                      var posEl = document.getElementById('np_pos');
+                      var durEl = document.getElementById('np_dur');
+                      var ppBtn = document.getElementById('btn_play_pause');
+                      var nightBtn = document.getElementById('btn_night');
+                      var castEl = document.getElementById('cast_list');
+
+                      if (!d || !d.active) {
+                        if (titleEl) titleEl.textContent = 'Nothing playing on TV';
+                        if (subEl) subEl.textContent = 'Start a movie or episode on GlassPlayer TV';
+                        if (progEl) progEl.style.width = '0%';
+                        if (posEl) posEl.textContent = '00:00';
+                        if (durEl) durEl.textContent = '00:00';
+                        if (ppBtn) ppBtn.textContent = 'Play / Pause';
+                        if (nightBtn) nightBtn.classList.remove('active-toggle');
+                        if (castEl) castEl.innerHTML = '<div class="sub">No cast info yet.</div>';
+                        return;
+                      }
+
+                      if (titleEl) titleEl.textContent = d.title || 'Now Playing';
+                      if (subEl) subEl.textContent = d.subtitle || '';
+                      var pct = d.durationMs > 0 ? Math.min(100, Math.max(0, (d.positionMs / d.durationMs) * 100)) : 0;
+                      if (progEl) progEl.style.width = pct.toFixed(1) + '%';
+                      if (posEl) posEl.textContent = fmtTime(d.positionMs);
+                      if (durEl) durEl.textContent = fmtTime(d.durationMs);
+                      if (ppBtn) ppBtn.textContent = d.isPaused ? 'Play' : 'Pause';
+                      if (nightBtn) {
+                        if (d.nightMode) nightBtn.classList.add('active-toggle');
+                        else nightBtn.classList.remove('active-toggle');
+                      }
+                      if (castEl) {
+                        var cast = d.cast || [];
+                        if (!cast.length) {
+                          castEl.innerHTML = '<div class="sub">No cast info available.</div>';
+                        } else {
+                          castEl.innerHTML = cast.slice(0, 12).map(function(c) {
+                            var img = c.profileUrl ? '<img class="cast-avatar" src="' + esc(c.profileUrl) + '" alt="">' : '<div class="cast-avatar"></div>';
+                            var role = c.character ? '<div class="cast-role">' + esc(c.character) + '</div>' : '';
+                            return '<div class="cast-item">' + img + '<div><div class="cast-name">' + esc(c.name) + '</div>' + role + '</div></div>';
+                          }).join('');
+                        }
+                      }
+                    })
+                    .catch(function() {});
+                }
+
+                pollNowPlaying();
+                setInterval(pollNowPlaying, 2000);
+              </script>
+            </body>
+            </html>
+        """.trimIndent()
+    }
+
     private fun renderNav(activePath: String): String {
         val setupClass = if (activePath == "/") """ class="active"""" else ""
         val playClass = if (activePath == "/play") """ class="active"""" else ""
+        val remoteClass = if (activePath == "/remote") """ class="active"""" else ""
         val orderClass = if (activePath == "/order") """ class="active"""" else ""
         return """
             <div class="nav">
               <a href="/"$setupClass>Setup</a>
               <a href="/play"$playClass>Send to TV</a>
-              <a href="/order"$orderClass>Order Magnet</a>
+              <a href="/remote"$remoteClass>Remote</a>
+              <a href="/order"$orderClass>Order</a>
             </div>
         """.trimIndent()
     }
@@ -715,6 +1082,14 @@ class LanConfigServer(
         private const val MAX_BODY_BYTES = 64 * 1024
         private const val MAX_LINE_BYTES = 8 * 1024
         private const val MAX_CLIENT_THREADS = 8
+
+        val SUPPORTED_REMOTE_CMDS: Set<String> = setOf(
+            "play_pause",
+            "seek_rel",
+            "what_said",
+            "night_mode",
+            "ask_ai"
+        )
 
         val SUPPORTED_SUB_LANGS: List<Pair<String, String>> = listOf(
             "en" to "English",

@@ -325,6 +325,16 @@ data class AddonHealthStatus(
     val latencyMs: Long
 )
 
+data class NowPlayingSnapshot(
+    val title: String,
+    val subtitle: String = "",
+    val positionMs: Long = 0L,
+    val durationMs: Long = 0L,
+    val isPaused: Boolean = false,
+    val nightMode: Boolean = false,
+    val cast: List<CastMember> = emptyList()
+)
+
 data class HubCredentials(
     val rdAccessToken: String? = null,
     val rdRefreshToken: String? = null,
@@ -345,7 +355,8 @@ data class HubCredentials(
     val preferredSubtitleLang: String = "en",
     val tvSupportsDolbyVision: Boolean = false,
     val hideCamStreams: Boolean = false,
-    val hasBackupRdKey: Boolean = false
+    val hasBackupRdKey: Boolean = false,
+    val preferredAudioLang: String = "en"
 ) {
     val hasRdAuth: Boolean get() = !rdAccessToken.isNullOrBlank()
     val hasTraktAuth: Boolean get() = !traktAccessToken.isNullOrBlank()

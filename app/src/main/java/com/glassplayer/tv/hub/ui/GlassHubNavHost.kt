@@ -34,6 +34,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
 import com.glassplayer.tv.EngineHandoff
+import com.glassplayer.tv.LivePlayerBridge
 import com.glassplayer.tv.MediaChapter
 import com.glassplayer.tv.OnlineSubtitleOption
 import com.glassplayer.tv.SkippableSegment
@@ -49,6 +50,22 @@ fun isVoiceShortcutKey(key: Key): Boolean = when (key) {
     Key.Search, Key.Bookmark, Key.Menu, Key.Info, Key.Guide -> true
     else -> false
 }
+
+/**
+ * Bundled GlassPlayer v3.5.0 AI Cinema Superpowers state & callbacks forwarded into `PlayerScreen`.
+ */
+data class PlayerSuperpowersBindings(
+    val whatDidTheySayNonce: Int,
+    val onRequestNextSrtCue: (positionSec: Double) -> Pair<Double, String>?,
+    val isTranslatingSubtitles: Boolean,
+    val onTranslateSubtitles: (targetLang: String, onLoaded: (uri: String, label: String, lang: String) -> Unit) -> Unit,
+    val aiChapters: List<MediaChapter>,
+    val isGeneratingAiChapters: Boolean,
+    val onGenerateAiChapters: () -> Unit,
+    val onAutoRescueMissingSubtitles: (preferredLang: String, onLoaded: (uri: String, label: String, lang: String?) -> Unit) -> Unit,
+    val preferredSubtitleLang: String,
+    val onLivePlayerBridgeChanged: (LivePlayerBridge?) -> Unit
+)
 
 /**
  * Top-level Minimal Glass TV Hub navigation host.
@@ -76,6 +93,7 @@ fun GlassHubNavHost(
         onUserTrackChoiceChanged: (audioLang: String?, subLang: String?, subsOff: Boolean) -> Unit,
         onEngineHandoffProvider: ((() -> EngineHandoff)?) -> Unit,
         onSubDelayChanged: (Double) -> Unit,
+        superpowers: PlayerSuperpowersBindings,
         onExitPlayer: () -> Unit
     ) -> Unit
 ) {
@@ -110,6 +128,12 @@ fun GlassHubNavHost(
     val externalSkipSegments by viewModel.externalSkipSegments.collectAsState()
     val onlineSubtitles by viewModel.onlineSubtitles.collectAsState()
     val isSearchingOnlineSubtitles by viewModel.isSearchingOnlineSubtitles.collectAsState()
+    val whatDidTheySayNonce by viewModel.whatDidTheySayNonce.collectAsState()
+    val isTranslatingSubtitles by viewModel.isTranslatingSubtitles.collectAsState()
+    val aiChapters by viewModel.aiChapters.collectAsState()
+    val isGeneratingAiChapters by viewModel.isGeneratingAiChapters.collectAsState()
+    val tasteDnaTitle by viewModel.tasteDnaTitle.collectAsState()
+    val tasteDnaItems by viewModel.tasteDnaItems.collectAsState()
 
     LaunchedEffect(initialDeepLink) {
         val link = initialDeepLink ?: return@LaunchedEffect
@@ -233,6 +257,8 @@ fun GlassHubNavHost(
                     rdAccountInfo = rdAccountInfo,
                     availableUpdate = availableUpdate,
                     updateDismissed = updateDismissed,
+                    tasteDnaTitle = tasteDnaTitle,
+                    tasteDnaItems = tasteDnaItems,
                     listState = homeListState,
                     onNavigateSearch = { viewModel.navigateTo(HubRoute.Search) },
                     onNavigateCloud = { viewModel.navigateTo(HubRoute.Cloud) },
@@ -361,6 +387,7 @@ fun GlassHubNavHost(
                     onDisconnectTrakt = viewModel::disconnectTrakt,
                     onSelectRegion = viewModel::setWatchRegion,
                     onSelectSubtitleLang = viewModel::setPreferredSubtitleLang,
+                    onSelectAudioLang = viewModel::setPreferredAudioLang,
                     onSelectDolbyVision = viewModel::setTvSupportsDolbyVision,
                     onSelectHideCamStreams = viewModel::setHideCamStreams,
                     onOpenProfilePicker = { viewModel.navigateTo(HubRoute.Profiles) },
@@ -416,6 +443,18 @@ fun GlassHubNavHost(
                         },
                         viewModel::setEngineHandoffProvider,
                         { delaySec -> viewModel.saveSubtitleDelay(current.session, delaySec) },
+                        PlayerSuperpowersBindings(
+                            whatDidTheySayNonce = whatDidTheySayNonce,
+                            onRequestNextSrtCue = viewModel::findNextSrtCueForActiveSession,
+                            isTranslatingSubtitles = isTranslatingSubtitles,
+                            onTranslateSubtitles = viewModel::translateSubtitlesForActiveSession,
+                            aiChapters = aiChapters,
+                            isGeneratingAiChapters = isGeneratingAiChapters,
+                            onGenerateAiChapters = viewModel::generateAiChaptersForActiveSession,
+                            onAutoRescueMissingSubtitles = viewModel::autoRescueMissingSubtitles,
+                            preferredSubtitleLang = settingsState.credentials.preferredSubtitleLang,
+                            onLivePlayerBridgeChanged = viewModel::setLivePlayerBridge
+                        ),
                         { viewModel.navigateBack() }
                     )
                 }

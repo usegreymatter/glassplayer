@@ -2,15 +2,27 @@
 
 **A standalone 4K HDR Android TV & Google TV media player with Bring-Your-Own Cloud (Real-Debrid) & Addon support.**
 
-GlassPlayer v3.4.0 pairs a **Minimal Glass TV Hub** (Multi-Profile & Kids Mode, PIN Lock, Multi-RD Backup Failover, Phone-to-TV Quick Play, Google TV Watch Next, TMDB metadata discovery, Quality Radar, Smart Play stream ranking, Bring-Your-Own Real-Debrid Cloud & Stremio-protocol addon support, OpenAI Voice AI, 3-tier Grounded Scene Jumping, and 1-Click GitHub Auto-Updater) with a **Media3 (ExoPlayer) native 4K HDR10/HDR10+ + automatic `libmpv` fallback** playback engine. Launching GlassPlayer from external apps still opens directly into the player with full resume handoff.
+GlassPlayer v3.5.0 pairs a **Minimal Glass TV Hub** with **AI Cinema Superpowers** (Timestamp-Aware Zero-Spoiler AI, Apple-TV-Style *"What Did They Just Say?"*, Instant AI Subtitle Translation, AI Auto-Chapters, 1-Tap *"Tap When They Speak"* Subtitle Sync, Auto-Rescue Subtitles, Live Second-Screen Phone Companion `/remote`, Private *"Taste DNA"* Recommendations, and Audio-Language Stream Ranking) plus Multi-Profile & Kids Mode, PIN Lock, Multi-RD Backup Failover, Google TV Watch Next, TMDB discovery, Quality Radar, Smart Play, OpenAI Voice AI, 3-tier Grounded Scene Jumping, and 1-Click GitHub Auto-Updater — backed by a **Media3 (ExoPlayer) native 4K HDR10/HDR10+ + automatic `libmpv` fallback** playback engine. Launching GlassPlayer from external apps still opens directly into the player with full resume handoff.
 
-`v3.4.0` · `minSdk 26` · Kotlin + Jetpack Compose · MIT licensed
+`v3.5.0` · `minSdk 26` · Kotlin + Jetpack Compose · MIT licensed
 
 > **Notice:** GlassPlayer is a clean media player and does not host, index, or provide any media content. Users are solely responsible for the cloud accounts, API keys, and third-party addons they connect.
 >
 > **TMDB Attribution:** This product uses the TMDB API but is not endorsed or certified by TMDB.
 
-## Highlights in v3.4.0
+## Highlights in v3.5.0 — AI Cinema Superpowers
+
+- **Timestamp-Aware Zero-Spoiler AI (*"Ask Anything About This Movie So Far"*).** Press **`★ Star`** (or the in-player Voice button) mid-movie and ask *"Who is that guy?"*, *"Why are they in Paris?"*, or *"What did I miss?"* — GlassPlayer automatically captures the live movie, timestamp, and chapters, slices dialogue strictly up to your current playback position, and renders a sleek **Zero-Spoiler Answer Card** (`up to MM:SS`).
+- **Apple-TV-Style *"What Did They Just Say?"*.** Say *"What did they just say?"* or tap **Replay -10s** in the player HUD (or from your phone) to rewind 10 seconds and temporarily enable subtitles for 15 seconds — automatically turning them back off unless you manually pick a track.
+- **Instant AI Subtitle Translation.** Translate the active `.srt` transcript into **Arabic, English, Spanish, or French** in one click from the in-player Subtitles sheet via concurrent `gpt-4.1-mini` batches while preserving exact cue numbers and timecodes.
+- **AI Auto-Chapters for Chapterless Movies.** Generate 8–12 smart chapter markers directly from the movie's transcript inside the Chapters sheet (`✨ Generate AI Chapters`) for releases without embedded MKV chapters.
+- **1-Tap *"Tap When They Speak"* Instant Subtitle Sync.** Open **Tap-to-Sync Subtitles** in the Subtitles sheet to see the next upcoming subtitle line and press **OK** the instant the actor speaks it — computing and applying the exact delay automatically.
+- **Auto-Rescue Missing / Wrong-Language Subtitles.** If a stream lacks a subtitle track matching your preferred language, GlassPlayer automatically fetches and loads the best SubDL/OpenSubtitles `.srt` in the background.
+- **Live Second-Screen Phone Companion (`/remote`).** Open `http://<tv-ip>:8765/remote` on your phone for a live Now Playing controller (Play/Pause, `-10s`/`+30s` seek, *What Did They Say?*, Night Mode, **Ask GlassPlayer AI**, and live **X-Ray Cast**) alongside Setup, Send to TV (`/play`), and Order Magnet (`/order`).
+- **Private *"Taste DNA"* Recommendations (*"For You Tonight"*).** Generates a personalized Home rail from your local watch history & watchlist using OpenAI + TMDB (once per profile/session, strictly respecting hidden items and Kids Mode).
+- **Preferred Audio Language Ranking.** Choose your preferred audio language (`EN`, `AR`, `ES`, `FR`, `DE`, `JA`, `KO`) in **Settings → Playback & App** to boost matching & `MULTI` / `DUAL AUDIO` streams and penalize single-foreign-dub-only releases.
+
+## Previous Highlights (v3.4.0)
 
 - **Household Profiles, 4-Digit PIN Lock & Kids Mode.** Create separate profiles with isolated **Continue Watching**, **My List**, **Quality Radar**, **Hidden / Not Interested** items, and per-profile Real-Debrid keys. Protect profiles with a TV-remote-friendly 4-digit PIN modal (SHA-256 salted) and toggle **Kids Mode** (PG-13 / Family TMDB filtering).
 - **Multi-RD Support, Backup Failover & 1-Wi-Fi Clarity.** Add an optional **Backup Real-Debrid API key** alongside your primary household or per-profile key — if the primary key hits 401/403/429/5xx, GlassPlayer transparently fails over to the backup key. Settings clearly highlights Real-Debrid's single-IP rule (*1 Wi-Fi / 1 household IP at a time*).

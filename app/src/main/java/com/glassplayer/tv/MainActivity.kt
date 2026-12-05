@@ -204,7 +204,7 @@ class MainActivity : ComponentActivity() {
                         viewModel = hubViewModel,
                         initialDeepLink = initialDeepLink,
                         onConsumeDeepLink = { pendingDeepLinkState.value = null },
-                        renderPlayer = { session, voiceOverlayVisible, pendingSceneSeekSec, externalSkipSegments, onlineSubtitles, isSearchingOnlineSubtitles, onConsumeSceneSeek, onVoiceFromPlayer, onProgressSnapshot, onSwitchSource, onPlayNextEpisode, onSearchOnlineSubtitles, onSelectOnlineSubtitle, onUserTrackChoiceChanged, onEngineHandoffProvider, onSubDelayChanged, onExitPlayer ->
+                        renderPlayer = { session, voiceOverlayVisible, pendingSceneSeekSec, externalSkipSegments, onlineSubtitles, isSearchingOnlineSubtitles, onConsumeSceneSeek, onVoiceFromPlayer, onProgressSnapshot, onSwitchSource, onPlayNextEpisode, onSearchOnlineSubtitles, onSelectOnlineSubtitle, onUserTrackChoiceChanged, onEngineHandoffProvider, onSubDelayChanged, superpowers, onExitPlayer ->
                             PlayerScreen(
                                 request = session.request,
                                 startPosMs = session.startPosMs,
@@ -236,6 +236,16 @@ class MainActivity : ComponentActivity() {
                                 onUserTrackChoiceChanged = onUserTrackChoiceChanged,
                                 onEngineHandoffProvider = onEngineHandoffProvider,
                                 onSubDelayChanged = onSubDelayChanged,
+                                whatDidTheySayNonce = superpowers.whatDidTheySayNonce,
+                                onRequestNextSrtCue = superpowers.onRequestNextSrtCue,
+                                isTranslatingSubtitles = superpowers.isTranslatingSubtitles,
+                                onTranslateSubtitles = superpowers.onTranslateSubtitles,
+                                aiChapters = superpowers.aiChapters,
+                                isGeneratingAiChapters = superpowers.isGeneratingAiChapters,
+                                onGenerateAiChapters = superpowers.onGenerateAiChapters,
+                                onAutoRescueMissingSubtitles = superpowers.onAutoRescueMissingSubtitles,
+                                preferredSubtitleLang = superpowers.preferredSubtitleLang,
+                                onLivePlayerBridgeChanged = superpowers.onLivePlayerBridgeChanged,
                                 onExitEngine = { engine ->
                                     onProgressSnapshot(
                                         engine.getPositionMs(),
@@ -282,6 +292,16 @@ class MainActivity : ComponentActivity() {
         onUserTrackChoiceChanged: ((audioLang: String?, subLang: String?, subsOff: Boolean) -> Unit)? = null,
         onEngineHandoffProvider: ((() -> EngineHandoff)?) -> Unit = {},
         onSubDelayChanged: ((Double) -> Unit)? = null,
+        whatDidTheySayNonce: Int = 0,
+        onRequestNextSrtCue: ((positionSec: Double) -> Pair<Double, String>?)? = null,
+        isTranslatingSubtitles: Boolean = false,
+        onTranslateSubtitles: ((targetLang: String, onLoaded: (uri: String, label: String, lang: String) -> Unit) -> Unit)? = null,
+        aiChapters: List<MediaChapter> = emptyList(),
+        isGeneratingAiChapters: Boolean = false,
+        onGenerateAiChapters: (() -> Unit)? = null,
+        onAutoRescueMissingSubtitles: ((preferredLang: String, onLoaded: (uri: String, label: String, lang: String?) -> Unit) -> Unit)? = null,
+        preferredSubtitleLang: String = "en",
+        onLivePlayerBridgeChanged: ((LivePlayerBridge?) -> Unit)? = null,
         onExitEngine: (PlayerEngine) -> Unit = { finishWithProgress(it) }
     ) {
         var session by remember(request) {
@@ -313,6 +333,8 @@ class MainActivity : ComponentActivity() {
         var sleepTimerMode by remember { mutableStateOf(SleepTimerMode.OFF) }
         var sleepTimerRemainingMs by remember { mutableStateOf<Long?>(null) }
         var sleepTimerTriggered by remember { mutableStateOf(false) }
+        var tempSubActive by remember(request) { mutableStateOf(false) }
+        var tempSubAutoOffNonce by remember(request) { mutableIntStateOf(0) }
 
         // Releases the running engine first (libmpv is a process singleton), then starts the other one
         // at the same position with the same speed and track languages.
@@ -362,11 +384,109 @@ class MainActivity : ComponentActivity() {
         }
 
         val uiState by engine.state.collectAsState()
+        val effectivePrefSubLang = preferredShowSubLang?.takeIf { it.isNotBlank() } ?: preferredSubtitleLang
+        val latestAiChapters by rememberUpdatedState(aiChapters)
         val effectiveNextLabel = nextEpisodeLabel ?: hubSession?.upNextLabel
         val effectivePlayNext: (() -> Unit)? = onPlayNextEpisode?.let { playNext ->
             {
                 onProgressSnapshot?.invoke(engine.getPositionMs(), engine.getDurationMs(), true)
                 playNext()
+            }
+        }
+
+        fun toggleNightMode() {
+            val next = !engine.state.value.nightMode
+            if (engine.engineName == ENGINE_MEDIA3 && !prefs.dialogueBoost && !prefs.audioPassthrough) {
+                prefs.nightMode = next
+                switchEngine(engine.engineName, engine.handoff(), "Night Mode: ${if (next) "On" else "Off"}")
+            } else {
+                engine.setNightMode(next)
+                engineToast = "Night Mode: ${if (next) "On" else "Off"}"
+                engineToastNonce++
+            }
+        }
+
+        fun triggerWhatDidTheySay() {
+            val posMs = engine.getPositionMs().coerceAtLeast(0L)
+            val targetMs = (posMs - 10_000L).coerceAtLeast(0L)
+            engine.seekAbsolute(targetMs / 1000.0)
+            engine.setPaused(false)
+            val curState = engine.state.value
+            val subsCurrentlyOff = curState.subtitleTracks.none { it.selected }
+            if (subsCurrentlyOff) {
+                val bestTrack = pickBestSubtitleTrackForTemp(curState.subtitleTracks, effectivePrefSubLang)
+                if (bestTrack != null) {
+                    engine.selectSubtitleTrack(bestTrack.id)
+                    tempSubActive = true
+                    tempSubAutoOffNonce++
+                    engineToast = "Rewound 10s · Temp Subtitles On"
+                } else {
+                    engineToast = "Rewound 10s"
+                }
+            } else if (tempSubActive) {
+                tempSubAutoOffNonce++
+                engineToast = "Rewound 10s · Temp Subtitles On"
+            } else {
+                engineToast = "Rewound 10s"
+            }
+            engineToastNonce++
+        }
+
+        LaunchedEffect(tempSubAutoOffNonce) {
+            if (tempSubAutoOffNonce > 0 && tempSubActive) {
+                delay(15_000L)
+                if (tempSubActive) {
+                    tempSubActive = false
+                    activeEngine?.selectSubtitleTrack(null)
+                }
+            }
+        }
+
+        LaunchedEffect(whatDidTheySayNonce) {
+            if (whatDidTheySayNonce > 0) {
+                triggerWhatDidTheySay()
+            }
+        }
+
+        // Auto-rescue missing or wrong-language subtitles once per playback session after tracks settle
+        var autoRescueAttempted by remember(request) { mutableStateOf(false) }
+        val durationReady = uiState.durationSec > 0.0
+        LaunchedEffect(
+            request,
+            onAutoRescueMissingSubtitles,
+            effectivePrefSubLang,
+            preferredShowSubsOff,
+            durationReady
+        ) {
+            val rescue = onAutoRescueMissingSubtitles ?: return@LaunchedEffect
+            if (autoRescueAttempted || preferredShowSubsOff || !durationReady) return@LaunchedEffect
+            delay(2_000L)
+            if (autoRescueAttempted) return@LaunchedEffect
+            autoRescueAttempted = true
+            val tracks = engine.state.value.subtitleTracks
+            if (!hasSubtitleTrackForLanguage(tracks, effectivePrefSubLang)) {
+                rescue(effectivePrefSubLang) { uri, label, lang ->
+                    activeEngine?.addAndSelectExternalSubtitle(uri, label, lang)
+                }
+            }
+        }
+
+        // Register LivePlayerBridge for mid-movie Star AI / Scene-Jump and Phone Second-Screen Remote
+        DisposableEffect(engine, onLivePlayerBridgeChanged) {
+            val bridge = LivePlayerBridge(
+                getPositionMs = { engine.getPositionMs() },
+                getDurationMs = { engine.getDurationMs() },
+                isPaused = { engine.state.value.isPaused },
+                isNightMode = { engine.state.value.nightMode },
+                getChapters = { effectiveChapters(engine.state.value.chapters, latestAiChapters) },
+                togglePause = { engine.togglePlayPause() },
+                seekRelativeMs = { deltaMs -> engine.seekRelative(deltaMs / 1000.0) },
+                toggleNightMode = { toggleNightMode() },
+                triggerWhatDidTheySay = { triggerWhatDidTheySay() }
+            )
+            onLivePlayerBridgeChanged?.invoke(bridge)
+            onDispose {
+                onLivePlayerBridgeChanged?.invoke(null)
             }
         }
 
@@ -448,13 +568,16 @@ class MainActivity : ComponentActivity() {
 
         // If launched with a pending voice scene query ("Play Interstellar docking scene"), resolve once duration is ready
         var pendingSceneTriggered by remember(hubSession) { mutableStateOf(false) }
-        LaunchedEffect(hubSession, uiState.durationSec, uiState.chapters) {
+        LaunchedEffect(hubSession, uiState.durationSec, uiState.chapters, aiChapters) {
             if (!pendingSceneTriggered &&
                 hubSession?.pendingSceneQuery != null &&
                 uiState.durationSec > 10.0
             ) {
                 pendingSceneTriggered = true
-                onTriggerPendingSceneQuery?.invoke(uiState.durationSec, uiState.chapters)
+                onTriggerPendingSceneQuery?.invoke(
+                    uiState.durationSec,
+                    effectiveChapters(uiState.chapters, aiChapters)
+                )
             }
         }
 
@@ -545,6 +668,7 @@ class MainActivity : ComponentActivity() {
                     )
                 },
                 onSelectSubtitle = { trackId ->
+                    tempSubActive = false
                     engine.selectSubtitleTrack(trackId)
                     val currentAudioLang = uiState.audioTracks.firstOrNull { it.selected }
                         ?.lang?.takeIf { it.isNotBlank() }
@@ -558,15 +682,7 @@ class MainActivity : ComponentActivity() {
                 },
                 onCycleSetting = { setting ->
                     if (setting == PlayerSetting.NIGHT_MODE) {
-                        val next = !uiState.nightMode
-                        if (engine.engineName == ENGINE_MEDIA3 && !prefs.dialogueBoost && !prefs.audioPassthrough) {
-                            prefs.nightMode = next
-                            switchEngine(engine.engineName, engine.handoff(), "Night Mode: ${if (next) "On" else "Off"}")
-                        } else {
-                            engine.setNightMode(next)
-                            engineToast = "Night Mode: ${if (next) "On" else "Off"}"
-                            engineToastNonce++
-                        }
+                        toggleNightMode()
                     } else if (setting == PlayerSetting.SLEEP_TIMER) {
                         sleepTimerMode = sleepTimerMode.next()
                         sleepTimerTriggered = false
@@ -622,7 +738,7 @@ class MainActivity : ComponentActivity() {
                             currentPositionSec = uiState.positionSec,
                             mediaType = if (meta?.isTv == true) MediaKind.TV else MediaKind.MOVIE
                         )
-                        onVoiceFromPlayer(ctx, uiState.chapters)
+                        onVoiceFromPlayer(ctx, effectiveChapters(uiState.chapters, aiChapters))
                     }
                 } else null,
                 voiceOverlayVisible = voiceOverlayVisible,
@@ -644,6 +760,7 @@ class MainActivity : ComponentActivity() {
                 onSearchOnlineSubtitles = onSearchOnlineSubtitles,
                 onSelectOnlineSubtitle = onSelectOnlineSubtitle,
                 onAddAndSelectExternalSubtitle = { uri, label, lang ->
+                    tempSubActive = false
                     engine.addAndSelectExternalSubtitle(uri, label, lang)
                     val currentAudioLang = uiState.audioTracks.firstOrNull { it.selected }
                         ?.lang?.takeIf { it.isNotBlank() }
@@ -656,7 +773,17 @@ class MainActivity : ComponentActivity() {
                     sleepTimerTriggered = false
                 },
                 castMembers = castMembers,
-                onSubDelayChanged = onSubDelayChanged
+                onSubDelayChanged = onSubDelayChanged,
+                onSetSubDelay = { delay ->
+                    engine.adjustSubDelay(delay - engine.state.value.subDelaySec)
+                },
+                onWhatDidTheySay = { triggerWhatDidTheySay() },
+                onRequestNextSrtCue = onRequestNextSrtCue,
+                isTranslatingSubtitles = isTranslatingSubtitles,
+                onTranslateSubtitles = onTranslateSubtitles,
+                aiChapters = aiChapters,
+                isGeneratingAiChapters = isGeneratingAiChapters,
+                onGenerateAiChapters = onGenerateAiChapters
             )
         }
     }

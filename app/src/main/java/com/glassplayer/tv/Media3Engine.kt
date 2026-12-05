@@ -765,7 +765,12 @@ class Media3Engine(
         )
     }
 
-    override fun getPositionMs(): Long = if (released) (_state.value.positionSec * 1000).toLong() else player.currentPosition.coerceAtLeast(0L)
+    override fun getPositionMs(): Long =
+        if (!released && Looper.myLooper() == Looper.getMainLooper()) {
+            player.currentPosition.coerceAtLeast(0L)
+        } else {
+            (_state.value.positionSec * 1000.0).toLong().coerceAtLeast(0L)
+        }
 
     override fun getDurationMs(): Long = (_state.value.durationSec * 1000).toLong().coerceAtLeast(0L)
 

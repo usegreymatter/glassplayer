@@ -125,6 +125,65 @@ data class XRayCastMember(
     val photoUrl: String? = null
 )
 
+/**
+ * Live bridge registered by [PlayerScreen] while playback is active so HubViewModel can power
+ * mid-movie Star-button AI / Scene-Jump and the Phone Second-Screen Remote (`/remote`).
+ */
+data class LivePlayerBridge(
+    val getPositionMs: () -> Long,
+    val getDurationMs: () -> Long,
+    val isPaused: () -> Boolean,
+    val isNightMode: () -> Boolean,
+    val getChapters: () -> List<MediaChapter>,
+    val togglePause: () -> Unit,
+    val seekRelativeMs: (Long) -> Unit,
+    val toggleNightMode: () -> Unit,
+    val triggerWhatDidTheySay: () -> Unit
+)
+
+/**
+ * Computes the subtitle delay (seconds) needed to align [cueStartSec] with [currentPlaybackPosSec].
+ * Clamps to `[-30.0, 30.0]` and rounds to the nearest `0.1` second.
+ */
+fun computeTapSyncDelaySec(cueStartSec: Double, currentPlaybackPosSec: Double): Double {
+    if (!cueStartSec.isFinite() || !currentPlaybackPosSec.isFinite()) return 0.0
+    val raw = (currentPlaybackPosSec - cueStartSec).coerceIn(-30.0, 30.0)
+    val rounded = (raw * 10.0).roundToInt() / 10.0
+    return if (rounded == 0.0) 0.0 else rounded
+}
+
+/** Returns embedded [chapters] when present, otherwise falls back to [aiChapters]. */
+fun effectiveChapters(
+    chapters: List<MediaChapter>,
+    aiChapters: List<MediaChapter>
+): List<MediaChapter> = if (chapters.isNotEmpty()) chapters else aiChapters
+
+/** Picks the best subtitle track for temporary "What Did They Just Say?" enablement. */
+fun pickBestSubtitleTrackForTemp(
+    tracks: List<MediaTrack>,
+    preferredLang: String
+): MediaTrack? {
+    if (tracks.isEmpty()) return null
+    val norm = normalizedLang(preferredLang)
+    if (norm.isNotBlank()) {
+        val aliases = languageAliases(setOf(norm)) + norm
+        tracks.firstOrNull { !it.forced && normalizedLang(it.lang) in aliases }?.let { return it }
+        tracks.firstOrNull { normalizedLang(it.lang) in aliases }?.let { return it }
+    }
+    return tracks.firstOrNull { !it.forced } ?: tracks.first()
+}
+
+/** True when at least one subtitle track matches [preferredLang] by code or alias. */
+fun hasSubtitleTrackForLanguage(
+    tracks: List<MediaTrack>,
+    preferredLang: String
+): Boolean {
+    val norm = normalizedLang(preferredLang)
+    if (norm.isBlank() || tracks.isEmpty()) return false
+    val aliases = languageAliases(setOf(norm)) + norm
+    return tracks.any { normalizedLang(it.lang) in aliases }
+}
+
 /** Sleep timer presets selectable from Player Settings. */
 enum class SleepTimerMode(val label: String, val durationMs: Long?) {
     OFF("Off", null),

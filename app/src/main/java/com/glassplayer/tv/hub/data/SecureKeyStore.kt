@@ -47,6 +47,9 @@ interface CredentialStore {
     fun getActiveProfileId(): String = DEFAULT_PROFILE_ID
     fun setActiveProfileId(profileId: String) {}
 
+    fun getPreferredAudioLang(): String = getCredentials().preferredAudioLang
+    fun setPreferredAudioLang(lang: String) {}
+
     fun getEffectiveRdAccessToken(): String? {
         val activeId = getActiveProfileId()
         val profileKey = getProfileRdApiKey(activeId)?.takeIf { it.isNotBlank() }
@@ -97,6 +100,12 @@ class SecureKeyStore(context: Context) : CredentialStore {
             ?.takeIf { it.length == 2 }
             ?: DEFAULT_SUB_LANG
 
+        val audioLang = prefs.getString(KEY_PREFERRED_AUDIO_LANG, DEFAULT_AUDIO_LANG)
+            ?.trim()
+            ?.lowercase()
+            ?.takeIf { it.length == 2 }
+            ?: DEFAULT_AUDIO_LANG
+
         val supportsDv = prefs.getBoolean(KEY_TV_SUPPORTS_DV, false)
         val hideCam = prefs.getBoolean(KEY_HIDE_CAM_STREAMS, false)
         val hasBackupRd = !getBackupRdApiKey().isNullOrBlank()
@@ -121,7 +130,8 @@ class SecureKeyStore(context: Context) : CredentialStore {
             preferredSubtitleLang = subLang,
             tvSupportsDolbyVision = supportsDv,
             hideCamStreams = hideCam,
-            hasBackupRdKey = hasBackupRd
+            hasBackupRdKey = hasBackupRd,
+            preferredAudioLang = audioLang
         )
         cachedCredentials = creds
         return creds
@@ -256,6 +266,17 @@ class SecureKeyStore(context: Context) : CredentialStore {
         val clean = lang.trim().lowercase()
         if (clean.length == 2 && clean.all { it in 'a'..'z' }) {
             prefs.edit().putString(KEY_PREFERRED_SUB_LANG, clean).apply()
+            cachedCredentials = null
+        }
+    }
+
+    override fun getPreferredAudioLang(): String = getCredentials().preferredAudioLang
+
+    @Synchronized
+    override fun setPreferredAudioLang(lang: String) {
+        val clean = lang.trim().lowercase()
+        if (clean.length == 2 && clean.all { it in 'a'..'z' }) {
+            prefs.edit().putString(KEY_PREFERRED_AUDIO_LANG, clean).apply()
             cachedCredentials = null
         }
     }
@@ -440,6 +461,7 @@ class SecureKeyStore(context: Context) : CredentialStore {
         private const val PREFS_NAME = "glassplayer_hub_secure_prefs"
         private const val DEFAULT_WATCH_REGION = "US"
         private const val DEFAULT_SUB_LANG = "en"
+        private const val DEFAULT_AUDIO_LANG = "en"
 
         private const val KEY_RD_ACCESS_TOKEN = "rd_access_token"
         private const val KEY_RD_REFRESH_TOKEN = "rd_refresh_token"
@@ -460,6 +482,7 @@ class SecureKeyStore(context: Context) : CredentialStore {
         private const val KEY_SCRAPER_URLS = "scraper_urls"
         private const val KEY_WATCH_REGION = "watch_region"
         private const val KEY_PREFERRED_SUB_LANG = "preferred_subtitle_lang"
+        private const val KEY_PREFERRED_AUDIO_LANG = "preferred_audio_lang"
         private const val KEY_TV_SUPPORTS_DV = "tv_supports_dolby_vision"
         private const val KEY_HIDE_CAM_STREAMS = "hide_cam_streams"
         private const val KEY_RD_BACKUP_API_KEY = "rd_backup_api_key"

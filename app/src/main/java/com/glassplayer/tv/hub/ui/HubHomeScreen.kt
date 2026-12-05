@@ -57,6 +57,8 @@ fun HubHomeScreen(
     rdAccountInfo: RdAccountInfo? = null,
     availableUpdate: AppUpdateInfo? = null,
     updateDismissed: Boolean = false,
+    tasteDnaTitle: String? = null,
+    tasteDnaItems: List<MediaItemMeta> = emptyList(),
     listState: LazyListState = rememberLazyListState(),
     onNavigateSearch: () -> Unit,
     onNavigateCloud: () -> Unit,
@@ -759,6 +761,25 @@ fun HubHomeScreen(
                             onLoadMore = onLoadMoreProviderPicks
                         )
                     }
+                    Spacer(modifier = Modifier.height(22.dp))
+                }
+            }
+
+            // 7b. Private "Taste DNA" Recommendations ("For You Tonight")
+            if (tasteDnaItems.isNotEmpty()) {
+                item(key = "taste_dna_rail") {
+                    val dnaHeading = tasteDnaTitle?.takeIf { it.isNotBlank() }?.let {
+                        "For You Tonight · $it"
+                    } ?: "For You Tonight"
+                    RailSectionHeader(
+                        title = dnaHeading,
+                        trailing = "Taste DNA"
+                    )
+                    MediaPosterRail(
+                        items = tasteDnaItems,
+                        onItemClick = onOpenDetails,
+                        onItemFocused = { pendingHero = it }
+                    )
                     Spacer(modifier = Modifier.height(22.dp))
                 }
             }

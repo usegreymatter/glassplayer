@@ -22,9 +22,33 @@ object StreamRanker {
     const val BONUS_720P = 5
     const val PENALTY_SD = -20
     const val BONUS_ENGLISH = 30
+    const val BONUS_PREFERRED_AUDIO = 30
+    const val PENALTY_FOREIGN_DUB_ONLY = -120
     const val PENALTY_CAM_TS = -250
 
     private val CYRILLIC_REGEX = Regex("[\\u0400-\\u04FF]")
+    private val MULTI_DUAL_REGEX = Regex(
+        "\\b(MULTI|DUAL[.\\s_-]?AUDIO|DUAL)\\b",
+        RegexOption.IGNORE_CASE
+    )
+    private val ENGLISH_TAG_REGEX = Regex(
+        "\\b(ENG|ENGLISH)\\b",
+        RegexOption.IGNORE_CASE
+    )
+    private val FOREIGN_DUB_PATTERNS: List<Pair<Regex, String>> = listOf(
+        Regex("\\b(RUS|RUSSIAN|DUB\\.RUS|MVO|AVO|DVO)\\b", RegexOption.IGNORE_CASE) to "ru",
+        Regex("\\b(ITA|ITALIAN)\\b", RegexOption.IGNORE_CASE) to "it",
+        Regex("\\b(FRE|FRENCH|TRUEFRENCH|VFF|VFQ|VOSTFR)\\b", RegexOption.IGNORE_CASE) to "fr",
+        Regex("\\b(GER|GERMAN|DEUTSCH)\\b", RegexOption.IGNORE_CASE) to "de",
+        Regex("\\b(SPA|SPANISH|LATINO|CASTELLANO)\\b", RegexOption.IGNORE_CASE) to "es",
+        Regex("\\b(HIN|HINDI)\\b", RegexOption.IGNORE_CASE) to "hi",
+        Regex("\\b(POL|POLISH)\\b", RegexOption.IGNORE_CASE) to "pl",
+        Regex("\\b(TUR|TURKISH)\\b", RegexOption.IGNORE_CASE) to "tr",
+        Regex("\\b(POR|PORTUGUESE|DUBLADO)\\b", RegexOption.IGNORE_CASE) to "pt",
+        Regex("\\b(ARA|ARABIC)\\b", RegexOption.IGNORE_CASE) to "ar",
+        Regex("\\b(JPN|JAPANESE)\\b", RegexOption.IGNORE_CASE) to "ja",
+        Regex("\\b(KOR|KOREAN)\\b", RegexOption.IGNORE_CASE) to "ko"
+    )
     private val CAM_REGEX = Regex(
         "\\b(cam|hdcam|camrip|ts|telesync|hdts|tc|telecine|screener|dvdscr|scr|workprint|r5|hqcam)\\b",
         RegexOption.IGNORE_CASE
@@ -39,10 +63,17 @@ object StreamRanker {
     fun rank(
         streams: List<ScraperStream>,
         tvSupportsDolbyVision: Boolean = false,
-        hideCamStreams: Boolean = false
+        hideCamStreams: Boolean = false,
+        preferredAudioLang: String = "en"
     ): List<RankedStream> {
         return streams
-            .map { scoreStream(it, tvSupportsDolbyVision = tvSupportsDolbyVision) }
+            .map {
+                scoreStream(
+                    it,
+                    tvSupportsDolbyVision = tvSupportsDolbyVision,
+                    preferredAudioLang = preferredAudioLang
+                )
+            }
             .let { list -> if (hideCamStreams) list.filterNot { it.isCam } else list }
             .sortedWith(
                 compareByDescending<RankedStream> { it.score }
@@ -54,7 +85,8 @@ object StreamRanker {
 
     fun scoreStream(
         stream: ScraperStream,
-        tvSupportsDolbyVision: Boolean = false
+        tvSupportsDolbyVision: Boolean = false,
+        preferredAudioLang: String = "en"
     ): RankedStream {
         var score = 0
         val badges = mutableListOf<String>()
@@ -109,19 +141,47 @@ object StreamRanker {
             }
         }
 
-        // 3. Language preference & Russian-first penalty
-        val russianFirst = isRussianFirst(stream)
+        val combinedText = "${stream.title} ${stream.filename.orEmpty()}"
+        val prefLang = normalizeLangCode(preferredAudioLang)
+
+        // 3. Language preference, MULTI/DUAL boost, Russian-first & foreign-dub-only penalties
+        val hasMultiOrDual = MULTI_DUAL_REGEX.containsMatchIn(combinedText)
+        val russianFirst = prefLang != "ru" && isRussianFirst(stream)
         if (russianFirst) {
             score += PENALTY_RUSSIAN_FIRST
             badges += "RU"
             reasons += "Russian-first/Cyrillic ($PENALTY_RUSSIAN_FIRST)"
         }
 
-        val hasEnglish = isEnglishAvailable(stream, russianFirst)
-        if (hasEnglish) {
-            score += BONUS_ENGLISH
-            badges += "EN"
-            reasons += "English (+$BONUS_ENGLISH)"
+        val detectedLangs = detectAllLanguages(stream, combinedText)
+        val hasPreferredAudio = when {
+            hasMultiOrDual -> true
+            prefLang == "en" -> isEnglishAvailable(stream, russianFirst) || ENGLISH_TAG_REGEX.containsMatchIn(combinedText)
+            else -> prefLang in detectedLangs
+        }
+
+        val isForeignDubOnly = !hasMultiOrDual && !hasPreferredAudio && !russianFirst &&
+            detectedLangs.isNotEmpty() && prefLang !in detectedLangs
+
+        if (isForeignDubOnly) {
+            score += PENALTY_FOREIGN_DUB_ONLY
+            val dubTag = detectedLangs.first().uppercase()
+            badges += dubTag
+            reasons += "Foreign dub only ($dubTag) ($PENALTY_FOREIGN_DUB_ONLY)"
+        } else if (hasPreferredAudio) {
+            score += BONUS_PREFERRED_AUDIO
+            if (hasMultiOrDual) {
+                badges += "MULTI"
+                reasons += "MULTI/Dual Audio (+$BONUS_PREFERRED_AUDIO)"
+            } else {
+                val badge = prefLang.uppercase()
+                badges += badge
+                reasons += if (prefLang == "en") {
+                    "English (+$BONUS_ENGLISH)"
+                } else {
+                    "Preferred audio $badge (+$BONUS_PREFERRED_AUDIO)"
+                }
+            }
         }
 
         // 4. Audio badge + small quality tie-breaker
@@ -143,8 +203,6 @@ object StreamRanker {
                 }
             }
         }
-
-        val combinedText = "${stream.title} ${stream.filename.orEmpty()}"
 
         // 5. Remux mild bonus (only when DV-compatible)
         if (REMUX_REGEX.containsMatchIn(combinedText) && (tvSupportsDolbyVision || stream.hdrTag?.uppercase() != "DV")) {
@@ -223,11 +281,53 @@ object StreamRanker {
     }
 
     private fun isEnglishAvailable(stream: ScraperStream, russianFirst: Boolean): Boolean {
-        val langs = stream.languages.map { it.lowercase() }
-        if ("en" in langs || "eng" in langs) return true
-        // If no language tags at all and not Russian/Cyrillic, standard scene releases are English
-        if (langs.isEmpty() && !russianFirst) return true
+        val langs = stream.languages.map { normalizeLangCode(it) }
+        if ("en" in langs) return true
+        // If no language tags at all and not Russian/Cyrillic and no explicit foreign dub tag in title,
+        // standard scene releases are English
+        if (langs.isEmpty() && !russianFirst) {
+            val combined = "${stream.title} ${stream.filename.orEmpty()}"
+            val hasForeignTag = FOREIGN_DUB_PATTERNS.any { (rx, _) -> rx.containsMatchIn(combined) }
+            if (!hasForeignTag) return true
+        }
         return false
+    }
+
+    private fun detectAllLanguages(stream: ScraperStream, combinedText: String): Set<String> {
+        val out = LinkedHashSet<String>()
+        stream.languages.forEach { lang ->
+            val norm = normalizeLangCode(lang)
+            if (norm.isNotEmpty()) out += norm
+        }
+        if (ENGLISH_TAG_REGEX.containsMatchIn(combinedText)) {
+            out += "en"
+        }
+        if (CYRILLIC_REGEX.containsMatchIn(combinedText)) {
+            out += "ru"
+        }
+        for ((regex, code) in FOREIGN_DUB_PATTERNS) {
+            if (regex.containsMatchIn(combinedText)) {
+                out += code
+            }
+        }
+        return out
+    }
+
+    private fun normalizeLangCode(raw: String): String = when (raw.trim().lowercase()) {
+        "eng", "english" -> "en"
+        "rus", "russian" -> "ru"
+        "ita", "italian" -> "it"
+        "fre", "fra", "french" -> "fr"
+        "ger", "deu", "german" -> "de"
+        "spa", "spanish" -> "es"
+        "hin", "hindi" -> "hi"
+        "por", "portuguese" -> "pt"
+        "pol", "polish" -> "pl"
+        "tur", "turkish" -> "tr"
+        "ara", "arabic" -> "ar"
+        "jpn", "japanese" -> "ja"
+        "kor", "korean" -> "ko"
+        else -> raw.trim().lowercase().take(2)
     }
 
     fun formatStreamHeadline(ranked: RankedStream, tvSupportsDv: Boolean): Pair<String, String> =

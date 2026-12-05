@@ -461,6 +461,72 @@ class SceneJumpResolver(
                 .filter { it.isNotEmpty() }
                 .joinToString("\n")
 
+        /**
+         * Parses `.srt`/`.vtt` cues from [srtFile], strictly drops every cue with `startSec > cutoffSec`
+         * (guaranteeing 100% zero future spoilers), strips HTML/ASS/HI tags, formats as compact
+         * `MM:SS text` lines, and retains the most recent [maxChars] leading up to [cutoffSec].
+         */
+        fun extractDialogueUpTo(
+            srtFile: File,
+            cutoffSec: Double,
+            maxChars: Int = 14_000
+        ): String {
+            if (!srtFile.isFile || !cutoffSec.isFinite() || cutoffSec <= 0.0 || maxChars <= 0) return ""
+            val rawText = runCatching { srtFile.readText(StandardCharsets.UTF_8) }.getOrNull()
+                ?.takeIf { it.isNotBlank() } ?: return ""
+            val eligibleCues = parseSrt(rawText)
+                .filter { it.startSec <= cutoffSec }
+                .sortedBy { it.startSec }
+            if (eligibleCues.isEmpty()) return ""
+
+            val lines = ArrayList<String>(eligibleCues.size)
+            var lastText: String? = null
+            for (cue in eligibleCues) {
+                if (cue.text == lastText) continue
+                lastText = cue.text
+                val ts = formatBlockTime(cue.startSec.toInt().coerceAtLeast(0))
+                lines += "$ts ${cue.text}"
+            }
+            if (lines.isEmpty()) return ""
+
+            val selected = ArrayList<String>()
+            var totalChars = 0
+            for (i in lines.lastIndex downTo 0) {
+                val line = lines[i]
+                val extra = if (selected.isEmpty()) line.length else line.length + 1
+                if (totalChars + extra > maxChars) {
+                    if (selected.isEmpty()) {
+                        selected += line.take(maxChars).trimEnd()
+                    }
+                    break
+                }
+                selected += line
+                totalChars += extra
+            }
+            selected.reverse()
+            return selected.joinToString("\n")
+        }
+
+        /**
+         * Returns `(cueStartSec, cleanText)` for the first dialogue cue in [srtFile] starting
+         * within `[positionSec, positionSec + 30.0]`, used by 1-tap "Tap When They Speak" subtitle sync.
+         */
+        fun findNextCueAfter(
+            srtFile: File,
+            positionSec: Double
+        ): Pair<Double, String>? {
+            if (!srtFile.isFile || !positionSec.isFinite() || srtFile.length() > 2_000_000L) return null
+            val rawText = runCatching { srtFile.readText(StandardCharsets.UTF_8) }.getOrNull()
+                ?.takeIf { it.isNotBlank() } ?: return null
+            val upperSec = positionSec + 30.0
+            val match = parseSrt(rawText)
+                .asSequence()
+                .filter { it.startSec >= positionSec && it.startSec <= upperSec }
+                .minByOrNull { it.startSec }
+                ?: return null
+            return match.startSec to match.text
+        }
+
         private fun formatBlockTime(totalSec: Int): String {
             val h = totalSec / 3600
             val m = (totalSec % 3600) / 60

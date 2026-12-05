@@ -66,7 +66,14 @@ import kotlin.math.abs
 
 enum class ActiveSheet { NONE, SUBTITLES, ONLINE_SUBTITLES, AUDIO, SOURCES, CHAPTERS, CAST, SETTINGS, LANGUAGES }
 
-private enum class HudPill { PLAY, VOICE, SUBTITLES, AUDIO, SOURCES, CHAPTERS, CAST, SETTINGS }
+private enum class HudPill { PLAY, WHAT_SAID, VOICE, SUBTITLES, AUDIO, SOURCES, CHAPTERS, CAST, SETTINGS }
+
+private val AI_TRANSLATE_LANGS = listOf(
+    "ar" to "Arabic",
+    "en" to "English",
+    "es" to "Spanish",
+    "fr" to "French"
+)
 
 private val GlassFill = Color(0xB8111318)
 private val GlassFillFocused = Color(0xE61F232C)
@@ -115,7 +122,15 @@ fun MinimalGlassOverlay(
     sleepTimerRemainingMs: Long? = null,
     onSetSleepTimer: ((SleepTimerMode) -> Unit)? = null,
     castMembers: List<XRayCastMember> = emptyList(),
-    onSubDelayChanged: ((Double) -> Unit)? = null
+    onSubDelayChanged: ((Double) -> Unit)? = null,
+    onSetSubDelay: ((Double) -> Unit)? = null,
+    onWhatDidTheySay: (() -> Unit)? = null,
+    onRequestNextSrtCue: ((positionSec: Double) -> Pair<Double, String>?)? = null,
+    isTranslatingSubtitles: Boolean = false,
+    onTranslateSubtitles: ((targetLang: String, onLoaded: (uri: String, label: String, lang: String) -> Unit) -> Unit)? = null,
+    aiChapters: List<MediaChapter> = emptyList(),
+    isGeneratingAiChapters: Boolean = false,
+    onGenerateAiChapters: (() -> Unit)? = null
 ) {
     var hudVisible by remember { mutableStateOf(true) }
     var activeSheet by remember { mutableStateOf(ActiveSheet.NONE) }
@@ -133,7 +148,33 @@ fun MinimalGlassOverlay(
     var scrubDir by remember { mutableIntStateOf(0) }
     var scrubCommitNonce by remember { mutableIntStateOf(0) }
     var interactionNonce by remember { mutableIntStateOf(0) }
+    var tapSyncCue by remember { mutableStateOf<Pair<Double, String>?>(null) }
+    var tapSyncFocusConfirm by remember { mutableStateOf(true) }
+    var aiTranslateLangIndex by remember { mutableIntStateOf(0) }
     val focusRequester = remember { FocusRequester() }
+
+    val resolvedChapters = remember(state.chapters, aiChapters) {
+        effectiveChapters(state.chapters, aiChapters)
+    }
+    val resolvedChapterPositions = remember(state.chapterPositions, resolvedChapters) {
+        if (state.chapterPositions.isNotEmpty()) state.chapterPositions else resolvedChapters.map { it.timeSec }
+    }
+    val chaptersPillVisible = resolvedChapters.isNotEmpty() || onGenerateAiChapters != null
+
+    val subTrackCount = state.subtitleTracks.size
+    val subSearchRowIdx = if (onSearchOnlineSubtitles != null) subTrackCount + 1 else -1
+    val subTapSyncRowIdx = if (onRequestNextSrtCue != null) {
+        subTrackCount + 1 + (if (onSearchOnlineSubtitles != null) 1 else 0)
+    } else -1
+    val subAiTranslateRowIdx = if (onTranslateSubtitles != null) {
+        subTrackCount + 1 +
+            (if (onSearchOnlineSubtitles != null) 1 else 0) +
+            (if (onRequestNextSrtCue != null) 1 else 0)
+    } else -1
+    val subSheetMaxIdx = subTrackCount +
+        (if (onSearchOnlineSubtitles != null) 1 else 0) +
+        (if (onRequestNextSrtCue != null) 1 else 0) +
+        (if (onTranslateSubtitles != null) 1 else 0)
 
     val effectiveNextLabel = nextEpisodeLabel
     val effectivePlayNext = onPlayNextEpisode
@@ -175,15 +216,59 @@ fun MinimalGlassOverlay(
         onSubDelayChanged?.invoke(nextDelay)
     }
 
-    LaunchedEffect(hudVisible, activeSheet, voiceOverlayVisible) {
+    fun applyTapSync(cueStartSec: Double) {
+        val delay = computeTapSyncDelaySec(cueStartSec, state.positionSec)
+        if (onSetSubDelay != null) {
+            onSetSubDelay(delay)
+        } else {
+            onAdjustSubDelay(delay - state.subDelaySec)
+        }
+        onSubDelayChanged?.invoke(delay)
+        tapSyncCue = null
+        seekToast = String.format(Locale.US, "Subtitles synced (%+.1fs)", delay)
+        seekToastNonce++
+    }
+
+    fun startTapToSync() {
+        val cue = onRequestNextSrtCue?.invoke(state.positionSec)
+        activeSheet = ActiveSheet.NONE
+        if (cue != null) {
+            tapSyncCue = cue
+            tapSyncFocusConfirm = true
+            hudVisible = false
+        } else {
+            seekToast = "No upcoming SRT cue found"
+            seekToastNonce++
+            hudVisible = true
+            interactionNonce++
+        }
+    }
+
+    fun triggerAiTranslate(langCode: String, langLabel: String) {
+        if (isTranslatingSubtitles) return
+        val translate = onTranslateSubtitles ?: return
+        translate(langCode) { uri, label, lang ->
+            onAddAndSelectExternalSubtitle?.invoke(uri, label, lang)
+        }
+        seekToast = "Translating subtitles to $langLabel..."
+        seekToastNonce++
+    }
+
+    LaunchedEffect(hudVisible, activeSheet, voiceOverlayVisible, tapSyncCue != null) {
         if (!voiceOverlayVisible) {
             runCatching { focusRequester.requestFocus() }
         }
     }
 
-    LaunchedEffect(state.chapters.isNotEmpty()) {
-        if (state.chapters.isEmpty() && focusedPill == HudPill.CHAPTERS) {
+    LaunchedEffect(chaptersPillVisible) {
+        if (!chaptersPillVisible && focusedPill == HudPill.CHAPTERS) {
             focusedPill = HudPill.SETTINGS
+        }
+    }
+
+    LaunchedEffect(onWhatDidTheySay != null) {
+        if (onWhatDidTheySay == null && focusedPill == HudPill.WHAT_SAID) {
+            focusedPill = HudPill.PLAY
         }
     }
 
@@ -213,11 +298,11 @@ fun MinimalGlassOverlay(
     LaunchedEffect(chromeVisible) { onChromeVisibilityChanged(chromeVisible) }
 
     // Smart Skip Intro / Skip Recap detection (chapters first, fallback to external segments like IntroDB)
-    val currentChapterIdx = state.chapters.indexOfLast { state.positionSec >= it.timeSec }
+    val currentChapterIdx = resolvedChapters.indexOfLast { state.positionSec >= it.timeSec }
     val positionMs = (state.positionSec * 1000.0).toLong().coerceAtLeast(0L)
     val durationMs = (state.durationSec * 1000.0).toLong().coerceAtLeast(0L)
-    val activeSkipSegment = remember(state.chapters, positionMs, durationMs, externalSkipSegments) {
-        findActiveSkipSegment(state.chapters, positionMs, durationMs, externalSkipSegments)
+    val activeSkipSegment = remember(resolvedChapters, positionMs, durationMs, externalSkipSegments) {
+        findActiveSkipSegment(resolvedChapters, positionMs, durationMs, externalSkipSegments)
     }
     LaunchedEffect(activeSkipSegment?.id) {
         if (dismissedSkipSegmentId != null && activeSkipSegment?.id != dismissedSkipSegmentId) {
@@ -260,12 +345,15 @@ fun MinimalGlassOverlay(
         }
     }
 
-    // Close sheet -> hide HUD -> dismiss Up Next / Skip pill -> "Press Back again" guard -> exit player
+    // Close Tap-to-Sync / sheet -> hide HUD -> dismiss Up Next / Skip pill -> "Press Back again" guard -> exit player
     fun handleBack() {
         when {
+            tapSyncCue != null -> {
+                tapSyncCue = null
+            }
             activeSheet == ActiveSheet.ONLINE_SUBTITLES -> {
                 activeSheet = ActiveSheet.SUBTITLES
-                sheetFocusIndex = state.subtitleTracks.size + 1
+                sheetFocusIndex = subSearchRowIdx.coerceAtLeast(0)
                 interactionNonce++
             }
             activeSheet == ActiveSheet.LANGUAGES -> {
@@ -417,11 +505,12 @@ fun MinimalGlassOverlay(
 
     fun visiblePills(): List<HudPill> = buildList {
         add(HudPill.PLAY)
+        if (onWhatDidTheySay != null) add(HudPill.WHAT_SAID)
         if (onVoiceClick != null) add(HudPill.VOICE)
         add(HudPill.SUBTITLES)
         add(HudPill.AUDIO)
         if (availableSources.size > 1) add(HudPill.SOURCES)
-        if (state.chapters.isNotEmpty()) add(HudPill.CHAPTERS)
+        if (chaptersPillVisible) add(HudPill.CHAPTERS)
         if (castMembers.isNotEmpty()) add(HudPill.CAST)
         add(HudPill.SETTINGS)
     }
@@ -457,7 +546,7 @@ fun MinimalGlassOverlay(
                     }
                     Key.MediaNext, Key.MediaPrevious -> {
                         val index = if (keyEvent.key == Key.MediaNext) currentChapterIdx + 1 else currentChapterIdx - 1
-                        state.chapters.getOrNull(index)?.let { seekAbsoluteWithTracking(it.timeSec) }
+                        resolvedChapters.getOrNull(index)?.let { seekAbsoluteWithTracking(it.timeSec) }
                         bumpHud()
                         true
                     }
@@ -492,6 +581,14 @@ fun MinimalGlassOverlay(
                     }
                     Key.DirectionLeft -> {
                         when {
+                            tapSyncCue != null -> {
+                                tapSyncFocusConfirm = true
+                                true
+                            }
+                            activeSheet == ActiveSheet.SUBTITLES && sheetFocusIndex == subAiTranslateRowIdx -> {
+                                aiTranslateLangIndex = (aiTranslateLangIndex - 1).coerceAtLeast(0)
+                                true
+                            }
                             activeSheet == ActiveSheet.SETTINGS && focusedSetting() == PlayerSetting.SLEEP_TIMER -> {
                                 onSetSleepTimer?.invoke(sleepTimerMode.previous())
                                 true
@@ -527,6 +624,14 @@ fun MinimalGlassOverlay(
                     }
                     Key.DirectionRight -> {
                         when {
+                            tapSyncCue != null -> {
+                                tapSyncFocusConfirm = false
+                                true
+                            }
+                            activeSheet == ActiveSheet.SUBTITLES && sheetFocusIndex == subAiTranslateRowIdx -> {
+                                aiTranslateLangIndex = (aiTranslateLangIndex + 1).coerceAtMost(AI_TRANSLATE_LANGS.lastIndex)
+                                true
+                            }
                             activeSheet == ActiveSheet.SETTINGS && focusedSetting() == PlayerSetting.SLEEP_TIMER -> {
                                 onSetSleepTimer?.invoke(sleepTimerMode.next())
                                 true
@@ -562,6 +667,7 @@ fun MinimalGlassOverlay(
                     }
                     Key.DirectionUp -> {
                         when {
+                            tapSyncCue != null -> true
                             activeSheet != ActiveSheet.NONE -> {
                                 sheetFocusIndex = (sheetFocusIndex - 1).coerceAtLeast(0)
                                 true
@@ -579,13 +685,14 @@ fun MinimalGlassOverlay(
                     }
                     Key.DirectionDown -> {
                         when {
+                            tapSyncCue != null -> true
                             activeSheet != ActiveSheet.NONE -> {
                                 val maxIdx = when (activeSheet) {
-                                    ActiveSheet.SUBTITLES -> state.subtitleTracks.size + (if (onSearchOnlineSubtitles != null) 1 else 0) // +1 for Off, +1 for Search Online
+                                    ActiveSheet.SUBTITLES -> subSheetMaxIdx
                                     ActiveSheet.ONLINE_SUBTITLES -> (onlineSubtitles.size - 1).coerceAtLeast(0)
                                     ActiveSheet.AUDIO -> (state.audioTracks.size - 1).coerceAtLeast(0)
                                     ActiveSheet.SOURCES -> (availableSources.size - 1).coerceAtLeast(0)
-                                    ActiveSheet.CHAPTERS -> (state.chapters.size - 1).coerceAtLeast(0)
+                                    ActiveSheet.CHAPTERS -> (resolvedChapters.size - 1).coerceAtLeast(0)
                                     ActiveSheet.CAST -> (castMembers.size - 1).coerceAtLeast(0)
                                     ActiveSheet.SETTINGS -> state.supportedSettings.lastIndex
                                     ActiveSheet.LANGUAGES -> LANGUAGE_OPTIONS.size // row 0 is All Languages
@@ -609,18 +716,30 @@ fun MinimalGlassOverlay(
                     Key.DirectionCenter, Key.Enter -> {
                         if (keyEvent.nativeKeyEvent.repeatCount != 0) return@onPreviewKeyEvent true
                         when {
+                            tapSyncCue != null -> {
+                                val cue = tapSyncCue!!
+                                if (tapSyncFocusConfirm) applyTapSync(cue.first) else tapSyncCue = null
+                                true
+                            }
                             activeSheet == ActiveSheet.SUBTITLES -> {
-                                val searchRowIdx = state.subtitleTracks.size + 1
                                 when {
                                     sheetFocusIndex == 0 -> {
                                         onSelectSubtitle(null)
                                         activeSheet = ActiveSheet.NONE
                                         bumpHud()
                                     }
-                                    onSearchOnlineSubtitles != null && sheetFocusIndex == searchRowIdx -> {
+                                    subSearchRowIdx >= 0 && sheetFocusIndex == subSearchRowIdx -> {
                                         sheetFocusIndex = 0
                                         activeSheet = ActiveSheet.ONLINE_SUBTITLES
-                                        onSearchOnlineSubtitles()
+                                        onSearchOnlineSubtitles?.invoke()
+                                        bumpHud()
+                                    }
+                                    subTapSyncRowIdx >= 0 && sheetFocusIndex == subTapSyncRowIdx -> {
+                                        startTapToSync()
+                                    }
+                                    subAiTranslateRowIdx >= 0 && sheetFocusIndex == subAiTranslateRowIdx -> {
+                                        val (code, label) = AI_TRANSLATE_LANGS[aiTranslateLangIndex.coerceIn(0, AI_TRANSLATE_LANGS.lastIndex)]
+                                        triggerAiTranslate(code, label)
                                         bumpHud()
                                     }
                                     else -> {
@@ -662,11 +781,18 @@ fun MinimalGlassOverlay(
                                 true
                             }
                             activeSheet == ActiveSheet.CHAPTERS -> {
-                                state.chapters.getOrNull(sheetFocusIndex)?.let {
-                                    seekAbsoluteWithTracking(it.timeSec)
+                                if (resolvedChapters.isEmpty()) {
+                                    if (!isGeneratingAiChapters) {
+                                        onGenerateAiChapters?.invoke()
+                                    }
+                                    bumpHud()
+                                } else {
+                                    resolvedChapters.getOrNull(sheetFocusIndex)?.let {
+                                        seekAbsoluteWithTracking(it.timeSec)
+                                    }
+                                    activeSheet = ActiveSheet.NONE
+                                    bumpHud()
                                 }
-                                activeSheet = ActiveSheet.NONE
-                                bumpHud()
                                 true
                             }
                             activeSheet == ActiveSheet.CAST -> {
@@ -732,6 +858,12 @@ fun MinimalGlassOverlay(
                             else -> {
                                 when (focusedPill) {
                                     HudPill.PLAY -> onTogglePlayPause()
+                                    HudPill.WHAT_SAID -> {
+                                        rebufferTracker.recordUserSeek(System.currentTimeMillis())
+                                        hudVisible = false
+                                        onWhatDidTheySay?.invoke()
+                                        return@onPreviewKeyEvent true
+                                    }
                                     HudPill.VOICE -> {
                                         hudVisible = false
                                         onVoiceClick?.invoke()
@@ -741,7 +873,7 @@ fun MinimalGlassOverlay(
                                     HudPill.AUDIO -> openTrackSheet(ActiveSheet.AUDIO)
                                     HudPill.SOURCES -> openSourcesSheet()
                                     HudPill.CHAPTERS -> {
-                                        if (state.chapters.isNotEmpty()) {
+                                        if (chaptersPillVisible) {
                                             sheetFocusIndex = currentChapterIdx.coerceAtLeast(0)
                                             activeSheet = ActiveSheet.CHAPTERS
                                         }
@@ -984,7 +1116,7 @@ fun MinimalGlassOverlay(
                         BoxWithConstraints(Modifier.fillMaxWidth()) {
                             val width = minOf(200.dp, maxWidth)
                             val left = (maxWidth * progress - width / 2).coerceIn(0.dp, maxWidth - width)
-                            val chapter = state.chapters.lastOrNull { it.timeSec <= preview }?.title
+                            val chapter = resolvedChapters.lastOrNull { it.timeSec <= preview }?.title
                             val shape = RoundedCornerShape(12.dp)
                             Column(
                                 Modifier.align(AbsoluteAlignment.TopLeft).absoluteOffset(x = left).width(width)
@@ -1047,7 +1179,7 @@ fun MinimalGlassOverlay(
 
                             // Chapter ticks
                             if (state.durationSec > 0.0) {
-                                state.chapterPositions.forEach { chap ->
+                                resolvedChapterPositions.forEach { chap ->
                                     val x = ((chap / state.durationSec).toFloat().coerceIn(0f, 1f)) * size.width
                                     drawLine(
                                         color = Color.White.copy(alpha = 0.45f),
@@ -1098,6 +1230,20 @@ fun MinimalGlassOverlay(
                             focused = !focusOnTimeline && activeSheet == ActiveSheet.NONE && focusedPill == HudPill.PLAY,
                             onClick = { onTogglePlayPause(); bumpHud() }
                         )
+                        if (onWhatDidTheySay != null) {
+                            Spacer(modifier = Modifier.width(14.dp))
+                            GlassControlPill(
+                                icon = Icons.Rounded.Replay10,
+                                label = "Replay -10s",
+                                accent = accent,
+                                focused = !focusOnTimeline && activeSheet == ActiveSheet.NONE && focusedPill == HudPill.WHAT_SAID,
+                                onClick = {
+                                    rebufferTracker.recordUserSeek(System.currentTimeMillis())
+                                    hudVisible = false
+                                    onWhatDidTheySay()
+                                }
+                            )
+                        }
                         if (onVoiceClick != null) {
                             Spacer(modifier = Modifier.width(14.dp))
                             GlassControlPill(
@@ -1138,7 +1284,7 @@ fun MinimalGlassOverlay(
                             )
                             Spacer(modifier = Modifier.width(14.dp))
                         }
-                        if (state.chapters.isNotEmpty()) {
+                        if (chaptersPillVisible) {
                             GlassControlPill(
                                 icon = Icons.AutoMirrored.Rounded.FormatListBulleted,
                                 label = "Chapters",
@@ -1365,6 +1511,92 @@ fun MinimalGlassOverlay(
             }
         }
 
+        // Floating "Tap-to-Sync Subtitles" Card
+        AnimatedVisibility(
+            visible = tapSyncCue != null && activeSheet == ActiveSheet.NONE,
+            enter = fadeIn(),
+            exit = fadeOut(),
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .padding(bottom = 110.dp)
+        ) {
+            val cue = tapSyncCue
+            if (cue != null) {
+                Column(
+                    modifier = Modifier
+                        .width(480.dp)
+                        .clip(RoundedCornerShape(20.dp))
+                        .background(Color(0xEB0E1016))
+                        .border(1.5.dp, accent.copy(alpha = 0.65f), RoundedCornerShape(20.dp))
+                        .padding(22.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    Text(
+                        text = "TAP-TO-SYNC SUBTITLES",
+                        color = accent,
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Bold,
+                        letterSpacing = 1.4.sp
+                    )
+                    Text(
+                        text = "Press OK the moment you hear: \"${cue.second}\"",
+                        color = Color.White,
+                        fontSize = 16.sp,
+                        fontWeight = FontWeight.Medium,
+                        maxLines = 3,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .weight(1f)
+                                .clip(RoundedCornerShape(999.dp))
+                                .background(if (tapSyncFocusConfirm) Color.White else GlassFill)
+                                .border(
+                                    width = if (tapSyncFocusConfirm) 2.dp else 1.dp,
+                                    color = if (tapSyncFocusConfirm) Color.White else GlassBorder,
+                                    shape = RoundedCornerShape(999.dp)
+                                )
+                                .clickable { applyTapSync(cue.first) }
+                                .padding(horizontal = 16.dp, vertical = 10.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                text = "OK · Sync Now",
+                                color = if (tapSyncFocusConfirm) Color.Black else Color.White,
+                                fontSize = 14.sp,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                        }
+                        Box(
+                            modifier = Modifier
+                                .weight(1f)
+                                .clip(RoundedCornerShape(999.dp))
+                                .background(if (!tapSyncFocusConfirm) GlassFillFocused else GlassFill)
+                                .border(
+                                    width = if (!tapSyncFocusConfirm) 2.dp else 1.dp,
+                                    color = if (!tapSyncFocusConfirm) GlassBorderFocused else GlassBorder,
+                                    shape = RoundedCornerShape(999.dp)
+                                )
+                                .clickable { tapSyncCue = null }
+                                .padding(horizontal = 16.dp, vertical = 10.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                text = "Cancel",
+                                color = Color.White,
+                                fontSize = 14.sp,
+                                fontWeight = if (!tapSyncFocusConfirm) FontWeight.SemiBold else FontWeight.Medium
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
         // "Press Back again to exit" guard toast
         AnimatedVisibility(
             visible = exitArmed,
@@ -1445,14 +1677,13 @@ fun MinimalGlassOverlay(
                                     )
                                 }
                                 if (onSearchOnlineSubtitles != null) {
-                                    val searchRowIdx = state.subtitleTracks.size + 1
                                     item(key = "sub-search-online") {
                                         GlassSheetRow(
                                             title = "Search Online Subtitles...",
                                             subtitle = "Download & load live",
                                             badges = listOf("ONLINE"),
                                             selected = false,
-                                            focused = sheetFocusIndex == searchRowIdx,
+                                            focused = sheetFocusIndex == subSearchRowIdx,
                                             onClick = {
                                                 sheetFocusIndex = 0
                                                 activeSheet = ActiveSheet.ONLINE_SUBTITLES
@@ -1460,6 +1691,93 @@ fun MinimalGlassOverlay(
                                                 bumpHud()
                                             }
                                         )
+                                    }
+                                }
+                                if (onRequestNextSrtCue != null) {
+                                    item(key = "sub-tap-sync") {
+                                        GlassSheetRow(
+                                            title = "Tap-to-Sync Subtitles",
+                                            subtitle = "Press OK when you hear the next line",
+                                            badges = listOf("SYNC"),
+                                            selected = false,
+                                            focused = sheetFocusIndex == subTapSyncRowIdx,
+                                            onClick = { startTapToSync() }
+                                        )
+                                    }
+                                }
+                                if (onTranslateSubtitles != null) {
+                                    item(key = "sub-ai-translate") {
+                                        val rowFocused = sheetFocusIndex == subAiTranslateRowIdx
+                                        Column(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .clip(RoundedCornerShape(12.dp))
+                                                .background(if (rowFocused) Color(0x33FFFFFF) else Color(0x14FFFFFF))
+                                                .border(
+                                                    width = if (rowFocused) 1.5.dp else 1.dp,
+                                                    color = if (rowFocused) Color.White else Color(0x22FFFFFF),
+                                                    shape = RoundedCornerShape(12.dp)
+                                                )
+                                                .padding(horizontal = 14.dp, vertical = 11.dp),
+                                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                                        ) {
+                                            Row(
+                                                modifier = Modifier.fillMaxWidth(),
+                                                horizontalArrangement = Arrangement.SpaceBetween,
+                                                verticalAlignment = Alignment.CenterVertically
+                                            ) {
+                                                Text(
+                                                    text = "AI Translate Subtitles →",
+                                                    color = Color.White,
+                                                    fontSize = 14.sp,
+                                                    fontWeight = if (rowFocused) FontWeight.SemiBold else FontWeight.Medium
+                                                )
+                                                if (isTranslatingSubtitles) {
+                                                    CircularProgressIndicator(
+                                                        color = Color.White,
+                                                        strokeWidth = 2.dp,
+                                                        modifier = Modifier.size(16.dp)
+                                                    )
+                                                }
+                                            }
+                                            Row(
+                                                modifier = Modifier.fillMaxWidth(),
+                                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                            ) {
+                                                AI_TRANSLATE_LANGS.forEachIndexed { pillIdx, (code, label) ->
+                                                    val pillFocused = rowFocused && aiTranslateLangIndex == pillIdx
+                                                    Box(
+                                                        modifier = Modifier
+                                                            .weight(1f)
+                                                            .clip(RoundedCornerShape(999.dp))
+                                                            .background(
+                                                                if (pillFocused) Color.White else Color(0x26FFFFFF)
+                                                            )
+                                                            .border(
+                                                                width = if (pillFocused) 1.5.dp else 1.dp,
+                                                                color = if (pillFocused) Color.White else Color(0x33FFFFFF),
+                                                                shape = RoundedCornerShape(999.dp)
+                                                            )
+                                                            .clickable(enabled = !isTranslatingSubtitles) {
+                                                                aiTranslateLangIndex = pillIdx
+                                                                triggerAiTranslate(code, label)
+                                                                bumpHud()
+                                                            }
+                                                            .padding(vertical = 6.dp),
+                                                        contentAlignment = Alignment.Center
+                                                    ) {
+                                                        Text(
+                                                            text = label,
+                                                            color = if (pillFocused) Color.Black else Color.White,
+                                                            fontSize = 11.sp,
+                                                            fontWeight = if (pillFocused) FontWeight.SemiBold else FontWeight.Medium,
+                                                            maxLines = 1,
+                                                            overflow = TextOverflow.Ellipsis
+                                                        )
+                                                    }
+                                                }
+                                            }
+                                        }
                                     }
                                 }
                             }
@@ -1590,25 +1908,76 @@ fun MinimalGlassOverlay(
                     }
                     ActiveSheet.CHAPTERS -> {
                         Column {
-                            Text("Chapters", color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text("Chapters", color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
+                                if (state.chapters.isEmpty() && aiChapters.isNotEmpty()) {
+                                    GlassBadge(text = "AI")
+                                }
+                            }
                             Spacer(modifier = Modifier.height(14.dp))
-                            GlassSheetList(focusIndex = sheetFocusIndex) {
-                                itemsIndexed(
-                                    items = state.chapters,
-                                    key = { idx, chap -> "chap-${chap.index}-$idx" }
-                                ) { idx, chap ->
-                                    val isCurrent = idx == currentChapterIdx
+                            when {
+                                resolvedChapters.isNotEmpty() -> {
+                                    GlassSheetList(focusIndex = sheetFocusIndex) {
+                                        itemsIndexed(
+                                            items = resolvedChapters,
+                                            key = { idx, chap -> "chap-${chap.index}-$idx" }
+                                        ) { idx, chap ->
+                                            val isCurrent = idx == currentChapterIdx
+                                            GlassSheetRow(
+                                                title = chap.title,
+                                                subtitle = formatTime(chap.timeSec),
+                                                badges = if (isCurrent) listOf("NOW") else emptyList(),
+                                                selected = isCurrent,
+                                                focused = sheetFocusIndex == idx,
+                                                onClick = {
+                                                    seekAbsoluteWithTracking(chap.timeSec)
+                                                    activeSheet = ActiveSheet.NONE
+                                                    bumpHud()
+                                                }
+                                            )
+                                        }
+                                    }
+                                }
+                                isGeneratingAiChapters -> {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth().padding(vertical = 18.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                                    ) {
+                                        CircularProgressIndicator(
+                                            color = Color.White,
+                                            strokeWidth = 2.dp,
+                                            modifier = Modifier.size(20.dp)
+                                        )
+                                        Text(
+                                            text = "Generating AI chapters...",
+                                            color = Color.White.copy(alpha = 0.78f),
+                                            fontSize = 14.sp
+                                        )
+                                    }
+                                }
+                                onGenerateAiChapters != null -> {
                                     GlassSheetRow(
-                                        title = chap.title,
-                                        subtitle = formatTime(chap.timeSec),
-                                        badges = if (isCurrent) listOf("NOW") else emptyList(),
-                                        selected = isCurrent,
-                                        focused = sheetFocusIndex == idx,
+                                        title = "✨ Generate AI Chapters",
+                                        subtitle = "Auto-detect key scenes & timestamps",
+                                        badges = listOf("AI"),
+                                        selected = false,
+                                        focused = sheetFocusIndex == 0,
                                         onClick = {
-                                            seekAbsoluteWithTracking(chap.timeSec)
-                                            activeSheet = ActiveSheet.NONE
+                                            onGenerateAiChapters()
                                             bumpHud()
                                         }
+                                    )
+                                }
+                                else -> {
+                                    Text(
+                                        text = "No chapters available",
+                                        color = Color.White.copy(alpha = 0.6f),
+                                        fontSize = 14.sp
                                     )
                                 }
                             }

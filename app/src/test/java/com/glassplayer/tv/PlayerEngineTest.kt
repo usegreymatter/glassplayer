@@ -453,4 +453,53 @@ class PlayerEngineTest {
         assertNull(parseGlassDeepLink("glassplayer://detail/movie"))
         assertNull(parseGlassDeepLink("glassplayer://detail/movie/157336/extra"))
     }
+
+    @Test fun computeTapSyncDelaySecHandlesOffsetsClampingAndRounding() {
+        // Positive offset: spoken after cue start -> delay subtitles forward
+        assertEquals(1.2, computeTapSyncDelaySec(cueStartSec = 100.0, currentPlaybackPosSec = 101.24), 0.0001)
+        assertEquals(1.3, computeTapSyncDelaySec(cueStartSec = 100.0, currentPlaybackPosSec = 101.26), 0.0001)
+
+        // Negative offset: spoken before cue start -> pull subtitles earlier
+        assertEquals(-2.4, computeTapSyncDelaySec(cueStartSec = 50.0, currentPlaybackPosSec = 47.62), 0.0001)
+        assertEquals(-2.5, computeTapSyncDelaySec(cueStartSec = 50.0, currentPlaybackPosSec = 47.54), 0.0001)
+
+        // Clamp to ±30.0s
+        assertEquals(30.0, computeTapSyncDelaySec(cueStartSec = 10.0, currentPlaybackPosSec = 75.0), 0.0001)
+        assertEquals(-30.0, computeTapSyncDelaySec(cueStartSec = 100.0, currentPlaybackPosSec = 40.0), 0.0001)
+
+        // Zero and near-zero normalized (no -0.0)
+        assertEquals(0.0, computeTapSyncDelaySec(cueStartSec = 20.0, currentPlaybackPosSec = 20.0), 0.0001)
+        assertEquals(0.0, computeTapSyncDelaySec(cueStartSec = 20.0, currentPlaybackPosSec = 19.98), 0.0001)
+
+        // Non-finite inputs -> 0.0
+        assertEquals(0.0, computeTapSyncDelaySec(Double.NaN, 10.0), 0.0001)
+        assertEquals(0.0, computeTapSyncDelaySec(10.0, Double.POSITIVE_INFINITY), 0.0001)
+    }
+
+    @Test fun effectiveChaptersPrefersEmbeddedAndFallsBackToAiChapters() {
+        val embedded = listOf(MediaChapter(0, "Opening", 0.0), MediaChapter(1, "Act 1", 90.0))
+        val ai = listOf(MediaChapter(0, "AI Scene 1", 0.0), MediaChapter(1, "AI Climax", 3600.0))
+
+        assertEquals(embedded, effectiveChapters(embedded, ai))
+        assertEquals(embedded, effectiveChapters(embedded, emptyList()))
+        assertEquals(ai, effectiveChapters(emptyList(), ai))
+        assertTrue(effectiveChapters(emptyList(), emptyList()).isEmpty())
+    }
+
+    @Test fun tempSubtitleSelectionAndLanguagePresenceMatchAliases() {
+        val forcedEn = MediaTrack(1, "sub", "English Forced", "eng", "srt", forced = true)
+        val fullEn = MediaTrack(2, "sub", "English", "eng", "srt", forced = false)
+        val ar = MediaTrack(3, "sub", "Arabic", "ara", "srt", forced = false)
+
+        assertEquals(fullEn, pickBestSubtitleTrackForTemp(listOf(forcedEn, fullEn, ar), "en"))
+        assertEquals(ar, pickBestSubtitleTrackForTemp(listOf(forcedEn, fullEn, ar), "ar"))
+        assertEquals(fullEn, pickBestSubtitleTrackForTemp(listOf(forcedEn, fullEn, ar), "fr"))
+        assertEquals(forcedEn, pickBestSubtitleTrackForTemp(listOf(forcedEn), "fr"))
+        assertNull(pickBestSubtitleTrackForTemp(emptyList(), "en"))
+
+        assertTrue(hasSubtitleTrackForLanguage(listOf(forcedEn, ar), "en"))
+        assertTrue(hasSubtitleTrackForLanguage(listOf(forcedEn, ar), "ar"))
+        assertFalse(hasSubtitleTrackForLanguage(listOf(forcedEn, ar), "es"))
+        assertFalse(hasSubtitleTrackForLanguage(emptyList(), "en"))
+    }
 }

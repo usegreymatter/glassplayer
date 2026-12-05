@@ -66,6 +66,13 @@ interface VoiceHubDelegate {
         titles: List<CuratedTitleQuery>,
         onlyInCloud: Boolean
     ): List<MediaItemMeta> = emptyList()
+
+    suspend fun answerMovieQuestionSoFar(
+        question: String,
+        activeMovie: ActiveMovieContext?
+    ): VoiceSessionState.ResolvedMovieAnswer? = null
+
+    suspend fun triggerWhatDidTheySay(): Boolean = false
 }
 
 /**
@@ -215,6 +222,8 @@ class VoiceSessionController(
                 is VoiceIntent.DiscoverProvider -> handleDiscoverProvider(intent)
                 is VoiceIntent.JumpToScene -> handleJumpToScene(intent, activeMovieContext, now)
                 is VoiceIntent.Recap -> handleRecap(intent, activeMovieContext, now)
+                is VoiceIntent.AskMovieSoFar -> handleAskMovieSoFar(intent, activeMovieContext, now)
+                is VoiceIntent.WhatDidTheySay -> handleWhatDidTheySay(now)
                 is VoiceIntent.Clarify -> {
                     synchronized(stateLock) {
                         if (generation.get() == myGen) appendTurn("assistant", intent.message, now)
@@ -487,6 +496,38 @@ class VoiceSessionController(
             season = intent.season,
             episode = intent.episode
         )
+    }
+
+    private suspend fun handleAskMovieSoFar(
+        intent: VoiceIntent.AskMovieSoFar,
+        activeMovieContext: ActiveMovieContext?,
+        nowMs: Long
+    ): VoiceSessionState {
+        synchronized(stateLock) { pendingDisambiguation = null }
+        if (activeMovieContext == null) {
+            val msg = "Play a movie or show first to ask about what's happened so far."
+            synchronized(stateLock) { appendTurn("assistant", msg, nowMs) }
+            return VoiceSessionState.Clarifying(msg, nowMs + sessionTtlMs)
+        }
+        val resolved = delegate.answerMovieQuestionSoFar(intent.question, activeMovieContext)
+        if (resolved == null) {
+            val msg = "I couldn't answer that about \"${activeMovieContext.title}\" right now."
+            synchronized(stateLock) { appendTurn("assistant", msg, nowMs) }
+            return VoiceSessionState.Clarifying(msg, nowMs + sessionTtlMs)
+        }
+        synchronized(stateLock) { appendTurn("assistant", resolved.answer, nowMs) }
+        return resolved
+    }
+
+    private suspend fun handleWhatDidTheySay(nowMs: Long): VoiceSessionState {
+        synchronized(stateLock) { pendingDisambiguation = null }
+        val triggered = delegate.triggerWhatDidTheySay()
+        if (triggered) {
+            return VoiceSessionState.Idle
+        }
+        val msg = "Play a video first so I can rewind and show what they just said."
+        synchronized(stateLock) { appendTurn("assistant", msg, nowMs) }
+        return VoiceSessionState.Clarifying(msg, nowMs + sessionTtlMs)
     }
 
     private fun expireIfStale(nowMs: Long) {

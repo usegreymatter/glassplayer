@@ -3,13 +3,19 @@ package com.glassplayer.tv.hub.voice
 import com.glassplayer.tv.MediaChapter
 import com.glassplayer.tv.hub.data.HubHttpClient
 import java.io.ByteArrayOutputStream
+import java.io.File
 import java.io.IOException
 import java.nio.charset.StandardCharsets
 import java.util.UUID
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
@@ -17,6 +23,16 @@ import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import org.json.JSONArray
 import org.json.JSONObject
+
+data class AiGeneratedChapter(
+    val title: String,
+    val startSec: Double
+)
+
+data class TasteDnaResult(
+    val rowTitle: String,
+    val titles: List<CuratedTitleQuery>
+)
 
 /**
  * OpenAI HTTP client for GlassPlayer Hub voice recognition, strict-JSON intent parsing,
@@ -323,6 +339,337 @@ class OpenAiVoiceClient(
         }
     }
 
+    /**
+     * Answers a viewer's question about what has happened SO FAR in a movie or episode,
+     * grounded strictly in dialogue up to [cutoffLabel] with zero future spoilers.
+     */
+    suspend fun answerMovieQuestionSoFar(
+        title: String,
+        question: String,
+        dialogueUpToNow: String,
+        cutoffLabel: String,
+        apiKey: String = apiKeyProvider(),
+        model: String = DEFAULT_INTENT_MODEL
+    ): Result<String> = withContext(Dispatchers.IO) {
+        try {
+            require(apiKey.isNotBlank()) { "OpenAI API key is empty" }
+            val cleanTitle = title.trim()
+            val cleanQuestion = question.trim()
+            require(cleanTitle.isNotEmpty()) { "Title is empty" }
+            require(cleanQuestion.isNotEmpty()) { "Question is empty" }
+
+            val systemPrompt = """
+                You are a strictly spoiler-free movie companion for GlassPlayer TV.
+                The viewer is currently at timestamp $cutoffLabel of "$cleanTitle".
+                CRITICAL RULE: NEVER mention, hint at, or reveal ANYTHING that happens after $cutoffLabel.
+                Answer the viewer's question concisely in 1 to 3 sentences using ONLY the provided dialogue so far.
+                If the dialogue so far does not reveal the answer yet, briefly say it hasn't been revealed yet as of $cutoffLabel without spoiling what comes later.
+            """.trimIndent()
+
+            val userPrompt = buildString {
+                appendLine("Title: $cleanTitle")
+                appendLine("Current Timestamp Cutoff: $cutoffLabel")
+                appendLine("Viewer Question: $cleanQuestion")
+                appendLine()
+                appendLine("Dialogue up to $cutoffLabel:")
+                appendLine(dialogueUpToNow.ifBlank { "(No dialogue available up to $cutoffLabel.)" })
+            }
+
+            val messages = JSONArray()
+                .put(JSONObject().put("role", "system").put("content", systemPrompt))
+                .put(JSONObject().put("role", "user").put("content", userPrompt))
+
+            val requestJson = JSONObject()
+                .put("model", model)
+                .put("temperature", 0.2)
+                .put("messages", messages)
+                .put("response_format", buildMovieAnswerResponseFormat())
+
+            val raw = postJson("$baseUrl/chat/completions", apiKey, requestJson)
+            val content = extractAssistantContent(raw)
+            val obj = JSONObject(content)
+            val answer = obj.optString("answer", "").trim()
+            if (answer.isEmpty()) {
+                Result.failure(OpenAiApiException(502, "Empty movie answer from OpenAI."))
+            } else {
+                Result.success(answer)
+            }
+        } catch (ce: CancellationException) {
+            throw ce
+        } catch (t: Throwable) {
+            Result.failure(t)
+        }
+    }
+
+    /**
+     * Translates a numbered `.srt` subtitle file into [targetLanguage] by chunking cues into
+     * batches of 40 and translating up to 4 batches concurrently via `gpt-4.1-mini`,
+     * preserving exact cue numbers and `HH:MM:SS,mmm --> HH:MM:SS,mmm` timecodes.
+     * Writes atomically via a `.tmp` file rename to [outputFile].
+     */
+    suspend fun translateSrtFile(
+        sourceSrt: File,
+        targetLanguage: String,
+        outputFile: File,
+        apiKey: String = apiKeyProvider(),
+        model: String = DEFAULT_INTENT_MODEL
+    ): Result<File> = withContext(Dispatchers.IO) {
+        try {
+            require(apiKey.isNotBlank()) { "OpenAI API key is empty" }
+            require(sourceSrt.isFile) { "Source SRT file does not exist: ${sourceSrt.absolutePath}" }
+            val cleanLang = targetLanguage.trim()
+            require(cleanLang.isNotEmpty()) { "Target language is empty" }
+
+            val rawSrt = sourceSrt.readText(StandardCharsets.UTF_8)
+            val cues = parseRawSrtCues(rawSrt)
+            if (cues.isEmpty()) {
+                return@withContext Result.failure(
+                    IllegalArgumentException("No valid SRT cues found in ${sourceSrt.name}")
+                )
+            }
+
+            val batches = cues.chunked(SRT_TRANSLATE_BATCH_SIZE)
+            val semaphore = Semaphore(SRT_TRANSLATE_MAX_CONCURRENCY)
+            val translatedBatches: List<List<RawSrtCue>> = coroutineScope {
+                batches.map { batch ->
+                    async(Dispatchers.IO) {
+                        semaphore.withPermit {
+                            val translatedLines = translateSrtBatch(
+                                batch = batch,
+                                targetLanguage = cleanLang,
+                                apiKey = apiKey,
+                                model = model
+                            )
+                            batch.mapIndexed { idx, cue ->
+                                val line = translatedLines.getOrNull(idx)
+                                    ?.takeIf { it.isNotBlank() }
+                                    ?: cue.text
+                                cue.copy(text = line)
+                            }
+                        }
+                    }
+                }.awaitAll()
+            }
+
+            val translatedSrt = translatedBatches
+                .flatten()
+                .joinToString("\n\n") { cue ->
+                    "${cue.index}\n${cue.timecodeLine}\n${cue.text}"
+                } + "\n"
+
+            outputFile.parentFile?.let { parent ->
+                if (!parent.exists()) parent.mkdirs()
+            }
+            val tmpFile = File(outputFile.parentFile, "${outputFile.name}.tmp")
+            tmpFile.writeText(translatedSrt, StandardCharsets.UTF_8)
+            if (!tmpFile.renameTo(outputFile)) {
+                outputFile.writeText(translatedSrt, StandardCharsets.UTF_8)
+                tmpFile.delete()
+            }
+            Result.success(outputFile)
+        } catch (ce: CancellationException) {
+            throw ce
+        } catch (t: Throwable) {
+            Result.failure(t)
+        }
+    }
+
+    private suspend fun translateSrtBatch(
+        batch: List<RawSrtCue>,
+        targetLanguage: String,
+        apiKey: String,
+        model: String
+    ): List<String> {
+        val inputArray = JSONArray()
+        batch.forEach { inputArray.put(it.text) }
+
+        val systemPrompt = """
+            You are a professional subtitle translator.
+            Translate every subtitle line in the input JSON array naturally and idiomatically into $targetLanguage.
+            CRITICAL RULES:
+            - Return a JSON object {"lines": [...]} with EXACTLY ${batch.size} strings, matching the input array order 1-to-1.
+            - Keep multi-line breaks (\n) natural for TV subtitles.
+            - Do NOT merge, split, skip, or add lines.
+            - Preserve speaker dashes (-) and formatting tags if present.
+        """.trimIndent()
+
+        val userPrompt = JSONObject().put("lines", inputArray).toString()
+
+        val messages = JSONArray()
+            .put(JSONObject().put("role", "system").put("content", systemPrompt))
+            .put(JSONObject().put("role", "user").put("content", userPrompt))
+
+        val requestJson = JSONObject()
+            .put("model", model)
+            .put("temperature", 0.2)
+            .put("messages", messages)
+            .put("response_format", buildSrtTranslationResponseFormat())
+
+        val raw = postJson("$baseUrl/chat/completions", apiKey, requestJson)
+        val content = extractAssistantContent(raw)
+        val obj = JSONObject(content)
+        val arr = obj.optJSONArray("lines")
+            ?: throw OpenAiApiException(502, "Translation response missing lines array.")
+
+        val out = ArrayList<String>(batch.size)
+        for (i in 0 until arr.length().coerceAtMost(batch.size)) {
+            out += arr.optString(i, "").trim()
+        }
+        return out
+    }
+
+    /**
+     * Generates 8–12 named, chronologically sorted AI auto-chapters for chapterless movies,
+     * clamped to `0.0..durationSec`.
+     */
+    suspend fun generateAiChapters(
+        title: String,
+        compactTranscript: String,
+        durationSec: Double,
+        apiKey: String = apiKeyProvider(),
+        model: String = DEFAULT_INTENT_MODEL
+    ): Result<List<AiGeneratedChapter>> = withContext(Dispatchers.IO) {
+        try {
+            require(apiKey.isNotBlank()) { "OpenAI API key is empty" }
+            val cleanTitle = title.trim()
+            require(cleanTitle.isNotEmpty()) { "Title is empty" }
+            require(compactTranscript.isNotBlank()) { "Transcript is empty" }
+
+            val maxSec = durationSec.coerceAtLeast(0.0)
+            val systemPrompt = """
+                You generate clean, spoiler-light chapter markers for a chapterless movie or episode on a 4K TV player.
+                Return 8 to 12 named chapters in chronological order covering the full runtime from opening to finale.
+                Each chapter title should be concise (2 to 5 words) and grounded in the provided timestamped transcript.
+                Each startSec MUST be within [0, ${maxSec.toInt()}].
+            """.trimIndent()
+
+            val userPrompt = buildString {
+                appendLine("Title: $cleanTitle")
+                appendLine("Duration: ${maxSec.toInt()}s (${formatTimestamp(maxSec)})")
+                appendLine()
+                appendLine("Transcript:")
+                appendLine(compactTranscript.take(52_000))
+            }
+
+            val messages = JSONArray()
+                .put(JSONObject().put("role", "system").put("content", systemPrompt))
+                .put(JSONObject().put("role", "user").put("content", userPrompt))
+
+            val requestJson = JSONObject()
+                .put("model", model)
+                .put("temperature", 0.2)
+                .put("messages", messages)
+                .put("response_format", buildAiChaptersResponseFormat())
+
+            val raw = postJson("$baseUrl/chat/completions", apiKey, requestJson)
+            val content = extractAssistantContent(raw)
+            val obj = JSONObject(content)
+            val arr = obj.optJSONArray("chapters") ?: JSONArray()
+            val chapters = buildList {
+                for (i in 0 until arr.length()) {
+                    val item = arr.optJSONObject(i) ?: continue
+                    val chTitle = item.optString("title", "").trim()
+                    val rawSec = item.optDouble("startSec", Double.NaN)
+                    if (chTitle.isEmpty() || rawSec.isNaN()) continue
+                    val clampedSec = if (maxSec > 0.0) rawSec.coerceIn(0.0, maxSec) else rawSec.coerceAtLeast(0.0)
+                    add(AiGeneratedChapter(title = chTitle, startSec = clampedSec))
+                }
+            }
+                .sortedBy { it.startSec }
+                .distinctBy { it.startSec.toLong() }
+                .take(12)
+
+            if (chapters.isEmpty()) {
+                Result.failure(OpenAiApiException(502, "AI chapters response contained no chapters."))
+            } else {
+                Result.success(chapters)
+            }
+        } catch (ce: CancellationException) {
+            throw ce
+        } catch (t: Throwable) {
+            Result.failure(t)
+        }
+    }
+
+    /**
+     * Generates a private "Taste DNA" personalized row title and 8–10 exact recommendations
+     * based on the viewer's finished, abandoned, watchlist, and hidden titles, strictly excluding
+     * already finished and hidden titles.
+     */
+    suspend fun generateTasteDnaRecommendations(
+        finishedTitles: List<String>,
+        abandonedTitles: List<String>,
+        watchlistTitles: List<String>,
+        hiddenTitles: List<String>,
+        apiKey: String = apiKeyProvider(),
+        model: String = DEFAULT_INTENT_MODEL
+    ): Result<TasteDnaResult> = withContext(Dispatchers.IO) {
+        try {
+            require(apiKey.isNotBlank()) { "OpenAI API key is empty" }
+
+            val systemPrompt = """
+                You are a private film & TV curator for GlassPlayer TV.
+                Analyze the viewer's Taste DNA from their finished titles (loved), abandoned titles (dropped early — avoid similar pacing/tone), watchlist titles (interested in), and hidden titles (explicitly disliked).
+                Return:
+                - rowTitle: A sharp, tailored 3-6 word Home row heading (e.g. "High-Concept Sci-Fi Tonight", "Slow-Burn Noir & Thrillers").
+                - titles: 8 to 10 exact, well-known movie or TV show recommendations with release year and media_type ("movie" or "tv").
+                CRITICAL RULE: NEVER include any title that appears in finishedTitles or hiddenTitles.
+            """.trimIndent()
+
+            val userPrompt = buildString {
+                appendLine("Finished titles (loved): ${finishedTitles.take(30).joinToString(", ").ifBlank { "(none)" }}")
+                appendLine("Abandoned early (avoid vibe): ${abandonedTitles.take(20).joinToString(", ").ifBlank { "(none)" }}")
+                appendLine("Watchlist (interested in): ${watchlistTitles.take(20).joinToString(", ").ifBlank { "(none)" }}")
+                appendLine("Hidden / excluded (NEVER recommend): ${hiddenTitles.take(30).joinToString(", ").ifBlank { "(none)" }}")
+            }
+
+            val messages = JSONArray()
+                .put(JSONObject().put("role", "system").put("content", systemPrompt))
+                .put(JSONObject().put("role", "user").put("content", userPrompt))
+
+            val requestJson = JSONObject()
+                .put("model", model)
+                .put("temperature", 0.4)
+                .put("messages", messages)
+                .put("response_format", buildTasteDnaResponseFormat())
+
+            val raw = postJson("$baseUrl/chat/completions", apiKey, requestJson)
+            val content = extractAssistantContent(raw)
+            val obj = JSONObject(content)
+            val rowTitle = obj.optString("rowTitle", "").trim().ifEmpty { "For You Tonight" }
+
+            val excludedNormalized = (finishedTitles + hiddenTitles)
+                .map { normalizeTitleKey(it) }
+                .filter { it.isNotEmpty() }
+                .toSet()
+
+            val arr = obj.optJSONArray("titles") ?: JSONArray()
+            val titles = buildList {
+                for (i in 0 until arr.length()) {
+                    val item = arr.optJSONObject(i) ?: continue
+                    val t = item.optString("title", "").trim()
+                    if (t.isEmpty()) continue
+                    if (normalizeTitleKey(t) in excludedNormalized) continue
+                    val yr = if (item.isNull("year")) null else item.optInt("year")
+                    val mt = item.optString("media_type", "movie").lowercase().let {
+                        if (it == "tv") "tv" else "movie"
+                    }
+                    add(CuratedTitleQuery(title = t, year = yr, mediaType = mt))
+                }
+            }.distinctBy { normalizeTitleKey(it.title) }.take(10)
+
+            if (titles.isEmpty()) {
+                Result.failure(OpenAiApiException(502, "Taste DNA response contained no recommendations."))
+            } else {
+                Result.success(TasteDnaResult(rowTitle = rowTitle, titles = titles))
+            }
+        } catch (ce: CancellationException) {
+            throw ce
+        } catch (t: Throwable) {
+            Result.failure(t)
+        }
+    }
+
     override suspend fun matchSceneFromChapters(
         movieTitle: String,
         year: Int?,
@@ -534,6 +881,8 @@ class OpenAiVoiceClient(
         appendLine("- discover_provider: User wants to browse/filter by streaming provider OR by vibe/mood/constraints even without a provider (e.g. 'Show me sci-fi movies on Apple TV+', '90-minute sci-fi thriller from the 2010s', 'best Korean thrillers on Netflix'). Populate providerHint (or null/'All' if none named), genre (comma-separated if multiple), maxRuntimeMin, minYear, maxYear, originalLanguage (2-letter ISO code like 'ko', 'ja', 'es', 'fr'), and mediaType.")
         appendLine("- jump_to_scene: User is currently watching a movie/show and asks to jump to a scene (e.g. 'Jump to the Council of Elrond', 'Take me to the docking scene').")
         appendLine("- recap: User asks for a spoiler-free recap / catch-up (e.g. 'catch me up', 'recap this show', 'recap Severance before season 2'). Populate query (if a title is named, else null for currently playing), and optional season/episode.")
+        appendLine("- ask_movie_so_far: User is currently watching a movie/show and asks a plot/character question about what has happened so far (e.g. 'Why is he mad at Strauss?', 'Who is that guy?', 'What just happened?'). Populate question with the exact question.")
+        appendLine("- what_did_they_say: User missed a line of dialogue and wants a quick rewind with subtitles (e.g. 'What did they just say?', 'Repeat that', 'Say that again').")
         appendLine("- clarify: Utterance is incomplete or unclear and needs a short helpful question.")
         appendLine("Rules:")
         appendLine("- If disambiguation candidates are active and the user says a refinement like 'No, the animated one', return disambiguate_choice with the matching 0-based choiceIndex (if clearly identified) AND refinement text.")
@@ -592,6 +941,8 @@ class OpenAiVoiceClient(
                             .put("discover_provider")
                             .put("jump_to_scene")
                             .put("recap")
+                            .put("ask_movie_so_far")
+                            .put("what_did_they_say")
                             .put("clarify")
                     )
             )
@@ -630,6 +981,7 @@ class OpenAiVoiceClient(
             .put("originalLanguage", stringOrNull)
             .put("season", intOrNull)
             .put("episode", intOrNull)
+            .put("question", stringOrNull)
             .put("clarifyMessage", stringOrNull)
 
         val required = JSONArray()
@@ -654,6 +1006,7 @@ class OpenAiVoiceClient(
             .put("originalLanguage")
             .put("season")
             .put("episode")
+            .put("question")
             .put("clarifyMessage")
 
         val schema = JSONObject()
@@ -759,6 +1112,125 @@ class OpenAiVoiceClient(
                 "json_schema",
                 JSONObject()
                     .put("name", "explain_ending")
+                    .put("strict", true)
+                    .put("schema", rootSchema)
+            )
+    }
+
+    private fun buildMovieAnswerResponseFormat(): JSONObject {
+        val rootSchema = JSONObject()
+            .put("type", "object")
+            .put("additionalProperties", false)
+            .put(
+                "properties",
+                JSONObject().put("answer", JSONObject().put("type", "string"))
+            )
+            .put("required", JSONArray().put("answer"))
+
+        return JSONObject()
+            .put("type", "json_schema")
+            .put(
+                "json_schema",
+                JSONObject()
+                    .put("name", "movie_answer_so_far")
+                    .put("strict", true)
+                    .put("schema", rootSchema)
+            )
+    }
+
+    private fun buildSrtTranslationResponseFormat(): JSONObject {
+        val rootSchema = JSONObject()
+            .put("type", "object")
+            .put("additionalProperties", false)
+            .put(
+                "properties",
+                JSONObject().put(
+                    "lines",
+                    JSONObject()
+                        .put("type", "array")
+                        .put("items", JSONObject().put("type", "string"))
+                )
+            )
+            .put("required", JSONArray().put("lines"))
+
+        return JSONObject()
+            .put("type", "json_schema")
+            .put(
+                "json_schema",
+                JSONObject()
+                    .put("name", "srt_translation_batch")
+                    .put("strict", true)
+                    .put("schema", rootSchema)
+            )
+    }
+
+    private fun buildAiChaptersResponseFormat(): JSONObject {
+        val itemProps = JSONObject()
+            .put("title", JSONObject().put("type", "string"))
+            .put("startSec", JSONObject().put("type", "number"))
+        val itemSchema = JSONObject()
+            .put("type", "object")
+            .put("additionalProperties", false)
+            .put("properties", itemProps)
+            .put("required", JSONArray().put("title").put("startSec"))
+
+        val rootSchema = JSONObject()
+            .put("type", "object")
+            .put("additionalProperties", false)
+            .put(
+                "properties",
+                JSONObject().put(
+                    "chapters",
+                    JSONObject().put("type", "array").put("items", itemSchema)
+                )
+            )
+            .put("required", JSONArray().put("chapters"))
+
+        return JSONObject()
+            .put("type", "json_schema")
+            .put(
+                "json_schema",
+                JSONObject()
+                    .put("name", "ai_chapters")
+                    .put("strict", true)
+                    .put("schema", rootSchema)
+            )
+    }
+
+    private fun buildTasteDnaResponseFormat(): JSONObject {
+        val intOrNull = JSONObject().put("type", JSONArray().put("integer").put("null"))
+        val itemProps = JSONObject()
+            .put("title", JSONObject().put("type", "string"))
+            .put("year", intOrNull)
+            .put(
+                "media_type",
+                JSONObject()
+                    .put("type", "string")
+                    .put("enum", JSONArray().put("movie").put("tv"))
+            )
+        val itemSchema = JSONObject()
+            .put("type", "object")
+            .put("additionalProperties", false)
+            .put("properties", itemProps)
+            .put("required", JSONArray().put("title").put("year").put("media_type"))
+
+        val rootSchema = JSONObject()
+            .put("type", "object")
+            .put("additionalProperties", false)
+            .put(
+                "properties",
+                JSONObject()
+                    .put("rowTitle", JSONObject().put("type", "string"))
+                    .put("titles", JSONObject().put("type", "array").put("items", itemSchema))
+            )
+            .put("required", JSONArray().put("rowTitle").put("titles"))
+
+        return JSONObject()
+            .put("type", "json_schema")
+            .put(
+                "json_schema",
+                JSONObject()
+                    .put("name", "taste_dna_recommendations")
                     .put("strict", true)
                     .put("schema", rootSchema)
             )
@@ -888,6 +1360,12 @@ class OpenAiVoiceClient(
                     episode = optNullableInt("episode")
                 )
             }
+            "ask_movie_so_far" -> {
+                val question = optNullableString("question") ?: optNullableString("query")
+                    ?: return VoiceIntent.Clarify("What would you like to ask about this movie so far?")
+                VoiceIntent.AskMovieSoFar(question = question)
+            }
+            "what_did_they_say" -> VoiceIntent.WhatDidTheySay
             else -> VoiceIntent.Clarify(
                 optNullableString("clarifyMessage") ?: "Sorry, I didn't catch that. Try saying a movie title."
             )
@@ -984,6 +1462,79 @@ class OpenAiVoiceClient(
         const val DEFAULT_TRANSCRIBE_MODEL = "gpt-4o-mini-transcribe"
         const val DEFAULT_INTENT_MODEL = "gpt-4.1-mini"
         const val MIN_WAV_BYTES = 44 + 3200 // 44-byte RIFF header + >= 100ms of 16kHz 16-bit mono PCM
+        const val SRT_TRANSLATE_BATCH_SIZE = 40
+        const val SRT_TRANSLATE_MAX_CONCURRENCY = 4
+
+        private val RAW_SRT_TIMECODE_REGEX = Regex(
+            """^\d{1,2}:\d{2}:\d{2}[,.]\d{1,3}\s*-->\s*\d{1,2}:\d{2}:\d{2}[,.]\d{1,3}.*$"""
+        )
+        private val RAW_SRT_INDEX_REGEX = Regex("""^\d+$""")
+
+        internal data class RawSrtCue(
+            val index: Int,
+            val timecodeLine: String,
+            val text: String
+        )
+
+        internal fun parseRawSrtCues(srtText: String): List<RawSrtCue> {
+            if (srtText.isBlank()) return emptyList()
+            val normalized = srtText.replace("\r\n", "\n").replace("\r", "\n").removePrefix("\uFEFF")
+            val lines = normalized.split('\n')
+            val cues = ArrayList<RawSrtCue>()
+
+            var pendingIndex: Int? = null
+            var curIndex = 0
+            var curTimecode: String? = null
+            val curTextLines = mutableListOf<String>()
+
+            fun flushCue(dropTrailingIndex: Boolean): Int? {
+                var carriedIndex: Int? = null
+                if (curTimecode != null) {
+                    if (dropTrailingIndex && curTextLines.isNotEmpty() && RAW_SRT_INDEX_REGEX.matches(curTextLines.last().trim())) {
+                        carriedIndex = curTextLines.removeAt(curTextLines.lastIndex).trim().toIntOrNull()
+                    }
+                    val joined = curTextLines.joinToString("\n").trim()
+                    if (joined.isNotEmpty()) {
+                        cues += RawSrtCue(
+                            index = if (curIndex > 0) curIndex else cues.size + 1,
+                            timecodeLine = curTimecode!!,
+                            text = joined
+                        )
+                    }
+                }
+                curIndex = 0
+                curTimecode = null
+                curTextLines.clear()
+                return carriedIndex
+            }
+
+            for (rawLine in lines) {
+                val trimmed = rawLine.trim()
+                if (trimmed.isEmpty()) {
+                    flushCue(dropTrailingIndex = false)
+                    pendingIndex = null
+                    continue
+                }
+                if (RAW_SRT_TIMECODE_REGEX.matches(trimmed)) {
+                    val carried = flushCue(dropTrailingIndex = true)
+                    curIndex = carried ?: pendingIndex ?: (cues.size + 1)
+                    pendingIndex = null
+                    curTimecode = trimmed
+                } else if (curTimecode != null) {
+                    curTextLines += rawLine.trimEnd()
+                } else if (RAW_SRT_INDEX_REGEX.matches(trimmed)) {
+                    pendingIndex = trimmed.toIntOrNull()
+                }
+            }
+            flushCue(dropTrailingIndex = false)
+            return cues
+        }
+
+        private fun normalizeTitleKey(raw: String): String =
+            raw.lowercase()
+                .replace(Regex("[^a-z0-9\\s]"), " ")
+                .replace(Regex("\\s+"), " ")
+                .trim()
 
         const val DEFAULT_TRANSCRIPTION_PROMPT =
             "Voice commands for movies, TV shows, streaming services (Netflix, Apple TV+, Disney+, Prime Video, Max), " +

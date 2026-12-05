@@ -131,12 +131,14 @@ class StreamScraperClient(
     suspend fun fetchAndRankMovieStreams(
         imdbId: String,
         tvSupportsDolbyVision: Boolean = false,
-        hideCamStreams: Boolean = false
+        hideCamStreams: Boolean = false,
+        preferredAudioLang: String = "en"
     ): List<RankedStream> =
         StreamRanker.rank(
             fetchMovieStreams(imdbId),
             tvSupportsDolbyVision = tvSupportsDolbyVision,
-            hideCamStreams = hideCamStreams
+            hideCamStreams = hideCamStreams,
+            preferredAudioLang = preferredAudioLang
         )
 
     suspend fun fetchAndRankEpisodeStreams(
@@ -144,12 +146,14 @@ class StreamScraperClient(
         season: Int,
         episode: Int,
         tvSupportsDolbyVision: Boolean = false,
-        hideCamStreams: Boolean = false
+        hideCamStreams: Boolean = false,
+        preferredAudioLang: String = "en"
     ): List<RankedStream> =
         StreamRanker.rank(
             fetchEpisodeStreams(imdbId, season, episode),
             tvSupportsDolbyVision = tvSupportsDolbyVision,
-            hideCamStreams = hideCamStreams
+            hideCamStreams = hideCamStreams,
+            preferredAudioLang = preferredAudioLang
         )
 
     private suspend fun fetchFromAllAddons(path: String): List<ScraperStream> = coroutineScope {
@@ -323,7 +327,8 @@ class StreamScraperClient(
             Regex("\\b(ITA|ITALIAN)\\b", RegexOption.IGNORE_CASE) to "it",
             Regex("\\b(ARA|ARABIC)\\b", RegexOption.IGNORE_CASE) to "ar",
             Regex("\\b(JPN|JAPANESE)\\b", RegexOption.IGNORE_CASE) to "ja",
-            Regex("\\b(KOR|KOREAN)\\b", RegexOption.IGNORE_CASE) to "ko"
+            Regex("\\b(KOR|KOREAN)\\b", RegexOption.IGNORE_CASE) to "ko",
+            Regex("\\b(HIN|HINDI)\\b", RegexOption.IGNORE_CASE) to "hi"
         )
 
         fun deduplicateStreams(streams: List<ScraperStream>): List<ScraperStream> {
