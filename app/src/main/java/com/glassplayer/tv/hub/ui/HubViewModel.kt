@@ -3543,7 +3543,7 @@ class HubViewModel(context: Context) {
                     processVoiceTranscript(transcript, resolvedMovie)
                 }
                 is VoiceAudioCapture.CaptureResult.FallbackToSpeechRecognizer -> {
-                    _speechFallbackNonce.update { it + 1 }
+                    launchHeadlessSpeechFallback()
                 }
                 is VoiceAudioCapture.CaptureResult.Failed -> {
                     showToast(captureResult.message)
@@ -3558,19 +3558,14 @@ class HubViewModel(context: Context) {
         chapters: List<MediaChapter> = emptyList(),
         srtPath: String? = null
     ) {
-        if (!keyStore.getCredentials().hasOpenAiKey) {
-            showToast("Add an OpenAI API key in Settings to use Smart Voice.")
-            navigateTo(HubRoute.Settings)
-            return
-        }
-        voiceCaptureJob?.cancel()
-        val (resolvedMovie, resolvedChapters, resolvedSrt) = resolveLiveVoiceContext(activeMovie, chapters, srtPath)
-        lastVoiceMovieContext = resolvedMovie
-        activePlayerChapters = resolvedChapters
-        activePlayerSrtPath = resolvedSrt
+        // Always try OpenAI Audio (gpt-4o-mini-transcribe) first; automatically falls back to
+        // headless Android SpeechRecognizer if the BLE remote mic delivers zero AudioRecord frames.
+        startVoiceCapture(activeMovie = activeMovie, chapters = chapters, srtPath = srtPath)
+    }
 
-        // Prefer headless Android SpeechRecognizer so our own Minimal Glass VoiceOverlay renders
-        // cleanly (zero white Google Katniss box covering the top bar) and auto-submits on silence.
+    private fun launchHeadlessSpeechFallback() {
+        // Headless Android SpeechRecognizer fallback with generous 3s silence patience so our
+        // Minimal Glass VoiceOverlay stays clean (zero white Google Katniss box).
         scope.launch(Dispatchers.Main.immediate) {
             destroyAndroidSpeechRecognizer()
             if (!SpeechRecognizer.isRecognitionAvailable(appContext)) {
@@ -3635,6 +3630,8 @@ class HubViewModel(context: Context) {
                 putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
                 putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
                 putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1)
+                putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, 2_800L)
+                putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS, 2_200L)
                 putExtra(RecognizerIntent.EXTRA_CALLING_PACKAGE, appContext.packageName)
             }
             runCatching { recognizer.startListening(intent) }.onFailure {

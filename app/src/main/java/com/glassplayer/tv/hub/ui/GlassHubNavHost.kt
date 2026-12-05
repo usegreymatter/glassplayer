@@ -197,17 +197,6 @@ fun GlassHubNavHost(
 
     fun launchVoice(activeMovie: ActiveMovieContext? = null, chapters: List<MediaChapter> = emptyList()) {
         val activeSession = (route as? HubRoute.Player)?.session
-        val isAndroidTv = context.packageManager.hasSystemFeature(PackageManager.FEATURE_LEANBACK)
-        if (isAndroidTv) {
-            // Android TV / Google TV Bluetooth remote mics wake reliably via native RecognizerIntent,
-            // then hand the exact transcript directly to our OpenAI gpt-4.1-mini Smart Brain.
-            viewModel.prepareAndLaunchSystemVoice(
-                activeMovie = activeMovie,
-                chapters = chapters,
-                srtPath = activeSession?.subtitleSrtFilePath
-            )
-            return
-        }
         val granted = ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) ==
             PackageManager.PERMISSION_GRANTED
         if (granted) {

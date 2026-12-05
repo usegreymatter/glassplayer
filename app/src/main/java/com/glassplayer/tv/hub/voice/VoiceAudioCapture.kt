@@ -66,26 +66,8 @@ class VoiceAudioCapture(
         val chunkSamples = SAMPLE_RATE_HZ / 25
         val bufferBytes = maxOf(minBuf * 2, chunkSamples * BYTES_PER_SAMPLE * 4)
 
-        val recorder = try {
-            AudioRecord(
-                MediaRecorder.AudioSource.VOICE_RECOGNITION,
-                SAMPLE_RATE_HZ,
-                AudioFormat.CHANNEL_IN_MONO,
-                AudioFormat.ENCODING_PCM_16BIT,
-                bufferBytes
-            )
-        } catch (e: SecurityException) {
-            return@withContext CaptureResult.Failed("RECORD_AUDIO permission not granted")
-        } catch (e: Exception) {
-            return@withContext CaptureResult.FallbackToSpeechRecognizer(
-                "AudioRecord init failed: ${e.message ?: e.javaClass.simpleName}"
-            )
-        }
-
-        if (recorder.state != AudioRecord.STATE_INITIALIZED) {
-            recorder.release()
-            return@withContext CaptureResult.FallbackToSpeechRecognizer("AudioRecord failed to initialize")
-        }
+        var recorder = createRecorder(bufferBytes)
+            ?: return@withContext CaptureResult.FallbackToSpeechRecognizer("AudioRecord failed to initialize")
 
         val pcmOut = ByteArrayOutputStream(SAMPLE_RATE_HZ * BYTES_PER_SAMPLE * 4)
         val readBuf = ShortArray(chunkSamples)
@@ -94,6 +76,7 @@ class VoiceAudioCapture(
         var speechStarted = false
         var lastSpeechMs = startMs
         var peakRms = 0.0
+        var routeRetries = 0
 
         try {
             recorder.startRecording()
@@ -110,6 +93,23 @@ class VoiceAudioCapture(
                 val sinceStartMs = nowMs - startMs
 
                 if (readCount < 0) {
+                    // On Google TV Streamer, waking the Bluetooth voice remote triggers
+                    // restoreRecord_l / ERROR_DEAD_OBJECT once as audio re-routes from AMIC -> BLE.
+                    // Recreate AudioRecord transparently so we stay on OpenAI Audio transcription!
+                    if (routeRetries < MAX_ROUTE_RETRIES && sinceStartMs < zeroFrameWatchdogMs) {
+                        routeRetries++
+                        runCatching { recorder.stop() }
+                        runCatching { recorder.release() }
+                        Thread.sleep(120)
+                        val next = createRecorder(bufferBytes)
+                        if (next != null) {
+                            recorder = next
+                            recorder.startRecording()
+                            if (recorder.recordingState == AudioRecord.RECORDSTATE_RECORDING) {
+                                continue
+                            }
+                        }
+                    }
                     return@withContext CaptureResult.FallbackToSpeechRecognizer(
                         "AudioRecord read error ($readCount)"
                     )
@@ -187,16 +187,39 @@ class VoiceAudioCapture(
         )
     }
 
+    @SuppressLint("MissingPermission")
+    private fun createRecorder(bufferBytes: Int): AudioRecord? {
+        val sources = intArrayOf(
+            MediaRecorder.AudioSource.VOICE_RECOGNITION,
+            MediaRecorder.AudioSource.MIC
+        )
+        for (source in sources) {
+            val rec = runCatching {
+                AudioRecord(
+                    source,
+                    SAMPLE_RATE_HZ,
+                    AudioFormat.CHANNEL_IN_MONO,
+                    AudioFormat.ENCODING_PCM_16BIT,
+                    bufferBytes
+                )
+            }.getOrNull() ?: continue
+            if (rec.state == AudioRecord.STATE_INITIALIZED) return rec
+            runCatching { rec.release() }
+        }
+        return null
+    }
+
     companion object {
         const val SAMPLE_RATE_HZ = 16_000
         const val CHANNEL_COUNT = 1
         const val BITS_PER_SAMPLE = 16
         const val BYTES_PER_SAMPLE = BITS_PER_SAMPLE / 8
         const val MIN_CAPTURE_MS = 250L
-        const val SILENCE_VAD_MS = 600L
+        const val SILENCE_VAD_MS = 1_350L
         const val SILENCE_TRIM_PADDING_MS = 150
-        const val MAX_CAPTURE_MS = 12_000L
-        const val ZERO_FRAME_WATCHDOG_MS = 400L
+        const val MAX_CAPTURE_MS = 14_000L
+        const val ZERO_FRAME_WATCHDOG_MS = 1_800L
+        const val MAX_ROUTE_RETRIES = 2
         const val DEFAULT_RMS_THRESHOLD = 450.0
 
         /**
