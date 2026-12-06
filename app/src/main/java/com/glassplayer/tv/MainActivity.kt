@@ -45,14 +45,19 @@ import androidx.core.graphics.ColorUtils
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
+import com.glassplayer.tv.hub.data.LanConfigServer
+import com.glassplayer.tv.hub.data.NowPlayingSnapshot
+import com.glassplayer.tv.hub.data.SecureKeyStore
 import com.glassplayer.tv.hub.ui.GlassHubNavHost
 import com.glassplayer.tv.hub.ui.HubPlaybackSession
 import com.glassplayer.tv.hub.ui.HubViewModel
 import com.glassplayer.tv.hub.voice.ActiveMovieContext
 import com.glassplayer.tv.hub.voice.MediaKind
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.withContext
 import kotlin.coroutines.resume
 
 class MainActivity : ComponentActivity() {
@@ -154,13 +159,8 @@ class MainActivity : ComponentActivity() {
             intent?.getStringExtra("org.videolan.vlc.title")
         ).map { cleanTitle(it) }.firstOrNull { it.isNotBlank() }.orEmpty()
 
-        val startPosMs = when {
-            intent?.hasExtra("position") == true -> {
-                val asInt = intent.getIntExtra("position", -1)
-                if (asInt > 0) asInt.toLong() else intent.getLongExtra("position", 0L)
-            }
-            else -> 0L
-        }
+        @Suppress("DEPRECATION")
+        val startPosMs = (intent?.extras?.get("position") as? Number)?.toLong()?.coerceAtLeast(0L) ?: 0L
 
         val subs = mutableListOf<String>()
         intent?.getStringExtra("subtitles_location")?.let { subs.add(it) }
@@ -179,9 +179,66 @@ class MainActivity : ComponentActivity() {
                     val request = remember(mediaUrl) {
                         MediaRequest(mediaUrl, title, mimeType, subs.distinct())
                     }
+                    var extBridge by remember(mediaUrl) { mutableStateOf<LivePlayerBridge?>(null) }
+                    DisposableEffect(mediaUrl) {
+                        val existingHub = activeHubViewModel
+                        val server = if (existingHub == null) {
+                            runCatching {
+                                LanConfigServer(
+                                    keyStore = SecureKeyStore(applicationContext),
+                                    nowPlayingProvider = {
+                                        val b = extBridge ?: return@LanConfigServer null
+                                        NowPlayingSnapshot(
+                                            title = title.ifBlank { "Playing" },
+                                            subtitle = "External Stream",
+                                            positionMs = b.getPositionMs().coerceAtLeast(0L),
+                                            durationMs = b.getDurationMs().coerceAtLeast(0L),
+                                            isPaused = b.isPaused(),
+                                            nightMode = b.isNightMode()
+                                        )
+                                    },
+                                    onRemoteCommand = { cmd, value ->
+                                        val b = extBridge ?: return@LanConfigServer Result.failure(
+                                            IllegalStateException("Nothing is playing on TV")
+                                        )
+                                        when (cmd.lowercase()) {
+                                            "play_pause" -> {
+                                                withContext(Dispatchers.Main.immediate) { b.togglePause() }
+                                                Result.success("Toggled playback")
+                                            }
+                                            "seek_rel" -> {
+                                                val deltaSec = value?.toLongOrNull() ?: 0L
+                                                withContext(Dispatchers.Main.immediate) { b.seekRelativeMs(deltaSec * 1000L) }
+                                                Result.success("Seeked ${if (deltaSec >= 0) "+" else ""}${deltaSec}s")
+                                            }
+                                            "what_said" -> {
+                                                withContext(Dispatchers.Main.immediate) { b.triggerWhatDidTheySay() }
+                                                Result.success("Rewound 10s with subtitles")
+                                            }
+                                            "night_mode" -> {
+                                                withContext(Dispatchers.Main.immediate) { b.toggleNightMode() }
+                                                Result.success("Toggled Night Mode")
+                                            }
+                                            else -> Result.failure(IllegalArgumentException("Unsupported command: $cmd"))
+                                        }
+                                    }
+                                ).also { it.start() }
+                            }.getOrNull()
+                        } else {
+                            null
+                        }
+                        onDispose {
+                            existingHub?.setLivePlayerBridge(null)
+                            server?.stop()
+                        }
+                    }
                     PlayerScreen(
                         request = request,
                         startPosMs = startPosMs,
+                        onLivePlayerBridgeChanged = { bridge ->
+                            extBridge = bridge
+                            activeHubViewModel?.setLivePlayerBridge(bridge)
+                        },
                         onExitEngine = { engine -> finishWithProgress(engine) }
                     )
                 } else {

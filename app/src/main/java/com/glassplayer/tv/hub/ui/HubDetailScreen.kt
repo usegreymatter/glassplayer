@@ -84,7 +84,7 @@ fun HubDetailScreen(
     onOpenSimilar: (MediaItemMeta) -> Unit
 ) {
     val meta = state.meta ?: return
-    var showStreamPicker by remember { mutableStateOf(false) }
+    var showStreamPicker by remember { mutableStateOf(true) }
     var showOrderQrModal by remember { mutableStateOf(false) }
     var showEndingModal by remember { mutableStateOf(false) }
     var endingSpoilerConfirmed by remember { mutableStateOf(false) }
@@ -358,7 +358,7 @@ fun HubDetailScreen(
                             )
 
                             HubGlassPill(
-                                label = if (showStreamPicker) "Hide Streams" else "Streams (${state.rankedStreams.size})",
+                                label = if (showStreamPicker) "Hide Sources (${state.rankedStreams.size})" else "Sources (${state.rankedStreams.size})",
                                 icon = Icons.Rounded.HighQuality,
                                 selected = showStreamPicker,
                                 onClick = { showStreamPicker = !showStreamPicker },
@@ -494,20 +494,42 @@ fun HubDetailScreen(
             if (showStreamPicker) {
                 item(key = "stream_picker_header") {
                     Row(
+                        modifier = Modifier.fillMaxWidth(),
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        horizontalArrangement = Arrangement.SpaceBetween
                     ) {
-                        Text(
-                            text = "Available Streams · Ranked for Your TV",
-                            color = Color.White,
-                            fontSize = 18.sp,
-                            fontWeight = FontWeight.SemiBold
-                        )
-                        if (state.isLoadingStreams) {
-                            CircularProgressIndicator(
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            Text(
+                                text = "Available Sources · Ranked for Your TV",
                                 color = Color.White,
-                                strokeWidth = 2.dp,
-                                modifier = Modifier.size(16.dp)
+                                fontSize = 18.sp,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                            if (state.rankedStreams.isNotEmpty()) {
+                                HubBadge(
+                                    text = "${state.rankedStreams.size} found",
+                                    tint = Color(0x24FFFFFF),
+                                    textColor = HubTokens.TextSecondary
+                                )
+                            }
+                            if (state.isLoadingStreams) {
+                                CircularProgressIndicator(
+                                    color = Color.White,
+                                    strokeWidth = 2.dp,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                            }
+                        }
+                        if (state.rankedStreams.isNotEmpty()) {
+                            Text(
+                                text = "SIZE",
+                                color = HubTokens.TextMuted,
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                modifier = Modifier.padding(end = 18.dp)
                             )
                         }
                     }
@@ -527,9 +549,10 @@ fun HubDetailScreen(
                 } else {
                     itemsIndexed(
                         state.rankedStreams.take(15),
-                        key = { _, it -> "${it.stream.infoHash}_${it.stream.fileIdx}_${it.stream.source}" }
+                        key = { idx, it -> "${idx}_${it.stream.infoHash}_${it.stream.directUrl?.hashCode() ?: 0}_${it.stream.fileIdx}" }
                     ) { idx, ranked ->
                         StreamRowCard(
+                            rankIndex = idx + 1,
                             ranked = ranked,
                             isBestMatch = idx == 0,
                             tvSupportsDolbyVision = tvSupportsDolbyVision,
@@ -1138,6 +1161,7 @@ private fun CastMemberCard(
 
 @Composable
 private fun StreamRowCard(
+    rankIndex: Int = 1,
     ranked: RankedStream,
     isBestMatch: Boolean = false,
     tvSupportsDolbyVision: Boolean = false,
@@ -1147,21 +1171,38 @@ private fun StreamRowCard(
     var focused by remember { mutableStateOf(false) }
     val s = ranked.stream
     val isDvOnly = s.hdrTag.equals("DV", ignoreCase = true)
-    val (headline, secondary) = remember(ranked, tvSupportsDolbyVision) {
+    val (headline, _) = remember(ranked, tvSupportsDolbyVision) {
         StreamRanker.formatStreamHeadline(ranked, tvSupportsDolbyVision)
     }
+    val sizeStr = remember(s.sizeBytes) { formatFileSize(s.sizeBytes) }
+    val cleanFileLine = remember(s.filename, s.title) {
+        s.filename?.takeIf { it.isNotBlank() }
+            ?: s.title.lineSequence().firstOrNull()?.trim().orEmpty()
+    }
+    val isRemux = ranked.badges.any { it.equals("REMUX", ignoreCase = true) }
+    val isUpscale = ranked.badges.any { it.equals("Upscale", ignoreCase = true) }
 
     Row(
         modifier = Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(14.dp))
-            .background(if (focused) HubTokens.GlassFillFocused else HubTokens.GlassFill)
+            .background(
+                when {
+                    focused -> HubTokens.GlassFillFocused
+                    isBestMatch && !ranked.isCam -> Color(0x1A7CE8A8)
+                    else -> HubTokens.GlassFill
+                }
+            )
             .border(
                 width = if (focused) 2.dp else 1.dp,
-                color = if (focused) HubTokens.GlassBorderFocused else HubTokens.GlassBorder,
+                color = when {
+                    focused -> HubTokens.GlassBorderFocused
+                    isBestMatch && !ranked.isCam -> Color(0x557CE8A8)
+                    else -> HubTokens.GlassBorder
+                },
                 shape = RoundedCornerShape(14.dp)
             )
-            .padding(horizontal = 18.dp, vertical = 14.dp),
+            .padding(horizontal = 18.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.SpaceBetween
     ) {
@@ -1170,7 +1211,7 @@ private fun StreamRowCard(
                 .weight(1f)
                 .onFocusChanged { focused = it.isFocused }
                 .clickable(onClick = onPlay),
-            verticalArrangement = Arrangement.spacedBy(6.dp)
+            verticalArrangement = Arrangement.spacedBy(5.dp)
         ) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
@@ -1178,10 +1219,16 @@ private fun StreamRowCard(
             ) {
                 if (isBestMatch && !ranked.isCam) {
                     HubBadge(
-                        text = "Best Match",
+                        text = "#1 Best",
                         tint = Color(0x387CE8A8),
                         borderTint = Color(0x887CE8A8),
                         textColor = HubTokens.AccentSuccess
+                    )
+                } else if (!ranked.isCam) {
+                    HubBadge(
+                        text = "#$rankIndex",
+                        tint = Color(0x20FFFFFF),
+                        textColor = HubTokens.TextSecondary
                     )
                 }
                 if (ranked.isCam) {
@@ -1202,22 +1249,23 @@ private fun StreamRowCard(
                     fontSize = 15.sp,
                     fontWeight = if (focused || isBestMatch) FontWeight.SemiBold else FontWeight.Medium,
                     maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f, fill = false)
                 )
-            }
-            if (secondary.isNotBlank()) {
-                Text(
-                    text = secondary,
-                    color = HubTokens.TextMuted,
-                    fontSize = 12.sp,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-            }
-            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                val sizeStr = formatFileSize(s.sizeBytes)
-                if (sizeStr.isNotBlank()) HubBadge(text = sizeStr)
-                if (s.source.isNotBlank()) HubBadge(text = s.source)
+                if (isRemux) {
+                    HubBadge(
+                        text = "REMUX",
+                        tint = Color(0x287DD3FC),
+                        textColor = Color(0xFF7DD3FC)
+                    )
+                }
+                if (isUpscale) {
+                    HubBadge(
+                        text = "AI Upscale",
+                        tint = Color(0x33FBBF24),
+                        textColor = HubTokens.AccentWarn
+                    )
+                }
                 s.audioTag?.takeIf { it.isNotBlank() }?.let { HubBadge(text = it) }
                 if (isDvOnly && !tvSupportsDolbyVision) {
                     HubBadge(
@@ -1227,14 +1275,47 @@ private fun StreamRowCard(
                     )
                 }
             }
+            if (cleanFileLine.isNotBlank()) {
+                Text(
+                    text = cleanFileLine,
+                    color = HubTokens.TextMuted,
+                    fontSize = 12.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
         }
-        Spacer(modifier = Modifier.width(12.dp))
+        Spacer(modifier = Modifier.width(16.dp))
         Row(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            s.seeders?.let {
-                Text(text = "$it seeds", color = HubTokens.TextMuted, fontSize = 12.sp)
+            Column(
+                horizontalAlignment = Alignment.End,
+                verticalArrangement = Arrangement.spacedBy(2.dp),
+                modifier = Modifier.widthIn(min = 84.dp)
+            ) {
+                if (sizeStr.isNotBlank()) {
+                    Text(
+                        text = sizeStr,
+                        color = if (focused || isBestMatch) Color.White else HubTokens.TextPrimary,
+                        fontSize = 16.sp,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1
+                    )
+                }
+                val metaSub = listOfNotNull(
+                    s.source.takeIf { it.isNotBlank() },
+                    s.seeders?.let { "$it seeds" }
+                ).joinToString(" · ")
+                if (metaSub.isNotBlank()) {
+                    Text(
+                        text = metaSub,
+                        color = HubTokens.TextMuted,
+                        fontSize = 11.sp,
+                        maxLines = 1
+                    )
+                }
             }
             if (onOrder != null) {
                 HubGlassPill(

@@ -379,6 +379,7 @@ data class PlayerUiState(
     val isPaused: Boolean = false,
     val isBuffering: Boolean = true,
     val bufferPercent: Int = 0,
+    val bufferedAheadSec: Double = 0.0,
     val resolutionBadge: String = "",
     val hdrBadge: String = "",
     val audioBadge: String = "",

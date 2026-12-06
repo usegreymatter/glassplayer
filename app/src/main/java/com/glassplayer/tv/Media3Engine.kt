@@ -72,7 +72,14 @@ class Media3Engine(
         private const val TAG = "GlassPlayerMedia3"
         private const val TRACK_ID_STRIDE = 1000
         private const val SCRUB_SNAP_TOLERANCE_US = 1_500_000L
-        private const val TARGET_BUFFER_BYTES = 64 * 1024 * 1024 // 64 MiB cap prevents 80 Mbps Remuxes from exhausting TV heap
+        private const val MIN_BUFFER_BYTES = 48 * 1024 * 1024
+        private const val MAX_BUFFER_BYTES = 160 * 1024 * 1024
+
+        /** Scales forward buffer to ~32% of VM maxHeap (160 MiB on 512 MB largeHeap TVs; 56–88 MiB on 2 GB sticks). */
+        internal fun computeTargetBufferBytes(maxHeapBytes: Long = Runtime.getRuntime().maxMemory()): Int {
+            val scaled = (maxHeapBytes * 0.32).toLong()
+            return scaled.coerceIn(MIN_BUFFER_BYTES.toLong(), MAX_BUFFER_BYTES.toLong()).toInt()
+        }
     }
 
     override val engineName = ENGINE_MEDIA3
@@ -190,9 +197,10 @@ class Media3Engine(
             .setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_PREFER)
             .setEnableDecoderFallback(true)
         val loadControl = DefaultLoadControl.Builder()
-            .setBufferDurationsMs(15_000, 35_000, 1_500, 3_000)
-            .setBackBuffer(10_000, /* retainBackBufferFromKeyframe = */ true)
-            .setTargetBufferBytes(TARGET_BUFFER_BYTES)
+            .setBufferDurationsMs(15_000, 40_000, 1_500, 3_000)
+            .setBackBuffer(2_000, /* retainBackBufferFromKeyframe = */ false)
+            .setTargetBufferBytes(computeTargetBufferBytes())
+            .setPrioritizeTimeOverSizeThresholds(false)
             .build()
         val http = DefaultHttpDataSource.Factory()
             .setAllowCrossProtocolRedirects(true)
@@ -212,6 +220,7 @@ class Media3Engine(
             )
             .setAudioAttributes(audioAttributes, /* handleAudioFocus = */ true)
             .setHandleAudioBecomingNoisy(true)
+            .setWakeMode(C.WAKE_MODE_NETWORK)
             .setVideoChangeFrameRateStrategy(C.VIDEO_CHANGE_FRAME_RATE_STRATEGY_ONLY_IF_SEAMLESS)
             .setVideoScalingMode(C.VIDEO_SCALING_MODE_SCALE_TO_FIT)
             .build()
@@ -414,11 +423,14 @@ class Media3Engine(
                 counters?.let { measureFps(it.renderedOutputBufferCount) }
                 measureBitrate()
                 val durationMs = player.duration
+                val curPosMs = player.currentPosition.coerceAtLeast(0L)
+                val aheadSec = (player.bufferedPosition - curPosMs).coerceAtLeast(0L) / 1000.0
                 _state.update {
                     it.copy(
-                        positionSec = player.currentPosition.coerceAtLeast(0L) / 1000.0,
+                        positionSec = curPosMs / 1000.0,
                         durationSec = if (durationMs == C.TIME_UNSET) it.durationSec else durationMs / 1000.0,
                         bufferPercent = player.bufferedPercentage,
+                        bufferedAheadSec = aheadSec,
                         droppedFrames = maxOf(it.droppedFrames, decoderDropped, analyticsDropped)
                     )
                 }

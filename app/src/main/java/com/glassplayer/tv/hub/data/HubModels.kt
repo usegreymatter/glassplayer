@@ -354,7 +354,7 @@ data class HubCredentials(
     val watchRegion: String = "US",
     val preferredSubtitleLang: String = "en",
     val tvSupportsDolbyVision: Boolean = false,
-    val hideCamStreams: Boolean = false,
+    val hideCamStreams: Boolean = true,
     val hasBackupRdKey: Boolean = false,
     val preferredAudioLang: String = "en"
 ) {

@@ -25,8 +25,26 @@ object StreamRanker {
     const val BONUS_PREFERRED_AUDIO = 30
     const val PENALTY_FOREIGN_DUB_ONLY = -120
     const val PENALTY_CAM_TS = -250
+    const val PENALTY_SAMPLE = -300
+    const val PENALTY_UPSCALE = -30
+    const val PENALTY_STARVED_4K = -35
+    const val PENALTY_FOREIGN_TRACKER = -60
+    const val PENALTY_FULL_DISC = -25
+    private const val MIN_REAL_4K_BYTES = 1_200_000_000L
 
     private val CYRILLIC_REGEX = Regex("[\\u0400-\\u04FF]")
+    private val CJK_REGEX = Regex("[\\u4E00-\\u9FFF]")
+    private val RUSSIAN_TRACKER_REGEX = Regex(
+        "(?i)(?:^|[^A-Za-z0-9])(NNMClub|Rutracker|Kinozal|Rutor|LostFilm|HDRezka|BlueBird|Korsar|MVO|D\\.MVO)(?:$|[^A-Za-z0-9])"
+    )
+    private val SAMPLE_REGEX = Regex("(?i)(?:^|[.\\s_\\-/])(sample|trailer)(?:$|[.\\s_\\-])")
+    private val UPSCALE_REGEX = Regex("(?i)\\b(upscale|upscaled|ai[.\\s_-]?upscale)\\b")
+    private val FULL_DISC_REGEX = Regex("(?i)\\b(COMPLETE[.\\s_-]?UHD[.\\s_-]?BLURAY|BDMV|ISO)\\b")
+    private val HEVC_REGEX = Regex("(?i)\\b(HEVC|H\\.?265|x265|AV1|10bit|10-bit)\\b")
+    private val H264_REGEX = Regex("(?i)\\b(H\\.?264|x264|AVC)\\b")
+    private val BLURAY_REGEX = Regex("(?i)\\b(Blu-?Ray|UHD[.\\s_-]?Blu-?Ray|BDRip)\\b")
+    private val WEBDL_REGEX = Regex("(?i)\\b(WEB-?DL|WEBRip)\\b")
+    private val IMAX_OR_EXTENDED_REGEX = Regex("(?i)\\b(IMAX|EXTENDED)\\b")
     private val MULTI_DUAL_REGEX = Regex(
         "\\b(MULTI|DUAL[.\\s_-]?AUDIO|DUAL)\\b",
         RegexOption.IGNORE_CASE
@@ -53,7 +71,7 @@ object StreamRanker {
         "\\b(cam|hdcam|camrip|ts|telesync|hdts|tc|telecine|screener|dvdscr|scr|workprint|r5|hqcam)\\b",
         RegexOption.IGNORE_CASE
     )
-    private val REMUX_REGEX = Regex("\\bREMUX\\b", RegexOption.IGNORE_CASE)
+    private val REMUX_REGEX = Regex("(?i)(?:^|[^A-Za-z0-9])(REMUX|BDRemux|BluRay[.\\s_-]?REMUX)(?:$|[^A-Za-z0-9])")
 
     fun isLowQualityCam(raw: String): Boolean {
         if (raw.isBlank()) return false
@@ -141,16 +159,22 @@ object StreamRanker {
             }
         }
 
-        val combinedText = "${stream.title} ${stream.filename.orEmpty()}"
+        val combinedText = "${stream.title} ${stream.filename.orEmpty()} ${stream.bingeGroup.orEmpty()}"
         val prefLang = normalizeLangCode(preferredAudioLang)
 
-        // 3. Language preference, MULTI/DUAL boost, Russian-first & foreign-dub-only penalties
+        // 3. Language preference, MULTI/DUAL boost, Russian-first, CJK tracker & foreign-dub-only penalties
         val hasMultiOrDual = MULTI_DUAL_REGEX.containsMatchIn(combinedText)
         val russianFirst = prefLang != "ru" && isRussianFirst(stream)
         if (russianFirst) {
             score += PENALTY_RUSSIAN_FIRST
             badges += "RU"
             reasons += "Russian-first/Cyrillic ($PENALTY_RUSSIAN_FIRST)"
+        }
+        val cjkTracker = prefLang != "zh" && !hasMultiOrDual && CJK_REGEX.containsMatchIn(combinedText)
+        if (cjkTracker) {
+            score += PENALTY_FOREIGN_TRACKER
+            badges += "ZH"
+            reasons += "CJK tracker release ($PENALTY_FOREIGN_TRACKER)"
         }
 
         val detectedLangs = detectAllLanguages(stream, combinedText)
@@ -204,14 +228,62 @@ object StreamRanker {
             }
         }
 
-        // 5. Remux mild bonus (only when DV-compatible)
-        if (REMUX_REGEX.containsMatchIn(combinedText) && (tvSupportsDolbyVision || stream.hdrTag?.uppercase() != "DV")) {
-            score += 5
-            badges += "REMUX"
-            reasons += "REMUX (+5)"
+        // 5. Visual source & codec hierarchy (REMUX > BluRay > WEB-DL; HEVC > H264 at 4K)
+        val dvCompatible = tvSupportsDolbyVision || stream.hdrTag?.uppercase() != "DV"
+        val isRemux = REMUX_REGEX.containsMatchIn(combinedText)
+        when {
+            isRemux && dvCompatible -> {
+                score += 12
+                badges += "REMUX"
+                reasons += "REMUX (+12)"
+            }
+            BLURAY_REGEX.containsMatchIn(combinedText) && dvCompatible -> {
+                score += 6
+                reasons += "BluRay (+6)"
+            }
+            WEBDL_REGEX.containsMatchIn(combinedText) && dvCompatible -> {
+                score += 4
+                reasons += "WEB-DL (+4)"
+            }
         }
 
-        // 6. CAM / Telesync penalty
+        val is4k = stream.resolution?.lowercase() in setOf("2160p", "4k")
+        if (is4k) {
+            if (HEVC_REGEX.containsMatchIn(combinedText)) {
+                score += 4
+                reasons += "HEVC/10-bit (+4)"
+            } else if (H264_REGEX.containsMatchIn(combinedText)) {
+                score -= 4
+                reasons += "H.264 4K (-4)"
+            }
+            if (stream.sizeBytes != null && stream.sizeBytes in 1L until MIN_REAL_4K_BYTES) {
+                score += PENALTY_STARVED_4K
+                reasons += "Low-bitrate 4K ($PENALTY_STARVED_4K)"
+            }
+        }
+
+        if (IMAX_OR_EXTENDED_REGEX.containsMatchIn(combinedText) && dvCompatible) {
+            score += 3
+            reasons += "IMAX/Extended (+3)"
+        }
+
+        // 6. Trap penalties: sample clips, fake upscales, full-disc BDMV folders, CAM/TS
+        if (SAMPLE_REGEX.containsMatchIn(combinedText)) {
+            score += PENALTY_SAMPLE
+            badges += "SAMPLE"
+            reasons += "Sample/Trailer ($PENALTY_SAMPLE)"
+        }
+        if (UPSCALE_REGEX.containsMatchIn(combinedText)) {
+            score += PENALTY_UPSCALE
+            badges += "Upscale"
+            reasons += "AI Upscale ($PENALTY_UPSCALE)"
+        }
+        val fnLower = stream.filename?.lowercase().orEmpty()
+        if (FULL_DISC_REGEX.containsMatchIn(combinedText) && !fnLower.endsWith(".mkv") && !fnLower.endsWith(".mp4")) {
+            score += PENALTY_FULL_DISC
+            reasons += "Full Disc BDMV ($PENALTY_FULL_DISC)"
+        }
+
         val isCam = isLowQualityCam(combinedText)
         if (isCam) {
             score += PENALTY_CAM_TS
@@ -272,6 +344,7 @@ object StreamRanker {
     fun isRussianFirst(stream: ScraperStream): Boolean {
         val text = "${stream.title} ${stream.filename.orEmpty()}"
         if (CYRILLIC_REGEX.containsMatchIn(text)) return true
+        if (RUSSIAN_TRACKER_REGEX.containsMatchIn(text) && !MULTI_DUAL_REGEX.containsMatchIn(text)) return true
         val langs = stream.languages.map { it.lowercase() }
         if (langs.isEmpty()) return false
         if (langs.first() == "ru" || langs.first() == "rus") return true

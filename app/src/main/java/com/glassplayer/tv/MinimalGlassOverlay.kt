@@ -198,6 +198,13 @@ fun MinimalGlassOverlay(
             }
         }
         wasBuffering = state.isBuffering
+        // Also surface Buffering Rescue if a single stall lasts > 6s continuously
+        if (state.isBuffering && !rebufferRescueDismissed && availableSources.size > 1) {
+            delay(6_000L)
+            if (state.isBuffering && !rebufferRescueDismissed) {
+                showRebufferRescue = true
+            }
+        }
     }
 
     fun seekAbsoluteWithTracking(targetSec: Double) {
@@ -937,10 +944,11 @@ fun MinimalGlassOverlay(
         ) {
             val fpsText = if (state.fps > 0.1) String.format(Locale.US, "%.3f fps", state.fps) else ""
             val brText = if (state.bitrateMbps > 0.1) String.format(Locale.US, "%.1f Mbps", state.bitrateMbps) else ""
+            val bufText = if (state.bufferedAheadSec > 0.1) String.format(Locale.US, "buf: %.1fs", state.bufferedAheadSec) else ""
             val dropsText = "drops: ${state.droppedFrames}"
             val res = if (state.videoWidth > 0) "${state.videoWidth}x${state.videoHeight}" else state.resolutionBadge
             val decoder = state.decoderName.ifBlank { state.hwdecMode }
-            val summary = listOf(res, state.videoCodec, state.hdrBadge, brText, fpsText, dropsText, "${state.engineName}:$decoder")
+            val summary = listOf(res, state.videoCodec, state.hdrBadge, brText, bufText, fpsText, dropsText, "${state.engineName}:$decoder")
                 .filter { it.isNotBlank() }
                 .joinToString(" · ")
             Box(
@@ -1367,6 +1375,25 @@ fun MinimalGlassOverlay(
                     }
                 )
         ) {
+            val smallerSource = remember(availableSources, activeSourceId) {
+                fun parseGb(badge: String): Double? {
+                    val m = Regex("""(\d+(?:\.\d+)?)\s*(GB|MB)""", RegexOption.IGNORE_CASE).find(badge) ?: return null
+                    val v = m.groupValues[1].toDoubleOrNull() ?: return null
+                    return if (m.groupValues[2].equals("MB", ignoreCase = true)) v / 1024.0 else v
+                }
+                val activeGb = availableSources.firstOrNull { it.id == activeSourceId }?.let { parseGb(it.sizeBadge) }
+                availableSources
+                    .filter { it.id != activeSourceId && !it.qualityBadge.contains("CAM", ignoreCase = true) }
+                    .firstOrNull { cand ->
+                        val candGb = parseGb(cand.sizeBadge)
+                        activeGb == null || candGb == null || candGb < activeGb * 0.85
+                    }
+            }
+            val rescueLabel = if (smallerSource != null && smallerSource.sizeBadge.isNotBlank()) {
+                "Buffering? Switch to ${smallerSource.qualityBadge} (${smallerSource.sizeBadge}) →"
+            } else {
+                "Buffering? Switch to lighter stream →"
+            }
             Row(
                 modifier = Modifier
                     .clip(RoundedCornerShape(999.dp))
@@ -1374,7 +1401,11 @@ fun MinimalGlassOverlay(
                     .border(1.5.dp, accent.copy(alpha = 0.85f), RoundedCornerShape(999.dp))
                     .clickable {
                         showRebufferRescue = false
-                        openSourcesSheet()
+                        if (smallerSource != null && onSwitchSource != null) {
+                            onSwitchSource(smallerSource, (state.positionSec * 1000.0).toLong().coerceAtLeast(0L))
+                        } else {
+                            openSourcesSheet()
+                        }
                     }
                     .padding(horizontal = 20.dp, vertical = 11.dp),
                 verticalAlignment = Alignment.CenterVertically,
@@ -1382,7 +1413,7 @@ fun MinimalGlassOverlay(
             ) {
                 Icon(Icons.Rounded.SwapHoriz, contentDescription = null, tint = Color.White, modifier = Modifier.size(19.dp))
                 Text(
-                    text = "Buffering? Switch to lighter stream →",
+                    text = rescueLabel,
                     color = Color.White,
                     fontSize = 14.sp,
                     fontWeight = FontWeight.SemiBold

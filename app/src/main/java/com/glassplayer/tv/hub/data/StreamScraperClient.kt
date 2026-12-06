@@ -88,7 +88,7 @@ class StreamScraperClient(
                                 latencyMs = latencyMs
                             )
                         }
-                        val body = resp.body?.string().orEmpty()
+                        val body = resp.peekBody(MAX_MANIFEST_BYTES).string()
                         val manifestName = runCatching {
                             JSONObject(body).optString("name").trim().takeIf { it.isNotEmpty() && it != "null" }
                         }.getOrNull() ?: fallbackName
@@ -214,7 +214,7 @@ class StreamScraperClient(
             .build()
         return client.newCall(request).execute().use { resp ->
             if (!resp.isSuccessful) return emptyList()
-            val body = resp.body?.string().orEmpty()
+            val body = resp.peekBody(MAX_STREAM_RESPONSE_BYTES).string()
             if (body.isBlank()) return emptyList()
             val json = JSONObject(body)
             val arr = json.optJSONArray("streams") ?: return emptyList()
@@ -263,6 +263,8 @@ class StreamScraperClient(
         private const val HEALTH_CHECK_TIMEOUT_MS = 4_000L
         private const val CACHE_TTL_MS = 5L * 60L * 1000L // 5 minutes
         private const val MAX_CACHE_ENTRIES = 64
+        private const val MAX_MANIFEST_BYTES = 256L * 1024L
+        private const val MAX_STREAM_RESPONSE_BYTES = 2L * 1024L * 1024L
 
         /**
          * Strips trailing whitespace, `/`, and `/manifest.json` from Stremio addon URLs
