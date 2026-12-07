@@ -100,6 +100,8 @@ fun HubSettingsScreen(
     onSelectDolbyVision: (Boolean) -> Unit,
     onSelectHideCamStreams: (Boolean) -> Unit = {},
     onSelectAlwaysChooseSource: (Boolean) -> Unit = {},
+    onOpenCloud: () -> Unit = {},
+    onSelectThemeMode: (String) -> Unit = {},
     onOpenProfilePicker: () -> Unit = {},
     onCreateProfile: (name: String, avatarColorHex: Long, isKids: Boolean) -> Unit = { _, _, _ -> },
     onToggleActiveKidsMode: () -> Unit = {},
@@ -169,11 +171,12 @@ fun HubSettingsScreen(
     }
 
     val creds = state.credentials
+    val canvasColor = hubCanvasColor(LocalHubThemeMode.current)
 
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(HubTokens.BackgroundBrush)
+            .background(canvasColor)
     ) {
         Column(
             modifier = Modifier
@@ -303,6 +306,7 @@ fun HubSettingsScreen(
                             leftSidebarFocus = activeSidebarFocus,
                             onStartRdAuth = onStartRdAuth,
                             onDisconnectRd = onDisconnectRd,
+                            onOpenCloud = onOpenCloud,
                             onStartTraktAuth = onStartTraktAuth,
                             onDisconnectTrakt = onDisconnectTrakt,
                             onRecheckAddons = onRecheckAddons
@@ -321,6 +325,7 @@ fun HubSettingsScreen(
                             onSelectAudioLang = onSelectAudioLang,
                             onSelectHideCamStreams = onSelectHideCamStreams,
                             onSelectAlwaysChooseSource = onSelectAlwaysChooseSource,
+                            onSelectThemeMode = onSelectThemeMode,
                             onSelectRegion = onSelectRegion,
                             onCheckForUpdate = onCheckForUpdate,
                             onInstallUpdate = onInstallUpdate
@@ -800,6 +805,7 @@ private fun AccountsAddonsPane(
     leftSidebarFocus: FocusRequester,
     onStartRdAuth: () -> Unit,
     onDisconnectRd: () -> Unit,
+    onOpenCloud: () -> Unit = {},
     onStartTraktAuth: () -> Unit,
     onDisconnectTrakt: () -> Unit,
     onRecheckAddons: () -> Unit
@@ -924,13 +930,19 @@ private fun AccountsAddonsPane(
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     if (creds.hasRdAuth) {
                         HubGlassPill(
-                            label = "Disconnect",
-                            icon = Icons.Rounded.LinkOff,
-                            accentBorder = HubTokens.AccentDanger.copy(alpha = 0.5f),
-                            onClick = onDisconnectRd,
+                            label = "Open RD Cloud Library",
+                            icon = Icons.Rounded.CloudQueue,
+                            selected = true,
+                            onClick = onOpenCloud,
                             modifier = Modifier
                                 .focusRequester(firstFocusRequester)
                                 .focusProperties { left = leftSidebarFocus }
+                        )
+                        HubGlassPill(
+                            label = "Disconnect",
+                            icon = Icons.Rounded.LinkOff,
+                            accentBorder = HubTokens.AccentDanger.copy(alpha = 0.5f),
+                            onClick = onDisconnectRd
                         )
                     } else {
                         HubGlassPill(
@@ -941,6 +953,11 @@ private fun AccountsAddonsPane(
                             modifier = Modifier
                                 .focusRequester(firstFocusRequester)
                                 .focusProperties { left = leftSidebarFocus }
+                        )
+                        HubGlassPill(
+                            label = "Open RD Cloud Library",
+                            icon = Icons.Rounded.CloudQueue,
+                            onClick = onOpenCloud
                         )
                     }
                 }
@@ -1145,6 +1162,7 @@ private fun PlaybackAppPane(
     onSelectAudioLang: (String) -> Unit = {},
     onSelectHideCamStreams: (Boolean) -> Unit,
     onSelectAlwaysChooseSource: (Boolean) -> Unit = {},
+    onSelectThemeMode: (String) -> Unit = {},
     onSelectRegion: (String) -> Unit,
     onCheckForUpdate: () -> Unit,
     onInstallUpdate: () -> Unit
@@ -1286,6 +1304,37 @@ private fun PlaybackAppPane(
                         accentBorder = if (creds.alwaysChooseSource) HubTokens.AccentSuccess.copy(alpha = 0.7f) else null,
                         onClick = { onSelectAlwaysChooseSource(true) }
                     )
+                }
+            }
+        }
+
+        // Theme Mode
+        item(key = "theme_mode") {
+            val activeTheme = HubThemeMode.fromKey(creds.themeMode)
+            SettingsRowSection(
+                title = "Theme (${activeTheme.label})",
+                subtitle = "Customize the glass canvas tint across Home, Library, and Settings."
+            ) {
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    HubThemeMode.entries.forEachIndexed { idx, mode ->
+                        val isSelected = activeTheme == mode
+                        HubGlassPill(
+                            label = mode.label,
+                            icon = when (mode) {
+                                HubThemeMode.OBSIDIAN -> Icons.Rounded.DarkMode
+                                HubThemeMode.MIDNIGHT -> Icons.Rounded.NightsStay
+                                HubThemeMode.DAYLIGHT -> Icons.Rounded.WbSunny
+                            },
+                            selected = isSelected,
+                            accentBorder = if (isSelected) HubTokens.AccentSuccess.copy(alpha = 0.7f) else null,
+                            onClick = { onSelectThemeMode(mode.key) },
+                            modifier = if (idx == 0) {
+                                Modifier.focusProperties { left = leftSidebarFocus }
+                            } else {
+                                Modifier
+                            }
+                        )
+                    }
                 }
             }
         }

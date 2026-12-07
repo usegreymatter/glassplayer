@@ -175,6 +175,14 @@ class WatchProgressStore(
      */
     @Synchronized
     fun removeProgress(tmdbId: Int, mediaType: String) {
+        removeTitleProgress(tmdbId, mediaType)
+    }
+
+    /**
+     * Removes all progress entries for a movie or TV show so it disappears from Continue Watching.
+     */
+    @Synchronized
+    fun removeTitleProgress(tmdbId: Int, mediaType: String) {
         ensureLoaded()
         val lowerType = mediaType.lowercase()
         val removed = if (lowerType == "tv") {
@@ -188,6 +196,60 @@ class WatchProgressStore(
         if (removed) {
             persistLocked()
         }
+    }
+
+    /**
+     * Marks a movie or TV show as watched/completed so it clears Continue Watching and shows as watched.
+     */
+    @Synchronized
+    fun markTitleWatched(meta: MediaItemMeta) {
+        ensureLoaded()
+        val now = System.currentTimeMillis()
+        val fallbackDurationMs = (meta.runtimeMin?.takeIf { it > 0 }?.toLong()?.times(60_000L)) ?: 60_000L
+        val lowerType = meta.mediaType.lowercase()
+        if (lowerType == "tv") {
+            val prefix = "tv:${meta.tmdbId}"
+            val matchingKeys = entries.keys.filter { it == prefix || it.startsWith("$prefix:") }
+            if (matchingKeys.isNotEmpty()) {
+                for (key in matchingKeys) {
+                    val existing = entries[key] ?: continue
+                    val dur = if (existing.durationMs > 0L) existing.durationMs else fallbackDurationMs
+                    entries[key] = existing.copy(
+                        positionMs = dur,
+                        durationMs = dur,
+                        updatedAtMs = now
+                    )
+                }
+            } else {
+                entries[prefix] = WatchProgressEntry(
+                    tmdbId = meta.tmdbId,
+                    imdbId = meta.imdbId,
+                    mediaType = "tv",
+                    title = meta.title,
+                    posterPath = meta.posterPath,
+                    backdropPath = meta.backdropPath,
+                    positionMs = fallbackDurationMs,
+                    durationMs = fallbackDurationMs,
+                    updatedAtMs = now
+                )
+            }
+        } else {
+            val key = "$lowerType:${meta.tmdbId}"
+            val existing = entries[key]
+            val dur = existing?.durationMs?.takeIf { it > 0L } ?: fallbackDurationMs
+            entries[key] = WatchProgressEntry(
+                tmdbId = meta.tmdbId,
+                imdbId = meta.imdbId ?: existing?.imdbId,
+                mediaType = lowerType,
+                title = meta.title.ifBlank { existing?.title ?: "" },
+                posterPath = meta.posterPath ?: existing?.posterPath,
+                backdropPath = meta.backdropPath ?: existing?.backdropPath,
+                positionMs = dur,
+                durationMs = dur,
+                updatedAtMs = now
+            )
+        }
+        persistLocked()
     }
 
     /**

@@ -1,0 +1,444 @@
+package com.glassplayer.tv.hub.ui
+
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.focusGroup
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.itemsIndexed
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.BookmarkRemove
+import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.DeleteOutline
+import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.VideoLibrary
+import androidx.compose.material3.Icon
+import androidx.compose.material3.Text
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.ExperimentalComposeUiApi
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusProperties
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.glassplayer.tv.hub.data.MediaItemMeta
+import java.util.Locale
+
+private enum class LibraryFilter(val label: String) {
+    ALL("All"),
+    MOVIES("Movies"),
+    TV_SHOWS("TV Shows"),
+    CONTINUE_WATCHING("Continue Watching")
+}
+
+private fun MediaItemMeta.libraryKey(): String = "${mediaType.lowercase()}:$tmdbId"
+
+/**
+ * Dedicated ultra-minimalist Apple TV+ / Infuse style Library screen.
+ * Displays saved Watchlist and Continue Watching titles with clean filter pills,
+ * a 5-column poster grid, In-Cloud badges, and long-press quick actions.
+ */
+@Composable
+fun HubLibraryScreen(
+    watchlist: List<MediaItemMeta>,
+    continueWatching: List<MediaItemMeta>,
+    inCloudKeys: Set<String> = emptySet(),
+    onOpenItem: (MediaItemMeta) -> Unit,
+    onPlayItem: (MediaItemMeta) -> Unit,
+    onToggleWatchlist: (MediaItemMeta) -> Unit,
+    onRemoveContinueWatching: (MediaItemMeta) -> Unit,
+    onMarkWatched: (MediaItemMeta) -> Unit,
+    onBack: () -> Unit
+) {
+    val themeMode = LocalHubThemeMode.current
+    val canvasColor = hubCanvasColor(themeMode)
+    val surfaceColor = hubSurfaceColor(themeMode)
+
+    var selectedFilter by remember { mutableStateOf(LibraryFilter.ALL) }
+    var quickMenuItem by remember { mutableStateOf<MediaItemMeta?>(null) }
+
+    val gridState = rememberLazyGridState()
+    val firstPosterFocus = remember { FocusRequester() }
+    val backFocus = remember { FocusRequester() }
+
+    val watchlistKeys = remember(watchlist) {
+        watchlist.map { it.libraryKey() }.toSet()
+    }
+    val continueWatchingKeys = remember(continueWatching) {
+        continueWatching.map { it.libraryKey() }.toSet()
+    }
+    val allItems = remember(watchlist, continueWatching) {
+        val merged = LinkedHashMap<String, MediaItemMeta>()
+        watchlist.forEach { merged.putIfAbsent(it.libraryKey(), it) }
+        continueWatching.forEach { merged.putIfAbsent(it.libraryKey(), it) }
+        merged.values.toList()
+    }
+    val displayedItems = remember(selectedFilter, allItems, continueWatching) {
+        when (selectedFilter) {
+            LibraryFilter.ALL -> allItems
+            LibraryFilter.MOVIES -> allItems.filter { it.isMovie }
+            LibraryFilter.TV_SHOWS -> allItems.filter { it.isTv }
+            LibraryFilter.CONTINUE_WATCHING -> continueWatching
+        }
+    }
+
+    LaunchedEffect(Unit) {
+        if (displayedItems.isNotEmpty()) {
+            runCatching { firstPosterFocus.requestFocus() }
+        } else {
+            runCatching { backFocus.requestFocus() }
+        }
+    }
+
+    LaunchedEffect(selectedFilter) {
+        gridState.scrollToItem(0)
+    }
+
+    BackHandler(enabled = quickMenuItem == null, onBack = onBack)
+
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(
+                Brush.verticalGradient(
+                    colors = listOf(surfaceColor, canvasColor, Color(0xFF06070B))
+                )
+            )
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(horizontal = 44.dp, vertical = 26.dp)
+        ) {
+            // Top bar: Back + Library title + count badge + 4 clean filter pills
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(14.dp)
+                ) {
+                    HubGlassPill(
+                        label = "Back",
+                        icon = Icons.AutoMirrored.Rounded.ArrowBack,
+                        onClick = onBack,
+                        modifier = Modifier.focusRequester(backFocus)
+                    )
+                    Text(
+                        text = "Library",
+                        color = HubTokens.TextPrimary,
+                        fontSize = 26.sp,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1
+                    )
+                    HubBadge(
+                        text = "${displayedItems.size}",
+                        tint = Color(0x2EFFFFFF),
+                        borderTint = Color(0x4DFFFFFF),
+                        textColor = HubTokens.TextPrimary
+                    )
+                }
+
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    LibraryFilter.entries.forEach { filter ->
+                        HubGlassPill(
+                            label = filter.label,
+                            selected = selectedFilter == filter,
+                            onClick = { selectedFilter = filter },
+                            horizontalPadding = 16.dp,
+                            verticalPadding = 9.dp
+                        )
+                    }
+                }
+            }
+
+            Spacer(modifier = Modifier.height(22.dp))
+
+            if (displayedItems.isEmpty()) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .weight(1f),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(12.dp),
+                        modifier = Modifier.widthIn(max = 520.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.VideoLibrary,
+                            contentDescription = null,
+                            tint = HubTokens.TextMuted,
+                            modifier = Modifier.size(44.dp)
+                        )
+                        Text(
+                            text = when {
+                                allItems.isEmpty() || selectedFilter == LibraryFilter.ALL ->
+                                    "Your Library is empty. Press + Library on any movie or hold OK on a poster to save it here."
+                                selectedFilter == LibraryFilter.MOVIES ->
+                                    "No movies in your Library yet."
+                                selectedFilter == LibraryFilter.TV_SHOWS ->
+                                    "No TV shows in your Library yet."
+                                else ->
+                                    "Nothing in Continue Watching right now."
+                            },
+                            color = HubTokens.TextSecondary,
+                            fontSize = 15.sp,
+                            lineHeight = 22.sp,
+                            textAlign = TextAlign.Center
+                        )
+                    }
+                }
+            } else {
+                LazyVerticalGrid(
+                    state = gridState,
+                    columns = GridCells.Fixed(5),
+                    modifier = Modifier.weight(1f),
+                    horizontalArrangement = Arrangement.spacedBy(18.dp),
+                    verticalArrangement = Arrangement.spacedBy(22.dp),
+                    contentPadding = PaddingValues(bottom = 32.dp)
+                ) {
+                    itemsIndexed(
+                        items = displayedItems,
+                        key = { _, item -> item.libraryKey() }
+                    ) { index, item ->
+                        val key = item.libraryKey()
+                        val isInCloud = key in inCloudKeys || "${item.mediaType}:${item.tmdbId}" in inCloudKeys
+                        val subtitle = listOfNotNull(
+                            item.year?.toString(),
+                            if (item.rating > 0.1) String.format(Locale.US, "★ %.1f", item.rating) else null
+                        ).joinToString(" · ")
+
+                        HubPosterCard(
+                            title = item.title,
+                            subtitle = subtitle,
+                            posterUrl = item.posterUrl("w342"),
+                            badge = when {
+                                isInCloud -> "✓ In Cloud"
+                                item.isTv -> "TV"
+                                else -> null
+                            },
+                            badgeTint = if (isInCloud) Color(0xE00E2418) else Color(0xCC0D1017),
+                            badgeBorderTint = if (isInCloud) {
+                                HubTokens.AccentSuccess.copy(alpha = 0.85f)
+                            } else {
+                                Color(0x66FFFFFF)
+                            },
+                            badgeTextColor = if (isInCloud) HubTokens.AccentSuccess else Color.White,
+                            width = 160.dp,
+                            height = 232.dp,
+                            onClick = { onOpenItem(item) },
+                            onLongClick = { quickMenuItem = item },
+                            modifier = if (index == 0) Modifier.focusRequester(firstPosterFocus) else Modifier
+                        )
+                    }
+                }
+            }
+        }
+
+        quickMenuItem?.let { activeMeta ->
+            val key = activeMeta.libraryKey()
+            val isInWl = key in watchlistKeys
+            val isInCw = key in continueWatchingKeys
+            PosterQuickMenuModal(
+                meta = activeMeta,
+                isInWatchlist = isInWl,
+                isInContinueWatching = isInCw,
+                onPlay = { onPlayItem(activeMeta) },
+                onToggleWatchlist = { onToggleWatchlist(activeMeta) },
+                onRemoveContinueWatching = if (isInCw) {
+                    { onRemoveContinueWatching(activeMeta) }
+                } else {
+                    null
+                },
+                onMarkWatched = { onMarkWatched(activeMeta) },
+                onDismiss = { quickMenuItem = null }
+            )
+        }
+    }
+}
+
+/**
+ * Compact focus-trapped quick-action modal opened via long-press (hold OK) on any poster card.
+ * Shared across Library and Home screens.
+ */
+@OptIn(ExperimentalComposeUiApi::class)
+@Composable
+internal fun PosterQuickMenuModal(
+    meta: MediaItemMeta,
+    isInWatchlist: Boolean,
+    isInContinueWatching: Boolean,
+    onPlay: () -> Unit,
+    onToggleWatchlist: () -> Unit,
+    onRemoveContinueWatching: (() -> Unit)? = null,
+    onMarkWatched: () -> Unit,
+    onDismiss: () -> Unit
+) {
+    val surfaceColor = hubSurfaceColor(LocalHubThemeMode.current)
+    val playFocus = remember { FocusRequester() }
+
+    LaunchedEffect(meta.tmdbId, meta.mediaType) {
+        runCatching { playFocus.requestFocus() }
+    }
+    BackHandler(onBack = onDismiss)
+
+    val subtitle = listOfNotNull(
+        meta.year?.toString(),
+        if (meta.isTv) "TV Series" else "Movie"
+    ).joinToString(" · ")
+
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(Color.Black.copy(alpha = 0.72f))
+            .focusProperties { exit = { FocusRequester.Cancel } }
+            .focusGroup()
+            .padding(48.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        Column(
+            modifier = Modifier
+                .widthIn(min = 340.dp, max = 420.dp)
+                .clip(RoundedCornerShape(22.dp))
+                .background(surfaceColor.copy(alpha = 0.96f))
+                .border(1.2.dp, Color(0x66FFFFFF), RoundedCornerShape(22.dp))
+                .padding(horizontal = 22.dp, vertical = 20.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Text(
+                text = meta.title,
+                color = HubTokens.TextPrimary,
+                fontSize = 19.sp,
+                fontWeight = FontWeight.Bold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            if (subtitle.isNotBlank()) {
+                Text(
+                    text = subtitle,
+                    color = HubTokens.TextMuted,
+                    fontSize = 12.sp,
+                    maxLines = 1
+                )
+            }
+
+            Spacer(modifier = Modifier.height(6.dp))
+
+            QuickMenuActionRow(
+                label = "Play",
+                icon = Icons.Rounded.PlayArrow,
+                accentColor = HubTokens.TextPrimary,
+                onClick = {
+                    onDismiss()
+                    onPlay()
+                },
+                modifier = Modifier.focusRequester(playFocus)
+            )
+
+            QuickMenuActionRow(
+                label = if (isInWatchlist) "Remove from Library" else "Add to Library",
+                icon = if (isInWatchlist) Icons.Rounded.BookmarkRemove else Icons.Rounded.Add,
+                onClick = {
+                    onDismiss()
+                    onToggleWatchlist()
+                }
+            )
+
+            if (isInContinueWatching && onRemoveContinueWatching != null) {
+                QuickMenuActionRow(
+                    label = "Remove from Continue Watching",
+                    icon = Icons.Rounded.DeleteOutline,
+                    accentColor = HubTokens.AccentWarn,
+                    onClick = {
+                        onDismiss()
+                        onRemoveContinueWatching()
+                    }
+                )
+            }
+
+            QuickMenuActionRow(
+                label = "Mark Watched",
+                icon = Icons.Rounded.CheckCircle,
+                accentColor = HubTokens.AccentSuccess,
+                onClick = {
+                    onDismiss()
+                    onMarkWatched()
+                }
+            )
+
+            Spacer(modifier = Modifier.height(2.dp))
+
+            QuickMenuActionRow(
+                label = "Cancel",
+                icon = Icons.Rounded.Close,
+                accentColor = HubTokens.TextSecondary,
+                onClick = onDismiss
+            )
+        }
+    }
+}
+
+@Composable
+private fun QuickMenuActionRow(
+    label: String,
+    icon: ImageVector,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    accentColor: Color = HubTokens.TextPrimary
+) {
+    var focused by remember { mutableStateOf(false) }
+    val bg = if (focused) HubTokens.GlassFillFocused else Color(0x6610131C)
+    val border = if (focused) HubTokens.GlassBorderFocused else Color(0x28FFFFFF)
+
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(12.dp))
+            .background(bg)
+            .border(if (focused) 2.dp else 1.dp, border, RoundedCornerShape(12.dp))
+            .onFocusChanged { focused = it.isFocused }
+            .clickable(onClick = onClick)
+            .padding(horizontal = 16.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = label,
+            tint = if (focused) Color.White else accentColor,
+            modifier = Modifier.size(19.dp)
+        )
+        Text(
+            text = label,
+            color = if (focused) Color.White else accentColor,
+            fontSize = 14.sp,
+            fontWeight = if (focused) FontWeight.SemiBold else FontWeight.Medium,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
+    }
+}

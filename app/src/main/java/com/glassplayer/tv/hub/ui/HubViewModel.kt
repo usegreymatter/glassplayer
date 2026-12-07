@@ -54,6 +54,7 @@ data class HubPlaybackSession(
 
 sealed interface HubRoute {
     data object Home : HubRoute
+    data object Library : HubRoute
     data object Search : HubRoute
     data class Detail(
         val meta: MediaItemMeta,
@@ -650,7 +651,7 @@ class HubViewModel(context: Context) {
         }
         _currentRoute.value = route
         when (route) {
-            HubRoute.Home -> refreshContinueWatchingAndCreds()
+            HubRoute.Home, HubRoute.Library -> refreshContinueWatchingAndCreds()
             is HubRoute.Detail -> loadDetails(route.meta)
             HubRoute.Cloud -> refreshCloudTorrents()
             HubRoute.Settings -> {
@@ -965,7 +966,7 @@ class HubViewModel(context: Context) {
         val top = backStack.last()
         _currentRoute.value = top
         when (top) {
-            HubRoute.Home -> refreshContinueWatchingAndCreds()
+            HubRoute.Home, HubRoute.Library -> refreshContinueWatchingAndCreds()
             is HubRoute.Detail -> {
                 if (_detailState.value.meta?.tmdbId != top.meta.tmdbId) {
                     loadDetails(top.meta)
@@ -1013,12 +1014,50 @@ class HubViewModel(context: Context) {
 
     fun removeContinueWatching(tmdbId: Int, mediaType: String) {
         scope.launch(Dispatchers.IO) {
-            watchProgressStore.removeProgress(tmdbId, mediaType)
+            watchProgressStore.removeTitleProgress(tmdbId, mediaType)
             WatchNextPublisher.removeWatchNext(appContext, tmdbId, mediaType)
             val cw = watchProgressStore.getContinueWatching()
             withContext(Dispatchers.Main.immediate) {
                 _homeState.update { it.copy(continueWatching = cw) }
                 showToast("Removed from Continue Watching")
+            }
+        }
+    }
+
+    fun removeFromContinueWatching(meta: MediaItemMeta) {
+        scope.launch(Dispatchers.IO) {
+            watchProgressStore.removeTitleProgress(meta.tmdbId, meta.mediaType)
+            WatchNextPublisher.removeWatchNext(appContext, meta.tmdbId, meta.mediaType)
+            val cw = watchProgressStore.getContinueWatching()
+            withContext(Dispatchers.Main.immediate) {
+                _homeState.update { it.copy(continueWatching = cw) }
+                val detailMeta = _detailState.value.meta
+                if (detailMeta != null &&
+                    detailMeta.tmdbId == meta.tmdbId &&
+                    detailMeta.mediaType.equals(meta.mediaType, ignoreCase = true)
+                ) {
+                    refreshDetailWatchlistAndProgress()
+                }
+                showToast("Removed from Continue Watching")
+            }
+        }
+    }
+
+    fun markAsWatched(meta: MediaItemMeta) {
+        scope.launch(Dispatchers.IO) {
+            watchProgressStore.markTitleWatched(meta)
+            WatchNextPublisher.removeWatchNext(appContext, meta.tmdbId, meta.mediaType)
+            val cw = watchProgressStore.getContinueWatching()
+            withContext(Dispatchers.Main.immediate) {
+                _homeState.update { it.copy(continueWatching = cw) }
+                val detailMeta = _detailState.value.meta
+                if (detailMeta != null &&
+                    detailMeta.tmdbId == meta.tmdbId &&
+                    detailMeta.mediaType.equals(meta.mediaType, ignoreCase = true)
+                ) {
+                    refreshDetailWatchlistAndProgress()
+                }
+                showToast("Marked as watched")
             }
         }
     }
@@ -3491,6 +3530,18 @@ class HubViewModel(context: Context) {
         keyStore.setAlwaysChooseSource(enabled)
         refreshCredentials()
         showToast(if (enabled) "Play Button: Always Choose Source" else "Play Button: Instant Best")
+    }
+
+    fun setThemeMode(mode: String) {
+        val normalized = mode.trim().lowercase().ifEmpty { "obsidian" }
+        keyStore.setThemeMode(normalized)
+        refreshCredentials()
+        val label = when (normalized) {
+            "midnight" -> "Midnight Slate"
+            "daylight" -> "Daylight Glass"
+            else -> "Obsidian Dark"
+        }
+        showToast("Theme: $label")
     }
 
     // --- Voice & Scene Jumping ---

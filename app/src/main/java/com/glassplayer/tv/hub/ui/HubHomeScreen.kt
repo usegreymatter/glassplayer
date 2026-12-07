@@ -61,11 +61,12 @@ fun HubHomeScreen(
     tasteDnaItems: List<MediaItemMeta> = emptyList(),
     listState: LazyListState = rememberLazyListState(),
     onNavigateSearch: () -> Unit,
-    onNavigateCloud: () -> Unit,
+    onNavigateCloud: () -> Unit = {},
     onNavigateSettings: () -> Unit,
     onNavigateProfiles: () -> Unit = {},
+    onOpenLibrary: () -> Unit = {},
     onDismissUpdateBanner: () -> Unit = {},
-    onVoiceClick: () -> Unit,
+    onVoiceClick: () -> Unit = {},
     onSurpriseMe: () -> Unit = {},
     onDismissSurprise: () -> Unit = {},
     onRemoveRadarItem: (Int, String) -> Unit = { _, _ -> },
@@ -78,9 +79,15 @@ fun HubHomeScreen(
     onOpenDetails: (MediaItemMeta) -> Unit,
     onResumeWatching: (WatchProgressEntry) -> Unit,
     onDismissContinueWatching: (WatchProgressEntry) -> Unit,
+    onToggleWatchlist: (MediaItemMeta) -> Unit = {},
+    onRemoveContinueWatching: (MediaItemMeta) -> Unit = {},
+    onMarkWatched: (MediaItemMeta) -> Unit = {},
     onRefresh: () -> Unit
 ) {
+    val themeMode = LocalHubThemeMode.current
+    val canvasColor = hubCanvasColor(themeMode)
     var pendingHero by remember { mutableStateOf<MediaItemMeta?>(null) }
+    var quickMenuItem by remember { mutableStateOf<MediaItemMeta?>(null) }
     var focusedContinueEntry by remember(state.continueWatching) {
         mutableStateOf(state.continueWatching.firstOrNull())
     }
@@ -94,7 +101,7 @@ fun HubHomeScreen(
     val coroutineScope = rememberCoroutineScope()
 
     // Standard TV couch ergonomics: Back when scrolled scrolls smoothly to top & focuses Top Bar
-    BackHandler(enabled = surprisePick == null && listState.firstVisibleItemIndex > 0) {
+    BackHandler(enabled = surprisePick == null && quickMenuItem == null && listState.firstVisibleItemIndex > 0) {
         coroutineScope.launch {
             listState.animateScrollToItem(0)
             runCatching { topNavFocus.requestFocus() }
@@ -122,7 +129,10 @@ fun HubHomeScreen(
     // Only auto-focus top element on fresh Home entry at scroll position 0 (preserves scroll/focus on Back from Detail)
     LaunchedEffect(Unit) {
         if (listState.firstVisibleItemIndex == 0 && listState.firstVisibleItemScrollOffset == 0) {
-            runCatching { initialFocus.requestFocus() }
+            val needsSetupNow = !state.credentials.hasTmdbKey || !state.credentials.hasRdAuth
+            runCatching {
+                if (needsSetupNow) initialFocus.requestFocus() else topNavFocus.requestFocus()
+            }
         }
     }
 
@@ -145,9 +155,9 @@ fun HubHomeScreen(
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(HubTokens.BackgroundBrush)
+            .background(canvasColor)
     ) {
-        // Full-bleed Hero Backdrop (top ~62% with smooth obsidian scrims)
+        // Full-bleed Hero Backdrop (top ~62% with smooth theme-matched scrims)
         if (hero != null && heroBackdropRequest != null) {
             AsyncImage(
                 model = heroBackdropRequest,
@@ -158,7 +168,7 @@ fun HubHomeScreen(
                     .fillMaxHeight(0.62f)
                     .align(Alignment.TopCenter)
             )
-            // Left-to-right obsidian scrim for title legibility
+            // Left-to-right scrim for title legibility
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -166,8 +176,8 @@ fun HubHomeScreen(
                     .align(Alignment.TopCenter)
                     .background(
                         Brush.horizontalGradient(
-                            0.0f to HubTokens.BgDeep.copy(alpha = 0.94f),
-                            0.45f to HubTokens.BgDeep.copy(alpha = 0.68f),
+                            0.0f to canvasColor.copy(alpha = 0.94f),
+                            0.45f to canvasColor.copy(alpha = 0.68f),
                             1.0f to Color.Transparent
                         )
                     )
@@ -182,22 +192,22 @@ fun HubHomeScreen(
                         Brush.verticalGradient(
                             0.0f to Color.Black.copy(alpha = 0.45f),
                             0.55f to Color.Transparent,
-                            0.85f to HubTokens.BgDeep.copy(alpha = 0.88f),
-                            1.0f to HubTokens.BgDeep
+                            0.85f to canvasColor.copy(alpha = 0.88f),
+                            1.0f to canvasColor
                         )
                     )
             )
         }
 
         Column(modifier = Modifier.fillMaxSize()) {
-            // Fixed Top Navigation Bar (always composed above LazyColumn so DPAD_UP always reaches it)
+            // Fixed Ultra-Minimalist Top Navigation Bar (5 crisp pills: Home, Library, Search | Settings, Profile)
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
                     .background(
                         Brush.verticalGradient(
-                            0.0f to HubTokens.BgDeep.copy(alpha = 0.92f),
-                            0.72f to HubTokens.BgDeep.copy(alpha = 0.62f),
+                            0.0f to canvasColor.copy(alpha = 0.92f),
+                            0.72f to canvasColor.copy(alpha = 0.62f),
                             1.0f to Color.Transparent
                         )
                     )
@@ -226,25 +236,18 @@ fun HubHomeScreen(
                         modifier = Modifier.focusRequester(topNavFocus)
                     )
                     HubGlassPill(
+                        label = "Library",
+                        icon = Icons.Rounded.VideoLibrary,
+                        horizontalPadding = 12.dp,
+                        verticalPadding = 8.dp,
+                        onClick = onOpenLibrary
+                    )
+                    HubGlassPill(
                         label = "Search",
                         icon = Icons.Rounded.Search,
                         horizontalPadding = 12.dp,
                         verticalPadding = 8.dp,
                         onClick = onNavigateSearch
-                    )
-                    HubGlassPill(
-                        label = "Cloud",
-                        icon = Icons.Rounded.CloudQueue,
-                        horizontalPadding = 12.dp,
-                        verticalPadding = 8.dp,
-                        onClick = onNavigateCloud
-                    )
-                    HubGlassPill(
-                        label = "Settings",
-                        icon = Icons.Rounded.Settings,
-                        horizontalPadding = 12.dp,
-                        verticalPadding = 8.dp,
-                        onClick = onNavigateSettings
                     )
                 }
 
@@ -253,26 +256,25 @@ fun HubHomeScreen(
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     HubGlassPill(
-                        label = "Ask",
-                        icon = Icons.Rounded.Mic,
-                        accentBorder = Color(0x99FFFFFF),
+                        label = "Settings",
+                        icon = Icons.Rounded.Settings,
                         horizontalPadding = 12.dp,
                         verticalPadding = 8.dp,
-                        onClick = onVoiceClick,
-                        modifier = if (state.credentials.hasTmdbKey && state.credentials.hasRdAuth) {
-                            Modifier.focusRequester(initialFocus)
-                        } else Modifier
+                        onClick = onNavigateSettings
                     )
-                    if (activeProfile != null) {
-                        HubGlassPill(
-                            label = if (activeProfile.isKids) "${activeProfile.name} · Kids" else activeProfile.name,
-                            icon = if (activeProfile.isKids) Icons.Rounded.ChildCare else Icons.Rounded.Person,
-                            accentBorder = Color(activeProfile.avatarColorHex).copy(alpha = 0.75f),
-                            horizontalPadding = 12.dp,
-                            verticalPadding = 8.dp,
-                            onClick = onNavigateProfiles
-                        )
+                    val profileLabel = when {
+                        activeProfile == null -> "Main"
+                        activeProfile.isKids -> "${activeProfile.name} · Kids"
+                        else -> activeProfile.name
                     }
+                    HubGlassPill(
+                        label = profileLabel,
+                        icon = if (activeProfile?.isKids == true) Icons.Rounded.ChildCare else Icons.Rounded.Person,
+                        accentBorder = activeProfile?.let { Color(it.avatarColorHex).copy(alpha = 0.75f) },
+                        horizontalPadding = 12.dp,
+                        verticalPadding = 8.dp,
+                        onClick = onNavigateProfiles
+                    )
                 }
             }
 
@@ -601,6 +603,7 @@ fun HubHomeScreen(
                                 badgeBorderTint = HubTokens.AccentSuccess.copy(alpha = 0.85f),
                                 badgeTextColor = HubTokens.AccentSuccess,
                                 onClick = { onOpenDetails(meta) },
+                                onLongClick = { quickMenuItem = meta },
                                 onFocused = {
                                     focusedRadarItem = item
                                     pendingHero = meta
@@ -676,6 +679,16 @@ fun HubHomeScreen(
                             val newEpBadge = if (entry.mediaType.equals("tv", true)) {
                                 newEpisodeBadges[entry.tmdbId]
                             } else null
+                            val entryMeta = remember(entry.tmdbId, entry.imdbId, entry.mediaType, entry.title, entry.posterPath, entry.backdropPath) {
+                                MediaItemMeta(
+                                    tmdbId = entry.tmdbId,
+                                    imdbId = entry.imdbId,
+                                    mediaType = entry.mediaType,
+                                    title = entry.title,
+                                    posterPath = entry.posterPath,
+                                    backdropPath = entry.backdropPath
+                                )
+                            }
                             HubPosterCard(
                                 title = entry.title,
                                 subtitle = sub,
@@ -686,16 +699,10 @@ fun HubHomeScreen(
                                 badgeTextColor = if (newEpBadge != null) HubTokens.AccentWarn else Color.White,
                                 progressFraction = entry.progressPercent / 100f,
                                 onClick = { onResumeWatching(entry) },
+                                onLongClick = { quickMenuItem = entryMeta },
                                 onFocused = {
                                     focusedContinueEntry = entry
-                                    pendingHero = MediaItemMeta(
-                                        tmdbId = entry.tmdbId,
-                                        imdbId = entry.imdbId,
-                                        mediaType = entry.mediaType,
-                                        title = entry.title,
-                                        posterPath = entry.posterPath,
-                                        backdropPath = entry.backdropPath
-                                    )
+                                    pendingHero = entryMeta
                                 }
                             )
                         }
@@ -737,6 +744,7 @@ fun HubHomeScreen(
                                 badgeBorderTint = if (newEpBadge != null) HubTokens.AccentWarn.copy(alpha = 0.9f) else Color(0x66FFFFFF),
                                 badgeTextColor = if (newEpBadge != null) HubTokens.AccentWarn else Color.White,
                                 onClick = { onOpenDetails(meta) },
+                                onLongClick = { quickMenuItem = meta },
                                 onFocused = { pendingHero = meta }
                             )
                         }
@@ -765,6 +773,7 @@ fun HubHomeScreen(
                             items = state.providerPicks,
                             onItemClick = onOpenDetails,
                             onItemFocused = { pendingHero = it },
+                            onItemLongClick = { quickMenuItem = it },
                             isLoadingMore = state.isLoadingMoreProvider,
                             hasMore = state.providerHasMore,
                             onLoadMore = onLoadMoreProviderPicks
@@ -787,7 +796,8 @@ fun HubHomeScreen(
                     MediaPosterRail(
                         items = tasteDnaItems,
                         onItemClick = onOpenDetails,
-                        onItemFocused = { pendingHero = it }
+                        onItemFocused = { pendingHero = it },
+                        onItemLongClick = { quickMenuItem = it }
                     )
                     Spacer(modifier = Modifier.height(22.dp))
                 }
@@ -800,7 +810,8 @@ fun HubHomeScreen(
                     MediaPosterRail(
                         items = state.trendingMovies,
                         onItemClick = onOpenDetails,
-                        onItemFocused = { pendingHero = it }
+                        onItemFocused = { pendingHero = it },
+                        onItemLongClick = { quickMenuItem = it }
                     )
                     Spacer(modifier = Modifier.height(22.dp))
                 }
@@ -813,7 +824,8 @@ fun HubHomeScreen(
                     MediaPosterRail(
                         items = state.trendingShows,
                         onItemClick = onOpenDetails,
-                        onItemFocused = { pendingHero = it }
+                        onItemFocused = { pendingHero = it },
+                        onItemLongClick = { quickMenuItem = it }
                     )
                 }
             }
@@ -834,6 +846,30 @@ fun HubHomeScreen(
                     onOpenDetails(surprisePick)
                 },
                 onClose = onDismissSurprise
+            )
+        }
+
+        // Long-Press Quick Action Menu on any Home poster card
+        quickMenuItem?.let { activeMeta ->
+            val isInWl = watchlist.any {
+                it.tmdbId == activeMeta.tmdbId && it.mediaType.equals(activeMeta.mediaType, ignoreCase = true)
+            }
+            val isInCw = state.continueWatching.any {
+                it.tmdbId == activeMeta.tmdbId && it.mediaType.equals(activeMeta.mediaType, ignoreCase = true)
+            }
+            PosterQuickMenuModal(
+                meta = activeMeta,
+                isInWatchlist = isInWl,
+                isInContinueWatching = isInCw,
+                onPlay = { onSmartPlay(activeMeta) },
+                onToggleWatchlist = { onToggleWatchlist(activeMeta) },
+                onRemoveContinueWatching = if (isInCw) {
+                    { onRemoveContinueWatching(activeMeta) }
+                } else {
+                    null
+                },
+                onMarkWatched = { onMarkWatched(activeMeta) },
+                onDismiss = { quickMenuItem = null }
             )
         }
     }
@@ -1241,6 +1277,7 @@ private fun MediaPosterRail(
     items: List<MediaItemMeta>,
     onItemClick: (MediaItemMeta) -> Unit,
     onItemFocused: (MediaItemMeta) -> Unit,
+    onItemLongClick: ((MediaItemMeta) -> Unit)? = null,
     isLoadingMore: Boolean = false,
     hasMore: Boolean = false,
     onLoadMore: (() -> Unit)? = null
@@ -1278,6 +1315,7 @@ private fun MediaPosterRail(
                 posterUrl = item.posterUrl("w342"),
                 badge = if (item.isTv) "TV" else null,
                 onClick = { onItemClick(item) },
+                onLongClick = onItemLongClick?.let { cb -> { cb(item) } },
                 onFocused = { onItemFocused(item) }
             )
         }

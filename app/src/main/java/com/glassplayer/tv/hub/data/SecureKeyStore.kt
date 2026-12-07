@@ -53,6 +53,9 @@ interface CredentialStore {
     fun getAlwaysChooseSource(): Boolean = getCredentials().alwaysChooseSource
     fun setAlwaysChooseSource(enabled: Boolean) {}
 
+    fun getThemeMode(): String = getCredentials().themeMode
+    fun setThemeMode(mode: String) {}
+
     fun getEffectiveRdAccessToken(): String? {
         val activeId = getActiveProfileId()
         val profileKey = getProfileRdApiKey(activeId)?.takeIf { it.isNotBlank() }
@@ -112,6 +115,11 @@ class SecureKeyStore(context: Context) : CredentialStore {
         val supportsDv = prefs.getBoolean(KEY_TV_SUPPORTS_DV, false)
         val hideCam = prefs.getBoolean(KEY_HIDE_CAM_STREAMS, false)
         val alwaysChooseSource = prefs.getBoolean(KEY_ALWAYS_CHOOSE_SOURCE, false)
+        val themeMode = prefs.getString(KEY_THEME_MODE, DEFAULT_THEME_MODE)
+            ?.trim()
+            ?.lowercase()
+            ?.takeIf { it.isNotEmpty() }
+            ?: DEFAULT_THEME_MODE
         val hasBackupRd = !getBackupRdApiKey().isNullOrBlank()
 
         val creds = HubCredentials(
@@ -136,7 +144,8 @@ class SecureKeyStore(context: Context) : CredentialStore {
             hideCamStreams = hideCam,
             hasBackupRdKey = hasBackupRd,
             preferredAudioLang = audioLang,
-            alwaysChooseSource = alwaysChooseSource
+            alwaysChooseSource = alwaysChooseSource,
+            themeMode = themeMode
         )
         cachedCredentials = creds
         return creds
@@ -310,6 +319,15 @@ class SecureKeyStore(context: Context) : CredentialStore {
         cachedCredentials = null
     }
 
+    override fun getThemeMode(): String = getCredentials().themeMode
+
+    @Synchronized
+    override fun setThemeMode(mode: String) {
+        val clean = mode.trim().lowercase().ifEmpty { DEFAULT_THEME_MODE }
+        prefs.edit().putString(KEY_THEME_MODE, clean).apply()
+        cachedCredentials = null
+    }
+
     override fun getBackupRdApiKey(): String? =
         getEncrypted(KEY_RD_BACKUP_API_KEY)?.takeIf { it.isNotBlank() }
 
@@ -476,6 +494,7 @@ class SecureKeyStore(context: Context) : CredentialStore {
         private const val DEFAULT_WATCH_REGION = "US"
         private const val DEFAULT_SUB_LANG = "en"
         private const val DEFAULT_AUDIO_LANG = "en"
+        private const val DEFAULT_THEME_MODE = "obsidian"
         private const val MAX_TOKEN_TTL_SEC = 365L * 24L * 3600L
 
         private const val KEY_RD_ACCESS_TOKEN = "rd_access_token"
@@ -501,6 +520,7 @@ class SecureKeyStore(context: Context) : CredentialStore {
         private const val KEY_TV_SUPPORTS_DV = "tv_supports_dolby_vision"
         private const val KEY_HIDE_CAM_STREAMS = "hide_cam_streams"
         private const val KEY_ALWAYS_CHOOSE_SOURCE = "always_choose_source"
+        private const val KEY_THEME_MODE = "theme_mode"
         private const val KEY_RD_BACKUP_API_KEY = "rd_backup_api_key"
         private const val KEY_ACTIVE_PROFILE_ID = "active_profile_id"
         private const val KEY_PROFILE_RD_PREFIX = "profile_rd_key_"

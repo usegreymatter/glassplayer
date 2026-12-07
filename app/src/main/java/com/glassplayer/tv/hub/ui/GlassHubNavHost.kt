@@ -39,6 +39,9 @@ import com.glassplayer.tv.MediaChapter
 import com.glassplayer.tv.OnlineSubtitleOption
 import com.glassplayer.tv.SkippableSegment
 import com.glassplayer.tv.SwitchableSource
+import com.glassplayer.tv.hub.data.MediaItemMeta
+import com.glassplayer.tv.hub.data.WatchlistItem
+import com.glassplayer.tv.hub.data.matchMediaItemsInCloud
 import com.glassplayer.tv.hub.voice.ActiveMovieContext
 import com.glassplayer.tv.hub.voice.VoiceSessionState
 
@@ -219,6 +222,50 @@ fun GlassHubNavHost(
         viewModel.navigateBack()
     }
 
+    val themeMode = remember(settingsState.credentials.themeMode) {
+        HubThemeMode.fromKey(settingsState.credentials.themeMode)
+    }
+
+    val libraryWatchlist = remember(watchlist) {
+        watchlist.map { item ->
+            MediaItemMeta(
+                tmdbId = item.tmdbId,
+                mediaType = item.mediaType,
+                title = item.title,
+                year = item.year?.toIntOrNull(),
+                posterPath = item.posterPath
+            )
+        }
+    }
+    val libraryContinueWatching = remember(homeState.continueWatching) {
+        homeState.continueWatching.map { entry ->
+            MediaItemMeta(
+                tmdbId = entry.tmdbId,
+                imdbId = entry.imdbId,
+                mediaType = entry.mediaType,
+                title = entry.title,
+                posterPath = entry.posterPath,
+                backdropPath = entry.backdropPath
+            )
+        }
+    }
+    val libraryInCloudKeys = remember(libraryWatchlist, libraryContinueWatching, cloudState.torrents) {
+        matchMediaItemsInCloud(libraryWatchlist + libraryContinueWatching, cloudState.torrents)
+    }
+
+    fun toggleWatchlistMeta(meta: MediaItemMeta) {
+        viewModel.toggleWatchlist(
+            WatchlistItem(
+                tmdbId = meta.tmdbId,
+                mediaType = meta.mediaType,
+                title = meta.title,
+                posterPath = meta.posterPath,
+                year = meta.year?.toString()
+            )
+        )
+    }
+
+    CompositionLocalProvider(LocalHubThemeMode provides themeMode) {
     Box(
         modifier = Modifier
             .fillMaxSize()
@@ -254,6 +301,7 @@ fun GlassHubNavHost(
                     onNavigateCloud = { viewModel.navigateTo(HubRoute.Cloud) },
                     onNavigateSettings = { viewModel.navigateTo(HubRoute.Settings) },
                     onNavigateProfiles = { viewModel.navigateTo(HubRoute.Profiles) },
+                    onOpenLibrary = { viewModel.navigateTo(HubRoute.Library) },
                     onDismissUpdateBanner = viewModel::dismissUpdateBanner,
                     onVoiceClick = { launchVoice() },
                     onSurpriseMe = viewModel::pickSurprise,
@@ -270,7 +318,24 @@ fun GlassHubNavHost(
                     onDismissContinueWatching = { entry ->
                         viewModel.removeContinueWatching(entry.tmdbId, entry.mediaType)
                     },
+                    onToggleWatchlist = { toggleWatchlistMeta(it) },
+                    onRemoveContinueWatching = viewModel::removeFromContinueWatching,
+                    onMarkWatched = viewModel::markAsWatched,
                     onRefresh = viewModel::refreshHome
+                )
+            }
+
+            HubRoute.Library -> {
+                HubLibraryScreen(
+                    watchlist = libraryWatchlist,
+                    continueWatching = libraryContinueWatching,
+                    inCloudKeys = libraryInCloudKeys,
+                    onOpenItem = { meta -> viewModel.navigateTo(HubRoute.Detail(meta)) },
+                    onPlayItem = { meta -> viewModel.smartPlay(meta) },
+                    onToggleWatchlist = { toggleWatchlistMeta(it) },
+                    onRemoveContinueWatching = viewModel::removeFromContinueWatching,
+                    onMarkWatched = viewModel::markAsWatched,
+                    onBack = { viewModel.navigateBack() }
                 )
             }
 
@@ -382,6 +447,8 @@ fun GlassHubNavHost(
                     onSelectDolbyVision = viewModel::setTvSupportsDolbyVision,
                     onSelectHideCamStreams = viewModel::setHideCamStreams,
                     onSelectAlwaysChooseSource = viewModel::setAlwaysChooseSource,
+                    onOpenCloud = { viewModel.navigateTo(HubRoute.Cloud) },
+                    onSelectThemeMode = viewModel::setThemeMode,
                     onOpenProfilePicker = { viewModel.navigateTo(HubRoute.Profiles) },
                     onCreateProfile = { name, colorHex, isKids ->
                         viewModel.createProfile(name, colorHex, isKids)
@@ -496,5 +563,6 @@ fun GlassHubNavHost(
                 )
             }
         }
+    }
     }
 }

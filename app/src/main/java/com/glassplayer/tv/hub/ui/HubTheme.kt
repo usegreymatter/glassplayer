@@ -3,10 +3,12 @@ package com.glassplayer.tv.hub.ui
 import android.content.Context
 import android.graphics.Bitmap
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.*
@@ -49,6 +51,31 @@ import com.google.zxing.qrcode.QRCodeWriter
 import java.net.URLEncoder
 import java.util.Locale
 import kotlin.math.abs
+
+enum class HubThemeMode(val key: String, val label: String) {
+    OBSIDIAN("obsidian", "Obsidian Dark"),
+    MIDNIGHT("midnight", "Midnight Slate"),
+    DAYLIGHT("daylight", "Daylight Glass");
+
+    companion object {
+        fun fromKey(key: String?): HubThemeMode =
+            entries.firstOrNull { it.key.equals(key?.trim(), ignoreCase = true) } ?: OBSIDIAN
+    }
+}
+
+val LocalHubThemeMode = staticCompositionLocalOf { HubThemeMode.OBSIDIAN }
+
+fun hubCanvasColor(mode: HubThemeMode): Color = when (mode) {
+    HubThemeMode.OBSIDIAN -> Color(0xFF0B0D12)
+    HubThemeMode.MIDNIGHT -> Color(0xFF0E1525)
+    HubThemeMode.DAYLIGHT -> Color(0xFF1A202C)
+}
+
+fun hubSurfaceColor(mode: HubThemeMode): Color = when (mode) {
+    HubThemeMode.OBSIDIAN -> Color(0xFF141824)
+    HubThemeMode.MIDNIGHT -> Color(0xFF172136)
+    HubThemeMode.DAYLIGHT -> Color(0xFF252D3D)
+}
 
 /**
  * 60fps PowerVR-safe Minimal Glass tokens matching MinimalGlassOverlay.kt.
@@ -191,6 +218,7 @@ fun rememberOptimizedImageRequest(
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun HubPosterCard(
     title: String,
@@ -205,7 +233,8 @@ fun HubPosterCard(
     progressFraction: Float? = null,
     width: Dp = 142.dp,
     height: Dp = 212.dp,
-    onFocused: (() -> Unit)? = null
+    onFocused: (() -> Unit)? = null,
+    onLongClick: (() -> Unit)? = null
 ) {
     var focused by remember { mutableStateOf(false) }
     val context = LocalContext.current
@@ -218,7 +247,7 @@ fun HubPosterCard(
                 focused = state.isFocused
                 if (state.isFocused) onFocused?.invoke()
             }
-            .clickable(onClick = onClick)
+            .combinedClickable(onClick = onClick, onLongClick = onLongClick)
     ) {
         Box(
             modifier = Modifier
