@@ -84,7 +84,7 @@ data class HubHomeUiState(
     val trendingMovies: List<MediaItemMeta> = emptyList(),
     val trendingShows: List<MediaItemMeta> = emptyList(),
     val selectedProvider: StreamingProvider = StreamingProvider.ALL,
-    val providerMediaType: String = "movie",
+    val providerMediaType: String = "all",
     val providerPicks: List<MediaItemMeta> = emptyList(),
     val providerPage: Int = 1,
     val providerHasMore: Boolean = false,
@@ -1460,9 +1460,20 @@ class HubViewModel(context: Context) {
     }
 
     fun setProviderMediaType(mediaType: String) {
-        val normalized = if (mediaType.equals("tv", ignoreCase = true)) "tv" else "movie"
+        val normalized = when (mediaType.lowercase()) {
+            "tv" -> "tv"
+            "movie" -> "movie"
+            else -> "all"
+        }
         if (_homeState.value.providerMediaType == normalized) return
-        _homeState.update { it.copy(providerMediaType = normalized) }
+        _homeState.update { state ->
+            val newHero = when (normalized) {
+                "tv" -> state.trendingShows.firstOrNull() ?: state.heroMeta
+                "movie" -> state.trendingMovies.firstOrNull() ?: state.heroMeta
+                else -> state.trendingMovies.firstOrNull() ?: state.trendingShows.firstOrNull() ?: state.heroMeta
+            }
+            state.copy(providerMediaType = normalized, heroMeta = newHero)
+        }
         val selected = _homeState.value.selectedProvider
         if (selected != StreamingProvider.ALL) {
             selectProvider(selected)

@@ -136,10 +136,26 @@ fun HubHomeScreen(
         }
     }
 
-    val hero = state.heroMeta
-        ?: state.providerPicks.firstOrNull()
-        ?: state.trendingMovies.firstOrNull()
-        ?: state.trendingShows.firstOrNull()
+    val showMoviesRail = state.providerMediaType != "tv"
+    val showShowsRail = state.providerMediaType != "movie"
+
+    val hero = when {
+        state.providerMediaType == "tv" ->
+            state.heroMeta?.takeIf { it.isTv }
+                ?: state.providerPicks.firstOrNull()
+                ?: state.trendingShows.firstOrNull()
+                ?: state.trendingMovies.firstOrNull()
+        state.providerMediaType == "movie" ->
+            state.heroMeta?.takeIf { !it.isTv }
+                ?: state.providerPicks.firstOrNull()
+                ?: state.trendingMovies.firstOrNull()
+                ?: state.trendingShows.firstOrNull()
+        else ->
+            state.heroMeta
+                ?: state.providerPicks.firstOrNull()
+                ?: state.trendingMovies.firstOrNull()
+                ?: state.trendingShows.firstOrNull()
+    }
 
     val isEmptyCatalog = state.trendingMovies.isEmpty() && state.trendingShows.isEmpty()
 
@@ -428,13 +444,28 @@ fun HubHomeScreen(
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
+                        item(key = "toggle_all_media") {
+                            HubGlassPill(
+                                label = "All",
+                                selected = state.providerMediaType == "all",
+                                horizontalPadding = 14.dp,
+                                verticalPadding = 8.dp,
+                                onClick = {
+                                    pendingHero = null
+                                    onSelectProviderMediaType("all")
+                                }
+                            )
+                        }
                         item(key = "toggle_movie") {
                             HubGlassPill(
                                 label = "Movies",
                                 selected = state.providerMediaType == "movie",
                                 horizontalPadding = 14.dp,
                                 verticalPadding = 8.dp,
-                                onClick = { onSelectProviderMediaType("movie") }
+                                onClick = {
+                                    pendingHero = null
+                                    onSelectProviderMediaType("movie")
+                                }
                             )
                         }
                         item(key = "toggle_tv") {
@@ -443,7 +474,10 @@ fun HubHomeScreen(
                                 selected = state.providerMediaType == "tv",
                                 horizontalPadding = 14.dp,
                                 verticalPadding = 8.dp,
-                                onClick = { onSelectProviderMediaType("tv") }
+                                onClick = {
+                                    pendingHero = null
+                                    onSelectProviderMediaType("tv")
+                                }
                             )
                         }
                         item(key = "provider_divider") {
@@ -804,7 +838,7 @@ fun HubHomeScreen(
             }
 
             // 8. Trending Movies Rail
-            if (state.trendingMovies.isNotEmpty()) {
+            if (showMoviesRail && state.trendingMovies.isNotEmpty()) {
                 item(key = "trending_movies") {
                     RailSectionHeader(title = "Trending Movies")
                     MediaPosterRail(
@@ -818,7 +852,7 @@ fun HubHomeScreen(
             }
 
             // 9. Trending Shows Rail
-            if (state.trendingShows.isNotEmpty()) {
+            if (showShowsRail && state.trendingShows.isNotEmpty()) {
                 item(key = "trending_shows") {
                     RailSectionHeader(title = "Trending Shows")
                     MediaPosterRail(

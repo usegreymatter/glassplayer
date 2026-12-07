@@ -1182,6 +1182,39 @@ private fun PlaybackAppPane(
         }
 
         // TV HDR Profile
+        // Appearance / Theme Mode (top of Playback & App for instant discovery)
+        item(key = "theme_mode") {
+            val activeTheme = HubThemeMode.fromKey(creds.themeMode)
+            SettingsRowSection(
+                title = "Appearance · ${activeTheme.label}",
+                subtitle = "Switch between Dark, Midnight, and Daylight Glass themes."
+            ) {
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    HubThemeMode.entries.forEachIndexed { idx, mode ->
+                        val isSelected = activeTheme == mode
+                        HubGlassPill(
+                            label = mode.label,
+                            icon = when (mode) {
+                                HubThemeMode.OBSIDIAN -> Icons.Rounded.DarkMode
+                                HubThemeMode.MIDNIGHT -> Icons.Rounded.NightsStay
+                                HubThemeMode.DAYLIGHT -> Icons.Rounded.WbSunny
+                            },
+                            selected = isSelected,
+                            accentBorder = if (isSelected) HubTokens.AccentSuccess.copy(alpha = 0.7f) else null,
+                            onClick = { onSelectThemeMode(mode.key) },
+                            modifier = if (idx == 0) {
+                                Modifier
+                                    .focusRequester(firstFocusRequester)
+                                    .focusProperties { left = leftSidebarFocus }
+                            } else {
+                                Modifier
+                            }
+                        )
+                    }
+                }
+            }
+        }
+
         item(key = "hdr_profile") {
             SettingsRowSection(
                 title = "TV HDR Profile",
@@ -1193,9 +1226,7 @@ private fun PlaybackAppPane(
                         icon = Icons.Rounded.Tv,
                         selected = !creds.tvSupportsDolbyVision,
                         onClick = { onSelectDolbyVision(false) },
-                        modifier = Modifier
-                            .focusRequester(firstFocusRequester)
-                            .focusProperties { left = leftSidebarFocus }
+                        modifier = Modifier.focusProperties { left = leftSidebarFocus }
                     )
                     HubGlassPill(
                         label = "Dolby Vision TV",
@@ -1304,37 +1335,6 @@ private fun PlaybackAppPane(
                         accentBorder = if (creds.alwaysChooseSource) HubTokens.AccentSuccess.copy(alpha = 0.7f) else null,
                         onClick = { onSelectAlwaysChooseSource(true) }
                     )
-                }
-            }
-        }
-
-        // Theme Mode
-        item(key = "theme_mode") {
-            val activeTheme = HubThemeMode.fromKey(creds.themeMode)
-            SettingsRowSection(
-                title = "Theme (${activeTheme.label})",
-                subtitle = "Customize the glass canvas tint across Home, Library, and Settings."
-            ) {
-                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    HubThemeMode.entries.forEachIndexed { idx, mode ->
-                        val isSelected = activeTheme == mode
-                        HubGlassPill(
-                            label = mode.label,
-                            icon = when (mode) {
-                                HubThemeMode.OBSIDIAN -> Icons.Rounded.DarkMode
-                                HubThemeMode.MIDNIGHT -> Icons.Rounded.NightsStay
-                                HubThemeMode.DAYLIGHT -> Icons.Rounded.WbSunny
-                            },
-                            selected = isSelected,
-                            accentBorder = if (isSelected) HubTokens.AccentSuccess.copy(alpha = 0.7f) else null,
-                            onClick = { onSelectThemeMode(mode.key) },
-                            modifier = if (idx == 0) {
-                                Modifier.focusProperties { left = leftSidebarFocus }
-                            } else {
-                                Modifier
-                            }
-                        )
-                    }
                 }
             }
         }

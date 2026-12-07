@@ -67,14 +67,14 @@ val LocalHubThemeMode = staticCompositionLocalOf { HubThemeMode.OBSIDIAN }
 
 fun hubCanvasColor(mode: HubThemeMode): Color = when (mode) {
     HubThemeMode.OBSIDIAN -> Color(0xFF0B0D12)
-    HubThemeMode.MIDNIGHT -> Color(0xFF0E1525)
-    HubThemeMode.DAYLIGHT -> Color(0xFF1A202C)
+    HubThemeMode.MIDNIGHT -> Color(0xFF0E172A)
+    HubThemeMode.DAYLIGHT -> Color(0xFF283347)
 }
 
 fun hubSurfaceColor(mode: HubThemeMode): Color = when (mode) {
     HubThemeMode.OBSIDIAN -> Color(0xFF141824)
-    HubThemeMode.MIDNIGHT -> Color(0xFF172136)
-    HubThemeMode.DAYLIGHT -> Color(0xFF252D3D)
+    HubThemeMode.MIDNIGHT -> Color(0xFF18243C)
+    HubThemeMode.DAYLIGHT -> Color(0xFF34425B)
 }
 
 /**
