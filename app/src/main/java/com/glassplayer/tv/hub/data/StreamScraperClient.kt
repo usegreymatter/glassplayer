@@ -32,6 +32,7 @@ class StreamScraperClient(
         .newBuilder()
         .connectTimeout(CONNECT_TIMEOUT_MS.toLong(), TimeUnit.MILLISECONDS)
         .readTimeout(READ_TIMEOUT_MS.toLong(), TimeUnit.MILLISECONDS)
+        .callTimeout(CALL_TIMEOUT_MS.toLong(), TimeUnit.MILLISECONDS)
         .build()
 
     private data class CacheEntry(val streams: List<ScraperStream>, val storedAtMs: Long)
@@ -168,8 +169,11 @@ class StreamScraperClient(
         val now = System.currentTimeMillis()
         synchronized(responseCache) {
             val cached = responseCache[cacheKey]
-            if (cached != null && now - cached.storedAtMs < CACHE_TTL_MS) {
-                return@coroutineScope cached.streams
+            if (cached != null) {
+                if (now - cached.storedAtMs < CACHE_TTL_MS) {
+                    return@coroutineScope cached.streams
+                }
+                responseCache.remove(cacheKey)
             }
         }
 
@@ -260,6 +264,7 @@ class StreamScraperClient(
     companion object {
         private const val CONNECT_TIMEOUT_MS = 8_000
         private const val READ_TIMEOUT_MS = 12_000
+        private const val CALL_TIMEOUT_MS = 18_000
         private const val HEALTH_CHECK_TIMEOUT_MS = 4_000L
         private const val CACHE_TTL_MS = 5L * 60L * 1000L // 5 minutes
         private const val MAX_CACHE_ENTRIES = 64
@@ -268,10 +273,17 @@ class StreamScraperClient(
 
         /**
          * Strips trailing whitespace, `/`, and `/manifest.json` from Stremio addon URLs
-         * so `/stream/...` can always be appended cleanly.
+         * and normalizes the scheme (`http://` / `https://`) to lowercase while preserving
+         * case-sensitive path/config segments so `/stream/...` can always be appended cleanly.
          */
         fun normalizeBaseUrl(raw: String): String {
             var cleaned = raw.trim().trimEnd('/')
+            when {
+                cleaned.startsWith("https://", ignoreCase = true) ->
+                    cleaned = "https://" + cleaned.substring(8)
+                cleaned.startsWith("http://", ignoreCase = true) ->
+                    cleaned = "http://" + cleaned.substring(7)
+            }
             if (cleaned.endsWith("/manifest.json", ignoreCase = true)) {
                 cleaned = cleaned.dropLast("/manifest.json".length).trimEnd('/')
             }
@@ -339,7 +351,7 @@ class StreamScraperClient(
                 val key = if (s.infoHash.isNotBlank()) {
                     "${s.infoHash.lowercase()}:${s.fileIdx ?: -1}"
                 } else {
-                    s.directUrl ?: s.title
+                    s.directUrl?.trim()?.takeIf { it.isNotEmpty() } ?: "${s.title}|${s.filename.orEmpty()}"
                 }
                 val existing = map[key]
                 if (existing == null || richness(s) > richness(existing)) {
@@ -433,6 +445,7 @@ class StreamScraperClient(
         fun parseSizeBytes(text: String): Long? {
             val match = SIZE_REGEX.find(text) ?: return null
             val number = match.groupValues[1].replace(',', '.').toDoubleOrNull() ?: return null
+            if (!number.isFinite() || number <= 0.0) return null
             val unit = match.groupValues[2].uppercase(Locale.US)
             val multiplier = when (unit) {
                 "TB" -> 1024.0 * 1024.0 * 1024.0 * 1024.0
@@ -440,7 +453,9 @@ class StreamScraperClient(
                 "MB" -> 1024.0 * 1024.0
                 else -> 1.0
             }
-            return (number * multiplier).toLong()
+            val bytes = number * multiplier
+            if (!bytes.isFinite() || bytes <= 0.0 || bytes >= Long.MAX_VALUE.toDouble()) return null
+            return bytes.toLong()
         }
 
         fun parseLanguages(text: String): List<String> {

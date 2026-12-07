@@ -25,7 +25,9 @@ import androidx.media3.common.text.Cue
 import androidx.media3.common.text.CueGroup
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.DefaultDataSource
-import androidx.media3.datasource.DefaultHttpDataSource
+import androidx.media3.datasource.okhttp.OkHttpDataSource
+import okhttp3.OkHttpClient
+import java.util.concurrent.TimeUnit
 import androidx.media3.exoplayer.DecoderReuseEvaluation
 import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.audio.DefaultAudioSink
@@ -54,10 +56,12 @@ import kotlinx.coroutines.withContext
 
 /**
  * Primary engine. MediaCodec decodes straight into the SurfaceView, so the HWC overlay plane gets
- * the native 3840x2160 buffer with its HDR10/HDR10+/HLG dataspace and the GPU barely works. Media3 also
- * calls Surface.setFrameRate() itself (seamless-only strategy). Subtitles are not drawn by Media3:
- * cues are exposed through [PlayerUiState.activeSubtitleText] / [PlayerUiState.activeSubtitleImages]
- * and rendered by Compose. Unplayable media calls [onFallbackToMpv] with a full handoff.
+ * the native 3840x2160 buffer with its HDR10/HDR10+/HLG dataspace and the GPU barely works. Cinema
+ * frame-rate matching is driven directly via [applySurfaceFrameRate] (`CHANGE_FRAME_RATE_ALWAYS` on
+ * API 31+) with ExoPlayer's seamless-only switcher disabled so non-seamless HDMI TVs switch cleanly.
+ * Subtitles are not drawn by Media3: cues are exposed through [PlayerUiState.activeSubtitleText] /
+ * [PlayerUiState.activeSubtitleImages] and rendered by Compose. Unplayable media calls
+ * [onFallbackToMpv] with a full handoff.
  * All methods must be called on the main thread (the player's application looper).
  */
 @OptIn(UnstableApi::class)
@@ -73,12 +77,22 @@ class Media3Engine(
         private const val TRACK_ID_STRIDE = 1000
         private const val SCRUB_SNAP_TOLERANCE_US = 1_500_000L
         private const val MIN_BUFFER_BYTES = 48 * 1024 * 1024
-        private const val MAX_BUFFER_BYTES = 160 * 1024 * 1024
+        private const val MAX_BUFFER_BYTES = 224 * 1024 * 1024
 
-        /** Scales forward buffer to ~32% of VM maxHeap (160 MiB on 512 MB largeHeap TVs; 56–88 MiB on 2 GB sticks). */
+        /** Scales forward buffer to ~44% of VM maxHeap (224 MiB on 512 MB largeHeap TVs; ~112 MiB on 256 MB sticks). */
         internal fun computeTargetBufferBytes(maxHeapBytes: Long = Runtime.getRuntime().maxMemory()): Int {
-            val scaled = (maxHeapBytes * 0.32).toLong()
+            val scaled = (maxHeapBytes * 0.44).toLong()
             return scaled.coerceIn(MIN_BUFFER_BYTES.toLong(), MAX_BUFFER_BYTES.toLong()).toInt()
+        }
+
+        private val streamOkHttpClient: OkHttpClient by lazy {
+            OkHttpClient.Builder()
+                .connectTimeout(20, TimeUnit.SECONDS)
+                .readTimeout(30, TimeUnit.SECONDS)
+                .followRedirects(true)
+                .followSslRedirects(true)
+                .retryOnConnectionFailure(true)
+                .build()
         }
     }
 
@@ -103,6 +117,9 @@ class Media3Engine(
     private var fpsFromFormat = false
     private var lastRenderCount = -1
     private var lastRenderAtMs = 0L
+    private var measuredFrameRateApplied = false
+    private var lastMeasuredNormalizedFps = 0f
+    private var consecutiveStableFpsReadings = 0
     private var bitrateFromFormat = false
     private val transferredBytes = java.util.concurrent.atomic.AtomicLong(0L)
     private var bitrateBaseBytes = 0L
@@ -197,15 +214,12 @@ class Media3Engine(
             .setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_PREFER)
             .setEnableDecoderFallback(true)
         val loadControl = DefaultLoadControl.Builder()
-            .setBufferDurationsMs(15_000, 40_000, 1_500, 3_000)
+            .setBufferDurationsMs(15_000, 60_000, 1_000, 3_000)
             .setBackBuffer(2_000, /* retainBackBufferFromKeyframe = */ false)
             .setTargetBufferBytes(computeTargetBufferBytes())
             .setPrioritizeTimeOverSizeThresholds(false)
             .build()
-        val http = DefaultHttpDataSource.Factory()
-            .setAllowCrossProtocolRedirects(true)
-            .setConnectTimeoutMs(20_000)
-            .setReadTimeoutMs(30_000)
+        val http = OkHttpDataSource.Factory(streamOkHttpClient)
             .setUserAgent(USER_AGENT)
         val audioAttributes = AudioAttributes.Builder()
             .setUsage(C.USAGE_MEDIA)
@@ -221,7 +235,7 @@ class Media3Engine(
             .setAudioAttributes(audioAttributes, /* handleAudioFocus = */ true)
             .setHandleAudioBecomingNoisy(true)
             .setWakeMode(C.WAKE_MODE_NETWORK)
-            .setVideoChangeFrameRateStrategy(C.VIDEO_CHANGE_FRAME_RATE_STRATEGY_ONLY_IF_SEAMLESS)
+            .setVideoChangeFrameRateStrategy(C.VIDEO_CHANGE_FRAME_RATE_STRATEGY_OFF)
             .setVideoScalingMode(C.VIDEO_SCALING_MODE_SCALE_TO_FIT)
             .build()
     }
@@ -363,6 +377,9 @@ class Media3Engine(
             if (reason == Player.DISCONTINUITY_REASON_SEEK) {
                 bitrateBaseBytes = transferredBytes.get()
                 bitrateBaseMs = maxOf(newPosition.positionMs, player.bufferedPosition)
+                lastRenderCount = -1
+                consecutiveStableFpsReadings = 0
+                lastMeasuredNormalizedFps = 0f
             }
         }
     }
@@ -458,20 +475,48 @@ class Media3Engine(
         if (!player.isPlaying || lastRenderCount < 0 || rendered < lastRenderCount) {
             lastRenderCount = rendered
             lastRenderAtMs = now
+            consecutiveStableFpsReadings = 0
+            lastMeasuredNormalizedFps = 0f
             return
         }
         val elapsed = now - lastRenderAtMs
         if (elapsed < 2_000) return
-        val fps = (rendered - lastRenderCount) * 1000.0 / elapsed / player.playbackParameters.speed
+        val speed = player.playbackParameters.speed.takeIf { it > 0f } ?: 1f
+        val fps = (rendered - lastRenderCount) * 1000.0 / elapsed / speed
         lastRenderCount = rendered
         lastRenderAtMs = now
-        if (fps in 5.0..121.0) _state.update { it.copy(fps = fps) }
+        if (fps in 5.0..121.0) {
+            _state.update { it.copy(fps = fps) }
+            if (!measuredFrameRateApplied && detectedFrameRate <= 0f) {
+                val normalized = normalizeCinemaFrameRate(fps.toFloat())
+                if (normalized != null) {
+                    if (lastMeasuredNormalizedFps > 0f && kotlin.math.abs(normalized - lastMeasuredNormalizedFps) <= 0.1f) {
+                        consecutiveStableFpsReadings++
+                    } else {
+                        lastMeasuredNormalizedFps = normalized
+                        consecutiveStableFpsReadings = 1
+                    }
+                    if (consecutiveStableFpsReadings >= 2) {
+                        measuredFrameRateApplied = true
+                        Log.i(TAG, "Measured stable cinema fps=$normalized (raw=${"%.2f".format(fps)}) for missing-FPS container")
+                        updateVideoFrameRate(normalized)
+                    }
+                } else {
+                    lastMeasuredNormalizedFps = 0f
+                    consecutiveStableFpsReadings = 0
+                }
+            }
+        }
     }
 
     private fun probeChapters() {
         if (isAdaptive(request.mimeType, request.url)) return
         scope.launch {
-            val result = withContext(Dispatchers.IO) { MkvProbe.probe(context, request.url) } ?: return@launch
+            delay(1_500L)
+            if (released) return@launch
+            val result = withContext(Dispatchers.IO) {
+                runCatching { MkvProbe.probe(context, request.url) }.getOrNull()
+            } ?: return@launch
             if (released) return@launch
             httpFilename = result.httpFilename
             probedTitle = cleanTitle(result.title).ifBlank { null }

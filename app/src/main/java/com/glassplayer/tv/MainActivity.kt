@@ -179,7 +179,9 @@ class MainActivity : ComponentActivity() {
                     val request = remember(mediaUrl) {
                         MediaRequest(mediaUrl, title, mimeType, subs.distinct())
                     }
-                    var extBridge by remember(mediaUrl) { mutableStateOf<LivePlayerBridge?>(null) }
+                    val extBridgeRef = remember(mediaUrl) {
+                        java.util.concurrent.atomic.AtomicReference<LivePlayerBridge?>(null)
+                    }
                     DisposableEffect(mediaUrl) {
                         val existingHub = activeHubViewModel
                         val server = if (existingHub == null) {
@@ -187,9 +189,9 @@ class MainActivity : ComponentActivity() {
                                 LanConfigServer(
                                     keyStore = SecureKeyStore(applicationContext),
                                     nowPlayingProvider = {
-                                        val b = extBridge ?: return@LanConfigServer null
+                                        val b = extBridgeRef.get() ?: return@LanConfigServer null
                                         NowPlayingSnapshot(
-                                            title = title.ifBlank { "Playing" },
+                                            title = b.getTitle().ifBlank { title.ifBlank { "Playing" } },
                                             subtitle = "External Stream",
                                             positionMs = b.getPositionMs().coerceAtLeast(0L),
                                             durationMs = b.getDurationMs().coerceAtLeast(0L),
@@ -198,7 +200,7 @@ class MainActivity : ComponentActivity() {
                                         )
                                     },
                                     onRemoteCommand = { cmd, value ->
-                                        val b = extBridge ?: return@LanConfigServer Result.failure(
+                                        val b = extBridgeRef.get() ?: return@LanConfigServer Result.failure(
                                             IllegalStateException("Nothing is playing on TV")
                                         )
                                         when (cmd.lowercase()) {
@@ -228,6 +230,7 @@ class MainActivity : ComponentActivity() {
                             null
                         }
                         onDispose {
+                            extBridgeRef.set(null)
                             existingHub?.setLivePlayerBridge(null)
                             server?.stop()
                         }
@@ -236,7 +239,7 @@ class MainActivity : ComponentActivity() {
                         request = request,
                         startPosMs = startPosMs,
                         onLivePlayerBridgeChanged = { bridge ->
-                            extBridge = bridge
+                            extBridgeRef.set(bridge)
                             activeHubViewModel?.setLivePlayerBridge(bridge)
                         },
                         onExitEngine = { engine -> finishWithProgress(engine) }
@@ -539,7 +542,8 @@ class MainActivity : ComponentActivity() {
                 togglePause = { engine.togglePlayPause() },
                 seekRelativeMs = { deltaMs -> engine.seekRelative(deltaMs / 1000.0) },
                 toggleNightMode = { toggleNightMode() },
-                triggerWhatDidTheySay = { triggerWhatDidTheySay() }
+                triggerWhatDidTheySay = { triggerWhatDidTheySay() },
+                getTitle = { engine.state.value.title }
             )
             onLivePlayerBridgeChanged?.invoke(bridge)
             onDispose {
@@ -877,28 +881,31 @@ class MainActivity : ComponentActivity() {
     }
 
     private suspend fun sampleMoodAccent(view: SurfaceView, disable: () -> Unit): MoodSample = suspendCancellableCoroutine { cont ->
+        var bitmap: Bitmap? = null
         try {
             if (!view.holder.surface.isValid || view.width == 0 || view.height == 0) {
                 cont.resume(MoodSample.NotReady)
                 return@suspendCancellableCoroutine
             }
-            val bitmap = Bitmap.createBitmap(16, 9, Bitmap.Config.ARGB_8888)
-            PixelCopy.request(view, bitmap, { result ->
+            val bmp = Bitmap.createBitmap(16, 9, Bitmap.Config.ARGB_8888)
+            bitmap = bmp
+            PixelCopy.request(view, bmp, { result ->
                 val accent = try {
                     when (result) {
-                        PixelCopy.SUCCESS -> MoodSample.Ok(moodAccentFrom(bitmap))
+                        PixelCopy.SUCCESS -> MoodSample.Ok(moodAccentFrom(bmp))
                         PixelCopy.ERROR_SOURCE_NO_DATA -> MoodSample.NotReady
                         else -> MoodSample.Unsupported
                     }
                 } catch (e: Exception) {
                     MoodSample.Unsupported
                 } finally {
-                    bitmap.recycle()
+                    bmp.recycle()
                 }
                 if (accent == MoodSample.Unsupported) disable()
                 if (cont.isActive) cont.resume(accent)
             }, samplerHandler)
         } catch (e: Exception) {
+            bitmap?.takeUnless { it.isRecycled }?.recycle()
             android.util.Log.w("GlassPlayerMood", "PixelCopy skipped", e)
             disable()
             if (cont.isActive) cont.resume(MoodSample.Unsupported)

@@ -38,7 +38,7 @@ class MpvEngine(
     private var pendingSurfaceSize: Pair<Int, Int>? = null
     private var lastPosUpdateMs: Long = 0L
     @Volatile private var detectedFrameRate: Float = 0f
-    private var lastAppliedFps: Float = 0f
+    @Volatile private var lastAppliedFps: Float = 0f
     @Volatile private var allAudio: List<MediaTrack> = emptyList()
     @Volatile private var allSubs: List<MediaTrack> = emptyList()
 
@@ -74,8 +74,8 @@ class MpvEngine(
     override val state: StateFlow<PlayerUiState> = _state.asStateFlow()
 
     init {
-        if (cleanInitialTitle.isBlank() && !isAdaptive(request.mimeType, request.url)) probeScope.launch {
-            val httpName = MkvProbe.probeFilenameOnly(request.url)
+        if (request.title.isBlank() && !isAdaptive(request.mimeType, request.url)) probeScope.launch {
+            val httpName = runCatching { MkvProbe.probeFilenameOnly(request.url) }.getOrNull()
             if (httpName != null) {
                 probeResult = MkvProbe.Result(title = null, chapters = emptyList(), httpFilename = httpName)
             }
@@ -155,11 +155,11 @@ class MpvEngine(
             MPVLib.setOptionString("cache", "yes")
             MPVLib.setOptionString("cache-pause-initial", "yes")
             MPVLib.setOptionString("cache-pause-wait", "1")
-            MPVLib.setOptionString("demuxer-max-bytes", "128MiB")
+            MPVLib.setOptionString("demuxer-max-bytes", "320MiB")
             MPVLib.setOptionString("demuxer-max-back-bytes", "16MiB")
-            MPVLib.setOptionString("demuxer-readahead-secs", "30")
+            MPVLib.setOptionString("demuxer-readahead-secs", "60")
             MPVLib.setOptionString("network-timeout", "30")
-            MPVLib.setOptionString("stream-lavf-o", "reconnect=1,reconnect_streamed=1,reconnect_on_network_error=1,reconnect_delay_max=5")
+            MPVLib.setOptionString("stream-lavf-o", "reconnect=1,reconnect_streamed=1,reconnect_on_network_error=1,reconnect_at_eof=1,reconnect_delay_max=5")
 
             // libmpv on Android has no fontconfig, so libass needs an explicit fonts dir or text never renders
             fontsDir?.let { dir ->
@@ -546,10 +546,10 @@ class MpvEngine(
                 _state.update { it.copy(isBuffering = false, errorMessage = null) }
                 val subAddFlag = if (startHandoff.subtitlesOff) "cached" else "auto"
                 request.externalSubtitles.filter { it.isNotBlank() }.forEach { subUrl ->
-                    MPVLib.command(arrayOf("sub-add", subUrl, subAddFlag))
+                    runCatching { MPVLib.command(arrayOf("sub-add", subUrl, subAddFlag)) }
                 }
-                startHandoff.mpvAudioId?.let { MPVLib.setPropertyInt("aid", it) }
-                startHandoff.mpvSubtitleId?.let { MPVLib.setPropertyInt("sid", it) }
+                startHandoff.mpvAudioId?.let { runCatching { MPVLib.setPropertyInt("aid", it) } }
+                startHandoff.mpvSubtitleId?.let { runCatching { MPVLib.setPropertyInt("sid", it) } }
                 refreshTracksAndMetadata()
             }
             MPVLib.MPV_EVENT_VIDEO_RECONFIG,
@@ -557,7 +557,8 @@ class MpvEngine(
             MPVLib.MPV_EVENT_PLAYBACK_RESTART -> _state.update { it.copy(isBuffering = false) }
             MPVLib.MPV_EVENT_END_FILE -> {
                 if (released || !isInitialized) return
-                if (MPVLib.getPropertyBoolean("eof-reached") == true) {
+                val reachedEof = runCatching { MPVLib.getPropertyBoolean("eof-reached") == true }.getOrDefault(false)
+                if (reachedEof) {
                     _state.update { it.copy(hasEnded = true, isBuffering = false) }
                 } else {
                     _state.update {

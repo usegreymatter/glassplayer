@@ -554,11 +554,22 @@ class VoiceSessionController(
         const val MAX_DISAMBIGUATION_CANDIDATES = 4
         const val MAX_HISTORY_TURNS = 10
 
+        private val LEADING_ARTICLE_REGEX = Regex("^(?:the|a|an)\\s+")
+        private val EXTRA_OR_DOC_REGEX = Regex(
+            "(?i)\\b(behind the scenes|making of|making-of|featurette|bonus|special features|documentary|a passage to|return to middle|filming of|cast reunion)\\b"
+        )
+
         internal fun normalizeTitle(title: String): String =
             title.lowercase()
                 .replace(Regex("[^a-z0-9\\s]"), " ")
                 .replace(Regex("\\s+"), " ")
                 .trim()
+
+        private fun stripLeadingArticle(normalized: String): String =
+            normalized.replace(LEADING_ARTICLE_REGEX, "").trim()
+
+        private fun isBehindTheScenesExtra(candidate: VoiceMediaCandidate): Boolean =
+            EXTRA_OR_DOC_REGEX.containsMatchIn(candidate.title)
 
         internal fun applyHints(
             candidates: List<VoiceMediaCandidate>,
@@ -596,14 +607,34 @@ class VoiceSessionController(
             animatedHint: Boolean? = null,
             mediaType: MediaKind = MediaKind.ANY
         ): GateDecision {
-            val filtered = applyHints(candidates, yearHint, animatedHint, mediaType)
+            val baseFiltered = applyHints(candidates, yearHint, animatedHint, mediaType)
+            if (baseFiltered.size == 1) return GateDecision.AutoPlay(baseFiltered.first())
+
+            // Filter out behind-the-scenes / making-of / documentary extras unless explicitly requested
+            val userAskedForExtra = EXTRA_OR_DOC_REGEX.containsMatchIn(query)
+            val filtered = if (!userAskedForExtra) {
+                val mainTitles = baseFiltered.filterNot { isBehindTheScenesExtra(it) }
+                if (mainTitles.isNotEmpty()) mainTitles else baseFiltered
+            } else {
+                baseFiltered
+            }
             if (filtered.size == 1) return GateDecision.AutoPlay(filtered.first())
 
-            val normQuery = normalizeTitle(query)
-            val exactMatches = filtered.filter { normalizeTitle(it.title) == normQuery }
+            val normQuery = stripLeadingArticle(normalizeTitle(query))
+            val exactMatches = filtered.filter { stripLeadingArticle(normalizeTitle(it.title)) == normQuery }
 
-            // Homonym / remake collision: 2+ titles with the exact same normalized name (e.g. Moana 2016 vs 2026)
+            // Homonym / remake collision: 2+ titles with the exact same normalized name (e.g. Moana 2016 vs 2026).
+            // Only auto-pick #1 if the runner-up is an old, obscure entry (not a recent/upcoming remake).
             if (exactMatches.size >= 2) {
+                val sortedExact = exactMatches.sortedByDescending { it.voteCount }
+                val first = sortedExact[0]
+                val second = sortedExact[1]
+                val secondIsObscureOld = second.voteCount < 500 &&
+                    second.popularity < 30.0 &&
+                    (second.year ?: 0) < 2024
+                if (first.voteCount >= 1_000 && secondIsObscureOld) {
+                    return GateDecision.AutoPlay(first)
+                }
                 return GateDecision.Disambiguate(exactMatches.take(MAX_DISAMBIGUATION_CANDIDATES))
             }
 
@@ -612,7 +643,8 @@ class VoiceSessionController(
                 val exact = exactMatches.first()
                 val others = filtered.filter { it.tmdbId != exact.tmdbId }
                 val strongestOther = others.maxByOrNull { it.popularity }
-                if (strongestOther == null || exact.popularity >= strongestOther.popularity * 1.5 || yearHint != null || animatedHint != null) {
+                val dominatesByVotes = exact.voteCount >= 1_000 && others.all { exact.voteCount >= maxOf(1, it.voteCount) * 5 }
+                if (strongestOther == null || exact.popularity >= strongestOther.popularity * 1.5 || dominatesByVotes || yearHint != null || animatedHint != null) {
                     return GateDecision.AutoPlay(exact)
                 }
             }

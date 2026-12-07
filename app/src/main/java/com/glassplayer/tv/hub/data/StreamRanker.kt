@@ -98,6 +98,9 @@ object StreamRanker {
                     .thenByDescending { resolutionOrdinal(it.stream.resolution) }
                     .thenByDescending { it.stream.sizeBytes ?: 0L }
                     .thenByDescending { it.stream.seeders ?: 0 }
+                    .thenBy { it.stream.infoHash }
+                    .thenBy { it.stream.directUrl.orEmpty() }
+                    .thenBy { it.stream.title }
             )
     }
 
@@ -111,7 +114,8 @@ object StreamRanker {
         val reasons = mutableListOf<String>()
 
         // 1. Resolution
-        when (stream.resolution?.lowercase()) {
+        val resLower = stream.resolution?.lowercase()
+        when (resLower) {
             "2160p", "4k" -> {
                 score += BONUS_4K
                 badges += "4K"
@@ -247,7 +251,7 @@ object StreamRanker {
             }
         }
 
-        val is4k = stream.resolution?.lowercase() in setOf("2160p", "4k")
+        val is4k = resLower == "2160p" || resLower == "4k"
         if (is4k) {
             if (HEVC_REGEX.containsMatchIn(combinedText)) {
                 score += 4

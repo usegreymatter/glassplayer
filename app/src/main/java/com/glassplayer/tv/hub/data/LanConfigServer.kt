@@ -131,9 +131,21 @@ class LanConfigServer(
                 val queryString = rawTarget.substringAfter('?', "")
 
                 val headers = LinkedHashMap<String, String>()
+                var headerCount = 0
                 while (true) {
                     val line = readLine(input) ?: break
                     if (line.isEmpty()) break
+                    headerCount++
+                    if (headerCount > MAX_HEADERS) {
+                        writeResponse(
+                            output,
+                            431,
+                            "Request Header Fields Too Large",
+                            "text/plain; charset=utf-8",
+                            "Too many headers"
+                        )
+                        return
+                    }
                     val colon = line.indexOf(':')
                     if (colon > 0) {
                         headers[line.substring(0, colon).trim().lowercase()] =
@@ -1033,8 +1045,11 @@ class LanConfigServer(
         """.trimIndent()
     }
 
-    private fun statusLabel(secret: String?): String =
-        if (secret.isNullOrBlank()) "Not set" else "Saved (••••${secret.takeLast(4)})"
+    private fun statusLabel(secret: String?): String = when {
+        secret.isNullOrBlank() -> "Not set"
+        secret.length <= 4 -> "Saved (••••)"
+        else -> "Saved (••••${secret.takeLast(4)})"
+    }
 
     private fun writeResponse(
         output: OutputStream,
@@ -1081,6 +1096,7 @@ class LanConfigServer(
         const val DEFAULT_PORT = 8765
         private const val MAX_BODY_BYTES = 64 * 1024
         private const val MAX_LINE_BYTES = 8 * 1024
+        private const val MAX_HEADERS = 64
         private const val MAX_CLIENT_THREADS = 8
 
         val SUPPORTED_REMOTE_CMDS: Set<String> = setOf(
@@ -1146,5 +1162,6 @@ class LanConfigServer(
                 .replace("<", "&lt;")
                 .replace(">", "&gt;")
                 .replace("\"", "&quot;")
+                .replace("'", "&#39;")
     }
 }

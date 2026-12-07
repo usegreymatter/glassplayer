@@ -295,6 +295,7 @@ fun GlassHubNavHost(
                     tvSupportsDolbyVision = settingsState.credentials.tvSupportsDolbyVision,
                     hasOpenAiKey = settingsState.credentials.hasOpenAiKey,
                     hasConfiguredAddons = settingsState.credentials.scraperBaseUrls.isNotEmpty(),
+                    focusSourcesOnOpen = current.focusSourcesOnOpen,
                     collectionInfo = collectionInfo,
                     onBack = { viewModel.navigateBack() },
                     onSmartPlay = { meta, s, e, epTitle -> viewModel.smartPlay(meta, s, e, epTitle) },
@@ -379,6 +380,7 @@ fun GlassHubNavHost(
                     onSelectAudioLang = viewModel::setPreferredAudioLang,
                     onSelectDolbyVision = viewModel::setTvSupportsDolbyVision,
                     onSelectHideCamStreams = viewModel::setHideCamStreams,
+                    onSelectAlwaysChooseSource = viewModel::setAlwaysChooseSource,
                     onOpenProfilePicker = { viewModel.navigateTo(HubRoute.Profiles) },
                     onCreateProfile = { name, colorHex, isKids ->
                         viewModel.createProfile(name, colorHex, isKids)

@@ -12,11 +12,13 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.focusable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -66,7 +68,7 @@ import kotlin.math.abs
 
 enum class ActiveSheet { NONE, SUBTITLES, ONLINE_SUBTITLES, AUDIO, SOURCES, CHAPTERS, CAST, SETTINGS, LANGUAGES }
 
-private enum class HudPill { PLAY, WHAT_SAID, VOICE, SUBTITLES, AUDIO, SOURCES, CHAPTERS, CAST, SETTINGS }
+private enum class HudPill { PLAY, SUBTITLES, AUDIO, SOURCES, CHAPTERS, CAST, SETTINGS }
 
 private val AI_TRANSLATE_LANGS = listOf(
     "ar" to "Arabic",
@@ -183,37 +185,12 @@ fun MinimalGlassOverlay(
     var upNextCountdownSec by remember(effectiveNextLabel) { mutableIntStateOf(UP_NEXT_COUNTDOWN_SECONDS) }
     var upNextFocusPlay by remember(effectiveNextLabel) { mutableStateOf(true) }
 
-    // Smart Buffering Rescue tracker (resets when source changes)
-    val rebufferTracker = remember(activeSourceId) {
-        RebufferTracker().apply { recordPlaybackStart(System.currentTimeMillis()) }
-    }
-    var showRebufferRescue by remember(activeSourceId) { mutableStateOf(false) }
-    var rebufferRescueDismissed by remember(activeSourceId) { mutableStateOf(false) }
-    var wasBuffering by remember(activeSourceId) { mutableStateOf(state.isBuffering) }
-
-    LaunchedEffect(state.isBuffering) {
-        if (state.isBuffering && !wasBuffering) {
-            if (rebufferTracker.recordRebuffer(System.currentTimeMillis())) {
-                showRebufferRescue = true
-            }
-        }
-        wasBuffering = state.isBuffering
-        // Also surface Buffering Rescue if a single stall lasts > 6s continuously
-        if (state.isBuffering && !rebufferRescueDismissed && availableSources.size > 1) {
-            delay(6_000L)
-            if (state.isBuffering && !rebufferRescueDismissed) {
-                showRebufferRescue = true
-            }
-        }
-    }
-
+    // Keep seek tracking helper cleanly no-op (floating Buffering Rescue pill removed to avoid distracting movie overlays)
     fun seekAbsoluteWithTracking(targetSec: Double) {
-        rebufferTracker.recordUserSeek(System.currentTimeMillis())
         onSeekAbsolute(targetSec)
     }
 
     fun seekRelativeWithTracking(deltaSec: Double) {
-        rebufferTracker.recordUserSeek(System.currentTimeMillis())
         onSeekRelative(deltaSec)
     }
 
@@ -273,17 +250,10 @@ fun MinimalGlassOverlay(
         }
     }
 
-    LaunchedEffect(onWhatDidTheySay != null) {
-        if (onWhatDidTheySay == null && focusedPill == HudPill.WHAT_SAID) {
-            focusedPill = HudPill.PLAY
-        }
-    }
-
     LaunchedEffect(availableSources.size) {
         if (availableSources.size <= 1) {
             if (focusedPill == HudPill.SOURCES) focusedPill = HudPill.SETTINGS
             if (activeSheet == ActiveSheet.SOURCES) activeSheet = ActiveSheet.NONE
-            showRebufferRescue = false
         }
     }
 
@@ -325,8 +295,6 @@ fun MinimalGlassOverlay(
         sleepTimerMode != SleepTimerMode.END_OF_EPISODE &&
         !upNextCancelled && !upNextTriggered && (state.hasEnded || inFinal15Sec)
     val upNextCardVisible = upNextEligible && activeSheet == ActiveSheet.NONE
-    val rebufferRescueVisible = showRebufferRescue && !rebufferRescueDismissed &&
-        availableSources.size > 1 && activeSheet == ActiveSheet.NONE && !upNextCardVisible
 
     LaunchedEffect(upNextEligible) {
         if (upNextEligible) {
@@ -379,9 +347,6 @@ fun MinimalGlassOverlay(
             }
             !hudVisible && skipPillActive -> {
                 dismissedSkipSegmentId = activeSkipSegment?.id
-            }
-            !hudVisible && rebufferRescueVisible -> {
-                rebufferRescueDismissed = true
             }
             hudVisible -> hudVisible = false
             exitArmed -> onExit()
@@ -512,8 +477,6 @@ fun MinimalGlassOverlay(
 
     fun visiblePills(): List<HudPill> = buildList {
         add(HudPill.PLAY)
-        if (onWhatDidTheySay != null) add(HudPill.WHAT_SAID)
-        if (onVoiceClick != null) add(HudPill.VOICE)
         add(HudPill.SUBTITLES)
         add(HudPill.AUDIO)
         if (availableSources.size > 1) add(HudPill.SOURCES)
@@ -845,11 +808,6 @@ fun MinimalGlassOverlay(
                                 }
                                 true
                             }
-                            !hudVisible && rebufferRescueVisible -> {
-                                showRebufferRescue = false
-                                openSourcesSheet()
-                                true
-                            }
                             !hudVisible -> {
                                 onTogglePlayPause()
                                 focusOnTimeline = false
@@ -865,17 +823,6 @@ fun MinimalGlassOverlay(
                             else -> {
                                 when (focusedPill) {
                                     HudPill.PLAY -> onTogglePlayPause()
-                                    HudPill.WHAT_SAID -> {
-                                        rebufferTracker.recordUserSeek(System.currentTimeMillis())
-                                        hudVisible = false
-                                        onWhatDidTheySay?.invoke()
-                                        return@onPreviewKeyEvent true
-                                    }
-                                    HudPill.VOICE -> {
-                                        hudVisible = false
-                                        onVoiceClick?.invoke()
-                                        return@onPreviewKeyEvent true
-                                    }
                                     HudPill.SUBTITLES -> openTrackSheet(ActiveSheet.SUBTITLES)
                                     HudPill.AUDIO -> openTrackSheet(ActiveSheet.AUDIO)
                                     HudPill.SOURCES -> openSourcesSheet()
@@ -1227,8 +1174,10 @@ fun MinimalGlassOverlay(
 
                     // Minimal Glass Control Pills
                     Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.Center,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         GlassControlPill(
@@ -1238,42 +1187,13 @@ fun MinimalGlassOverlay(
                             focused = !focusOnTimeline && activeSheet == ActiveSheet.NONE && focusedPill == HudPill.PLAY,
                             onClick = { onTogglePlayPause(); bumpHud() }
                         )
-                        if (onWhatDidTheySay != null) {
-                            Spacer(modifier = Modifier.width(14.dp))
-                            GlassControlPill(
-                                icon = Icons.Rounded.Replay10,
-                                label = "Replay -10s",
-                                accent = accent,
-                                focused = !focusOnTimeline && activeSheet == ActiveSheet.NONE && focusedPill == HudPill.WHAT_SAID,
-                                onClick = {
-                                    rebufferTracker.recordUserSeek(System.currentTimeMillis())
-                                    hudVisible = false
-                                    onWhatDidTheySay()
-                                }
-                            )
-                        }
-                        if (onVoiceClick != null) {
-                            Spacer(modifier = Modifier.width(14.dp))
-                            GlassControlPill(
-                                icon = Icons.Rounded.Mic,
-                                label = "Voice",
-                                accent = accent,
-                                focused = !focusOnTimeline && activeSheet == ActiveSheet.NONE && focusedPill == HudPill.VOICE,
-                                onClick = {
-                                    hudVisible = false
-                                    onVoiceClick()
-                                }
-                            )
-                        }
-                        Spacer(modifier = Modifier.width(14.dp))
                         GlassControlPill(
                             icon = Icons.Rounded.Subtitles,
-                            label = "Subtitles",
+                            label = "Subs",
                             accent = accent,
                             focused = !focusOnTimeline && activeSheet == ActiveSheet.NONE && focusedPill == HudPill.SUBTITLES,
                             onClick = { openTrackSheet(ActiveSheet.SUBTITLES) }
                         )
-                        Spacer(modifier = Modifier.width(14.dp))
                         GlassControlPill(
                             icon = Icons.Rounded.GraphicEq,
                             label = "Audio",
@@ -1281,7 +1201,6 @@ fun MinimalGlassOverlay(
                             focused = !focusOnTimeline && activeSheet == ActiveSheet.NONE && focusedPill == HudPill.AUDIO,
                             onClick = { openTrackSheet(ActiveSheet.AUDIO) }
                         )
-                        Spacer(modifier = Modifier.width(14.dp))
                         if (availableSources.size > 1) {
                             GlassControlPill(
                                 icon = Icons.Rounded.SwapHoriz,
@@ -1290,7 +1209,6 @@ fun MinimalGlassOverlay(
                                 focused = !focusOnTimeline && activeSheet == ActiveSheet.NONE && focusedPill == HudPill.SOURCES,
                                 onClick = { openSourcesSheet() }
                             )
-                            Spacer(modifier = Modifier.width(14.dp))
                         }
                         if (chaptersPillVisible) {
                             GlassControlPill(
@@ -1300,7 +1218,6 @@ fun MinimalGlassOverlay(
                                 focused = !focusOnTimeline && activeSheet == ActiveSheet.NONE && focusedPill == HudPill.CHAPTERS,
                                 onClick = { sheetFocusIndex = currentChapterIdx.coerceAtLeast(0); activeSheet = ActiveSheet.CHAPTERS; bumpHud() }
                             )
-                            Spacer(modifier = Modifier.width(14.dp))
                         }
                         if (castMembers.isNotEmpty()) {
                             GlassControlPill(
@@ -1310,7 +1227,6 @@ fun MinimalGlassOverlay(
                                 focused = !focusOnTimeline && activeSheet == ActiveSheet.NONE && focusedPill == HudPill.CAST,
                                 onClick = { sheetFocusIndex = 0; activeSheet = ActiveSheet.CAST; bumpHud() }
                             )
-                            Spacer(modifier = Modifier.width(14.dp))
                         }
                         GlassControlPill(
                             icon = Icons.Rounded.Tune,
@@ -1354,68 +1270,6 @@ fun MinimalGlassOverlay(
                     text = seg?.kind?.label ?: SkipSegmentKind.INTRO.label,
                     color = Color.White,
                     fontSize = 16.sp,
-                    fontWeight = FontWeight.SemiBold
-                )
-            }
-        }
-
-        // Smart Buffering Rescue pill (bottom-right, opens Switch Source sheet on repeated non-seek rebuffers)
-        AnimatedVisibility(
-            visible = rebufferRescueVisible,
-            enter = fadeIn(),
-            exit = fadeOut(),
-            modifier = Modifier
-                .align(Alignment.BottomEnd)
-                .padding(
-                    end = 52.dp,
-                    bottom = when {
-                        hudVisible -> 220.dp
-                        skipPillActive -> 204.dp
-                        else -> 140.dp
-                    }
-                )
-        ) {
-            val smallerSource = remember(availableSources, activeSourceId) {
-                fun parseGb(badge: String): Double? {
-                    val m = Regex("""(\d+(?:\.\d+)?)\s*(GB|MB)""", RegexOption.IGNORE_CASE).find(badge) ?: return null
-                    val v = m.groupValues[1].toDoubleOrNull() ?: return null
-                    return if (m.groupValues[2].equals("MB", ignoreCase = true)) v / 1024.0 else v
-                }
-                val activeGb = availableSources.firstOrNull { it.id == activeSourceId }?.let { parseGb(it.sizeBadge) }
-                availableSources
-                    .filter { it.id != activeSourceId && !it.qualityBadge.contains("CAM", ignoreCase = true) }
-                    .firstOrNull { cand ->
-                        val candGb = parseGb(cand.sizeBadge)
-                        activeGb == null || candGb == null || candGb < activeGb * 0.85
-                    }
-            }
-            val rescueLabel = if (smallerSource != null && smallerSource.sizeBadge.isNotBlank()) {
-                "Buffering? Switch to ${smallerSource.qualityBadge} (${smallerSource.sizeBadge}) →"
-            } else {
-                "Buffering? Switch to lighter stream →"
-            }
-            Row(
-                modifier = Modifier
-                    .clip(RoundedCornerShape(999.dp))
-                    .background(GlassFillFocused)
-                    .border(1.5.dp, accent.copy(alpha = 0.85f), RoundedCornerShape(999.dp))
-                    .clickable {
-                        showRebufferRescue = false
-                        if (smallerSource != null && onSwitchSource != null) {
-                            onSwitchSource(smallerSource, (state.positionSec * 1000.0).toLong().coerceAtLeast(0L))
-                        } else {
-                            openSourcesSheet()
-                        }
-                    }
-                    .padding(horizontal = 20.dp, vertical = 11.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                Icon(Icons.Rounded.SwapHoriz, contentDescription = null, tint = Color.White, modifier = Modifier.size(19.dp))
-                Text(
-                    text = rescueLabel,
-                    color = Color.White,
-                    fontSize = 14.sp,
                     fontWeight = FontWeight.SemiBold
                 )
             }
@@ -2358,21 +2212,23 @@ private fun GlassControlPill(
                 shape = RoundedCornerShape(999.dp)
             )
             .clickable(onClick = onClick)
-            .padding(horizontal = 20.dp, vertical = 11.dp),
+            .padding(horizontal = 14.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(8.dp)
+        horizontalArrangement = Arrangement.spacedBy(6.dp)
     ) {
         Icon(
             imageVector = icon,
             contentDescription = label,
             tint = Color.White,
-            modifier = Modifier.size(20.dp)
+            modifier = Modifier.size(17.dp)
         )
         Text(
             text = label,
             color = Color.White,
-            fontSize = 14.sp,
-            fontWeight = if (focused) FontWeight.SemiBold else FontWeight.Medium
+            fontSize = 13.sp,
+            fontWeight = if (focused) FontWeight.SemiBold else FontWeight.Medium,
+            maxLines = 1,
+            softWrap = false
         )
     }
 }

@@ -1,5 +1,6 @@
 package com.glassplayer.tv.hub
 
+import com.glassplayer.tv.hub.data.HubCredentials
 import com.glassplayer.tv.hub.data.StreamRanker
 import com.glassplayer.tv.hub.data.StreamScraperClient
 import org.junit.Assert.assertEquals
@@ -184,9 +185,76 @@ class AioStreamsQualityStressTest {
         val streamer512Mb = com.glassplayer.tv.Media3Engine.computeTargetBufferBytes(512L * 1024 * 1024)
         val stick256Mb = com.glassplayer.tv.Media3Engine.computeTargetBufferBytes(256L * 1024 * 1024)
         val low128Mb = com.glassplayer.tv.Media3Engine.computeTargetBufferBytes(128L * 1024 * 1024)
+        val tiny96Mb = com.glassplayer.tv.Media3Engine.computeTargetBufferBytes(96L * 1024 * 1024)
 
-        assertEquals(160 * 1024 * 1024, streamer512Mb)
-        assertTrue(stick256Mb in (70 * 1024 * 1024)..(95 * 1024 * 1024))
-        assertEquals(48 * 1024 * 1024, low128Mb)
+        // 512 MB largeHeap Google TV Streamer gets full 224 MiB (~18.8s at 100 Mbps, 60s at 30 Mbps)
+        assertEquals(224 * 1024 * 1024, streamer512Mb)
+        // 256 MB TV sticks stay safely under half heap (~112 MiB)
+        assertTrue(stick256Mb in (100 * 1024 * 1024)..(120 * 1024 * 1024))
+        // 128 MB devices stay safely under half heap (~56 MiB)
+        assertTrue(low128Mb in (48 * 1024 * 1024)..(60 * 1024 * 1024))
+        // Very constrained 96 MB heaps clamp cleanly to the 48 MiB floor
+        assertEquals(48 * 1024 * 1024, tiny96Mb)
+    }
+
+    @Test
+    fun tenWayTied4kHdr10Remux_ranksDeterministicallyWithUniqueComposeKeysAndDemotesStarved4k() {
+        val orderedSizes = listOf(
+            "169 GB",
+            "137 GB",
+            "103 GB",
+            "89 GB",
+            "74 GB",
+            "58 GB",
+            "42 GB",
+            "24 GB",
+            "11 GB",
+            "489 MB"
+        )
+        // Deliberately supply in non-sorted order to verify deterministic ranking
+        val shuffledOrder = listOf(4, 9, 1, 7, 0, 6, 2, 8, 3, 5)
+        val streams = shuffledOrder.map { i ->
+            val sizeLabel = orderedSizes[i]
+            val slug = sizeLabel.lowercase().replace(" ", "-")
+            StreamScraperClient.parseStreamMetadata(
+                name = "4K ⚡ • ⭐ 10/10\nBluRay REMUX",
+                title = "📦 $sizeLabel • ✨ HDR10\n🔊 10/10 • Atmos TrueHD",
+                filename = "Dune.2021.2160p.UHD.BluRay.REMUX.HDR10.HEVC.Atmos-$slug.mkv",
+                infoHash = "",
+                directUrl = "https://aiostreams.example/stream/$slug",
+                bingeGroup = "com.aiostreams|2160p|BluRay REMUX"
+            )
+        }
+
+        val rankedForward = StreamRanker.rank(streams, tvSupportsDolbyVision = false, hideCamStreams = true)
+        val rankedReversed = StreamRanker.rank(streams.reversed(), tvSupportsDolbyVision = false, hideCamStreams = true)
+
+        assertEquals(10, rankedForward.size)
+        assertEquals(
+            rankedForward.map { it.stream.directUrl },
+            rankedReversed.map { it.stream.directUrl }
+        )
+
+        // Real 4K streams (169 GB down to 11 GB) rank strictly descending by size; starved 489 MB (<1.2 GB) is last
+        assertEquals("https://aiostreams.example/stream/169-gb", rankedForward.first().stream.directUrl)
+        assertEquals("https://aiostreams.example/stream/489-mb", rankedForward.last().stream.directUrl)
+        assertTrue(rankedForward.last().score < rankedForward.first().score)
+        val real4kSizes = rankedForward.dropLast(1).map { it.stream.sizeBytes ?: 0L }
+        assertTrue(real4kSizes.all { it >= 1_200_000_000L })
+        assertEquals(real4kSizes.sortedDescending(), real4kSizes)
+
+        // All 10 streams produce unique Compose LazyColumn keys even with blank infoHash & null fileIdx
+        val composeKeys = rankedForward.mapIndexed { idx, r ->
+            val s = r.stream
+            "${idx}_${s.infoHash}_${s.directUrl?.hashCode() ?: 0}_${s.fileIdx}"
+        }
+        assertEquals(10, composeKeys.toSet().size)
+    }
+
+    @Test
+    fun hubCredentials_defaultsToInstantBestAndHideCamStreamsEnabled() {
+        val defaults = HubCredentials()
+        assertFalse(defaults.alwaysChooseSource)
+        assertTrue(defaults.hideCamStreams)
     }
 }

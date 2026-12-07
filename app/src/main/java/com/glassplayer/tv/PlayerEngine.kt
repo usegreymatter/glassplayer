@@ -138,7 +138,8 @@ data class LivePlayerBridge(
     val togglePause: () -> Unit,
     val seekRelativeMs: (Long) -> Unit,
     val toggleNightMode: () -> Unit,
-    val triggerWhatDidTheySay: () -> Unit
+    val triggerWhatDidTheySay: () -> Unit,
+    val getTitle: () -> String = { "" }
 )
 
 /**
@@ -541,7 +542,13 @@ fun resetSurfaceFrameRate(surface: Surface?) {
     if (surface == null) return
     runCatching {
         if (!surface.isValid) return
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            surface.setFrameRate(
+                0f,
+                Surface.FRAME_RATE_COMPATIBILITY_DEFAULT,
+                Surface.CHANGE_FRAME_RATE_ALWAYS
+            )
+        } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
             surface.setFrameRate(0f, Surface.FRAME_RATE_COMPATIBILITY_DEFAULT)
         }
     }

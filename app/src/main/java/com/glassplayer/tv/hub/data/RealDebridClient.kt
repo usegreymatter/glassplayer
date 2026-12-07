@@ -11,6 +11,7 @@ import okhttp3.FormBody
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
+import okhttp3.Response
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.IOException
@@ -51,6 +52,7 @@ class RealDebridClient(
         .cache(null)
         .connectTimeout(CONNECT_TIMEOUT_MS.toLong(), TimeUnit.MILLISECONDS)
         .readTimeout(READ_TIMEOUT_MS.toLong(), TimeUnit.MILLISECONDS)
+        .callTimeout(CALL_TIMEOUT_MS.toLong(), TimeUnit.MILLISECONDS)
         .build()
 
     private val refreshMutex = Mutex()
@@ -67,7 +69,10 @@ class RealDebridClient(
     @Volatile
     private var cachedAccountInfo: CachedAccountInfo? = null
 
-    private val torrentsCache = HashMap<String, TorrentsCacheEntry>()
+    private val torrentsCache = object : LinkedHashMap<String, TorrentsCacheEntry>(MAX_TORRENTS_CACHE, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, TorrentsCacheEntry>?): Boolean =
+            size > MAX_TORRENTS_CACHE
+    }
 
     private val resolvedStreamCache = object : LinkedHashMap<String, CachedUnrestrictedStream>(MAX_UNRESTRICT_CACHE, 0.75f, true) {
         override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, CachedUnrestrictedStream>?): Boolean =
@@ -163,13 +168,14 @@ class RealDebridClient(
             .build()
         client.newCall(request).execute().use { resp ->
             val code = resp.code
-            val body = resp.body?.string().orEmpty()
+            val body = readBoundedBody(resp)
             if (code == 403 || code == 400) {
                 return@withContext null
             }
             if (!resp.isSuccessful) {
                 throw parseRdError(code, body)
             }
+            if (body.isBlank()) return@withContext null
             val json = JSONObject(body)
             val clientId = json.optString("client_id")
             val clientSecret = json.optString("client_secret")
@@ -252,7 +258,7 @@ class RealDebridClient(
             }
         }
         val body = authorizedRequest("GET", "$apiBaseUrl/torrents?limit=$safeLimit&page=$page")
-        val arr = JSONArray(body)
+        val arr = if (body.isBlank()) JSONArray() else JSONArray(body)
         val parsed = buildList(arr.length()) {
             for (i in 0 until arr.length()) {
                 val obj = arr.optJSONObject(i) ?: continue
@@ -617,7 +623,7 @@ class RealDebridClient(
         client.newCall(request).execute().use { resp ->
             code = resp.code
             retryAfterHeader = resp.header("Retry-After")
-            body = resp.body?.string().orEmpty()
+            body = readBoundedBody(resp)
         }
 
         if (code == 401) {
@@ -699,12 +705,17 @@ class RealDebridClient(
         val request = buildRequest(method, url, bearerToken = null, formBody = formBody)
         return client.newCall(request).execute().use { resp ->
             val code = resp.code
-            val body = resp.body?.string().orEmpty()
+            val body = readBoundedBody(resp)
             if (!resp.isSuccessful) {
                 throw parseRdError(code, body)
             }
             body
         }
+    }
+
+    private fun readBoundedBody(resp: Response): String {
+        if (resp.body == null) return ""
+        return resp.peekBody(MAX_RESPONSE_BYTES).string()
     }
 
     private fun buildRequest(
@@ -781,11 +792,14 @@ class RealDebridClient(
         const val UNRESTRICT_CACHE_TTL_MS = 30L * 60L * 1000L // 30 minutes
         const val ACCOUNT_STATUS_CACHE_TTL_MS = 12L * 60L * 60L * 1000L // 12 hours
         private const val MAX_UNRESTRICT_CACHE = 64
+        private const val MAX_TORRENTS_CACHE = 32
+        private const val MAX_RESPONSE_BYTES = 4L * 1024L * 1024L
         private const val OAUTH_BASE = "https://api.real-debrid.com/oauth/v2"
         private const val API_BASE = "https://api.real-debrid.com/rest/1.0"
         private const val GRANT_TYPE_DEVICE = "http://oauth.net/grant_type/device/code"
         private const val CONNECT_TIMEOUT_MS = 10_000
         private const val READ_TIMEOUT_MS = 20_000
+        private const val CALL_TIMEOUT_MS = 30_000
 
         private val VIDEO_EXTENSIONS = setOf(
             "mkv", "mp4", "m4v", "avi", "mov", "ts", "m2ts", "webm", "wmv", "mpg", "mpeg"

@@ -12,6 +12,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -31,6 +32,7 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
@@ -54,6 +56,7 @@ import com.glassplayer.tv.hub.data.StreamRanker
 import com.glassplayer.tv.hub.data.TvEpisodeMeta
 import com.glassplayer.tv.hub.data.WatchProgressEntry
 import com.glassplayer.tv.hub.data.WatchlistItem
+import kotlinx.coroutines.yield
 import java.util.Locale
 
 @Composable
@@ -64,6 +67,7 @@ fun HubDetailScreen(
     tvSupportsDolbyVision: Boolean = false,
     hasOpenAiKey: Boolean = false,
     hasConfiguredAddons: Boolean = true,
+    focusSourcesOnOpen: Boolean = false,
     collectionInfo: CollectionInfo? = null,
     onBack: () -> Unit,
     onSmartPlay: (MediaItemMeta, Int?, Int?, String?) -> Unit,
@@ -84,20 +88,33 @@ fun HubDetailScreen(
     onOpenSimilar: (MediaItemMeta) -> Unit
 ) {
     val meta = state.meta ?: return
-    var showStreamPicker by remember { mutableStateOf(true) }
+    var showMoreModal by remember { mutableStateOf(false) }
     var showOrderQrModal by remember { mutableStateOf(false) }
     var showEndingModal by remember { mutableStateOf(false) }
     var endingSpoilerConfirmed by remember { mutableStateOf(false) }
     val playFocus = remember { FocusRequester() }
-    val streamsPillFocus = remember { FocusRequester() }
-    val recapPillFocus = remember { FocusRequester() }
-    val endingPillFocus = remember { FocusRequester() }
-    val orderQrPillFocus = remember { FocusRequester() }
+    val morePillFocus = remember { FocusRequester() }
+    val firstStreamFocus = remember { FocusRequester() }
+    val detailListState = rememberLazyListState()
+    var pendingSourceFocus by remember(meta.tmdbId, focusSourcesOnOpen) {
+        mutableStateOf(focusSourcesOnOpen)
+    }
 
     LaunchedEffect(meta.tmdbId) {
+        showMoreModal = false
+        showOrderQrModal = false
         showEndingModal = false
         endingSpoilerConfirmed = false
         runCatching { playFocus.requestFocus() }
+    }
+
+    LaunchedEffect(meta.tmdbId, state.rankedStreams.isNotEmpty(), pendingSourceFocus) {
+        if (pendingSourceFocus && state.rankedStreams.isNotEmpty()) {
+            runCatching { detailListState.animateScrollToItem(index = 1) }
+            yield()
+            runCatching { firstStreamFocus.requestFocus() }
+            pendingSourceFocus = false
+        }
     }
 
     val activeEpisode = if (meta.isTv) state.selectedEpisode else null
@@ -107,6 +124,7 @@ fun HubDetailScreen(
         "Smart Play"
     }
     val showRecapModal = state.isLoadingRecap || state.recapBullets != null || !state.recapError.isNullOrBlank()
+    val anyModalOpen = showMoreModal || showOrderQrModal || showRecapModal || showEndingModal
     val firstOrderableStream = state.rankedStreams.firstOrNull { it.stream.infoHash.isNotBlank() }
     val showRadarPill = state.isOnRadar || (
         !state.isLoadingStreams && (
@@ -116,40 +134,19 @@ fun HubDetailScreen(
             )
         )
 
-    // Restore focus to triggering pill after modal unmounts
-    var hadRecapModal by remember { mutableStateOf(false) }
-    LaunchedEffect(showRecapModal) {
-        if (showRecapModal) hadRecapModal = true
-        else if (hadRecapModal) {
-            hadRecapModal = false
-            runCatching { recapPillFocus.requestFocus() }
+    // Restore focus to More pill after MoreActionsModal or any secondary modal unmounts
+    var hadModalOpen by remember { mutableStateOf(false) }
+    LaunchedEffect(anyModalOpen) {
+        if (anyModalOpen) {
+            hadModalOpen = true
+        } else if (hadModalOpen) {
+            hadModalOpen = false
+            runCatching { morePillFocus.requestFocus() }
         }
-    }
-    var hadEndingModal by remember { mutableStateOf(false) }
-    LaunchedEffect(showEndingModal) {
-        if (showEndingModal) hadEndingModal = true
-        else if (hadEndingModal) {
-            hadEndingModal = false
-            runCatching { endingPillFocus.requestFocus() }
-        }
-    }
-    var hadOrderQrModal by remember { mutableStateOf(false) }
-    LaunchedEffect(showOrderQrModal) {
-        if (showOrderQrModal) hadOrderQrModal = true
-        else if (hadOrderQrModal) {
-            hadOrderQrModal = false
-            runCatching { orderQrPillFocus.requestFocus() }
-        }
-    }
-
-    // Pressing Back collapses inline Stream Picker and returns focus to Streams pill before popping Detail
-    BackHandler(enabled = showStreamPicker && !showOrderQrModal && !showRecapModal && !showEndingModal && !state.isResolvingStream) {
-        showStreamPicker = false
-        runCatching { streamsPillFocus.requestFocus() }
     }
 
     // Pressing Back while resolving SmartPlay cancels resolution cleanly
-    BackHandler(enabled = state.isResolvingStream && !showOrderQrModal && !showRecapModal && !showEndingModal) {
+    BackHandler(enabled = state.isResolvingStream && !anyModalOpen) {
         onCancelSmartPlay()
     }
 
@@ -176,9 +173,7 @@ fun HubDetailScreen(
                 if (keyEvent.type == KeyEventType.KeyDown &&
                     keyEvent.nativeKeyEvent.repeatCount == 0 &&
                     (keyEvent.key == Key.MediaPlayPause || keyEvent.key == Key.MediaPlay) &&
-                    !showOrderQrModal &&
-                    !showRecapModal &&
-                    !showEndingModal &&
+                    !anyModalOpen &&
                     !state.isResolvingStream
                 ) {
                     onSmartPlay(
@@ -218,6 +213,7 @@ fun HubDetailScreen(
         }
 
         LazyColumn(
+            state = detailListState,
             modifier = Modifier.fillMaxSize(),
             contentPadding = PaddingValues(horizontal = 48.dp, vertical = 28.dp),
             verticalArrangement = Arrangement.spacedBy(22.dp)
@@ -308,7 +304,7 @@ fun HubDetailScreen(
 
                         Spacer(modifier = Modifier.height(18.dp))
 
-                        // Primary action row
+                        // Clean minimalist Hero Action Bar (3-4 primary pills)
                         Row(
                             horizontalArrangement = Arrangement.spacedBy(10.dp),
                             verticalAlignment = Alignment.CenterVertically
@@ -357,22 +353,6 @@ fun HubDetailScreen(
                                 }
                             )
 
-                            HubGlassPill(
-                                label = if (showStreamPicker) "Hide Sources (${state.rankedStreams.size})" else "Sources (${state.rankedStreams.size})",
-                                icon = Icons.Rounded.HighQuality,
-                                selected = showStreamPicker,
-                                onClick = { showStreamPicker = !showStreamPicker },
-                                modifier = Modifier.focusRequester(streamsPillFocus)
-                            )
-                        }
-
-                        Spacer(modifier = Modifier.height(10.dp))
-
-                        // Secondary power actions: Watch Trailer, AI Recap, Order Now (Magnet QR), 1-click Order to Cloud
-                        Row(
-                            horizontalArrangement = Arrangement.spacedBy(10.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
                             val trailerKey = state.details?.trailerYoutubeKey?.takeIf { it.isNotBlank() }
                             if (trailerKey != null) {
                                 HubGlassPill(
@@ -390,72 +370,13 @@ fun HubDetailScreen(
                                     }
                                 )
                             }
-                            if (hasOpenAiKey) {
-                                HubGlassPill(
-                                    label = "Catch Me Up",
-                                    icon = Icons.Rounded.AutoAwesome,
-                                    onClick = {
-                                        onRequestRecap(
-                                            meta.title,
-                                            meta.mediaType,
-                                            activeEpisode?.seasonNumber,
-                                            activeEpisode?.episodeNumber,
-                                            meta.overview
-                                        )
-                                    },
-                                    modifier = Modifier.focusRequester(recapPillFocus)
-                                )
-                                HubGlassPill(
-                                    label = "Explain Ending",
-                                    icon = Icons.Rounded.Psychology,
-                                    onClick = {
-                                        endingSpoilerConfirmed = false
-                                        showEndingModal = true
-                                    },
-                                    modifier = Modifier.focusRequester(endingPillFocus)
-                                )
-                            }
+
                             HubGlassPill(
-                                label = "Paste Magnet (QR)",
-                                icon = Icons.Rounded.QrCode2,
-                                onClick = {
-                                    onEnsureLanServer()
-                                    showOrderQrModal = true
-                                },
-                                modifier = Modifier.focusRequester(orderQrPillFocus)
-                            )
-                            if (showRadarPill) {
-                                HubGlassPill(
-                                    label = if (state.isOnRadar) "Watching Radar ✓" else "Watch for 4K",
-                                    icon = if (state.isOnRadar) Icons.Rounded.Check else Icons.Rounded.Radar,
-                                    selected = state.isOnRadar,
-                                    accentBorder = if (state.isOnRadar) {
-                                        HubTokens.AccentSuccess.copy(alpha = 0.75f)
-                                    } else {
-                                        HubTokens.AccentWarn.copy(alpha = 0.65f)
-                                    },
-                                    onClick = {
-                                        val detail = state.details ?: MediaDetailsResult(meta = meta)
-                                        onToggleRadar(detail, RadarTargetQuality.FOUR_K)
-                                    }
-                                )
-                            }
-                            if (firstOrderableStream != null && (state.uncachedOrderAvailable || !state.errorMessage.isNullOrBlank())) {
-                                HubGlassPill(
-                                    label = if (state.isOrderingStream) "Queueing..." else "Queue Best to RD",
-                                    icon = Icons.Rounded.CloudDownload,
-                                    accentBorder = HubTokens.AccentWarn.copy(alpha = 0.65f),
-                                    onClick = {
-                                        if (!state.isOrderingStream) {
-                                            onOrderUncachedStream(firstOrderableStream)
-                                        }
-                                    }
-                                )
-                            }
-                            HubGlassPill(
-                                label = "Not Interested",
-                                icon = Icons.Rounded.VisibilityOff,
-                                onClick = { onHideFromDiscovery(meta.tmdbId, meta.mediaType) }
+                                label = "More",
+                                icon = Icons.Rounded.MoreHoriz,
+                                selected = showMoreModal,
+                                onClick = { showMoreModal = true },
+                                modifier = Modifier.focusRequester(morePillFocus)
                             )
                         }
 
@@ -490,86 +411,85 @@ fun HubDetailScreen(
                 }
             }
 
-            // Manual Stream Picker
-            if (showStreamPicker) {
-                item(key = "stream_picker_header") {
+            // Available Sources (always visible right below hero)
+            item(key = "stream_picker_header") {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
                     Row(
-                        modifier = Modifier.fillMaxWidth(),
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(10.dp)
-                        ) {
-                            Text(
-                                text = "Available Sources · Ranked for Your TV",
-                                color = Color.White,
-                                fontSize = 18.sp,
-                                fontWeight = FontWeight.SemiBold
-                            )
-                            if (state.rankedStreams.isNotEmpty()) {
-                                HubBadge(
-                                    text = "${state.rankedStreams.size} found",
-                                    tint = Color(0x24FFFFFF),
-                                    textColor = HubTokens.TextSecondary
-                                )
-                            }
-                            if (state.isLoadingStreams) {
-                                CircularProgressIndicator(
-                                    color = Color.White,
-                                    strokeWidth = 2.dp,
-                                    modifier = Modifier.size(16.dp)
-                                )
-                            }
-                        }
+                        Text(
+                            text = "Available Sources · Ranked for Your TV",
+                            color = Color.White,
+                            fontSize = 18.sp,
+                            fontWeight = FontWeight.SemiBold
+                        )
                         if (state.rankedStreams.isNotEmpty()) {
-                            Text(
-                                text = "SIZE",
-                                color = HubTokens.TextMuted,
-                                fontSize = 11.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                modifier = Modifier.padding(end = 18.dp)
+                            HubBadge(
+                                text = "${state.rankedStreams.size} found",
+                                tint = Color(0x24FFFFFF),
+                                textColor = HubTokens.TextSecondary
                             )
                         }
+                        if (state.isLoadingStreams) {
+                            CircularProgressIndicator(
+                                color = Color.White,
+                                strokeWidth = 2.dp,
+                                modifier = Modifier.size(16.dp)
+                            )
+                        }
+                    }
+                    if (state.rankedStreams.isNotEmpty()) {
+                        Text(
+                            text = "SIZE",
+                            color = HubTokens.TextMuted,
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            modifier = Modifier.padding(end = 18.dp)
+                        )
                     }
                 }
-                if (state.rankedStreams.isEmpty() && !state.isLoadingStreams) {
-                    item(key = "no_streams") {
-                        Text(
-                            text = if (!hasConfiguredAddons) {
-                                "No addon URLs configured. Open Settings → Phone LAN Config to add an addon URL, or use \"Paste Magnet (QR)\" to send a magnet from your phone."
-                            } else {
-                                "No streams returned by configured addons. Use \"Paste Magnet (QR)\" to send a magnet from your phone."
-                            },
-                            color = HubTokens.TextMuted,
-                            fontSize = 14.sp
-                        )
-                    }
-                } else {
-                    itemsIndexed(
-                        state.rankedStreams.take(15),
-                        key = { idx, it -> "${idx}_${it.stream.infoHash}_${it.stream.directUrl?.hashCode() ?: 0}_${it.stream.fileIdx}" }
-                    ) { idx, ranked ->
-                        StreamRowCard(
-                            rankIndex = idx + 1,
-                            ranked = ranked,
-                            isBestMatch = idx == 0,
-                            tvSupportsDolbyVision = tvSupportsDolbyVision,
-                            onPlay = {
-                                onPlayStream(
-                                    meta,
-                                    ranked,
-                                    activeEpisode?.seasonNumber,
-                                    activeEpisode?.episodeNumber,
-                                    activeEpisode?.title
-                                )
-                            },
-                            onOrder = if (ranked.stream.infoHash.isNotBlank()) {
-                                { onOrderUncachedStream(ranked) }
-                            } else null
-                        )
-                    }
+            }
+            if (state.rankedStreams.isEmpty() && !state.isLoadingStreams) {
+                item(key = "no_streams") {
+                    Text(
+                        text = if (!hasConfiguredAddons) {
+                            "No addon URLs configured. Open Settings → Phone LAN Config to add an addon URL, or open More → \"Paste Magnet (QR)\" to send a magnet from your phone."
+                        } else {
+                            "No streams returned by configured addons. Open More → \"Paste Magnet (QR)\" to send a magnet from your phone."
+                        },
+                        color = HubTokens.TextMuted,
+                        fontSize = 14.sp
+                    )
+                }
+            } else {
+                itemsIndexed(
+                    state.rankedStreams.take(15),
+                    key = { idx, it -> "${idx}_${it.stream.infoHash}_${it.stream.directUrl?.hashCode() ?: 0}_${it.stream.fileIdx}" }
+                ) { idx, ranked ->
+                    StreamRowCard(
+                        rankIndex = idx + 1,
+                        ranked = ranked,
+                        isBestMatch = idx == 0,
+                        tvSupportsDolbyVision = tvSupportsDolbyVision,
+                        playFocusRequester = if (idx == 0) firstStreamFocus else null,
+                        onPlay = {
+                            onPlayStream(
+                                meta,
+                                ranked,
+                                activeEpisode?.seasonNumber,
+                                activeEpisode?.episodeNumber,
+                                activeEpisode?.title
+                            )
+                        },
+                        onOrder = if (ranked.stream.infoHash.isNotBlank()) {
+                            { onOrderUncachedStream(ranked) }
+                        } else null
+                    )
                 }
             }
 
@@ -724,6 +644,54 @@ fun HubDetailScreen(
             }
         }
 
+        // Compact Dark-Glass More Actions Modal
+        if (showMoreModal) {
+            MoreActionsModal(
+                title = meta.title,
+                hasOpenAiKey = hasOpenAiKey,
+                showRadarPill = showRadarPill,
+                isOnRadar = state.isOnRadar,
+                showQueueBestToRd = firstOrderableStream != null && (state.uncachedOrderAvailable || !state.errorMessage.isNullOrBlank()),
+                isOrderingStream = state.isOrderingStream,
+                onCatchMeUp = {
+                    showMoreModal = false
+                    onRequestRecap(
+                        meta.title,
+                        meta.mediaType,
+                        activeEpisode?.seasonNumber,
+                        activeEpisode?.episodeNumber,
+                        meta.overview
+                    )
+                },
+                onExplainEnding = {
+                    showMoreModal = false
+                    endingSpoilerConfirmed = false
+                    showEndingModal = true
+                },
+                onPasteMagnetQr = {
+                    showMoreModal = false
+                    onEnsureLanServer()
+                    showOrderQrModal = true
+                },
+                onToggleRadar = {
+                    val detail = state.details ?: MediaDetailsResult(meta = meta)
+                    onToggleRadar(detail, RadarTargetQuality.FOUR_K)
+                    showMoreModal = false
+                },
+                onQueueBestToRd = {
+                    if (!state.isOrderingStream && firstOrderableStream != null) {
+                        onOrderUncachedStream(firstOrderableStream)
+                    }
+                    showMoreModal = false
+                },
+                onHideFromDiscovery = {
+                    showMoreModal = false
+                    onHideFromDiscovery(meta.tmdbId, meta.mediaType)
+                },
+                onDismiss = { showMoreModal = false }
+            )
+        }
+
         // Spoiler-Free AI Recap Modal
         if (showRecapModal) {
             AiRecapModal(
@@ -776,6 +744,201 @@ fun HubDetailScreen(
                 queryTitle = meta.title,
                 queryYear = meta.year,
                 onDismiss = { showOrderQrModal = false }
+            )
+        }
+    }
+}
+
+@OptIn(ExperimentalComposeUiApi::class)
+@Composable
+private fun MoreActionsModal(
+    title: String,
+    hasOpenAiKey: Boolean,
+    showRadarPill: Boolean,
+    isOnRadar: Boolean,
+    showQueueBestToRd: Boolean,
+    isOrderingStream: Boolean,
+    onCatchMeUp: () -> Unit,
+    onExplainEnding: () -> Unit,
+    onPasteMagnetQr: () -> Unit,
+    onToggleRadar: () -> Unit,
+    onQueueBestToRd: () -> Unit,
+    onHideFromDiscovery: () -> Unit,
+    onDismiss: () -> Unit
+) {
+    val firstItemFocus = remember { FocusRequester() }
+    LaunchedEffect(Unit) { runCatching { firstItemFocus.requestFocus() } }
+    BackHandler(onBack = onDismiss)
+
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(Color.Black.copy(alpha = 0.72f))
+            .focusProperties { exit = { FocusRequester.Cancel } }
+            .focusGroup()
+            .padding(48.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        Column(
+            modifier = Modifier
+                .widthIn(min = 380.dp, max = 460.dp)
+                .clip(RoundedCornerShape(22.dp))
+                .background(Color(0xF210141E))
+                .border(1.5.dp, Color(0x88FFFFFF), RoundedCornerShape(22.dp))
+                .padding(24.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.MoreHoriz,
+                    contentDescription = null,
+                    tint = Color.White,
+                    modifier = Modifier.size(22.dp)
+                )
+                Column {
+                    Text(
+                        text = "More Actions",
+                        color = Color.White,
+                        fontSize = 18.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Text(
+                        text = title,
+                        color = HubTokens.TextSecondary,
+                        fontSize = 12.sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
+
+            Spacer(modifier = Modifier.height(2.dp))
+
+            if (hasOpenAiKey) {
+                MoreActionRow(
+                    label = "Catch Me Up",
+                    subtitle = "Spoiler-free AI recap",
+                    icon = Icons.Rounded.AutoAwesome,
+                    iconTint = HubTokens.AccentWarn,
+                    onClick = onCatchMeUp,
+                    modifier = Modifier.focusRequester(firstItemFocus)
+                )
+                MoreActionRow(
+                    label = "Explain Ending",
+                    subtitle = "Spoiler-gated plot breakdown",
+                    icon = Icons.Rounded.Psychology,
+                    iconTint = HubTokens.AccentWarn,
+                    onClick = onExplainEnding
+                )
+            }
+
+            MoreActionRow(
+                label = "Paste Magnet (QR)",
+                subtitle = "Send a magnet link from your phone",
+                icon = Icons.Rounded.QrCode2,
+                onClick = onPasteMagnetQr,
+                modifier = if (!hasOpenAiKey) Modifier.focusRequester(firstItemFocus) else Modifier
+            )
+
+            if (showRadarPill) {
+                MoreActionRow(
+                    label = if (isOnRadar) "Watching 4K ✓" else "Watch for 4K",
+                    subtitle = if (isOnRadar) "Monitoring for a 4K release" else "Alert when a 4K release appears",
+                    icon = if (isOnRadar) Icons.Rounded.Check else Icons.Rounded.Radar,
+                    iconTint = if (isOnRadar) HubTokens.AccentSuccess else HubTokens.AccentWarn,
+                    accentBorder = if (isOnRadar) {
+                        HubTokens.AccentSuccess.copy(alpha = 0.65f)
+                    } else {
+                        HubTokens.AccentWarn.copy(alpha = 0.55f)
+                    },
+                    onClick = onToggleRadar
+                )
+            }
+
+            if (showQueueBestToRd) {
+                MoreActionRow(
+                    label = if (isOrderingStream) "Queueing..." else "Queue Best to RD",
+                    subtitle = "Send top source to Real-Debrid",
+                    icon = Icons.Rounded.CloudDownload,
+                    iconTint = HubTokens.AccentWarn,
+                    accentBorder = HubTokens.AccentWarn.copy(alpha = 0.55f),
+                    onClick = onQueueBestToRd
+                )
+            }
+
+            MoreActionRow(
+                label = "Hide from Discovery",
+                subtitle = "Remove from home & recommendations",
+                icon = Icons.Rounded.VisibilityOff,
+                iconTint = HubTokens.TextSecondary,
+                onClick = onHideFromDiscovery
+            )
+
+            Spacer(modifier = Modifier.height(4.dp))
+            HubGlassPill(
+                label = "Close",
+                onClick = onDismiss
+            )
+        }
+    }
+}
+
+@Composable
+private fun MoreActionRow(
+    label: String,
+    subtitle: String,
+    icon: ImageVector,
+    iconTint: Color = Color.White,
+    accentBorder: Color? = null,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    var focused by remember { mutableStateOf(false) }
+
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(14.dp))
+            .background(if (focused) HubTokens.GlassFillFocused else HubTokens.GlassFill)
+            .border(
+                width = if (focused) 2.dp else 1.dp,
+                color = when {
+                    focused -> HubTokens.GlassBorderFocused
+                    accentBorder != null -> accentBorder
+                    else -> HubTokens.GlassBorder
+                },
+                shape = RoundedCornerShape(14.dp)
+            )
+            .onFocusChanged { focused = it.isFocused }
+            .clickable(onClick = onClick)
+            .padding(horizontal = 16.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(14.dp)
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = null,
+            tint = if (focused) Color.White else iconTint,
+            modifier = Modifier.size(20.dp)
+        )
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = label,
+                color = Color.White,
+                fontSize = 14.sp,
+                fontWeight = if (focused) FontWeight.SemiBold else FontWeight.Medium,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            Text(
+                text = subtitle,
+                color = HubTokens.TextMuted,
+                fontSize = 11.sp,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
             )
         }
     }
@@ -1165,6 +1328,7 @@ private fun StreamRowCard(
     ranked: RankedStream,
     isBestMatch: Boolean = false,
     tvSupportsDolbyVision: Boolean = false,
+    playFocusRequester: FocusRequester? = null,
     onPlay: () -> Unit,
     onOrder: (() -> Unit)?
 ) {
@@ -1209,6 +1373,7 @@ private fun StreamRowCard(
         Column(
             modifier = Modifier
                 .weight(1f)
+                .then(if (playFocusRequester != null) Modifier.focusRequester(playFocusRequester) else Modifier)
                 .onFocusChanged { focused = it.isFocused }
                 .clickable(onClick = onPlay),
             verticalArrangement = Arrangement.spacedBy(5.dp)

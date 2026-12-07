@@ -50,6 +50,9 @@ interface CredentialStore {
     fun getPreferredAudioLang(): String = getCredentials().preferredAudioLang
     fun setPreferredAudioLang(lang: String) {}
 
+    fun getAlwaysChooseSource(): Boolean = getCredentials().alwaysChooseSource
+    fun setAlwaysChooseSource(enabled: Boolean) {}
+
     fun getEffectiveRdAccessToken(): String? {
         val activeId = getActiveProfileId()
         val profileKey = getProfileRdApiKey(activeId)?.takeIf { it.isNotBlank() }
@@ -83,7 +86,7 @@ class SecureKeyStore(context: Context) : CredentialStore {
         val scraperUrlsRaw = getEncrypted(KEY_SCRAPER_URLS)
         val parsedUrls = scraperUrlsRaw
             ?.split('\n', ',')
-            ?.map { it.trim().trimEnd('/') }
+            ?.map { StreamScraperClient.normalizeBaseUrl(it) }
             ?.filter { it.startsWith("http://") || it.startsWith("https://") }
             ?.distinct()
             ?: HubCredentials.DEFAULT_SCRAPER_URLS
@@ -108,6 +111,7 @@ class SecureKeyStore(context: Context) : CredentialStore {
 
         val supportsDv = prefs.getBoolean(KEY_TV_SUPPORTS_DV, false)
         val hideCam = prefs.getBoolean(KEY_HIDE_CAM_STREAMS, false)
+        val alwaysChooseSource = prefs.getBoolean(KEY_ALWAYS_CHOOSE_SOURCE, false)
         val hasBackupRd = !getBackupRdApiKey().isNullOrBlank()
 
         val creds = HubCredentials(
@@ -131,7 +135,8 @@ class SecureKeyStore(context: Context) : CredentialStore {
             tvSupportsDolbyVision = supportsDv,
             hideCamStreams = hideCam,
             hasBackupRdKey = hasBackupRd,
-            preferredAudioLang = audioLang
+            preferredAudioLang = audioLang,
+            alwaysChooseSource = alwaysChooseSource
         )
         cachedCredentials = creds
         return creds
@@ -148,7 +153,7 @@ class SecureKeyStore(context: Context) : CredentialStore {
     override fun saveRdTokens(accessToken: String, refreshToken: String, expiresInSec: Long) {
         putEncrypted(KEY_RD_ACCESS_TOKEN, accessToken.trim())
         putEncrypted(KEY_RD_REFRESH_TOKEN, refreshToken.trim())
-        val expiresAt = System.currentTimeMillis() + (expiresInSec.coerceAtLeast(60L) * 1000L)
+        val expiresAt = System.currentTimeMillis() + (expiresInSec.coerceIn(60L, MAX_TOKEN_TTL_SEC) * 1000L)
         prefs.edit().putLong(KEY_RD_EXPIRES_AT, expiresAt).apply()
         cachedCredentials = null
     }
@@ -190,7 +195,7 @@ class SecureKeyStore(context: Context) : CredentialStore {
     fun saveTraktTokens(accessToken: String, refreshToken: String, expiresInSec: Long) {
         putEncrypted(KEY_TRAKT_ACCESS_TOKEN, accessToken.trim())
         putEncrypted(KEY_TRAKT_REFRESH_TOKEN, refreshToken.trim())
-        val expiresAt = System.currentTimeMillis() + (expiresInSec.coerceAtLeast(60L) * 1000L)
+        val expiresAt = System.currentTimeMillis() + (expiresInSec.coerceIn(60L, MAX_TOKEN_TTL_SEC) * 1000L)
         prefs.edit().putLong(KEY_TRAKT_EXPIRES_AT, expiresAt).apply()
         cachedCredentials = null
     }
@@ -237,7 +242,7 @@ class SecureKeyStore(context: Context) : CredentialStore {
 
     @Synchronized
     fun setScraperBaseUrls(urls: List<String>) {
-        val cleaned = urls.map { it.trim().trimEnd('/') }
+        val cleaned = urls.map { StreamScraperClient.normalizeBaseUrl(it) }
             .filter { it.startsWith("http://") || it.startsWith("https://") }
             .distinct()
         if (cleaned.isEmpty()) {
@@ -294,6 +299,14 @@ class SecureKeyStore(context: Context) : CredentialStore {
     @Synchronized
     fun setHideCamStreams(hide: Boolean) {
         prefs.edit().putBoolean(KEY_HIDE_CAM_STREAMS, hide).apply()
+        cachedCredentials = null
+    }
+
+    override fun getAlwaysChooseSource(): Boolean = getCredentials().alwaysChooseSource
+
+    @Synchronized
+    override fun setAlwaysChooseSource(enabled: Boolean) {
+        prefs.edit().putBoolean(KEY_ALWAYS_CHOOSE_SOURCE, enabled).apply()
         cachedCredentials = null
     }
 
@@ -420,7 +433,7 @@ class SecureKeyStore(context: Context) : CredentialStore {
             val payload = Base64.decode(encoded, Base64.NO_WRAP)
             if (payload.size < 2) return null
             val ivLen = payload[0].toInt() and 0xFF
-            if (payload.size <= 1 + ivLen) return null
+            if (ivLen == 0 || payload.size <= 1 + ivLen) return null
             val iv = payload.copyOfRange(1, 1 + ivLen)
             val ciphertext = payload.copyOfRange(1 + ivLen, payload.size)
             val cipher = Cipher.getInstance(TRANSFORMATION)
@@ -431,6 +444,7 @@ class SecureKeyStore(context: Context) : CredentialStore {
         }
     }
 
+    @Synchronized
     private fun getOrCreateSecretKey(): SecretKey {
         cachedSecretKey?.let { return it }
         val keyStore = KeyStore.getInstance(ANDROID_KEYSTORE).apply { load(null) }
@@ -462,6 +476,7 @@ class SecureKeyStore(context: Context) : CredentialStore {
         private const val DEFAULT_WATCH_REGION = "US"
         private const val DEFAULT_SUB_LANG = "en"
         private const val DEFAULT_AUDIO_LANG = "en"
+        private const val MAX_TOKEN_TTL_SEC = 365L * 24L * 3600L
 
         private const val KEY_RD_ACCESS_TOKEN = "rd_access_token"
         private const val KEY_RD_REFRESH_TOKEN = "rd_refresh_token"
@@ -485,6 +500,7 @@ class SecureKeyStore(context: Context) : CredentialStore {
         private const val KEY_PREFERRED_AUDIO_LANG = "preferred_audio_lang"
         private const val KEY_TV_SUPPORTS_DV = "tv_supports_dolby_vision"
         private const val KEY_HIDE_CAM_STREAMS = "hide_cam_streams"
+        private const val KEY_ALWAYS_CHOOSE_SOURCE = "always_choose_source"
         private const val KEY_RD_BACKUP_API_KEY = "rd_backup_api_key"
         private const val KEY_ACTIVE_PROFILE_ID = "active_profile_id"
         private const val KEY_PROFILE_RD_PREFIX = "profile_rd_key_"

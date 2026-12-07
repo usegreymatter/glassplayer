@@ -55,7 +55,10 @@ data class HubPlaybackSession(
 sealed interface HubRoute {
     data object Home : HubRoute
     data object Search : HubRoute
-    data class Detail(val meta: MediaItemMeta) : HubRoute
+    data class Detail(
+        val meta: MediaItemMeta,
+        val focusSourcesOnOpen: Boolean = false
+    ) : HubRoute
     data class PosterGrid(
         val title: String,
         val subtitle: String,
@@ -2116,12 +2119,25 @@ class HubViewModel(context: Context) {
         episode: Int? = null,
         episodeTitle: String? = null,
         pendingSceneQuery: String? = null,
+        forceInstant: Boolean = false,
         onFailure: (() -> Unit)? = null
     ) {
         val creds = keyStore.getCredentials()
         if (!creds.hasRdAuth) {
             showToast("Connect Real-Debrid in Settings to stream")
             navigateTo(HubRoute.Settings)
+            return
+        }
+
+        if (!shouldAutoChooseBestStream(
+                alwaysChooseSource = creds.alwaysChooseSource,
+                forceInstant = forceInstant,
+                pendingSceneQuery = pendingSceneQuery
+            ) &&
+            _currentRoute.value !is HubRoute.Detail &&
+            _currentRoute.value !is HubRoute.Player
+        ) {
+            navigateTo(HubRoute.Detail(meta, focusSourcesOnOpen = true))
             return
         }
 
@@ -2656,6 +2672,7 @@ class HubViewModel(context: Context) {
             season = next.seasonNumber,
             episode = next.episodeNumber,
             episodeTitle = next.title,
+            forceInstant = true,
             onFailure = if (exitOnFailure) ({ navigateBack() }) else null
         )
     }
@@ -3123,8 +3140,12 @@ class HubViewModel(context: Context) {
         withContext(Dispatchers.Main.immediate) {
             showToast("Sent from phone: ${matchedMeta.title}", 4_000L)
             if (!matchedMeta.isTv && creds.hasRdAuth && creds.scraperBaseUrls.isNotEmpty()) {
-                navigateTo(HubRoute.Detail(matchedMeta))
-                smartPlay(matchedMeta)
+                if (creds.alwaysChooseSource) {
+                    navigateTo(HubRoute.Detail(matchedMeta, focusSourcesOnOpen = true))
+                } else {
+                    navigateTo(HubRoute.Detail(matchedMeta))
+                    smartPlay(matchedMeta)
+                }
             } else {
                 navigateTo(HubRoute.Detail(matchedMeta))
             }
@@ -3458,6 +3479,12 @@ class HubViewModel(context: Context) {
         showToast(if (hide) "CAM / Screener streams hidden" else "Showing all streams (CAMs labeled)")
     }
 
+    fun setAlwaysChooseSource(enabled: Boolean) {
+        keyStore.setAlwaysChooseSource(enabled)
+        refreshCredentials()
+        showToast(if (enabled) "Play Button: Always Choose Source" else "Play Button: Instant Best")
+    }
+
     // --- Voice & Scene Jumping ---
 
     private fun resolveLiveVoiceContext(
@@ -3737,11 +3764,10 @@ class HubViewModel(context: Context) {
                     episode = session.episode
                 )
             )
-            if (candidates.size == 1 && candidates.first().confidence >= 0.80) {
-                _pendingSceneSeekSec.value = candidates.first().timestampSec
-                showToast("Jumped to ${candidates.first().label}")
-            } else if (candidates.isNotEmpty()) {
-                voiceController.presentSceneCandidates(query, candidates)
+            val best = selectBestSceneCandidate(candidates)
+            if (best != null) {
+                _pendingSceneSeekSec.value = best.timestampSec
+                showToast("Jumped to: ${best.label}")
             }
         }
     }
@@ -3767,7 +3793,11 @@ class HubViewModel(context: Context) {
                     posterPath = c.posterUrl
                 )
                 voiceController.reset()
-                smartPlay(meta = meta, pendingSceneQuery = state.sceneQuery)
+                smartPlay(
+                    meta = meta,
+                    pendingSceneQuery = state.sceneQuery,
+                    forceInstant = !state.sceneQuery.isNullOrBlank()
+                )
             }
             is VoiceSessionState.ResolvedRecommendations -> {
                 val items = state.results.map { it.toMediaItemMeta() }
@@ -3996,11 +4026,48 @@ class HubViewModel(context: Context) {
 
 private val NATURAL_LANGUAGE_PATTERNS: List<Regex> = listOf(
     Regex("^(show me|find me|give me|recommend|suggest|catch me up|explain|jump to|skip to)\\b"),
-    Regex("^play\\b.+\\b(and jump|scene|from|with)\\b"),
+    Regex("^play\\b.+\\b(and jump|and go|and skip|scene|from|with)\\b"),
     Regex("\\b(all the|parts of|along with|movies like|shows like|films like|similar to|in my cloud|catch me up)\\b"),
     Regex("\\bwhat\\b.+\\bdo i have\\b"),
     Regex("\\bbest\\b.+\\b(from|minute|min|under|movies|shows|thrillers|comedies|sci-fi|action|horror|drama)\\b")
 )
+
+/**
+ * Returns `true` when [HubViewModel.smartPlay] should immediately auto-play the #1 Best stream
+ * rather than opening the source picker. Any request with a non-blank [pendingSceneQuery] or
+ * [forceInstant] always bypasses `alwaysChooseSource` for hands-free playback.
+ */
+fun shouldAutoChooseBestStream(
+    alwaysChooseSource: Boolean,
+    forceInstant: Boolean,
+    pendingSceneQuery: String?
+): Boolean {
+    if (forceInstant) return true
+    if (!pendingSceneQuery.isNullOrBlank()) return true
+    return !alwaysChooseSource
+}
+
+/**
+ * Deterministically selects the #1 highest-confidence [SceneCandidate] for hands-free auto-jump.
+ *
+ * Tie-breaking order when confidence scores are equal:
+ * 1. Grounded source priority: [SceneSource.CHAPTER] > [SceneSource.SUBTITLE] > [SceneSource.ESTIMATE].
+ * 2. Earlier timestamp (`timestampSec` ascending) for deterministic landing.
+ */
+fun selectBestSceneCandidate(candidates: List<SceneCandidate>): SceneCandidate? {
+    if (candidates.isEmpty()) return null
+    return candidates.minWithOrNull(
+        compareByDescending<SceneCandidate> { it.confidence }
+            .thenBy { sceneSourcePriority(it.source) }
+            .thenBy { it.timestampSec }
+    )
+}
+
+private fun sceneSourcePriority(source: SceneSource): Int = when (source) {
+    SceneSource.CHAPTER -> 0
+    SceneSource.SUBTITLE -> 1
+    SceneSource.ESTIMATE -> 2
+}
 
 /**
  * Pure-Kotlin classifier that distinguishes natural-language AI requests

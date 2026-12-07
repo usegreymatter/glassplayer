@@ -263,17 +263,6 @@ fun HubHomeScreen(
                             Modifier.focusRequester(initialFocus)
                         } else Modifier
                     )
-                    if (state.credentials.hasTmdbKey) {
-                        HubGlassPill(
-                            label = "Surprise",
-                            icon = Icons.Rounded.Shuffle,
-                            accentBorder = HubTokens.AccentWarn.copy(alpha = 0.55f),
-                            horizontalPadding = 12.dp,
-                            verticalPadding = 8.dp,
-                            onClick = onSurpriseMe,
-                            modifier = Modifier.focusRequester(surprisePillFocus)
-                        )
-                    }
                     if (activeProfile != null) {
                         HubGlassPill(
                             label = if (activeProfile.isKids) "${activeProfile.name} · Kids" else activeProfile.name,
@@ -483,6 +472,26 @@ fun HubHomeScreen(
                                     onClick = { onOpenProviderGrid(state.selectedProvider) }
                                 )
                             }
+                        }
+                        item(key = "surprise_divider") {
+                            Box(
+                                modifier = Modifier
+                                    .padding(horizontal = 4.dp)
+                                    .width(1.dp)
+                                    .height(22.dp)
+                                    .background(HubTokens.GlassBorder)
+                            )
+                        }
+                        item(key = "surprise_me") {
+                            HubGlassPill(
+                                label = "Surprise",
+                                icon = Icons.Rounded.Shuffle,
+                                accentBorder = HubTokens.AccentWarn.copy(alpha = 0.55f),
+                                horizontalPadding = 14.dp,
+                                verticalPadding = 8.dp,
+                                onClick = onSurpriseMe,
+                                modifier = Modifier.focusRequester(surprisePillFocus)
+                            )
                         }
                     }
                 }

@@ -28,6 +28,7 @@ class TmdbClient(
         .newBuilder()
         .connectTimeout(CONNECT_TIMEOUT_MS.toLong(), TimeUnit.MILLISECONDS)
         .readTimeout(READ_TIMEOUT_MS.toLong(), TimeUnit.MILLISECONDS)
+        .callTimeout(CALL_TIMEOUT_MS.toLong(), TimeUnit.MILLISECONDS)
         .build()
 
     private data class CacheEntry(val body: String, val storedAtMs: Long)
@@ -56,7 +57,7 @@ class TmdbClient(
             else -> "all"
         }
         val safeWindow = if (timeWindow.equals("day", ignoreCase = true)) "day" else "week"
-        val params = linkedMapOf("page" to page.toString())
+        val params = linkedMapOf("page" to page.coerceAtLeast(1).toString())
         if (kidsMode) {
             params["include_adult"] = "false"
         }
@@ -74,13 +75,14 @@ class TmdbClient(
         kidsMode: Boolean = false
     ): List<MediaItemMeta> = withContext(Dispatchers.IO) {
         val safeType = if (mediaType.equals("tv", ignoreCase = true)) "tv" else "movie"
+        val safePage = page.coerceAtLeast(1)
         if (kidsMode && safeType == "movie") {
             val params = linkedMapOf(
                 "sort_by" to "popularity.desc",
                 "include_adult" to "false",
                 "certification_country" to "US",
                 "certification.lte" to "PG-13",
-                "page" to page.toString()
+                "page" to safePage.toString()
             )
             val json = getJson("/discover/movie", params)
             return@withContext parseResultsArray(
@@ -89,7 +91,7 @@ class TmdbClient(
                 excludeAdult = true
             )
         }
-        val params = linkedMapOf("page" to page.toString())
+        val params = linkedMapOf("page" to safePage.toString())
         if (kidsMode) {
             params["include_adult"] = "false"
         }
@@ -281,7 +283,7 @@ class TmdbClient(
             mapOf(
                 "query" to clean,
                 "include_adult" to "false",
-                "page" to page.toString()
+                "page" to page.coerceAtLeast(1).toString()
             )
         )
         parseMultiSearchResults(json.optJSONArray("results"), excludeAdult = kidsMode)
@@ -308,7 +310,7 @@ class TmdbClient(
         val params = linkedMapOf(
             "sort_by" to sortBy,
             "include_adult" to "false",
-            "page" to page.toString(),
+            "page" to page.coerceAtLeast(1).toString(),
             "watch_region" to watchRegion.uppercase()
         )
         if (kidsMode && safeType == "movie") {
@@ -371,8 +373,11 @@ class TmdbClient(
         val now = System.currentTimeMillis()
         synchronized(responseCache) {
             val cached = responseCache[cacheKey]
-            if (cached != null && now - cached.storedAtMs < CACHE_TTL_MS) {
-                return JSONObject(cached.body)
+            if (cached != null) {
+                if (now - cached.storedAtMs < CACHE_TTL_MS) {
+                    return JSONObject(cached.body)
+                }
+                responseCache.remove(cacheKey)
             }
         }
 
@@ -403,11 +408,14 @@ class TmdbClient(
             }
 
             val body = client.newCall(reqBuilder.build()).execute().use { resp ->
-                val text = resp.body?.string().orEmpty()
+                val text = if (resp.body == null) "" else resp.peekBody(MAX_RESPONSE_BYTES).string()
                 if (!resp.isSuccessful) {
                     throw IOException("TMDB HTTP ${resp.code}: ${text.take(200)}")
                 }
                 text
+            }
+            if (body.isBlank()) {
+                throw IOException("TMDB returned empty response for $path")
             }
             val parsed = JSONObject(body)
             synchronized(responseCache) {
@@ -679,8 +687,10 @@ class TmdbClient(
         private const val BASE_URL = "https://api.themoviedb.org/3"
         private const val CONNECT_TIMEOUT_MS = 10_000
         private const val READ_TIMEOUT_MS = 15_000
+        private const val CALL_TIMEOUT_MS = 25_000
         private const val CACHE_TTL_MS = 10L * 60L * 1000L // 10 minutes
         private const val MAX_CACHE_ENTRIES = 128
+        private const val MAX_RESPONSE_BYTES = 4L * 1024L * 1024L
 
         val GENRE_ID_TO_NAME: Map<Int, String> = mapOf(
             28 to "Action",

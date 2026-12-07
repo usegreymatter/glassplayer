@@ -356,7 +356,8 @@ data class HubCredentials(
     val tvSupportsDolbyVision: Boolean = false,
     val hideCamStreams: Boolean = true,
     val hasBackupRdKey: Boolean = false,
-    val preferredAudioLang: String = "en"
+    val preferredAudioLang: String = "en",
+    val alwaysChooseSource: Boolean = false
 ) {
     val hasRdAuth: Boolean get() = !rdAccessToken.isNullOrBlank()
     val hasTraktAuth: Boolean get() = !traktAccessToken.isNullOrBlank()

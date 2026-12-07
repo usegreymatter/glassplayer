@@ -59,6 +59,56 @@ class SceneJumpResolver(
         episode: Int? = null
     ): List<SceneCandidate> {
         val durationSec = (durationMs / 1000.0).coerceAtLeast(0.0)
+        val afterScene = isAfterSceneQuery(sceneQuery)
+        fun adjustTimestamp(ts: Double): Double = if (afterScene) {
+            ts.coerceAtLeast(0.0).let { if (durationSec > 0.0) it.coerceAtMost(durationSec) else it }
+        } else {
+            applyPreRoll(ts, durationSec)
+        }
+
+        // For specific "after/past <moment>" queries where subtitles are available, check Tier 2 (SRT transcript)
+        // first for exact second-level dialogue/beat precision before falling back to coarse chapter boundaries.
+        suspend fun resolveFromSubtitles(): List<SceneCandidate> {
+            val compressed = loadOrBuildCompressedTranscript(tmdbId, season, episode, srtProvider) ?: return emptyList()
+            if (compressed.text.isBlank()) return emptyList()
+            val effectiveDuration = if (durationSec > 0.0) durationSec else compressed.subtitleMaxSec
+            val llmTranscript = formatForLlm(compressed.text)
+            val subtitleHits = try {
+                matcherClient.matchSceneFromTranscript(
+                    movieTitle = movieTitle,
+                    year = year,
+                    sceneQuery = sceneQuery,
+                    compactTranscript = llmTranscript,
+                    durationSec = effectiveDuration
+                )
+            } catch (ce: CancellationException) {
+                throw ce
+            } catch (_: Throwable) {
+                emptyList()
+            }
+            return subtitleHits
+                .filter { it.confidence >= SUBTITLE_CONFIDENCE_THRESHOLD }
+                .map { candidate ->
+                    val aligned = alignRuntimeDrift(
+                        timestampSec = candidate.timestampSec,
+                        subtitleMaxSec = compressed.subtitleMaxSec,
+                        actualDurationSec = durationSec,
+                        confidence = candidate.confidence
+                    )
+                    candidate.copy(
+                        timestampSec = adjustTimestamp(aligned.timestampSec),
+                        confidence = aligned.confidence,
+                        source = SceneSource.SUBTITLE
+                    )
+                }
+                .sortedByDescending { it.confidence }
+                .take(MAX_CANDIDATES)
+        }
+
+        if (afterScene && srtProvider != null) {
+            val preciseSubHits = resolveFromSubtitles()
+            if (preciseSubHits.isNotEmpty()) return preciseSubHits
+        }
 
         // Tier 1: Named MKV chapters
         val namedChapters = filterNamedChapters(chapters)
@@ -79,7 +129,7 @@ class SceneJumpResolver(
                 .filter { it.confidence >= CHAPTER_CONFIDENCE_THRESHOLD }
                 .map { candidate ->
                     candidate.copy(
-                        timestampSec = applyPreRoll(candidate.timestampSec, durationSec),
+                        timestampSec = adjustTimestamp(candidate.timestampSec),
                         source = SceneSource.CHAPTER
                     )
                 }
@@ -91,40 +141,8 @@ class SceneJumpResolver(
         }
 
         // Tier 2: Compact 30s SRT transcript blocks (disk-cached per tmdbId + optional season/episode)
-        val compressed = loadOrBuildCompressedTranscript(tmdbId, season, episode, srtProvider)
-        if (compressed != null && compressed.text.isNotBlank()) {
-            val effectiveDuration = if (durationSec > 0.0) durationSec else compressed.subtitleMaxSec
-            val llmTranscript = formatForLlm(compressed.text)
-            val subtitleHits = try {
-                matcherClient.matchSceneFromTranscript(
-                    movieTitle = movieTitle,
-                    year = year,
-                    sceneQuery = sceneQuery,
-                    compactTranscript = llmTranscript,
-                    durationSec = effectiveDuration
-                )
-            } catch (ce: CancellationException) {
-                throw ce
-            } catch (_: Throwable) {
-                emptyList()
-            }
-            val alignedHits = subtitleHits
-                .filter { it.confidence >= SUBTITLE_CONFIDENCE_THRESHOLD }
-                .map { candidate ->
-                    val aligned = alignRuntimeDrift(
-                        timestampSec = candidate.timestampSec,
-                        subtitleMaxSec = compressed.subtitleMaxSec,
-                        actualDurationSec = durationSec,
-                        confidence = candidate.confidence
-                    )
-                    candidate.copy(
-                        timestampSec = applyPreRoll(aligned.timestampSec, durationSec),
-                        confidence = aligned.confidence,
-                        source = SceneSource.SUBTITLE
-                    )
-                }
-                .sortedByDescending { it.confidence }
-                .take(MAX_CANDIDATES)
+        if (!afterScene) {
+            val alignedHits = resolveFromSubtitles()
             if (alignedHits.isNotEmpty()) {
                 return alignedHits
             }
@@ -141,7 +159,7 @@ class SceneJumpResolver(
         return estimateHits
             .map { candidate ->
                 candidate.copy(
-                    timestampSec = applyPreRoll(candidate.timestampSec, durationSec),
+                    timestampSec = adjustTimestamp(candidate.timestampSec),
                     confidence = candidate.confidence.coerceIn(0.0, ESTIMATE_CONFIDENCE_CAP),
                     source = SceneSource.ESTIMATE
                 )
@@ -202,6 +220,12 @@ class SceneJumpResolver(
         private val MUSIC_SYMBOL_REGEX = Regex("""[♪♫♬♩]+""")
         private val BLOCK_PREFIX_BRACKETS_REGEX = Regex("""^\[(\d+:\d{2}(?::\d{2})?)\]\s*""", RegexOption.MULTILINE)
         private val MULTI_SPACE_REGEX = Regex("""\s+""")
+        private val AFTER_SCENE_REGEX = Regex(
+            """(?i)\b(right after|just after|after|past|following|once .+ (?:ends|finishes|is over))\b"""
+        )
+
+        fun isAfterSceneQuery(sceneQuery: String): Boolean =
+            AFTER_SCENE_REGEX.containsMatchIn(sceneQuery)
 
         /**
          * Always applies a 5-second pre-roll clamped to `>= 0.0` (and `<= durationSec` if known).

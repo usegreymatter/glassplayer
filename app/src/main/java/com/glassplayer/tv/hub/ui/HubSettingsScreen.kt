@@ -99,6 +99,7 @@ fun HubSettingsScreen(
     onSelectAudioLang: (String) -> Unit = {},
     onSelectDolbyVision: (Boolean) -> Unit,
     onSelectHideCamStreams: (Boolean) -> Unit = {},
+    onSelectAlwaysChooseSource: (Boolean) -> Unit = {},
     onOpenProfilePicker: () -> Unit = {},
     onCreateProfile: (name: String, avatarColorHex: Long, isKids: Boolean) -> Unit = { _, _, _ -> },
     onToggleActiveKidsMode: () -> Unit = {},
@@ -319,6 +320,7 @@ fun HubSettingsScreen(
                             onSelectSubtitleLang = onSelectSubtitleLang,
                             onSelectAudioLang = onSelectAudioLang,
                             onSelectHideCamStreams = onSelectHideCamStreams,
+                            onSelectAlwaysChooseSource = onSelectAlwaysChooseSource,
                             onSelectRegion = onSelectRegion,
                             onCheckForUpdate = onCheckForUpdate,
                             onInstallUpdate = onInstallUpdate
@@ -1142,6 +1144,7 @@ private fun PlaybackAppPane(
     onSelectSubtitleLang: (String) -> Unit,
     onSelectAudioLang: (String) -> Unit = {},
     onSelectHideCamStreams: (Boolean) -> Unit,
+    onSelectAlwaysChooseSource: (Boolean) -> Unit = {},
     onSelectRegion: (String) -> Unit,
     onCheckForUpdate: () -> Unit,
     onInstallUpdate: () -> Unit
@@ -1256,6 +1259,32 @@ private fun PlaybackAppPane(
                         icon = Icons.Rounded.Warning,
                         selected = !creds.hideCamStreams,
                         onClick = { onSelectHideCamStreams(false) }
+                    )
+                }
+            }
+        }
+
+        // Play Button Behavior
+        item(key = "play_button_behavior") {
+            SettingsRowSection(
+                title = "Play Button Behavior (${if (creds.alwaysChooseSource) "Choose Source" else "Instant Best"})",
+                subtitle = "Instant Best plays the #1 ranked 4K stream in 1 click. Always Choose Source opens the ranked sizes list with #1 pre-focused."
+            ) {
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    HubGlassPill(
+                        label = "Instant Best",
+                        icon = Icons.Rounded.PlayArrow,
+                        selected = !creds.alwaysChooseSource,
+                        accentBorder = if (!creds.alwaysChooseSource) HubTokens.AccentSuccess.copy(alpha = 0.7f) else null,
+                        onClick = { onSelectAlwaysChooseSource(false) },
+                        modifier = Modifier.focusProperties { left = leftSidebarFocus }
+                    )
+                    HubGlassPill(
+                        label = "Always Choose Source",
+                        icon = Icons.Rounded.HighQuality,
+                        selected = creds.alwaysChooseSource,
+                        accentBorder = if (creds.alwaysChooseSource) HubTokens.AccentSuccess.copy(alpha = 0.7f) else null,
+                        onClick = { onSelectAlwaysChooseSource(true) }
                     )
                 }
             }
