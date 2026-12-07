@@ -2532,14 +2532,17 @@ class HubViewModel(context: Context) {
         }
     }
 
-    fun searchOnlineSubtitlesForActiveSession() {
+    fun searchOnlineSubtitlesForActiveSession(languageOverride: String? = null) {
         val session = (_currentRoute.value as? HubRoute.Player)?.session ?: return
         onlineSubtitlesJob?.cancel()
         onlineSubtitlesJob = scope.launch {
             _isSearchingOnlineSubtitles.value = true
             try {
-                val (preferredLang, candidates) = withContext(Dispatchers.IO) {
-                    val lang = keyStore.getPreferredSubtitleLang()
+                val (displayLang, isAllLanguages, candidates) = withContext(Dispatchers.IO) {
+                    val requested = (languageOverride ?: keyStore.getPreferredSubtitleLang()).trim().lowercase()
+                    val allLangs = requested.isBlank() || requested == "all"
+                    val queryLang = if (allLangs) "en,ar,es,fr,de,tr,pt,it" else requested
+                    val labelLang = if (allLangs) "ALL" else requested
                     val title = session.meta?.title?.takeIf { it.isNotBlank() } ?: session.request.title
                     val found = subtitleClient.searchSubtitlesList(
                         imdbId = session.meta?.imdbId,
@@ -2547,23 +2550,28 @@ class HubViewModel(context: Context) {
                         year = session.meta?.year,
                         season = session.season,
                         episode = session.episode,
-                        language = lang,
-                        limit = 8
+                        language = queryLang,
+                        limit = if (allLangs) 15 else 10
                     )
-                    lang to found
+                    Triple(labelLang, allLangs, found)
                 }
                 onlineSubtitleCandidates = candidates
                 _onlineSubtitles.value = candidates.map { c ->
                     OnlineSubtitleOption(
                         id = c.id,
                         label = c.releaseName.ifBlank { "${c.language.uppercase()} (${c.source})" },
-                        language = c.language.ifBlank { preferredLang },
+                        language = c.language.ifBlank { if (isAllLanguages) "" else displayLang },
                         source = c.source,
                         isHearingImpaired = c.isHearingImpaired
                     )
                 }
                 if (candidates.isEmpty()) {
-                    showToast("No online subtitles found for ${preferredLang.uppercase()}")
+                    val toastMsg = if (isAllLanguages) {
+                        "No online subtitles found"
+                    } else {
+                        "No online subtitles found for ${displayLang.uppercase()}"
+                    }
+                    showToast(toastMsg)
                 }
             } catch (ce: CancellationException) {
                 throw ce

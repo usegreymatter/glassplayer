@@ -286,6 +286,7 @@ class MainActivity : ComponentActivity() {
                                 onlineSubtitles = onlineSubtitles,
                                 isSearchingOnlineSubtitles = isSearchingOnlineSubtitles,
                                 onSearchOnlineSubtitles = onSearchOnlineSubtitles,
+                                onSearchOnlineSubtitlesForLang = superpowers.onSearchOnlineSubtitlesForLang,
                                 onSelectOnlineSubtitle = onSelectOnlineSubtitle,
                                 initialPlaybackSpeed = session.initialPlaybackSpeed,
                                 initialSubDelaySec = session.initialSubDelaySec,
@@ -342,6 +343,7 @@ class MainActivity : ComponentActivity() {
         onlineSubtitles: List<OnlineSubtitleOption> = emptyList(),
         isSearchingOnlineSubtitles: Boolean = false,
         onSearchOnlineSubtitles: (() -> Unit)? = null,
+        onSearchOnlineSubtitlesForLang: ((langCode: String) -> Unit)? = null,
         onSelectOnlineSubtitle: ((OnlineSubtitleOption, onLoaded: (uri: String, label: String, lang: String?) -> Unit) -> Unit)? = null,
         initialPlaybackSpeed: Double = 1.0,
         initialSubDelaySec: Double = 0.0,
@@ -819,6 +821,7 @@ class MainActivity : ComponentActivity() {
                 onlineSubtitles = onlineSubtitles,
                 isSearchingOnlineSubtitles = isSearchingOnlineSubtitles,
                 onSearchOnlineSubtitles = onSearchOnlineSubtitles,
+                onSearchOnlineSubtitlesForLang = onSearchOnlineSubtitlesForLang,
                 onSelectOnlineSubtitle = onSelectOnlineSubtitle,
                 onAddAndSelectExternalSubtitle = { uri, label, lang ->
                     tempSubActive = false

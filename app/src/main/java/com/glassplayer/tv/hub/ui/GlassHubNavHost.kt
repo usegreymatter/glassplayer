@@ -64,7 +64,8 @@ data class PlayerSuperpowersBindings(
     val onGenerateAiChapters: () -> Unit,
     val onAutoRescueMissingSubtitles: (preferredLang: String, onLoaded: (uri: String, label: String, lang: String?) -> Unit) -> Unit,
     val preferredSubtitleLang: String,
-    val onLivePlayerBridgeChanged: (LivePlayerBridge?) -> Unit
+    val onLivePlayerBridgeChanged: (LivePlayerBridge?) -> Unit,
+    val onSearchOnlineSubtitlesForLang: (langCode: String) -> Unit = {}
 )
 
 /**
@@ -425,7 +426,7 @@ fun GlassHubNavHost(
                             viewModel.switchPlaybackSource(source, posMs)
                         },
                         { exitOnFailure -> viewModel.playNextEpisode(current.session, exitOnFailure) },
-                        viewModel::searchOnlineSubtitlesForActiveSession,
+                        { viewModel.searchOnlineSubtitlesForActiveSession() },
                         viewModel::downloadOnlineSubtitle,
                         { audioLang, subLang, subsOff ->
                             current.session.meta?.tmdbId?.let { tmdbId ->
@@ -444,7 +445,10 @@ fun GlassHubNavHost(
                             onGenerateAiChapters = viewModel::generateAiChaptersForActiveSession,
                             onAutoRescueMissingSubtitles = viewModel::autoRescueMissingSubtitles,
                             preferredSubtitleLang = settingsState.credentials.preferredSubtitleLang,
-                            onLivePlayerBridgeChanged = viewModel::setLivePlayerBridge
+                            onLivePlayerBridgeChanged = viewModel::setLivePlayerBridge,
+                            onSearchOnlineSubtitlesForLang = { langCode ->
+                                viewModel.searchOnlineSubtitlesForActiveSession(langCode)
+                            }
                         ),
                         { viewModel.navigateBack() }
                     )

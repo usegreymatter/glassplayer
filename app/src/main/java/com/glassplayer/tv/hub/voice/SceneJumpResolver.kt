@@ -59,11 +59,15 @@ class SceneJumpResolver(
         episode: Int? = null
     ): List<SceneCandidate> {
         val durationSec = (durationMs / 1000.0).coerceAtLeast(0.0)
+        resolveDirectTimeQuery(sceneQuery, durationSec)?.let { return listOf(it) }
+
         val afterScene = isAfterSceneQuery(sceneQuery)
-        fun adjustTimestamp(ts: Double): Double = if (afterScene) {
-            ts.coerceAtLeast(0.0).let { if (durationSec > 0.0) it.coerceAtMost(durationSec) else it }
-        } else {
-            applyPreRoll(ts, durationSec)
+        val beforeScene = !afterScene && isBeforeSceneQuery(sceneQuery)
+        fun adjustTimestamp(ts: Double): Double = when {
+            afterScene -> ts.coerceAtLeast(0.0).let { if (durationSec > 0.0) it.coerceAtMost(durationSec) else it }
+            beforeScene -> (ts - BEFORE_SCENE_LEAD_IN_SEC).coerceAtLeast(0.0)
+                .let { if (durationSec > 0.0) it.coerceAtMost(durationSec) else it }
+            else -> applyPreRoll(ts, durationSec)
         }
 
         // For specific "after/past <moment>" queries where subtitles are available, check Tier 2 (SRT transcript)
@@ -105,7 +109,9 @@ class SceneJumpResolver(
                 .take(MAX_CANDIDATES)
         }
 
-        if (afterScene && srtProvider != null) {
+        var triedSubtitles = false
+        if ((afterScene || beforeScene) && srtProvider != null) {
+            triedSubtitles = true
             val preciseSubHits = resolveFromSubtitles()
             if (preciseSubHits.isNotEmpty()) return preciseSubHits
         }
@@ -141,7 +147,7 @@ class SceneJumpResolver(
         }
 
         // Tier 2: Compact 30s SRT transcript blocks (disk-cached per tmdbId + optional season/episode)
-        if (!afterScene) {
+        if (!triedSubtitles) {
             val alignedHits = resolveFromSubtitles()
             if (alignedHits.isNotEmpty()) {
                 return alignedHits
@@ -195,6 +201,7 @@ class SceneJumpResolver(
 
     companion object {
         const val PRE_ROLL_SEC = 5.0
+        const val BEFORE_SCENE_LEAD_IN_SEC = 25.0
         const val BLOCK_SIZE_SEC = 30
         const val MAX_CANDIDATES = 3
         const val CHAPTER_CONFIDENCE_THRESHOLD = 0.55
@@ -223,9 +230,128 @@ class SceneJumpResolver(
         private val AFTER_SCENE_REGEX = Regex(
             """(?i)\b(right after|just after|after|past|following|once .+ (?:ends|finishes|is over))\b"""
         )
+        private val BEFORE_SCENE_REGEX = Regex(
+            """(?i)\b(right before|just before|before|leading up to)\b"""
+        )
+        private val DIRECT_BEGINNING_REGEX = Regex(
+            """(?i)^(?:(?:go|jump|skip|seek|play|rewind|back)\s+(?:to\s+)?)?(?:from\s+the\s+beginning|from\s+the\s+start|start\s+over|restart(?:\s+(?:the\s+)?(?:movie|film|episode|show|video))?|(?:the\s+)?beginning|start\s+of\s+(?:the\s+)?(?:movie|film|episode|show|video))$"""
+        )
+        private val DIRECT_HALFWAY_REGEX = Regex(
+            """(?i)^(?:(?:go|jump|skip|seek)\s+(?:to\s+)?)?(?:the\s+)?(?:half[\s-]?way(?:\s+(?:through|point|in)(?:\s+the\s+(?:movie|film|episode|show|video))?)?|middle\s+of\s+the\s+(?:movie|film|episode|show|video))$"""
+        )
+        private val DIRECT_BEFORE_END_REGEX = Regex(
+            """(?i)^(?:(?:go|jump|skip|seek)\s+(?:to\s+)?)?(?:(?:(\d+)\s*(?:hours?|hrs?|hr)\s*(?:(?:and\s+)?(\d+)\s*(?:minutes?|mins?|min))?)|(?:(\d+)\s*(?:minutes?|mins?|min)))\s+(?:before\s+the\s+end|from\s+the\s+end|left)$"""
+        )
+        private val DIRECT_COLON_TIME_REGEX = Regex(
+            """(?i)^(?:(?:go|jump|skip|seek|fast\s*forward|rewind)\s+)?(?:(?:to|at|around|about)\s+)?(\d{1,2}):(\d{2})(?::(\d{2}))?(?:\s+(?:in|mark))?$"""
+        )
+        private val DIRECT_HOURS_MIN_REGEX = Regex(
+            """(?i)^(?:(?:go|jump|skip|seek|fast\s*forward|rewind)\s+)?(?:(?:to|at|around|about)\s+)?(\d+)\s*(?:hours?|hrs?|hr)(?:\s*(?:and\s+)?(\d+)(?:\s*(?:minutes?|mins?|min))?)?(?:\s*(?:and\s+)?(\d+)\s*(?:seconds?|secs?|sec))?(?:\s+(?:in|mark|into(?:\s+the\s+(?:movie|film|episode|show|video))?))?$"""
+        )
+        private val DIRECT_MINUTES_REGEX = Regex(
+            """(?i)^(?:(?:go|jump|skip|seek|fast\s*forward|rewind)\s+)?(?:(?:to|at|around|about)\s+)?(\d+)\s*(?:minutes?|mins?|min)(?:\s*(?:and\s+)?(\d+)\s*(?:seconds?|secs?|sec))?(?:\s+(?:in|mark|into(?:\s+the\s+(?:movie|film|episode|show|video))?))?$"""
+        )
 
         fun isAfterSceneQuery(sceneQuery: String): Boolean =
             AFTER_SCENE_REGEX.containsMatchIn(sceneQuery)
+
+        fun isBeforeSceneQuery(sceneQuery: String): Boolean =
+            BEFORE_SCENE_REGEX.containsMatchIn(sceneQuery)
+
+        /**
+         * Resolves deterministic time-jump queries (beginning, halfway, explicit timestamps,
+         * or time before the end) in 0 ms without calling OpenAI.
+         */
+        fun resolveDirectTimeQuery(sceneQuery: String, durationSec: Double): SceneCandidate? {
+            val trimmed = sceneQuery.trim()
+            if (trimmed.isEmpty()) return null
+
+            if (DIRECT_BEGINNING_REGEX.matches(trimmed)) {
+                return SceneCandidate(
+                    label = "Start of movie",
+                    timestampSec = 0.0,
+                    confidence = 1.0,
+                    source = SceneSource.CHAPTER
+                )
+            }
+
+            if (durationSec > 0.0 && DIRECT_HALFWAY_REGEX.matches(trimmed)) {
+                val midSec = durationSec * 0.5
+                return SceneCandidate(
+                    label = "Halfway (${formatBlockTime(midSec.toInt())})",
+                    timestampSec = midSec,
+                    confidence = 1.0,
+                    source = SceneSource.CHAPTER
+                )
+            }
+
+            if (durationSec > 0.0) {
+                DIRECT_BEFORE_END_REGEX.matchEntire(trimmed)?.let { m ->
+                    val hours = m.groupValues[1].toIntOrNull() ?: 0
+                    val minsAfterHours = m.groupValues[2].toIntOrNull() ?: 0
+                    val minsOnly = m.groupValues[3].toIntOrNull() ?: 0
+                    val offsetSec = hours * 3600.0 + (minsAfterHours + minsOnly) * 60.0
+                    val targetSec = (durationSec - offsetSec).coerceAtLeast(0.0)
+                    return SceneCandidate(
+                        label = "Jump to ${formatBlockTime(targetSec.toInt())}",
+                        timestampSec = targetSec,
+                        confidence = 1.0,
+                        source = SceneSource.CHAPTER
+                    )
+                }
+            }
+
+            fun clampTarget(rawSec: Double): Double =
+                if (durationSec > 0.0) rawSec.coerceIn(0.0, durationSec) else rawSec.coerceAtLeast(0.0)
+
+            DIRECT_COLON_TIME_REGEX.matchEntire(trimmed)?.let { m ->
+                val p1 = m.groupValues[1].toIntOrNull() ?: return@let
+                val p2 = m.groupValues[2].toIntOrNull() ?: return@let
+                val p3Str = m.groupValues[3]
+                val rawSec = if (p3Str.isNotEmpty()) {
+                    val p3 = p3Str.toIntOrNull() ?: return@let
+                    if (p2 >= 60 || p3 >= 60) return@let
+                    p1 * 3600.0 + p2 * 60.0 + p3
+                } else {
+                    if (p2 >= 60) return@let
+                    p1 * 60.0 + p2
+                }
+                val targetSec = clampTarget(rawSec)
+                return SceneCandidate(
+                    label = "Jump to ${formatBlockTime(targetSec.toInt())}",
+                    timestampSec = targetSec,
+                    confidence = 1.0,
+                    source = SceneSource.CHAPTER
+                )
+            }
+
+            DIRECT_HOURS_MIN_REGEX.matchEntire(trimmed)?.let { m ->
+                val hours = m.groupValues[1].toIntOrNull() ?: return@let
+                val mins = m.groupValues[2].toIntOrNull() ?: 0
+                val secs = m.groupValues[3].toIntOrNull() ?: 0
+                val targetSec = clampTarget(hours * 3600.0 + mins * 60.0 + secs)
+                return SceneCandidate(
+                    label = "Jump to ${formatBlockTime(targetSec.toInt())}",
+                    timestampSec = targetSec,
+                    confidence = 1.0,
+                    source = SceneSource.CHAPTER
+                )
+            }
+
+            DIRECT_MINUTES_REGEX.matchEntire(trimmed)?.let { m ->
+                val mins = m.groupValues[1].toIntOrNull() ?: return@let
+                val secs = m.groupValues[2].toIntOrNull() ?: 0
+                val targetSec = clampTarget(mins * 60.0 + secs)
+                return SceneCandidate(
+                    label = "Jump to ${formatBlockTime(targetSec.toInt())}",
+                    timestampSec = targetSec,
+                    confidence = 1.0,
+                    source = SceneSource.CHAPTER
+                )
+            }
+
+            return null
+        }
 
         /**
          * Always applies a 5-second pre-roll clamped to `>= 0.0` (and `<= durationSec` if known).

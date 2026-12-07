@@ -755,7 +755,9 @@ class OpenAiVoiceClient(
         val systemPrompt = """
             You locate specific scenes in a movie or TV episode using a compressed 30-second timestamped subtitle transcript.
             Return the top 1 to 3 grounded candidate timestamps in seconds (`timestampSec`).
-            If the user asks for AFTER, RIGHT AFTER, or PAST a scene/moment, return the timestamp right AFTER that moment/scene finishes rather than where it starts. Otherwise, prefer the opening beat where the requested scene BEGINS.
+            If the user asks for AFTER, RIGHT AFTER, or PAST a scene/moment, return the timestamp right AFTER that moment/scene finishes rather than where it starts.
+            If the user asks for BEFORE, RIGHT BEFORE, JUST BEFORE, or LEADING UP TO a scene/moment, return the timestamp right BEFORE that moment/scene starts.
+            Otherwise, prefer the opening beat where the requested scene BEGINS.
             Every timestamp MUST be grounded in the provided transcript timestamps and within [0, ${durationSec.toInt()}].
             Set confidence in [0.0, 1.0] based on how unambiguously the dialogue/events match the requested scene.
         """.trimIndent()

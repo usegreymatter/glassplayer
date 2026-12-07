@@ -568,6 +568,20 @@ class VoiceSessionController(
         private fun stripLeadingArticle(normalized: String): String =
             normalized.replace(LEADING_ARTICLE_REGEX, "").trim()
 
+        private fun matchesExactOrSubtitle(title: String, normQuery: String): Boolean {
+            if (normQuery.isEmpty()) return false
+            if (stripLeadingArticle(normalizeTitle(title)) == normQuery) return true
+            val colonSubtitle = title.substringAfter(":", "").trim()
+            if (colonSubtitle.isNotEmpty() && stripLeadingArticle(normalizeTitle(colonSubtitle)) == normQuery) {
+                return true
+            }
+            val dashSubtitle = title.substringAfter(" - ", "").trim()
+            if (dashSubtitle.isNotEmpty() && stripLeadingArticle(normalizeTitle(dashSubtitle)) == normQuery) {
+                return true
+            }
+            return false
+        }
+
         private fun isBehindTheScenesExtra(candidate: VoiceMediaCandidate): Boolean =
             EXTRA_OR_DOC_REGEX.containsMatchIn(candidate.title)
 
@@ -621,7 +635,7 @@ class VoiceSessionController(
             if (filtered.size == 1) return GateDecision.AutoPlay(filtered.first())
 
             val normQuery = stripLeadingArticle(normalizeTitle(query))
-            val exactMatches = filtered.filter { stripLeadingArticle(normalizeTitle(it.title)) == normQuery }
+            val exactMatches = filtered.filter { matchesExactOrSubtitle(it.title, normQuery) }
 
             // Homonym / remake collision: 2+ titles with the exact same normalized name (e.g. Moana 2016 vs 2026).
             // Only auto-pick #1 if the runner-up is an old, obscure entry (not a recent/upcoming remake).
@@ -638,15 +652,9 @@ class VoiceSessionController(
                 return GateDecision.Disambiguate(exactMatches.take(MAX_DISAMBIGUATION_CANDIDATES))
             }
 
-            // Single exact match that clearly dominates or has no close prefix collision
+            // Single exact title match (after stripping leading articles and filtering extras) always wins immediately
             if (exactMatches.size == 1) {
-                val exact = exactMatches.first()
-                val others = filtered.filter { it.tmdbId != exact.tmdbId }
-                val strongestOther = others.maxByOrNull { it.popularity }
-                val dominatesByVotes = exact.voteCount >= 1_000 && others.all { exact.voteCount >= maxOf(1, it.voteCount) * 5 }
-                if (strongestOther == null || exact.popularity >= strongestOther.popularity * 1.5 || dominatesByVotes || yearHint != null || animatedHint != null) {
-                    return GateDecision.AutoPlay(exact)
-                }
+                return GateDecision.AutoPlay(exactMatches.first())
             }
 
             // No exact match: auto-play only if top result overwhelmingly dominates popularity

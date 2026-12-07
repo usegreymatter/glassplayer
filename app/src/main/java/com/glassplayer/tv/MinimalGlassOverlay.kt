@@ -77,6 +77,21 @@ private val AI_TRANSLATE_LANGS = listOf(
     "fr" to "French"
 )
 
+private val ONLINE_SUB_LANG_OPTIONS = listOf(
+    "all" to "All",
+    "en" to "English (en)",
+    "ar" to "Arabic (ar)",
+    "es" to "Spanish (es)",
+    "fr" to "French (fr)",
+    "de" to "German (de)",
+    "tr" to "Turkish (tr)",
+    "pt" to "Portuguese (pt)",
+    "it" to "Italian (it)",
+    "ja" to "Japanese (ja)",
+    "ko" to "Korean (ko)",
+    "hi" to "Hindi (hi)"
+)
+
 private val GlassFill = Color(0xB8111318)
 private val GlassFillFocused = Color(0xE61F232C)
 private val GlassBorder = Color(0x38FFFFFF)
@@ -118,6 +133,7 @@ fun MinimalGlassOverlay(
     onlineSubtitles: List<OnlineSubtitleOption> = emptyList(),
     isSearchingOnlineSubtitles: Boolean = false,
     onSearchOnlineSubtitles: (() -> Unit)? = null,
+    onSearchOnlineSubtitlesForLang: ((langCode: String) -> Unit)? = null,
     onSelectOnlineSubtitle: ((OnlineSubtitleOption, onLoaded: (uri: String, label: String, lang: String?) -> Unit) -> Unit)? = null,
     onAddAndSelectExternalSubtitle: ((uri: String, label: String, language: String?) -> Unit)? = null,
     sleepTimerMode: SleepTimerMode = SleepTimerMode.OFF,
@@ -153,6 +169,7 @@ fun MinimalGlassOverlay(
     var tapSyncCue by remember { mutableStateOf<Pair<Double, String>?>(null) }
     var tapSyncFocusConfirm by remember { mutableStateOf(true) }
     var aiTranslateLangIndex by remember { mutableIntStateOf(0) }
+    var onlineSubLangIndex by remember { mutableIntStateOf(0) }
     val focusRequester = remember { FocusRequester() }
 
     val resolvedChapters = remember(state.chapters, aiChapters) {
@@ -163,18 +180,17 @@ fun MinimalGlassOverlay(
     }
     val chaptersPillVisible = resolvedChapters.isNotEmpty() || onGenerateAiChapters != null
 
+    val hasOnlineSubSearch = onSearchOnlineSubtitles != null || onSearchOnlineSubtitlesForLang != null
     val subTrackCount = state.subtitleTracks.size
-    val subSearchRowIdx = if (onSearchOnlineSubtitles != null) subTrackCount + 1 else -1
+    val subSearchRowIdx = if (hasOnlineSubSearch) subTrackCount + 1 else -1
+    val subTimingRowIdx = subTrackCount + 1 + (if (hasOnlineSubSearch) 1 else 0)
     val subTapSyncRowIdx = if (onRequestNextSrtCue != null) {
-        subTrackCount + 1 + (if (onSearchOnlineSubtitles != null) 1 else 0)
+        subTimingRowIdx + 1
     } else -1
     val subAiTranslateRowIdx = if (onTranslateSubtitles != null) {
-        subTrackCount + 1 +
-            (if (onSearchOnlineSubtitles != null) 1 else 0) +
-            (if (onRequestNextSrtCue != null) 1 else 0)
+        subTimingRowIdx + 1 + (if (onRequestNextSrtCue != null) 1 else 0)
     } else -1
-    val subSheetMaxIdx = subTrackCount +
-        (if (onSearchOnlineSubtitles != null) 1 else 0) +
+    val subSheetMaxIdx = subTimingRowIdx +
         (if (onRequestNextSrtCue != null) 1 else 0) +
         (if (onTranslateSubtitles != null) 1 else 0)
 
@@ -198,6 +214,31 @@ fun MinimalGlassOverlay(
         val nextDelay = Math.round((state.subDelaySec + deltaSec) * 10).coerceIn(-600L, 600L) / 10.0
         onAdjustSubDelay(deltaSec)
         onSubDelayChanged?.invoke(nextDelay)
+    }
+
+    fun setSubDelayExact(targetSec: Double) {
+        val clamped = Math.round(targetSec * 100.0).coerceIn(-6000L, 6000L) / 100.0
+        if (onSetSubDelay != null) {
+            onSetSubDelay(clamped)
+        } else {
+            onAdjustSubDelay(clamped - state.subDelaySec)
+        }
+        onSubDelayChanged?.invoke(clamped)
+    }
+
+    fun triggerOnlineSubSearch(langCode: String) {
+        if (onSearchOnlineSubtitlesForLang != null) {
+            onSearchOnlineSubtitlesForLang(langCode)
+        } else {
+            onSearchOnlineSubtitles?.invoke()
+        }
+    }
+
+    fun cycleOnlineSubLang(delta: Int) {
+        val size = ONLINE_SUB_LANG_OPTIONS.size
+        val nextIdx = (onlineSubLangIndex + delta + size) % size
+        onlineSubLangIndex = nextIdx
+        triggerOnlineSubSearch(ONLINE_SUB_LANG_OPTIONS[nextIdx].first)
     }
 
     fun applyTapSync(cueStartSec: Double) {
@@ -264,9 +305,10 @@ fun MinimalGlassOverlay(
         }
     }
 
-    LaunchedEffect(onlineSubtitles.size) {
+    LaunchedEffect(onlineSubtitles.size, isSearchingOnlineSubtitles) {
         if (activeSheet == ActiveSheet.ONLINE_SUBTITLES) {
-            sheetFocusIndex = sheetFocusIndex.coerceIn(0, onlineSubtitles.lastIndex.coerceAtLeast(0))
+            val maxIdx = if (isSearchingOnlineSubtitles) 0 else onlineSubtitles.size
+            sheetFocusIndex = sheetFocusIndex.coerceIn(0, maxIdx)
         }
     }
 
@@ -555,8 +597,16 @@ fun MinimalGlassOverlay(
                                 tapSyncFocusConfirm = true
                                 true
                             }
+                            activeSheet == ActiveSheet.SUBTITLES && sheetFocusIndex == subTimingRowIdx -> {
+                                setSubDelayExact(state.subDelaySec - 0.25)
+                                true
+                            }
                             activeSheet == ActiveSheet.SUBTITLES && sheetFocusIndex == subAiTranslateRowIdx -> {
                                 aiTranslateLangIndex = (aiTranslateLangIndex - 1).coerceAtLeast(0)
+                                true
+                            }
+                            activeSheet == ActiveSheet.ONLINE_SUBTITLES && sheetFocusIndex == 0 -> {
+                                cycleOnlineSubLang(-1)
                                 true
                             }
                             activeSheet == ActiveSheet.SETTINGS && focusedSetting() == PlayerSetting.SLEEP_TIMER -> {
@@ -598,8 +648,16 @@ fun MinimalGlassOverlay(
                                 tapSyncFocusConfirm = false
                                 true
                             }
+                            activeSheet == ActiveSheet.SUBTITLES && sheetFocusIndex == subTimingRowIdx -> {
+                                setSubDelayExact(state.subDelaySec + 0.25)
+                                true
+                            }
                             activeSheet == ActiveSheet.SUBTITLES && sheetFocusIndex == subAiTranslateRowIdx -> {
                                 aiTranslateLangIndex = (aiTranslateLangIndex + 1).coerceAtMost(AI_TRANSLATE_LANGS.lastIndex)
+                                true
+                            }
+                            activeSheet == ActiveSheet.ONLINE_SUBTITLES && sheetFocusIndex == 0 -> {
+                                cycleOnlineSubLang(+1)
                                 true
                             }
                             activeSheet == ActiveSheet.SETTINGS && focusedSetting() == PlayerSetting.SLEEP_TIMER -> {
@@ -659,7 +717,7 @@ fun MinimalGlassOverlay(
                             activeSheet != ActiveSheet.NONE -> {
                                 val maxIdx = when (activeSheet) {
                                     ActiveSheet.SUBTITLES -> subSheetMaxIdx
-                                    ActiveSheet.ONLINE_SUBTITLES -> (onlineSubtitles.size - 1).coerceAtLeast(0)
+                                    ActiveSheet.ONLINE_SUBTITLES -> if (isSearchingOnlineSubtitles) 0 else onlineSubtitles.size
                                     ActiveSheet.AUDIO -> (state.audioTracks.size - 1).coerceAtLeast(0)
                                     ActiveSheet.SOURCES -> (availableSources.size - 1).coerceAtLeast(0)
                                     ActiveSheet.CHAPTERS -> (resolvedChapters.size - 1).coerceAtLeast(0)
@@ -701,7 +759,16 @@ fun MinimalGlassOverlay(
                                     subSearchRowIdx >= 0 && sheetFocusIndex == subSearchRowIdx -> {
                                         sheetFocusIndex = 0
                                         activeSheet = ActiveSheet.ONLINE_SUBTITLES
-                                        onSearchOnlineSubtitles?.invoke()
+                                        val (code, _) = ONLINE_SUB_LANG_OPTIONS[onlineSubLangIndex.coerceIn(0, ONLINE_SUB_LANG_OPTIONS.lastIndex)]
+                                        triggerOnlineSubSearch(code)
+                                        bumpHud()
+                                    }
+                                    sheetFocusIndex == subTimingRowIdx -> {
+                                        if (abs(state.subDelaySec) > 0.005) {
+                                            setSubDelayExact(0.0)
+                                            seekToast = "Subtitle timing reset (0.0s)"
+                                            seekToastNonce++
+                                        }
                                         bumpHud()
                                     }
                                     subTapSyncRowIdx >= 0 && sheetFocusIndex == subTapSyncRowIdx -> {
@@ -723,12 +790,17 @@ fun MinimalGlassOverlay(
                                 true
                             }
                             activeSheet == ActiveSheet.ONLINE_SUBTITLES -> {
-                                onlineSubtitles.getOrNull(sheetFocusIndex)?.let { option ->
-                                    onSelectOnlineSubtitle?.invoke(option) { uri, label, lang ->
-                                        onAddAndSelectExternalSubtitle?.invoke(uri, label, lang)
-                                    }
-                                    activeSheet = ActiveSheet.NONE
+                                if (sheetFocusIndex == 0) {
+                                    cycleOnlineSubLang(+1)
                                     bumpHud()
+                                } else if (!isSearchingOnlineSubtitles) {
+                                    onlineSubtitles.getOrNull(sheetFocusIndex - 1)?.let { option ->
+                                        onSelectOnlineSubtitle?.invoke(option) { uri, label, lang ->
+                                            onAddAndSelectExternalSubtitle?.invoke(uri, label, lang)
+                                        }
+                                        activeSheet = ActiveSheet.NONE
+                                        bumpHud()
+                                    }
                                 }
                                 true
                             }
@@ -1561,22 +1633,41 @@ fun MinimalGlassOverlay(
                                         }
                                     )
                                 }
-                                if (onSearchOnlineSubtitles != null) {
+                                if (hasOnlineSubSearch) {
                                     item(key = "sub-search-online") {
                                         GlassSheetRow(
                                             title = "Search Online Subtitles...",
-                                            subtitle = "Download & load live",
+                                            subtitle = "Download & load live in any language",
                                             badges = listOf("ONLINE"),
                                             selected = false,
                                             focused = sheetFocusIndex == subSearchRowIdx,
                                             onClick = {
                                                 sheetFocusIndex = 0
                                                 activeSheet = ActiveSheet.ONLINE_SUBTITLES
-                                                onSearchOnlineSubtitles()
+                                                val (code, _) = ONLINE_SUB_LANG_OPTIONS[onlineSubLangIndex.coerceIn(0, ONLINE_SUB_LANG_OPTIONS.lastIndex)]
+                                                triggerOnlineSubSearch(code)
                                                 bumpHud()
                                             }
                                         )
                                     }
+                                }
+                                item(key = "sub-timing") {
+                                    val hasOffset = abs(state.subDelaySec) > 0.005
+                                    GlassSheetRow(
+                                        title = "Subtitle Timing · ${formatSubDelay(state.subDelaySec)}",
+                                        subtitle = if (hasOffset) "◀ -0.25s   |   +0.25s ▶  ·  OK to reset" else "◀ -0.25s   |   +0.25s ▶",
+                                        badges = if (hasOffset) listOf("RESET") else emptyList(),
+                                        selected = false,
+                                        focused = sheetFocusIndex == subTimingRowIdx,
+                                        onClick = {
+                                            if (hasOffset) {
+                                                setSubDelayExact(0.0)
+                                                seekToast = "Subtitle timing reset (0.0s)"
+                                                seekToastNonce++
+                                            }
+                                            bumpHud()
+                                        }
+                                    )
                                 }
                                 if (onRequestNextSrtCue != null) {
                                     item(key = "sub-tap-sync") {
@@ -1669,37 +1760,62 @@ fun MinimalGlassOverlay(
                         }
                     }
                     ActiveSheet.ONLINE_SUBTITLES -> {
+                        val (activeLangCode, activeLangLabel) = ONLINE_SUB_LANG_OPTIONS[
+                            onlineSubLangIndex.coerceIn(0, ONLINE_SUB_LANG_OPTIONS.lastIndex)
+                        ]
                         Column {
                             Text("Online Subtitles", color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
                             Spacer(modifier = Modifier.height(14.dp))
-                            when {
-                                isSearchingOnlineSubtitles -> {
-                                    Row(
-                                        modifier = Modifier.fillMaxWidth().padding(vertical = 18.dp),
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(12.dp)
-                                    ) {
-                                        CircularProgressIndicator(
-                                            color = Color.White,
-                                            strokeWidth = 2.dp,
-                                            modifier = Modifier.size(20.dp)
-                                        )
-                                        Text(
-                                            text = "Searching online subtitles...",
-                                            color = Color.White.copy(alpha = 0.78f),
-                                            fontSize = 14.sp
-                                        )
-                                    }
-                                }
-                                onlineSubtitles.isEmpty() -> {
-                                    Text(
-                                        text = "No online subtitles found",
-                                        color = Color.White.copy(alpha = 0.6f),
-                                        fontSize = 14.sp
+                            GlassSheetList(focusIndex = sheetFocusIndex) {
+                                item(key = "online-sub-lang-filter") {
+                                    GlassSheetRow(
+                                        title = "Language: $activeLangLabel  ◀ / ▶ to switch",
+                                        subtitle = if (isSearchingOnlineSubtitles) {
+                                            "Searching..."
+                                        } else {
+                                            "${onlineSubtitles.size} result${if (onlineSubtitles.size == 1) "" else "s"} · Press OK or ◀ / ▶"
+                                        },
+                                        badges = listOf(activeLangCode.uppercase()),
+                                        selected = false,
+                                        focused = sheetFocusIndex == 0,
+                                        onClick = {
+                                            cycleOnlineSubLang(+1)
+                                            bumpHud()
+                                        }
                                     )
                                 }
-                                else -> {
-                                    GlassSheetList(focusIndex = sheetFocusIndex) {
+                                when {
+                                    isSearchingOnlineSubtitles -> {
+                                        item(key = "online-sub-loading") {
+                                            Row(
+                                                modifier = Modifier.fillMaxWidth().padding(vertical = 18.dp),
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.spacedBy(12.dp)
+                                            ) {
+                                                CircularProgressIndicator(
+                                                    color = Color.White,
+                                                    strokeWidth = 2.dp,
+                                                    modifier = Modifier.size(20.dp)
+                                                )
+                                                Text(
+                                                    text = "Searching $activeLangLabel subtitles...",
+                                                    color = Color.White.copy(alpha = 0.78f),
+                                                    fontSize = 14.sp
+                                                )
+                                            }
+                                        }
+                                    }
+                                    onlineSubtitles.isEmpty() -> {
+                                        item(key = "online-sub-empty") {
+                                            Text(
+                                                text = "No online subtitles found for $activeLangLabel",
+                                                color = Color.White.copy(alpha = 0.6f),
+                                                fontSize = 14.sp,
+                                                modifier = Modifier.padding(vertical = 12.dp)
+                                            )
+                                        }
+                                    }
+                                    else -> {
                                         itemsIndexed(
                                             items = onlineSubtitles,
                                             key = { idx, opt -> "online-sub-${opt.id}-$idx" }
@@ -1711,7 +1827,7 @@ fun MinimalGlassOverlay(
                                                     .joinToString(" · "),
                                                 badges = if (opt.isHearingImpaired) listOf("HI") else emptyList(),
                                                 selected = false,
-                                                focused = sheetFocusIndex == idx,
+                                                focused = sheetFocusIndex == idx + 1,
                                                 onClick = {
                                                     onSelectOnlineSubtitle?.invoke(opt) { uri, label, lang ->
                                                         onAddAndSelectExternalSubtitle?.invoke(uri, label, lang)
@@ -2294,6 +2410,15 @@ private fun GlassSheetRow(
                 modifier = Modifier.size(18.dp)
             )
         }
+    }
+}
+
+private fun formatSubDelay(delaySec: Double): String {
+    val rounded = Math.round(delaySec * 100.0) / 100.0
+    return when {
+        abs(rounded) < 0.005 -> "0.0s"
+        abs(rounded * 10.0 - Math.round(rounded * 10.0)) < 0.01 -> String.format(Locale.US, "%+.1fs", rounded)
+        else -> String.format(Locale.US, "%+.2fs", rounded)
     }
 }
 
