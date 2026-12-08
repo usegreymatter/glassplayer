@@ -69,6 +69,8 @@ fun HubDetailScreen(
     hasConfiguredAddons: Boolean = true,
     focusSourcesOnOpen: Boolean = false,
     collectionInfo: CollectionInfo? = null,
+    hasHomeCacheServer: Boolean = false,
+    onPreloadToHomeServer: (() -> Unit)? = null,
     onBack: () -> Unit,
     onSmartPlay: (MediaItemMeta, Int?, Int?, String?) -> Unit,
     onCancelSmartPlay: () -> Unit,
@@ -337,7 +339,7 @@ fun HubDetailScreen(
                             }
 
                             HubGlassPill(
-                                label = if (state.isInWatchlist) "In Library ✓" else "+ Library",
+                                label = if (state.isInWatchlist) "In Library" else "Library",
                                 icon = if (state.isInWatchlist) Icons.Rounded.Check else Icons.Rounded.Add,
                                 selected = state.isInWatchlist,
                                 onClick = {
@@ -649,6 +651,7 @@ fun HubDetailScreen(
             MoreActionsModal(
                 title = meta.title,
                 hasOpenAiKey = hasOpenAiKey,
+                hasHomeCacheServer = hasHomeCacheServer,
                 showRadarPill = showRadarPill,
                 isOnRadar = state.isOnRadar,
                 showQueueBestToRd = firstOrderableStream != null && (state.uncachedOrderAvailable || !state.errorMessage.isNullOrBlank()),
@@ -668,6 +671,12 @@ fun HubDetailScreen(
                     endingSpoilerConfirmed = false
                     showEndingModal = true
                 },
+                onPreloadToHomeServer = if (onPreloadToHomeServer != null) {
+                    {
+                        showMoreModal = false
+                        onPreloadToHomeServer()
+                    }
+                } else null,
                 onPasteMagnetQr = {
                     showMoreModal = false
                     onEnsureLanServer()
@@ -754,12 +763,14 @@ fun HubDetailScreen(
 private fun MoreActionsModal(
     title: String,
     hasOpenAiKey: Boolean,
+    hasHomeCacheServer: Boolean = false,
     showRadarPill: Boolean,
     isOnRadar: Boolean,
     showQueueBestToRd: Boolean,
     isOrderingStream: Boolean,
     onCatchMeUp: () -> Unit,
     onExplainEnding: () -> Unit,
+    onPreloadToHomeServer: (() -> Unit)? = null,
     onPasteMagnetQr: () -> Unit,
     onToggleRadar: () -> Unit,
     onQueueBestToRd: () -> Unit,
@@ -842,6 +853,17 @@ private fun MoreActionsModal(
                 onClick = onPasteMagnetQr,
                 modifier = if (!hasOpenAiKey) Modifier.focusRequester(firstItemFocus) else Modifier
             )
+
+            if (hasHomeCacheServer && onPreloadToHomeServer != null) {
+                MoreActionRow(
+                    label = "Preload to Home Server",
+                    subtitle = "Cache best stream on your LAN server",
+                    icon = Icons.Rounded.DownloadForOffline,
+                    iconTint = HubTokens.AccentSuccess,
+                    accentBorder = HubTokens.AccentSuccess.copy(alpha = 0.55f),
+                    onClick = onPreloadToHomeServer
+                )
+            }
 
             if (showRadarPill) {
                 MoreActionRow(

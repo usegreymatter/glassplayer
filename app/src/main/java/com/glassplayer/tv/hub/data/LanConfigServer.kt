@@ -205,6 +205,9 @@ class LanConfigServer(
                         params["preferred_audio_lang"]?.trim()?.takeIf { it.isNotEmpty() }?.let { audioLang ->
                             keyStore.setPreferredAudioLang(audioLang)
                         }
+                        if (params.containsKey("home_cache_url")) {
+                            keyStore.setHomeCacheServerUrl(params["home_cache_url"].orEmpty().trim())
+                        }
                         val updated = keyStore.getCredentials()
                         onConfigSaved?.invoke(updated)
                         writeResponse(output, 200, "OK", "text/html; charset=utf-8", renderFormHtml(saved = true))
@@ -310,6 +313,21 @@ class LanConfigServer(
                             json.toString()
                         )
                     }
+                    method == "GET" && path == "/api/sync" -> {
+                        val creds = keyStore.getCredentials()
+                        val scraperArray = JSONArray()
+                        creds.scraperBaseUrls.forEach { scraperArray.put(it) }
+                        val syncJson = JSONObject()
+                            .put("scraperUrls", scraperArray)
+                            .put("homeCacheUrl", creds.homeCacheServerUrl)
+                        writeResponse(
+                            output,
+                            200,
+                            "OK",
+                            "application/json; charset=utf-8",
+                            syncJson.toString()
+                        )
+                    }
                     method == "POST" && path == "/api/remote-cmd" -> {
                         val body = readBody(input, headers)
                         val contentType = headers["content-type"].orEmpty().lowercase()
@@ -375,6 +393,7 @@ class LanConfigServer(
     private fun renderFormHtml(saved: Boolean): String {
         val creds = keyStore.getCredentials()
         val scraperValue = escapeHtml(creds.scraperBaseUrls.joinToString("\n"))
+        val homeCacheValue = escapeHtml(creds.homeCacheServerUrl)
         val regionValue = escapeHtml(creds.watchRegion)
         val currentSubLang = creds.preferredSubtitleLang.lowercase()
         val dvChecked = if (creds.tvSupportsDolbyVision) " checked" else ""
@@ -481,6 +500,9 @@ class LanConfigServer(
 
                   <label>Addon Base URLs (one per line — leave blank to clear)</label>
                   <textarea name="scraper_urls" placeholder="https://your-addon.example.com">$scraperValue</textarea>
+
+                  <label>Home Cache Server URL (Optional LAN / NAS)</label>
+                  <input type="text" name="home_cache_url" value="$homeCacheValue" placeholder="http://192.168.4.50:8780 (optional NAS / Home Cache Server)" autocomplete="off">
 
                   <label>Watch Region (2-letter ISO code)</label>
                   <input type="text" name="watch_region" value="$regionValue" maxlength="2" placeholder="US">

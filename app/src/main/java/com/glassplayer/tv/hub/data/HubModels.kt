@@ -358,7 +358,8 @@ data class HubCredentials(
     val hasBackupRdKey: Boolean = false,
     val preferredAudioLang: String = "en",
     val alwaysChooseSource: Boolean = false,
-    val themeMode: String = "obsidian"
+    val themeMode: String = "obsidian",
+    val homeCacheServerUrl: String = ""
 ) {
     val hasRdAuth: Boolean get() = !rdAccessToken.isNullOrBlank()
     val hasTraktAuth: Boolean get() = !traktAccessToken.isNullOrBlank()

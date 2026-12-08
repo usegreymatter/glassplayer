@@ -361,6 +361,7 @@ fun GlassHubNavHost(
                     tvSupportsDolbyVision = settingsState.credentials.tvSupportsDolbyVision,
                     hasOpenAiKey = settingsState.credentials.hasOpenAiKey,
                     hasConfiguredAddons = settingsState.credentials.scraperBaseUrls.isNotEmpty(),
+                    hasHomeCacheServer = settingsState.credentials.homeCacheServerUrl.isNotBlank(),
                     focusSourcesOnOpen = current.focusSourcesOnOpen,
                     collectionInfo = collectionInfo,
                     onBack = { viewModel.navigateBack() },
@@ -370,6 +371,7 @@ fun GlassHubNavHost(
                         viewModel.playManualStream(meta, ranked, s, e, epTitle)
                     },
                     onOrderUncachedStream = viewModel::orderUncachedStream,
+                    onPreloadToHomeServer = { viewModel.preloadBestToHomeServer(current.meta) },
                     onToggleWatchlist = viewModel::toggleWatchlist,
                     onToggleRadar = viewModel::toggleQualityRadar,
                     onRequestRecap = viewModel::requestRecap,

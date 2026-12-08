@@ -169,6 +169,7 @@ class HubViewModel(context: Context) {
     val subtitleClient = SubtitleDownloadClient(appContext, keyStore)
     val watchProgressStore = WatchProgressStore(appContext)
     val introDbClient = IntroDbClient()
+    val homeCacheClient = HomeCacheClient()
 
     val currentAppVersion: String = runCatching {
         appContext.packageManager.getPackageInfo(appContext.packageName, 0).versionName
@@ -214,6 +215,7 @@ class HubViewModel(context: Context) {
     private var aiChaptersJob: Job? = null
     private var autoRescueSubJob: Job? = null
     private var tasteDnaJob: Job? = null
+    private var preloadJob: Job? = null
     private var lastTasteDnaProfileId: String? = null
     private var lastNewEpisodeCheckAtMs: Long = 0L
     private var lastNewEpisodeCheckKey: String = ""
@@ -1505,10 +1507,11 @@ class HubViewModel(context: Context) {
             val cached = providerPicksCache[cacheKey]
             if (cached != null) {
                 val visibleCached = cached.filterNot { isMetaHidden(it, _hiddenKeys.value) }
+                val pageSize = if (mediaType == "all") 40 else 20
                 _homeState.update { state ->
                     state.copy(
                         providerPicks = visibleCached,
-                        providerPage = (visibleCached.size / 20).coerceAtLeast(1),
+                        providerPage = (visibleCached.size / pageSize).coerceAtLeast(1),
                         providerHasMore = visibleCached.size >= 15,
                         heroMeta = visibleCached.firstOrNull() ?: state.heroMeta,
                         isLoadingProvider = false
@@ -1519,15 +1522,13 @@ class HubViewModel(context: Context) {
             _homeState.update { it.copy(isLoadingProvider = true) }
             // Debounce rapid D-pad provider/filter switching to avoid wasted TMDB requests
             delay(180)
-            val picks = runCatching {
-                tmdbClient.discoverByProvider(
-                    provider = provider,
-                    mediaType = mediaType,
-                    watchRegion = region,
-                    page = 1,
-                    kidsMode = isKids
-                )
-            }.getOrDefault(emptyList()).filterNot { isMetaHidden(it, _hiddenKeys.value) }
+            val picks = fetchProviderPage(
+                provider = provider,
+                mediaType = mediaType,
+                region = region,
+                page = 1,
+                kidsMode = isKids
+            ).filterNot { isMetaHidden(it, _hiddenKeys.value) }
             if (picks.isNotEmpty()) {
                 providerPicksCache[cacheKey] = picks
             }
@@ -1541,6 +1542,51 @@ class HubViewModel(context: Context) {
                 )
             }
         }
+    }
+
+    private suspend fun fetchProviderPage(
+        provider: StreamingProvider,
+        mediaType: String,
+        region: String,
+        page: Int,
+        kidsMode: Boolean
+    ): List<MediaItemMeta> {
+        if (mediaType == "all") {
+            return coroutineScope {
+                val moviesDeferred = async(Dispatchers.IO) {
+                    runCatching {
+                        tmdbClient.discoverByProvider(
+                            provider = provider,
+                            mediaType = "movie",
+                            watchRegion = region,
+                            page = page,
+                            kidsMode = kidsMode
+                        )
+                    }.getOrDefault(emptyList())
+                }
+                val showsDeferred = async(Dispatchers.IO) {
+                    runCatching {
+                        tmdbClient.discoverByProvider(
+                            provider = provider,
+                            mediaType = "tv",
+                            watchRegion = region,
+                            page = page,
+                            kidsMode = kidsMode
+                        )
+                    }.getOrDefault(emptyList())
+                }
+                interleaveMediaLists(moviesDeferred.await(), showsDeferred.await())
+            }
+        }
+        return runCatching {
+            tmdbClient.discoverByProvider(
+                provider = provider,
+                mediaType = mediaType,
+                watchRegion = region,
+                page = page,
+                kidsMode = kidsMode
+            )
+        }.getOrDefault(emptyList())
     }
 
     fun loadMoreProviderPicks() {
@@ -1560,15 +1606,13 @@ class HubViewModel(context: Context) {
         providerMoreJob = scope.launch {
             _homeState.update { it.copy(isLoadingMoreProvider = true) }
             val isKids = _activeProfile.value.isKids
-            val more = runCatching {
-                tmdbClient.discoverByProvider(
-                    provider = provider,
-                    mediaType = mediaType,
-                    watchRegion = region,
-                    page = nextPage,
-                    kidsMode = isKids
-                )
-            }.getOrDefault(emptyList()).filterNot { isMetaHidden(it, _hiddenKeys.value) }
+            val more = fetchProviderPage(
+                provider = provider,
+                mediaType = mediaType,
+                region = region,
+                page = nextPage,
+                kidsMode = isKids
+            ).filterNot { isMetaHidden(it, _hiddenKeys.value) }
             _homeState.update { current ->
                 if (current.selectedProvider != provider || current.providerMediaType != mediaType) {
                     return@update current.copy(isLoadingMoreProvider = false)
@@ -1589,9 +1633,17 @@ class HubViewModel(context: Context) {
     fun openProviderGrid(provider: StreamingProvider) {
         val home = _homeState.value
         val mediaType = home.providerMediaType
-        val typeLabel = if (mediaType == "tv") "TV Shows" else "Movies"
+        val typeLabel = when (mediaType) {
+            "tv" -> "TV Shows"
+            "movie" -> "Movies"
+            else -> "Top Picks"
+        }
         val items = if (provider == StreamingProvider.ALL) {
-            home.trendingMovies + home.trendingShows
+            when (mediaType) {
+                "tv" -> home.trendingShows
+                "movie" -> home.trendingMovies
+                else -> interleaveMediaLists(home.trendingMovies, home.trendingShows)
+            }
         } else {
             home.providerPicks
         }
@@ -1623,15 +1675,13 @@ class HubViewModel(context: Context) {
         posterGridMoreJob = scope.launch {
             updateCurrentPosterGrid { it.copy(isLoadingMore = true) }
             val region = withContext(Dispatchers.IO) { keyStore.getWatchRegion() }
-            val more = runCatching {
-                tmdbClient.discoverByProvider(
-                    provider = provider,
-                    mediaType = current.providerMediaType,
-                    watchRegion = region,
-                    page = nextPage,
-                    kidsMode = _activeProfile.value.isKids
-                )
-            }.getOrDefault(emptyList())
+            val more = fetchProviderPage(
+                provider = provider,
+                mediaType = current.providerMediaType,
+                region = region,
+                page = nextPage,
+                kidsMode = _activeProfile.value.isKids
+            )
             updateCurrentPosterGrid { grid ->
                 if (grid.routeKey != current.routeKey) return@updateCurrentPosterGrid grid
                 val merged = (grid.items + more).distinctBy { "${it.mediaType}_${it.tmdbId}" }
@@ -2308,6 +2358,97 @@ class HubViewModel(context: Context) {
                 _detailState.update { it.copy(isResolvingStream = false, resolvingStatus = null, errorMessage = msg) }
                 val toastDuration = if (e is RealDebridException && e.isSingleIpError) 7_500L else 3_200L
                 showToast(msg, toastDuration)
+            }
+        }
+    }
+
+    fun preloadBestToHomeServer(meta: MediaItemMeta) {
+        val creds = keyStore.getCredentials()
+        val baseUrl = HomeCacheClient.normalizeServerUrl(creds.homeCacheServerUrl)
+        if (baseUrl.isEmpty()) {
+            showToast("Configure Home Cache Server in Settings → Setup & QR")
+            return
+        }
+        preloadJob?.cancel()
+        preloadJob = scope.launch {
+            showToast("Preloading ${meta.title} on Home Server...")
+            try {
+                val resolvedMeta = ensureImdbId(meta)
+                val imdbId = resolvedMeta.imdbId
+                    ?: throw IllegalStateException("No IMDb ID found for ${resolvedMeta.title}")
+
+                val currentDetail = _detailState.value
+                val matchingDetail = currentDetail.takeIf { it.meta?.tmdbId == resolvedMeta.tmdbId }
+                val targetSeason = if (resolvedMeta.isTv) matchingDetail?.selectedSeason ?: 1 else null
+                val targetEpisode = if (resolvedMeta.isTv) {
+                    matchingDetail?.selectedEpisode?.episodeNumber ?: 1
+                } else null
+
+                val canReuseDetailStreams = matchingDetail != null &&
+                    matchingDetail.rankedStreams.isNotEmpty() &&
+                    (!resolvedMeta.isTv || (matchingDetail.selectedSeason == targetSeason &&
+                        matchingDetail.selectedEpisode?.episodeNumber == targetEpisode))
+
+                val ranked = if (canReuseDetailStreams) {
+                    matchingDetail!!.rankedStreams
+                } else if (resolvedMeta.isTv && targetSeason != null && targetEpisode != null) {
+                    scraperClient.fetchAndRankEpisodeStreams(
+                        imdbId = imdbId,
+                        season = targetSeason,
+                        episode = targetEpisode,
+                        tvSupportsDolbyVision = creds.tvSupportsDolbyVision,
+                        hideCamStreams = creds.hideCamStreams,
+                        preferredAudioLang = creds.preferredAudioLang
+                    )
+                } else {
+                    scraperClient.fetchAndRankMovieStreams(
+                        imdbId = imdbId,
+                        tvSupportsDolbyVision = creds.tvSupportsDolbyVision,
+                        hideCamStreams = creds.hideCamStreams,
+                        preferredAudioLang = creds.preferredAudioLang
+                    )
+                }
+                if (ranked.isEmpty()) {
+                    throw IllegalStateException("No streams found to preload for ${resolvedMeta.title}")
+                }
+
+                val streamUrl = if (creds.hasRdAuth) {
+                    realDebridClient.resolveBestCachedStream(
+                        rankedStreams = ranked,
+                        season = targetSeason,
+                        episode = targetEpisode
+                    ).unrestrictedLink.downloadUrl
+                } else {
+                    ranked.firstNotNullOfOrNull { it.stream.directUrl?.takeIf { url -> url.isNotBlank() } }
+                        ?: throw IllegalStateException("Connect Real-Debrid in Settings to resolve streams")
+                }
+
+                val displayTitle = if (resolvedMeta.isTv && targetSeason != null && targetEpisode != null) {
+                    "${resolvedMeta.title} S${targetSeason}E${targetEpisode}"
+                } else {
+                    resolvedMeta.title
+                }
+
+                val result = homeCacheClient.startPreload(
+                    baseUrl = baseUrl,
+                    streamUrl = streamUrl,
+                    title = displayTitle,
+                    tmdbId = resolvedMeta.tmdbId
+                )
+                result.onSuccess { job ->
+                    val statusLower = job.status.lowercase()
+                    if (statusLower in setOf("ready", "completed", "complete", "done") || job.progress >= 99.0) {
+                        showToast("Ready on Home Server!")
+                    } else {
+                        showToast("Preloading ${meta.title} on Home Server...")
+                    }
+                }.onFailure { err ->
+                    showToast("Home Server preload failed: ${err.message ?: "unreachable"}")
+                }
+            } catch (ce: CancellationException) {
+                throw ce
+            } catch (e: Exception) {
+                showToast("Home Server preload failed: ${e.message ?: "unable to resolve stream"}")
             }
         }
     }
@@ -3958,6 +4099,7 @@ class HubViewModel(context: Context) {
         aiChaptersJob?.cancel()
         autoRescueSubJob?.cancel()
         tasteDnaJob?.cancel()
+        preloadJob?.cancel()
         providerLoadJob?.cancel()
         providerMoreJob?.cancel()
         posterGridMoreJob?.cancel()
@@ -4150,4 +4292,34 @@ fun isNaturalLanguageVoiceQuery(query: String): Boolean {
     if (NATURAL_LANGUAGE_PATTERNS.any { it.containsMatchIn(normalized) }) return true
     val words = normalized.split(' ')
     return words.size >= 5
+}
+
+/**
+ * Interleaves movie and TV show lists cleanly (`m0, s0, m1, s1...`) while deduplicating
+ * by `mediaType:tmdbId`.
+ */
+internal fun interleaveMediaLists(
+    movies: List<MediaItemMeta>,
+    shows: List<MediaItemMeta>
+): List<MediaItemMeta> {
+    val uniqueMovies = movies.distinctBy { "${it.mediaType.lowercase()}:${it.tmdbId}" }
+    val uniqueShows = shows.distinctBy { "${it.mediaType.lowercase()}:${it.tmdbId}" }
+    val result = ArrayList<MediaItemMeta>(uniqueMovies.size + uniqueShows.size)
+    val seen = HashSet<String>(uniqueMovies.size + uniqueShows.size)
+    val maxLen = maxOf(uniqueMovies.size, uniqueShows.size)
+    for (i in 0 until maxLen) {
+        if (i < uniqueMovies.size) {
+            val item = uniqueMovies[i]
+            if (seen.add("${item.mediaType.lowercase()}:${item.tmdbId}")) {
+                result.add(item)
+            }
+        }
+        if (i < uniqueShows.size) {
+            val item = uniqueShows[i]
+            if (seen.add("${item.mediaType.lowercase()}:${item.tmdbId}")) {
+                result.add(item)
+            }
+        }
+    }
+    return result
 }

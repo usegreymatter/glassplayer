@@ -56,6 +56,9 @@ interface CredentialStore {
     fun getThemeMode(): String = getCredentials().themeMode
     fun setThemeMode(mode: String) {}
 
+    fun getHomeCacheServerUrl(): String = getCredentials().homeCacheServerUrl
+    fun setHomeCacheServerUrl(url: String) {}
+
     fun getEffectiveRdAccessToken(): String? {
         val activeId = getActiveProfileId()
         val profileKey = getProfileRdApiKey(activeId)?.takeIf { it.isNotBlank() }
@@ -120,6 +123,9 @@ class SecureKeyStore(context: Context) : CredentialStore {
             ?.lowercase()
             ?.takeIf { it.isNotEmpty() }
             ?: DEFAULT_THEME_MODE
+        val homeCacheServerUrl = HomeCacheClient.normalizeServerUrl(
+            prefs.getString(KEY_HOME_CACHE_SERVER_URL, "").orEmpty()
+        )
         val hasBackupRd = !getBackupRdApiKey().isNullOrBlank()
 
         val creds = HubCredentials(
@@ -145,7 +151,8 @@ class SecureKeyStore(context: Context) : CredentialStore {
             hasBackupRdKey = hasBackupRd,
             preferredAudioLang = audioLang,
             alwaysChooseSource = alwaysChooseSource,
-            themeMode = themeMode
+            themeMode = themeMode,
+            homeCacheServerUrl = homeCacheServerUrl
         )
         cachedCredentials = creds
         return creds
@@ -325,6 +332,19 @@ class SecureKeyStore(context: Context) : CredentialStore {
     override fun setThemeMode(mode: String) {
         val clean = mode.trim().lowercase().ifEmpty { DEFAULT_THEME_MODE }
         prefs.edit().putString(KEY_THEME_MODE, clean).apply()
+        cachedCredentials = null
+    }
+
+    override fun getHomeCacheServerUrl(): String = getCredentials().homeCacheServerUrl
+
+    @Synchronized
+    override fun setHomeCacheServerUrl(url: String) {
+        val normalized = HomeCacheClient.normalizeServerUrl(url)
+        if (normalized.isEmpty()) {
+            prefs.edit().remove(KEY_HOME_CACHE_SERVER_URL).apply()
+        } else {
+            prefs.edit().putString(KEY_HOME_CACHE_SERVER_URL, normalized).apply()
+        }
         cachedCredentials = null
     }
 
@@ -521,6 +541,7 @@ class SecureKeyStore(context: Context) : CredentialStore {
         private const val KEY_HIDE_CAM_STREAMS = "hide_cam_streams"
         private const val KEY_ALWAYS_CHOOSE_SOURCE = "always_choose_source"
         private const val KEY_THEME_MODE = "theme_mode"
+        private const val KEY_HOME_CACHE_SERVER_URL = "home_cache_server_url"
         private const val KEY_RD_BACKUP_API_KEY = "rd_backup_api_key"
         private const val KEY_ACTIVE_PROFILE_ID = "active_profile_id"
         private const val KEY_PROFILE_RD_PREFIX = "profile_rd_key_"

@@ -240,8 +240,7 @@ fun HubSettingsScreen(
                                 category = category,
                                 selected = selectedCategory == category,
                                 modifier = Modifier
-                                    .focusRequester(sidebarRequesters.getValue(category))
-                                    .focusProperties { right = activeRightPaneFocus },
+                                    .focusRequester(sidebarRequesters.getValue(category)),
                                 onFocused = { selectedCategory = category },
                                 onClick = {
                                     selectedCategory = category
@@ -432,7 +431,7 @@ private fun SidebarCategoryItem(
     }
 }
 
-@OptIn(ExperimentalComposeUiApi::class)
+@OptIn(ExperimentalComposeUiApi::class, ExperimentalLayoutApi::class)
 @Composable
 private fun SetupQrPane(
     state: HubSettingsUiState,
@@ -499,17 +498,22 @@ private fun SetupQrPane(
                         fontWeight = FontWeight.SemiBold
                     )
 
-                    Row(
+                    FlowRow(
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalAlignment = Alignment.CenterVertically
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         CompactStatusPill("RD", creds.hasRdAuth)
                         CompactStatusPill("TMDB", creds.hasTmdbKey)
                         CompactStatusPill("OpenAI", creds.hasOpenAiKey)
                         CompactStatusPill("SubDL", creds.hasSubdlKey)
+                        val addonCount = creds.scraperBaseUrls.size
                         CompactStatusPill(
-                            label = if (creds.scraperBaseUrls.isEmpty()) "Addons" else "${creds.scraperBaseUrls.size} Addons",
-                            active = creds.scraperBaseUrls.isNotEmpty()
+                            label = when (addonCount) {
+                                0 -> "Addons"
+                                1 -> "1 Addon"
+                                else -> "$addonCount Addons"
+                            },
+                            active = addonCount > 0
                         )
                     }
                 }
@@ -531,7 +535,12 @@ private fun SetupQrPane(
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Column(
+                        modifier = Modifier
+                            .weight(1f)
+                            .padding(end = 16.dp),
+                        verticalArrangement = Arrangement.spacedBy(2.dp)
+                    ) {
                         Text(
                             text = "OpenAI Voice & AI Key",
                             color = Color.White,
@@ -546,7 +555,7 @@ private fun SetupQrPane(
                     }
 
                     HubGlassPill(
-                        label = if (isTestingOpenAiKey) "Testing..." else "Test OpenAI Key",
+                        label = if (isTestingOpenAiKey) "Testing..." else "Test OpenAI",
                         icon = Icons.Rounded.VpnKey,
                         selected = true,
                         onClick = onTestOpenAiKey,
@@ -1142,6 +1151,57 @@ private fun AccountsAddonsPane(
                         }
                     }
                 }
+            }
+        }
+
+        // Home Cache Server Status Row
+        item(key = "home_cache_card") {
+            val homeCacheUrl = creds.homeCacheServerUrl.trim()
+            val isConfigured = homeCacheUrl.isNotEmpty()
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(18.dp))
+                    .background(HubTokens.BgSurface.copy(alpha = 0.72f))
+                    .border(1.dp, HubTokens.GlassBorder, RoundedCornerShape(18.dp))
+                    .padding(20.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Row(
+                    modifier = Modifier
+                        .weight(1f)
+                        .padding(end = 16.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Dns,
+                        contentDescription = null,
+                        tint = if (isConfigured) HubTokens.AccentSuccess else HubTokens.TextMuted,
+                        modifier = Modifier.size(20.dp)
+                    )
+                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text(
+                            text = "Home Cache Server",
+                            color = Color.White,
+                            fontSize = 16.sp,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                        Text(
+                            text = if (isConfigured) homeCacheUrl else "Not configured — set via Setup & QR",
+                            color = if (isConfigured) HubTokens.AccentSuccess else HubTokens.TextSecondary,
+                            fontSize = 13.sp,
+                            fontFamily = if (isConfigured) FontFamily.Monospace else FontFamily.Default,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
+                CompactStatusPill(
+                    label = if (isConfigured) "LAN Ready" else "Optional",
+                    active = isConfigured
+                )
             }
         }
     }

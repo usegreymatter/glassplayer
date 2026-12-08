@@ -789,7 +789,16 @@ fun HubHomeScreen(
 
             // 7. Provider Picks Rail (when a specific provider is selected)
             if (state.credentials.hasTmdbKey && state.selectedProvider != StreamingProvider.ALL) {
-                val typeLabel = if (state.providerMediaType == "tv") "TV Shows" else "Movies"
+                val typeLabel = when (state.providerMediaType) {
+                    "tv" -> "TV Shows"
+                    "movie" -> "Movies"
+                    else -> "Top Picks"
+                }
+                val emptyNoun = when (state.providerMediaType) {
+                    "tv" -> "TV Shows"
+                    "movie" -> "Movies"
+                    else -> "titles"
+                }
                 item(key = "provider_picks") {
                     RailSectionHeader(
                         title = "${state.selectedProvider.displayName} $typeLabel",
@@ -797,7 +806,7 @@ fun HubHomeScreen(
                     )
                     if (state.providerPicks.isEmpty() && !state.isLoadingProvider) {
                         Text(
-                            text = "No $typeLabel found for ${state.selectedProvider.displayName} in region ${state.credentials.watchRegion}.",
+                            text = "No $emptyNoun found for ${state.selectedProvider.displayName} in region ${state.credentials.watchRegion}.",
                             color = HubTokens.TextMuted,
                             fontSize = 13.sp,
                             modifier = Modifier.padding(horizontal = 48.dp, vertical = 8.dp)

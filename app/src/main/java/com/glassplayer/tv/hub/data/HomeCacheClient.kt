@@ -1,0 +1,239 @@
+package com.glassplayer.tv.hub.data
+
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import okhttp3.RequestBody.Companion.toRequestBody
+import org.json.JSONArray
+import org.json.JSONObject
+import java.io.IOException
+import java.net.URLEncoder
+import java.util.concurrent.TimeUnit
+
+/**
+ * Represents a preload/cache job tracked by the user's optional LAN Home Cache Server (NAS / Mac / PC).
+ */
+data class HomeCacheJob(
+    val id: String,
+    val title: String,
+    val status: String,
+    val progress: Double = 0.0,
+    val streamUrl: String = "",
+    val tmdbId: Int? = null
+)
+
+/**
+ * Lightweight OkHttp client for the optional LAN Home Cache Server.
+ * Uses [HubHttpClient.shared] with a 10s callTimeout and 256 KiB response body safety cap.
+ */
+class HomeCacheClient(
+    httpClient: OkHttpClient? = null
+) {
+    private val client: OkHttpClient = (httpClient ?: HubHttpClient.shared)
+        .newBuilder()
+        .cache(null)
+        .connectTimeout(5, TimeUnit.SECONDS)
+        .readTimeout(10, TimeUnit.SECONDS)
+        .writeTimeout(10, TimeUnit.SECONDS)
+        .callTimeout(CALL_TIMEOUT_SEC, TimeUnit.SECONDS)
+        .build()
+
+    suspend fun checkHealth(baseUrl: String): Boolean = withContext(Dispatchers.IO) {
+        val normalized = normalizeServerUrl(baseUrl)
+        if (normalized.isEmpty()) return@withContext false
+        try {
+            val request = Request.Builder()
+                .url("$normalized/health")
+                .get()
+                .header("Accept", "application/json")
+                .build()
+            client.newCall(request).execute().use { resp ->
+                resp.peekBody(MAX_RESPONSE_BYTES)
+                resp.isSuccessful
+            }
+        } catch (_: Throwable) {
+            false
+        }
+    }
+
+    suspend fun startPreload(
+        baseUrl: String,
+        streamUrl: String,
+        title: String,
+        tmdbId: Int?
+    ): Result<HomeCacheJob> = withContext(Dispatchers.IO) {
+        val normalized = normalizeServerUrl(baseUrl)
+        if (normalized.isEmpty()) {
+            return@withContext Result.failure(IllegalArgumentException("Invalid Home Cache Server URL"))
+        }
+        val cleanStreamUrl = streamUrl.trim()
+        if (cleanStreamUrl.isEmpty()) {
+            return@withContext Result.failure(IllegalArgumentException("Stream URL is empty"))
+        }
+        try {
+            val payload = JSONObject().apply {
+                put("stream_url", cleanStreamUrl)
+                put("url", cleanStreamUrl)
+                put("title", title)
+                if (tmdbId != null) put("tmdb_id", tmdbId)
+            }
+            val request = Request.Builder()
+                .url("$normalized/api/preload")
+                .post(payload.toString().toRequestBody(JSON_MEDIA_TYPE))
+                .header("Accept", "application/json")
+                .build()
+            client.newCall(request).execute().use { resp ->
+                val body = resp.peekBody(MAX_RESPONSE_BYTES).string()
+                if (!resp.isSuccessful) {
+                    return@withContext Result.failure(
+                        IOException("Home Cache Server returned HTTP ${resp.code}")
+                    )
+                }
+                val root = runCatching { JSONObject(body) }.getOrNull()
+                val jobObj = root?.optJSONObject("job") ?: root
+                val job = if (jobObj != null) {
+                    parseJob(jobObj, normalized, fallbackTitle = title, fallbackTmdbId = tmdbId)
+                } else {
+                    HomeCacheJob(
+                        id = "",
+                        title = title,
+                        status = "downloading",
+                        progress = 0.0,
+                        streamUrl = "",
+                        tmdbId = tmdbId
+                    )
+                }
+                Result.success(job)
+            }
+        } catch (t: Throwable) {
+            Result.failure(t)
+        }
+    }
+
+    /**
+     * Queries `GET /api/jobs` and returns a playable LAN `stream_url` if a job matching [tmdbId]
+     * is ready or actively downloading with >= 3% progress.
+     */
+    suspend fun findReadyStreamUrl(baseUrl: String, tmdbId: Int): String? = withContext(Dispatchers.IO) {
+        val normalized = normalizeServerUrl(baseUrl)
+        if (normalized.isEmpty()) return@withContext null
+        try {
+            val request = Request.Builder()
+                .url("$normalized/api/jobs")
+                .get()
+                .header("Accept", "application/json")
+                .build()
+            client.newCall(request).execute().use { resp ->
+                if (!resp.isSuccessful) return@withContext null
+                val body = resp.peekBody(MAX_RESPONSE_BYTES).string().trim()
+                if (body.isEmpty()) return@withContext null
+                val jobsArray: JSONArray = when {
+                    body.startsWith("[") -> JSONArray(body)
+                    body.startsWith("{") -> JSONObject(body).optJSONArray("jobs") ?: return@withContext null
+                    else -> return@withContext null
+                }
+
+                var bestReady: HomeCacheJob? = null
+                for (i in 0 until jobsArray.length()) {
+                    val obj = jobsArray.optJSONObject(i) ?: continue
+                    val job = parseJob(obj, normalized)
+                    if (job.tmdbId != tmdbId) continue
+                    if (job.streamUrl.isBlank()) continue
+                    val statusLower = job.status.lowercase()
+                    val isReady = statusLower in READY_STATUSES
+                    val isDownloadingReady = statusLower in DOWNLOADING_STATUSES &&
+                        job.progress >= MIN_READY_PROGRESS_PERCENT
+                    if (!isReady && !isDownloadingReady) continue
+
+                    if (bestReady == null ||
+                        (isReady && bestReady.status.lowercase() !in READY_STATUSES) ||
+                        job.progress > bestReady.progress
+                    ) {
+                        bestReady = job
+                    }
+                }
+                bestReady?.streamUrl?.takeIf { it.isNotBlank() }
+            }
+        } catch (_: Throwable) {
+            null
+        }
+    }
+
+    suspend fun markWatched(baseUrl: String, jobId: String) = withContext(Dispatchers.IO) {
+        val normalized = normalizeServerUrl(baseUrl)
+        val cleanId = jobId.trim()
+        if (normalized.isEmpty() || cleanId.isEmpty()) return@withContext
+        runCatching {
+            val encodedId = URLEncoder.encode(cleanId, "UTF-8")
+            val request = Request.Builder()
+                .url("$normalized/api/jobs/$encodedId/watched")
+                .post("{}".toRequestBody(JSON_MEDIA_TYPE))
+                .header("Accept", "application/json")
+                .build()
+            client.newCall(request).execute().use { resp ->
+                resp.peekBody(MAX_RESPONSE_BYTES)
+            }
+        }
+    }
+
+    private fun parseJob(
+        obj: JSONObject,
+        baseUrl: String,
+        fallbackTitle: String = "",
+        fallbackTmdbId: Int? = null
+    ): HomeCacheJob {
+        val id = obj.optString("id").ifBlank { obj.optString("job_id") }.trim()
+        val title = obj.optString("title").ifBlank { fallbackTitle }
+        val status = obj.optString("status", "downloading").trim().ifEmpty { "downloading" }
+        val progress = obj.optDouble("progress", 0.0).takeIf { !it.isNaN() } ?: 0.0
+        val rawStreamUrl = obj.optString("stream_url").trim()
+        val resolvedStreamUrl = when {
+            rawStreamUrl.isEmpty() -> ""
+            rawStreamUrl.startsWith("http://", ignoreCase = true) ||
+                rawStreamUrl.startsWith("https://", ignoreCase = true) -> rawStreamUrl
+            rawStreamUrl.startsWith("/") -> "$baseUrl$rawStreamUrl"
+            else -> "$baseUrl/$rawStreamUrl"
+        }
+        val tmdbId = if (obj.has("tmdb_id") && !obj.isNull("tmdb_id")) {
+            obj.optInt("tmdb_id")
+        } else {
+            fallbackTmdbId
+        }
+        return HomeCacheJob(
+            id = id,
+            title = title,
+            status = status,
+            progress = progress,
+            streamUrl = resolvedStreamUrl,
+            tmdbId = tmdbId
+        )
+    }
+
+    companion object {
+        private const val CALL_TIMEOUT_SEC = 10L
+        private const val MAX_RESPONSE_BYTES = 256L * 1024L // 256 KiB safety cap
+        private const val MIN_READY_PROGRESS_PERCENT = 3.0
+        private val JSON_MEDIA_TYPE = "application/json; charset=utf-8".toMediaType()
+        private val READY_STATUSES = setOf("ready", "completed", "complete", "done")
+        private val DOWNLOADING_STATUSES = setOf("downloading", "active", "buffering", "caching")
+
+        /**
+         * Validates that [raw] is a well-formed `http://` or `https://` server URL and trims
+         * any trailing slashes. Returns `""` if blank or invalid.
+         */
+        fun normalizeServerUrl(raw: String): String {
+            val trimmed = raw.trim()
+            if (trimmed.isEmpty()) return ""
+            if (trimmed.any { it.isWhitespace() || it.isISOControl() }) return ""
+            val lower = trimmed.lowercase()
+            if (!lower.startsWith("http://") && !lower.startsWith("https://")) return ""
+            val parsed = trimmed.toHttpUrlOrNull() ?: return ""
+            if (parsed.scheme != "http" && parsed.scheme != "https") return ""
+            if (parsed.host.isBlank()) return ""
+            return parsed.toString().trimEnd('/')
+        }
+    }
+}
