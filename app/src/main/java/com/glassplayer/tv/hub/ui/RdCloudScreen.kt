@@ -93,7 +93,7 @@ fun RdCloudScreen(
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(HubTokens.BackgroundBrush)
+            .background(hubCanvasColor(LocalHubThemeMode.current))
     ) {
         Column(
             modifier = Modifier

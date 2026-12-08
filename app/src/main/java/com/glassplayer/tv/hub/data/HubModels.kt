@@ -51,7 +51,8 @@ data class MediaItemMeta(
     val posterPath: String? = null,
     val backdropPath: String? = null,
     val genres: List<String> = emptyList(),
-    val providers: List<StreamingProvider> = emptyList()
+    val providers: List<StreamingProvider> = emptyList(),
+    val logoPath: String? = null
 ) {
     val isMovie: Boolean get() = mediaType.equals("movie", ignoreCase = true)
     val isTv: Boolean get() = mediaType.equals("tv", ignoreCase = true)
@@ -59,6 +60,8 @@ data class MediaItemMeta(
     fun posterUrl(size: String = "w342"): String? = tmdbImageUrl(posterPath, size)
 
     fun backdropUrl(size: String = "w1280"): String? = tmdbImageUrl(backdropPath, size)
+
+    fun logoUrl(size: String = "w500"): String? = tmdbImageUrl(logoPath, size)
 }
 
 data class TvSeasonSummary(
@@ -358,7 +361,8 @@ data class HubCredentials(
     val hasBackupRdKey: Boolean = false,
     val preferredAudioLang: String = "en",
     val alwaysChooseSource: Boolean = false,
-    val themeMode: String = "obsidian",
+    val themeMode: String = "oled",
+    val homeLayout: String = "left_rail",
     val homeCacheServerUrl: String = ""
 ) {
     val hasRdAuth: Boolean get() = !rdAccessToken.isNullOrBlank()

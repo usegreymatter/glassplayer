@@ -191,6 +191,7 @@ class HubViewModel(context: Context) {
     private var voiceCaptureJob: Job? = null
     private var resolveJob: Job? = null
     private var homeRefreshJob: Job? = null
+    private var heroLogoJob: Job? = null
     private var providerLoadJob: Job? = null
     private var providerMoreJob: Job? = null
     private var posterGridMoreJob: Job? = null
@@ -831,6 +832,7 @@ class HubViewModel(context: Context) {
                         heroMeta = nextHero
                     )
                 }
+                fetchHeroLogoIfNeeded(_homeState.value.heroMeta)
                 showToast("Hidden from discovery")
                 if ((_currentRoute.value as? HubRoute.Detail)?.meta?.tmdbId == tmdbId) {
                     navigateBack()
@@ -1418,6 +1420,7 @@ class HubViewModel(context: Context) {
                         errorMessage = null
                     )
                 }
+                fetchHeroLogoIfNeeded(_homeState.value.heroMeta)
                 launch(Dispatchers.IO) {
                     val snapshot = HomeCacheSnapshot(
                         trending = (movies.take(10) + shows.take(10)),
@@ -1458,7 +1461,42 @@ class HubViewModel(context: Context) {
     }
 
     fun updateHeroSpotlight(meta: MediaItemMeta) {
-        _homeState.update { it.copy(heroMeta = meta) }
+        _homeState.update { state ->
+            val preservedLogo = meta.logoPath
+                ?: state.heroMeta?.takeIf {
+                    it.tmdbId == meta.tmdbId && it.mediaType.equals(meta.mediaType, ignoreCase = true)
+                }?.logoPath
+            val updatedHero = if (preservedLogo != null && meta.logoPath == null) {
+                meta.copy(logoPath = preservedLogo)
+            } else {
+                meta
+            }
+            state.copy(heroMeta = updatedHero)
+        }
+        fetchHeroLogoIfNeeded(_homeState.value.heroMeta)
+    }
+
+    private fun fetchHeroLogoIfNeeded(hero: MediaItemMeta?) {
+        if (hero == null || hero.tmdbId <= 0 || !hero.logoPath.isNullOrBlank()) return
+        heroLogoJob?.cancel()
+        val targetId = hero.tmdbId
+        val targetType = hero.mediaType
+        heroLogoJob = scope.launch {
+            val logoPath = tmdbClient.fetchLogoPath(targetType, targetId)
+            if (!isActive || logoPath.isNullOrBlank()) return@launch
+            _homeState.update { state ->
+                val current = state.heroMeta
+                if (current != null &&
+                    current.tmdbId == targetId &&
+                    current.mediaType.equals(targetType, ignoreCase = true) &&
+                    current.logoPath != logoPath
+                ) {
+                    state.copy(heroMeta = current.copy(logoPath = logoPath))
+                } else {
+                    state
+                }
+            }
+        }
     }
 
     fun setProviderMediaType(mediaType: String) {
@@ -1476,6 +1514,7 @@ class HubViewModel(context: Context) {
             }
             state.copy(providerMediaType = normalized, heroMeta = newHero)
         }
+        fetchHeroLogoIfNeeded(_homeState.value.heroMeta)
         val selected = _homeState.value.selectedProvider
         if (selected != StreamingProvider.ALL) {
             selectProvider(selected)
@@ -1517,6 +1556,7 @@ class HubViewModel(context: Context) {
                         isLoadingProvider = false
                     )
                 }
+                fetchHeroLogoIfNeeded(_homeState.value.heroMeta)
                 return@launch
             }
             _homeState.update { it.copy(isLoadingProvider = true) }
@@ -1541,6 +1581,7 @@ class HubViewModel(context: Context) {
                     isLoadingProvider = false
                 )
             }
+            fetchHeroLogoIfNeeded(_homeState.value.heroMeta)
         }
     }
 
@@ -1890,8 +1931,16 @@ class HubViewModel(context: Context) {
         val onRadarHint = _radarItems.value.any {
             it.tmdbId == meta.tmdbId && it.mediaType.equals(meta.mediaType, ignoreCase = true)
         }
+        val initialMeta = if (meta.logoPath.isNullOrBlank()) {
+            val heroMatch = _homeState.value.heroMeta?.takeIf {
+                it.tmdbId == meta.tmdbId && it.mediaType.equals(meta.mediaType, ignoreCase = true)
+            }
+            if (!heroMatch?.logoPath.isNullOrBlank()) meta.copy(logoPath = heroMatch?.logoPath) else meta
+        } else {
+            meta
+        }
         _detailState.value = HubDetailUiState(
-            meta = meta,
+            meta = initialMeta,
             isInWatchlist = inListHint,
             isOnRadar = onRadarHint,
             isLoadingDetails = true
@@ -1927,10 +1976,16 @@ class HubViewModel(context: Context) {
                     watchProgressStore.isInWatchlist(result.meta.tmdbId, result.meta.mediaType) to
                         watchProgressStore.isOnRadar(result.meta.tmdbId, result.meta.mediaType)
                 }
+                val resolvedMeta = if (result.meta.logoPath.isNullOrBlank() && !initialMeta.logoPath.isNullOrBlank()) {
+                    result.meta.copy(logoPath = initialMeta.logoPath)
+                } else {
+                    result.meta
+                }
+                val resolvedResult = if (resolvedMeta === result.meta) result else result.copy(meta = resolvedMeta)
                 _detailState.update {
                     it.copy(
-                        meta = result.meta,
-                        details = result,
+                        meta = resolvedMeta,
+                        details = resolvedResult,
                         selectedSeason = targetSeason,
                         isInWatchlist = inList,
                         isOnRadar = onRadar,
@@ -3685,15 +3740,19 @@ class HubViewModel(context: Context) {
     }
 
     fun setThemeMode(mode: String) {
-        val normalized = mode.trim().lowercase().ifEmpty { "obsidian" }
+        val normalized = mode.trim().lowercase().ifEmpty { "oled" }
         keyStore.setThemeMode(normalized)
         refreshCredentials()
-        val label = when (normalized) {
-            "midnight" -> "Midnight Slate"
-            "daylight" -> "Daylight Glass"
-            else -> "Obsidian Dark"
-        }
+        val label = HubThemeMode.fromKey(normalized).label
         showToast("Theme: $label")
+    }
+
+    fun setHomeLayout(layout: String) {
+        val normalized = layout.trim().lowercase().ifEmpty { "left_rail" }
+        keyStore.setHomeLayout(normalized)
+        refreshCredentials()
+        val label = HubHomeLayout.fromKey(normalized).label
+        showToast("Home Layout: $label")
     }
 
     // --- Voice & Scene Jumping ---

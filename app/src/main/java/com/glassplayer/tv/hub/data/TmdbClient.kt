@@ -32,10 +32,16 @@ class TmdbClient(
         .build()
 
     private data class CacheEntry(val body: String, val storedAtMs: Long)
+    private data class LogoCacheEntry(val logoPath: String?)
 
     private val responseCache = object : LinkedHashMap<String, CacheEntry>(MAX_CACHE_ENTRIES, 0.75f, true) {
         override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, CacheEntry>?): Boolean =
             size > MAX_CACHE_ENTRIES
+    }
+
+    private val logoCache = object : LinkedHashMap<String, LogoCacheEntry>(MAX_LOGO_CACHE_ENTRIES, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, LogoCacheEntry>?): Boolean =
+            size > MAX_LOGO_CACHE_ENTRIES
     }
 
     private val inFlightRequests = ConcurrentHashMap<String, CompletableDeferred<String>>()
@@ -43,6 +49,9 @@ class TmdbClient(
     fun clearCache() {
         synchronized(responseCache) {
             responseCache.clear()
+        }
+        synchronized(logoCache) {
+            logoCache.clear()
         }
     }
 
@@ -109,9 +118,15 @@ class TmdbClient(
     ): MediaDetailsResult = withContext(Dispatchers.IO) {
         val json = getJson(
             "/movie/$tmdbId",
-            mapOf("append_to_response" to "external_ids,recommendations,similar,watch/providers,credits,videos")
+            mapOf(
+                "append_to_response" to "external_ids,recommendations,similar,watch/providers,credits,videos,images",
+                "include_image_language" to "en,null"
+            )
         )
         val meta = parseDetailsItem(json, mediaType = "movie", watchRegion = watchRegion)
+        synchronized(logoCache) {
+            logoCache["movie:$tmdbId"] = LogoCacheEntry(meta.logoPath)
+        }
         val recs = parseResultsArray(json.optJSONObject("recommendations")?.optJSONArray("results"), "movie")
         val similar = parseResultsArray(json.optJSONObject("similar")?.optJSONArray("results"), "movie")
         val creditsObj = json.optJSONObject("credits")
@@ -139,9 +154,15 @@ class TmdbClient(
     ): MediaDetailsResult = withContext(Dispatchers.IO) {
         val json = getJson(
             "/tv/$tmdbId",
-            mapOf("append_to_response" to "external_ids,recommendations,similar,watch/providers,credits,videos")
+            mapOf(
+                "append_to_response" to "external_ids,recommendations,similar,watch/providers,credits,videos,images",
+                "include_image_language" to "en,null"
+            )
         )
         val meta = parseDetailsItem(json, mediaType = "tv", watchRegion = watchRegion)
+        synchronized(logoCache) {
+            logoCache["tv:$tmdbId"] = LogoCacheEntry(meta.logoPath)
+        }
         val recs = parseResultsArray(json.optJSONObject("recommendations")?.optJSONArray("results"), "tv")
         val similar = parseResultsArray(json.optJSONObject("similar")?.optJSONArray("results"), "tv")
         val seasons = parseSeasons(json.optJSONArray("seasons"))
@@ -168,6 +189,28 @@ class TmdbClient(
             latestAiredSeason = latestAiredSeason,
             latestAiredEpisode = latestAiredEpisode
         )
+    }
+
+    suspend fun fetchLogoPath(mediaType: String, tmdbId: Int): String? {
+        if (tmdbId <= 0) return null
+        val safeType = if (mediaType.equals("tv", ignoreCase = true)) "tv" else "movie"
+        val cacheKey = "$safeType:$tmdbId"
+        synchronized(logoCache) {
+            logoCache[cacheKey]?.let { return it.logoPath }
+        }
+        return withContext(Dispatchers.IO) {
+            runCatching {
+                val json = getJson(
+                    "/$safeType/$tmdbId/images",
+                    mapOf("include_image_language" to "en,null")
+                )
+                val best = selectBestLogoPath(json.optJSONArray("logos"))
+                synchronized(logoCache) {
+                    logoCache[cacheKey] = LogoCacheEntry(best)
+                }
+                best
+            }.getOrNull()
+        }
     }
 
     suspend fun getCollection(collectionId: Int): CollectionInfo? = withContext(Dispatchers.IO) {
@@ -543,6 +586,7 @@ class TmdbClient(
         }
 
         val providers = parseWatchProviders(obj.optJSONObject("watch/providers"), watchRegion)
+        val logoPath = selectBestLogoPath(obj.optJSONObject("images")?.optJSONArray("logos"))
 
         return MediaItemMeta(
             tmdbId = obj.optInt("id"),
@@ -556,7 +600,8 @@ class TmdbClient(
             posterPath = obj.optString("poster_path").takeIf { it.isNotBlank() && it != "null" },
             backdropPath = obj.optString("backdrop_path").takeIf { it.isNotBlank() && it != "null" },
             genres = genres,
-            providers = providers
+            providers = providers,
+            logoPath = logoPath
         )
     }
 
@@ -690,7 +735,68 @@ class TmdbClient(
         private const val CALL_TIMEOUT_MS = 25_000
         private const val CACHE_TTL_MS = 10L * 60L * 1000L // 10 minutes
         private const val MAX_CACHE_ENTRIES = 128
+        private const val MAX_LOGO_CACHE_ENTRIES = 128
         private const val MAX_RESPONSE_BYTES = 4L * 1024L * 1024L
+
+        fun selectBestLogoPath(logosArray: JSONArray?): String? {
+            if (logosArray == null || logosArray.length() == 0) return null
+
+            var bestPath: String? = null
+            var bestLangTier = Int.MAX_VALUE
+            var bestWideTier = Int.MAX_VALUE
+            var bestVoteAvg = Double.NEGATIVE_INFINITY
+            var bestVoteCount = Int.MIN_VALUE
+            var bestAspect = Double.NEGATIVE_INFINITY
+
+            for (i in 0 until logosArray.length()) {
+                val obj = logosArray.optJSONObject(i) ?: continue
+                if (obj.isNull("file_path")) continue
+                val filePath = obj.optString("file_path", "").trim()
+                if (filePath.isEmpty() || filePath.equals("null", ignoreCase = true)) continue
+                if (filePath.endsWith(".svg", ignoreCase = true)) continue
+
+                val rawLang = if (obj.isNull("iso_639_1")) "" else obj.optString("iso_639_1", "").trim()
+                val langTier = when {
+                    rawLang.equals("en", ignoreCase = true) -> 0
+                    rawLang.isEmpty() || rawLang.equals("null", ignoreCase = true) -> 1
+                    else -> 2
+                }
+
+                val rawAspect = obj.optDouble("aspect_ratio", Double.NaN)
+                val aspectRatio = when {
+                    !rawAspect.isNaN() && rawAspect > 0.0 -> rawAspect
+                    else -> {
+                        val w = obj.optDouble("width", 0.0)
+                        val h = obj.optDouble("height", 0.0)
+                        if (!w.isNaN() && !h.isNaN() && w > 0.0 && h > 0.0) w / h else 0.0
+                    }
+                }
+                val wideTier = if (aspectRatio >= 1.2) 0 else 1
+
+                val rawVoteAvg = obj.optDouble("vote_average", 0.0)
+                val voteAvg = if (rawVoteAvg.isNaN()) 0.0 else rawVoteAvg
+                val voteCount = obj.optInt("vote_count", 0)
+
+                val isBetter = when {
+                    bestPath == null -> true
+                    langTier != bestLangTier -> langTier < bestLangTier
+                    wideTier != bestWideTier -> wideTier < bestWideTier
+                    voteAvg != bestVoteAvg -> voteAvg > bestVoteAvg
+                    voteCount != bestVoteCount -> voteCount > bestVoteCount
+                    aspectRatio != bestAspect -> aspectRatio > bestAspect
+                    else -> filePath < bestPath
+                }
+                if (isBetter) {
+                    bestPath = filePath
+                    bestLangTier = langTier
+                    bestWideTier = wideTier
+                    bestVoteAvg = voteAvg
+                    bestVoteCount = voteCount
+                    bestAspect = aspectRatio
+                }
+            }
+            return bestPath
+        }
 
         val GENRE_ID_TO_NAME: Map<Int, String> = mapOf(
             28 to "Action",

@@ -152,6 +152,8 @@ fun HubDetailScreen(
         onCancelSmartPlay()
     }
 
+    val palette = hubThemePalette(LocalHubThemeMode.current)
+    val canvasColor = palette.canvas
     val context = LocalContext.current
     val backdropRequest = rememberOptimizedImageRequest(
         context = context,
@@ -170,7 +172,7 @@ fun HubDetailScreen(
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(HubTokens.BackgroundBrush)
+            .background(canvasColor)
             .onPreviewKeyEvent { keyEvent ->
                 if (keyEvent.type == KeyEventType.KeyDown &&
                     keyEvent.nativeKeyEvent.repeatCount == 0 &&
@@ -190,12 +192,13 @@ fun HubDetailScreen(
                 }
             }
     ) {
-        // Backdrop + Obsidian Scrim
+        // Backdrop + Theme-matched Scrim
         if (backdropRequest != null) {
             AsyncImage(
                 model = backdropRequest,
                 contentDescription = meta.title,
                 contentScale = ContentScale.Crop,
+                alignment = Alignment.TopCenter,
                 modifier = Modifier
                     .fillMaxWidth()
                     .fillMaxHeight(0.68f)
@@ -206,9 +209,9 @@ fun HubDetailScreen(
                     .fillMaxSize()
                     .background(
                         Brush.verticalGradient(
-                            0.0f to HubTokens.BgDeep.copy(alpha = 0.52f),
-                            0.48f to HubTokens.BgDeep.copy(alpha = 0.84f),
-                            0.72f to HubTokens.BgDeep
+                            0.0f to canvasColor.copy(alpha = 0.52f),
+                            0.48f to canvasColor.copy(alpha = 0.84f),
+                            0.72f to canvasColor
                         )
                     )
             )
@@ -220,22 +223,15 @@ fun HubDetailScreen(
             contentPadding = PaddingValues(horizontal = 48.dp, vertical = 28.dp),
             verticalArrangement = Arrangement.spacedBy(22.dp)
         ) {
-            // Top bar
-            item(key = "detail_top") {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(12.dp)
-                ) {
-                    HubGlassPill(
-                        label = "Back",
-                        icon = Icons.AutoMirrored.Rounded.ArrowBack,
-                        onClick = onBack
+            // Minimal provider label (physical TV remote Back replaces the noisy Back pill)
+            if (meta.providers.isNotEmpty()) {
+                item(key = "detail_top") {
+                    Text(
+                        text = "Available on ${meta.providers.take(3).joinToString(" · ") { it.displayName }}",
+                        color = palette.textMuted,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Medium
                     )
-                    if (meta.providers.isNotEmpty()) {
-                        meta.providers.take(3).forEach { prov ->
-                            HubBadge(text = prov.displayName)
-                        }
-                    }
                 }
             }
 
@@ -265,38 +261,40 @@ fun HubDetailScreen(
                     }
 
                     Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = meta.title,
-                            color = Color.White,
-                            fontSize = 34.sp,
-                            fontWeight = FontWeight.Bold,
-                            maxLines = 2,
-                            overflow = TextOverflow.Ellipsis
+                        HubTitleLogoOrText(
+                            title = meta.title,
+                            logoUrl = if (meta.logoPath != null) meta.logoUrl("w500") else null,
+                            maxWidth = 380.dp,
+                            maxHeight = 82.dp,
+                            fallbackFontSize = 34.sp,
+                            fallbackLineHeight = 38.sp
                         )
-                        Spacer(modifier = Modifier.height(10.dp))
-                        Row(
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            meta.year?.let { HubBadge(text = it.toString()) }
-                            if (meta.rating > 0.1) {
-                                HubBadge(
-                                    text = String.format(Locale.US, "★ %.1f", meta.rating),
-                                    tint = Color(0x33FFCF7D),
-                                    borderTint = Color(0x66FFCF7D),
-                                    textColor = HubTokens.AccentWarn
-                                )
-                            }
-                            val rt = formatRuntimeMinutes(meta.runtimeMin)
-                            if (rt.isNotBlank()) HubBadge(text = rt)
-                            meta.genres.take(3).forEach { g -> HubBadge(text = g) }
+                        val metaLine = remember(meta.year, meta.rating, meta.runtimeMin, meta.genres) {
+                            buildList {
+                                meta.year?.let { add(it.toString()) }
+                                if (meta.rating > 0.1) add(String.format(Locale.US, "★ %.1f", meta.rating))
+                                val rt = formatRuntimeMinutes(meta.runtimeMin)
+                                if (rt.isNotBlank()) add(rt)
+                                meta.genres.take(3).takeIf { it.isNotEmpty() }?.let { add(it.joinToString(", ")) }
+                            }.joinToString("  ·  ")
+                        }
+                        if (metaLine.isNotBlank()) {
+                            Spacer(modifier = Modifier.height(10.dp))
+                            Text(
+                                text = metaLine,
+                                color = palette.textMuted,
+                                fontSize = 14.sp,
+                                fontWeight = FontWeight.Medium,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
                         }
 
                         if (meta.overview.isNotBlank()) {
                             Spacer(modifier = Modifier.height(14.dp))
                             Text(
                                 text = meta.overview,
-                                color = HubTokens.TextSecondary,
+                                color = palette.textSecondary,
                                 fontSize = 14.sp,
                                 lineHeight = 21.sp,
                                 maxLines = 4,
@@ -324,8 +322,7 @@ fun HubDetailScreen(
                                 HubGlassPill(
                                     label = playLabel,
                                     icon = Icons.Rounded.PlayArrow,
-                                    selected = true,
-                                    accentBorder = Color(0xDDFFFFFF),
+                                    primary = true,
                                     onClick = {
                                         onSmartPlay(
                                             meta,
@@ -425,16 +422,16 @@ fun HubDetailScreen(
                         horizontalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
                         Text(
-                            text = "Available Sources · Ranked for Your TV",
-                            color = Color.White,
+                            text = "Available Sources",
+                            color = palette.textPrimary,
                             fontSize = 18.sp,
                             fontWeight = FontWeight.SemiBold
                         )
                         if (state.rankedStreams.isNotEmpty()) {
-                            HubBadge(
-                                text = "${state.rankedStreams.size} found",
-                                tint = Color(0x24FFFFFF),
-                                textColor = HubTokens.TextSecondary
+                            Text(
+                                text = "${state.rankedStreams.size} ranked for your TV",
+                                color = palette.textMuted,
+                                fontSize = 13.sp
                             )
                         }
                         if (state.isLoadingStreams) {
@@ -1354,11 +1351,13 @@ private fun StreamRowCard(
     onPlay: () -> Unit,
     onOrder: (() -> Unit)?
 ) {
+    val palette = hubThemePalette(LocalHubThemeMode.current)
     var focused by remember { mutableStateOf(false) }
     val s = ranked.stream
     val isDvOnly = s.hdrTag.equals("DV", ignoreCase = true)
-    val (headline, _) = remember(ranked, tvSupportsDolbyVision) {
-        StreamRanker.formatStreamHeadline(ranked, tvSupportsDolbyVision)
+    val headline = remember(ranked, tvSupportsDolbyVision, isBestMatch) {
+        val raw = StreamRanker.formatStreamHeadline(ranked, tvSupportsDolbyVision).first
+        if (!isBestMatch) raw.replace(" · Top Pick", "") else raw
     }
     val sizeStr = remember(s.sizeBytes) { formatFileSize(s.sizeBytes) }
     val cleanFileLine = remember(s.filename, s.title) {
@@ -1374,17 +1373,17 @@ private fun StreamRowCard(
             .clip(RoundedCornerShape(14.dp))
             .background(
                 when {
-                    focused -> HubTokens.GlassFillFocused
+                    focused -> palette.pillSelectedFill
                     isBestMatch && !ranked.isCam -> Color(0x1A7CE8A8)
-                    else -> HubTokens.GlassFill
+                    else -> palette.surface.copy(alpha = 0.86f)
                 }
             )
             .border(
                 width = if (focused) 2.dp else 1.dp,
                 color = when {
-                    focused -> HubTokens.GlassBorderFocused
+                    focused -> palette.focusFill
                     isBestMatch && !ranked.isCam -> Color(0x557CE8A8)
-                    else -> HubTokens.GlassBorder
+                    else -> palette.borderSubtle
                 },
                 shape = RoundedCornerShape(14.dp)
             )
@@ -1431,7 +1430,7 @@ private fun StreamRowCard(
                     color = when {
                         ranked.isCam -> HubTokens.AccentDanger
                         isDvOnly && !tvSupportsDolbyVision -> HubTokens.AccentWarn
-                        else -> Color.White
+                        else -> palette.textPrimary
                     },
                     fontSize = 15.sp,
                     fontWeight = if (focused || isBestMatch) FontWeight.SemiBold else FontWeight.Medium,
@@ -1462,10 +1461,10 @@ private fun StreamRowCard(
                     )
                 }
             }
-            if (cleanFileLine.isNotBlank()) {
+            if (cleanFileLine.isNotBlank() && (focused || isBestMatch)) {
                 Text(
                     text = cleanFileLine,
-                    color = HubTokens.TextMuted,
+                    color = palette.textMuted,
                     fontSize = 12.sp,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
@@ -1485,7 +1484,7 @@ private fun StreamRowCard(
                 if (sizeStr.isNotBlank()) {
                     Text(
                         text = sizeStr,
-                        color = if (focused || isBestMatch) Color.White else HubTokens.TextPrimary,
+                        color = palette.textPrimary,
                         fontSize = 16.sp,
                         fontWeight = FontWeight.Bold,
                         maxLines = 1
@@ -1498,7 +1497,7 @@ private fun StreamRowCard(
                 if (metaSub.isNotBlank()) {
                     Text(
                         text = metaSub,
-                        color = HubTokens.TextMuted,
+                        color = palette.textMuted,
                         fontSize = 11.sp,
                         maxLines = 1
                     )

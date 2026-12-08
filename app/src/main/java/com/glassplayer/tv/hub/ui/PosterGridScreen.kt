@@ -71,7 +71,7 @@ fun PosterGridScreen(
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .background(HubTokens.BackgroundBrush)
+            .background(hubCanvasColor(LocalHubThemeMode.current))
             .padding(horizontal = 44.dp, vertical = 24.dp)
     ) {
         // Header Row + Docked Voice Follow-Up Pill

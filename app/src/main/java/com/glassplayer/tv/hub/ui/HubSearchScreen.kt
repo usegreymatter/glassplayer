@@ -121,7 +121,7 @@ fun HubSearchScreen(
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .background(HubTokens.BackgroundBrush)
+            .background(hubCanvasColor(LocalHubThemeMode.current))
             .padding(horizontal = 44.dp, vertical = 24.dp)
     ) {
         // Top Header + Search Bar + Voice Shortcut

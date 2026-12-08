@@ -56,6 +56,9 @@ interface CredentialStore {
     fun getThemeMode(): String = getCredentials().themeMode
     fun setThemeMode(mode: String) {}
 
+    fun getHomeLayout(): String = getCredentials().homeLayout
+    fun setHomeLayout(layout: String) {}
+
     fun getHomeCacheServerUrl(): String = getCredentials().homeCacheServerUrl
     fun setHomeCacheServerUrl(url: String) {}
 
@@ -123,6 +126,11 @@ class SecureKeyStore(context: Context) : CredentialStore {
             ?.lowercase()
             ?.takeIf { it.isNotEmpty() }
             ?: DEFAULT_THEME_MODE
+        val homeLayout = prefs.getString(KEY_HOME_LAYOUT, DEFAULT_HOME_LAYOUT)
+            ?.trim()
+            ?.lowercase()
+            ?.takeIf { it.isNotEmpty() }
+            ?: DEFAULT_HOME_LAYOUT
         val homeCacheServerUrl = HomeCacheClient.normalizeServerUrl(
             prefs.getString(KEY_HOME_CACHE_SERVER_URL, "").orEmpty()
         )
@@ -152,6 +160,7 @@ class SecureKeyStore(context: Context) : CredentialStore {
             preferredAudioLang = audioLang,
             alwaysChooseSource = alwaysChooseSource,
             themeMode = themeMode,
+            homeLayout = homeLayout,
             homeCacheServerUrl = homeCacheServerUrl
         )
         cachedCredentials = creds
@@ -335,6 +344,15 @@ class SecureKeyStore(context: Context) : CredentialStore {
         cachedCredentials = null
     }
 
+    override fun getHomeLayout(): String = getCredentials().homeLayout
+
+    @Synchronized
+    override fun setHomeLayout(layout: String) {
+        val clean = layout.trim().lowercase().ifEmpty { DEFAULT_HOME_LAYOUT }
+        prefs.edit().putString(KEY_HOME_LAYOUT, clean).apply()
+        cachedCredentials = null
+    }
+
     override fun getHomeCacheServerUrl(): String = getCredentials().homeCacheServerUrl
 
     @Synchronized
@@ -514,7 +532,8 @@ class SecureKeyStore(context: Context) : CredentialStore {
         private const val DEFAULT_WATCH_REGION = "US"
         private const val DEFAULT_SUB_LANG = "en"
         private const val DEFAULT_AUDIO_LANG = "en"
-        private const val DEFAULT_THEME_MODE = "obsidian"
+        private const val DEFAULT_THEME_MODE = "oled"
+        private const val DEFAULT_HOME_LAYOUT = "left_rail"
         private const val MAX_TOKEN_TTL_SEC = 365L * 24L * 3600L
 
         private const val KEY_RD_ACCESS_TOKEN = "rd_access_token"
@@ -541,6 +560,7 @@ class SecureKeyStore(context: Context) : CredentialStore {
         private const val KEY_HIDE_CAM_STREAMS = "hide_cam_streams"
         private const val KEY_ALWAYS_CHOOSE_SOURCE = "always_choose_source"
         private const val KEY_THEME_MODE = "theme_mode"
+        private const val KEY_HOME_LAYOUT = "home_layout"
         private const val KEY_HOME_CACHE_SERVER_URL = "home_cache_server_url"
         private const val KEY_RD_BACKUP_API_KEY = "rd_backup_api_key"
         private const val KEY_ACTIVE_PROFILE_ID = "active_profile_id"

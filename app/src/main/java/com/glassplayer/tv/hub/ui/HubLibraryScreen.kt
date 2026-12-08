@@ -43,10 +43,19 @@ import com.glassplayer.tv.hub.data.MediaItemMeta
 import java.util.Locale
 
 private enum class LibraryFilter(val label: String) {
-    ALL("All"),
+    ALL("Watchlist"),
+    CONTINUE_WATCHING("Continue Watching"),
     MOVIES("Movies"),
-    TV_SHOWS("TV Shows"),
-    CONTINUE_WATCHING("Continue Watching")
+    TV_SHOWS("TV Shows")
+}
+
+private enum class LibrarySort(val label: String) {
+    RECENT("Recent"),
+    RATING("Rating"),
+    YEAR("Year"),
+    TITLE("A–Z");
+
+    fun next(): LibrarySort = entries[(ordinal + 1) % entries.size]
 }
 
 private fun MediaItemMeta.libraryKey(): String = "${mediaType.lowercase()}:$tmdbId"
@@ -69,15 +78,16 @@ fun HubLibraryScreen(
     onBack: () -> Unit
 ) {
     val themeMode = LocalHubThemeMode.current
-    val canvasColor = hubCanvasColor(themeMode)
-    val surfaceColor = hubSurfaceColor(themeMode)
+    val palette = hubThemePalette(themeMode)
+    val canvasColor = palette.canvas
 
     var selectedFilter by remember { mutableStateOf(LibraryFilter.ALL) }
+    var selectedSort by remember { mutableStateOf(LibrarySort.RECENT) }
     var quickMenuItem by remember { mutableStateOf<MediaItemMeta?>(null) }
 
     val gridState = rememberLazyGridState()
     val firstPosterFocus = remember { FocusRequester() }
-    val backFocus = remember { FocusRequester() }
+    val firstFilterFocus = remember { FocusRequester() }
 
     val watchlistKeys = remember(watchlist) {
         watchlist.map { it.libraryKey() }.toSet()
@@ -91,12 +101,18 @@ fun HubLibraryScreen(
         continueWatching.forEach { merged.putIfAbsent(it.libraryKey(), it) }
         merged.values.toList()
     }
-    val displayedItems = remember(selectedFilter, allItems, continueWatching) {
-        when (selectedFilter) {
+    val displayedItems = remember(selectedFilter, selectedSort, allItems, continueWatching) {
+        val filtered = when (selectedFilter) {
             LibraryFilter.ALL -> allItems
             LibraryFilter.MOVIES -> allItems.filter { it.isMovie }
             LibraryFilter.TV_SHOWS -> allItems.filter { it.isTv }
             LibraryFilter.CONTINUE_WATCHING -> continueWatching
+        }
+        when (selectedSort) {
+            LibrarySort.RECENT -> filtered
+            LibrarySort.RATING -> filtered.sortedByDescending { it.rating }
+            LibrarySort.YEAR -> filtered.sortedByDescending { it.year ?: 0 }
+            LibrarySort.TITLE -> filtered.sortedBy { it.title.lowercase(Locale.US) }
         }
     }
 
@@ -104,11 +120,11 @@ fun HubLibraryScreen(
         if (displayedItems.isNotEmpty()) {
             runCatching { firstPosterFocus.requestFocus() }
         } else {
-            runCatching { backFocus.requestFocus() }
+            runCatching { firstFilterFocus.requestFocus() }
         }
     }
 
-    LaunchedEffect(selectedFilter) {
+    LaunchedEffect(selectedFilter, selectedSort) {
         gridState.scrollToItem(0)
     }
 
@@ -117,18 +133,14 @@ fun HubLibraryScreen(
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(
-                Brush.verticalGradient(
-                    colors = listOf(surfaceColor, canvasColor, Color(0xFF06070B))
-                )
-            )
+            .background(canvasColor)
     ) {
         Column(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(horizontal = 44.dp, vertical = 26.dp)
         ) {
-            // Top bar: Back + Library title + count badge + 4 clean filter pills
+            // Clean minimalist header: Library title + count | borderless filter tabs + 1-click Sort
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
@@ -136,42 +148,45 @@ fun HubLibraryScreen(
             ) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(14.dp)
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
-                    HubGlassPill(
-                        label = "Back",
-                        icon = Icons.AutoMirrored.Rounded.ArrowBack,
-                        onClick = onBack,
-                        modifier = Modifier.focusRequester(backFocus)
-                    )
                     Text(
                         text = "Library",
-                        color = HubTokens.TextPrimary,
+                        color = palette.textPrimary,
                         fontSize = 26.sp,
                         fontWeight = FontWeight.Bold,
                         maxLines = 1
                     )
-                    HubBadge(
+                    Text(
                         text = "${displayedItems.size}",
-                        tint = Color(0x2EFFFFFF),
-                        borderTint = Color(0x4DFFFFFF),
-                        textColor = HubTokens.TextPrimary
+                        color = palette.textMuted,
+                        fontSize = 15.sp,
+                        fontWeight = FontWeight.Medium
                     )
                 }
 
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
-                    LibraryFilter.entries.forEach { filter ->
+                    LibraryFilter.entries.forEachIndexed { idx, filter ->
                         HubGlassPill(
                             label = filter.label,
                             selected = selectedFilter == filter,
+                            borderless = true,
                             onClick = { selectedFilter = filter },
-                            horizontalPadding = 16.dp,
-                            verticalPadding = 9.dp
+                            horizontalPadding = 14.dp,
+                            verticalPadding = 8.dp,
+                            modifier = if (idx == 0) Modifier.focusRequester(firstFilterFocus) else Modifier
                         )
                     }
+                    HubGlassPill(
+                        label = "Sort: ${selectedSort.label}",
+                        borderless = true,
+                        onClick = { selectedSort = selectedSort.next() },
+                        horizontalPadding = 14.dp,
+                        verticalPadding = 8.dp
+                    )
                 }
             }
 

@@ -225,6 +225,9 @@ fun GlassHubNavHost(
     val themeMode = remember(settingsState.credentials.themeMode) {
         HubThemeMode.fromKey(settingsState.credentials.themeMode)
     }
+    val homeLayout = remember(settingsState.credentials.homeLayout) {
+        HubHomeLayout.fromKey(settingsState.credentials.homeLayout)
+    }
 
     val libraryWatchlist = remember(watchlist) {
         watchlist.map { item ->
@@ -265,7 +268,10 @@ fun GlassHubNavHost(
         )
     }
 
-    CompositionLocalProvider(LocalHubThemeMode provides themeMode) {
+    CompositionLocalProvider(
+        LocalHubThemeMode provides themeMode,
+        LocalHubHomeLayout provides homeLayout
+    ) {
     Box(
         modifier = Modifier
             .fillMaxSize()
@@ -451,6 +457,7 @@ fun GlassHubNavHost(
                     onSelectAlwaysChooseSource = viewModel::setAlwaysChooseSource,
                     onOpenCloud = { viewModel.navigateTo(HubRoute.Cloud) },
                     onSelectThemeMode = viewModel::setThemeMode,
+                    onSelectHomeLayout = viewModel::setHomeLayout,
                     onOpenProfilePicker = { viewModel.navigateTo(HubRoute.Profiles) },
                     onCreateProfile = { name, colorHex, isKids ->
                         viewModel.createProfile(name, colorHex, isKids)

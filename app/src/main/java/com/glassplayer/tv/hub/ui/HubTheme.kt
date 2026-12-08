@@ -3,6 +3,9 @@ package com.glassplayer.tv.hub.ui
 import android.content.Context
 import android.graphics.Bitmap
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -29,6 +32,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.key.*
 import androidx.compose.ui.layout.ContentScale
@@ -38,8 +42,10 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.zIndex
 import coil3.compose.AsyncImage
 import coil3.request.CachePolicy
 import coil3.request.ImageRequest
@@ -53,29 +59,114 @@ import java.util.Locale
 import kotlin.math.abs
 
 enum class HubThemeMode(val key: String, val label: String) {
-    OBSIDIAN("obsidian", "Obsidian Dark"),
-    MIDNIGHT("midnight", "Midnight Slate"),
-    DAYLIGHT("daylight", "Daylight Glass");
+    PURE_OLED("oled", "Pure OLED"),
+    MINIMAL_GLASS("glass", "Minimal Glass"),
+    WARM_CINEMA("warm", "Warm Cinema"),
+    DAYLIGHT_PAPER("daylight", "Daylight Paper");
 
     companion object {
-        fun fromKey(key: String?): HubThemeMode =
-            entries.firstOrNull { it.key.equals(key?.trim(), ignoreCase = true) } ?: OBSIDIAN
+        fun fromKey(key: String?): HubThemeMode = when (key?.trim()?.lowercase()) {
+            "oled", "obsidian" -> PURE_OLED
+            "glass", "midnight" -> MINIMAL_GLASS
+            "warm", "cinema" -> WARM_CINEMA
+            "daylight", "paper" -> DAYLIGHT_PAPER
+            else -> PURE_OLED
+        }
     }
 }
 
-val LocalHubThemeMode = staticCompositionLocalOf { HubThemeMode.OBSIDIAN }
+enum class HubHomeLayout(val key: String, val label: String) {
+    LEFT_RAIL("left_rail", "Left Rail"),
+    TOP_BAR("top_bar", "Top Bar");
 
-fun hubCanvasColor(mode: HubThemeMode): Color = when (mode) {
-    HubThemeMode.OBSIDIAN -> Color(0xFF0B0D12)
-    HubThemeMode.MIDNIGHT -> Color(0xFF0E172A)
-    HubThemeMode.DAYLIGHT -> Color(0xFF283347)
+    companion object {
+        fun fromKey(key: String?): HubHomeLayout = when (key?.trim()?.lowercase()) {
+            "top_bar", "topbar", "classic" -> TOP_BAR
+            else -> LEFT_RAIL
+        }
+    }
 }
 
-fun hubSurfaceColor(mode: HubThemeMode): Color = when (mode) {
-    HubThemeMode.OBSIDIAN -> Color(0xFF141824)
-    HubThemeMode.MIDNIGHT -> Color(0xFF18243C)
-    HubThemeMode.DAYLIGHT -> Color(0xFF34425B)
+data class HubThemePalette(
+    val canvas: Color,
+    val surface: Color,
+    val textPrimary: Color,
+    val textSecondary: Color,
+    val textMuted: Color,
+    val focusFill: Color,
+    val focusText: Color,
+    val pillFill: Color,
+    val pillSelectedFill: Color,
+    val borderSubtle: Color,
+    val accent: Color,
+    val isLight: Boolean
+)
+
+val LocalHubThemeMode = staticCompositionLocalOf { HubThemeMode.PURE_OLED }
+val LocalHubHomeLayout = staticCompositionLocalOf { HubHomeLayout.LEFT_RAIL }
+
+fun hubThemePalette(mode: HubThemeMode): HubThemePalette = when (mode) {
+    HubThemeMode.PURE_OLED -> HubThemePalette(
+        canvas = Color(0xFF000000),
+        surface = Color(0xFF111113),
+        textPrimary = Color(0xFFFFFFFF),
+        textSecondary = Color(0xCCFFFFFF),
+        textMuted = Color(0xFF9A9AA0),
+        focusFill = Color(0xFFFFFFFF),
+        focusText = Color(0xFF000000),
+        pillFill = Color(0xB818181C),
+        pillSelectedFill = Color(0xD926262C),
+        borderSubtle = Color(0x26FFFFFF),
+        accent = Color(0xFFFFFFFF),
+        isLight = false
+    )
+    HubThemeMode.MINIMAL_GLASS -> HubThemePalette(
+        canvas = Color(0xFF0E1117),
+        surface = Color(0xFF1A1F2B),
+        textPrimary = Color(0xFFF8FAFC),
+        textSecondary = Color(0xCCEEF2F8),
+        textMuted = Color(0xFF94A3B8),
+        focusFill = Color(0xFFFFFFFF),
+        focusText = Color(0xFF0E1117),
+        pillFill = Color(0xBF1A1F2B),
+        pillSelectedFill = Color(0xE0263042),
+        borderSubtle = Color(0x2EFFFFFF),
+        accent = Color(0xFF7DD3FC),
+        isLight = false
+    )
+    HubThemeMode.WARM_CINEMA -> HubThemePalette(
+        canvas = Color(0xFF110F0D),
+        surface = Color(0xFF1D1916),
+        textPrimary = Color(0xFFF5EFE6),
+        textSecondary = Color(0xCCF5EFE6),
+        textMuted = Color(0xFFA89F91),
+        focusFill = Color(0xFFF5EFE6),
+        focusText = Color(0xFF110F0D),
+        pillFill = Color(0xCC201C18),
+        pillSelectedFill = Color(0xE62E2822),
+        borderSubtle = Color(0x33F5EFE6),
+        accent = Color(0xFFE5C185),
+        isLight = false
+    )
+    HubThemeMode.DAYLIGHT_PAPER -> HubThemePalette(
+        canvas = Color(0xFFF3F2EE),
+        surface = Color(0xFFFFFFFF),
+        textPrimary = Color(0xFF111214),
+        textSecondary = Color(0xFF3A3E47),
+        textMuted = Color(0xFF5C606A),
+        focusFill = Color(0xFF111214),
+        focusText = Color(0xFFFFFFFF),
+        pillFill = Color(0xE6FFFFFF),
+        pillSelectedFill = Color(0xFFE2E0D8),
+        borderSubtle = Color(0x1F000000),
+        accent = Color(0xFFD97706),
+        isLight = true
+    )
 }
+
+fun hubCanvasColor(mode: HubThemeMode): Color = hubThemePalette(mode).canvas
+
+fun hubSurfaceColor(mode: HubThemeMode): Color = hubThemePalette(mode).surface
 
 /**
  * 60fps PowerVR-safe Minimal Glass tokens matching MinimalGlassOverlay.kt.
@@ -109,29 +200,53 @@ fun HubGlassPill(
     modifier: Modifier = Modifier,
     icon: ImageVector? = null,
     selected: Boolean = false,
+    primary: Boolean = false,
+    borderless: Boolean = false,
     accentBorder: Color? = null,
     horizontalPadding: Dp = 18.dp,
     verticalPadding: Dp = 10.dp,
     onFocused: (() -> Unit)? = null
 ) {
+    val palette = hubThemePalette(LocalHubThemeMode.current)
     var focused by remember { mutableStateOf(false) }
+
+    val useSolidInverted = focused || primary
     val bg = when {
-        focused -> HubTokens.GlassFillFocused
-        selected -> Color(0xD9242A38)
-        else -> HubTokens.GlassFill
+        focused -> palette.focusFill
+        primary -> palette.focusFill.copy(alpha = 0.92f)
+        borderless && selected -> palette.pillSelectedFill
+        borderless -> Color.Transparent
+        selected -> palette.pillSelectedFill
+        else -> palette.pillFill
     }
-    val border = when {
-        focused -> HubTokens.GlassBorderFocused
+    val contentColor = when {
+        useSolidInverted -> palette.focusText
+        selected -> palette.textPrimary
+        borderless -> palette.textMuted
+        else -> palette.textPrimary
+    }
+    val borderColor = when {
+        focused -> palette.focusFill
         accentBorder != null -> accentBorder
-        selected -> Color(0x99FFFFFF)
-        else -> HubTokens.GlassBorder
+        borderless -> Color.Transparent
+        primary -> Color.Transparent
+        selected -> palette.textPrimary.copy(alpha = 0.45f)
+        else -> palette.borderSubtle
+    }
+    val borderWidth = when {
+        focused -> 2.dp
+        borderColor == Color.Transparent -> 0.dp
+        else -> 1.dp
     }
 
     Row(
         modifier = modifier
             .clip(RoundedCornerShape(999.dp))
             .background(bg)
-            .border(if (focused) 2.dp else 1.dp, border, RoundedCornerShape(999.dp))
+            .then(
+                if (borderWidth > 0.dp) Modifier.border(borderWidth, borderColor, RoundedCornerShape(999.dp))
+                else Modifier
+            )
             .onFocusChanged { state ->
                 focused = state.isFocused
                 if (state.isFocused) onFocused?.invoke()
@@ -145,15 +260,15 @@ fun HubGlassPill(
             Icon(
                 imageVector = icon,
                 contentDescription = label,
-                tint = Color.White,
+                tint = contentColor,
                 modifier = Modifier.size(18.dp)
             )
         }
         Text(
             text = label,
-            color = Color.White,
+            color = contentColor,
             fontSize = 14.sp,
-            fontWeight = if (focused || selected) FontWeight.SemiBold else FontWeight.Medium,
+            fontWeight = if (focused || primary || selected) FontWeight.SemiBold else FontWeight.Medium,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis
         )
@@ -218,6 +333,68 @@ fun rememberOptimizedImageRequest(
     }
 }
 
+/**
+ * Renders an official TMDB transparent PNG logo when available, falling back cleanly
+ * to bold title text if [logoUrl] is null/blank or fails to load.
+ * Always forces ARGB_8888 (`allowRgb565(false)`) to preserve alpha transparency.
+ */
+@Composable
+fun HubTitleLogoOrText(
+    title: String,
+    logoUrl: String?,
+    maxWidth: Dp,
+    maxHeight: Dp,
+    fallbackFontSize: TextUnit = 34.sp,
+    fallbackLineHeight: TextUnit = 38.sp,
+    modifier: Modifier = Modifier
+) {
+    val context = LocalContext.current
+    var logoFailed by remember(logoUrl) { mutableStateOf(false) }
+    val logoRequest = remember(context, logoUrl) {
+        logoUrl?.takeIf { it.isNotBlank() }?.let { validUrl ->
+            ImageRequest.Builder(context)
+                .data(validUrl)
+                .allowRgb565(false)
+                .crossfade(180)
+                .memoryCachePolicy(CachePolicy.ENABLED)
+                .diskCachePolicy(CachePolicy.ENABLED)
+                .build()
+        }
+    }
+
+    if (logoRequest != null && !logoFailed) {
+        Box(
+            modifier = modifier
+                .heightIn(max = maxHeight)
+                .widthIn(max = maxWidth),
+            contentAlignment = Alignment.CenterStart
+        ) {
+            AsyncImage(
+                model = logoRequest,
+                contentDescription = title,
+                contentScale = ContentScale.Fit,
+                alignment = Alignment.CenterStart,
+                onError = { logoFailed = true },
+                modifier = Modifier
+                    .heightIn(max = maxHeight)
+                    .widthIn(max = maxWidth)
+            )
+        }
+    } else {
+        val palette = hubThemePalette(LocalHubThemeMode.current)
+        Text(
+            text = title,
+            color = palette.textPrimary,
+            fontSize = fallbackFontSize,
+            fontWeight = FontWeight.Bold,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
+            lineHeight = fallbackLineHeight,
+            modifier = modifier
+        )
+    }
+}
+
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun HubPosterCard(
@@ -237,12 +414,25 @@ fun HubPosterCard(
     onLongClick: (() -> Unit)? = null
 ) {
     var focused by remember { mutableStateOf(false) }
+    val scale by animateFloatAsState(
+        targetValue = if (focused) 1.06f else 1.0f,
+        animationSpec = spring(
+            dampingRatio = Spring.DampingRatioNoBouncy,
+            stiffness = Spring.StiffnessMediumLow
+        ),
+        label = "poster_focus_scale"
+    )
     val context = LocalContext.current
     val imageRequest = rememberOptimizedImageRequest(context, posterUrl, width, height)
 
     Column(
         modifier = modifier
             .width(width)
+            .zIndex(if (focused) 1f else 0f)
+            .graphicsLayer {
+                scaleX = scale
+                scaleY = scale
+            }
             .onFocusChanged { state ->
                 focused = state.isFocused
                 if (state.isFocused) onFocused?.invoke()
@@ -289,6 +479,36 @@ fun HubPosterCard(
                         overflow = TextOverflow.Ellipsis
                     )
                 }
+            }
+
+            // Subtle top specular highlight rim when focused (Apple TV+ / Infuse tactile glass)
+            if (focused) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(2.dp)
+                        .align(Alignment.TopCenter)
+                        .background(
+                            Brush.horizontalGradient(
+                                0.0f to Color.Transparent,
+                                0.2f to Color.White.copy(alpha = 0.65f),
+                                0.5f to Color.White.copy(alpha = 0.92f),
+                                0.8f to Color.White.copy(alpha = 0.65f),
+                                1.0f to Color.Transparent
+                            )
+                        )
+                )
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(26.dp)
+                        .align(Alignment.TopCenter)
+                        .background(
+                            Brush.verticalGradient(
+                                listOf(Color.White.copy(alpha = 0.16f), Color.Transparent)
+                            )
+                        )
+                )
             }
 
             // Subtle dark bottom gradient for badge/progress legibility

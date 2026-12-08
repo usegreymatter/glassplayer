@@ -102,6 +102,7 @@ fun HubSettingsScreen(
     onSelectAlwaysChooseSource: (Boolean) -> Unit = {},
     onOpenCloud: () -> Unit = {},
     onSelectThemeMode: (String) -> Unit = {},
+    onSelectHomeLayout: (String) -> Unit = {},
     onOpenProfilePicker: () -> Unit = {},
     onCreateProfile: (name: String, avatarColorHex: Long, isKids: Boolean) -> Unit = { _, _, _ -> },
     onToggleActiveKidsMode: () -> Unit = {},
@@ -325,6 +326,7 @@ fun HubSettingsScreen(
                             onSelectHideCamStreams = onSelectHideCamStreams,
                             onSelectAlwaysChooseSource = onSelectAlwaysChooseSource,
                             onSelectThemeMode = onSelectThemeMode,
+                            onSelectHomeLayout = onSelectHomeLayout,
                             onSelectRegion = onSelectRegion,
                             onCheckForUpdate = onCheckForUpdate,
                             onInstallUpdate = onInstallUpdate
@@ -1223,6 +1225,7 @@ private fun PlaybackAppPane(
     onSelectHideCamStreams: (Boolean) -> Unit,
     onSelectAlwaysChooseSource: (Boolean) -> Unit = {},
     onSelectThemeMode: (String) -> Unit = {},
+    onSelectHomeLayout: (String) -> Unit = {},
     onSelectRegion: (String) -> Unit,
     onCheckForUpdate: () -> Unit,
     onInstallUpdate: () -> Unit
@@ -1242,12 +1245,12 @@ private fun PlaybackAppPane(
         }
 
         // TV HDR Profile
-        // Appearance / Theme Mode (top of Playback & App for instant discovery)
+        // Appearance / 4 Minimalist Themes + Home Layout
         item(key = "theme_mode") {
             val activeTheme = HubThemeMode.fromKey(creds.themeMode)
             SettingsRowSection(
-                title = "Appearance · ${activeTheme.label}",
-                subtitle = "Switch between Dark, Midnight, and Daylight Glass themes."
+                title = "Theme · ${activeTheme.label}",
+                subtitle = "Pure OLED, Minimal Glass, Warm Cinema, or Daylight Paper for bright rooms."
             ) {
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     HubThemeMode.entries.forEachIndexed { idx, mode ->
@@ -1255,17 +1258,47 @@ private fun PlaybackAppPane(
                         HubGlassPill(
                             label = mode.label,
                             icon = when (mode) {
-                                HubThemeMode.OBSIDIAN -> Icons.Rounded.DarkMode
-                                HubThemeMode.MIDNIGHT -> Icons.Rounded.NightsStay
-                                HubThemeMode.DAYLIGHT -> Icons.Rounded.WbSunny
+                                HubThemeMode.PURE_OLED -> Icons.Rounded.DarkMode
+                                HubThemeMode.MINIMAL_GLASS -> Icons.Rounded.NightsStay
+                                HubThemeMode.WARM_CINEMA -> Icons.Rounded.LocalMovies
+                                HubThemeMode.DAYLIGHT_PAPER -> Icons.Rounded.WbSunny
                             },
                             selected = isSelected,
-                            accentBorder = if (isSelected) HubTokens.AccentSuccess.copy(alpha = 0.7f) else null,
+                            primary = isSelected,
                             onClick = { onSelectThemeMode(mode.key) },
                             modifier = if (idx == 0) {
                                 Modifier
                                     .focusRequester(firstFocusRequester)
                                     .focusProperties { left = leftSidebarFocus }
+                            } else {
+                                Modifier
+                            }
+                        )
+                    }
+                }
+            }
+        }
+
+        item(key = "home_layout") {
+            val activeLayout = HubHomeLayout.fromKey(creds.homeLayout)
+            SettingsRowSection(
+                title = "Home Layout · ${activeLayout.label}",
+                subtitle = "Left Rail gives 1-click navigation from any row; Top Bar uses classic borderless tabs."
+            ) {
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    HubHomeLayout.entries.forEachIndexed { idx, layout ->
+                        val isSelected = activeLayout == layout
+                        HubGlassPill(
+                            label = layout.label,
+                            icon = when (layout) {
+                                HubHomeLayout.LEFT_RAIL -> Icons.Rounded.ViewSidebar
+                                HubHomeLayout.TOP_BAR -> Icons.Rounded.ViewStream
+                            },
+                            selected = isSelected,
+                            primary = isSelected,
+                            onClick = { onSelectHomeLayout(layout.key) },
+                            modifier = if (idx == 0) {
+                                Modifier.focusProperties { left = leftSidebarFocus }
                             } else {
                                 Modifier
                             }
