@@ -446,6 +446,52 @@ class MainActivity : ComponentActivity() {
         }
 
         val uiState by engine.state.collectAsState()
+
+        // 2-House Online Watch Party & Smart Lights live sync hooks (protected by anti-echo suppression in HubViewModel)
+        LaunchedEffect(hubSession?.meta?.tmdbId, hubSession?.request?.title) {
+            val vm = activeHubViewModel ?: return@LaunchedEffect
+            val meta = hubSession?.meta
+            if (meta != null && meta.tmdbId > 0) {
+                vm.broadcastWatchPartyPlayback(
+                    action = "open",
+                    positionSec = startPosMs / 1000.0,
+                    title = meta.title,
+                    tmdbId = meta.tmdbId,
+                    mediaType = meta.mediaType
+                )
+            }
+            vm.triggerSmartLights("play", hubSession?.request?.title ?: request.title)
+        }
+        var lastSyncedPaused by remember(engine) { mutableStateOf<Boolean?>(null) }
+        LaunchedEffect(uiState.isPaused) {
+            val prev = lastSyncedPaused
+            lastSyncedPaused = uiState.isPaused
+            if (prev != null && prev != uiState.isPaused) {
+                activeHubViewModel?.broadcastWatchPartyPlayback(
+                    action = if (uiState.isPaused) "pause" else "play",
+                    positionSec = uiState.positionSec,
+                    title = hubSession?.request?.title ?: request.title
+                )
+            }
+        }
+        var lastObservedPosSec by remember(engine) { mutableDoubleStateOf(-1.0) }
+        LaunchedEffect(uiState.positionSec) {
+            val prev = lastObservedPosSec
+            val cur = uiState.positionSec
+            lastObservedPosSec = cur
+            if (prev >= 0.0 && kotlin.math.abs(cur - prev) >= 4.0) {
+                activeHubViewModel?.broadcastWatchPartyPlayback(
+                    action = "seek",
+                    positionSec = cur,
+                    title = hubSession?.request?.title ?: request.title
+                )
+            }
+        }
+        DisposableEffect(hubSession) {
+            onDispose {
+                activeHubViewModel?.triggerSmartLights("stop", hubSession?.request?.title ?: request.title)
+            }
+        }
         val effectivePrefSubLang = preferredShowSubLang?.takeIf { it.isNotBlank() } ?: preferredSubtitleLang
         val latestAiChapters by rememberUpdatedState(aiChapters)
         val effectiveNextLabel = nextEpisodeLabel ?: hubSession?.upNextLabel

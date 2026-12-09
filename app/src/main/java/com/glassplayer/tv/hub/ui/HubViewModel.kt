@@ -253,6 +253,8 @@ class HubViewModel(context: Context) {
     val cloudState: StateFlow<RdCloudUiState> = _cloudState.asStateFlow()
 
     private val watchPartyClient = WatchPartyClient()
+    @Volatile
+    private var suppressWatchPartyBroadcastUntilMs: Long = 0L
     private val _watchPartyState = MutableStateFlow(WatchPartyState())
     val watchPartyState: StateFlow<WatchPartyState> = _watchPartyState.asStateFlow()
 
@@ -3562,6 +3564,29 @@ class HubViewModel(context: Context) {
                         showToast("Movie Night Match: ${picked.title}!")
                         navigateTo(HubRoute.Detail(picked))
                     }
+                },
+                watchPartyStatusProvider = { _watchPartyState.value },
+                onWatchPartyCommand = { action, code ->
+                    when (action) {
+                        "host" -> {
+                            val hosted = hostWatchParty(null)
+                            Result.success("Hosted Watch Party: $hosted")
+                        }
+                        "join" -> {
+                            val clean = WatchPartyClient.normalizeRoomCode(code)
+                            if (clean.isEmpty()) {
+                                Result.failure(IllegalArgumentException("Enter a valid room code (e.g. GP-ABCD-1234)"))
+                            } else {
+                                val joined = hostWatchParty(clean)
+                                Result.success("Joined Watch Party: $joined")
+                            }
+                        }
+                        "leave" -> {
+                            leaveWatchParty()
+                            Result.success("Left Watch Party")
+                        }
+                        else -> Result.failure(IllegalArgumentException("Unsupported Watch Party action"))
+                    }
                 }
             )
             try {
@@ -3786,15 +3811,29 @@ class HubViewModel(context: Context) {
         showToast(if (enabled) "4K Ambient Screensaver: On" else "4K Ambient Screensaver: Off")
     }
 
-    fun hostWatchParty(customRoomCode: String? = null) {
+    fun hostWatchParty(customRoomCode: String? = null): String {
         val relay = keyStore.getWatchPartyRelayUrl()
         val code = watchPartyClient.startRoom(
             scope = scope,
             roomCode = customRoomCode ?: WatchPartyClient.generateRoomCode(),
             relayBaseUrl = relay,
             onEvent = { ev ->
-                val bridge = livePlayerBridge ?: return@startRoom
                 scope.launch(Dispatchers.Main.immediate) {
+                    suppressWatchPartyBroadcastUntilMs = System.currentTimeMillis() + 1_500L
+                    if (ev.action == "open" && ev.tmdbId > 0) {
+                        showToast("Watch Party: Opening ${ev.title.ifBlank { "movie" }}...")
+                        navigateTo(
+                            HubRoute.Detail(
+                                MediaItemMeta(
+                                    tmdbId = ev.tmdbId,
+                                    mediaType = ev.mediaType,
+                                    title = ev.title.ifBlank { "Shared Title" }
+                                )
+                            )
+                        )
+                        return@launch
+                    }
+                    val bridge = livePlayerBridge ?: return@launch
                     val localPosMs = bridge.getPositionMs()
                     val localPosSec = localPosMs / 1000.0
                     when (ev.action) {
@@ -3823,6 +3862,29 @@ class HubViewModel(context: Context) {
         _watchPartyState.value = WatchPartyState(roomCode = code, isConnected = true, lastStatus = "Live")
         watchPartyClient.sendEvent(scope, "join")
         showToast("Watch Party Live: $code", 5_000L)
+        return code
+    }
+
+    fun broadcastWatchPartyPlayback(
+        action: String,
+        positionSec: Double = 0.0,
+        title: String = "",
+        tmdbId: Int = 0,
+        mediaType: String = "movie"
+    ) {
+        if (action == "play" || action == "pause" || action == "stop") {
+            triggerSmartLights(action, title)
+        }
+        if (!_watchPartyState.value.isActive) return
+        if (System.currentTimeMillis() < suppressWatchPartyBroadcastUntilMs) return
+        watchPartyClient.sendEvent(
+            scope = scope,
+            action = action,
+            positionSec = positionSec,
+            title = title,
+            tmdbId = tmdbId,
+            mediaType = mediaType
+        )
     }
 
     fun leaveWatchParty() {

@@ -31,7 +31,9 @@ class LanConfigServer(
     private val nowPlayingProvider: (() -> NowPlayingSnapshot?)? = null,
     private val onRemoteCommand: (suspend (cmd: String, value: String?) -> Result<String>)? = null,
     private val pickCatalogProvider: (() -> List<MediaItemMeta>)? = null,
-    private val onPickPlayOnTv: ((MediaItemMeta) -> Unit)? = null
+    private val onPickPlayOnTv: ((MediaItemMeta) -> Unit)? = null,
+    private val watchPartyStatusProvider: (() -> WatchPartyState)? = null,
+    private val onWatchPartyCommand: ((action: String, roomCode: String?) -> Result<String>)? = null
 ) {
     private val pickVotes = ConcurrentHashMap<Int, MutableSet<String>>()
     @Volatile
@@ -391,6 +393,43 @@ class LanConfigServer(
                             writeResponse(output, 404, "Not Found", "application/json; charset=utf-8", """{"ok":false}""")
                         }
                     }
+                    method == "GET" && path == "/api/watch-party" -> {
+                        val wp = runCatching { watchPartyStatusProvider?.invoke() }.getOrNull() ?: WatchPartyState()
+                        val resp = JSONObject()
+                            .put("active", wp.isActive)
+                            .put("roomCode", wp.roomCode ?: "")
+                            .put("connected", wp.isConnected)
+                        writeResponse(output, 200, "OK", "application/json; charset=utf-8", resp.toString())
+                    }
+                    method == "POST" && path == "/api/watch-party" -> {
+                        val body = readBody(input, headers)
+                        val json = runCatching { JSONObject(body) }.getOrNull()
+                        val action = json?.optString("action").orEmpty().trim().lowercase()
+                        val code = json?.optString("roomCode")?.trim()
+                        val handler = onWatchPartyCommand
+                        if (handler == null) {
+                            writeResponse(output, 503, "Service Unavailable", "application/json; charset=utf-8", """{"ok":false,"message":"Watch Party unavailable"}""")
+                        } else {
+                            val res = runCatching { handler.invoke(action, code) }.getOrElse { Result.failure(it) }
+                            val wp = runCatching { watchPartyStatusProvider?.invoke() }.getOrNull() ?: WatchPartyState()
+                            res.fold(
+                                onSuccess = { msg ->
+                                    val resp = JSONObject()
+                                        .put("ok", true)
+                                        .put("message", msg)
+                                        .put("active", wp.isActive)
+                                        .put("roomCode", wp.roomCode ?: "")
+                                    writeResponse(output, 200, "OK", "application/json; charset=utf-8", resp.toString())
+                                },
+                                onFailure = { err ->
+                                    val resp = JSONObject()
+                                        .put("ok", false)
+                                        .put("message", err.message ?: "Failed")
+                                    writeResponse(output, 400, "Bad Request", "application/json; charset=utf-8", resp.toString())
+                                }
+                            )
+                        }
+                    }
                     method == "GET" && path == "/api/now-playing" -> {
                         val snapshot = runCatching { nowPlayingProvider?.invoke() }.getOrNull()
                         val json = buildNowPlayingJson(snapshot)
@@ -559,6 +598,11 @@ class LanConfigServer(
                 ${renderNav("/")}
                 <h1>GlassPlayer TV Setup</h1>
                 <p class="sub">Paste your keys below. Blank fields keep their existing saved values.</p>
+                <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:14px;font-size:12px;">
+                  <span style="padding:5px 10px;border-radius:999px;background:${if (creds.hasRdAuth) "rgba(52,199,89,0.18);color:#86efac" else "rgba(255,255,255,0.08);color:#c7d0dd"};">${if (creds.hasRdAuth) "✓" else "1."} Real-Debrid</span>
+                  <span style="padding:5px 10px;border-radius:999px;background:${if (creds.hasTmdbKey) "rgba(52,199,89,0.18);color:#86efac" else "rgba(255,255,255,0.08);color:#c7d0dd"};">${if (creds.hasTmdbKey) "✓" else "2."} TMDB Key</span>
+                  <span style="padding:5px 10px;border-radius:999px;background:${if (creds.scraperBaseUrls.isNotEmpty()) "rgba(52,199,89,0.18);color:#86efac" else "rgba(255,255,255,0.08);color:#c7d0dd"};">${if (creds.scraperBaseUrls.isNotEmpty()) "✓" else "3."} Addon URL</span>
+                </div>
                 $banner
                 <form method="POST" action="/save">
                   <div class="rd-box">
@@ -1024,6 +1068,17 @@ class LanConfigServer(
                 </form>
                 <div class="ai-reply" id="ai_reply"></div>
 
+                <div class="section-title">2-House Online Watch Party</div>
+                <div class="sub" id="wp_status" style="margin-bottom:8px;">Sync Play, Pause &amp; Seek with a friend in another house.</div>
+                <div class="ask-row" style="margin-bottom:8px;">
+                  <input type="text" id="wp_code" placeholder="Friend's code (e.g. GP-ABCD-1234)" autocomplete="off">
+                  <button type="button" onclick="wpCmd('join')">Join</button>
+                </div>
+                <div class="btn-row">
+                  <button type="button" class="btn primary" onclick="wpCmd('host')">Host New Room</button>
+                  <button type="button" class="btn" onclick="wpCmd('leave')">Leave Room</button>
+                </div>
+
                 <div class="section-title">X-Ray Cast</div>
                 <div class="cast-list" id="cast_list">
                   <div class="sub">No cast info yet.</div>
@@ -1063,7 +1118,28 @@ class LanConfigServer(
                   .then(function(data) {
                     var toast = document.getElementById('cmd_toast');
                     if (toast) toast.textContent = data.message || (data.ok ? 'Sent' : 'Failed');
-                    pollNowPlaying();
+                    function wpCmd(action) {
+                  var code = (document.getElementById('wp_code') || {}).value || '';
+                  fetch('/api/watch-party', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ action: action, roomCode: code })
+                  }).then(function(r){ return r.json(); }).then(function(d){
+                    var el = document.getElementById('wp_status');
+                    if (el) el.textContent = d.active ? ('Live Room: ' + d.roomCode + ' — share with your friend!') : (d.message || 'Not in a room');
+                    if (d.active && document.getElementById('wp_code')) document.getElementById('wp_code').value = d.roomCode;
+                  });
+                }
+
+                fetch('/api/watch-party').then(function(r){ return r.json(); }).then(function(d){
+                  var el = document.getElementById('wp_status');
+                  if (el && d.active) {
+                    el.textContent = 'Live Room: ' + d.roomCode + ' — share with your friend!';
+                    if (document.getElementById('wp_code')) document.getElementById('wp_code').value = d.roomCode;
+                  }
+                }).catch(function(){});
+
+                pollNowPlaying();
                     return data;
                   })
                   .catch(function() {
@@ -1142,6 +1218,27 @@ class LanConfigServer(
                     })
                     .catch(function() {});
                 }
+
+                function wpCmd(action) {
+                  var code = (document.getElementById('wp_code') || {}).value || '';
+                  fetch('/api/watch-party', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ action: action, roomCode: code })
+                  }).then(function(r){ return r.json(); }).then(function(d){
+                    var el = document.getElementById('wp_status');
+                    if (el) el.textContent = d.active ? ('Live Room: ' + d.roomCode + ' — share with your friend!') : (d.message || 'Not in a room');
+                    if (d.active && document.getElementById('wp_code')) document.getElementById('wp_code').value = d.roomCode;
+                  });
+                }
+
+                fetch('/api/watch-party').then(function(r){ return r.json(); }).then(function(d){
+                  var el = document.getElementById('wp_status');
+                  if (el && d.active) {
+                    el.textContent = 'Live Room: ' + d.roomCode + ' — share with your friend!';
+                    if (document.getElementById('wp_code')) document.getElementById('wp_code').value = d.roomCode;
+                  }
+                }).catch(function(){});
 
                 pollNowPlaying();
                 setInterval(pollNowPlaying, 2000);

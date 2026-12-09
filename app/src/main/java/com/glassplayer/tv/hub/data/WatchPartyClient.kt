@@ -20,10 +20,11 @@ import java.util.concurrent.TimeUnit
 import kotlin.math.abs
 
 data class WatchPartyEvent(
-    val action: String, // "play", "pause", "seek", "join", "leave"
+    val action: String, // "play", "pause", "seek", "open", "join", "leave"
     val positionSec: Double = 0.0,
     val title: String = "",
     val tmdbId: Int = 0,
+    val mediaType: String = "movie",
     val senderId: String = "",
     val timestampMs: Long = System.currentTimeMillis()
 )
@@ -115,15 +116,18 @@ class WatchPartyClient(
         action: String,
         positionSec: Double = 0.0,
         title: String = "",
-        tmdbId: Int = 0
+        tmdbId: Int = 0,
+        mediaType: String = "movie"
     ) {
         val room = activeRoomCode ?: return
         val base = activeRelayBase
+        val safePos = if (positionSec.isFinite() && positionSec >= 0.0) positionSec else 0.0
         val payload = JSONObject()
             .put("action", action)
-            .put("pos", positionSec)
+            .put("pos", safePos)
             .put("title", title.take(80))
             .put("tmdbId", tmdbId)
+            .put("mediaType", if (mediaType.equals("tv", true)) "tv" else "movie")
             .put("sender", clientId)
             .put("ts", System.currentTimeMillis())
             .toString()
@@ -209,13 +213,17 @@ class WatchPartyClient(
             val msgText = wrapper.optString("message").takeIf { it.startsWith("{") } ?: return null
             val body = JSONObject(msgText)
             val action = body.optString("action").trim().lowercase()
-            if (action !in setOf("play", "pause", "seek", "join", "leave")) return null
+            if (action !in setOf("play", "pause", "seek", "open", "join", "leave")) return null
+            val rawPos = body.optDouble("pos", 0.0)
+            val safePos = if (rawPos.isFinite() && rawPos >= 0.0) rawPos else 0.0
+            val rawType = body.optString("mediaType", "movie").trim().lowercase()
             WatchPartyEvent(
                 action = action,
-                positionSec = body.optDouble("pos", 0.0).coerceAtLeast(0.0),
-                title = body.optString("title", ""),
-                tmdbId = body.optInt("tmdbId", 0),
-                senderId = body.optString("sender", ""),
+                positionSec = safePos,
+                title = body.optString("title", "").take(80),
+                tmdbId = body.optInt("tmdbId", 0).coerceAtLeast(0),
+                mediaType = if (rawType == "tv") "tv" else "movie",
+                senderId = body.optString("sender", "").take(32),
                 timestampMs = body.optLong("ts", System.currentTimeMillis())
             )
         }.getOrNull()
