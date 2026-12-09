@@ -13,6 +13,7 @@ import java.net.ServerSocket
 import java.net.Socket
 import java.net.URLDecoder
 import java.nio.charset.StandardCharsets
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicBoolean
@@ -28,8 +29,13 @@ class LanConfigServer(
     private val onConfigSaved: ((HubCredentials) -> Unit)? = null,
     private val onRemotePlayRequest: (suspend (query: String) -> Result<String>)? = null,
     private val nowPlayingProvider: (() -> NowPlayingSnapshot?)? = null,
-    private val onRemoteCommand: (suspend (cmd: String, value: String?) -> Result<String>)? = null
+    private val onRemoteCommand: (suspend (cmd: String, value: String?) -> Result<String>)? = null,
+    private val pickCatalogProvider: (() -> List<MediaItemMeta>)? = null,
+    private val onPickPlayOnTv: ((MediaItemMeta) -> Unit)? = null
 ) {
+    private val pickVotes = ConcurrentHashMap<Int, MutableSet<String>>()
+    @Volatile
+    private var pickMatchedId: Int? = null
     private val running = AtomicBoolean(false)
     @Volatile
     private var serverSocket: ServerSocket? = null
@@ -208,6 +214,12 @@ class LanConfigServer(
                         if (params.containsKey("home_cache_url")) {
                             keyStore.setHomeCacheServerUrl(params["home_cache_url"].orEmpty().trim())
                         }
+                        if (params.containsKey("smart_lights_webhook")) {
+                            keyStore.setSmartLightsWebhookUrl(params["smart_lights_webhook"].orEmpty().trim())
+                        }
+                        if (params.containsKey("watch_party_relay")) {
+                            keyStore.setWatchPartyRelayUrl(params["watch_party_relay"].orEmpty().trim())
+                        }
                         val updated = keyStore.getCredentials()
                         onConfigSaved?.invoke(updated)
                         writeResponse(output, 200, "OK", "text/html; charset=utf-8", renderFormHtml(saved = true))
@@ -302,6 +314,83 @@ class LanConfigServer(
                             renderRemoteHtml()
                         )
                     }
+                    method == "GET" && path == "/pick" -> {
+                        writeResponse(
+                            output,
+                            200,
+                            "OK",
+                            "text/html; charset=utf-8",
+                            renderMovieNightPickerHtml()
+                        )
+                    }
+                    method == "GET" && path == "/api/pick-catalog" -> {
+                        val items = runCatching { pickCatalogProvider?.invoke().orEmpty() }.getOrDefault(emptyList()).take(16)
+                        val arr = JSONArray()
+                        items.forEach { m ->
+                            arr.put(
+                                JSONObject()
+                                    .put("tmdbId", m.tmdbId)
+                                    .put("title", m.title)
+                                    .put("year", m.year ?: 0)
+                                    .put("rating", m.rating)
+                                    .put("overview", m.overview.take(180))
+                                    .put("posterUrl", m.posterUrl("w500").orEmpty())
+                                    .put("votes", pickVotes[m.tmdbId]?.size ?: 0)
+                            )
+                        }
+                        val matchedItem = pickMatchedId?.let { mid -> items.firstOrNull { it.tmdbId == mid } }
+                        val resp = JSONObject()
+                            .put("items", arr)
+                            .put("matchedId", matchedItem?.tmdbId ?: JSONObject.NULL)
+                            .put("matchedTitle", matchedItem?.title ?: "")
+                        writeResponse(output, 200, "OK", "application/json; charset=utf-8", resp.toString())
+                    }
+                    method == "POST" && path == "/api/pick-vote" -> {
+                        val body = readBody(input, headers)
+                        val json = runCatching { JSONObject(body) }.getOrNull()
+                        val voter = json?.optString("voterId").orEmpty().trim().take(32)
+                        val tmdbId = json?.optInt("tmdbId", 0) ?: 0
+                        val liked = json?.optBoolean("liked", false) ?: false
+                        val reset = json?.optBoolean("reset", false) ?: false
+                        if (reset) {
+                            pickVotes.clear()
+                            pickMatchedId = null
+                            writeResponse(output, 200, "OK", "application/json; charset=utf-8", """{"ok":true,"reset":true}""")
+                        } else if (voter.isEmpty() || tmdbId <= 0) {
+                            writeResponse(output, 400, "Bad Request", "application/json; charset=utf-8", """{"ok":false}""")
+                        } else {
+                            var votesCount = 0
+                            if (liked) {
+                                val voters = pickVotes.computeIfAbsent(tmdbId) { ConcurrentHashMap.newKeySet() }
+                                voters.add(voter)
+                                votesCount = voters.size
+                                if (votesCount >= 2 && pickMatchedId == null) {
+                                    pickMatchedId = tmdbId
+                                }
+                            }
+                            val items = runCatching { pickCatalogProvider?.invoke().orEmpty() }.getOrDefault(emptyList())
+                            val matchedItem = pickMatchedId?.let { mid -> items.firstOrNull { it.tmdbId == mid } }
+                            val resp = JSONObject()
+                                .put("ok", true)
+                                .put("votes", votesCount)
+                                .put("matched", matchedItem != null)
+                                .put("matchedId", matchedItem?.tmdbId ?: JSONObject.NULL)
+                                .put("matchedTitle", matchedItem?.title ?: "")
+                            writeResponse(output, 200, "OK", "application/json; charset=utf-8", resp.toString())
+                        }
+                    }
+                    method == "POST" && path == "/api/pick-play" -> {
+                        val body = readBody(input, headers)
+                        val tmdbId = runCatching { JSONObject(body).optInt("tmdbId", 0) }.getOrDefault(0)
+                        val items = runCatching { pickCatalogProvider?.invoke().orEmpty() }.getOrDefault(emptyList())
+                        val target = items.firstOrNull { it.tmdbId == tmdbId }
+                        if (target != null && onPickPlayOnTv != null) {
+                            onPickPlayOnTv.invoke(target)
+                            writeResponse(output, 200, "OK", "application/json; charset=utf-8", """{"ok":true}""")
+                        } else {
+                            writeResponse(output, 404, "Not Found", "application/json; charset=utf-8", """{"ok":false}""")
+                        }
+                    }
                     method == "GET" && path == "/api/now-playing" -> {
                         val snapshot = runCatching { nowPlayingProvider?.invoke() }.getOrNull()
                         val json = buildNowPlayingJson(snapshot)
@@ -394,6 +483,8 @@ class LanConfigServer(
         val creds = keyStore.getCredentials()
         val scraperValue = escapeHtml(creds.scraperBaseUrls.joinToString("\n"))
         val homeCacheValue = escapeHtml(creds.homeCacheServerUrl)
+        val smartLightsValue = escapeHtml(creds.smartLightsWebhookUrl)
+        val watchPartyRelayValue = escapeHtml(creds.watchPartyRelayUrl)
         val regionValue = escapeHtml(creds.watchRegion)
         val currentSubLang = creds.preferredSubtitleLang.lowercase()
         val dvChecked = if (creds.tvSupportsDolbyVision) " checked" else ""
@@ -503,6 +594,14 @@ class LanConfigServer(
 
                   <label>Home Cache Server URL (Optional LAN / NAS)</label>
                   <input type="text" name="home_cache_url" value="$homeCacheValue" placeholder="http://192.168.4.50:8780 (optional NAS / Home Cache Server)" autocomplete="off">
+
+                  <details style="margin-top:14px;padding:12px;border-radius:12px;background:rgba(255,255,255,0.03);border:1px solid rgba(255,255,255,0.09);">
+                    <summary style="cursor:pointer;font-size:13px;font-weight:600;color:#c7d0dd;">Optional: Smart Lights &amp; Watch Party Relay</summary>
+                    <label>Smart Lights Webhook URL (Home Assistant / Hue / Govee)</label>
+                    <input type="text" name="smart_lights_webhook" value="$smartLightsValue" placeholder="http://homeassistant.local:8123/api/webhook/movie_night" autocomplete="off">
+                    <label>Custom Watch Party Relay URL (defaults to https://ntfy.sh)</label>
+                    <input type="text" name="watch_party_relay" value="$watchPartyRelayValue" placeholder="https://ntfy.sh" autocomplete="off">
+                  </details>
 
                   <label>Watch Region (2-letter ISO code)</label>
                   <input type="text" name="watch_region" value="$regionValue" maxlength="2" placeholder="US">
@@ -1052,16 +1151,114 @@ class LanConfigServer(
         """.trimIndent()
     }
 
+    private fun renderMovieNightPickerHtml(): String {
+        return """
+            <!doctype html>
+            <html lang="en">
+            <head>
+              <meta charset="utf-8">
+              <meta name="viewport" content="width=device-width,initial-scale=1">
+              <title>GlassPlayer · Movie Night Picker</title>
+              <style>
+                :root { color-scheme: dark; }
+                body { margin: 0; padding: 18px; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; background: #000; color: #fff; }
+                .card { max-width: 440px; margin: 0 auto; padding: 20px; border-radius: 20px; background: #111113; border: 1px solid rgba(255,255,255,0.12); }
+                .nav { display: flex; gap: 6px; margin-bottom: 16px; flex-wrap: wrap; }
+                .nav a { flex: 1; text-align: center; padding: 8px 10px; border-radius: 10px; text-decoration: none; font-size: 12px; font-weight: 600; color: #9a9aa0; background: rgba(255,255,255,0.05); }
+                .nav a.active { background: #fff; color: #000; }
+                .poster { width: 100%; aspect-ratio: 2/3; object-fit: cover; border-radius: 14px; background: #1a1a1d; }
+                .title { font-size: 20px; font-weight: 700; margin: 14px 0 4px; }
+                .meta { font-size: 13px; color: #9a9aa0; margin-bottom: 10px; }
+                .overview { font-size: 13px; color: #d0d0d6; line-height: 1.45; margin-bottom: 16px; }
+                .actions { display: flex; gap: 12px; }
+                button { flex: 1; padding: 14px; border-radius: 999px; border: 0; font-size: 15px; font-weight: 700; cursor: pointer; }
+                .btn-no { background: #1f1f24; color: #fff; }
+                .btn-yes { background: #fff; color: #000; }
+                .match-box { text-align: center; padding: 20px 10px; }
+                .match-title { font-size: 22px; font-weight: 800; margin: 10px 0 16px; color: #7ce8a8; }
+              </style>
+            </head>
+            <body>
+              <div class="card">
+                ${renderNav("/pick")}
+                <div id="stage">Loading Movie Night deck...</div>
+              </div>
+              <script>
+                var voterId = localStorage.getItem('gp_voter') || ('v_' + Math.random().toString(36).slice(2, 10));
+                localStorage.setItem('gp_voter', voterId);
+                var deck = [], idx = 0, matchedId = null, matchedTitle = '';
+
+                function esc(s) { return String(s || '').replace(/[&<>"']/g, function(c) { return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]; }); }
+
+                function render() {
+                  var el = document.getElementById('stage');
+                  if (matchedId) {
+                    el.innerHTML = '<div class="match-box"><div>It\'s a Match!</div><div class="match-title">' + esc(matchedTitle) + '</div>' +
+                      '<div class="actions"><button class="btn-yes" onclick="playMatched()">▶ Play on TV</button>' +
+                      '<button class="btn-no" onclick="resetDeck()">New Round</button></div></div>';
+                    return;
+                  }
+                  if (!deck.length) { el.innerHTML = '<p class="meta">Open GlassPlayer Home on your TV first to load movies.</p>'; return; }
+                  if (idx >= deck.length) { el.innerHTML = '<div class="match-box"><p class="meta">End of deck — waiting for another phone to match!</p><button class="btn-no" onclick="resetDeck()">Reset Round</button></div>'; return; }
+                  var m = deck[idx];
+                  el.innerHTML = (m.posterUrl ? '<img class="poster" src="' + esc(m.posterUrl) + '">' : '') +
+                    '<div class="title">' + esc(m.title) + '</div>' +
+                    '<div class="meta">' + (m.year || '') + (m.rating ? ' · ★ ' + Number(m.rating).toFixed(1) : '') + ' · ' + (idx + 1) + '/' + deck.length + '</div>' +
+                    '<div class="overview">' + esc(m.overview) + '</div>' +
+                    '<div class="actions"><button class="btn-no" onclick="vote(false)">✕ Skip</button><button class="btn-yes" onclick="vote(true)">♥ Watch</button></div>';
+                }
+
+                function loadCatalog() {
+                  fetch('/api/pick-catalog').then(function(r){ return r.json(); }).then(function(d){
+                    deck = d.items || [];
+                    matchedId = d.matchedId || null;
+                    matchedTitle = d.matchedTitle || '';
+                    render();
+                  });
+                }
+
+                function vote(liked) {
+                  var m = deck[idx]; if (!m) return;
+                  fetch('/api/pick-vote', {
+                    method: 'POST', headers: {'Content-Type': 'application/json'},
+                    body: JSON.stringify({ voterId: voterId, tmdbId: m.tmdbId, liked: liked })
+                  }).then(function(r){ return r.json(); }).then(function(d){
+                    if (d.matched) { matchedId = d.matchedId; matchedTitle = d.matchedTitle; }
+                    else { idx++; }
+                    render();
+                  });
+                }
+
+                function playMatched() {
+                  fetch('/api/pick-play', { method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({ tmdbId: matchedId }) })
+                    .then(function(){ alert('Launching on your TV!'); });
+                }
+
+                function resetDeck() {
+                  fetch('/api/pick-vote', { method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({ reset: true }) })
+                    .then(function(){ idx = 0; matchedId = null; matchedTitle = ''; loadCatalog(); });
+                }
+
+                loadCatalog();
+                setInterval(function(){ if (!matchedId) fetch('/api/pick-catalog').then(function(r){ return r.json(); }).then(function(d){ if (d.matchedId) { matchedId = d.matchedId; matchedTitle = d.matchedTitle; render(); } }); }, 3000);
+              </script>
+            </body>
+            </html>
+        """.trimIndent()
+    }
+
     private fun renderNav(activePath: String): String {
         val setupClass = if (activePath == "/") """ class="active"""" else ""
         val playClass = if (activePath == "/play") """ class="active"""" else ""
         val remoteClass = if (activePath == "/remote") """ class="active"""" else ""
+        val pickClass = if (activePath == "/pick") """ class="active"""" else ""
         val orderClass = if (activePath == "/order") """ class="active"""" else ""
         return """
             <div class="nav">
               <a href="/"$setupClass>Setup</a>
               <a href="/play"$playClass>Send to TV</a>
               <a href="/remote"$remoteClass>Remote</a>
+              <a href="/pick"$pickClass>Movie Night</a>
               <a href="/order"$orderClass>Order</a>
             </div>
         """.trimIndent()

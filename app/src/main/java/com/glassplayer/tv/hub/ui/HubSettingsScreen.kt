@@ -103,6 +103,9 @@ fun HubSettingsScreen(
     onOpenCloud: () -> Unit = {},
     onSelectThemeMode: (String) -> Unit = {},
     onSelectHomeLayout: (String) -> Unit = {},
+    onSelectAmbientScreensaver: (Boolean) -> Unit = {},
+    watchPartyRoomCode: String? = null,
+    onToggleWatchParty: () -> Unit = {},
     onOpenProfilePicker: () -> Unit = {},
     onCreateProfile: (name: String, avatarColorHex: Long, isKids: Boolean) -> Unit = { _, _, _ -> },
     onToggleActiveKidsMode: () -> Unit = {},
@@ -172,7 +175,8 @@ fun HubSettingsScreen(
     }
 
     val creds = state.credentials
-    val canvasColor = hubCanvasColor(LocalHubThemeMode.current)
+    val palette = hubThemePalette(LocalHubThemeMode.current)
+    val canvasColor = palette.canvas
 
     Box(
         modifier = Modifier
@@ -185,34 +189,24 @@ fun HubSettingsScreen(
                 .padding(horizontal = 48.dp, vertical = 28.dp),
             verticalArrangement = Arrangement.spacedBy(22.dp)
         ) {
-            // Compact Apple-TV-style Header
+            // Ultra-clean minimalist Header (uses physical TV Back; no Back pill clutter)
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(16.dp)
-                ) {
-                    HubGlassPill(
-                        label = "Back",
-                        icon = Icons.AutoMirrored.Rounded.ArrowBack,
-                        onClick = onBack
-                    )
-                    Text(
-                        text = "Settings",
-                        color = Color.White,
-                        fontSize = 28.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        letterSpacing = (-0.3).sp
-                    )
-                }
+                Text(
+                    text = "Settings",
+                    color = palette.textPrimary,
+                    fontSize = 28.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    letterSpacing = (-0.3).sp
+                )
 
                 HubGlassPill(
-                    label = "Order Magnet (QR)",
+                    label = "Phone Setup & Movie Night",
                     icon = Icons.Rounded.QrCode2,
-                    accentBorder = Color(0x77FFFFFF),
+                    borderless = true,
                     onClick = {
                         onStartLanServer()
                         showOrderQrModal = true
@@ -327,6 +321,9 @@ fun HubSettingsScreen(
                             onSelectAlwaysChooseSource = onSelectAlwaysChooseSource,
                             onSelectThemeMode = onSelectThemeMode,
                             onSelectHomeLayout = onSelectHomeLayout,
+                            onSelectAmbientScreensaver = onSelectAmbientScreensaver,
+                            watchPartyRoomCode = watchPartyRoomCode,
+                            onToggleWatchParty = onToggleWatchParty,
                             onSelectRegion = onSelectRegion,
                             onCheckForUpdate = onCheckForUpdate,
                             onInstallUpdate = onInstallUpdate
@@ -1226,6 +1223,9 @@ private fun PlaybackAppPane(
     onSelectAlwaysChooseSource: (Boolean) -> Unit = {},
     onSelectThemeMode: (String) -> Unit = {},
     onSelectHomeLayout: (String) -> Unit = {},
+    onSelectAmbientScreensaver: (Boolean) -> Unit = {},
+    watchPartyRoomCode: String? = null,
+    onToggleWatchParty: () -> Unit = {},
     onSelectRegion: (String) -> Unit,
     onCheckForUpdate: () -> Unit,
     onInstallUpdate: () -> Unit
@@ -1305,6 +1305,50 @@ private fun PlaybackAppPane(
                         )
                     }
                 }
+            }
+        }
+
+        item(key = "ambient_screensaver") {
+            SettingsRowSection(
+                title = "4K Ambient Screensaver",
+                subtitle = "After 2 minutes idle on Home, turns your TV into a full-screen 4K movie art gallery."
+            ) {
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    HubGlassPill(
+                        label = "On",
+                        icon = Icons.Rounded.PhotoLibrary,
+                        selected = creds.ambientScreensaverEnabled,
+                        primary = creds.ambientScreensaverEnabled,
+                        onClick = { onSelectAmbientScreensaver(true) },
+                        modifier = Modifier.focusProperties { left = leftSidebarFocus }
+                    )
+                    HubGlassPill(
+                        label = "Off",
+                        selected = !creds.ambientScreensaverEnabled,
+                        primary = !creds.ambientScreensaverEnabled,
+                        onClick = { onSelectAmbientScreensaver(false) }
+                    )
+                }
+            }
+        }
+
+        item(key = "online_watch_party") {
+            val activeCode = watchPartyRoomCode?.takeIf { it.isNotBlank() }
+            SettingsRowSection(
+                title = if (activeCode != null) "Online Watch Party · $activeCode" else "Online Watch Party",
+                subtitle = if (activeCode != null) {
+                    "Share room code $activeCode with friends to sync Play, Pause & Seek online."
+                } else {
+                    "Watch together online over HTTPS — zero account or port-forwarding required."
+                }
+            ) {
+                HubGlassPill(
+                    label = if (activeCode != null) "Leave Room ($activeCode)" else "Start Watch Party",
+                    icon = if (activeCode != null) Icons.Rounded.Close else Icons.Rounded.Groups,
+                    primary = activeCode == null,
+                    onClick = onToggleWatchParty,
+                    modifier = Modifier.focusProperties { left = leftSidebarFocus }
+                )
             }
         }
 

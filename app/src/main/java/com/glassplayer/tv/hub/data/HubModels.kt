@@ -363,6 +363,9 @@ data class HubCredentials(
     val alwaysChooseSource: Boolean = false,
     val themeMode: String = "oled",
     val homeLayout: String = "left_rail",
+    val ambientScreensaverEnabled: Boolean = true,
+    val smartLightsWebhookUrl: String = "",
+    val watchPartyRelayUrl: String = "",
     val homeCacheServerUrl: String = ""
 ) {
     val hasRdAuth: Boolean get() = !rdAccessToken.isNullOrBlank()

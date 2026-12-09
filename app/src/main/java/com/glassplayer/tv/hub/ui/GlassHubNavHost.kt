@@ -124,6 +124,7 @@ fun GlassHubNavHost(
     val detailState by viewModel.detailState.collectAsState()
     val cloudState by viewModel.cloudState.collectAsState()
     val settingsState by viewModel.settingsState.collectAsState()
+    val watchPartyState by viewModel.watchPartyState.collectAsState()
     val voiceState by viewModel.voiceState.collectAsState()
     val voiceAmplitude by viewModel.voiceAmplitude.collectAsState()
     val speechFallbackNonce by viewModel.speechFallbackNonce.collectAsState()
@@ -458,6 +459,11 @@ fun GlassHubNavHost(
                     onOpenCloud = { viewModel.navigateTo(HubRoute.Cloud) },
                     onSelectThemeMode = viewModel::setThemeMode,
                     onSelectHomeLayout = viewModel::setHomeLayout,
+                    onSelectAmbientScreensaver = viewModel::setAmbientScreensaverEnabled,
+                    watchPartyRoomCode = watchPartyState.roomCode,
+                    onToggleWatchParty = {
+                        if (watchPartyState.isActive) viewModel.leaveWatchParty() else viewModel.hostWatchParty()
+                    },
                     onOpenProfilePicker = { viewModel.navigateTo(HubRoute.Profiles) },
                     onCreateProfile = { name, colorHex, isKids ->
                         viewModel.createProfile(name, colorHex, isKids)

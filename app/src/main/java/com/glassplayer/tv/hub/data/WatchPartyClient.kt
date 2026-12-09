@@ -1,0 +1,223 @@
+package com.glassplayer.tv.hub.data
+
+import android.util.Log
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import okhttp3.RequestBody.Companion.toRequestBody
+import org.json.JSONObject
+import java.io.BufferedReader
+import java.io.InputStreamReader
+import java.security.SecureRandom
+import java.util.UUID
+import java.util.concurrent.TimeUnit
+import kotlin.math.abs
+
+data class WatchPartyEvent(
+    val action: String, // "play", "pause", "seek", "join", "leave"
+    val positionSec: Double = 0.0,
+    val title: String = "",
+    val tmdbId: Int = 0,
+    val senderId: String = "",
+    val timestampMs: Long = System.currentTimeMillis()
+)
+
+data class WatchPartyState(
+    val roomCode: String? = null,
+    val isConnected: Boolean = false,
+    val peerCount: Int = 1,
+    val lastStatus: String? = null
+) {
+    val isActive: Boolean get() = !roomCode.isNullOrBlank()
+}
+
+/**
+ * Lightweight, zero-account online Watch Together sync client.
+ * Uses plain HTTPS streaming (ntfy.sh JSON SSE by default, or any self-hosted ntfy relay URL)
+ * so friends can sync Play / Pause / Seek globally over Wi-Fi or 5G with zero port-forwarding.
+ * Never transmits API keys or stream URLs — only {action, positionSec, title, senderId}.
+ */
+class WatchPartyClient(
+    private val httpClient: OkHttpClient = defaultClient()
+) {
+    val clientId: String = UUID.randomUUID().toString().take(12)
+
+    @Volatile
+    private var activeJob: Job? = null
+
+    @Volatile
+    private var activeRoomCode: String? = null
+
+    @Volatile
+    private var activeRelayBase: String = DEFAULT_RELAY_BASE
+
+    fun startRoom(
+        scope: CoroutineScope,
+        roomCode: String,
+        relayBaseUrl: String = DEFAULT_RELAY_BASE,
+        onEvent: (WatchPartyEvent) -> Unit,
+        onConnectionChanged: (Boolean) -> Unit
+    ): String {
+        stop()
+        val normalized = normalizeRoomCode(roomCode).ifEmpty { generateRoomCode() }
+        val base = normalizeRelayBase(relayBaseUrl)
+        activeRoomCode = normalized
+        activeRelayBase = base
+
+        activeJob = scope.launch(Dispatchers.IO) {
+            val streamUrl = buildSubscribeUrl(base, normalized)
+            var backoffMs = 1_500L
+            while (isActive) {
+                try {
+                    val req = Request.Builder()
+                        .url(streamUrl)
+                        .header("Accept", "application/x-ndjson")
+                        .build()
+                    httpClient.newCall(req).execute().use { resp ->
+                        if (!resp.isSuccessful) {
+                            onConnectionChanged(false)
+                            delay(backoffMs)
+                            backoffMs = (backoffMs * 2).coerceAtMost(15_000L)
+                            return@use
+                        }
+                        backoffMs = 1_500L
+                        onConnectionChanged(true)
+                        val body = resp.body ?: return@use
+                        BufferedReader(InputStreamReader(body.byteStream())).use { reader ->
+                            while (isActive) {
+                                val line = reader.readLine() ?: break
+                                val ev = parseNtfyStreamLine(line) ?: continue
+                                if (ev.senderId == clientId) continue
+                                onEvent(ev)
+                            }
+                        }
+                    }
+                } catch (e: Exception) {
+                    runCatching { Log.d(TAG, "WatchParty stream reconnect: ${e.message}") }
+                    onConnectionChanged(false)
+                    delay(backoffMs)
+                    backoffMs = (backoffMs * 2).coerceAtMost(15_000L)
+                }
+            }
+            onConnectionChanged(false)
+        }
+        return normalized
+    }
+
+    fun sendEvent(
+        scope: CoroutineScope,
+        action: String,
+        positionSec: Double = 0.0,
+        title: String = "",
+        tmdbId: Int = 0
+    ) {
+        val room = activeRoomCode ?: return
+        val base = activeRelayBase
+        val payload = JSONObject()
+            .put("action", action)
+            .put("pos", positionSec)
+            .put("title", title.take(80))
+            .put("tmdbId", tmdbId)
+            .put("sender", clientId)
+            .put("ts", System.currentTimeMillis())
+            .toString()
+
+        scope.launch(Dispatchers.IO) {
+            runCatching {
+                val req = Request.Builder()
+                    .url(buildPublishUrl(base, room))
+                    .post(payload.toRequestBody("text/plain; charset=utf-8".toMediaType()))
+                    .header("X-Title", "GlassPlayer Watch Party")
+                    .build()
+                httpClient.newCall(req).execute().close()
+            }
+        }
+    }
+
+    fun stop() {
+        activeJob?.cancel()
+        activeJob = null
+        activeRoomCode = null
+    }
+
+    companion object {
+        private const val TAG = "WatchPartyClient"
+        const val DEFAULT_RELAY_BASE = "https://ntfy.sh"
+        const val DRIFT_SEEK_THRESHOLD_SEC = 2.5
+        private const val ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
+        private val random = SecureRandom()
+
+        fun defaultClient(): OkHttpClient = OkHttpClient.Builder()
+            .connectTimeout(10, TimeUnit.SECONDS)
+            .readTimeout(0, TimeUnit.SECONDS) // Long-lived streaming SSE
+            .writeTimeout(10, TimeUnit.SECONDS)
+            .build()
+
+        fun generateRoomCode(): String {
+            val part1 = (1..4).map { ALPHABET[random.nextInt(ALPHABET.length)] }.joinToString("")
+            val part2 = (1..4).map { ALPHABET[random.nextInt(ALPHABET.length)] }.joinToString("")
+            return "GP-$part1-$part2"
+        }
+
+        fun normalizeRoomCode(raw: String?): String {
+            val cleaned = raw.orEmpty()
+                .uppercase()
+                .replace(Regex("[^A-Z0-9]"), "")
+                .removePrefix("GP")
+            if (cleaned.length < 4) return ""
+            val trimmed = cleaned.take(8)
+            return if (trimmed.length > 4) {
+                "GP-${trimmed.substring(0, 4)}-${trimmed.substring(4)}"
+            } else {
+                "GP-$trimmed"
+            }
+        }
+
+        fun normalizeRelayBase(raw: String?): String {
+            val trimmed = raw.orEmpty().trim().trimEnd('/')
+            return if (trimmed.startsWith("https://") || trimmed.startsWith("http://")) {
+                trimmed
+            } else {
+                DEFAULT_RELAY_BASE
+            }
+        }
+
+        fun buildTopicName(roomCode: String): String {
+            val slug = normalizeRoomCode(roomCode).lowercase().replace("-", "")
+            return "glassplayer-party-$slug"
+        }
+
+        fun buildPublishUrl(relayBase: String, roomCode: String): String =
+            "${normalizeRelayBase(relayBase)}/${buildTopicName(roomCode)}"
+
+        fun buildSubscribeUrl(relayBase: String, roomCode: String): String =
+            "${normalizeRelayBase(relayBase)}/${buildTopicName(roomCode)}/json"
+
+        fun shouldApplyRemoteSeek(localPosSec: Double, remotePosSec: Double): Boolean =
+            remotePosSec >= 0.0 && abs(localPosSec - remotePosSec) >= DRIFT_SEEK_THRESHOLD_SEC
+
+        fun parseNtfyStreamLine(line: String): WatchPartyEvent? = runCatching {
+            if (line.isBlank()) return null
+            val wrapper = JSONObject(line)
+            if (wrapper.optString("event") != "message") return null
+            val msgText = wrapper.optString("message").takeIf { it.startsWith("{") } ?: return null
+            val body = JSONObject(msgText)
+            val action = body.optString("action").trim().lowercase()
+            if (action !in setOf("play", "pause", "seek", "join", "leave")) return null
+            WatchPartyEvent(
+                action = action,
+                positionSec = body.optDouble("pos", 0.0).coerceAtLeast(0.0),
+                title = body.optString("title", ""),
+                tmdbId = body.optInt("tmdbId", 0),
+                senderId = body.optString("sender", ""),
+                timestampMs = body.optLong("ts", System.currentTimeMillis())
+            )
+        }.getOrNull()
+    }
+}

@@ -1312,6 +1312,46 @@ fun MinimalGlassOverlay(
             }
         }
 
+        // Amazon Prime-style X-Ray Cast Strip when paused (clean, zero clutter)
+        AnimatedVisibility(
+            visible = state.isPaused && !hudVisible && activeSheet == ActiveSheet.NONE && castMembers.isNotEmpty(),
+            enter = fadeIn(),
+            exit = fadeOut(),
+            modifier = Modifier
+                .align(Alignment.TopStart)
+                .padding(start = 48.dp, top = 36.dp, end = 48.dp)
+        ) {
+            val summary = remember(castMembers) {
+                castMembers.take(4).joinToString("  ·  ") { c ->
+                    if (!c.character.isNullOrBlank()) "${c.name} (${c.character})" else c.name
+                }
+            }
+            Row(
+                modifier = Modifier
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(Color(0xCC0A0C10))
+                    .border(1.dp, Color(0x28FFFFFF), RoundedCornerShape(14.dp))
+                    .padding(horizontal = 16.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Text(
+                    text = "X-RAY",
+                    color = accent,
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.Bold,
+                    letterSpacing = 1.2.sp
+                )
+                Text(
+                    text = summary,
+                    color = Color.White.copy(alpha = 0.88f),
+                    fontSize = 13.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+        }
+
         // Smart Skip Intro / Skip Recap floating pill (bottom-right, clears subtitle zone)
         AnimatedVisibility(
             visible = skipPillActive && !upNextCardVisible && !hudVisible && activeSheet == ActiveSheet.NONE,

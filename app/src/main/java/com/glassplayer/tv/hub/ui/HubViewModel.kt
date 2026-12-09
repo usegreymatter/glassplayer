@@ -252,6 +252,10 @@ class HubViewModel(context: Context) {
     private val _cloudState = MutableStateFlow(RdCloudUiState())
     val cloudState: StateFlow<RdCloudUiState> = _cloudState.asStateFlow()
 
+    private val watchPartyClient = WatchPartyClient()
+    private val _watchPartyState = MutableStateFlow(WatchPartyState())
+    val watchPartyState: StateFlow<WatchPartyState> = _watchPartyState.asStateFlow()
+
     private val _settingsState = MutableStateFlow(HubSettingsUiState())
     val settingsState: StateFlow<HubSettingsUiState> = _settingsState.asStateFlow()
 
@@ -3540,6 +3544,24 @@ class HubViewModel(context: Context) {
                         }
                         else -> Result.failure(IllegalArgumentException("Unknown command: $cmd"))
                     }
+                },
+                pickCatalogProvider = {
+                    val wl = _watchlist.value.map {
+                        MediaItemMeta(
+                            tmdbId = it.tmdbId,
+                            mediaType = it.mediaType,
+                            title = it.title,
+                            year = it.year?.toIntOrNull(),
+                            posterPath = it.posterPath
+                        )
+                    }
+                    (wl + _homeState.value.trendingMovies).distinctBy { it.tmdbId }.take(16)
+                },
+                onPickPlayOnTv = { picked ->
+                    scope.launch(Dispatchers.Main.immediate) {
+                        showToast("Movie Night Match: ${picked.title}!")
+                        navigateTo(HubRoute.Detail(picked))
+                    }
                 }
             )
             try {
@@ -3756,6 +3778,64 @@ class HubViewModel(context: Context) {
         refreshCredentials()
         val label = HubHomeLayout.fromKey(normalized).label
         showToast("Home Layout: $label")
+    }
+
+    fun setAmbientScreensaverEnabled(enabled: Boolean) {
+        keyStore.setAmbientScreensaverEnabled(enabled)
+        refreshCredentials()
+        showToast(if (enabled) "4K Ambient Screensaver: On" else "4K Ambient Screensaver: Off")
+    }
+
+    fun hostWatchParty(customRoomCode: String? = null) {
+        val relay = keyStore.getWatchPartyRelayUrl()
+        val code = watchPartyClient.startRoom(
+            scope = scope,
+            roomCode = customRoomCode ?: WatchPartyClient.generateRoomCode(),
+            relayBaseUrl = relay,
+            onEvent = { ev ->
+                val bridge = livePlayerBridge ?: return@startRoom
+                scope.launch(Dispatchers.Main.immediate) {
+                    val localPosMs = bridge.getPositionMs()
+                    val localPosSec = localPosMs / 1000.0
+                    when (ev.action) {
+                        "play" -> {
+                            if (WatchPartyClient.shouldApplyRemoteSeek(localPosSec, ev.positionSec)) {
+                                bridge.seekRelativeMs(((ev.positionSec * 1000.0) - localPosMs).toLong())
+                            }
+                            if (bridge.isPaused()) bridge.togglePause()
+                        }
+                        "pause" -> {
+                            if (!bridge.isPaused()) bridge.togglePause()
+                        }
+                        "seek" -> {
+                            if (WatchPartyClient.shouldApplyRemoteSeek(localPosSec, ev.positionSec)) {
+                                bridge.seekRelativeMs(((ev.positionSec * 1000.0) - localPosMs).toLong())
+                            }
+                        }
+                        "join" -> showToast("Friend joined Watch Party!")
+                    }
+                }
+            },
+            onConnectionChanged = { connected ->
+                _watchPartyState.update { it.copy(isConnected = connected) }
+            }
+        )
+        _watchPartyState.value = WatchPartyState(roomCode = code, isConnected = true, lastStatus = "Live")
+        watchPartyClient.sendEvent(scope, "join")
+        showToast("Watch Party Live: $code", 5_000L)
+    }
+
+    fun leaveWatchParty() {
+        if (_watchPartyState.value.isActive) {
+            watchPartyClient.sendEvent(scope, "leave")
+        }
+        watchPartyClient.stop()
+        _watchPartyState.value = WatchPartyState()
+        showToast("Left Watch Party")
+    }
+
+    fun triggerSmartLights(event: String, title: String = "") {
+        SmartHomeWebhook.triggerAsync(scope, keyStore.getSmartLightsWebhookUrl(), event, title)
     }
 
     // --- Voice & Scene Jumping ---

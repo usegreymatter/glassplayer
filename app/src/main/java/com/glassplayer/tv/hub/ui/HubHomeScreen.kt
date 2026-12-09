@@ -33,6 +33,9 @@ import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
@@ -98,6 +101,27 @@ fun HubHomeScreen(
     val horizontalInset = if (isLeftRail) 32.dp else 48.dp
     var pendingHero by remember { mutableStateOf<MediaItemMeta?>(null) }
     var quickMenuItem by remember { mutableStateOf<MediaItemMeta?>(null) }
+    var lastInteractionMs by remember { mutableLongStateOf(System.currentTimeMillis()) }
+    var screensaverActive by remember { mutableStateOf(false) }
+
+    val screensaverItems = remember(watchlist, state.trendingMovies, state.trendingShows) {
+        val wlMeta = watchlist.mapNotNull { w ->
+            state.trendingMovies.firstOrNull { it.tmdbId == w.tmdbId }
+                ?: state.trendingShows.firstOrNull { it.tmdbId == w.tmdbId }
+        }
+        (wlMeta + state.trendingMovies + state.trendingShows)
+            .filter { !it.backdropPath.isNullOrBlank() }
+            .distinctBy { it.tmdbId }
+    }
+
+    LaunchedEffect(lastInteractionMs, state.credentials.ambientScreensaverEnabled, screensaverItems.size, surprisePick, quickMenuItem) {
+        if (!state.credentials.ambientScreensaverEnabled || screensaverItems.isEmpty() || surprisePick != null || quickMenuItem != null) {
+            screensaverActive = false
+            return@LaunchedEffect
+        }
+        delay(120_000L) // 2 minutes idle -> 4K Ambient Cinema Screensaver
+        screensaverActive = true
+    }
     var focusedContinueEntry by remember(state.continueWatching) {
         mutableStateOf(state.continueWatching.firstOrNull())
     }
@@ -176,6 +200,12 @@ fun HubHomeScreen(
         modifier = Modifier
             .fillMaxSize()
             .background(canvasColor)
+            .onPreviewKeyEvent { ev ->
+                if (ev.type == KeyEventType.KeyDown) {
+                    lastInteractionMs = System.currentTimeMillis()
+                }
+                false
+            }
     ) {
         // Full-bleed Hero Backdrop (top ~60% with TopCenter framing so heads are never cropped)
         Crossfade(
@@ -922,6 +952,18 @@ fun HubHomeScreen(
                 },
                 onMarkWatched = { onMarkWatched(activeMeta) },
                 onDismiss = { quickMenuItem = null }
+            )
+        }
+
+        // 4K Ambient Cinema Screensaver (2 min idle on Home)
+        if (screensaverActive && screensaverItems.isNotEmpty()) {
+            AmbientScreensaverOverlay(
+                items = screensaverItems,
+                onOpenItem = onOpenDetails,
+                onDismiss = {
+                    screensaverActive = false
+                    lastInteractionMs = System.currentTimeMillis()
+                }
             )
         }
     }

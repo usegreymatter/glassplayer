@@ -59,6 +59,15 @@ interface CredentialStore {
     fun getHomeLayout(): String = getCredentials().homeLayout
     fun setHomeLayout(layout: String) {}
 
+    fun getAmbientScreensaverEnabled(): Boolean = getCredentials().ambientScreensaverEnabled
+    fun setAmbientScreensaverEnabled(enabled: Boolean) {}
+
+    fun getSmartLightsWebhookUrl(): String = getCredentials().smartLightsWebhookUrl
+    fun setSmartLightsWebhookUrl(url: String) {}
+
+    fun getWatchPartyRelayUrl(): String = getCredentials().watchPartyRelayUrl
+    fun setWatchPartyRelayUrl(url: String) {}
+
     fun getHomeCacheServerUrl(): String = getCredentials().homeCacheServerUrl
     fun setHomeCacheServerUrl(url: String) {}
 
@@ -131,6 +140,11 @@ class SecureKeyStore(context: Context) : CredentialStore {
             ?.lowercase()
             ?.takeIf { it.isNotEmpty() }
             ?: DEFAULT_HOME_LAYOUT
+        val ambientScreensaver = prefs.getBoolean(KEY_AMBIENT_SCREENSAVER, true)
+        val smartLightsWebhook = SmartHomeWebhook.normalizeUrl(
+            prefs.getString(KEY_SMART_LIGHTS_WEBHOOK, "").orEmpty()
+        )
+        val watchPartyRelay = prefs.getString(KEY_WATCH_PARTY_RELAY, "").orEmpty().trim()
         val homeCacheServerUrl = HomeCacheClient.normalizeServerUrl(
             prefs.getString(KEY_HOME_CACHE_SERVER_URL, "").orEmpty()
         )
@@ -161,6 +175,9 @@ class SecureKeyStore(context: Context) : CredentialStore {
             alwaysChooseSource = alwaysChooseSource,
             themeMode = themeMode,
             homeLayout = homeLayout,
+            ambientScreensaverEnabled = ambientScreensaver,
+            smartLightsWebhookUrl = smartLightsWebhook,
+            watchPartyRelayUrl = watchPartyRelay,
             homeCacheServerUrl = homeCacheServerUrl
         )
         cachedCredentials = creds
@@ -350,6 +367,34 @@ class SecureKeyStore(context: Context) : CredentialStore {
     override fun setHomeLayout(layout: String) {
         val clean = layout.trim().lowercase().ifEmpty { DEFAULT_HOME_LAYOUT }
         prefs.edit().putString(KEY_HOME_LAYOUT, clean).apply()
+        cachedCredentials = null
+    }
+
+    override fun getAmbientScreensaverEnabled(): Boolean = getCredentials().ambientScreensaverEnabled
+
+    @Synchronized
+    override fun setAmbientScreensaverEnabled(enabled: Boolean) {
+        prefs.edit().putBoolean(KEY_AMBIENT_SCREENSAVER, enabled).apply()
+        cachedCredentials = null
+    }
+
+    override fun getSmartLightsWebhookUrl(): String = getCredentials().smartLightsWebhookUrl
+
+    @Synchronized
+    override fun setSmartLightsWebhookUrl(url: String) {
+        val clean = SmartHomeWebhook.normalizeUrl(url)
+        if (clean.isEmpty()) prefs.edit().remove(KEY_SMART_LIGHTS_WEBHOOK).apply()
+        else prefs.edit().putString(KEY_SMART_LIGHTS_WEBHOOK, clean).apply()
+        cachedCredentials = null
+    }
+
+    override fun getWatchPartyRelayUrl(): String = getCredentials().watchPartyRelayUrl
+
+    @Synchronized
+    override fun setWatchPartyRelayUrl(url: String) {
+        val clean = url.trim().trimEnd('/')
+        if (clean.isEmpty()) prefs.edit().remove(KEY_WATCH_PARTY_RELAY).apply()
+        else prefs.edit().putString(KEY_WATCH_PARTY_RELAY, clean).apply()
         cachedCredentials = null
     }
 
@@ -561,6 +606,9 @@ class SecureKeyStore(context: Context) : CredentialStore {
         private const val KEY_ALWAYS_CHOOSE_SOURCE = "always_choose_source"
         private const val KEY_THEME_MODE = "theme_mode"
         private const val KEY_HOME_LAYOUT = "home_layout"
+        private const val KEY_AMBIENT_SCREENSAVER = "ambient_screensaver_enabled"
+        private const val KEY_SMART_LIGHTS_WEBHOOK = "smart_lights_webhook_url"
+        private const val KEY_WATCH_PARTY_RELAY = "watch_party_relay_url"
         private const val KEY_HOME_CACHE_SERVER_URL = "home_cache_server_url"
         private const val KEY_RD_BACKUP_API_KEY = "rd_backup_api_key"
         private const val KEY_ACTIVE_PROFILE_ID = "active_profile_id"
