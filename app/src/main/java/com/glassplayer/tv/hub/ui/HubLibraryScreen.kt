@@ -207,7 +207,7 @@ fun HubLibraryScreen(
                         Icon(
                             imageVector = Icons.Rounded.VideoLibrary,
                             contentDescription = null,
-                            tint = HubTokens.TextMuted,
+                            tint = palette.textMuted,
                             modifier = Modifier.size(44.dp)
                         )
                         Text(
@@ -221,7 +221,7 @@ fun HubLibraryScreen(
                                 else ->
                                     "Nothing in Continue Watching right now."
                             },
-                            color = HubTokens.TextSecondary,
+                            color = palette.textSecondary,
                             fontSize = 15.sp,
                             lineHeight = 22.sp,
                             textAlign = TextAlign.Center
@@ -229,47 +229,58 @@ fun HubLibraryScreen(
                     }
                 }
             } else {
-                LazyVerticalGrid(
-                    state = gridState,
-                    columns = GridCells.Fixed(5),
-                    modifier = Modifier.weight(1f),
-                    horizontalArrangement = Arrangement.spacedBy(18.dp),
-                    verticalArrangement = Arrangement.spacedBy(22.dp),
-                    contentPadding = PaddingValues(bottom = 32.dp)
+                BoxWithConstraints(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .weight(1f)
                 ) {
-                    itemsIndexed(
-                        items = displayedItems,
-                        key = { _, item -> item.libraryKey() }
-                    ) { index, item ->
-                        val key = item.libraryKey()
-                        val isInCloud = key in inCloudKeys || "${item.mediaType}:${item.tmdbId}" in inCloudKeys
-                        val subtitle = listOfNotNull(
-                            item.year?.toString(),
-                            if (item.rating > 0.1) String.format(Locale.US, "★ %.1f", item.rating) else null
-                        ).joinToString(" · ")
+                    val columns = adaptiveGridColumns(maxWidth.value.toInt())
+                    val spacing = 18.dp
+                    val cardWidth = ((maxWidth - spacing * (columns - 1)) / columns).coerceIn(96.dp, 180.dp)
+                    val cardHeight = cardWidth * 1.45f
 
-                        HubPosterCard(
-                            title = item.title,
-                            subtitle = subtitle,
-                            posterUrl = item.posterUrl("w342"),
-                            badge = when {
-                                isInCloud -> "✓ In Cloud"
-                                item.isTv -> "TV"
-                                else -> null
-                            },
-                            badgeTint = if (isInCloud) Color(0xE00E2418) else Color(0xCC0D1017),
-                            badgeBorderTint = if (isInCloud) {
-                                HubTokens.AccentSuccess.copy(alpha = 0.85f)
-                            } else {
-                                Color(0x66FFFFFF)
-                            },
-                            badgeTextColor = if (isInCloud) HubTokens.AccentSuccess else Color.White,
-                            width = 160.dp,
-                            height = 232.dp,
-                            onClick = { onOpenItem(item) },
-                            onLongClick = { quickMenuItem = item },
-                            modifier = if (index == 0) Modifier.focusRequester(firstPosterFocus) else Modifier
-                        )
+                    LazyVerticalGrid(
+                        state = gridState,
+                        columns = GridCells.Fixed(columns),
+                        modifier = Modifier.fillMaxSize(),
+                        horizontalArrangement = Arrangement.spacedBy(spacing),
+                        verticalArrangement = Arrangement.spacedBy(22.dp),
+                        contentPadding = PaddingValues(bottom = 32.dp)
+                    ) {
+                        itemsIndexed(
+                            items = displayedItems,
+                            key = { _, item -> item.libraryKey() }
+                        ) { index, item ->
+                            val key = item.libraryKey()
+                            val isInCloud = key in inCloudKeys || "${item.mediaType}:${item.tmdbId}" in inCloudKeys
+                            val subtitle = listOfNotNull(
+                                item.year?.toString(),
+                                if (item.rating > 0.1) String.format(Locale.US, "★ %.1f", item.rating) else null
+                            ).joinToString(" · ")
+
+                            HubPosterCard(
+                                title = item.title,
+                                subtitle = subtitle,
+                                posterUrl = item.posterUrl("w342"),
+                                badge = when {
+                                    isInCloud -> "✓ In Cloud"
+                                    item.isTv -> "TV"
+                                    else -> null
+                                },
+                                badgeTint = if (isInCloud) Color(0xE00E2418) else Color(0xCC0D1017),
+                                badgeBorderTint = if (isInCloud) {
+                                    HubTokens.AccentSuccess.copy(alpha = 0.85f)
+                                } else {
+                                    Color(0x66FFFFFF)
+                                },
+                                badgeTextColor = if (isInCloud) HubTokens.AccentSuccess else Color.White,
+                                width = cardWidth,
+                                height = cardHeight,
+                                onClick = { onOpenItem(item) },
+                                onLongClick = { quickMenuItem = item },
+                                modifier = if (index == 0) Modifier.focusRequester(firstPosterFocus) else Modifier
+                            )
+                        }
                     }
                 }
             }
@@ -313,7 +324,9 @@ internal fun PosterQuickMenuModal(
     onMarkWatched: () -> Unit,
     onDismiss: () -> Unit
 ) {
-    val surfaceColor = hubSurfaceColor(LocalHubThemeMode.current)
+    val palette = hubThemePalette(LocalHubThemeMode.current)
+    val successColor = if (palette.isLight) Color(0xFF15803D) else HubTokens.AccentSuccess
+    val warnColor = if (palette.isLight) Color(0xFFB45309) else HubTokens.AccentWarn
     val playFocus = remember { FocusRequester() }
 
     LaunchedEffect(meta.tmdbId, meta.mediaType) {
@@ -339,14 +352,14 @@ internal fun PosterQuickMenuModal(
             modifier = Modifier
                 .widthIn(min = 340.dp, max = 420.dp)
                 .clip(RoundedCornerShape(22.dp))
-                .background(surfaceColor.copy(alpha = 0.96f))
-                .border(1.2.dp, Color(0x66FFFFFF), RoundedCornerShape(22.dp))
+                .background(palette.surface.copy(alpha = 0.96f))
+                .border(1.2.dp, palette.borderSubtle, RoundedCornerShape(22.dp))
                 .padding(horizontal = 22.dp, vertical = 20.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             Text(
                 text = meta.title,
-                color = HubTokens.TextPrimary,
+                color = palette.textPrimary,
                 fontSize = 19.sp,
                 fontWeight = FontWeight.Bold,
                 maxLines = 1,
@@ -355,7 +368,7 @@ internal fun PosterQuickMenuModal(
             if (subtitle.isNotBlank()) {
                 Text(
                     text = subtitle,
-                    color = HubTokens.TextMuted,
+                    color = palette.textMuted,
                     fontSize = 12.sp,
                     maxLines = 1
                 )
@@ -366,7 +379,7 @@ internal fun PosterQuickMenuModal(
             QuickMenuActionRow(
                 label = "Play",
                 icon = Icons.Rounded.PlayArrow,
-                accentColor = HubTokens.TextPrimary,
+                accentColor = palette.textPrimary,
                 onClick = {
                     onDismiss()
                     onPlay()
@@ -377,6 +390,7 @@ internal fun PosterQuickMenuModal(
             QuickMenuActionRow(
                 label = if (isInWatchlist) "Remove from Library" else "Add to Library",
                 icon = if (isInWatchlist) Icons.Rounded.BookmarkRemove else Icons.Rounded.Add,
+                accentColor = palette.textPrimary,
                 onClick = {
                     onDismiss()
                     onToggleWatchlist()
@@ -387,7 +401,7 @@ internal fun PosterQuickMenuModal(
                 QuickMenuActionRow(
                     label = "Remove from Continue Watching",
                     icon = Icons.Rounded.DeleteOutline,
-                    accentColor = HubTokens.AccentWarn,
+                    accentColor = warnColor,
                     onClick = {
                         onDismiss()
                         onRemoveContinueWatching()
@@ -398,7 +412,7 @@ internal fun PosterQuickMenuModal(
             QuickMenuActionRow(
                 label = "Mark Watched",
                 icon = Icons.Rounded.CheckCircle,
-                accentColor = HubTokens.AccentSuccess,
+                accentColor = successColor,
                 onClick = {
                     onDismiss()
                     onMarkWatched()
@@ -410,7 +424,7 @@ internal fun PosterQuickMenuModal(
             QuickMenuActionRow(
                 label = "Cancel",
                 icon = Icons.Rounded.Close,
-                accentColor = HubTokens.TextSecondary,
+                accentColor = palette.textSecondary,
                 onClick = onDismiss
             )
         }
@@ -423,11 +437,14 @@ private fun QuickMenuActionRow(
     icon: ImageVector,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
-    accentColor: Color = HubTokens.TextPrimary
+    accentColor: Color = Color.Unspecified
 ) {
+    val palette = hubThemePalette(LocalHubThemeMode.current)
+    val resolvedAccent = if (accentColor != Color.Unspecified) accentColor else palette.textPrimary
     var focused by remember { mutableStateOf(false) }
-    val bg = if (focused) HubTokens.GlassFillFocused else Color(0x6610131C)
-    val border = if (focused) HubTokens.GlassBorderFocused else Color(0x28FFFFFF)
+    val bg = if (focused) palette.focusFill else palette.pillFill
+    val border = if (focused) palette.focusFill else palette.borderSubtle
+    val contentColor = if (focused) palette.focusText else resolvedAccent
 
     Row(
         modifier = modifier
@@ -444,12 +461,12 @@ private fun QuickMenuActionRow(
         Icon(
             imageVector = icon,
             contentDescription = label,
-            tint = if (focused) Color.White else accentColor,
+            tint = contentColor,
             modifier = Modifier.size(19.dp)
         )
         Text(
             text = label,
-            color = if (focused) Color.White else accentColor,
+            color = contentColor,
             fontSize = 14.sp,
             fontWeight = if (focused) FontWeight.SemiBold else FontWeight.Medium,
             maxLines = 1,

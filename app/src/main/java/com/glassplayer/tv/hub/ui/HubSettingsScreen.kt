@@ -33,6 +33,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.glassplayer.tv.hub.data.AddonHealthStatus
 import com.glassplayer.tv.hub.data.AppUpdateInfo
+import com.glassplayer.tv.hub.data.CinemaClarity
+import com.glassplayer.tv.hub.data.HdrMode
 import com.glassplayer.tv.hub.data.HubCredentials
 import com.glassplayer.tv.hub.data.RdAccountInfo
 import com.glassplayer.tv.hub.data.UserProfile
@@ -104,6 +106,10 @@ fun HubSettingsScreen(
     onSelectThemeMode: (String) -> Unit = {},
     onSelectHomeLayout: (String) -> Unit = {},
     onSelectAmbientScreensaver: (Boolean) -> Unit = {},
+    onSelectAutoDayNightTheme: (Boolean) -> Unit = {},
+    onSelectHdrMode: (String) -> Unit = {},
+    detectedHdrLabel: String = "HDR10+",
+    onSelectCinemaClarity: (String) -> Unit = {},
     watchPartyRoomCode: String? = null,
     onToggleWatchParty: () -> Unit = {},
     onOpenProfilePicker: () -> Unit = {},
@@ -250,20 +256,20 @@ fun HubSettingsScreen(
                     // Subtle version watermark at bottom of sidebar
                     Text(
                         text = "GlassPlayer v$currentAppVersion",
-                        color = HubTokens.TextMuted,
+                        color = palette.textMuted,
                         fontSize = 12.sp,
                         modifier = Modifier.padding(start = 14.dp, bottom = 6.dp)
                     )
                 }
 
-                // Right Detail Pane (spacious obsidian glass panel)
+                // Right Detail Pane
                 Box(
                     modifier = Modifier
                         .weight(1f)
                         .fillMaxHeight()
                         .clip(RoundedCornerShape(22.dp))
-                        .background(HubTokens.GlassFill)
-                        .border(1.dp, HubTokens.GlassBorder, RoundedCornerShape(22.dp))
+                        .background(palette.surface)
+                        .border(1.dp, palette.borderSubtle, RoundedCornerShape(22.dp))
                 ) {
                     when (selectedCategory) {
                         SettingsCategory.SETUP_QR -> SetupQrPane(
@@ -322,6 +328,10 @@ fun HubSettingsScreen(
                             onSelectThemeMode = onSelectThemeMode,
                             onSelectHomeLayout = onSelectHomeLayout,
                             onSelectAmbientScreensaver = onSelectAmbientScreensaver,
+                            onSelectAutoDayNightTheme = onSelectAutoDayNightTheme,
+                            onSelectHdrMode = onSelectHdrMode,
+                            detectedHdrLabel = detectedHdrLabel,
+                            onSelectCinemaClarity = onSelectCinemaClarity,
                             watchPartyRoomCode = watchPartyRoomCode,
                             onToggleWatchParty = onToggleWatchParty,
                             onSelectRegion = onSelectRegion,
@@ -377,17 +387,24 @@ private fun SidebarCategoryItem(
     onFocused: () -> Unit,
     onClick: () -> Unit
 ) {
+    val palette = hubThemePalette(LocalHubThemeMode.current)
     var focused by remember { mutableStateOf(false) }
     val bg = when {
-        focused -> HubTokens.GlassFillFocused
-        selected -> Color(0xCC1E2432)
-        else -> Color(0x66111318)
+        focused -> palette.focusFill
+        selected -> palette.pillSelectedFill
+        else -> palette.pillFill
     }
     val borderColor = when {
-        focused -> HubTokens.GlassBorderFocused
-        selected -> Color(0x88FFFFFF)
-        else -> HubTokens.GlassBorder
+        focused -> palette.focusFill
+        selected -> palette.textPrimary.copy(alpha = 0.45f)
+        else -> palette.borderSubtle
     }
+    val contentColor = when {
+        focused -> palette.focusText
+        selected -> palette.textPrimary
+        else -> palette.textSecondary
+    }
+    val subtitleColor = if (focused) palette.focusText.copy(alpha = 0.78f) else palette.textMuted
 
     Row(
         modifier = modifier
@@ -407,13 +424,13 @@ private fun SidebarCategoryItem(
         Icon(
             imageVector = category.icon,
             contentDescription = category.title,
-            tint = if (focused || selected) Color.White else HubTokens.TextSecondary,
+            tint = contentColor,
             modifier = Modifier.size(22.dp)
         )
         Column(modifier = Modifier.weight(1f)) {
             Text(
                 text = category.title,
-                color = if (focused || selected) Color.White else HubTokens.TextSecondary,
+                color = contentColor,
                 fontSize = 15.sp,
                 fontWeight = if (focused || selected) FontWeight.SemiBold else FontWeight.Medium,
                 maxLines = 1,
@@ -421,7 +438,7 @@ private fun SidebarCategoryItem(
             )
             Text(
                 text = category.subtitle,
-                color = HubTokens.TextMuted,
+                color = subtitleColor,
                 fontSize = 11.sp,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
@@ -441,6 +458,10 @@ private fun SetupQrPane(
     leftSidebarFocus: FocusRequester,
     onTestOpenAiKey: () -> Unit
 ) {
+    val palette = hubThemePalette(LocalHubThemeMode.current)
+    val successColor = if (palette.isLight) Color(0xFF15803D) else HubTokens.AccentSuccess
+    val dangerColor = if (palette.isLight) Color(0xFFB91C1C) else HubTokens.AccentDanger
+
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(28.dp),
@@ -450,13 +471,13 @@ private fun SetupQrPane(
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text(
                     text = "Setup & QR",
-                    color = Color.White,
+                    color = palette.textPrimary,
                     fontSize = 22.sp,
                     fontWeight = FontWeight.SemiBold
                 )
                 Text(
                     text = "Scan with your phone on the same Wi-Fi to paste API keys and addon URLs without typing on TV.",
-                    color = HubTokens.TextSecondary,
+                    color = palette.textSecondary,
                     fontSize = 13.sp
                 )
             }
@@ -467,8 +488,8 @@ private fun SetupQrPane(
                 modifier = Modifier
                     .fillMaxWidth()
                     .clip(RoundedCornerShape(18.dp))
-                    .background(HubTokens.BgSurface.copy(alpha = 0.72f))
-                    .border(1.dp, HubTokens.GlassBorder, RoundedCornerShape(18.dp))
+                    .background(palette.pillFill)
+                    .border(1.dp, palette.borderSubtle, RoundedCornerShape(18.dp))
                     .padding(22.dp),
                 horizontalArrangement = Arrangement.spacedBy(24.dp),
                 verticalAlignment = Alignment.CenterVertically
@@ -483,7 +504,7 @@ private fun SetupQrPane(
                 ) {
                     Text(
                         text = "Phone LAN Config URL",
-                        color = HubTokens.TextMuted,
+                        color = palette.textMuted,
                         fontSize = 12.sp,
                         fontWeight = FontWeight.Medium
                     )
@@ -491,7 +512,7 @@ private fun SetupQrPane(
                         text = state.lanServerUrl
                             ?: state.lanServerError
                             ?: "Starting local server on port 8765...",
-                        color = if (state.lanServerError != null) HubTokens.AccentDanger else HubTokens.AccentSuccess,
+                        color = if (state.lanServerError != null) dangerColor else successColor,
                         fontSize = 16.sp,
                         fontFamily = FontFamily.Monospace,
                         fontWeight = FontWeight.SemiBold
@@ -524,8 +545,8 @@ private fun SetupQrPane(
                 modifier = Modifier
                     .fillMaxWidth()
                     .clip(RoundedCornerShape(18.dp))
-                    .background(HubTokens.BgSurface.copy(alpha = 0.72f))
-                    .border(1.dp, HubTokens.GlassBorder, RoundedCornerShape(18.dp))
+                    .background(palette.pillFill)
+                    .border(1.dp, palette.borderSubtle, RoundedCornerShape(18.dp))
                     .padding(20.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
@@ -542,13 +563,13 @@ private fun SetupQrPane(
                     ) {
                         Text(
                             text = "OpenAI Voice & AI Key",
-                            color = Color.White,
+                            color = palette.textPrimary,
                             fontSize = 16.sp,
                             fontWeight = FontWeight.SemiBold
                         )
                         Text(
                             text = "Verify your OpenAI key directly against api.openai.com/v1/models.",
-                            color = HubTokens.TextSecondary,
+                            color = palette.textSecondary,
                             fontSize = 12.sp
                         )
                     }
@@ -568,9 +589,9 @@ private fun SetupQrPane(
                     val isVerified = openAiKeyTestStatus.contains("verified", ignoreCase = true)
                     val isPending = openAiKeyTestStatus.startsWith("Testing", ignoreCase = true)
                     val statusColor = when {
-                        isVerified -> HubTokens.AccentSuccess
-                        isPending -> HubTokens.TextSecondary
-                        else -> HubTokens.AccentDanger
+                        isVerified -> successColor
+                        isPending -> palette.textSecondary
+                        else -> dangerColor
                     }
                     Row(
                         modifier = Modifier
@@ -616,6 +637,9 @@ private fun ProfilesPinPane(
     onToggleActiveKidsMode: () -> Unit,
     onDeleteActiveProfile: () -> Unit
 ) {
+    val palette = hubThemePalette(LocalHubThemeMode.current)
+    val successColor = if (palette.isLight) Color(0xFF15803D) else HubTokens.AccentSuccess
+    val warnColor = if (palette.isLight) Color(0xFFB45309) else HubTokens.AccentWarn
     val displayProfiles = remember(profiles, activeProfile) {
         if (profiles.isNotEmpty()) profiles else listOfNotNull(activeProfile)
     }
@@ -629,13 +653,13 @@ private fun ProfilesPinPane(
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text(
                     text = "Profiles & PIN",
-                    color = Color.White,
+                    color = palette.textPrimary,
                     fontSize = 22.sp,
                     fontWeight = FontWeight.SemiBold
                 )
                 Text(
                     text = "All profiles on this home Wi-Fi share your Household RD key safely.",
-                    color = HubTokens.TextSecondary,
+                    color = palette.textSecondary,
                     fontSize = 13.sp
                 )
             }
@@ -653,11 +677,11 @@ private fun ProfilesPinPane(
                         modifier = Modifier
                             .clip(RoundedCornerShape(16.dp))
                             .background(
-                                if (isActive) Color(0x33242D3F) else HubTokens.BgSurface.copy(alpha = 0.72f)
+                                if (isActive) palette.pillSelectedFill else palette.pillFill
                             )
                             .border(
                                 width = if (isActive) 1.5.dp else 1.dp,
-                                color = if (isActive) HubTokens.AccentSuccess.copy(alpha = 0.75f) else HubTokens.GlassBorder,
+                                color = if (isActive) successColor.copy(alpha = 0.75f) else palette.borderSubtle,
                                 shape = RoundedCornerShape(16.dp)
                             )
                             .padding(horizontal = 14.dp, vertical = 12.dp),
@@ -681,7 +705,7 @@ private fun ProfilesPinPane(
                         Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                             Text(
                                 text = profile.name,
-                                color = Color.White,
+                                color = palette.textPrimary,
                                 fontSize = 15.sp,
                                 fontWeight = FontWeight.SemiBold,
                                 maxLines = 1,
@@ -691,25 +715,25 @@ private fun ProfilesPinPane(
                                 if (isActive) {
                                     HubBadge(
                                         text = "Active",
-                                        tint = Color(0x337CE8A8),
-                                        borderTint = Color(0x667CE8A8),
-                                        textColor = HubTokens.AccentSuccess
+                                        tint = successColor.copy(alpha = 0.16f),
+                                        borderTint = successColor.copy(alpha = 0.45f),
+                                        textColor = successColor
                                     )
                                 }
                                 if (profile.isKids) {
                                     HubBadge(
                                         text = "KIDS",
-                                        tint = Color(0x337CE8A8),
-                                        borderTint = Color(0x777CE8A8),
-                                        textColor = HubTokens.AccentSuccess
+                                        tint = successColor.copy(alpha = 0.16f),
+                                        borderTint = successColor.copy(alpha = 0.45f),
+                                        textColor = successColor
                                     )
                                 }
                                 if (profile.hasPin) {
                                     HubBadge(
                                         text = "🔒 PIN",
-                                        tint = Color(0x33FFCF7D),
-                                        borderTint = Color(0x88FFCF7D),
-                                        textColor = HubTokens.AccentWarn
+                                        tint = warnColor.copy(alpha = 0.16f),
+                                        borderTint = warnColor.copy(alpha = 0.5f),
+                                        textColor = warnColor
                                     )
                                 }
                             }
@@ -725,14 +749,14 @@ private fun ProfilesPinPane(
                 modifier = Modifier
                     .fillMaxWidth()
                     .clip(RoundedCornerShape(18.dp))
-                    .background(HubTokens.BgSurface.copy(alpha = 0.72f))
-                    .border(1.dp, HubTokens.GlassBorder, RoundedCornerShape(18.dp))
+                    .background(palette.pillFill)
+                    .border(1.dp, palette.borderSubtle, RoundedCornerShape(18.dp))
                     .padding(20.dp),
                 verticalArrangement = Arrangement.spacedBy(14.dp)
             ) {
                 Text(
                     text = if (activeProfile != null) "Manage ${activeProfile.name}" else "Manage Profiles",
-                    color = Color.White,
+                    color = palette.textPrimary,
                     fontSize = 16.sp,
                     fontWeight = FontWeight.SemiBold
                 )
@@ -818,6 +842,11 @@ private fun AccountsAddonsPane(
     onDisconnectTrakt: () -> Unit,
     onRecheckAddons: () -> Unit
 ) {
+    val palette = hubThemePalette(LocalHubThemeMode.current)
+    val successColor = if (palette.isLight) Color(0xFF15803D) else HubTokens.AccentSuccess
+    val warnColor = if (palette.isLight) Color(0xFFB45309) else HubTokens.AccentWarn
+    val dangerColor = if (palette.isLight) Color(0xFFB91C1C) else HubTokens.AccentDanger
+
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(28.dp),
@@ -826,7 +855,7 @@ private fun AccountsAddonsPane(
         item(key = "accounts_header") {
             Text(
                 text = "Accounts & Addons",
-                color = Color.White,
+                color = palette.textPrimary,
                 fontSize = 22.sp,
                 fontWeight = FontWeight.SemiBold
             )
@@ -838,8 +867,8 @@ private fun AccountsAddonsPane(
                 modifier = Modifier
                     .fillMaxWidth()
                     .clip(RoundedCornerShape(18.dp))
-                    .background(HubTokens.BgSurface.copy(alpha = 0.72f))
-                    .border(1.dp, HubTokens.GlassBorder, RoundedCornerShape(18.dp))
+                    .background(palette.pillFill)
+                    .border(1.dp, palette.borderSubtle, RoundedCornerShape(18.dp))
                     .padding(20.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
@@ -850,7 +879,7 @@ private fun AccountsAddonsPane(
                 ) {
                     Text(
                         text = "Real-Debrid",
-                        color = Color.White,
+                        color = palette.textPrimary,
                         fontSize = 17.sp,
                         fontWeight = FontWeight.SemiBold
                     )
@@ -862,17 +891,17 @@ private fun AccountsAddonsPane(
                             val isLow = !rdAccountInfo.isPremium || rdAccountInfo.daysRemaining <= 5
                             HubBadge(
                                 text = if (!rdAccountInfo.isPremium || rdAccountInfo.daysRemaining <= 0) "Expired" else "${rdAccountInfo.daysRemaining}d left",
-                                tint = if (isLow) Color(0x33FFCF7D) else Color(0x337CE8A8),
-                                borderTint = if (isLow) Color(0x88FFCF7D) else Color(0x667CE8A8),
-                                textColor = if (isLow) HubTokens.AccentWarn else HubTokens.AccentSuccess
+                                tint = if (isLow) warnColor.copy(alpha = 0.16f) else successColor.copy(alpha = 0.16f),
+                                borderTint = if (isLow) warnColor.copy(alpha = 0.45f) else successColor.copy(alpha = 0.45f),
+                                textColor = if (isLow) warnColor else successColor
                             )
                         }
                         if (creds.hasBackupRdKey) {
                             HubBadge(
                                 text = "Backup Key",
-                                tint = Color(0x337CE8A8),
-                                borderTint = Color(0x667CE8A8),
-                                textColor = HubTokens.AccentSuccess
+                                tint = successColor.copy(alpha = 0.16f),
+                                borderTint = successColor.copy(alpha = 0.45f),
+                                textColor = successColor
                             )
                         }
                         CompactStatusPill(
@@ -893,17 +922,17 @@ private fun AccountsAddonsPane(
                             size = 116.dp
                         )
                         Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                            Text("Device Code", color = HubTokens.TextMuted, fontSize = 12.sp)
+                            Text("Device Code", color = palette.textMuted, fontSize = 12.sp)
                             Text(
                                 text = rdCode.userCode,
-                                color = Color.White,
+                                color = palette.textPrimary,
                                 fontSize = 24.sp,
                                 fontFamily = FontFamily.Monospace,
                                 fontWeight = FontWeight.Bold
                             )
                             Text(
                                 text = rdCode.verificationUrl,
-                                color = HubTokens.TextSecondary,
+                                color = palette.textSecondary,
                                 fontSize = 12.sp
                             )
                         }
@@ -915,7 +944,7 @@ private fun AccountsAddonsPane(
                         } else {
                             "Connect via Device Code QR below, or paste your API Key in Setup & QR."
                         },
-                        color = HubTokens.TextSecondary,
+                        color = palette.textSecondary,
                         fontSize = 13.sp
                     )
                 }
@@ -923,14 +952,14 @@ private fun AccountsAddonsPane(
                 if (!state.rdStatusMessage.isNullOrBlank()) {
                     Text(
                         text = state.rdStatusMessage,
-                        color = HubTokens.AccentWarn,
+                        color = warnColor,
                         fontSize = 12.sp
                     )
                 }
 
                 Text(
                     text = "All profiles on your home Wi-Fi can share one key. Avoid streaming from two different networks (like home Wi-Fi + cellular/VPN) at the same time.",
-                    color = HubTokens.TextMuted,
+                    color = palette.textMuted,
                     fontSize = 12.sp,
                     lineHeight = 16.sp
                 )
@@ -978,8 +1007,8 @@ private fun AccountsAddonsPane(
                 modifier = Modifier
                     .fillMaxWidth()
                     .clip(RoundedCornerShape(18.dp))
-                    .background(HubTokens.BgSurface.copy(alpha = 0.72f))
-                    .border(1.dp, HubTokens.GlassBorder, RoundedCornerShape(18.dp))
+                    .background(palette.pillFill)
+                    .border(1.dp, palette.borderSubtle, RoundedCornerShape(18.dp))
                     .padding(20.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
@@ -990,7 +1019,7 @@ private fun AccountsAddonsPane(
                 ) {
                     Text(
                         text = "Trakt Sync",
-                        color = Color.White,
+                        color = palette.textPrimary,
                         fontSize = 17.sp,
                         fontWeight = FontWeight.SemiBold
                     )
@@ -1008,17 +1037,17 @@ private fun AccountsAddonsPane(
                     ) {
                         QrCodeCard(content = traktCode.verificationUrl, size = 116.dp)
                         Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                            Text("Activate Code", color = HubTokens.TextMuted, fontSize = 12.sp)
+                            Text("Activate Code", color = palette.textMuted, fontSize = 12.sp)
                             Text(
                                 text = traktCode.userCode,
-                                color = Color.White,
+                                color = palette.textPrimary,
                                 fontSize = 24.sp,
                                 fontFamily = FontFamily.Monospace,
                                 fontWeight = FontWeight.Bold
                             )
                             Text(
                                 text = traktCode.verificationUrl,
-                                color = HubTokens.TextSecondary,
+                                color = palette.textSecondary,
                                 fontSize = 12.sp
                             )
                         }
@@ -1030,7 +1059,7 @@ private fun AccountsAddonsPane(
                             creds.hasTraktClientCreds -> "Trakt App keys configured. Connect to pair."
                             else -> "Add Trakt Client ID & Secret via Setup & QR first, then pair here."
                         },
-                        color = HubTokens.TextSecondary,
+                        color = palette.textSecondary,
                         fontSize = 13.sp
                     )
                 }
@@ -1038,7 +1067,7 @@ private fun AccountsAddonsPane(
                 if (!state.traktStatusMessage.isNullOrBlank()) {
                     Text(
                         text = state.traktStatusMessage,
-                        color = HubTokens.AccentWarn,
+                        color = warnColor,
                         fontSize = 12.sp
                     )
                 }
@@ -1070,8 +1099,8 @@ private fun AccountsAddonsPane(
                 modifier = Modifier
                     .fillMaxWidth()
                     .clip(RoundedCornerShape(18.dp))
-                    .background(HubTokens.BgSurface.copy(alpha = 0.72f))
-                    .border(1.dp, HubTokens.GlassBorder, RoundedCornerShape(18.dp))
+                    .background(palette.pillFill)
+                    .border(1.dp, palette.borderSubtle, RoundedCornerShape(18.dp))
                     .padding(20.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
@@ -1082,7 +1111,7 @@ private fun AccountsAddonsPane(
                 ) {
                     Text(
                         text = "Connected Addons (${creds.scraperBaseUrls.size})",
-                        color = Color.White,
+                        color = palette.textPrimary,
                         fontSize = 17.sp,
                         fontWeight = FontWeight.SemiBold
                     )
@@ -1097,7 +1126,7 @@ private fun AccountsAddonsPane(
                 if (creds.scraperBaseUrls.isEmpty()) {
                     Text(
                         text = "No addons configured yet. Add Stremio-compatible addon URLs via Setup & QR.",
-                        color = HubTokens.TextSecondary,
+                        color = palette.textSecondary,
                         fontSize = 13.sp
                     )
                 } else {
@@ -1117,15 +1146,15 @@ private fun AccountsAddonsPane(
                                         .clip(CircleShape)
                                         .background(
                                             when {
-                                                status == null -> HubTokens.TextMuted
-                                                status.isHealthy -> HubTokens.AccentSuccess
-                                                else -> HubTokens.AccentDanger
+                                                status == null -> palette.textMuted
+                                                status.isHealthy -> successColor
+                                                else -> dangerColor
                                             }
                                         )
                                 )
                                 Text(
                                     text = status?.name?.takeIf { it.isNotBlank() } ?: url,
-                                    color = Color.White,
+                                    color = palette.textPrimary,
                                     fontSize = 13.sp,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis,
@@ -1139,9 +1168,9 @@ private fun AccountsAddonsPane(
                                 Text(
                                     text = latencyLabel,
                                     color = when {
-                                        status == null -> HubTokens.TextMuted
-                                        status.isHealthy -> HubTokens.AccentSuccess
-                                        else -> HubTokens.AccentDanger
+                                        status == null -> palette.textMuted
+                                        status.isHealthy -> successColor
+                                        else -> dangerColor
                                     },
                                     fontSize = 12.sp,
                                     fontFamily = FontFamily.Monospace
@@ -1161,8 +1190,8 @@ private fun AccountsAddonsPane(
                 modifier = Modifier
                     .fillMaxWidth()
                     .clip(RoundedCornerShape(18.dp))
-                    .background(HubTokens.BgSurface.copy(alpha = 0.72f))
-                    .border(1.dp, HubTokens.GlassBorder, RoundedCornerShape(18.dp))
+                    .background(palette.pillFill)
+                    .border(1.dp, palette.borderSubtle, RoundedCornerShape(18.dp))
                     .padding(20.dp),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
@@ -1177,19 +1206,19 @@ private fun AccountsAddonsPane(
                     Icon(
                         imageVector = Icons.Rounded.Dns,
                         contentDescription = null,
-                        tint = if (isConfigured) HubTokens.AccentSuccess else HubTokens.TextMuted,
+                        tint = if (isConfigured) successColor else palette.textMuted,
                         modifier = Modifier.size(20.dp)
                     )
                     Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                         Text(
                             text = "Home Cache Server",
-                            color = Color.White,
+                            color = palette.textPrimary,
                             fontSize = 16.sp,
                             fontWeight = FontWeight.SemiBold
                         )
                         Text(
                             text = if (isConfigured) homeCacheUrl else "Not configured — set via Setup & QR",
-                            color = if (isConfigured) HubTokens.AccentSuccess else HubTokens.TextSecondary,
+                            color = if (isConfigured) successColor else palette.textSecondary,
                             fontSize = 13.sp,
                             fontFamily = if (isConfigured) FontFamily.Monospace else FontFamily.Default,
                             maxLines = 1,
@@ -1224,12 +1253,19 @@ private fun PlaybackAppPane(
     onSelectThemeMode: (String) -> Unit = {},
     onSelectHomeLayout: (String) -> Unit = {},
     onSelectAmbientScreensaver: (Boolean) -> Unit = {},
+    onSelectAutoDayNightTheme: (Boolean) -> Unit = {},
+    onSelectHdrMode: (String) -> Unit = {},
+    detectedHdrLabel: String = "HDR10+",
+    onSelectCinemaClarity: (String) -> Unit = {},
     watchPartyRoomCode: String? = null,
     onToggleWatchParty: () -> Unit = {},
     onSelectRegion: (String) -> Unit,
     onCheckForUpdate: () -> Unit,
     onInstallUpdate: () -> Unit
 ) {
+    val palette = hubThemePalette(LocalHubThemeMode.current)
+    val successColor = if (palette.isLight) Color(0xFF15803D) else HubTokens.AccentSuccess
+
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(28.dp),
@@ -1238,7 +1274,7 @@ private fun PlaybackAppPane(
         item(key = "playback_header") {
             Text(
                 text = "Playback & App",
-                color = Color.White,
+                color = palette.textPrimary,
                 fontSize = 22.sp,
                 fontWeight = FontWeight.SemiBold
             )
@@ -1352,25 +1388,68 @@ private fun PlaybackAppPane(
             }
         }
 
-        item(key = "hdr_profile") {
+        item(key = "auto_day_night") {
             SettingsRowSection(
-                title = "TV HDR Profile",
-                subtitle = "Samsung HDR10+ avoids DV-only green/purple tint; enable Dolby Vision TV for native DV displays."
+                title = "Auto Day / Night Theme",
+                subtitle = "Uses Daylight Paper during daytime (7 AM – 6 PM) and your dark theme at night."
             ) {
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     HubGlassPill(
-                        label = "Samsung HDR10+",
-                        icon = Icons.Rounded.Tv,
-                        selected = !creds.tvSupportsDolbyVision,
-                        onClick = { onSelectDolbyVision(false) },
+                        label = "Auto",
+                        icon = Icons.Rounded.BrightnessAuto,
+                        selected = creds.autoDayNightTheme,
+                        primary = creds.autoDayNightTheme,
+                        onClick = { onSelectAutoDayNightTheme(true) },
                         modifier = Modifier.focusProperties { left = leftSidebarFocus }
                     )
                     HubGlassPill(
-                        label = "Dolby Vision TV",
-                        icon = Icons.Rounded.HighQuality,
-                        selected = creds.tvSupportsDolbyVision,
-                        onClick = { onSelectDolbyVision(true) }
+                        label = "Manual",
+                        selected = !creds.autoDayNightTheme,
+                        primary = !creds.autoDayNightTheme,
+                        onClick = { onSelectAutoDayNightTheme(false) }
                     )
+                }
+            }
+        }
+
+        item(key = "hdr_profile") {
+            val activeHdr = HdrMode.fromKey(creds.hdrMode)
+            SettingsRowSection(
+                title = if (activeHdr == HdrMode.AUTO) "Display HDR Profile · Auto ($detectedHdrLabel)" else "Display HDR Profile · ${activeHdr.label}",
+                subtitle = "Auto-detects Dolby Vision, HDR10+, or SDR on any TV, monitor, or tablet."
+            ) {
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    HdrMode.entries.forEachIndexed { idx, mode ->
+                        val isSelected = activeHdr == mode
+                        HubGlassPill(
+                            label = mode.label,
+                            selected = isSelected,
+                            primary = isSelected,
+                            onClick = { onSelectHdrMode(mode.key) },
+                            modifier = if (idx == 0) Modifier.focusProperties { left = leftSidebarFocus } else Modifier
+                        )
+                    }
+                }
+            }
+        }
+
+        item(key = "cinema_clarity") {
+            val activeClarity = CinemaClarity.fromKey(creds.cinemaClarity)
+            SettingsRowSection(
+                title = "Cinema Clarity & Debanding · ${activeClarity.label}",
+                subtitle = "MPV shadow debanding + subtle edge clarity for crisper 1080p & 4K playback on any screen."
+            ) {
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    CinemaClarity.entries.forEachIndexed { idx, clarity ->
+                        val isSelected = activeClarity == clarity
+                        HubGlassPill(
+                            label = clarity.label,
+                            selected = isSelected,
+                            primary = isSelected,
+                            onClick = { onSelectCinemaClarity(clarity.key) },
+                            modifier = if (idx == 0) Modifier.focusProperties { left = leftSidebarFocus } else Modifier
+                        )
+                    }
                 }
             }
         }
@@ -1507,8 +1586,8 @@ private fun PlaybackAppPane(
                 modifier = Modifier
                     .fillMaxWidth()
                     .clip(RoundedCornerShape(18.dp))
-                    .background(HubTokens.BgSurface.copy(alpha = 0.72f))
-                    .border(1.dp, HubTokens.GlassBorder, RoundedCornerShape(18.dp))
+                    .background(palette.pillFill)
+                    .border(1.dp, palette.borderSubtle, RoundedCornerShape(18.dp))
                     .padding(18.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
@@ -1519,16 +1598,16 @@ private fun PlaybackAppPane(
                 ) {
                     Text(
                         text = "App Updates (v$currentAppVersion)",
-                        color = Color.White,
+                        color = palette.textPrimary,
                         fontSize = 16.sp,
                         fontWeight = FontWeight.SemiBold
                     )
                     if (availableUpdate != null) {
                         HubBadge(
                             text = "v${availableUpdate.versionName} Available",
-                            tint = Color(0x337CE8A8),
-                            borderTint = Color(0x777CE8A8),
-                            textColor = HubTokens.AccentSuccess
+                            tint = successColor.copy(alpha = 0.16f),
+                            borderTint = successColor.copy(alpha = 0.45f),
+                            textColor = successColor
                         )
                     }
                 }
@@ -1541,7 +1620,7 @@ private fun PlaybackAppPane(
                         isCheckingUpdate -> "Checking GitHub Releases..."
                         else -> "Check GitHub Releases for the latest GlassPlayer APK."
                     },
-                    color = HubTokens.TextSecondary,
+                    color = palette.textSecondary,
                     fontSize = 12.sp,
                     lineHeight = 17.sp
                 )
@@ -1552,14 +1631,14 @@ private fun PlaybackAppPane(
                             .fillMaxWidth()
                             .height(6.dp)
                             .clip(RoundedCornerShape(999.dp))
-                            .background(Color.White.copy(alpha = 0.2f))
+                            .background(palette.borderSubtle)
                     ) {
                         Box(
                             modifier = Modifier
                                 .fillMaxHeight()
                                 .fillMaxWidth((updateDownloadProgress / 100f).coerceIn(0.03f, 1f))
                                 .clip(RoundedCornerShape(999.dp))
-                                .background(HubTokens.AccentSuccess)
+                                .background(successColor)
                         )
                     }
                 }
@@ -1571,7 +1650,7 @@ private fun PlaybackAppPane(
                             label = "Install Update (v${availableUpdate!!.versionName})",
                             icon = Icons.Rounded.SystemUpdate,
                             selected = true,
-                            accentBorder = HubTokens.AccentSuccess.copy(alpha = 0.8f),
+                            accentBorder = successColor.copy(alpha = 0.8f),
                             onClick = onInstallUpdate,
                             modifier = Modifier.focusProperties { left = leftSidebarFocus }
                         )
@@ -1600,13 +1679,13 @@ private fun PlaybackAppPane(
             ) {
                 Text(
                     text = "GlassPlayer is a BYO-source media player and does not host or provide content. Users are responsible for the accounts and addons they connect.",
-                    color = HubTokens.TextMuted,
+                    color = palette.textMuted,
                     fontSize = 11.sp,
                     lineHeight = 16.sp
                 )
                 Text(
                     text = "This product uses the TMDB API but is not endorsed or certified by TMDB.",
-                    color = HubTokens.TextMuted,
+                    color = palette.textMuted,
                     fontSize = 11.sp,
                     lineHeight = 16.sp
                 )
@@ -1621,24 +1700,25 @@ private fun SettingsRowSection(
     subtitle: String,
     content: @Composable () -> Unit
 ) {
+    val palette = hubThemePalette(LocalHubThemeMode.current)
     Column(
         modifier = Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(18.dp))
-            .background(HubTokens.BgSurface.copy(alpha = 0.72f))
-            .border(1.dp, HubTokens.GlassBorder, RoundedCornerShape(18.dp))
+            .background(palette.pillFill)
+            .border(1.dp, palette.borderSubtle, RoundedCornerShape(18.dp))
             .padding(18.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
         Text(
             text = title,
-            color = Color.White,
+            color = palette.textPrimary,
             fontSize = 16.sp,
             fontWeight = FontWeight.SemiBold
         )
         Text(
             text = subtitle,
-            color = HubTokens.TextSecondary,
+            color = palette.textSecondary,
             fontSize = 12.sp,
             lineHeight = 17.sp
         )
@@ -1648,10 +1728,12 @@ private fun SettingsRowSection(
 
 @Composable
 private fun CompactStatusPill(label: String, active: Boolean) {
+    val palette = hubThemePalette(LocalHubThemeMode.current)
+    val successColor = if (palette.isLight) Color(0xFF15803D) else HubTokens.AccentSuccess
     HubBadge(
         text = if (active) "$label ✓" else label,
-        tint = if (active) Color(0x337CE8A8) else Color(0x22FFFFFF),
-        borderTint = if (active) Color(0x667CE8A8) else Color(0x38FFFFFF),
-        textColor = if (active) HubTokens.AccentSuccess else HubTokens.TextMuted
+        tint = if (active) successColor.copy(alpha = 0.16f) else palette.pillSelectedFill,
+        borderTint = if (active) successColor.copy(alpha = 0.45f) else palette.borderSubtle,
+        textColor = if (active) successColor else palette.textMuted
     )
 }

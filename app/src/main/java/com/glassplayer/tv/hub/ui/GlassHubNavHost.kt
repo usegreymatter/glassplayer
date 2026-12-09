@@ -33,6 +33,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
+import com.glassplayer.tv.hub.data.DisplayCapabilities
 import com.glassplayer.tv.EngineHandoff
 import com.glassplayer.tv.LivePlayerBridge
 import com.glassplayer.tv.MediaChapter
@@ -223,8 +224,15 @@ fun GlassHubNavHost(
         viewModel.navigateBack()
     }
 
-    val themeMode = remember(settingsState.credentials.themeMode) {
+    val selectedThemeMode = remember(settingsState.credentials.themeMode) {
         HubThemeMode.fromKey(settingsState.credentials.themeMode)
+    }
+    val themeMode = remember(selectedThemeMode, settingsState.credentials.autoDayNightTheme) {
+        val hour = java.util.Calendar.getInstance().get(java.util.Calendar.HOUR_OF_DAY)
+        resolveEffectiveThemeMode(selectedThemeMode, settingsState.credentials.autoDayNightTheme, hour)
+    }
+    val detectedHdrMode = remember(context) {
+        DisplayCapabilities.detectCurrentDisplayHdr(context)
     }
     val homeLayout = remember(settingsState.credentials.homeLayout) {
         HubHomeLayout.fromKey(settingsState.credentials.homeLayout)
@@ -460,6 +468,10 @@ fun GlassHubNavHost(
                     onSelectThemeMode = viewModel::setThemeMode,
                     onSelectHomeLayout = viewModel::setHomeLayout,
                     onSelectAmbientScreensaver = viewModel::setAmbientScreensaverEnabled,
+                    onSelectAutoDayNightTheme = viewModel::setAutoDayNightTheme,
+                    onSelectHdrMode = viewModel::setHdrMode,
+                    detectedHdrLabel = detectedHdrMode.label,
+                    onSelectCinemaClarity = viewModel::setCinemaClarity,
                     watchPartyRoomCode = watchPartyState.roomCode,
                     onToggleWatchParty = {
                         if (watchPartyState.isActive) viewModel.leaveWatchParty() else viewModel.hostWatchParty()

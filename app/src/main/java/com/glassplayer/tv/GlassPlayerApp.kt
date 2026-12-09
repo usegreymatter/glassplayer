@@ -7,8 +7,8 @@ import coil3.SingletonImageLoader
 import coil3.disk.DiskCache
 import coil3.memory.MemoryCache
 import coil3.network.okhttp.OkHttpNetworkFetcherFactory
+import com.glassplayer.tv.hub.data.DisplayCapabilities
 import com.glassplayer.tv.hub.data.HubHttpClient
-import okhttp3.OkHttpClient
 import okhttp3.Protocol
 import okio.Path.Companion.toOkioPath
 import java.io.File
@@ -16,8 +16,8 @@ import java.util.concurrent.TimeUnit
 
 /**
  * Configures a bounded Coil 3 ImageLoader with shared HTTP/2 connection pooling so all TMDB CDN
- * artwork multiplexes over a single connection and never competes with Media3's 64 MiB buffer or
- * libmpv's 48 MiB demuxer cache on Android TV devices.
+ * artwork multiplexes over a single connection and scales its memory cache to the device's RAM
+ * tier via [DisplayCapabilities.currentMemoryBudget].
  */
 class GlassPlayerApp : Application(), SingletonImageLoader.Factory {
 
@@ -36,10 +36,12 @@ class GlassPlayerApp : Application(), SingletonImageLoader.Factory {
             .callTimeout(20, TimeUnit.SECONDS)
             .build()
 
+        val memoryBudget = DisplayCapabilities.currentMemoryBudget(this)
+
         return ImageLoader.Builder(context)
             .memoryCache {
                 MemoryCache.Builder()
-                    .maxSizeBytes(MEMORY_CACHE_BYTES)
+                    .maxSizeBytes(memoryBudget.coilMemBytes)
                     .build()
             }
             .diskCache {
@@ -55,7 +57,6 @@ class GlassPlayerApp : Application(), SingletonImageLoader.Factory {
     }
 
     companion object {
-        private const val MEMORY_CACHE_BYTES = 48L * 1024L * 1024L // 48 MiB
         private const val DISK_CACHE_BYTES = 100L * 1024L * 1024L  // 100 MiB
     }
 }

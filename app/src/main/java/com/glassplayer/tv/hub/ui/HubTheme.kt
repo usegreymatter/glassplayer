@@ -168,6 +168,26 @@ fun hubCanvasColor(mode: HubThemeMode): Color = hubThemePalette(mode).canvas
 
 fun hubSurfaceColor(mode: HubThemeMode): Color = hubThemePalette(mode).surface
 
+fun resolveEffectiveThemeMode(
+    selected: HubThemeMode,
+    autoDayNight: Boolean,
+    hourOfDay: Int
+): HubThemeMode {
+    if (!autoDayNight) return selected
+    val normalizedHour = ((hourOfDay % 24) + 24) % 24
+    return if (normalizedHour in 7..17) {
+        HubThemeMode.DAYLIGHT_PAPER
+    } else {
+        if (selected == HubThemeMode.DAYLIGHT_PAPER) HubThemeMode.PURE_OLED else selected
+    }
+}
+
+fun adaptiveGridColumns(widthDp: Int): Int = when {
+    widthDp < 600 -> 3
+    widthDp < 900 -> 4
+    else -> 5
+}
+
 /**
  * 60fps PowerVR-safe Minimal Glass tokens matching MinimalGlassOverlay.kt.
  * Strictly avoids live Modifier.blur() to guarantee smooth 60fps on Google TV Streamer.
@@ -279,20 +299,24 @@ fun HubGlassPill(
 fun HubBadge(
     text: String,
     modifier: Modifier = Modifier,
-    tint: Color = Color(0x38FFFFFF),
-    borderTint: Color = Color(0x55FFFFFF),
-    textColor: Color = Color.White
+    tint: Color = Color.Unspecified,
+    borderTint: Color = Color.Unspecified,
+    textColor: Color = Color.Unspecified
 ) {
+    val palette = hubThemePalette(LocalHubThemeMode.current)
+    val resolvedTint = if (tint != Color.Unspecified) tint else palette.pillSelectedFill
+    val resolvedBorder = if (borderTint != Color.Unspecified) borderTint else palette.borderSubtle
+    val resolvedText = if (textColor != Color.Unspecified) textColor else palette.textPrimary
     Box(
         modifier = modifier
             .clip(RoundedCornerShape(6.dp))
-            .background(tint)
-            .border(1.dp, borderTint, RoundedCornerShape(6.dp))
+            .background(resolvedTint)
+            .border(1.dp, resolvedBorder, RoundedCornerShape(6.dp))
             .padding(horizontal = 8.dp, vertical = 3.dp)
     ) {
         Text(
             text = text,
-            color = textColor,
+            color = resolvedText,
             fontSize = 11.sp,
             fontWeight = FontWeight.SemiBold,
             letterSpacing = 0.6.sp,
@@ -418,6 +442,7 @@ fun HubPosterCard(
     onFocused: (() -> Unit)? = null,
     onLongClick: (() -> Unit)? = null
 ) {
+    val palette = hubThemePalette(LocalHubThemeMode.current)
     var focused by remember { mutableStateOf(false) }
     val scale by animateFloatAsState(
         targetValue = if (focused) 1.06f else 1.0f,
@@ -449,10 +474,10 @@ fun HubPosterCard(
                 .fillMaxWidth()
                 .height(height)
                 .clip(RoundedCornerShape(14.dp))
-                .background(HubTokens.GlassCard)
+                .background(palette.surface)
                 .border(
                     width = if (focused) 2.5.dp else 1.dp,
-                    color = if (focused) HubTokens.GlassBorderFocused else HubTokens.GlassBorder,
+                    color = if (focused) palette.focusFill else palette.borderSubtle,
                     shape = RoundedCornerShape(14.dp)
                 )
         ) {
@@ -468,16 +493,22 @@ fun HubPosterCard(
                     modifier = Modifier
                         .fillMaxSize()
                         .background(
-                            Brush.linearGradient(
-                                listOf(Color(0xFF1F2636), Color(0xFF0E1118))
-                            )
+                            if (palette.isLight) {
+                                Brush.linearGradient(
+                                    listOf(palette.surface, palette.pillSelectedFill)
+                                )
+                            } else {
+                                Brush.linearGradient(
+                                    listOf(Color(0xFF1F2636), Color(0xFF0E1118))
+                                )
+                            }
                         )
                         .padding(12.dp),
                     contentAlignment = Alignment.Center
                 ) {
                     Text(
                         text = title,
-                        color = HubTokens.TextSecondary,
+                        color = palette.textSecondary,
                         fontSize = 13.sp,
                         fontWeight = FontWeight.Medium,
                         maxLines = 3,
@@ -570,7 +601,7 @@ fun HubPosterCard(
         Spacer(modifier = Modifier.height(7.dp))
         Text(
             text = title,
-            color = if (focused) Color.White else HubTokens.TextSecondary,
+            color = if (focused) palette.textPrimary else palette.textSecondary,
             fontSize = 13.sp,
             fontWeight = if (focused) FontWeight.SemiBold else FontWeight.Medium,
             maxLines = 1,
@@ -579,7 +610,7 @@ fun HubPosterCard(
         if (subtitle.isNotBlank()) {
             Text(
                 text = subtitle,
-                color = HubTokens.TextMuted,
+                color = palette.textMuted,
                 fontSize = 11.sp,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
@@ -674,6 +705,10 @@ fun OrderMagnetQrModal(
     queryYear: Int? = null,
     onDismiss: () -> Unit
 ) {
+    val palette = hubThemePalette(LocalHubThemeMode.current)
+    val successColor = if (palette.isLight) Color(0xFF15803D) else HubTokens.AccentSuccess
+    val warnColor = if (palette.isLight) Color(0xFFB45309) else HubTokens.AccentWarn
+    val dangerColor = if (palette.isLight) Color(0xFFB91C1C) else HubTokens.AccentDanger
     val closeFocus = remember { FocusRequester() }
     LaunchedEffect(Unit) { runCatching { closeFocus.requestFocus() } }
     BackHandler(onBack = onDismiss)
@@ -703,8 +738,8 @@ fun OrderMagnetQrModal(
             modifier = Modifier
                 .widthIn(max = 720.dp)
                 .clip(RoundedCornerShape(22.dp))
-                .background(Color(0xF210141E))
-                .border(1.5.dp, Color(0x88FFFFFF), RoundedCornerShape(22.dp))
+                .background(palette.surface)
+                .border(1.5.dp, palette.borderSubtle, RoundedCornerShape(22.dp))
                 .padding(28.dp),
             horizontalArrangement = Arrangement.spacedBy(26.dp),
             verticalAlignment = Alignment.CenterVertically
@@ -716,18 +751,18 @@ fun OrderMagnetQrModal(
                     modifier = Modifier
                         .size(180.dp)
                         .clip(RoundedCornerShape(14.dp))
-                        .background(HubTokens.BgSurface),
+                        .background(palette.canvas),
                     contentAlignment = Alignment.Center
                 ) {
                     if (lanServerError != null) {
                         Text(
                             text = "Server Error",
-                            color = HubTokens.AccentDanger,
+                            color = dangerColor,
                             fontSize = 13.sp,
                             fontWeight = FontWeight.SemiBold
                         )
                     } else {
-                        CircularProgressIndicator(color = Color.White, strokeWidth = 2.5.dp)
+                        CircularProgressIndicator(color = palette.textPrimary, strokeWidth = 2.5.dp)
                     }
                 }
             }
@@ -738,14 +773,14 @@ fun OrderMagnetQrModal(
             ) {
                 Text(
                     text = "Order Magnet to Real-Debrid",
-                    color = Color.White,
+                    color = palette.textPrimary,
                     fontSize = 22.sp,
                     fontWeight = FontWeight.Bold
                 )
                 if (!titleHint.isNullOrBlank()) {
                     Text(
                         text = titleHint,
-                        color = HubTokens.AccentWarn,
+                        color = warnColor,
                         fontSize = 14.sp,
                         fontWeight = FontWeight.Medium,
                         maxLines = 1,
@@ -754,13 +789,13 @@ fun OrderMagnetQrModal(
                 }
                 Text(
                     text = "Scan from your phone on the same Wi-Fi to paste a magnet link or infoHash. GlassPlayer will queue it to Real-Debrid Cloud and notify you the moment it's ready to play.",
-                    color = HubTokens.TextSecondary,
+                    color = palette.textSecondary,
                     fontSize = 13.sp,
                     lineHeight = 19.sp
                 )
                 Text(
                     text = orderUrl ?: lanServerError ?: "Starting local server on port 8765...",
-                    color = if (lanServerError != null) HubTokens.AccentDanger else HubTokens.AccentSuccess,
+                    color = if (lanServerError != null) dangerColor else successColor,
                     fontSize = 14.sp,
                     fontFamily = FontFamily.Monospace,
                     fontWeight = FontWeight.SemiBold

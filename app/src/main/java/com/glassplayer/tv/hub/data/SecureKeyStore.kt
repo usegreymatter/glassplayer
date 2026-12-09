@@ -71,6 +71,15 @@ interface CredentialStore {
     fun getHomeCacheServerUrl(): String = getCredentials().homeCacheServerUrl
     fun setHomeCacheServerUrl(url: String) {}
 
+    fun getHdrMode(): String = getCredentials().hdrMode
+    fun setHdrMode(mode: String) {}
+
+    fun getCinemaClarity(): String = getCredentials().cinemaClarity
+    fun setCinemaClarity(clarity: String) {}
+
+    fun getAutoDayNightTheme(): Boolean = getCredentials().autoDayNightTheme
+    fun setAutoDayNightTheme(enabled: Boolean) {}
+
     fun getEffectiveRdAccessToken(): String? {
         val activeId = getActiveProfileId()
         val profileKey = getProfileRdApiKey(activeId)?.takeIf { it.isNotBlank() }
@@ -148,6 +157,18 @@ class SecureKeyStore(context: Context) : CredentialStore {
         val homeCacheServerUrl = HomeCacheClient.normalizeServerUrl(
             prefs.getString(KEY_HOME_CACHE_SERVER_URL, "").orEmpty()
         )
+        val rawHdrMode = prefs.getString(KEY_HDR_MODE, null)
+        val hdrMode = if (rawHdrMode != null) {
+            HdrMode.fromKey(rawHdrMode).key
+        } else if (supportsDv) {
+            HdrMode.DOLBY_VISION.key
+        } else {
+            DEFAULT_HDR_MODE
+        }
+        val cinemaClarity = CinemaClarity.fromKey(
+            prefs.getString(KEY_CINEMA_CLARITY, DEFAULT_CINEMA_CLARITY)
+        ).key
+        val autoDayNightTheme = prefs.getBoolean(KEY_AUTO_DAY_NIGHT_THEME, false)
         val hasBackupRd = !getBackupRdApiKey().isNullOrBlank()
 
         val creds = HubCredentials(
@@ -178,7 +199,10 @@ class SecureKeyStore(context: Context) : CredentialStore {
             ambientScreensaverEnabled = ambientScreensaver,
             smartLightsWebhookUrl = smartLightsWebhook,
             watchPartyRelayUrl = watchPartyRelay,
-            homeCacheServerUrl = homeCacheServerUrl
+            homeCacheServerUrl = homeCacheServerUrl,
+            hdrMode = hdrMode,
+            cinemaClarity = cinemaClarity,
+            autoDayNightTheme = autoDayNightTheme
         )
         cachedCredentials = creds
         return creds
@@ -411,6 +435,35 @@ class SecureKeyStore(context: Context) : CredentialStore {
         cachedCredentials = null
     }
 
+    override fun getHdrMode(): String = getCredentials().hdrMode
+
+    @Synchronized
+    override fun setHdrMode(mode: String) {
+        val resolved = HdrMode.fromKey(mode)
+        prefs.edit()
+            .putString(KEY_HDR_MODE, resolved.key)
+            .putBoolean(KEY_TV_SUPPORTS_DV, resolved == HdrMode.DOLBY_VISION)
+            .apply()
+        cachedCredentials = null
+    }
+
+    override fun getCinemaClarity(): String = getCredentials().cinemaClarity
+
+    @Synchronized
+    override fun setCinemaClarity(clarity: String) {
+        val resolved = CinemaClarity.fromKey(clarity)
+        prefs.edit().putString(KEY_CINEMA_CLARITY, resolved.key).apply()
+        cachedCredentials = null
+    }
+
+    override fun getAutoDayNightTheme(): Boolean = getCredentials().autoDayNightTheme
+
+    @Synchronized
+    override fun setAutoDayNightTheme(enabled: Boolean) {
+        prefs.edit().putBoolean(KEY_AUTO_DAY_NIGHT_THEME, enabled).apply()
+        cachedCredentials = null
+    }
+
     override fun getBackupRdApiKey(): String? =
         getEncrypted(KEY_RD_BACKUP_API_KEY)?.takeIf { it.isNotBlank() }
 
@@ -579,6 +632,8 @@ class SecureKeyStore(context: Context) : CredentialStore {
         private const val DEFAULT_AUDIO_LANG = "en"
         private const val DEFAULT_THEME_MODE = "oled"
         private const val DEFAULT_HOME_LAYOUT = "left_rail"
+        private const val DEFAULT_HDR_MODE = "auto"
+        private const val DEFAULT_CINEMA_CLARITY = "subtle"
         private const val MAX_TOKEN_TTL_SEC = 365L * 24L * 3600L
 
         private const val KEY_RD_ACCESS_TOKEN = "rd_access_token"
@@ -610,6 +665,9 @@ class SecureKeyStore(context: Context) : CredentialStore {
         private const val KEY_SMART_LIGHTS_WEBHOOK = "smart_lights_webhook_url"
         private const val KEY_WATCH_PARTY_RELAY = "watch_party_relay_url"
         private const val KEY_HOME_CACHE_SERVER_URL = "home_cache_server_url"
+        private const val KEY_HDR_MODE = "hdr_mode"
+        private const val KEY_CINEMA_CLARITY = "cinema_clarity"
+        private const val KEY_AUTO_DAY_NIGHT_THEME = "auto_day_night_theme"
         private const val KEY_RD_BACKUP_API_KEY = "rd_backup_api_key"
         private const val KEY_ACTIVE_PROFILE_ID = "active_profile_id"
         private const val KEY_PROFILE_RD_PREFIX = "profile_rd_key_"

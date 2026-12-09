@@ -366,7 +366,10 @@ data class HubCredentials(
     val ambientScreensaverEnabled: Boolean = true,
     val smartLightsWebhookUrl: String = "",
     val watchPartyRelayUrl: String = "",
-    val homeCacheServerUrl: String = ""
+    val homeCacheServerUrl: String = "",
+    val hdrMode: String = "auto",
+    val cinemaClarity: String = "subtle",
+    val autoDayNightTheme: Boolean = false
 ) {
     val hasRdAuth: Boolean get() = !rdAccessToken.isNullOrBlank()
     val hasTraktAuth: Boolean get() = !traktAccessToken.isNullOrBlank()

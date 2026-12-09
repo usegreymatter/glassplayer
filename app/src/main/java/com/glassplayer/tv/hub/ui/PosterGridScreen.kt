@@ -49,6 +49,7 @@ fun PosterGridScreen(
     onSmartPlay: (MediaItemMeta) -> Unit,
     onOpenDetails: (MediaItemMeta) -> Unit
 ) {
+    val palette = hubThemePalette(LocalHubThemeMode.current)
     var focusedItem by remember(routeKey) { mutableStateOf(items.firstOrNull()) }
     val initialFocus = remember { FocusRequester() }
     LaunchedEffect(routeKey) {
@@ -71,7 +72,7 @@ fun PosterGridScreen(
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .background(hubCanvasColor(LocalHubThemeMode.current))
+            .background(palette.canvas)
             .padding(horizontal = 44.dp, vertical = 24.dp)
     ) {
         // Header Row + Docked Voice Follow-Up Pill
@@ -93,7 +94,7 @@ fun PosterGridScreen(
                 Column {
                     Text(
                         text = title,
-                        color = Color.White,
+                        color = palette.textPrimary,
                         fontSize = 24.sp,
                         fontWeight = FontWeight.Bold,
                         maxLines = 1,
@@ -102,7 +103,7 @@ fun PosterGridScreen(
                     if (subtitle.isNotBlank()) {
                         Text(
                             text = subtitle,
-                            color = HubTokens.TextSecondary,
+                            color = palette.textSecondary,
                             fontSize = 13.sp,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
@@ -122,7 +123,7 @@ fun PosterGridScreen(
                 HubGlassPill(
                     label = "Refine with Voice...",
                     icon = Icons.Rounded.Mic,
-                    accentBorder = Color(0x88FFFFFF),
+                    accentBorder = palette.textPrimary.copy(alpha = 0.45f),
                     onClick = onVoiceFollowUp,
                     modifier = if (items.isEmpty()) Modifier.focusRequester(initialFocus) else Modifier
                 )
@@ -138,60 +139,71 @@ fun PosterGridScreen(
             ) {
                 Text(
                     text = "No matching titles found. Try a voice follow-up or another filter.",
-                    color = HubTokens.TextMuted,
+                    color = palette.textMuted,
                     fontSize = 15.sp
                 )
             }
         } else {
-            LazyVerticalGrid(
-                state = gridState,
-                columns = GridCells.Fixed(5),
-                modifier = Modifier.weight(1f),
-                horizontalArrangement = Arrangement.spacedBy(16.dp),
-                verticalArrangement = Arrangement.spacedBy(20.dp),
-                contentPadding = PaddingValues(bottom = 28.dp)
+            BoxWithConstraints(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(1f)
             ) {
-                itemsIndexed(items, key = { _, it -> "${it.mediaType}_${it.tmdbId}" }) { idx, item ->
-                    val sub = listOfNotNull(
-                        item.year?.toString(),
-                        if (item.rating > 0.1) String.format(Locale.US, "★ %.1f", item.rating) else null
-                    ).joinToString(" · ")
-                    val isInCloud = "${item.mediaType}:${item.tmdbId}" in inCloudKeys
-                    HubPosterCard(
-                        title = item.title,
-                        subtitle = sub,
-                        posterUrl = item.posterUrl("w342"),
-                        badge = when {
-                            isInCloud -> "✓ In Cloud"
-                            item.isTv -> "TV"
-                            else -> null
-                        },
-                        badgeTint = if (isInCloud) Color(0xE00E2418) else Color(0xCC0D1017),
-                        badgeBorderTint = if (isInCloud) HubTokens.AccentSuccess.copy(alpha = 0.85f) else Color(0x66FFFFFF),
-                        badgeTextColor = if (isInCloud) HubTokens.AccentSuccess else Color.White,
-                        width = 160.dp,
-                        height = 230.dp,
-                        onClick = { onOpenDetails(item) },
-                        onFocused = { focusedItem = item },
-                        modifier = if (idx == 0) Modifier.focusRequester(initialFocus) else Modifier
-                    )
-                }
-                if (isLoadingMore) {
-                    item(
-                        key = "grid_loading_more",
-                        span = { GridItemSpan(maxLineSpan) }
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(vertical = 16.dp),
-                            contentAlignment = Alignment.Center
+                val columns = adaptiveGridColumns(maxWidth.value.toInt())
+                val spacing = 16.dp
+                val cardWidth = ((maxWidth - spacing * (columns - 1)) / columns).coerceIn(96.dp, 180.dp)
+                val cardHeight = cardWidth * 1.45f
+
+                LazyVerticalGrid(
+                    state = gridState,
+                    columns = GridCells.Fixed(columns),
+                    modifier = Modifier.fillMaxSize(),
+                    horizontalArrangement = Arrangement.spacedBy(spacing),
+                    verticalArrangement = Arrangement.spacedBy(20.dp),
+                    contentPadding = PaddingValues(bottom = 28.dp)
+                ) {
+                    itemsIndexed(items, key = { _, it -> "${it.mediaType}_${it.tmdbId}" }) { idx, item ->
+                        val sub = listOfNotNull(
+                            item.year?.toString(),
+                            if (item.rating > 0.1) String.format(Locale.US, "★ %.1f", item.rating) else null
+                        ).joinToString(" · ")
+                        val isInCloud = "${item.mediaType}:${item.tmdbId}" in inCloudKeys
+                        HubPosterCard(
+                            title = item.title,
+                            subtitle = sub,
+                            posterUrl = item.posterUrl("w342"),
+                            badge = when {
+                                isInCloud -> "✓ In Cloud"
+                                item.isTv -> "TV"
+                                else -> null
+                            },
+                            badgeTint = if (isInCloud) Color(0xE00E2418) else Color(0xCC0D1017),
+                            badgeBorderTint = if (isInCloud) HubTokens.AccentSuccess.copy(alpha = 0.85f) else Color(0x66FFFFFF),
+                            badgeTextColor = if (isInCloud) HubTokens.AccentSuccess else Color.White,
+                            width = cardWidth,
+                            height = cardHeight,
+                            onClick = { onOpenDetails(item) },
+                            onFocused = { focusedItem = item },
+                            modifier = if (idx == 0) Modifier.focusRequester(initialFocus) else Modifier
+                        )
+                    }
+                    if (isLoadingMore) {
+                        item(
+                            key = "grid_loading_more",
+                            span = { GridItemSpan(maxLineSpan) }
                         ) {
-                            CircularProgressIndicator(
-                                color = HubTokens.TextSecondary,
-                                strokeWidth = 2.dp,
-                                modifier = Modifier.size(22.dp)
-                            )
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(vertical = 16.dp),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                CircularProgressIndicator(
+                                    color = palette.textSecondary,
+                                    strokeWidth = 2.dp,
+                                    modifier = Modifier.size(22.dp)
+                                )
+                            }
                         }
                     }
                 }

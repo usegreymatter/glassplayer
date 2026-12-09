@@ -3,6 +3,7 @@ package com.glassplayer.tv.hub.ui
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.Text
@@ -80,6 +81,7 @@ fun AmbientScreensaverOverlay(
         modifier = Modifier
             .fillMaxSize()
             .background(Color.Black)
+            .clickable(onClick = onDismiss)
             .focusRequester(focusRequester)
             .focusable()
             .onPreviewKeyEvent { ev ->

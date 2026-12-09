@@ -61,6 +61,9 @@ fun RdCloudScreen(
     onDismissTorrentDetails: () -> Unit,
     onDeleteTorrent: (RdTorrent) -> Unit
 ) {
+    val palette = hubThemePalette(LocalHubThemeMode.current)
+    val successColor = if (palette.isLight) Color(0xFF15803D) else HubTokens.AccentSuccess
+    val warnColor = if (palette.isLight) Color(0xFFB45309) else HubTokens.AccentWarn
     val initialFocus = remember { FocusRequester() }
     val orderQrPillFocus = remember { FocusRequester() }
     var restoreModalFocus by remember { mutableStateOf<FocusRequester?>(null) }
@@ -93,7 +96,7 @@ fun RdCloudScreen(
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(hubCanvasColor(LocalHubThemeMode.current))
+            .background(palette.canvas)
     ) {
         Column(
             modifier = Modifier
@@ -117,13 +120,13 @@ fun RdCloudScreen(
                     Column {
                         Text(
                             text = "Real-Debrid Cloud",
-                            color = Color.White,
+                            color = palette.textPrimary,
                             fontSize = 26.sp,
                             fontWeight = FontWeight.Bold
                         )
                         Text(
                             text = "${state.torrents.size} cloud items · Season-pack picker, live progress & QR ordering",
-                            color = HubTokens.TextSecondary,
+                            color = palette.textSecondary,
                             fontSize = 13.sp
                         )
                     }
@@ -133,7 +136,7 @@ fun RdCloudScreen(
                     HubGlassPill(
                         label = "Order Magnet (QR)",
                         icon = Icons.Rounded.QrCode2,
-                        accentBorder = Color(0x88FFFFFF),
+                        accentBorder = palette.textPrimary.copy(alpha = 0.45f),
                         onClick = {
                             restoreModalFocus = orderQrPillFocus
                             onEnsureLanServer()
@@ -154,24 +157,24 @@ fun RdCloudScreen(
 
             if (state.isLoading) {
                 Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                    CircularProgressIndicator(color = Color.White, strokeWidth = 2.5.dp)
+                    CircularProgressIndicator(color = palette.textPrimary, strokeWidth = 2.5.dp)
                 }
             } else if (!state.errorMessage.isNullOrBlank()) {
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
                         .clip(RoundedCornerShape(16.dp))
-                        .background(HubTokens.GlassFill)
+                        .background(palette.surface)
                         .border(1.dp, HubTokens.AccentDanger.copy(alpha = 0.6f), RoundedCornerShape(16.dp))
                         .padding(24.dp)
                 ) {
-                    Text(text = state.errorMessage, color = Color.White, fontSize = 15.sp)
+                    Text(text = state.errorMessage, color = palette.textPrimary, fontSize = 15.sp)
                 }
             } else if (state.torrents.isEmpty()) {
                 Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                     Text(
                         text = "Your Real-Debrid cloud is empty. Tap \"Order Magnet (QR)\" to send one from your phone.",
-                        color = HubTokens.TextMuted,
+                        color = palette.textMuted,
                         fontSize = 15.sp
                     )
                 }
@@ -203,8 +206,8 @@ fun RdCloudScreen(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .clip(RoundedCornerShape(16.dp))
-                                .background(HubTokens.GlassFill)
-                                .border(1.dp, HubTokens.GlassBorder, RoundedCornerShape(16.dp))
+                                .background(palette.surface)
+                                .border(1.dp, palette.borderSubtle, RoundedCornerShape(16.dp))
                                 .padding(horizontal = 20.dp, vertical = 14.dp),
                             verticalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
@@ -219,7 +222,7 @@ fun RdCloudScreen(
                                 ) {
                                     Text(
                                         text = cleanTitle,
-                                        color = Color.White,
+                                        color = palette.textPrimary,
                                         fontSize = 16.sp,
                                         fontWeight = FontWeight.SemiBold,
                                         maxLines = 1,
@@ -233,21 +236,24 @@ fun RdCloudScreen(
                                         }
                                         HubBadge(
                                             text = statusLabel,
-                                            tint = if (ready) Color(0x337CE8A8) else Color(0x33FFCF7D),
-                                            textColor = if (ready) HubTokens.AccentSuccess else HubTokens.AccentWarn
+                                            tint = if (ready) successColor.copy(alpha = 0.16f) else warnColor.copy(alpha = 0.16f),
+                                            borderTint = if (ready) successColor.copy(alpha = 0.45f) else warnColor.copy(alpha = 0.45f),
+                                            textColor = if (ready) successColor else warnColor
                                         )
                                         parsed.resolution?.let { res ->
                                             HubBadge(
                                                 text = res,
-                                                tint = if (res == "4K") Color(0x337CE8A8) else Color(0x28FFFFFF),
-                                                textColor = if (res == "4K") HubTokens.AccentSuccess else Color.White
+                                                tint = if (res == "4K") successColor.copy(alpha = 0.16f) else palette.pillSelectedFill,
+                                                borderTint = if (res == "4K") successColor.copy(alpha = 0.45f) else palette.borderSubtle,
+                                                textColor = if (res == "4K") successColor else palette.textPrimary
                                             )
                                         }
                                         parsed.hdrTag?.let { hdr ->
                                             HubBadge(
                                                 text = hdr,
-                                                tint = if (hdr.contains("HDR10+", true)) Color(0x337CE8A8) else Color(0x28FFFFFF),
-                                                textColor = if (hdr.contains("HDR10+", true)) HubTokens.AccentSuccess else Color.White
+                                                tint = if (hdr.contains("HDR10+", true)) successColor.copy(alpha = 0.16f) else palette.pillSelectedFill,
+                                                borderTint = if (hdr.contains("HDR10+", true)) successColor.copy(alpha = 0.45f) else palette.borderSubtle,
+                                                textColor = if (hdr.contains("HDR10+", true)) successColor else palette.textPrimary
                                             )
                                         }
                                         parsed.audioTag?.let { audio -> HubBadge(text = audio) }
@@ -259,7 +265,7 @@ fun RdCloudScreen(
                                     }
                                     Text(
                                         text = rawName,
-                                        color = HubTokens.TextMuted,
+                                        color = palette.textMuted,
                                         fontSize = 11.sp,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis
@@ -316,14 +322,14 @@ fun RdCloudScreen(
                                         .fillMaxWidth()
                                         .height(5.dp)
                                         .clip(RoundedCornerShape(999.dp))
-                                        .background(Color.White.copy(alpha = 0.16f))
+                                        .background(palette.borderSubtle)
                                 ) {
                                     Box(
                                         modifier = Modifier
                                             .fillMaxHeight()
                                             .fillMaxWidth((progressPct / 100f).coerceIn(0.03f, 1f))
                                             .clip(RoundedCornerShape(999.dp))
-                                            .background(HubTokens.AccentWarn)
+                                            .background(warnColor)
                                     )
                                 }
                             }
@@ -379,6 +385,8 @@ private fun SeasonPackFilePickerModal(
     onSelectFile: (RdTorrentFile) -> Unit,
     onDismiss: () -> Unit
 ) {
+    val palette = hubThemePalette(LocalHubThemeMode.current)
+    val successColor = if (palette.isLight) Color(0xFF15803D) else HubTokens.AccentSuccess
     val firstFocus = remember { FocusRequester() }
     val files = details?.files.orEmpty()
     val firstPlayableId = remember(files, details?.links?.size) {
@@ -401,8 +409,8 @@ private fun SeasonPackFilePickerModal(
                 .fillMaxWidth(0.78f)
                 .heightIn(max = 540.dp)
                 .clip(RoundedCornerShape(22.dp))
-                .background(Color(0xF210141E))
-                .border(1.5.dp, Color(0x88FFFFFF), RoundedCornerShape(22.dp))
+                .background(palette.surface)
+                .border(1.5.dp, palette.borderSubtle, RoundedCornerShape(22.dp))
                 .padding(26.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
@@ -414,13 +422,13 @@ private fun SeasonPackFilePickerModal(
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
                         text = "Season-Pack File Picker",
-                        color = Color.White,
+                        color = palette.textPrimary,
                         fontSize = 20.sp,
                         fontWeight = FontWeight.Bold
                     )
                     Text(
                         text = torrent.filename.ifBlank { torrent.hash },
-                        color = HubTokens.TextSecondary,
+                        color = palette.textSecondary,
                         fontSize = 13.sp,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
@@ -441,13 +449,13 @@ private fun SeasonPackFilePickerModal(
                         .height(140.dp),
                     contentAlignment = Alignment.Center
                 ) {
-                    CircularProgressIndicator(color = Color.White, strokeWidth = 2.5.dp)
+                    CircularProgressIndicator(color = palette.textPrimary, strokeWidth = 2.5.dp)
                 }
             } else {
                 if (files.isEmpty()) {
                     Text(
                         text = "No playable video files found in this torrent.",
-                        color = HubTokens.TextMuted,
+                        color = palette.textMuted,
                         fontSize = 14.sp
                     )
                 } else {
@@ -467,10 +475,10 @@ private fun SeasonPackFilePickerModal(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .clip(RoundedCornerShape(12.dp))
-                                    .background(if (focused) HubTokens.GlassFillFocused else HubTokens.GlassFill)
+                                    .background(if (focused) palette.focusFill else palette.pillFill)
                                     .border(
                                         width = if (focused) 2.dp else 1.dp,
-                                        color = if (focused) HubTokens.GlassBorderFocused else HubTokens.GlassBorder,
+                                        color = if (focused) palette.focusFill else palette.borderSubtle,
                                         shape = RoundedCornerShape(12.dp)
                                     )
                                     .then(if (isFirstPlayable) Modifier.focusRequester(firstFocus) else Modifier)
@@ -486,7 +494,11 @@ private fun SeasonPackFilePickerModal(
                                 ) {
                                     Text(
                                         text = cleanFileTitle,
-                                        color = if (playable) Color.White else HubTokens.TextMuted,
+                                        color = when {
+                                            focused -> palette.focusText
+                                            playable -> palette.textPrimary
+                                            else -> palette.textMuted
+                                        },
                                         fontSize = 14.sp,
                                         fontWeight = if (focused) FontWeight.SemiBold else FontWeight.Medium,
                                         maxLines = 1,
@@ -494,7 +506,7 @@ private fun SeasonPackFilePickerModal(
                                     )
                                     Text(
                                         text = fileName,
-                                        color = HubTokens.TextMuted,
+                                        color = if (focused) palette.focusText.copy(alpha = 0.78f) else palette.textMuted,
                                         fontSize = 11.sp,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis
@@ -508,8 +520,9 @@ private fun SeasonPackFilePickerModal(
                                     if (sizeStr.isNotBlank()) HubBadge(text = sizeStr)
                                     HubBadge(
                                         text = if (playable) "PLAY" else "UNSELECTED",
-                                        tint = if (playable) Color(0x337CE8A8) else Color(0x28FFFFFF),
-                                        textColor = if (playable) HubTokens.AccentSuccess else HubTokens.TextMuted
+                                        tint = if (playable) successColor.copy(alpha = 0.16f) else palette.pillSelectedFill,
+                                        borderTint = if (playable) successColor.copy(alpha = 0.45f) else palette.borderSubtle,
+                                        textColor = if (playable) successColor else palette.textMuted
                                     )
                                 }
                             }
@@ -528,6 +541,7 @@ private fun DeleteTorrentConfirmModal(
     onConfirm: () -> Unit,
     onCancel: () -> Unit
 ) {
+    val palette = hubThemePalette(LocalHubThemeMode.current)
     val cancelFocus = remember { FocusRequester() }
     LaunchedEffect(Unit) { runCatching { cancelFocus.requestFocus() } }
     BackHandler(onBack = onCancel)
@@ -545,20 +559,20 @@ private fun DeleteTorrentConfirmModal(
             modifier = Modifier
                 .widthIn(max = 520.dp)
                 .clip(RoundedCornerShape(22.dp))
-                .background(Color(0xF2141218))
+                .background(palette.surface)
                 .border(1.5.dp, HubTokens.AccentDanger.copy(alpha = 0.75f), RoundedCornerShape(22.dp))
                 .padding(26.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
             Text(
                 text = "Delete from Real-Debrid Cloud?",
-                color = Color.White,
+                color = palette.textPrimary,
                 fontSize = 20.sp,
                 fontWeight = FontWeight.Bold
             )
             Text(
                 text = torrent.filename.ifBlank { torrent.hash },
-                color = HubTokens.TextSecondary,
+                color = palette.textSecondary,
                 fontSize = 14.sp,
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis

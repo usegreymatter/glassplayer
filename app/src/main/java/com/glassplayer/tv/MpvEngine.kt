@@ -3,6 +3,9 @@ package com.glassplayer.tv
 import android.content.Context
 import android.util.Log
 import android.view.Surface
+import com.glassplayer.tv.hub.data.CinemaClarity
+import com.glassplayer.tv.hub.data.DisplayCapabilities
+import com.glassplayer.tv.hub.data.SecureKeyStore
 import dev.jdtech.mpv.MPVLib
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -124,12 +127,22 @@ class MpvEngine(
             MPVLib.setOptionString("video-sync", "audio")
             MPVLib.setOptionString("interpolation", "no")
 
-            // Crisp, lightweight GPU scaling (spline36 luma upscale + mitchell downscale; 0 dropped frames on 4K TV)
+            val memoryBudget = DisplayCapabilities.currentMemoryBudget(context)
+            val clarity = runCatching {
+                CinemaClarity.fromKey(SecureKeyStore(context).getCinemaClarity())
+            }.getOrDefault(CinemaClarity.SUBTLE)
+
+            // Crisp, lightweight GPU scaling + single-pass shadow debanding + Cinema Clarity sharpen
             MPVLib.setOptionString("scale", "spline36")
             MPVLib.setOptionString("dscale", "mitchell")
             MPVLib.setOptionString("cscale", "bilinear")
             MPVLib.setOptionString("dither-depth", "no")
-            MPVLib.setOptionString("deband", "no")
+            MPVLib.setOptionString("deband", "yes")
+            MPVLib.setOptionString("deband-iterations", "1")
+            MPVLib.setOptionString("deband-threshold", "32")
+            MPVLib.setOptionString("deband-range", "16")
+            MPVLib.setOptionString("deband-grain", "0")
+            MPVLib.setOptionString("sharpen", clarity.sharpenValue.toString())
             // rgba8 FBOs halve intermediate bandwidth vs rgba16f; measured 0 missed vsyncs at 1080p
             MPVLib.setOptionString("fbo-format", "rgba8")
 
@@ -151,13 +164,14 @@ class MpvEngine(
             MPVLib.setOptionString("slang", langPreference(startHandoff.subLang, prefs.preferredLanguages, null))
             if (startHandoff.subtitlesOff) MPVLib.setOptionString("sid", "no")
 
-            // Fast startup + wire-efficient cache + silent Wi-Fi auto-reconnect for 4K Remuxes
+            // Fast startup + RAM-scaled wire-efficient cache + silent Wi-Fi auto-reconnect
             MPVLib.setOptionString("cache", "yes")
             MPVLib.setOptionString("cache-pause-initial", "yes")
             MPVLib.setOptionString("cache-pause-wait", "1")
-            MPVLib.setOptionString("demuxer-max-bytes", "320MiB")
+            MPVLib.setOptionString("demuxer-max-bytes", "${memoryBudget.mpvDemuxerMiB}MiB")
             MPVLib.setOptionString("demuxer-max-back-bytes", "16MiB")
             MPVLib.setOptionString("demuxer-readahead-secs", "60")
+            Log.i(TAG, "MPV init profile: tier=${memoryBudget.tierLabel} demuxer=${memoryBudget.mpvDemuxerMiB}MiB clarity=${clarity.key}(${clarity.sharpenValue}) deband=yes")
             MPVLib.setOptionString("network-timeout", "30")
             MPVLib.setOptionString("stream-lavf-o", "reconnect=1,reconnect_streamed=1,reconnect_on_network_error=1,reconnect_at_eof=1,reconnect_delay_max=5")
 

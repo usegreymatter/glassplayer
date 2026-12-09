@@ -3814,6 +3814,29 @@ class HubViewModel(context: Context) {
         showToast(if (enabled) "4K Ambient Screensaver: On" else "4K Ambient Screensaver: Off")
     }
 
+    fun setAutoDayNightTheme(enabled: Boolean) {
+        keyStore.setAutoDayNightTheme(enabled)
+        refreshCredentials()
+        showToast(if (enabled) "Auto Day/Night Theme: On" else "Auto Day/Night Theme: Off")
+    }
+
+    fun setHdrMode(mode: String) {
+        val parsed = HdrMode.fromKey(mode)
+        keyStore.setHdrMode(parsed.key)
+        val detected = DisplayCapabilities.detectCurrentDisplayHdr(appContext)
+        val effectiveDv = DisplayCapabilities.resolveDolbyVisionSupport(parsed, detected)
+        keyStore.setTvSupportsDolbyVision(effectiveDv)
+        refreshCredentials()
+        showToast(if (parsed == HdrMode.AUTO) "HDR: Auto (${detected.label})" else "HDR: ${parsed.label}")
+    }
+
+    fun setCinemaClarity(clarity: String) {
+        val parsed = CinemaClarity.fromKey(clarity)
+        keyStore.setCinemaClarity(parsed.key)
+        refreshCredentials()
+        showToast("Cinema Clarity: ${parsed.label}")
+    }
+
     fun hostWatchParty(customRoomCode: String? = null): String {
         val relay = keyStore.getWatchPartyRelayUrl()
         val code = watchPartyClient.startRoom(

@@ -78,6 +78,7 @@ fun HubSearchScreen(
     onOpenDetails: (MediaItemMeta) -> Unit,
     onVoiceClick: () -> Unit
 ) {
+    val palette = hubThemePalette(LocalHubThemeMode.current)
     val keyboardController = LocalSoftwareKeyboardController.current
     val searchFieldFocus = remember { FocusRequester() }
     val firstChipFocus = remember { FocusRequester() }
@@ -121,7 +122,7 @@ fun HubSearchScreen(
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .background(hubCanvasColor(LocalHubThemeMode.current))
+            .background(palette.canvas)
             .padding(horizontal = 44.dp, vertical = 24.dp)
     ) {
         // Top Header + Search Bar + Voice Shortcut
@@ -141,10 +142,10 @@ fun HubSearchScreen(
                     .weight(1f)
                     .height(48.dp)
                     .clip(RoundedCornerShape(999.dp))
-                    .background(if (barFocused) HubTokens.GlassFillFocused else HubTokens.GlassFill)
+                    .background(if (barFocused) palette.pillSelectedFill else palette.surface)
                     .border(
                         width = if (barFocused) 2.dp else 1.dp,
-                        color = if (barFocused) HubTokens.GlassBorderFocused else HubTokens.GlassBorder,
+                        color = if (barFocused) palette.focusFill else palette.borderSubtle,
                         shape = RoundedCornerShape(999.dp)
                     )
                     .onFocusChanged { containerFocused = it.isFocused }
@@ -173,14 +174,14 @@ fun HubSearchScreen(
                 Icon(
                     imageVector = Icons.Rounded.Search,
                     contentDescription = "Search",
-                    tint = Color.White,
+                    tint = palette.textPrimary,
                     modifier = Modifier.size(20.dp)
                 )
                 Box(modifier = Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
                     if (state.query.isEmpty()) {
                         Text(
                             text = "Search movies, TV shows, actors...",
-                            color = HubTokens.TextMuted,
+                            color = palette.textMuted,
                             fontSize = 15.sp
                         )
                     }
@@ -189,11 +190,11 @@ fun HubSearchScreen(
                         onValueChange = onQueryChange,
                         singleLine = true,
                         textStyle = TextStyle(
-                            color = Color.White,
+                            color = palette.textPrimary,
                             fontSize = 15.sp,
                             fontWeight = FontWeight.Medium
                         ),
-                        cursorBrush = SolidColor(Color.White),
+                        cursorBrush = SolidColor(palette.textPrimary),
                         keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
                         keyboardActions = KeyboardActions(onSearch = { submitAndFocusResults() }),
                         modifier = Modifier
@@ -229,7 +230,7 @@ fun HubSearchScreen(
                 }
                 if (state.isSearching) {
                     CircularProgressIndicator(
-                        color = Color.White,
+                        color = palette.textPrimary,
                         strokeWidth = 2.dp,
                         modifier = Modifier.size(16.dp)
                     )
@@ -256,14 +257,14 @@ fun HubSearchScreen(
             HubGlassPill(
                 label = "Voice",
                 icon = Icons.Rounded.Mic,
-                accentBorder = Color(0x88FFFFFF),
+                accentBorder = palette.textPrimary.copy(alpha = 0.45f),
                 onClick = onVoiceClick
             )
         }
 
         Text(
             text = "Press OK to type · or click 🎤 Voice",
-            color = HubTokens.TextMuted,
+            color = palette.textMuted,
             fontSize = 12.sp,
             modifier = Modifier.padding(start = 104.dp, top = 6.dp)
         )
@@ -294,11 +295,11 @@ fun HubSearchScreen(
                     modifier = Modifier
                         .fillMaxWidth()
                         .clip(RoundedCornerShape(16.dp))
-                        .background(Color(0xCC241216))
+                        .background(if (palette.isLight) Color(0x1FB91C1C) else Color(0xCC241216))
                         .border(1.dp, HubTokens.AccentDanger.copy(alpha = 0.6f), RoundedCornerShape(16.dp))
                         .padding(20.dp)
                 ) {
-                    Text(text = state.errorMessage, color = Color.White, fontSize = 14.sp)
+                    Text(text = state.errorMessage, color = palette.textPrimary, fontSize = 14.sp)
                 }
             }
 
@@ -310,41 +311,52 @@ fun HubSearchScreen(
                 }
                 Text(
                     text = heading,
-                    color = HubTokens.TextSecondary,
+                    color = palette.textSecondary,
                     fontSize = 13.sp,
                     fontWeight = FontWeight.Medium,
                     modifier = Modifier.padding(bottom = 12.dp)
                 )
-                LazyVerticalGrid(
-                    state = gridState,
-                    columns = GridCells.Fixed(5),
-                    modifier = Modifier.weight(1f),
-                    horizontalArrangement = Arrangement.spacedBy(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(20.dp),
-                    contentPadding = PaddingValues(bottom = 28.dp)
+                BoxWithConstraints(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .weight(1f)
                 ) {
-                    itemsIndexed(state.results, key = { _, it -> "${it.mediaType}_${it.tmdbId}" }) { idx, item ->
-                        val sub = listOfNotNull(
-                            item.year?.toString(),
-                            if (item.rating > 0.1) String.format(Locale.US, "★ %.1f", item.rating) else null
-                        ).joinToString(" · ")
-                        HubPosterCard(
-                            title = item.title,
-                            subtitle = sub,
-                            posterUrl = item.posterUrl("w342"),
-                            badge = if (item.isTv) "TV" else "MOVIE",
-                            width = 160.dp,
-                            height = 230.dp,
-                            modifier = if (idx == 0) Modifier.focusRequester(firstResultFocus) else Modifier,
-                            onClick = { onOpenDetails(item) }
-                        )
+                    val columns = adaptiveGridColumns(maxWidth.value.toInt())
+                    val spacing = 16.dp
+                    val cardWidth = ((maxWidth - spacing * (columns - 1)) / columns).coerceIn(96.dp, 180.dp)
+                    val cardHeight = cardWidth * 1.45f
+
+                    LazyVerticalGrid(
+                        state = gridState,
+                        columns = GridCells.Fixed(columns),
+                        modifier = Modifier.fillMaxSize(),
+                        horizontalArrangement = Arrangement.spacedBy(spacing),
+                        verticalArrangement = Arrangement.spacedBy(20.dp),
+                        contentPadding = PaddingValues(bottom = 28.dp)
+                    ) {
+                        itemsIndexed(state.results, key = { _, it -> "${it.mediaType}_${it.tmdbId}" }) { idx, item ->
+                            val sub = listOfNotNull(
+                                item.year?.toString(),
+                                if (item.rating > 0.1) String.format(Locale.US, "★ %.1f", item.rating) else null
+                            ).joinToString(" · ")
+                            HubPosterCard(
+                                title = item.title,
+                                subtitle = sub,
+                                posterUrl = item.posterUrl("w342"),
+                                badge = if (item.isTv) "TV" else "MOVIE",
+                                width = cardWidth,
+                                height = cardHeight,
+                                modifier = if (idx == 0) Modifier.focusRequester(firstResultFocus) else Modifier,
+                                onClick = { onOpenDetails(item) }
+                            )
+                        }
                     }
                 }
             }
 
             state.isSearching -> {
                 Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                    CircularProgressIndicator(color = Color.White, strokeWidth = 2.5.dp)
+                    CircularProgressIndicator(color = palette.textPrimary, strokeWidth = 2.5.dp)
                 }
             }
 
@@ -352,7 +364,7 @@ fun HubSearchScreen(
                 Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                     Text(
                         text = "No movies or TV shows matched \"${state.query}\".",
-                        color = HubTokens.TextMuted,
+                        color = palette.textMuted,
                         fontSize = 15.sp
                     )
                 }
@@ -367,12 +379,12 @@ fun HubSearchScreen(
                         Icon(
                             imageVector = Icons.Rounded.Search,
                             contentDescription = null,
-                            tint = HubTokens.TextMuted,
+                            tint = palette.textMuted,
                             modifier = Modifier.size(36.dp)
                         )
                         Text(
                             text = "Type a title above or pick a quick genre chip to browse.",
-                            color = HubTokens.TextSecondary,
+                            color = palette.textSecondary,
                             fontSize = 15.sp
                         )
                     }
