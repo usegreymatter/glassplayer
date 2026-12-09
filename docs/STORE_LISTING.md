@@ -28,7 +28,7 @@ GlassPlayer is built as a **100% Clean-Shell Media Player** (no bundled content,
 | Requirement | Status | Notes |
 |---|---|---|
 | Clean-shell (zero bundled media/scrapers) | Ready | Verified across codebase |
-| Privacy Policy URL | Ready | `https://usegreymatter.github.io/glassplayer/PRIVACY_POLICY.md` |
+| Privacy Policy URL | Ready | `https://usegreymatter.github.io/glassplayer/PRIVACY_POLICY` |
 | TV Banner (`320×180` / `640×360`) | Ready | `app/src/main/res/drawable-xhdpi/tv_banner.png` |
 | Adaptive App Icon | Ready | `app/src/main/res/mipmap-*` |
 | `LEANBACK_LAUNCHER` + `touchscreen required=false` | Ready | `AndroidManifest.xml` |

@@ -3,6 +3,7 @@ package com.glassplayer.tv.hub.data
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import org.json.JSONObject
@@ -169,13 +170,23 @@ class AppUpdateChecker(
         const val DEFAULT_CACHE_TTL_MS = 12L * 60L * 60L * 1000L // 12 hours
 
         fun isTrustedApkUrl(downloadUrl: String, apiUrl: String = DEFAULT_RELEASE_API_URL): Boolean {
-            val lower = downloadUrl.trim().lowercase()
-            if (lower.startsWith("https://github.com/usegreymatter/glassplayer/")) return true
-            if (lower.startsWith("https://objects.githubusercontent.com/")) return true
+            val parsed = downloadUrl.trim().toHttpUrlOrNull() ?: return false
+            val host = parsed.host.lowercase()
+            if (parsed.scheme == "https") {
+                if (host == "objects.githubusercontent.com") return true
+                if (host == "github.com" && parsed.pathSegments.size >= 3 &&
+                    parsed.pathSegments[0].equals("usegreymatter", ignoreCase = true) &&
+                    parsed.pathSegments[1].equals("glassplayer", ignoreCase = true)
+                ) {
+                    return true
+                }
+            }
             // Allow loopback URLs strictly when the release API itself is loopback (local unit tests)
-            val apiLower = apiUrl.trim().lowercase()
-            val isLocalTestApi = apiLower.startsWith("http://127.0.0.1:") || apiLower.startsWith("http://localhost:")
-            return isLocalTestApi && (lower.startsWith("http://127.0.0.1:") || lower.startsWith("http://localhost:"))
+            val apiParsed = apiUrl.trim().toHttpUrlOrNull()
+            val isLocalTestApi = apiParsed?.scheme == "http" &&
+                (apiParsed.host == "127.0.0.1" || apiParsed.host.equals("localhost", ignoreCase = true))
+            return isLocalTestApi && parsed.scheme == "http" &&
+                (host == "127.0.0.1" || host == "localhost")
         }
 
         fun normalizeVersion(raw: String): String =

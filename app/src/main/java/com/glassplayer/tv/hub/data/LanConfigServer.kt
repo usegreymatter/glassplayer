@@ -550,7 +550,8 @@ class LanConfigServer(
                             200,
                             "OK",
                             "application/json; charset=utf-8",
-                            backupJson.toString(2)
+                            backupJson.toString(2),
+                            noStore = true
                         )
                     }
                     method == "POST" && path == "/api/import-setup" -> {
@@ -1639,13 +1640,17 @@ class LanConfigServer(
         statusText: String,
         contentType: String,
         body: String,
-        setCookie: String? = null
+        setCookie: String? = null,
+        noStore: Boolean = false
     ) {
         val bodyBytes = body.toByteArray(StandardCharsets.UTF_8)
         val header = buildString {
             append("HTTP/1.1 ").append(statusCode).append(' ').append(statusText).append("\r\n")
             if (!setCookie.isNullOrBlank()) {
                 append("Set-Cookie: ").append(setCookie).append("\r\n")
+            }
+            if (noStore) {
+                append("Cache-Control: no-store\r\n")
             }
             append("Content-Type: ").append(contentType).append("\r\n")
             append("Content-Length: ").append(bodyBytes.size).append("\r\n")

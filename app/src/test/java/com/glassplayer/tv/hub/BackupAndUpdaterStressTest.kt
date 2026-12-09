@@ -70,6 +70,7 @@ class BackupAndUpdaterStressTest {
             )
         )
         assertFalse(AppUpdateChecker.isTrustedApkUrl("http://github.com/usegreymatter/glassplayer/releases/download/v4.5.0/app.apk"))
+        assertFalse(AppUpdateChecker.isTrustedApkUrl("https://github.com/usegreymatter/glassplayer/../../attacker/repo/releases/download/v1/app.apk"))
         assertFalse(AppUpdateChecker.isTrustedApkUrl("https://evil.attacker.com/app-release.apk"))
         assertFalse(AppUpdateChecker.isTrustedApkUrl("http://127.0.0.1:8080/app.apk"))
         assertTrue(
