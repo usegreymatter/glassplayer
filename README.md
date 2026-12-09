@@ -10,7 +10,7 @@
 | :---: | :---: | :---: |
 | ![Step 1A](docs/setup/step1a_real_debrid_payment.jpg) | ![Step 2](docs/setup/step2_tmdb_key.jpg) | ![Step 3](docs/setup/step3_qr_setup.jpg) |
 
-> **Notice:** GlassPlayer is a clean media player and does not host, index, or provide any media content. Users are solely responsible for the cloud accounts, API keys, and third-party addons they connect.
+> **Notice:** GlassPlayer is a clean media player and does not host, index, or provide any media content. Users are solely responsible for the cloud accounts, API keys, and third-party addons they connect. See [Terms of Use](docs/TERMS.md) & [Privacy Policy](docs/PRIVACY_POLICY.md).
 >
 > **TMDB Attribution:** This product uses the TMDB API but is not endorsed or certified by TMDB.
 
