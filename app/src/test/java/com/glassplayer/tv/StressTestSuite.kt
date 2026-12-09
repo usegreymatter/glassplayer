@@ -453,6 +453,7 @@ class StressTestSuite {
         )
         val orderedMagnets = AtomicInteger(0)
         val server = LanConfigServer(
+            requireSessionToken = false,
             keyStore = store,
             port = 0,
             onOrderMagnet = { magnet, _ ->

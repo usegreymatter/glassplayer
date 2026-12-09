@@ -192,6 +192,53 @@ class SecurityAndHardeningStressTest {
             ).execute().use { resp ->
                 assertEquals(403, resp.code)
             }
+
+            // 4. Wrong port in Host header -> 403 Forbidden
+            http.newCall(
+                Request.Builder()
+                    .url("$base/api/sync")
+                    .header("Host", "127.0.0.1:${port + 1}")
+                    .header("X-GlassPlayer-Token", server.sessionToken)
+                    .get()
+                    .build()
+            ).execute().use { resp ->
+                assertEquals(403, resp.code)
+            }
+        } finally {
+            server.stop()
+        }
+    }
+
+    @Test
+    fun lanServer_defaultConfigIsSecureByDefault() {
+        val store = InMemoryStore()
+        // Intentionally omit requireSessionToken to verify secure-by-default constructor
+        val server = LanConfigServer(keyStore = store, port = 0)
+        val http = OkHttpClient()
+        val formType = "application/x-www-form-urlencoded".toMediaType()
+        try {
+            server.start()
+            val base = "http://127.0.0.1:${server.boundPort}"
+            assertTrue(server.localUrl().contains("?token=${server.sessionToken}"))
+
+            http.newCall(
+                Request.Builder()
+                    .url("$base/save")
+                    .post("rd_api_key=UNAUTH_DEFAULT".toRequestBody(formType))
+                    .build()
+            ).execute().use { resp ->
+                assertEquals(403, resp.code)
+            }
+            assertEquals(null, store.getCredentials().rdAccessToken)
+
+            http.newCall(
+                Request.Builder()
+                    .url("$base/api/sync")
+                    .get()
+                    .build()
+            ).execute().use { resp ->
+                assertEquals(403, resp.code)
+            }
         } finally {
             server.stop()
         }

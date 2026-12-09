@@ -458,6 +458,7 @@ class HubV35SuperpowersTest {
         )
 
         val server = LanConfigServer(
+            requireSessionToken = false,
             keyStore = fakeStore,
             port = 0,
             nowPlayingProvider = { snapshot },

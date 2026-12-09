@@ -284,6 +284,7 @@ class HubV31BackendTest {
         var receivedMagnet: String? = null
         var receivedTitle: String? = null
         val server = LanConfigServer(
+            requireSessionToken = false,
             keyStore = store,
             port = 0,
             onOrderMagnet = { magnet, titleHint ->

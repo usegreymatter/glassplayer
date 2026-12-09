@@ -428,6 +428,7 @@ class HubV34FeatureTest {
         val creds = InMemoryCredentialStore()
         var receivedPlayQuery: String? = null
         val server = LanConfigServer(
+            requireSessionToken = false,
             keyStore = creds,
             port = 0,
             onRemotePlayRequest = { query ->

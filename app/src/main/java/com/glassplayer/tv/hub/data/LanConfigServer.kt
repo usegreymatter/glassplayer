@@ -36,7 +36,7 @@ class LanConfigServer(
     private val onPickPlayOnTv: ((MediaItemMeta) -> Unit)? = null,
     private val watchPartyStatusProvider: (() -> WatchPartyState)? = null,
     private val onWatchPartyCommand: ((action: String, roomCode: String?) -> Result<String>)? = null,
-    private val requireSessionToken: Boolean = false
+    private val requireSessionToken: Boolean = true
 ) {
     val sessionToken: String = run {
         val bytes = ByteArray(8)
@@ -53,6 +53,10 @@ class LanConfigServer(
     private var acceptThread: Thread? = null
     @Volatile
     private var clientExecutor: ExecutorService? = null
+    @Volatile
+    private var cachedLocalIps: Set<String> = emptySet()
+    @Volatile
+    private var cachedLocalIpsAtMs: Long = 0L
 
     val isRunning: Boolean get() = running.get()
     val boundPort: Int get() = serverSocket?.localPort ?: port
@@ -97,6 +101,8 @@ class LanConfigServer(
         }
         serverSocket = socket
         clientExecutor = executor
+        cachedLocalIps = findAllLocalIpv4Addresses()
+        cachedLocalIpsAtMs = System.currentTimeMillis()
         running.set(true)
         acceptThread = Thread({
             while (running.get()) {
@@ -1456,8 +1462,16 @@ class LanConfigServer(
         }
         if (portPart != null && portPart != boundPort.toString()) return false
         if (hostPart == "127.0.0.1" || hostPart == "localhost" || hostPart == "::1") return true
-        val localIp = findLocalIpv4Address()?.lowercase()
-        return localIp != null && hostPart == localIp
+        val now = System.currentTimeMillis()
+        val localIps = if (cachedLocalIps.isEmpty() || now - cachedLocalIpsAtMs > 30_000L) {
+            findAllLocalIpv4Addresses().also {
+                cachedLocalIps = it
+                cachedLocalIpsAtMs = now
+            }
+        } else {
+            cachedLocalIps
+        }
+        return hostPart in localIps
     }
 
     private fun isSameOriginAllowed(headers: Map<String, String>): Boolean {
@@ -1566,6 +1580,25 @@ class LanConfigServer(
                 result[key] = value
             }
             return result
+        }
+
+        fun findAllLocalIpv4Addresses(): Set<String> {
+            return runCatching {
+                val result = LinkedHashSet<String>()
+                val interfaces = NetworkInterface.getNetworkInterfaces() ?: return emptySet()
+                while (interfaces.hasMoreElements()) {
+                    val nif = interfaces.nextElement()
+                    if (!nif.isUp || nif.isLoopback || nif.isVirtual) continue
+                    val addrs = nif.inetAddresses
+                    while (addrs.hasMoreElements()) {
+                        val addr = addrs.nextElement()
+                        if (addr is Inet4Address && !addr.isLoopbackAddress) {
+                            addr.hostAddress?.lowercase()?.let { result.add(it) }
+                        }
+                    }
+                }
+                result
+            }.getOrDefault(emptySet())
         }
 
         fun findLocalIpv4Address(): String? {

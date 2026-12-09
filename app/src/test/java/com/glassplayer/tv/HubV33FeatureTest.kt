@@ -495,6 +495,7 @@ class HubV33FeatureTest {
     @Test
     fun lanConfigServer_orderPagePrefillsTitleAndQuickCopySearchQuery() {
         val server = LanConfigServer(
+            requireSessionToken = false,
             keyStore = FakeCredentialStore(),
             port = 0
         )

@@ -507,6 +507,7 @@ class HubV32BackendTest {
 
         val receivedMagnet = CopyOnWriteArrayList<String>()
         val server = LanConfigServer(
+            requireSessionToken = false,
             keyStore = FakeCredentialStore(),
             port = 0,
             onOrderMagnet = { magnet, _ ->

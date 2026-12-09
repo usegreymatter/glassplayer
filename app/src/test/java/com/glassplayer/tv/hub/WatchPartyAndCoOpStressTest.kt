@@ -124,6 +124,7 @@ class WatchPartyAndCoOpStressTest {
         )
 
         val server = LanConfigServer(
+            requireSessionToken = false,
             keyStore = InMemoryStore(),
             port = 0,
             pickCatalogProvider = { catalog },

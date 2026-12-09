@@ -291,6 +291,7 @@ class HubE2eIntegrationTest {
         val store = InMemoryCredentialStore()
         val callbackCreds = AtomicReference<HubCredentials?>(null)
         val server = LanConfigServer(
+            requireSessionToken = false,
             keyStore = store,
             port = port,
             onConfigSaved = { callbackCreds.set(it) }
@@ -361,7 +362,7 @@ class HubE2eIntegrationTest {
             assertFalse(server.isRunning)
 
             // Rebind cleanly on the exact same port
-            val reboundServer = LanConfigServer(keyStore = store, port = port)
+            val reboundServer = LanConfigServer(requireSessionToken = false, keyStore = store, port = port)
             try {
                 reboundServer.start()
                 assertTrue(reboundServer.isRunning)
@@ -396,7 +397,7 @@ class HubE2eIntegrationTest {
         assertTrue("Expected to find adjacent free ports", blocker != null && occupiedPort > 0)
 
         val store = InMemoryCredentialStore()
-        val server = LanConfigServer(keyStore = store, port = occupiedPort)
+        val server = LanConfigServer(requireSessionToken = false, keyStore = store, port = occupiedPort)
         try {
             val startedUrl = server.start()
             val expectedPort = occupiedPort + 1
@@ -424,7 +425,7 @@ class HubE2eIntegrationTest {
         val store = InMemoryCredentialStore(
             HubCredentials(scraperBaseUrls = listOf("https://my-addon.example.com"))
         )
-        val server = LanConfigServer(keyStore = store, port = 0)
+        val server = LanConfigServer(requireSessionToken = false, keyStore = store, port = 0)
         try {
             server.start()
             val port = server.boundPort

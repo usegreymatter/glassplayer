@@ -188,6 +188,7 @@ class MainActivity : ComponentActivity() {
                             runCatching {
                                 LanConfigServer(
                                     keyStore = SecureKeyStore(applicationContext),
+                                    requireSessionToken = true,
                                     nowPlayingProvider = {
                                         val b = extBridgeRef.get() ?: return@LanConfigServer null
                                         NowPlayingSnapshot(
