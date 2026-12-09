@@ -148,7 +148,8 @@ fun MinimalGlassOverlay(
     onTranslateSubtitles: ((targetLang: String, onLoaded: (uri: String, label: String, lang: String) -> Unit) -> Unit)? = null,
     aiChapters: List<MediaChapter> = emptyList(),
     isGeneratingAiChapters: Boolean = false,
-    onGenerateAiChapters: (() -> Unit)? = null
+    onGenerateAiChapters: (() -> Unit)? = null,
+    watchPartyRoomCode: String? = null
 ) {
     var hudVisible by remember { mutableStateOf(true) }
     var activeSheet by remember { mutableStateOf(ActiveSheet.NONE) }
@@ -1309,6 +1310,39 @@ fun MinimalGlassOverlay(
                         )
                     }
                 }
+            }
+        }
+
+        // Subtle Watch Party status pill (top-right when HUD is visible)
+        AnimatedVisibility(
+            visible = !watchPartyRoomCode.isNullOrBlank() && hudVisible && activeSheet == ActiveSheet.NONE,
+            enter = fadeIn(),
+            exit = fadeOut(),
+            modifier = Modifier
+                .align(Alignment.TopEnd)
+                .padding(top = 36.dp, end = 48.dp)
+        ) {
+            Row(
+                modifier = Modifier
+                    .clip(RoundedCornerShape(999.dp))
+                    .background(Color(0xCC0A0C10))
+                    .border(1.dp, Color(0x557CE8A8), RoundedCornerShape(999.dp))
+                    .padding(horizontal = 14.dp, vertical = 7.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(7.dp)
+                        .clip(CircleShape)
+                        .background(Color(0xFF7CE8A8))
+                )
+                Text(
+                    text = "Watch Party · ${watchPartyRoomCode.orEmpty()}",
+                    color = Color.White,
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.SemiBold
+                )
             }
         }
 

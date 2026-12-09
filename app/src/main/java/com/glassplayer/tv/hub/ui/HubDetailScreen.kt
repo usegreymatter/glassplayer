@@ -157,9 +157,9 @@ fun HubDetailScreen(
     val context = LocalContext.current
     val backdropRequest = rememberOptimizedImageRequest(
         context = context,
-        url = meta.backdropUrl("w1280"),
-        widthDp = 960.dp,
-        heightDp = 370.dp,
+        url = meta.backdropUrl("w780"),
+        widthDp = 780.dp,
+        heightDp = 440.dp,
         highQuality = true
     )
     val detailPosterRequest = rememberOptimizedImageRequest(
@@ -263,7 +263,7 @@ fun HubDetailScreen(
                     Column(modifier = Modifier.weight(1f)) {
                         HubTitleLogoOrText(
                             title = meta.title,
-                            logoUrl = if (meta.logoPath != null) meta.logoUrl("w500") else null,
+                            logoUrl = if (meta.logoPath != null) meta.logoUrl("w300") else null,
                             maxWidth = 380.dp,
                             maxHeight = 82.dp,
                             fallbackFontSize = 34.sp,

@@ -108,7 +108,8 @@ fun AmbientScreensaverOverlay(
                 url = item.backdropUrl("w1280"),
                 widthDp = 1280.dp,
                 heightDp = 720.dp,
-                highQuality = true
+                highQuality = true,
+                crossfadeMs = 0
             )
             Box(modifier = Modifier.fillMaxSize()) {
                 if (req != null) {

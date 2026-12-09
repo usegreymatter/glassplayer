@@ -1170,13 +1170,7 @@ class HubViewModel(context: Context) {
                 if (!isActive) break
                 val imdbId = item.imdbId?.takeIf { it.isNotBlank() } ?: run {
                     if (!creds.hasTmdbKey) null
-                    else runCatching {
-                        if (item.mediaType.equals("tv", ignoreCase = true)) {
-                            tmdbClient.tvDetails(item.tmdbId, creds.watchRegion).meta.imdbId
-                        } else {
-                            tmdbClient.movieDetails(item.tmdbId, creds.watchRegion).meta.imdbId
-                        }
-                    }.getOrNull()
+                    else runCatching { tmdbClient.getImdbId(item.mediaType, item.tmdbId) }.getOrNull()
                 }
                 val checkedAt = System.currentTimeMillis()
                 if (imdbId.isNullOrBlank()) {
@@ -3203,9 +3197,18 @@ class HubViewModel(context: Context) {
         if (cloudOrderPollJob?.isActive == true) return
         cloudOrderPollJob = scope.launch {
             while (isActive) {
-                delay(5_000L)
+                val inPlayer = _currentRoute.value is HubRoute.Player
+                val onCloud = _currentRoute.value == HubRoute.Cloud
+                val pollIntervalMs = when {
+                    onCloud -> 5_000L
+                    inPlayer && trackedOrderingIds.isEmpty() -> 30_000L
+                    else -> 20_000L
+                }
+                delay(pollIntervalMs)
+                if (inPlayer && trackedOrderingIds.isEmpty()) continue
                 if (!withContext(Dispatchers.IO) { keyStore.getCredentials().hasRdAuth }) break
-                val list = runCatching { realDebridClient.getTorrents(limit = 50, forceRefresh = true) }.getOrNull() ?: continue
+                val limit = if (onCloud) 50 else 20
+                val list = runCatching { realDebridClient.getTorrents(limit = limit, forceRefresh = true) }.getOrNull() ?: continue
                 _cloudState.update { it.copy(torrents = list) }
 
                 val completedNow = trackedOrderingIds.filter { id ->

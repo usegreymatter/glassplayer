@@ -312,20 +312,21 @@ fun rememberOptimizedImageRequest(
     url: String?,
     widthDp: Dp,
     heightDp: Dp,
-    highQuality: Boolean = false
+    highQuality: Boolean = false,
+    crossfadeMs: Int = 120
 ): ImageRequest? {
     val density = LocalDensity.current
     val rawWidthPx = with(density) { widthDp.roundToPx().coerceAtLeast(1) }
     val rawHeightPx = with(density) { heightDp.roundToPx().coerceAtLeast(1) }
-    val widthPx = if (highQuality && rawWidthPx >= rawHeightPx) maxOf(rawWidthPx, 1280) else rawWidthPx
-    val heightPx = if (highQuality && rawWidthPx >= rawHeightPx) maxOf(rawHeightPx, 720) else rawHeightPx
-    return remember(context, url, widthPx, heightPx, highQuality) {
+    val widthPx = if (highQuality && rawWidthPx >= rawHeightPx) maxOf(rawWidthPx, 960) else rawWidthPx
+    val heightPx = if (highQuality && rawWidthPx >= rawHeightPx) maxOf(rawHeightPx, 540) else rawHeightPx
+    return remember(context, url, widthPx, heightPx, highQuality, crossfadeMs) {
         url?.takeIf { it.isNotBlank() }?.let { validUrl ->
             ImageRequest.Builder(context)
                 .data(validUrl)
                 .size(widthPx, heightPx)
                 .allowRgb565(!highQuality)
-                .crossfade(120)
+                .crossfade(crossfadeMs)
                 .memoryCachePolicy(CachePolicy.ENABLED)
                 .diskCachePolicy(CachePolicy.ENABLED)
                 .build()
@@ -349,13 +350,17 @@ fun HubTitleLogoOrText(
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
+    val density = LocalDensity.current
+    val maxWidthPx = with(density) { maxWidth.roundToPx().coerceAtLeast(1) }
+    val maxHeightPx = with(density) { maxHeight.roundToPx().coerceAtLeast(1) }
     var logoFailed by remember(logoUrl) { mutableStateOf(false) }
-    val logoRequest = remember(context, logoUrl) {
+    val logoRequest = remember(context, logoUrl, maxWidthPx, maxHeightPx) {
         logoUrl?.takeIf { it.isNotBlank() }?.let { validUrl ->
             ImageRequest.Builder(context)
                 .data(validUrl)
+                .size(maxWidthPx, maxHeightPx)
                 .allowRgb565(false)
-                .crossfade(180)
+                .crossfade(140)
                 .memoryCachePolicy(CachePolicy.ENABLED)
                 .diskCachePolicy(CachePolicy.ENABLED)
                 .build()

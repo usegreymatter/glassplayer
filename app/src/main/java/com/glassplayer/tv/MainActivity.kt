@@ -893,7 +893,8 @@ class MainActivity : ComponentActivity() {
                 onTranslateSubtitles = onTranslateSubtitles,
                 aiChapters = aiChapters,
                 isGeneratingAiChapters = isGeneratingAiChapters,
-                onGenerateAiChapters = onGenerateAiChapters
+                onGenerateAiChapters = onGenerateAiChapters,
+                watchPartyRoomCode = activeHubViewModel?.watchPartyState?.collectAsState()?.value?.roomCode
             )
         }
     }

@@ -157,7 +157,8 @@ class WatchPartyClient(
         private const val ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
         private val random = SecureRandom()
 
-        fun defaultClient(): OkHttpClient = OkHttpClient.Builder()
+        fun defaultClient(): OkHttpClient = HubHttpClient.newBuilder()
+            .cache(null)
             .connectTimeout(10, TimeUnit.SECONDS)
             .readTimeout(0, TimeUnit.SECONDS) // Long-lived streaming SSE
             .writeTimeout(10, TimeUnit.SECONDS)

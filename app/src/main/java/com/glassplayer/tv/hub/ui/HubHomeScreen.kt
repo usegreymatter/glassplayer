@@ -194,7 +194,7 @@ fun HubHomeScreen(
     val isEmptyCatalog = state.trendingMovies.isEmpty() && state.trendingShows.isEmpty()
 
     val context = LocalContext.current
-    val heroBackdropUrl = hero?.backdropUrl("w1280")
+    val heroBackdropUrl = hero?.backdropUrl("w780")
 
     Box(
         modifier = Modifier
@@ -220,9 +220,10 @@ fun HubHomeScreen(
             val backdropRequest = rememberOptimizedImageRequest(
                 context = context,
                 url = backdropUrl,
-                widthDp = 960.dp,
-                heightDp = 380.dp,
-                highQuality = true
+                widthDp = 780.dp,
+                heightDp = 440.dp,
+                highQuality = true,
+                crossfadeMs = 0
             )
             if (backdropRequest != null) {
                 AsyncImage(
@@ -1291,7 +1292,7 @@ private fun HeroSpotlightSection(
     ) {
         HubTitleLogoOrText(
             title = meta.title,
-            logoUrl = if (meta.logoPath != null) meta.logoUrl("w500") else null,
+            logoUrl = if (meta.logoPath != null) meta.logoUrl("w300") else null,
             maxWidth = 340.dp,
             maxHeight = 66.dp,
             fallbackFontSize = 32.sp,

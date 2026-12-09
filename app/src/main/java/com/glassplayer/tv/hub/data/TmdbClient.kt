@@ -177,6 +177,11 @@ class TmdbClient(
         val latestAiredEpisode = if (lastEpObj != null && lastEpObj.has("episode_number") && !lastEpObj.isNull("episode_number")) {
             lastEpObj.optInt("episode_number", -1).takeIf { it > 0 }
         } else null
+        if (latestAiredSeason != null && latestAiredEpisode != null) {
+            synchronized(latestAiredCache) {
+                latestAiredCache[tmdbId] = latestAiredSeason to latestAiredEpisode
+            }
+        }
         MediaDetailsResult(
             meta = meta,
             recommendations = recs,
@@ -228,12 +233,33 @@ class TmdbClient(
         }.getOrNull()
     }
 
-    suspend fun getLatestAiredEpisode(tvTmdbId: Int): Pair<Int, Int>? {
-        if (tvTmdbId <= 0) return null
-        val details = runCatching { tvDetails(tvTmdbId) }.getOrNull() ?: return null
-        val season = details.latestAiredSeason ?: return null
-        val episode = details.latestAiredEpisode ?: return null
-        return season to episode
+    private val latestAiredCache = object : LinkedHashMap<Int, Pair<Int, Int>>(64, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<Int, Pair<Int, Int>>?): Boolean = size > 64
+    }
+
+    suspend fun getLatestAiredEpisode(tvTmdbId: Int): Pair<Int, Int>? = withContext(Dispatchers.IO) {
+        if (tvTmdbId <= 0) return@withContext null
+        synchronized(latestAiredCache) { latestAiredCache[tvTmdbId] }?.let { return@withContext it }
+        runCatching {
+            // Lightweight base /tv/{id} (~4 KB) instead of full append_to_response (~250 KB)
+            val json = getJson("/tv/$tvTmdbId")
+            val lastEp = json.optJSONObject("last_episode_to_air") ?: return@runCatching null
+            val season = lastEp.optInt("season_number", 0).takeIf { it > 0 } ?: return@runCatching null
+            val episode = lastEp.optInt("episode_number", 0).takeIf { it > 0 } ?: return@runCatching null
+            val pair = season to episode
+            synchronized(latestAiredCache) { latestAiredCache[tvTmdbId] = pair }
+            pair
+        }.getOrNull()
+    }
+
+    suspend fun getImdbId(mediaType: String, tmdbId: Int): String? = withContext(Dispatchers.IO) {
+        if (tmdbId <= 0) return@withContext null
+        val type = if (mediaType.equals("tv", ignoreCase = true)) "tv" else "movie"
+        runCatching {
+            // Tiny /external_ids payload (<200 bytes) instead of full details
+            val json = getJson("/$type/$tmdbId/external_ids")
+            json.optString("imdb_id").trim().takeIf { it.startsWith("tt") }
+        }.getOrNull()
     }
 
     suspend fun getPersonCredits(personId: Int): List<MediaItemMeta> = withContext(Dispatchers.IO) {

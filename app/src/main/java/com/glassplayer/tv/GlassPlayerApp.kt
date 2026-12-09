@@ -27,9 +27,10 @@ class GlassPlayerApp : Application(), SingletonImageLoader.Factory {
     }
 
     override fun newImageLoader(context: PlatformContext): ImageLoader {
-        val okHttp = OkHttpClient.Builder()
+        // Derive from HubHttpClient so Coil shares the single global HTTP/2 ConnectionPool & Dispatcher
+        val okHttp = HubHttpClient.newBuilder()
+            .cache(null) // Coil manages its own 100 MiB disk cache
             .protocols(listOf(Protocol.HTTP_2, Protocol.HTTP_1_1))
-            .connectionPool(HubHttpClient.connectionPool)
             .connectTimeout(10, TimeUnit.SECONDS)
             .readTimeout(15, TimeUnit.SECONDS)
             .callTimeout(20, TimeUnit.SECONDS)

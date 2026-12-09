@@ -17,7 +17,8 @@ import java.util.concurrent.TimeUnit
 object SmartHomeWebhook {
 
     private val client: OkHttpClient by lazy {
-        OkHttpClient.Builder()
+        HubHttpClient.newBuilder()
+            .cache(null)
             .connectTimeout(4, TimeUnit.SECONDS)
             .readTimeout(4, TimeUnit.SECONDS)
             .writeTimeout(4, TimeUnit.SECONDS)
