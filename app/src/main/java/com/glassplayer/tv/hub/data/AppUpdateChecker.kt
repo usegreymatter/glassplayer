@@ -79,7 +79,7 @@ class AppUpdateChecker(
                     val asset = assets.optJSONObject(i) ?: continue
                     val name = asset.optString("name").trim()
                     val downloadUrl = asset.optString("browser_download_url").trim()
-                    if (name.endsWith(".apk", ignoreCase = true) && downloadUrl.startsWith("http")) {
+                    if (name.endsWith(".apk", ignoreCase = true) && isTrustedApkUrl(downloadUrl, releaseApiUrl)) {
                         apkUrl = downloadUrl
                         break
                     }
@@ -167,6 +167,16 @@ class AppUpdateChecker(
     companion object {
         const val DEFAULT_RELEASE_API_URL = "https://api.github.com/repos/usegreymatter/glassplayer/releases/latest"
         const val DEFAULT_CACHE_TTL_MS = 12L * 60L * 60L * 1000L // 12 hours
+
+        fun isTrustedApkUrl(downloadUrl: String, apiUrl: String = DEFAULT_RELEASE_API_URL): Boolean {
+            val lower = downloadUrl.trim().lowercase()
+            if (lower.startsWith("https://github.com/usegreymatter/glassplayer/")) return true
+            if (lower.startsWith("https://objects.githubusercontent.com/")) return true
+            // Allow loopback URLs strictly when the release API itself is loopback (local unit tests)
+            val apiLower = apiUrl.trim().lowercase()
+            val isLocalTestApi = apiLower.startsWith("http://127.0.0.1:") || apiLower.startsWith("http://localhost:")
+            return isLocalTestApi && (lower.startsWith("http://127.0.0.1:") || lower.startsWith("http://localhost:"))
+        }
 
         fun normalizeVersion(raw: String): String =
             raw.trim().removePrefix("v").removePrefix("V").trim()

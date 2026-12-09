@@ -522,6 +522,99 @@ class LanConfigServer(
                             syncJson.toString()
                         )
                     }
+                    method == "GET" && path == "/api/export-setup" -> {
+                        val includeKeys = queryParamsForAuth["includeKeys"] == "1" ||
+                            queryParamsForAuth["includeKeys"].equals("true", ignoreCase = true)
+                        val creds = keyStore.getCredentials()
+                        val scraperArray = JSONArray()
+                        creds.scraperBaseUrls.forEach { scraperArray.put(it) }
+                        val backupJson = JSONObject()
+                            .put("schema", "glassplayer-setup-v1")
+                            .put("scraperUrls", scraperArray)
+                            .put("watchRegion", creds.watchRegion)
+                            .put("preferredSubtitleLang", creds.preferredSubtitleLang)
+                            .put("preferredAudioLang", creds.preferredAudioLang)
+                            .put("tvSupportsDolbyVision", creds.tvSupportsDolbyVision)
+                            .put("homeCacheUrl", creds.homeCacheServerUrl)
+                            .put("smartLightsWebhook", creds.smartLightsWebhookUrl)
+                            .put("watchPartyRelay", creds.watchPartyRelayUrl)
+                        if (includeKeys) {
+                            creds.rdAccessToken?.takeIf { it.isNotBlank() }?.let { backupJson.put("rdApiKey", it) }
+                            creds.tmdbApiKey?.takeIf { it.isNotBlank() }?.let { backupJson.put("tmdbKey", it) }
+                            creds.openAiApiKey?.takeIf { it.isNotBlank() }?.let { backupJson.put("openAiKey", it) }
+                            creds.subdlApiKey?.takeIf { it.isNotBlank() }?.let { backupJson.put("subdlKey", it) }
+                            creds.openSubtitlesApiKey?.takeIf { it.isNotBlank() }?.let { backupJson.put("openSubtitlesKey", it) }
+                        }
+                        writeResponse(
+                            output,
+                            200,
+                            "OK",
+                            "application/json; charset=utf-8",
+                            backupJson.toString(2)
+                        )
+                    }
+                    method == "POST" && path == "/api/import-setup" -> {
+                        val body = readBody(input, headers)
+                        val json = runCatching { JSONObject(body) }.getOrNull()
+                        if (json == null || json.optString("schema") != "glassplayer-setup-v1") {
+                            writeResponse(
+                                output,
+                                400,
+                                "Bad Request",
+                                "application/json; charset=utf-8",
+                                """{"ok":false,"message":"Invalid GlassPlayer backup file."}"""
+                            )
+                        } else {
+                            val scraperUrls = if (json.has("scraperUrls")) {
+                                val arr = json.optJSONArray("scraperUrls")
+                                buildList {
+                                    if (arr != null) {
+                                        for (i in 0 until arr.length()) {
+                                            val u = StreamScraperClient.normalizeBaseUrl(arr.optString(i))
+                                            if (u.startsWith("http://") || u.startsWith("https://")) add(u)
+                                        }
+                                    }
+                                }.distinct()
+                            } else null
+
+                            json.optString("rdApiKey").trim().takeIf { it.isNotEmpty() }?.let {
+                                keyStore.setRdApiKey(it)
+                            }
+                            keyStore.updateFromLanConfig(
+                                openAiKey = json.optString("openAiKey").trim().takeIf { it.isNotEmpty() },
+                                tmdbKey = json.optString("tmdbKey").trim().takeIf { it.isNotEmpty() },
+                                subdlKey = json.optString("subdlKey").trim().takeIf { it.isNotEmpty() },
+                                openSubtitlesKey = json.optString("openSubtitlesKey").trim().takeIf { it.isNotEmpty() },
+                                scraperUrls = scraperUrls,
+                                watchRegion = json.optString("watchRegion").trim().takeIf { it.isNotEmpty() }
+                            )
+                            keyStore.updateExtendedLanConfig(
+                                preferredSubtitleLang = json.optString("preferredSubtitleLang").trim().takeIf { it.isNotEmpty() },
+                                tvSupportsDolbyVision = if (json.has("tvSupportsDolbyVision")) json.optBoolean("tvSupportsDolbyVision") else null
+                            )
+                            json.optString("preferredAudioLang").trim().takeIf { it.isNotEmpty() }?.let {
+                                keyStore.setPreferredAudioLang(it)
+                            }
+                            if (json.has("homeCacheUrl")) {
+                                keyStore.setHomeCacheServerUrl(json.optString("homeCacheUrl").trim())
+                            }
+                            if (json.has("smartLightsWebhook")) {
+                                keyStore.setSmartLightsWebhookUrl(json.optString("smartLightsWebhook").trim())
+                            }
+                            if (json.has("watchPartyRelay")) {
+                                keyStore.setWatchPartyRelayUrl(json.optString("watchPartyRelay").trim())
+                            }
+                            val updated = keyStore.getCredentials()
+                            onConfigSaved?.invoke(updated)
+                            writeResponse(
+                                output,
+                                200,
+                                "OK",
+                                "application/json; charset=utf-8",
+                                """{"ok":true,"message":"Setup restored to this TV."}"""
+                            )
+                        }
+                    }
                     method == "POST" && path == "/api/remote-cmd" -> {
                         val body = readBody(input, headers)
                         val contentType = headers["content-type"].orEmpty().lowercase()
@@ -729,6 +822,51 @@ class LanConfigServer(
 
                   <button type="submit">Save to TV</button>
                 </form>
+
+                <details style="margin-top:16px;padding:12px;border-radius:12px;background:rgba(255,255,255,0.03);border:1px solid rgba(255,255,255,0.09);">
+                  <summary style="cursor:pointer;font-size:13px;font-weight:600;color:#c7d0dd;">Clone to Another TV (Backup &amp; Restore)</summary>
+                  <p class="hint" style="margin:8px 0 10px;">Export your addons &amp; preferences to set up a 2nd TV in 10 seconds.</p>
+                  <div class="check-row" style="margin-bottom:10px;">
+                    <input type="checkbox" id="backup_include_keys">
+                    <label for="backup_include_keys">Include API keys (only for your own 2nd TV)</label>
+                  </div>
+                  <div style="display:flex;gap:8px;flex-wrap:wrap;">
+                    <button type="button" onclick="downloadBackup()" style="flex:1;margin-top:0;background:#1f2937;">Download Backup</button>
+                    <button type="button" onclick="document.getElementById('backup_file').click()" style="flex:1;margin-top:0;background:#1f2937;">Restore Backup</button>
+                  </div>
+                  <input type="file" id="backup_file" accept=".json,application/json" style="display:none" onchange="restoreBackup(this)">
+                  <div id="backup_status" class="hint" style="margin-top:8px;"></div>
+                </details>
+                <script>
+                  function downloadBackup() {
+                    var inc = document.getElementById('backup_include_keys').checked ? '1' : '0';
+                    var st = document.getElementById('backup_status');
+                    fetch('/api/export-setup?includeKeys=' + inc)
+                      .then(function(r) { if (!r.ok) throw new Error('Scan the TV QR code first.'); return r.text(); })
+                      .then(function(txt) {
+                        var a = document.createElement('a');
+                        a.href = 'data:application/json;charset=utf-8,' + encodeURIComponent(txt);
+                        a.download = 'glassplayer-setup.json';
+                        a.click();
+                        st.textContent = 'Backup downloaded.';
+                      })
+                      .catch(function(e) { st.textContent = e.message; });
+                  }
+                  function restoreBackup(input) {
+                    var file = input.files && input.files[0];
+                    if (!file) return;
+                    var st = document.getElementById('backup_status');
+                    file.text().then(function(txt) {
+                      return fetch('/api/import-setup', {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: txt
+                      });
+                    }).then(function(r) { return r.json(); })
+                      .then(function(j) { st.textContent = j.message || (j.ok ? 'Restored!' : 'Failed.'); })
+                      .catch(function() { st.textContent = 'Restore failed. Scan the TV QR code first.'; });
+                  }
+                </script>
                 <p class="hint">Keys are encrypted locally on your TV using Android Keystore AES-GCM.</p>
               </div>
             </body>

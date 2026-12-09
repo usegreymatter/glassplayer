@@ -2,9 +2,9 @@
 
 **A standalone, minimalist 4K HDR Android TV & Google TV media player with Bring-Your-Own Cloud (Real-Debrid) & Addon support.**
 
-`v4.3.1` · `minSdk 26` · Kotlin + Jetpack Compose · MIT licensed
+`v4.5.0` · `minSdk 26` · Kotlin + Jetpack Compose · MIT licensed
 
-> **New here?** Follow the **[Illustrated 90-Second Beginner's Setup Guide](docs/SETUP_GUIDE.md)** (baby steps for Downloader install, Real-Debrid prepaid pass with zero auto-renewal, free TMDB key, and Phone QR setup — zero TV-remote typing).
+> **New here?** Open the **[GlassPlayer Setup Page](https://usegreymatter.github.io/glassplayer)** or follow the **[Illustrated 90-Second Beginner's Setup Guide](docs/SETUP_GUIDE.md)** (baby steps for Downloader install, Real-Debrid prepaid pass with zero auto-renewal, free TMDB key, and Phone QR setup — zero TV-remote typing).
 
 | Step 1 · Real-Debrid Pass | Step 2 · Free TMDB Key | Step 3 · Scan QR & Watch |
 | :---: | :---: | :---: |
@@ -14,8 +14,11 @@
 >
 > **TMDB Attribution:** This product uses the TMDB API but is not endorsed or certified by TMDB.
 
-## Highlights in v4.3.1 — Universal TV & Minimalist Edition
+## Highlights in v4.5.0 — Hardened Security, 10-Second TV Cloning & Shareable Setup Page
 
+- **Secure-by-Default Phone QR Setup:** Scanning the TV's QR code automatically sets a secure `HttpOnly; SameSite=Strict` session cookie for all pages (`/`, `/play`, `/remote`, `/pick`, `/order`). *(Note: opening the bare `http://<tv-ip>:8765` URL without scanning the TV's QR token lets you view the page, but saving changes or accessing `/api/*` requires the QR session token.)*
+- **Clone to Another TV (Backup & Restore):** Export your addons and preferences (`glassplayer-setup.json`, with optional opt-in for API keys) right from the Phone Setup page and restore onto a second TV in 10 seconds.
+- **Hardened 1-Click Auto-Updater:** Verifies official HTTPS GitHub Release download hosts before downloading APK updates.
 - **Minimalist Left Icon Rail & 4 True Themes:** Switch live between **Pure OLED**, **Minimal Glass**, **Warm Cinema**, and **Daylight Paper** (glare-free light mode with WCAG 2.1 contrast + optional **Auto Day/Night**) and **Left Rail / Top Bar** layouts.
 - **Universal Any-Display Support:** Auto-detects **Dolby Vision**, **HDR10+**, or **SDR** via `Display.HdrCapabilities`, auto-scales Coil & Media3/MPV memory for **2 GB sticks → 4 GB+ boxes**, and adapts grids (`3 / 4 / 5` columns) across phones, tablets, ultrawides & TVs.
 - **Official Transparent TMDB Logos & Cinema Clarity:** Renders official transparent movie/TV logos on Home Hero & Detail, plus MPV GPU shadow debanding (`deband=yes`) and **Cinema Clarity (`Off · Subtle · Crisp`)**.

@@ -1,0 +1,182 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>GlassPlayer — Minimalist 4K HDR Media Player for Google TV &amp; Android TV</title>
+  <meta name="description" content="Open-source, minimalist 4K HDR10+ media player for Google TV, Android TV, and Fire TV with Real-Debrid, Phone QR setup, and 2-House Watch Party.">
+  <style>
+    :root {
+      color-scheme: dark;
+      --bg: #07090d;
+      --surface: #11151d;
+      --border: rgba(255, 255, 255, 0.10);
+      --text: #f3f6fb;
+      --muted: #98a2b3;
+      --accent: #3b82f6;
+      --accent-soft: rgba(59, 130, 246, 0.16);
+      --ok: #22c55e;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: -apple-system, BlinkMacSystemFont, "Inter", "Segoe UI", Roboto, sans-serif;
+      background: radial-gradient(1200px 600px at 50% -10%, rgba(59,130,246,0.16), transparent 60%), var(--bg);
+      color: var(--text);
+      line-height: 1.55;
+    }
+    .wrap { max-width: 980px; margin: 0 auto; padding: 48px 20px 80px; }
+    .pill {
+      display: inline-block; padding: 6px 14px; border-radius: 999px;
+      background: var(--accent-soft); border: 1px solid rgba(59,130,246,0.35);
+      color: #93c5fd; font-size: 13px; font-weight: 600; letter-spacing: 0.02em;
+    }
+    header { text-align: center; padding: 24px 0 40px; }
+    h1 { font-size: clamp(34px, 6vw, 56px); line-height: 1.08; margin: 18px 0 14px; letter-spacing: -0.03em; }
+    .sub { max-width: 640px; margin: 0 auto 28px; color: var(--muted); font-size: 18px; }
+    .cta-row { display: flex; gap: 12px; justify-content: center; flex-wrap: wrap; }
+    .btn {
+      display: inline-flex; align-items: center; gap: 8px;
+      padding: 14px 24px; border-radius: 14px; font-weight: 600; font-size: 15px;
+      text-decoration: none; transition: transform 0.15s ease, opacity 0.15s ease;
+    }
+    .btn:hover { transform: translateY(-1px); opacity: 0.94; }
+    .btn-primary { background: #fff; color: #07090d; }
+    .btn-secondary { background: var(--surface); color: var(--text); border: 1px solid var(--border); }
+    .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 16px; margin: 36px 0; }
+    .card {
+      background: var(--surface); border: 1px solid var(--border);
+      border-radius: 18px; padding: 20px;
+    }
+    .card h3 { margin: 0 0 6px; font-size: 17px; }
+    .card p { margin: 0; color: var(--muted); font-size: 14px; }
+    h2 { font-size: 28px; letter-spacing: -0.02em; margin: 56px 0 10px; }
+    .steps { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 20px; margin-top: 22px; }
+    .step {
+      background: var(--surface); border: 1px solid var(--border);
+      border-radius: 18px; overflow: hidden;
+    }
+    .step img { width: 100%; display: block; aspect-ratio: 16/9; object-fit: cover; background: #000; }
+    .step-body { padding: 16px 18px 20px; }
+    .step-num { color: #60a5fa; font-size: 12px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.08em; }
+    .step h3 { margin: 4px 0 6px; font-size: 17px; }
+    .step p { margin: 0; color: var(--muted); font-size: 14px; }
+    .callout {
+      margin-top: 44px; padding: 20px 22px; border-radius: 16px;
+      background: rgba(34, 197, 94, 0.08); border: 1px solid rgba(34, 197, 94, 0.28);
+      font-size: 14px; color: #d1fae5;
+    }
+    footer {
+      margin-top: 64px; padding-top: 24px; border-top: 1px solid var(--border);
+      display: flex; justify-content: space-between; flex-wrap: wrap; gap: 12px;
+      color: var(--muted); font-size: 13px;
+    }
+    footer a { color: var(--text); text-decoration: none; }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <header>
+      <span class="pill">GlassPlayer v4.5 · Open Source · Zero Ads</span>
+      <h1>Minimalist 4K HDR Cinema for Your TV</h1>
+      <p class="sub">
+        A fast, clean Android TV, Google TV &amp; Fire TV media player with true 23.976 Hz HDR10+/Dolby Vision playback,
+        90-second Phone QR setup, and 2-House Watch Party.
+      </p>
+      <div class="cta-row">
+        <a class="btn btn-primary" href="https://github.com/usegreymatter/glassplayer/releases/latest">Download Latest APK</a>
+        <a class="btn btn-secondary" href="#setup">90-Second Visual Setup</a>
+        <a class="btn btn-secondary" href="https://github.com/usegreymatter/glassplayer">View on GitHub</a>
+      </div>
+    </header>
+
+    <section class="grid">
+      <div class="card">
+        <h3>True 4K HDR &amp; 24p Matching</h3>
+        <p>Hardware Media3 overlay with automatic HDR10+ / Dolby Vision / SDR detection and automatic libmpv fallback.</p>
+      </div>
+      <div class="card">
+        <h3>Zero TV-Remote Typing</h3>
+        <p>Scan one QR code on your TV to paste your Real-Debrid key, free TMDB key, addons, or clone settings to a 2nd TV.</p>
+      </div>
+      <div class="card">
+        <h3>2-House Online Watch Party</h3>
+        <p>Share an 8-character room code to sync Play, Pause, and Seek live with friends in another house — no account needed.</p>
+      </div>
+      <div class="card">
+        <h3>1-Click In-App Updates</h3>
+        <p>After your first install, GlassPlayer checks GitHub Releases automatically and updates with one click on your TV remote.</p>
+      </div>
+    </section>
+
+    <section id="setup">
+      <h2>90-Second Beginner's Setup</h2>
+      <p style="color:var(--muted);margin:0;">Works on Google TV Streamer, Nvidia Shield, Onn 4K, Chromecast with Google TV, and Amazon Fire TV.</p>
+      <div class="steps">
+        <article class="step">
+          <img src="setup/step0_install.jpg" alt="Install GlassPlayer via Downloader app" loading="lazy">
+          <div class="step-body">
+            <div class="step-num">Step 0 · Install</div>
+            <h3>Install with Downloader</h3>
+            <p>Install the free <strong>Downloader</strong> app from Google Play or Amazon Appstore and open <code>github.com/usegreymatter/glassplayer/releases/latest</code>.</p>
+          </div>
+        </article>
+        <article class="step">
+          <img src="setup/step1a_real_debrid_payment.jpg" alt="Real-Debrid prepaid pass" loading="lazy">
+          <div class="step-body">
+            <div class="step-num">Step 1A · Cloud Pass</div>
+            <h3>Prepaid Real-Debrid Pass (~$3/mo)</h3>
+            <p>Create an account at <code>real-debrid.com</code> and pick a one-time prepaid pass (30, 90, or 180 days — zero auto-renewal).</p>
+          </div>
+        </article>
+        <article class="step">
+          <img src="setup/step1b_real_debrid_key.jpg" alt="Copy Real-Debrid API key" loading="lazy">
+          <div class="step-body">
+            <div class="step-num">Step 1B · API Key</div>
+            <h3>Copy Your Private Key</h3>
+            <p>Open <code>real-debrid.com/apitoken</code> on your phone and tap <strong>Copy</strong>.</p>
+          </div>
+        </article>
+        <article class="step">
+          <img src="setup/step2_tmdb_key.jpg" alt="Free TMDB API key" loading="lazy">
+          <div class="step-body">
+            <div class="step-num">Step 2 · Posters &amp; Info</div>
+            <h3>Grab a Free TMDB Key</h3>
+            <p>Create a free account at <code>themoviedb.org</code> to get movie posters, logos, trailers, and cast info.</p>
+          </div>
+        </article>
+        <article class="step">
+          <img src="setup/step3_qr_setup.jpg" alt="Scan QR code on TV" loading="lazy">
+          <div class="step-body">
+            <div class="step-num">Step 3 · Scan QR</div>
+            <h3>Paste From Your Phone</h3>
+            <p>Scan the QR code in GlassPlayer Settings, paste your keys &amp; addon URL, and tap <strong>Save to TV</strong>.</p>
+          </div>
+        </article>
+        <article class="step">
+          <img src="setup/step4_ready_4k.jpg" alt="Ready to watch 4K HDR" loading="lazy">
+          <div class="step-body">
+            <div class="step-num">Step 4 · Done!</div>
+            <h3>Press Play in 4K HDR</h3>
+            <p>All keys stay encrypted locally on your TV. Use <strong>Clone to Another TV</strong> anytime to copy your setup in 10 seconds.</p>
+          </div>
+        </article>
+      </div>
+    </section>
+
+    <div class="callout">
+      <strong>Clean-Shell Notice:</strong> GlassPlayer is an open-source media player. It does not host, index, or provide media content.
+      Your API keys are stored only on your own TV using Android Keystore AES-GCM encryption.
+    </div>
+
+    <footer>
+      <span>GlassPlayer · MIT License · TMDB API used but not endorsed by TMDB</span>
+      <span style="display:flex;gap:16px;">
+        <a href="SETUP_GUIDE.md">Full Setup Guide</a>
+        <a href="PRIVACY_POLICY.md">Privacy Policy</a>
+        <a href="https://github.com/usegreymatter/glassplayer/releases/latest">Releases</a>
+      </span>
+    </footer>
+  </div>
+</body>
+</html>
