@@ -20,7 +20,8 @@ import java.util.concurrent.TimeUnit
 class TmdbClient(
     private val apiKeyProvider: () -> String?,
     private val baseUrl: String = BASE_URL,
-    httpClient: OkHttpClient? = null
+    httpClient: OkHttpClient? = null,
+    cinemetaBaseUrl: String = CinemetaFallback.DEFAULT_BASE_URL
 ) {
     constructor(keyStore: SecureKeyStore) : this({ keyStore.getTmdbApiKey() })
 
@@ -30,6 +31,10 @@ class TmdbClient(
         .readTimeout(READ_TIMEOUT_MS.toLong(), TimeUnit.MILLISECONDS)
         .callTimeout(CALL_TIMEOUT_MS.toLong(), TimeUnit.MILLISECONDS)
         .build()
+
+    private val cinemeta = CinemetaFallback(baseUrl = cinemetaBaseUrl, client = client)
+
+    private fun hasApiKey(): Boolean = !apiKeyProvider()?.trim().isNullOrEmpty()
 
     private data class CacheEntry(val body: String, val storedAtMs: Long)
     private data class LogoCacheEntry(val logoPath: String?)
@@ -65,6 +70,13 @@ class TmdbClient(
             "movie", "tv", "all" -> mediaType.lowercase()
             else -> "all"
         }
+        if (!hasApiKey()) {
+            return@withContext if (safeType == "all") {
+                cinemeta.trending("movie").take(15) + cinemeta.trending("tv").take(15)
+            } else {
+                cinemeta.trending(safeType)
+            }
+        }
         val safeWindow = if (timeWindow.equals("day", ignoreCase = true)) "day" else "week"
         val params = linkedMapOf("page" to page.coerceAtLeast(1).toString())
         if (kidsMode) {
@@ -84,6 +96,9 @@ class TmdbClient(
         kidsMode: Boolean = false
     ): List<MediaItemMeta> = withContext(Dispatchers.IO) {
         val safeType = if (mediaType.equals("tv", ignoreCase = true)) "tv" else "movie"
+        if (!hasApiKey()) {
+            return@withContext cinemeta.trending(safeType)
+        }
         val safePage = page.coerceAtLeast(1)
         if (kidsMode && safeType == "movie") {
             val params = linkedMapOf(
@@ -116,6 +131,9 @@ class TmdbClient(
         tmdbId: Int,
         watchRegion: String = "US"
     ): MediaDetailsResult = withContext(Dispatchers.IO) {
+        if (!hasApiKey() || tmdbId < 0) {
+            return@withContext cinemeta.details("movie", tmdbId)
+        }
         val json = getJson(
             "/movie/$tmdbId",
             mapOf(
@@ -152,6 +170,9 @@ class TmdbClient(
         tmdbId: Int,
         watchRegion: String = "US"
     ): MediaDetailsResult = withContext(Dispatchers.IO) {
+        if (!hasApiKey() || tmdbId < 0) {
+            return@withContext cinemeta.details("tv", tmdbId)
+        }
         val json = getJson(
             "/tv/$tmdbId",
             mapOf(
@@ -197,7 +218,7 @@ class TmdbClient(
     }
 
     suspend fun fetchLogoPath(mediaType: String, tmdbId: Int): String? {
-        if (tmdbId <= 0) return null
+        if (tmdbId <= 0 || !hasApiKey()) return null
         val safeType = if (mediaType.equals("tv", ignoreCase = true)) "tv" else "movie"
         val cacheKey = "$safeType:$tmdbId"
         synchronized(logoCache) {
@@ -253,7 +274,8 @@ class TmdbClient(
     }
 
     suspend fun getImdbId(mediaType: String, tmdbId: Int): String? = withContext(Dispatchers.IO) {
-        if (tmdbId <= 0) return@withContext null
+        if (tmdbId < 0) return@withContext cinemeta.resolveImdbId(tmdbId)
+        if (tmdbId == 0 || !hasApiKey()) return@withContext null
         val type = if (mediaType.equals("tv", ignoreCase = true)) "tv" else "movie"
         runCatching {
             // Tiny /external_ids payload (<200 bytes) instead of full details
@@ -318,6 +340,9 @@ class TmdbClient(
         tvTmdbId: Int,
         seasonNumber: Int
     ): List<TvEpisodeMeta> = withContext(Dispatchers.IO) {
+        if (!hasApiKey() || tvTmdbId < 0) {
+            return@withContext cinemeta.seasonEpisodes(tvTmdbId, seasonNumber)
+        }
         val json = getJson("/tv/$tvTmdbId/season/$seasonNumber")
         val arr = json.optJSONArray("episodes") ?: return@withContext emptyList()
         buildList(arr.length()) {
@@ -347,6 +372,9 @@ class TmdbClient(
     ): List<MediaItemMeta> = withContext(Dispatchers.IO) {
         val clean = query.trim()
         if (clean.isEmpty()) return@withContext emptyList()
+        if (!hasApiKey()) {
+            return@withContext cinemeta.search(clean)
+        }
         val json = getJson(
             "/search/multi",
             mapOf(
@@ -375,6 +403,9 @@ class TmdbClient(
         kidsMode: Boolean = false
     ): List<MediaItemMeta> = withContext(Dispatchers.IO) {
         val safeType = if (mediaType.equals("tv", ignoreCase = true)) "tv" else "movie"
+        if (!hasApiKey()) {
+            return@withContext cinemeta.trending(safeType)
+        }
         val resolvedGenres = resolveGenresParam(withGenres, genreId, genreName, safeType)
         val params = linkedMapOf(
             "sort_by" to sortBy,

@@ -1402,17 +1402,6 @@ class HubViewModel(context: Context) {
                 }
             }
 
-            if (!creds.hasTmdbKey) {
-                _homeState.update {
-                    it.copy(
-                        isLoadingHome = false,
-                        hasNetworkError = false,
-                        errorMessage = null
-                    )
-                }
-                return@launch
-            }
-
             _homeState.update { it.copy(isLoadingHome = true, hasNetworkError = false, errorMessage = null) }
             try {
                 val moviesDeferred = async(Dispatchers.IO) { tmdbClient.trending("movie", "week", kidsMode = isKids) }
@@ -1790,12 +1779,6 @@ class HubViewModel(context: Context) {
             _searchState.update { it.copy(results = emptyList(), isSearching = false) }
             return
         }
-        if (!keyStore.getCredentials().hasTmdbKey) {
-            _searchState.update {
-                it.copy(isSearching = false, errorMessage = "Add a TMDB API key in Settings to search.")
-            }
-            return
-        }
         searchJob = scope.launch {
             delay(320)
             _searchState.update { it.copy(isSearching = true, errorMessage = null) }
@@ -1842,12 +1825,6 @@ class HubViewModel(context: Context) {
             }
             return
         }
-        if (!creds.hasTmdbKey) {
-            _searchState.update {
-                it.copy(isSearching = false, errorMessage = "Add a TMDB API key in Settings to search.")
-            }
-            return
-        }
         searchJob = scope.launch {
             _searchState.update { it.copy(isSearching = true, errorMessage = null) }
             try {
@@ -1871,17 +1848,11 @@ class HubViewModel(context: Context) {
 
     fun searchQuickChip(label: String, genreName: String? = null, mediaType: String = "movie") {
         searchJob?.cancel()
-        if (!keyStore.getCredentials().hasTmdbKey) {
-            _searchState.update {
-                it.copy(activeChip = label, errorMessage = "Add a TMDB API key in Settings to browse.")
-            }
-            return
-        }
         _searchState.update { it.copy(query = "", activeChip = label, isSearching = true, errorMessage = null) }
         searchJob = scope.launch {
             try {
                 val isKids = _activeProfile.value.isKids
-                val results = if (genreName == null) {
+                val results = if (genreName == null || !keyStore.getCredentials().hasTmdbKey) {
                     tmdbClient.trending(mediaType, "week", kidsMode = isKids)
                 } else {
                     tmdbClient.discoverByProvider(

@@ -531,15 +531,13 @@ fun HubHomeScreen(
                 }
             }
 
-            // 2. First-Run 3-Step Setup Card whenever RD, TMDB, or an Addon URL isn't configured yet
-            val needsSetup = !state.credentials.hasTmdbKey ||
-                !state.credentials.hasRdAuth ||
+            // 2. First-Run 2-Step Setup Card whenever RD or an Addon URL isn't configured yet (TMDB is optional)
+            val needsSetup = !state.credentials.hasRdAuth ||
                 state.credentials.scraperBaseUrls.isEmpty()
             if (needsSetup) {
                 item(key = "setup_card") {
                     SetupOnboardingCard(
                         hasRd = state.credentials.hasRdAuth,
-                        hasTmdb = state.credentials.hasTmdbKey,
                         hasAddon = state.credentials.scraperBaseUrls.isNotEmpty(),
                         onOpenSettings = onNavigateSettings,
                         ctaFocusRequester = initialFocus
@@ -547,8 +545,8 @@ fun HubHomeScreen(
                 }
             }
 
-            // 2b. Hero Spotlight (when TMDB catalog is available)
-            if (state.credentials.hasTmdbKey) {
+            // 2b. Hero Spotlight (works out of the box via Cinemeta or TMDB)
+            if (hero != null || state.isLoadingHome) {
                 item(key = "hero") {
                     if (hero != null) {
                         HeroSpotlightSection(
@@ -1343,12 +1341,11 @@ private fun HeroSpotlightSection(
 @Composable
 private fun SetupOnboardingCard(
     hasRd: Boolean,
-    hasTmdb: Boolean,
     hasAddon: Boolean,
     onOpenSettings: () -> Unit,
     ctaFocusRequester: FocusRequester
 ) {
-    val completedCount = (if (hasRd) 1 else 0) + (if (hasTmdb) 1 else 0) + (if (hasAddon) 1 else 0)
+    val completedCount = (if (hasRd) 1 else 0) + (if (hasAddon) 1 else 0)
     Column(
         modifier = Modifier
             .padding(horizontal = 48.dp, vertical = 14.dp)
@@ -1372,16 +1369,16 @@ private fun SetupOnboardingCard(
                     fontWeight = FontWeight.SemiBold
                 )
                 Text(
-                    text = "Scan a single QR code from your phone in Settings — zero remote typing.",
+                    text = "Posters & search work out of the box. Scan one QR code from your phone to start playing.",
                     color = HubTokens.TextSecondary,
                     fontSize = 13.sp
                 )
             }
             HubBadge(
-                text = "$completedCount/3 complete",
-                tint = if (completedCount >= 2) Color(0x337CE8A8) else Color(0x33FFCF7D),
-                borderTint = if (completedCount >= 2) Color(0x667CE8A8) else Color(0x66FFCF7D),
-                textColor = if (completedCount >= 2) HubTokens.AccentSuccess else HubTokens.AccentWarn
+                text = "$completedCount/2 complete",
+                tint = if (completedCount >= 1) Color(0x337CE8A8) else Color(0x33FFCF7D),
+                borderTint = if (completedCount >= 1) Color(0x667CE8A8) else Color(0x66FFCF7D),
+                textColor = if (completedCount >= 1) HubTokens.AccentSuccess else HubTokens.AccentWarn
             )
         }
 
@@ -1394,14 +1391,8 @@ private fun SetupOnboardingCard(
             )
             SetupStepRow(
                 stepNumber = 2,
-                title = "Add Free TMDB Key via QR",
-                detail = "Unlocks 4K backdrops, official movie logos & cast",
-                completed = hasTmdb
-            )
-            SetupStepRow(
-                stepNumber = 3,
                 title = "Add an Addon URL via QR",
-                detail = "Required to find playable stream links (e.g., AIOStreams / Stremio manifest)",
+                detail = "Finds playable stream links (e.g., AIOStreams / Stremio manifest)",
                 completed = hasAddon
             )
         }
