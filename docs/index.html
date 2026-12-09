@@ -3,206 +3,191 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
-  <title>GlassPlayer — Free 4K TV Media Player</title>
-  <meta name="description" content="Download GlassPlayer for Google TV, Android TV, Fire TV, and Android phones in 1 click. No ads, no accounts, 90-second QR setup.">
+  <title>GlassPlayer</title>
+  <meta name="description" content="Minimalist 4K HDR media player for Google TV, Android TV, and Fire TV.">
   <style>
     :root {
       color-scheme: dark;
-      --bg: #07090d;
-      --surface: #11151d;
-      --border: rgba(255, 255, 255, 0.11);
-      --text: #f3f6fb;
-      --muted: #9aa5b6;
-      --accent: #3b82f6;
-      --ok: #22c55e;
+      --bg: #050608;
+      --surface: #0e1117;
+      --border: rgba(255, 255, 255, 0.09);
+      --text: #f5f7fa;
+      --muted: #8b95a5;
     }
     * { box-sizing: border-box; }
     body {
       margin: 0;
       font-family: -apple-system, BlinkMacSystemFont, "Inter", "Segoe UI", Roboto, sans-serif;
-      background: radial-gradient(1100px 520px at 50% -10%, rgba(59,130,246,0.18), transparent 60%), var(--bg);
+      background: var(--bg);
       color: var(--text);
-      line-height: 1.55;
+      line-height: 1.5;
+      -webkit-font-smoothing: antialiased;
     }
-    .wrap { max-width: 920px; margin: 0 auto; padding: 40px 20px 72px; }
-    header { text-align: center; padding: 12px 0 28px; }
-    .pill {
-      display: inline-block; padding: 6px 14px; border-radius: 999px;
-      background: rgba(59,130,246,0.15); border: 1px solid rgba(59,130,246,0.35);
-      color: #93c5fd; font-size: 13px; font-weight: 600;
+    .wrap { max-width: 960px; margin: 0 auto; padding: 72px 24px 56px; }
+    header { text-align: center; max-width: 560px; margin: 0 auto 64px; }
+    h1 {
+      font-size: clamp(40px, 7vw, 64px);
+      font-weight: 700;
+      letter-spacing: -0.04em;
+      line-height: 1.04;
+      margin: 0 0 14px;
     }
-    h1 { font-size: clamp(32px, 6vw, 52px); line-height: 1.08; margin: 16px 0 12px; letter-spacing: -0.03em; }
-    .sub { max-width: 580px; margin: 0 auto 24px; color: var(--muted); font-size: 18px; }
-    .cta-row { display: flex; gap: 12px; justify-content: center; flex-wrap: wrap; }
+    .sub {
+      margin: 0 0 32px;
+      color: var(--muted);
+      font-size: 19px;
+    }
     .btn {
-      display: inline-flex; align-items: center; justify-content: center; gap: 8px;
-      padding: 16px 28px; border-radius: 14px; font-weight: 700; font-size: 16px;
-      text-decoration: none; border: none; cursor: pointer;
-      transition: transform 0.15s ease, opacity 0.15s ease;
+      display: inline-block;
+      padding: 15px 32px;
+      border-radius: 999px;
+      background: #fff;
+      color: #050608;
+      font-weight: 600;
+      font-size: 16px;
+      text-decoration: none;
+      transition: opacity 0.15s ease;
     }
-    .btn:hover { transform: translateY(-1px); opacity: 0.94; }
-    .btn-primary { background: #fff; color: #07090d; }
-    .btn-secondary { background: var(--surface); color: var(--text); border: 1px solid var(--border); font-weight: 600; }
-    .compat { margin-top: 16px; font-size: 13px; color: var(--muted); }
-
-    .install-box {
-      margin: 30px auto 0; max-width: 720px;
-      background: var(--surface); border: 1px solid rgba(59,130,246,0.35);
-      border-radius: 20px; padding: 24px;
+    .btn:hover { opacity: 0.88; }
+    .tv-bar {
+      margin: 28px auto 0;
+      display: inline-flex;
+      align-items: center;
+      gap: 10px;
+      padding: 8px 10px 8px 16px;
+      border-radius: 999px;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      font-size: 13px;
+      color: var(--muted);
+      max-width: 100%;
+      flex-wrap: wrap;
+      justify-content: center;
     }
-    .install-box h2 { margin: 0 0 8px; font-size: 20px; }
-    .install-box ol { margin: 10px 0 0; padding-left: 20px; color: #d5dce6; font-size: 15px; }
-    .install-box li { margin-bottom: 8px; }
-    .url-row {
-      margin-top: 14px; display: flex; gap: 10px; align-items: center; flex-wrap: wrap;
-      background: rgba(0,0,0,0.4); border: 1px solid var(--border); border-radius: 12px; padding: 10px 14px;
+    .tv-bar code { color: var(--text); font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
+    .copy {
+      padding: 5px 12px;
+      border-radius: 999px;
+      border: 1px solid var(--border);
+      background: rgba(255,255,255,0.06);
+      color: var(--text);
+      font-size: 12px;
+      font-weight: 600;
+      cursor: pointer;
     }
-    .url-code {
-      flex: 1; font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-      font-size: 14px; color: #93c5fd; word-break: break-all;
+    .steps {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+      gap: 24px;
     }
-    .copy-btn {
-      padding: 8px 14px; border-radius: 9px; border: 1px solid var(--border);
-      background: rgba(255,255,255,0.08); color: #fff; font-weight: 600; font-size: 13px; cursor: pointer;
-    }
-
-    h2.sec-title { font-size: 28px; letter-spacing: -0.02em; margin: 52px 0 8px; }
-    .steps { display: grid; grid-template-columns: repeat(auto-fit, minmax(270px, 1fr)); gap: 18px; margin-top: 20px; }
     .step {
-      background: var(--surface); border: 1px solid var(--border);
-      border-radius: 18px; overflow: hidden;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 16px;
+      overflow: hidden;
     }
-    .step img { width: 100%; display: block; aspect-ratio: 16/9; object-fit: cover; background: #000; }
-    .step-body { padding: 16px 18px 20px; }
-    .step-num { color: #60a5fa; font-size: 12px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.08em; }
-    .step h3 { margin: 4px 0 6px; font-size: 17px; }
-    .step p { margin: 0; color: var(--muted); font-size: 14px; }
-
-    .callout {
-      margin-top: 40px; padding: 18px 20px; border-radius: 16px;
-      background: rgba(34, 197, 94, 0.08); border: 1px solid rgba(34, 197, 94, 0.25);
-      font-size: 14px; color: #d1fae5;
+    .step img {
+      width: 100%;
+      display: block;
+      aspect-ratio: 16/9;
+      object-fit: cover;
+      background: #000;
     }
+    .step-body { padding: 14px 16px 16px; }
+    .step h3 { margin: 0 0 4px; font-size: 15px; font-weight: 600; }
+    .step p { margin: 0; color: var(--muted); font-size: 13px; }
     footer {
-      margin-top: 56px; padding-top: 22px; border-top: 1px solid var(--border);
-      display: flex; justify-content: space-between; flex-wrap: wrap; gap: 12px;
-      color: var(--muted); font-size: 13px;
+      margin-top: 72px;
+      padding-top: 24px;
+      border-top: 1px solid var(--border);
+      display: flex;
+      justify-content: space-between;
+      flex-wrap: wrap;
+      gap: 12px;
+      color: var(--muted);
+      font-size: 12px;
     }
     footer a { color: var(--muted); text-decoration: none; }
-    footer a:hover { color: #fff; }
+    footer a:hover { color: var(--text); }
   </style>
 </head>
 <body>
   <div class="wrap">
     <header>
-      <span class="pill">Free · No Ads · No Account Needed</span>
-      <h1>GlassPlayer for Your TV</h1>
-      <p class="sub">
-        A fast, clean 4K HDR media player. Install once, scan a QR code with your phone to set up in 90 seconds, and never type with your TV remote.
-      </p>
-      <div class="cta-row">
-        <a class="btn btn-primary" href="https://github.com/usegreymatter/glassplayer/releases/latest/download/app-release.apk">Download GlassPlayer (Free)</a>
-        <a class="btn btn-secondary" href="#setup">See Picture Setup Guide</a>
+      <h1>GlassPlayer</h1>
+      <p class="sub">Minimalist 4K HDR player for Google TV, Android TV &amp; Fire TV.</p>
+      <a class="btn" href="https://github.com/usegreymatter/glassplayer/releases/latest/download/app-release.apk">Download Free</a>
+      <br>
+      <div class="tv-bar">
+        <span>TV Downloader:</span>
+        <code id="dl">usegreymatter.github.io/glassplayer/download</code>
+        <button class="copy" id="copyBtn" onclick="copyLink()">Copy</button>
       </div>
-      <div class="compat">Works on Google TV · Android TV · Fire TV · Onn 4K · Nvidia Shield · Android Phones &amp; Tablets</div>
     </header>
 
-    <section class="install-box">
-      <h2>Installing on a TV? (Easiest 30-Second Method)</h2>
-      <ol>
-        <li>On your TV, open the app store (Google Play or Amazon Appstore) and install the free app called <strong>Downloader</strong> (orange icon).</li>
-        <li>Open <strong>Downloader</strong>, click the search bar, and type this short link:</li>
-      </ol>
-      <div class="url-row">
-        <span class="url-code" id="dl_url">usegreymatter.github.io/glassplayer/download</span>
-        <button class="copy-btn" id="copy_btn" onclick="copyUrl()">Copy Link</button>
+    <section class="steps">
+      <div class="step">
+        <img src="setup/step0_install.jpg" alt="Install on TV" loading="lazy">
+        <div class="step-body">
+          <h3>1. Install on TV</h3>
+          <p>Open Downloader, enter the link above, tap Install.</p>
+        </div>
       </div>
-      <ol start="3">
-        <li>Press <strong>Go</strong> — GlassPlayer downloads automatically and pops up an <strong>Install</strong> button. Tap <strong>Install</strong> and you're done!</li>
-        <li><em>Future updates are 1 click inside GlassPlayer Settings — you'll never need Downloader again.</em></li>
-      </ol>
-    </section>
-
-    <section id="setup">
-      <h2 class="sec-title">90-Second Picture Setup Guide</h2>
-      <p style="color:var(--muted);margin:0;">Follow these 6 simple pictures — everything is done from your phone (zero TV-remote typing).</p>
-      <div class="steps">
-        <article class="step">
-          <img src="setup/step0_install.jpg" alt="Install GlassPlayer on TV" loading="lazy">
-          <div class="step-body">
-            <div class="step-num">Step 1 · Install</div>
-            <h3>Install via Downloader</h3>
-            <p>Type <code>usegreymatter.github.io/glassplayer/download</code> in the Downloader app and tap <strong>Install</strong>.</p>
-          </div>
-        </article>
-        <article class="step">
-          <img src="setup/step1a_real_debrid_payment.jpg" alt="Real-Debrid prepaid pass" loading="lazy">
-          <div class="step-body">
-            <div class="step-num">Step 2 · Cloud Pass</div>
-            <h3>Get a Real-Debrid Pass (~$3/mo)</h3>
-            <p>Go to <code>real-debrid.com</code> on your phone and pick a one-time prepaid pass (30, 90, or 180 days — zero auto-renewal).</p>
-          </div>
-        </article>
-        <article class="step">
-          <img src="setup/step1b_real_debrid_key.jpg" alt="Copy Real-Debrid key" loading="lazy">
-          <div class="step-body">
-            <div class="step-num">Step 3 · Copy Key</div>
-            <h3>Copy Your Private Key</h3>
-            <p>Open <code>real-debrid.com/apitoken</code> on your phone and tap <strong>Copy</strong>.</p>
-          </div>
-        </article>
-        <article class="step">
-          <img src="setup/step2_tmdb_key.jpg" alt="Free TMDB key" loading="lazy">
-          <div class="step-body">
-            <div class="step-num">Step 4 · Posters</div>
-            <h3>Grab a Free TMDB Key</h3>
-            <p>Sign up free at <code>themoviedb.org</code> to show movie posters, logos, trailers, and cast info.</p>
-          </div>
-        </article>
-        <article class="step">
-          <img src="setup/step3_qr_setup.jpg" alt="Scan QR code on TV" loading="lazy">
-          <div class="step-body">
-            <div class="step-num">Step 5 · Scan QR</div>
-            <h3>Scan the TV QR Code</h3>
-            <p>Open GlassPlayer Settings on your TV, scan the QR code with your phone camera, paste your keys &amp; addon link, and tap <strong>Save to TV</strong>.</p>
-          </div>
-        </article>
-        <article class="step">
-          <img src="setup/step4_ready_4k.jpg" alt="Ready to watch 4K HDR" loading="lazy">
-          <div class="step-body">
-            <div class="step-num">Step 6 · Watch!</div>
-            <h3>Press Play in 4K HDR</h3>
-            <p>All keys stay private on your own TV. Setting up a 2nd TV later? Use <strong>Clone to Another TV</strong> right from your phone.</p>
-          </div>
-        </article>
+      <div class="step">
+        <img src="setup/step1a_real_debrid_payment.jpg" alt="Real-Debrid Pass" loading="lazy">
+        <div class="step-body">
+          <h3>2. Real-Debrid Pass</h3>
+          <p>Grab a prepaid pass at real-debrid.com (~$3/mo).</p>
+        </div>
+      </div>
+      <div class="step">
+        <img src="setup/step1b_real_debrid_key.jpg" alt="Copy API Key" loading="lazy">
+        <div class="step-body">
+          <h3>3. Copy API Key</h3>
+          <p>Copy your key at real-debrid.com/apitoken.</p>
+        </div>
+      </div>
+      <div class="step">
+        <img src="setup/step2_tmdb_key.jpg" alt="Free TMDB Key" loading="lazy">
+        <div class="step-body">
+          <h3>4. Free TMDB Key</h3>
+          <p>Get a free poster key at themoviedb.org.</p>
+        </div>
+      </div>
+      <div class="step">
+        <img src="setup/step3_qr_setup.jpg" alt="Scan QR Code" loading="lazy">
+        <div class="step-body">
+          <h3>5. Scan TV QR</h3>
+          <p>Paste your keys from your phone and tap Save.</p>
+        </div>
+      </div>
+      <div class="step">
+        <img src="setup/step4_ready_4k.jpg" alt="Press Play" loading="lazy">
+        <div class="step-body">
+          <h3>6. Watch in 4K HDR</h3>
+          <p>Ready to play. Future updates are 1 click in Settings.</p>
+        </div>
       </div>
     </section>
-
-    <div class="callout">
-      <strong>Privacy &amp; Clean Player Notice:</strong> GlassPlayer is a free, open-source media player. It does not host or provide any movies or shows — it only plays sources you connect yourself, and collects zero personal data.
-    </div>
 
     <footer>
-      <span>GlassPlayer · Free &amp; Open Source</span>
-      <span style="display:flex;gap:16px;flex-wrap:wrap;">
-        <a href="SETUP_GUIDE">Full Guide</a>
+      <span>GlassPlayer · Clean open-source player · No content hosted</span>
+      <span style="display:flex;gap:16px;">
+        <a href="SETUP_GUIDE">Guide</a>
         <a href="PRIVACY_POLICY">Privacy</a>
         <a href="TERMS">Terms</a>
-        <a href="https://github.com/usegreymatter/glassplayer">Source Code</a>
+        <a href="https://github.com/usegreymatter/glassplayer">Source</a>
       </span>
     </footer>
   </div>
 
   <script>
-    function copyUrl() {
-      var txt = document.getElementById('dl_url').textContent;
-      var btn = document.getElementById('copy_btn');
-      if (navigator.clipboard && navigator.clipboard.writeText) {
-        navigator.clipboard.writeText(txt).then(function() {
-          btn.textContent = 'Copied!';
-          setTimeout(function() { btn.textContent = 'Copy Link'; }, 1800);
-        });
-      }
+    function copyLink() {
+      var btn = document.getElementById('copyBtn');
+      navigator.clipboard && navigator.clipboard.writeText(document.getElementById('dl').textContent).then(function() {
+        btn.textContent = 'Copied';
+        setTimeout(function() { btn.textContent = 'Copy'; }, 1500);
+      });
     }
   </script>
 </body>
