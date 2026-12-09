@@ -13,6 +13,7 @@ import java.net.ServerSocket
 import java.net.Socket
 import java.net.URLDecoder
 import java.nio.charset.StandardCharsets
+import java.security.MessageDigest
 import java.security.SecureRandom
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.ExecutorService
@@ -172,6 +173,12 @@ class LanConfigServer(
                     }
                 }
 
+                // 0. Reject DNS-rebinding attacks via non-local Host headers
+                if (!isAllowedHostHeader(headers)) {
+                    writeResponse(output, 403, "Forbidden", "text/plain; charset=utf-8", "Invalid Host header.")
+                    return
+                }
+
                 // 1. Always reject cross-origin browser CSRF on mutating POST requests
                 if (method == "POST" && !isSameOriginAllowed(headers)) {
                     writeResponse(output, 403, "Forbidden", "text/plain; charset=utf-8", "Cross-origin request blocked.")
@@ -182,22 +189,25 @@ class LanConfigServer(
                 val queryParamsForAuth = parseFormUrlEncoded(queryString)
                 val suppliedQueryToken = queryParamsForAuth["token"]?.trim()
                 val cookieHeader = headers["cookie"].orEmpty()
-                val hasValidCookie = extractCookie(cookieHeader, "gp_session") == sessionToken
-                val setSessionCookie = requireSessionToken && suppliedQueryToken == sessionToken && !hasValidCookie
+                val hasValidCookie = tokensMatch(extractCookie(cookieHeader, "gp_session"))
+                val hasValidQueryToken = tokensMatch(suppliedQueryToken)
+                val hasValidHeaderToken = tokensMatch(headers["x-glassplayer-token"]?.trim())
+                val hasValidSession = hasValidCookie || hasValidHeaderToken || hasValidQueryToken
+                val setSessionCookie = requireSessionToken && hasValidQueryToken && !hasValidCookie
+                val sessionCookieHeader = if (setSessionCookie) {
+                    "gp_session=$sessionToken; Path=/; HttpOnly; SameSite=Strict"
+                } else null
 
-                // 3. Enforce session token on mutating POSTs when requireSessionToken is enabled
-                if (method == "POST" && requireSessionToken) {
-                    val headerToken = headers["x-glassplayer-token"]?.trim()
-                    if (!hasValidCookie && headerToken != sessionToken && suppliedQueryToken != sessionToken) {
-                        writeResponse(
-                            output,
-                            403,
-                            "Forbidden",
-                            "text/plain; charset=utf-8",
-                            "Unauthorized. Scan the QR code on your TV to open an authorized session."
-                        )
-                        return
-                    }
+                // 3. Enforce session token on mutating POSTs and sensitive GET /api/* routes when requireSessionToken is enabled
+                if (requireSessionToken && (method == "POST" || (method == "GET" && path.startsWith("/api/"))) && !hasValidSession) {
+                    writeResponse(
+                        output,
+                        403,
+                        "Forbidden",
+                        "text/plain; charset=utf-8",
+                        "Unauthorized. Scan the QR code on your TV to open an authorized session."
+                    )
+                    return
                 }
 
                 when {
@@ -211,7 +221,7 @@ class LanConfigServer(
                             "OK",
                             "text/html; charset=utf-8",
                             renderFormHtml(saved = false),
-                            setCookie = if (setSessionCookie) "gp_session=$sessionToken; Path=/; HttpOnly; SameSite=Strict" else null
+                            setCookie = sessionCookieHeader
                         )
                     }
                     method == "POST" && path == "/save" -> {
@@ -281,7 +291,8 @@ class LanConfigServer(
                             200,
                             "OK",
                             "text/html; charset=utf-8",
-                            renderOrderHtml(prefillTitle = prefillTitle, prefillYear = prefillYear)
+                            renderOrderHtml(prefillTitle = prefillTitle, prefillYear = prefillYear),
+                            setCookie = sessionCookieHeader
                         )
                     }
                     method == "POST" && path == "/order" -> {
@@ -322,7 +333,8 @@ class LanConfigServer(
                             200,
                             "OK",
                             "text/html; charset=utf-8",
-                            renderPlayHtml(prefillQuery = prefillQuery)
+                            renderPlayHtml(prefillQuery = prefillQuery),
+                            setCookie = sessionCookieHeader
                         )
                     }
                     method == "POST" && path == "/play" -> {
@@ -359,7 +371,8 @@ class LanConfigServer(
                             200,
                             "OK",
                             "text/html; charset=utf-8",
-                            renderRemoteHtml()
+                            renderRemoteHtml(),
+                            setCookie = sessionCookieHeader
                         )
                     }
                     method == "GET" && path == "/pick" -> {
@@ -368,7 +381,8 @@ class LanConfigServer(
                             200,
                             "OK",
                             "text/html; charset=utf-8",
-                            renderMovieNightPickerHtml()
+                            renderMovieNightPickerHtml(),
+                            setCookie = sessionCookieHeader
                         )
                     }
                     method == "GET" && path == "/api/pick-catalog" -> {
@@ -1411,6 +1425,39 @@ class LanConfigServer(
         secret.isNullOrBlank() -> "Not set"
         secret.length <= 4 -> "Saved (••••)"
         else -> "Saved (••••${secret.takeLast(4)})"
+    }
+
+    private fun tokensMatch(candidate: String?): Boolean {
+        if (candidate.isNullOrEmpty()) return false
+        return MessageDigest.isEqual(
+            candidate.toByteArray(StandardCharsets.UTF_8),
+            sessionToken.toByteArray(StandardCharsets.UTF_8)
+        )
+    }
+
+    private fun isAllowedHostHeader(headers: Map<String, String>): Boolean {
+        val rawHost = headers["host"]?.trim()?.lowercase()?.takeIf { it.isNotEmpty() } ?: return false
+        val hostPart: String
+        val portPart: String?
+        if (rawHost.startsWith("[")) {
+            val closeIdx = rawHost.indexOf(']')
+            if (closeIdx <= 1) return false
+            hostPart = rawHost.substring(1, closeIdx)
+            portPart = rawHost.substring(closeIdx + 1).takeIf { it.startsWith(":") }?.removePrefix(":")
+        } else {
+            val colonIdx = rawHost.lastIndexOf(':')
+            if (colonIdx > 0) {
+                hostPart = rawHost.substring(0, colonIdx)
+                portPart = rawHost.substring(colonIdx + 1)
+            } else {
+                hostPart = rawHost
+                portPart = null
+            }
+        }
+        if (portPart != null && portPart != boundPort.toString()) return false
+        if (hostPart == "127.0.0.1" || hostPart == "localhost" || hostPart == "::1") return true
+        val localIp = findLocalIpv4Address()?.lowercase()
+        return localIp != null && hostPart == localIp
     }
 
     private fun isSameOriginAllowed(headers: Map<String, String>): Boolean {

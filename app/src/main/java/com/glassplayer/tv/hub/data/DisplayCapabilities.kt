@@ -49,7 +49,8 @@ data class DeviceMemoryBudget(
     val coilMemBytes: Long,
     val mpvDemuxerMiB: Int,
     val tierLabel: String,
-    val media3BufferMiB: Int = 224
+    val media3BufferMiB: Int = 224,
+    val isCompact: Boolean = false
 )
 
 /**
@@ -123,7 +124,8 @@ object DisplayCapabilities {
             coilMemBytes = 24L * MIB,
             mpvDemuxerMiB = 96,
             tierLabel = "Compact",
-            media3BufferMiB = 64
+            media3BufferMiB = 64,
+            isCompact = true
         )
         maxHeapMb <= HIGH_HEAP_THRESHOLD_MB -> DeviceMemoryBudget(
             coilMemBytes = 48L * MIB,
@@ -148,7 +150,8 @@ object DisplayCapabilities {
             coilMemBytes = 24L * MIB,
             mpvDemuxerMiB = 96,
             tierLabel = "Compact",
-            media3BufferMiB = 64
+            media3BufferMiB = 64,
+            isCompact = true
         )
         totalRamMb <= STANDARD_TOTAL_RAM_MB -> DeviceMemoryBudget(
             coilMemBytes = 48L * MIB,

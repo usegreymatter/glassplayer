@@ -223,7 +223,7 @@ class Media3Engine(
             .setEnableDecoderFallback(true)
         val memBudget = com.glassplayer.tv.hub.data.DisplayCapabilities.currentMemoryBudget(context)
         val targetBytes = computeTargetBufferBytes(
-            isLowRamDevice = memBudget.tierLabel == "Compact"
+            isLowRamDevice = memBudget.isCompact
         ).coerceAtMost(memBudget.media3BufferMiB * 1024 * 1024)
         val loadControl = DefaultLoadControl.Builder()
             .setBufferDurationsMs(15_000, 60_000, 1_000, 3_000)
