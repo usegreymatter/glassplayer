@@ -104,20 +104,33 @@
       border-radius: 16px;
       overflow: hidden;
     }
-    .extra-row {
+    .extra-item { border-bottom: 1px solid var(--border); }
+    .extra-item:last-child { border-bottom: none; }
+    .extra-item summary {
+      list-style: none;
+      cursor: pointer;
       display: flex;
       justify-content: space-between;
       align-items: center;
       gap: 16px;
-      padding: 14px 18px;
-      border-bottom: 1px solid var(--border);
+      padding: 15px 18px;
       font-size: 14px;
       flex-wrap: wrap;
     }
-    .extra-row:last-child { border-bottom: none; }
+    .extra-item summary::-webkit-details-marker { display: none; }
     .extra-want { color: var(--text); font-weight: 500; }
     .extra-get { color: var(--muted); font-size: 13px; }
     .extra-get strong { color: #93c5fd; font-weight: 600; }
+    .extra-body {
+      padding: 0 18px 16px;
+      color: var(--muted);
+      font-size: 13px;
+      line-height: 1.6;
+    }
+    .extra-body a { color: #93c5fd; text-decoration: none; }
+    .extra-body a:hover { text-decoration: underline; }
+    .extra-body ol { margin: 8px 0 0; padding-left: 18px; }
+    .extra-body li { margin-bottom: 4px; }
     footer {
       margin-top: 72px;
       padding-top: 24px;
@@ -186,28 +199,81 @@
     </section>
 
     <section class="extras">
-      <h2>Want more? Just add a key anytime</h2>
+      <h2>Want more? Tap any feature to see how</h2>
       <div class="extra-list">
-        <div class="extra-row">
-          <span class="extra-want">Stream 4K HDR movies &amp; shows</span>
-          <span class="extra-get">Required → <strong>Real-Debrid Key + Addon URL</strong></span>
-        </div>
-        <div class="extra-row">
-          <span class="extra-want">Netflix / Apple TV+ rows, trailers &amp; collections</span>
-          <span class="extra-get">Optional → <strong>Free TMDB Key</strong></span>
-        </div>
-        <div class="extra-row">
-          <span class="extra-want">Voice AI, zero-spoiler Q&amp;A &amp; subtitle translation</span>
-          <span class="extra-get">Optional → <strong>OpenAI Key</strong></span>
-        </div>
-        <div class="extra-row">
-          <span class="extra-want">Sync watch history across TVs &amp; phones</span>
-          <span class="extra-get">Optional → <strong>Free Trakt Account</strong></span>
-        </div>
-        <div class="extra-row">
-          <span class="extra-want">Extra subtitles in any language</span>
-          <span class="extra-get">Optional → <strong>Free SubDL Key</strong></span>
-        </div>
+        <details class="extra-item">
+          <summary>
+            <span class="extra-want">Stream 4K HDR movies &amp; shows</span>
+            <span class="extra-get">Required → <strong>Real-Debrid + Addon URL</strong> ▾</span>
+          </summary>
+          <div class="extra-body">
+            <strong>What it does:</strong> Real-Debrid streams cached 4K HDR files at full speed with zero buffering; your Addon URL tells GlassPlayer where to find stream links.
+            <ol>
+              <li>Create an account &amp; grab a prepaid pass (~$3/mo, no auto-renewal) at <a href="https://real-debrid.com" target="_blank" rel="noopener">real-debrid.com</a>.</li>
+              <li>Copy your private key from <a href="https://real-debrid.com/apitoken" target="_blank" rel="noopener">real-debrid.com/apitoken</a>.</li>
+              <li>On TV, open <strong>Settings → Phone Setup QR</strong>, scan with your phone, paste your <strong>Real-Debrid Key</strong> and your <strong>Addon URL</strong>, and tap <strong>Save to TV</strong>.</li>
+            </ol>
+          </div>
+        </details>
+
+        <details class="extra-item">
+          <summary>
+            <span class="extra-want">Netflix / Apple TV+ rows, trailers &amp; collections</span>
+            <span class="extra-get">Optional → <strong>Free TMDB Key</strong> ▾</span>
+          </summary>
+          <div class="extra-body">
+            <strong>What it does:</strong> Posters &amp; search already work out of the box, and adding a free TMDB key unlocks streaming provider rows (Netflix, Apple TV+, Max, Disney+), movie collections, YouTube trailers, and new-episode badges.
+            <ol>
+              <li>Sign up free at <a href="https://www.themoviedb.org/signup" target="_blank" rel="noopener">themoviedb.org</a>.</li>
+              <li>Go to <strong>Settings → API → Create → Developer</strong> (pick Personal use) and copy your <strong>API Key</strong>.</li>
+              <li>Scan the TV QR code, paste it into <strong>TMDB API Key</strong>, and tap <strong>Save to TV</strong>.</li>
+            </ol>
+          </div>
+        </details>
+
+        <details class="extra-item">
+          <summary>
+            <span class="extra-want">Voice AI, zero-spoiler Q&amp;A &amp; subtitle translation</span>
+            <span class="extra-get">Optional → <strong>OpenAI Key</strong> ▾</span>
+          </summary>
+          <div class="extra-body">
+            <strong>What it does:</strong> Unlocks natural-language Voice Search, mid-movie zero-spoiler Q&amp;A ("Who is that guy?"), 1-click AI subtitle translation, AI auto-chapters, and "For You Tonight" recommendations.
+            <ol>
+              <li>Open <a href="https://platform.openai.com/api-keys" target="_blank" rel="noopener">platform.openai.com/api-keys</a> and add a few dollars of pay-as-you-go credit (usually lasts months).</li>
+              <li>Click <strong>Create new secret key</strong> and copy it.</li>
+              <li>Scan the TV QR code, paste it into <strong>OpenAI API Key</strong>, and tap <strong>Save to TV</strong>.</li>
+            </ol>
+          </div>
+        </details>
+
+        <details class="extra-item">
+          <summary>
+            <span class="extra-want">Sync watch history across TVs &amp; phones</span>
+            <span class="extra-get">Optional → <strong>Free Trakt Account</strong> ▾</span>
+          </summary>
+          <div class="extra-body">
+            <strong>What it does:</strong> Automatically keeps your Continue Watching, Watchlist, and watched checkmarks synced across multiple TVs and Android devices.
+            <ol>
+              <li>Create a free account at <a href="https://trakt.tv" target="_blank" rel="noopener">trakt.tv</a> and create an app at <a href="https://trakt.tv/oauth/applications" target="_blank" rel="noopener">trakt.tv/oauth/applications</a>.</li>
+              <li>Scan the TV QR code, paste your <strong>Trakt Client ID &amp; Secret</strong>, and tap <strong>Save to TV</strong>.</li>
+              <li>In TV Settings, tap <strong>Connect Trakt</strong> and approve the 8-character code on your phone.</li>
+            </ol>
+          </div>
+        </details>
+
+        <details class="extra-item">
+          <summary>
+            <span class="extra-want">Extra subtitles in any language</span>
+            <span class="extra-get">Optional → <strong>Free SubDL Key</strong> ▾</span>
+          </summary>
+          <div class="extra-body">
+            <strong>What it does:</strong> Automatically rescues missing or wrong-language subtitles (Arabic, Spanish, French, English, etc.) in the background during playback.
+            <ol>
+              <li>Sign up free at <a href="https://subdl.com" target="_blank" rel="noopener">subdl.com</a> and copy your API key from Account Settings.</li>
+              <li>Scan the TV QR code, paste it into <strong>SubDL API Key</strong>, pick your preferred subtitle language, and tap <strong>Save to TV</strong>.</li>
+            </ol>
+          </div>
+        </details>
       </div>
     </section>
 
