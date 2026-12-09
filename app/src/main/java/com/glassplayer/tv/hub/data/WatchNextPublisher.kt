@@ -3,6 +3,7 @@ package com.glassplayer.tv.hub.data
 import android.annotation.SuppressLint
 import android.content.Context
 import android.net.Uri
+import android.util.Log
 import androidx.tvprovider.media.tv.TvContractCompat
 import androidx.tvprovider.media.tv.WatchNextProgram
 
@@ -13,11 +14,37 @@ import androidx.tvprovider.media.tv.WatchNextProgram
  */
 object WatchNextPublisher {
 
+    private const val TAG = "WatchNextPublisher"
+    private const val MAX_SYNC_ENTRIES = 8
+
     fun buildDeepLinkUri(mediaType: String, tmdbId: Int): Uri =
         Uri.parse("glassplayer://detail/${mediaType.lowercase()}/$tmdbId")
 
     fun buildInternalProviderId(mediaType: String, tmdbId: Int): String =
         "${mediaType.lowercase()}:$tmdbId"
+
+    fun posterAspectRatioFor(entry: WatchProgressEntry): Int =
+        if (!entry.backdropPath.isNullOrBlank()) {
+            TvContractCompat.WatchNextPrograms.ASPECT_RATIO_16_9
+        } else {
+            TvContractCompat.WatchNextPrograms.ASPECT_RATIO_2_3
+        }
+
+    /**
+     * Syncs the user's recent Continue Watching entries into Google TV / Projectivy Watch Next.
+     */
+    fun syncAllContinueWatching(context: Context, entries: List<WatchProgressEntry>): Int {
+        var published = 0
+        entries
+            .asSequence()
+            .filter { !it.isCompleted && it.positionMs > 0L }
+            .sortedByDescending { it.updatedAtMs }
+            .take(MAX_SYNC_ENTRIES)
+            .forEach { entry ->
+                if (publishWatchNext(context, entry)) published++
+            }
+        return published
+    }
 
     @SuppressLint("RestrictedApi")
     fun publishWatchNext(context: Context, entry: WatchProgressEntry): Boolean = runCatching {
@@ -56,6 +83,7 @@ object WatchNextPublisher {
         val artUrl = tmdbImageUrl(entry.backdropPath ?: entry.posterPath, "w780")
         if (!artUrl.isNullOrBlank()) {
             builder.setPosterArtUri(Uri.parse(artUrl))
+            builder.setPosterArtAspectRatio(posterAspectRatioFor(entry))
         }
 
         val values = builder.build().toContentValues()
@@ -66,6 +94,8 @@ object WatchNextPublisher {
         } else {
             resolver.insert(TvContractCompat.WatchNextPrograms.CONTENT_URI, values) != null
         }
+    }.onFailure { err ->
+        runCatching { Log.w(TAG, "publishWatchNext failed: ${err.message}") }
     }.getOrDefault(false)
 
     fun removeWatchNext(context: Context, tmdbId: Int, mediaType: String): Boolean = runCatching {

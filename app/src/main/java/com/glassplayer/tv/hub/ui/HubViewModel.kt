@@ -1075,6 +1075,9 @@ class HubViewModel(context: Context) {
             val wl = watchProgressStore.getWatchlist()
             val radar = watchProgressStore.getRadarItems()
             val hidden = watchProgressStore.getHiddenKeys()
+            if (cw.isNotEmpty()) {
+                WatchNextPublisher.syncAllContinueWatching(appContext, cw)
+            }
             withContext(Dispatchers.Main.immediate) {
                 _watchlist.value = wl
                 _radarItems.value = radar

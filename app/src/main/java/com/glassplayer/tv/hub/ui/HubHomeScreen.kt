@@ -702,51 +702,9 @@ fun HubHomeScreen(
             // 5. Continue Watching Rail (with progress bars + quick Details / Dismiss actions)
             if (state.continueWatching.isNotEmpty()) {
                 item(key = "continue_watching") {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 48.dp, vertical = 8.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween
-                    ) {
-                        Text(
-                            text = "Continue Watching",
-                            color = palette.textPrimary,
-                            fontSize = 18.sp,
-                            fontWeight = FontWeight.SemiBold
-                        )
-                        focusedContinueEntry?.let { activeEntry ->
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(8.dp)
-                            ) {
-                                HubGlassPill(
-                                    label = "Details",
-                                    icon = Icons.Rounded.Info,
-                                    onClick = {
-                                        onOpenDetails(
-                                            MediaItemMeta(
-                                                tmdbId = activeEntry.tmdbId,
-                                                imdbId = activeEntry.imdbId,
-                                                mediaType = activeEntry.mediaType,
-                                                title = activeEntry.title,
-                                                posterPath = activeEntry.posterPath,
-                                                backdropPath = activeEntry.backdropPath
-                                            )
-                                        )
-                                    }
-                                )
-                                HubGlassPill(
-                                    label = "Dismiss",
-                                    icon = Icons.Rounded.Close,
-                                    accentBorder = HubTokens.AccentDanger.copy(alpha = 0.45f),
-                                    onClick = { onDismissContinueWatching(activeEntry) }
-                                )
-                            }
-                        }
-                    }
+                    RailSectionHeader(title = "Continue Watching")
                     LazyRow(
-                        contentPadding = PaddingValues(horizontal = 48.dp),
+                        contentPadding = PaddingValues(horizontal = horizontalInset),
                         horizontalArrangement = Arrangement.spacedBy(18.dp)
                     ) {
                         items(state.continueWatching, key = { it.storageKey }) { entry ->
@@ -803,7 +761,7 @@ fun HubHomeScreen(
                         trailing = "${watchlist.size} saved"
                     )
                     LazyRow(
-                        contentPadding = PaddingValues(horizontal = 48.dp),
+                        contentPadding = PaddingValues(horizontal = horizontalInset),
                         horizontalArrangement = Arrangement.spacedBy(18.dp)
                     ) {
                         items(watchlist, key = { "${it.mediaType}_${it.tmdbId}" }) { item ->

@@ -1325,8 +1325,7 @@ fun MinimalGlassOverlay(
             Row(
                 modifier = Modifier
                     .clip(RoundedCornerShape(999.dp))
-                    .background(GlassFillFocused)
-                    .border(1.5.dp, accent.copy(alpha = 0.85f), RoundedCornerShape(999.dp))
+                    .background(Color.White)
                     .clickable {
                         if (seg != null) {
                             seekAbsoluteWithTracking(seg.endMs / 1000.0)
@@ -1337,11 +1336,11 @@ fun MinimalGlassOverlay(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                Icon(Icons.Rounded.SkipNext, contentDescription = null, tint = Color.White, modifier = Modifier.size(20.dp))
+                Icon(Icons.Rounded.SkipNext, contentDescription = null, tint = Color.Black, modifier = Modifier.size(20.dp))
                 Text(
                     text = seg?.kind?.label ?: SkipSegmentKind.INTRO.label,
-                    color = Color.White,
-                    fontSize = 16.sp,
+                    color = Color.Black,
+                    fontSize = 15.sp,
                     fontWeight = FontWeight.SemiBold
                 )
             }

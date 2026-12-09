@@ -1,5 +1,8 @@
 package com.glassplayer.tv.hub
 
+import androidx.tvprovider.media.tv.TvContractCompat
+import com.glassplayer.tv.hub.data.WatchNextPublisher
+import com.glassplayer.tv.hub.data.WatchProgressEntry
 import com.glassplayer.tv.hub.ui.HubHomeLayout
 import com.glassplayer.tv.hub.ui.HubThemeMode
 import com.glassplayer.tv.hub.ui.hubThemePalette
@@ -10,6 +13,30 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class MinimalistThemeAndLayoutTest {
+
+    @Test
+    fun watchNext_selects16x9ForBackdropAnd2x3ForPosterOnly() {
+        val withBackdrop = WatchProgressEntry(
+            tmdbId = 101,
+            mediaType = "movie",
+            title = "Interstellar",
+            posterPath = "/poster.jpg",
+            backdropPath = "/backdrop.jpg",
+            positionMs = 120_000L,
+            durationMs = 600_000L
+        )
+        val posterOnly = withBackdrop.copy(backdropPath = null)
+
+        assertEquals(
+            TvContractCompat.WatchNextPrograms.ASPECT_RATIO_16_9,
+            WatchNextPublisher.posterAspectRatioFor(withBackdrop)
+        )
+        assertEquals(
+            TvContractCompat.WatchNextPrograms.ASPECT_RATIO_2_3,
+            WatchNextPublisher.posterAspectRatioFor(posterOnly)
+        )
+        assertEquals("movie:101", WatchNextPublisher.buildInternalProviderId("movie", 101))
+    }
 
     @Test
     fun themeMode_supportsFourMinimalistThemesAndLegacyAliases() {
