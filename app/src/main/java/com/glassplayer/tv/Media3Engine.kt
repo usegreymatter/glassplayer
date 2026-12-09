@@ -221,13 +221,14 @@ class Media3Engine(
         }
             .setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_PREFER)
             .setEnableDecoderFallback(true)
-        val isLowRam = runCatching {
-            (context.getSystemService(Context.ACTIVITY_SERVICE) as? android.app.ActivityManager)?.isLowRamDevice == true
-        }.getOrDefault(false)
+        val memBudget = com.glassplayer.tv.hub.data.DisplayCapabilities.currentMemoryBudget(context)
+        val targetBytes = computeTargetBufferBytes(
+            isLowRamDevice = memBudget.tierLabel == "Compact"
+        ).coerceAtMost(memBudget.media3BufferMiB * 1024 * 1024)
         val loadControl = DefaultLoadControl.Builder()
             .setBufferDurationsMs(15_000, 60_000, 1_000, 3_000)
             .setBackBuffer(2_000, /* retainBackBufferFromKeyframe = */ false)
-            .setTargetBufferBytes(computeTargetBufferBytes(isLowRamDevice = isLowRam))
+            .setTargetBufferBytes(targetBytes)
             .setPrioritizeTimeOverSizeThresholds(false)
             .build()
         val http = OkHttpDataSource.Factory(streamOkHttpClient)

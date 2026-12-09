@@ -23,8 +23,10 @@ A plain-English, zero-jargon walkthrough so anyone can go from download to watch
 Works on **Google TV Streamer, Chromecast with Google TV, Onn 4K / 4K Pro, Nvidia Shield, Sony/TCL/Hisense Android TVs, and Fire TV**.
 *(Using a Samsung or LG Smart TV? Plug any of those HDMI streaming boxes into your TV.)*
 
-1. On your TV box, open the **Play Store** and install the free app called **Downloader by AFTVnews** (orange icon).
-2. In your TV's Android Settings, allow **Install unknown apps** for **Downloader**.
+1. On your TV box, install the free app called **Downloader by AFTVnews** (orange icon):
+   - **Google TV / Android TV / Nvidia Shield / Onn 4K:** Open the **Google Play Store** → search **Downloader**.
+   - **Amazon Fire TV:** Open the **Amazon Appstore** → search **Downloader**.
+2. In your device's Settings, allow **Install unknown apps** for **Downloader**.
 3. Open **Downloader** and enter:
    `https://github.com/usegreymatter/glassplayer/releases/latest`
    *(Tip: You can also shorten that link at [aftv.news](https://aftv.news) to get a 6-digit number you just type like a TV channel!)*

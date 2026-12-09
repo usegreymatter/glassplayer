@@ -531,14 +531,16 @@ fun HubHomeScreen(
                 }
             }
 
-            // 2. First-Run 3-Step Setup Card whenever TMDB or Real-Debrid isn't set up yet
-            val needsSetup = !state.credentials.hasTmdbKey || !state.credentials.hasRdAuth
+            // 2. First-Run 3-Step Setup Card whenever RD, TMDB, or an Addon URL isn't configured yet
+            val needsSetup = !state.credentials.hasTmdbKey ||
+                !state.credentials.hasRdAuth ||
+                state.credentials.scraperBaseUrls.isEmpty()
             if (needsSetup) {
                 item(key = "setup_card") {
                     SetupOnboardingCard(
                         hasRd = state.credentials.hasRdAuth,
                         hasTmdb = state.credentials.hasTmdbKey,
-                        hasOptionalVoiceOrSubs = state.credentials.hasOpenAiKey || state.credentials.hasSubdlKey,
+                        hasAddon = state.credentials.scraperBaseUrls.isNotEmpty(),
                         onOpenSettings = onNavigateSettings,
                         ctaFocusRequester = initialFocus
                     )
@@ -1342,11 +1344,11 @@ private fun HeroSpotlightSection(
 private fun SetupOnboardingCard(
     hasRd: Boolean,
     hasTmdb: Boolean,
-    hasOptionalVoiceOrSubs: Boolean,
+    hasAddon: Boolean,
     onOpenSettings: () -> Unit,
     ctaFocusRequester: FocusRequester
 ) {
-    val completedCount = (if (hasRd) 1 else 0) + (if (hasTmdb) 1 else 0) + (if (hasOptionalVoiceOrSubs) 1 else 0)
+    val completedCount = (if (hasRd) 1 else 0) + (if (hasTmdb) 1 else 0) + (if (hasAddon) 1 else 0)
     Column(
         modifier = Modifier
             .padding(horizontal = 48.dp, vertical = 14.dp)
@@ -1392,16 +1394,15 @@ private fun SetupOnboardingCard(
             )
             SetupStepRow(
                 stepNumber = 2,
-                title = "Add TMDB Key & Addon URL via QR",
-                detail = "Posters, catalogs & optional Addon URL in Phone LAN Config",
+                title = "Add Free TMDB Key via QR",
+                detail = "Unlocks 4K backdrops, official movie logos & cast",
                 completed = hasTmdb
             )
             SetupStepRow(
                 stepNumber = 3,
-                title = "Optional Voice AI & Subtitles",
-                detail = "OpenAI Voice Search, Scene Jump & SubDL auto-subs",
-                completed = hasOptionalVoiceOrSubs,
-                optional = true
+                title = "Add an Addon URL via QR",
+                detail = "Required to find playable stream links (e.g., AIOStreams / Stremio manifest)",
+                completed = hasAddon
             )
         }
 

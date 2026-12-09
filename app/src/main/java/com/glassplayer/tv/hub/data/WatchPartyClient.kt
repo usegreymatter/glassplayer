@@ -160,7 +160,7 @@ class WatchPartyClient(
         fun defaultClient(): OkHttpClient = HubHttpClient.newBuilder()
             .cache(null)
             .connectTimeout(10, TimeUnit.SECONDS)
-            .readTimeout(0, TimeUnit.SECONDS) // Long-lived streaming SSE
+            .readTimeout(90, TimeUnit.SECONDS) // ntfy.sh sends keepalives ~45s; 90s detects dead Wi-Fi sockets cleanly
             .writeTimeout(10, TimeUnit.SECONDS)
             .build()
 
@@ -175,13 +175,10 @@ class WatchPartyClient(
                 .uppercase()
                 .replace(Regex("[^A-Z0-9]"), "")
                 .removePrefix("GP")
-            if (cleaned.length < 4) return ""
+            // Require full 8-character entropy (32^8 = 1.1T rooms) so public ntfy topics cannot be guessed
+            if (cleaned.length < 8) return ""
             val trimmed = cleaned.take(8)
-            return if (trimmed.length > 4) {
-                "GP-${trimmed.substring(0, 4)}-${trimmed.substring(4)}"
-            } else {
-                "GP-$trimmed"
-            }
+            return "GP-${trimmed.substring(0, 4)}-${trimmed.substring(4)}"
         }
 
         fun normalizeRelayBase(raw: String?): String {

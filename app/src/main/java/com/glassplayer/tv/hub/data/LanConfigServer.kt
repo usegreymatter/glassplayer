@@ -13,6 +13,7 @@ import java.net.ServerSocket
 import java.net.Socket
 import java.net.URLDecoder
 import java.nio.charset.StandardCharsets
+import java.security.SecureRandom
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
@@ -33,8 +34,14 @@ class LanConfigServer(
     private val pickCatalogProvider: (() -> List<MediaItemMeta>)? = null,
     private val onPickPlayOnTv: ((MediaItemMeta) -> Unit)? = null,
     private val watchPartyStatusProvider: (() -> WatchPartyState)? = null,
-    private val onWatchPartyCommand: ((action: String, roomCode: String?) -> Result<String>)? = null
+    private val onWatchPartyCommand: ((action: String, roomCode: String?) -> Result<String>)? = null,
+    private val requireSessionToken: Boolean = false
 ) {
+    val sessionToken: String = run {
+        val bytes = ByteArray(8)
+        SecureRandom().nextBytes(bytes)
+        bytes.joinToString("") { "%02x".format(it) }
+    }
     private val pickVotes = ConcurrentHashMap<Int, MutableSet<String>>()
     @Volatile
     private var pickMatchedId: Int? = null
@@ -51,7 +58,11 @@ class LanConfigServer(
 
     fun localUrl(): String {
         val ip = findLocalIpv4Address() ?: "127.0.0.1"
-        return "http://$ip:$boundPort"
+        return if (requireSessionToken) {
+            "http://$ip:$boundPort/?token=$sessionToken"
+        } else {
+            "http://$ip:$boundPort"
+        }
     }
 
     @Synchronized
@@ -161,12 +172,47 @@ class LanConfigServer(
                     }
                 }
 
+                // 1. Always reject cross-origin browser CSRF on mutating POST requests
+                if (method == "POST" && !isSameOriginAllowed(headers)) {
+                    writeResponse(output, 403, "Forbidden", "text/plain; charset=utf-8", "Cross-origin request blocked.")
+                    return
+                }
+
+                // 2. Capture ?token=... on GET requests to issue an HttpOnly SameSite=Strict session cookie
+                val queryParamsForAuth = parseFormUrlEncoded(queryString)
+                val suppliedQueryToken = queryParamsForAuth["token"]?.trim()
+                val cookieHeader = headers["cookie"].orEmpty()
+                val hasValidCookie = extractCookie(cookieHeader, "gp_session") == sessionToken
+                val setSessionCookie = requireSessionToken && suppliedQueryToken == sessionToken && !hasValidCookie
+
+                // 3. Enforce session token on mutating POSTs when requireSessionToken is enabled
+                if (method == "POST" && requireSessionToken) {
+                    val headerToken = headers["x-glassplayer-token"]?.trim()
+                    if (!hasValidCookie && headerToken != sessionToken && suppliedQueryToken != sessionToken) {
+                        writeResponse(
+                            output,
+                            403,
+                            "Forbidden",
+                            "text/plain; charset=utf-8",
+                            "Unauthorized. Scan the QR code on your TV to open an authorized session."
+                        )
+                        return
+                    }
+                }
+
                 when {
                     method == "GET" && path == "/health" -> {
                         writeResponse(output, 200, "OK", "application/json; charset=utf-8", """{"status":"ok"}""")
                     }
                     method == "GET" && (path == "/" || path == "/index.html") -> {
-                        writeResponse(output, 200, "OK", "text/html; charset=utf-8", renderFormHtml(saved = false))
+                        writeResponse(
+                            output,
+                            200,
+                            "OK",
+                            "text/html; charset=utf-8",
+                            renderFormHtml(saved = false),
+                            setCookie = if (setSessionCookie) "gp_session=$sessionToken; Path=/; HttpOnly; SameSite=Strict" else null
+                        )
                     }
                     method == "POST" && path == "/save" -> {
                         val body = readBody(input, headers)
@@ -1367,16 +1413,41 @@ class LanConfigServer(
         else -> "Saved (••••${secret.takeLast(4)})"
     }
 
+    private fun isSameOriginAllowed(headers: Map<String, String>): Boolean {
+        val origin = headers["origin"]?.trim()?.takeIf { it.isNotEmpty() } ?: return true
+        if (origin.equals("null", ignoreCase = true)) return false
+        val host = headers["host"]?.trim()?.lowercase()?.takeIf { it.isNotEmpty() } ?: return false
+        val originHost = origin
+            .removePrefix("http://")
+            .removePrefix("https://")
+            .substringBefore('/')
+            .lowercase()
+        return originHost == host
+    }
+
+    private fun extractCookie(cookieHeader: String, name: String): String? {
+        if (cookieHeader.isBlank()) return null
+        return cookieHeader.split(';')
+            .map { it.trim() }
+            .firstOrNull { it.startsWith("$name=") }
+            ?.substringAfter('=')
+            ?.trim()
+    }
+
     private fun writeResponse(
         output: OutputStream,
         statusCode: Int,
         statusText: String,
         contentType: String,
-        body: String
+        body: String,
+        setCookie: String? = null
     ) {
         val bodyBytes = body.toByteArray(StandardCharsets.UTF_8)
         val header = buildString {
             append("HTTP/1.1 ").append(statusCode).append(' ').append(statusText).append("\r\n")
+            if (!setCookie.isNullOrBlank()) {
+                append("Set-Cookie: ").append(setCookie).append("\r\n")
+            }
             append("Content-Type: ").append(contentType).append("\r\n")
             append("Content-Length: ").append(bodyBytes.size).append("\r\n")
             append("Connection: close\r\n")

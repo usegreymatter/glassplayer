@@ -48,7 +48,8 @@ enum class CinemaClarity(val key: String, val label: String, val sharpenValue: D
 data class DeviceMemoryBudget(
     val coilMemBytes: Long,
     val mpvDemuxerMiB: Int,
-    val tierLabel: String
+    val tierLabel: String,
+    val media3BufferMiB: Int = 224
 )
 
 /**
@@ -66,6 +67,8 @@ object DisplayCapabilities {
     private const val MIB = 1024L * 1024L
     private const val LOW_HEAP_THRESHOLD_MB = 192
     private const val HIGH_HEAP_THRESHOLD_MB = 384
+    private const val COMPACT_TOTAL_RAM_MB = 2_200L
+    private const val STANDARD_TOTAL_RAM_MB = 3_400L
 
     /**
      * Classifies a display's supported HDR types (from [Display.HdrCapabilities.getSupportedHdrTypes])
@@ -88,6 +91,19 @@ object DisplayCapabilities {
         }
     }
 
+    /** Exact human-readable HDR label distinguishing HDR10+ from HDR10/HLG-only displays. */
+    fun detectDisplayHdrLabel(supportedHdrTypes: IntArray?): String {
+        if (supportedHdrTypes == null || supportedHdrTypes.isEmpty()) return "SDR"
+        val set = supportedHdrTypes.toSet()
+        return when {
+            HDR_TYPE_DOLBY_VISION in set -> "Dolby Vision"
+            HDR_TYPE_HDR10_PLUS in set -> "HDR10+"
+            HDR_TYPE_HDR10 in set -> "HDR10"
+            HDR_TYPE_HLG in set -> "HLG"
+            else -> "SDR"
+        }
+    }
+
     /**
      * Resolves whether Dolby Vision streams should be preferred given the user's [HdrMode] override
      * and the display's detected capability.
@@ -106,17 +122,45 @@ object DisplayCapabilities {
         isLowRamDevice || maxHeapMb <= LOW_HEAP_THRESHOLD_MB -> DeviceMemoryBudget(
             coilMemBytes = 24L * MIB,
             mpvDemuxerMiB = 96,
-            tierLabel = "Compact"
+            tierLabel = "Compact",
+            media3BufferMiB = 64
         )
         maxHeapMb <= HIGH_HEAP_THRESHOLD_MB -> DeviceMemoryBudget(
             coilMemBytes = 48L * MIB,
             mpvDemuxerMiB = 192,
-            tierLabel = "Standard"
+            tierLabel = "Standard",
+            media3BufferMiB = 144
         )
         else -> DeviceMemoryBudget(
             coilMemBytes = 64L * MIB,
             mpvDemuxerMiB = 320,
-            tierLabel = "High"
+            tierLabel = "High",
+            media3BufferMiB = 224
+        )
+    }
+
+    /**
+     * Scales Coil, Media3, and libmpv memory budgets using physical device RAM ([ActivityManager.MemoryInfo.totalMem])
+     * instead of `largeHeap`-inflated JVM heap so 2 GB Onn/Chromecast sticks stay strictly in the Compact tier.
+     */
+    fun computeMemoryBudgetFromTotalRam(totalRamMb: Long, isLowRamDevice: Boolean): DeviceMemoryBudget = when {
+        isLowRamDevice || totalRamMb <= COMPACT_TOTAL_RAM_MB -> DeviceMemoryBudget(
+            coilMemBytes = 24L * MIB,
+            mpvDemuxerMiB = 96,
+            tierLabel = "Compact",
+            media3BufferMiB = 64
+        )
+        totalRamMb <= STANDARD_TOTAL_RAM_MB -> DeviceMemoryBudget(
+            coilMemBytes = 48L * MIB,
+            mpvDemuxerMiB = 192,
+            tierLabel = "Standard",
+            media3BufferMiB = 144
+        )
+        else -> DeviceMemoryBudget(
+            coilMemBytes = 64L * MIB,
+            mpvDemuxerMiB = 320,
+            tierLabel = "High",
+            media3BufferMiB = 224
         )
     }
 
@@ -145,10 +189,20 @@ object DisplayCapabilities {
     fun currentMemoryBudget(context: Context): DeviceMemoryBudget = try {
         val am = context.applicationContext.getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager
         val isLowRam = am?.isLowRamDevice == true
-        val runtimeMaxMb = (Runtime.getRuntime().maxMemory() / MIB).toInt()
-        val heapMb = if (runtimeMaxMb > 0) runtimeMaxMb else (am?.memoryClass ?: 256)
-        computeMemoryBudget(maxHeapMb = heapMb, isLowRamDevice = isLowRam)
+        val memInfo = ActivityManager.MemoryInfo()
+        if (am != null) {
+            am.getMemoryInfo(memInfo)
+            val totalRamMb = memInfo.totalMem / MIB
+            if (totalRamMb > 0L) {
+                computeMemoryBudgetFromTotalRam(totalRamMb = totalRamMb, isLowRamDevice = isLowRam)
+            } else {
+                val runtimeMaxMb = (Runtime.getRuntime().maxMemory() / MIB).toInt()
+                computeMemoryBudget(maxHeapMb = runtimeMaxMb.coerceAtLeast(128), isLowRamDevice = isLowRam)
+            }
+        } else {
+            computeMemoryBudgetFromTotalRam(totalRamMb = 3_072L, isLowRamDevice = false)
+        }
     } catch (_: Throwable) {
-        computeMemoryBudget(maxHeapMb = 256, isLowRamDevice = false)
+        computeMemoryBudgetFromTotalRam(totalRamMb = 3_072L, isLowRamDevice = false)
     }
 }

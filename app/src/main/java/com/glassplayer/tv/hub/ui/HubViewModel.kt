@@ -3588,7 +3588,7 @@ class HubViewModel(context: Context) {
                         "join" -> {
                             val clean = WatchPartyClient.normalizeRoomCode(code)
                             if (clean.isEmpty()) {
-                                Result.failure(IllegalArgumentException("Enter a valid room code (e.g. GP-ABCD-1234)"))
+                                Result.failure(IllegalArgumentException("Enter a valid 8-char room code (e.g. GP-ABCD-1234)"))
                             } else {
                                 val joined = hostWatchParty(clean)
                                 Result.success("Joined Watch Party: $joined")
@@ -3600,7 +3600,8 @@ class HubViewModel(context: Context) {
                         }
                         else -> Result.failure(IllegalArgumentException("Unsupported Watch Party action"))
                     }
-                }
+                },
+                requireSessionToken = true
             )
             try {
                 val url = server.start()
@@ -3892,12 +3893,17 @@ class HubViewModel(context: Context) {
                 }
             },
             onConnectionChanged = { connected ->
-                _watchPartyState.update { it.copy(isConnected = connected) }
+                _watchPartyState.update {
+                    it.copy(
+                        isConnected = connected,
+                        lastStatus = if (connected) "Live" else "Reconnecting..."
+                    )
+                }
             }
         )
-        _watchPartyState.value = WatchPartyState(roomCode = code, isConnected = true, lastStatus = "Live")
+        _watchPartyState.value = WatchPartyState(roomCode = code, isConnected = false, lastStatus = "Connecting...")
         watchPartyClient.sendEvent(scope, "join")
-        showToast("Watch Party Live: $code", 5_000L)
+        showToast("Watch Party Room: $code", 5_000L)
         return code
     }
 
