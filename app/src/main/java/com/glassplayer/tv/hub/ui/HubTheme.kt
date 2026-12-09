@@ -189,6 +189,13 @@ fun adaptiveGridColumns(widthDp: Int): Int = when {
 }
 
 /**
+ * Automatically falls back from Left Rail to Top Bar on narrow portrait phones / compact split-screen
+ * windows (< 600dp) so navigation never crowds content, while respecting the user's choice on tablets & TVs.
+ */
+fun resolveEffectiveHomeLayout(preferred: HubHomeLayout, screenWidthDp: Int): HubHomeLayout =
+    if (screenWidthDp < 600) HubHomeLayout.TOP_BAR else preferred
+
+/**
  * 60fps PowerVR-safe Minimal Glass tokens matching MinimalGlassOverlay.kt.
  * Strictly avoids live Modifier.blur() to guarantee smooth 60fps on Google TV Streamer.
  */

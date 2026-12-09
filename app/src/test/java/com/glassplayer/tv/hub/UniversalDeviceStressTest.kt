@@ -9,9 +9,11 @@ import com.glassplayer.tv.hub.data.HdrMode
 import com.glassplayer.tv.hub.data.HubCredentials
 import com.glassplayer.tv.hub.data.ScraperStream
 import com.glassplayer.tv.hub.data.StreamRanker
+import com.glassplayer.tv.hub.ui.HubHomeLayout
 import com.glassplayer.tv.hub.ui.HubThemeMode
 import com.glassplayer.tv.hub.ui.adaptiveGridColumns
 import com.glassplayer.tv.hub.ui.hubThemePalette
+import com.glassplayer.tv.hub.ui.resolveEffectiveHomeLayout
 import com.glassplayer.tv.hub.ui.resolveEffectiveThemeMode
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -279,6 +281,19 @@ class UniversalDeviceStressTest {
             assertTrue("Columns must be monotonic non-decreasing at ${widthDp}dp", cols >= prevCols)
             prevCols = cols
         }
+    }
+
+    @Test
+    fun resolveEffectiveHomeLayout_adaptsCompactPhonesToTopBarAndRespectsTvTabletChoice() {
+        // Portrait phones & narrow split-screen (< 600dp) always use Top Bar so nav never crowds posters
+        assertEquals(HubHomeLayout.TOP_BAR, resolveEffectiveHomeLayout(HubHomeLayout.LEFT_RAIL, 360))
+        assertEquals(HubHomeLayout.TOP_BAR, resolveEffectiveHomeLayout(HubHomeLayout.LEFT_RAIL, 412))
+        assertEquals(HubHomeLayout.TOP_BAR, resolveEffectiveHomeLayout(HubHomeLayout.TOP_BAR, 412))
+
+        // Tablets, foldables unfolded, landscape phones, and TVs (>= 600dp) honor user choice
+        assertEquals(HubHomeLayout.LEFT_RAIL, resolveEffectiveHomeLayout(HubHomeLayout.LEFT_RAIL, 600))
+        assertEquals(HubHomeLayout.LEFT_RAIL, resolveEffectiveHomeLayout(HubHomeLayout.LEFT_RAIL, 960))
+        assertEquals(HubHomeLayout.TOP_BAR, resolveEffectiveHomeLayout(HubHomeLayout.TOP_BAR, 1920))
     }
 
     // =========================================================================

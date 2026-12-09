@@ -28,6 +28,7 @@ import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -235,8 +236,12 @@ fun GlassHubNavHost(
     val detectedHdrMode = remember(context) {
         DisplayCapabilities.detectCurrentDisplayHdr(context)
     }
-    val homeLayout = remember(settingsState.credentials.homeLayout) {
-        HubHomeLayout.fromKey(settingsState.credentials.homeLayout)
+    val screenWidthDp = LocalConfiguration.current.screenWidthDp
+    val homeLayout = remember(settingsState.credentials.homeLayout, screenWidthDp) {
+        resolveEffectiveHomeLayout(
+            preferred = HubHomeLayout.fromKey(settingsState.credentials.homeLayout),
+            screenWidthDp = screenWidthDp
+        )
     }
 
     val libraryWatchlist = remember(watchlist) {
@@ -285,6 +290,7 @@ fun GlassHubNavHost(
     Box(
         modifier = Modifier
             .fillMaxSize()
+            .then(if (route !is HubRoute.Player) Modifier.safeDrawingPadding() else Modifier)
             .onPreviewKeyEvent { keyEvent ->
                 if (!voiceOverlayVisible &&
                     route !is HubRoute.Player &&
