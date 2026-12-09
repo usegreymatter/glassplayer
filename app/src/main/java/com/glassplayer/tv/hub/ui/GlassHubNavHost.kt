@@ -34,6 +34,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
 import com.glassplayer.tv.hub.data.DisplayCapabilities
+import com.glassplayer.tv.hub.data.HdrMode
 import com.glassplayer.tv.EngineHandoff
 import com.glassplayer.tv.LivePlayerBridge
 import com.glassplayer.tv.MediaChapter
@@ -373,7 +374,10 @@ fun GlassHubNavHost(
                     state = detailState,
                     lanServerUrl = settingsState.lanServerUrl,
                     lanServerError = settingsState.lanServerError,
-                    tvSupportsDolbyVision = settingsState.credentials.tvSupportsDolbyVision,
+                    tvSupportsDolbyVision = DisplayCapabilities.resolveDolbyVisionSupport(
+                        HdrMode.fromKey(settingsState.credentials.hdrMode),
+                        detectedHdrMode
+                    ),
                     hasOpenAiKey = settingsState.credentials.hasOpenAiKey,
                     hasConfiguredAddons = settingsState.credentials.scraperBaseUrls.isNotEmpty(),
                     hasHomeCacheServer = settingsState.credentials.homeCacheServerUrl.isNotBlank(),

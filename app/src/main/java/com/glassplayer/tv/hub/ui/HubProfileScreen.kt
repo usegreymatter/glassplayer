@@ -93,10 +93,12 @@ fun HubProfileScreen(
         }
     }
 
+    val palette = hubThemePalette(LocalHubThemeMode.current)
+
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(HubTokens.BackgroundBrush)
+            .background(palette.canvas)
     ) {
         Column(
             modifier = Modifier
@@ -107,7 +109,7 @@ fun HubProfileScreen(
         ) {
             Text(
                 text = "GlassPlayer",
-                color = HubTokens.TextMuted,
+                color = palette.textMuted,
                 fontSize = 15.sp,
                 fontWeight = FontWeight.SemiBold,
                 letterSpacing = 1.4.sp

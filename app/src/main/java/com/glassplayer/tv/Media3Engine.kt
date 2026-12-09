@@ -77,12 +77,20 @@ class Media3Engine(
         private const val TRACK_ID_STRIDE = 1000
         private const val SCRUB_SNAP_TOLERANCE_US = 1_500_000L
         private const val MIN_BUFFER_BYTES = 48 * 1024 * 1024
+        private const val LOW_RAM_MAX_BUFFER_BYTES = 64 * 1024 * 1024
         private const val MAX_BUFFER_BYTES = 224 * 1024 * 1024
 
-        /** Scales forward buffer to ~44% of VM maxHeap (224 MiB on 512 MB largeHeap TVs; ~112 MiB on 256 MB sticks). */
-        internal fun computeTargetBufferBytes(maxHeapBytes: Long = Runtime.getRuntime().maxMemory()): Int {
+        /**
+         * Scales forward buffer to ~44% of VM maxHeap (224 MiB on 512 MB largeHeap TVs;
+         * clamped to 64 MiB on low-RAM 1.5–2 GB TV sticks so lmkd never kills playback).
+         */
+        internal fun computeTargetBufferBytes(
+            maxHeapBytes: Long = Runtime.getRuntime().maxMemory(),
+            isLowRamDevice: Boolean = false
+        ): Int {
+            val maxCap = if (isLowRamDevice) LOW_RAM_MAX_BUFFER_BYTES else MAX_BUFFER_BYTES
             val scaled = (maxHeapBytes * 0.44).toLong()
-            return scaled.coerceIn(MIN_BUFFER_BYTES.toLong(), MAX_BUFFER_BYTES.toLong()).toInt()
+            return scaled.coerceIn(MIN_BUFFER_BYTES.toLong(), maxCap.toLong()).toInt()
         }
 
         private val streamOkHttpClient: OkHttpClient by lazy {
@@ -213,10 +221,13 @@ class Media3Engine(
         }
             .setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_PREFER)
             .setEnableDecoderFallback(true)
+        val isLowRam = runCatching {
+            (context.getSystemService(Context.ACTIVITY_SERVICE) as? android.app.ActivityManager)?.isLowRamDevice == true
+        }.getOrDefault(false)
         val loadControl = DefaultLoadControl.Builder()
             .setBufferDurationsMs(15_000, 60_000, 1_000, 3_000)
             .setBackBuffer(2_000, /* retainBackBufferFromKeyframe = */ false)
-            .setTargetBufferBytes(computeTargetBufferBytes())
+            .setTargetBufferBytes(computeTargetBufferBytes(isLowRamDevice = isLowRam))
             .setPrioritizeTimeOverSizeThresholds(false)
             .build()
         val http = OkHttpDataSource.Factory(streamOkHttpClient)

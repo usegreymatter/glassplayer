@@ -658,7 +658,7 @@ class LanConfigServer(
                   <input type="hidden" name="tv_supports_dv_present" value="1">
                   <div class="check-row">
                     <input type="checkbox" id="tv_supports_dv" name="tv_supports_dv" value="1"$dvChecked>
-                    <label for="tv_supports_dv">TV supports Dolby Vision (uncheck for Samsung HDR10+ TVs)</label>
+                    <label for="tv_supports_dv">TV supports Dolby Vision (leave unchecked for HDR10+ / SDR displays)</label>
                   </div>
 
                   <button type="submit">Save to TV</button>

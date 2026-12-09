@@ -252,6 +252,13 @@ class HubViewModel(context: Context) {
     private val _cloudState = MutableStateFlow(RdCloudUiState())
     val cloudState: StateFlow<RdCloudUiState> = _cloudState.asStateFlow()
 
+    private val detectedDisplayHdr: HdrMode by lazy {
+        DisplayCapabilities.detectCurrentDisplayHdr(appContext)
+    }
+
+    fun effectiveDolbyVisionSupport(creds: HubCredentials = keyStore.getCredentials()): Boolean =
+        DisplayCapabilities.resolveDolbyVisionSupport(HdrMode.fromKey(creds.hdrMode), detectedDisplayHdr)
+
     private val watchPartyClient = WatchPartyClient()
     @Volatile
     private var suppressWatchPartyBroadcastUntilMs: Long = 0L
@@ -1190,14 +1197,14 @@ class HubViewModel(context: Context) {
                             imdbId = imdbId,
                             season = 1,
                             episode = 1,
-                            tvSupportsDolbyVision = creds.tvSupportsDolbyVision,
+                            tvSupportsDolbyVision = effectiveDolbyVisionSupport(creds),
                             hideCamStreams = creds.hideCamStreams,
                             preferredAudioLang = creds.preferredAudioLang
                         )
                     } else {
                         scraperClient.fetchAndRankMovieStreams(
                             imdbId = imdbId,
-                            tvSupportsDolbyVision = creds.tvSupportsDolbyVision,
+                            tvSupportsDolbyVision = effectiveDolbyVisionSupport(creds),
                             hideCamStreams = creds.hideCamStreams,
                             preferredAudioLang = creds.preferredAudioLang
                         )
@@ -2075,10 +2082,11 @@ class HubViewModel(context: Context) {
         streamsJob?.cancel()
         streamsJob = scope.launch {
             val (dvSupported, hideCam, audioLang) = withContext(Dispatchers.IO) {
+                val creds = keyStore.getCredentials()
                 Triple(
-                    keyStore.getTvSupportsDolbyVision(),
-                    keyStore.getHideCamStreams(),
-                    keyStore.getPreferredAudioLang()
+                    effectiveDolbyVisionSupport(creds),
+                    creds.hideCamStreams,
+                    creds.preferredAudioLang
                 )
             }
             _detailState.update { it.copy(isLoadingStreams = true, uncachedOrderAvailable = false) }
@@ -2109,10 +2117,11 @@ class HubViewModel(context: Context) {
 
     private suspend fun loadStreamsForEpisodeInternal(imdbId: String, season: Int, episode: Int) {
         val (dvSupported, hideCam, audioLang) = withContext(Dispatchers.IO) {
+            val creds = keyStore.getCredentials()
             Triple(
-                keyStore.getTvSupportsDolbyVision(),
-                keyStore.getHideCamStreams(),
-                keyStore.getPreferredAudioLang()
+                effectiveDolbyVisionSupport(creds),
+                creds.hideCamStreams,
+                creds.preferredAudioLang
             )
         }
         _detailState.update { it.copy(isLoadingStreams = true, uncachedOrderAvailable = false) }
@@ -2301,7 +2310,8 @@ class HubViewModel(context: Context) {
 
         resolveJob?.cancel()
         resolveJob = scope.launch {
-            val hdrLabel = if (creds.tvSupportsDolbyVision) "4K HDR / DV" else "4K HDR10+"
+            val dvSupported = effectiveDolbyVisionSupport(creds)
+            val hdrLabel = if (dvSupported) "4K HDR / DV" else "4K HDR10+"
             _detailState.update {
                 it.copy(
                     isResolvingStream = true,
@@ -2330,14 +2340,14 @@ class HubViewModel(context: Context) {
                         imdbId,
                         targetSeason,
                         targetEpisode,
-                        tvSupportsDolbyVision = creds.tvSupportsDolbyVision,
+                        tvSupportsDolbyVision = effectiveDolbyVisionSupport(creds),
                         hideCamStreams = creds.hideCamStreams,
                         preferredAudioLang = creds.preferredAudioLang
                     )
                 } else {
                     scraperClient.fetchAndRankMovieStreams(
                         imdbId,
-                        tvSupportsDolbyVision = creds.tvSupportsDolbyVision,
+                        tvSupportsDolbyVision = effectiveDolbyVisionSupport(creds),
                         hideCamStreams = creds.hideCamStreams,
                         preferredAudioLang = creds.preferredAudioLang
                     )
@@ -2454,14 +2464,14 @@ class HubViewModel(context: Context) {
                         imdbId = imdbId,
                         season = targetSeason,
                         episode = targetEpisode,
-                        tvSupportsDolbyVision = creds.tvSupportsDolbyVision,
+                        tvSupportsDolbyVision = effectiveDolbyVisionSupport(creds),
                         hideCamStreams = creds.hideCamStreams,
                         preferredAudioLang = creds.preferredAudioLang
                     )
                 } else {
                     scraperClient.fetchAndRankMovieStreams(
                         imdbId = imdbId,
-                        tvSupportsDolbyVision = creds.tvSupportsDolbyVision,
+                        tvSupportsDolbyVision = effectiveDolbyVisionSupport(creds),
                         hideCamStreams = creds.hideCamStreams,
                         preferredAudioLang = creds.preferredAudioLang
                     )
