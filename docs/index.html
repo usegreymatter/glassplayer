@@ -165,7 +165,7 @@
         <img src="setup/step0_install.jpg" alt="Install on TV" loading="lazy">
         <div class="step-body">
           <h3>1. Install on TV</h3>
-          <p>Open Downloader, enter the link above, tap Install.</p>
+          <p>Open Downloader, enter the link above, allow install, tap Install.</p>
         </div>
       </div>
       <div class="step">
@@ -185,8 +185,8 @@
       <div class="step">
         <img src="setup/step3_qr_setup.jpg" alt="Scan QR Code" loading="lazy">
         <div class="step-body">
-          <h3>4. Scan TV QR</h3>
-          <p>Paste your Real-Debrid key &amp; addon link and tap Save.</p>
+          <h3>4. Scan TV QR (Same Wi-Fi)</h3>
+          <p>Open Settings → Phone Setup &amp; Movie Night, paste your key &amp; addon, tap Save.</p>
         </div>
       </div>
       <div class="step">
@@ -207,11 +207,11 @@
             <span class="extra-get">Required → <strong>Real-Debrid + Addon URL</strong> ▾</span>
           </summary>
           <div class="extra-body">
-            <strong>What it does:</strong> Real-Debrid streams cached 4K HDR files at full speed with zero buffering; your Addon URL tells GlassPlayer where to find stream links.
+            <strong>What it does:</strong> Real-Debrid streams cached 4K HDR files at full speed with zero buffering; your Addon URL (any Stremio-compatible manifest link you use) tells GlassPlayer where to find stream links.
             <ol>
               <li>Create an account &amp; grab a prepaid pass (~$3/mo, no auto-renewal) at <a href="https://real-debrid.com" target="_blank" rel="noopener">real-debrid.com</a>.</li>
               <li>Copy your private key from <a href="https://real-debrid.com/apitoken" target="_blank" rel="noopener">real-debrid.com/apitoken</a>.</li>
-              <li>On TV, open <strong>Settings → Phone Setup QR</strong>, scan with your phone, paste your <strong>Real-Debrid Key</strong> and your <strong>Addon URL</strong>, and tap <strong>Save to TV</strong>.</li>
+              <li>Make sure your phone is on the <strong>same Wi-Fi</strong> as your TV. Open <strong>Settings → Phone Setup &amp; Movie Night</strong>, scan the QR code, paste into <strong>Real-Debrid API Key</strong> and <strong>Addon Base URLs</strong>, and tap <strong>Save to TV</strong>.</li>
             </ol>
           </div>
         </details>
@@ -226,7 +226,7 @@
             <ol>
               <li>Sign up free at <a href="https://www.themoviedb.org/signup" target="_blank" rel="noopener">themoviedb.org</a>.</li>
               <li>Go to <strong>Settings → API → Create → Developer</strong> (pick Personal use) and copy your <strong>API Key</strong>.</li>
-              <li>Scan the TV QR code, paste it into <strong>TMDB API Key</strong>, and tap <strong>Save to TV</strong>.</li>
+              <li>Scan the TV QR code (same Wi-Fi), paste it into <strong>TMDB API Key or Read Token</strong>, and tap <strong>Save to TV</strong>.</li>
             </ol>
           </div>
         </details>
@@ -254,9 +254,9 @@
           <div class="extra-body">
             <strong>What it does:</strong> Automatically keeps your Continue Watching, Watchlist, and watched checkmarks synced across multiple TVs and Android devices.
             <ol>
-              <li>Create a free account at <a href="https://trakt.tv" target="_blank" rel="noopener">trakt.tv</a> and create an app at <a href="https://trakt.tv/oauth/applications" target="_blank" rel="noopener">trakt.tv/oauth/applications</a>.</li>
-              <li>Scan the TV QR code, paste your <strong>Trakt Client ID &amp; Secret</strong>, and tap <strong>Save to TV</strong>.</li>
-              <li>In TV Settings, tap <strong>Connect Trakt</strong> and approve the 8-character code on your phone.</li>
+              <li>Create a free account at <a href="https://trakt.tv" target="_blank" rel="noopener">trakt.tv</a>, open <a href="https://trakt.tv/oauth/applications" target="_blank" rel="noopener">trakt.tv/oauth/applications</a> → <strong>New Application</strong>, and set Redirect URI to <code>urn:ietf:wg:oauth:2.0:oob</code>.</li>
+              <li>Scan the TV QR code (same Wi-Fi), paste your <strong>Trakt Client ID</strong> &amp; <strong>Trakt Client Secret</strong>, and tap <strong>Save to TV</strong>.</li>
+              <li>In TV Settings, tap <strong>Connect Trakt</strong> and approve the code on your phone.</li>
             </ol>
           </div>
         </details>
