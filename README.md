@@ -1,14 +1,26 @@
 # GlassPlayer
 
-**A standalone 4K HDR Android TV & Google TV media player with Bring-Your-Own Cloud (Real-Debrid) & Addon support.**
+**A standalone, minimalist 4K HDR Android TV & Google TV media player with Bring-Your-Own Cloud (Real-Debrid) & Addon support.**
 
-GlassPlayer v3.5.0 pairs a **Minimal Glass TV Hub** with **AI Cinema Superpowers** (Timestamp-Aware Zero-Spoiler AI, Apple-TV-Style *"What Did They Just Say?"*, Instant AI Subtitle Translation, AI Auto-Chapters, 1-Tap *"Tap When They Speak"* Subtitle Sync, Auto-Rescue Subtitles, Live Second-Screen Phone Companion `/remote`, Private *"Taste DNA"* Recommendations, and Audio-Language Stream Ranking) plus Multi-Profile & Kids Mode, PIN Lock, Multi-RD Backup Failover, Google TV Watch Next, TMDB discovery, Quality Radar, Smart Play, OpenAI Voice AI, 3-tier Grounded Scene Jumping, and 1-Click GitHub Auto-Updater — backed by a **Media3 (ExoPlayer) native 4K HDR10/HDR10+ + automatic `libmpv` fallback** playback engine. Launching GlassPlayer from external apps still opens directly into the player with full resume handoff.
+`v4.3.1` · `minSdk 26` · Kotlin + Jetpack Compose · MIT licensed
 
-`v3.5.0` · `minSdk 26` · Kotlin + Jetpack Compose · MIT licensed
+> **New here?** Follow the **[Illustrated 90-Second Beginner's Setup Guide](docs/SETUP_GUIDE.md)** (baby steps for Downloader install, Real-Debrid prepaid pass with zero auto-renewal, free TMDB key, and Phone QR setup — zero TV-remote typing).
+
+| Step 1 · Real-Debrid Pass | Step 2 · Free TMDB Key | Step 3 · Scan QR & Watch |
+| :---: | :---: | :---: |
+| ![Step 1A](docs/setup/step1a_real_debrid_payment.jpg) | ![Step 2](docs/setup/step2_tmdb_key.jpg) | ![Step 3](docs/setup/step3_qr_setup.jpg) |
 
 > **Notice:** GlassPlayer is a clean media player and does not host, index, or provide any media content. Users are solely responsible for the cloud accounts, API keys, and third-party addons they connect.
 >
 > **TMDB Attribution:** This product uses the TMDB API but is not endorsed or certified by TMDB.
+
+## Highlights in v4.3.1 — Universal TV & Minimalist Edition
+
+- **Minimalist Left Icon Rail & 4 True Themes:** Switch live between **Pure OLED**, **Minimal Glass**, **Warm Cinema**, and **Daylight Paper** (glare-free light mode with WCAG 2.1 contrast + optional **Auto Day/Night**) and **Left Rail / Top Bar** layouts.
+- **Universal Any-Display Support:** Auto-detects **Dolby Vision**, **HDR10+**, or **SDR** via `Display.HdrCapabilities`, auto-scales Coil & Media3/MPV memory for **2 GB sticks → 4 GB+ boxes**, and adapts grids (`3 / 4 / 5` columns) across phones, tablets, ultrawides & TVs.
+- **Official Transparent TMDB Logos & Cinema Clarity:** Renders official transparent movie/TV logos on Home Hero & Detail, plus MPV GPU shadow debanding (`deband=yes`) and **Cinema Clarity (`Off · Subtle · Crisp`)**.
+- **2-House Online Watch Together & Fun Extras:** Sync Play / Pause / Seek / Auto-Open between two houses over HTTPS (`GP-XXXX-XXXX`), swipe-to-match **Co-Op Movie Night Picker (`/pick`)**, **4K Ambient Cinema Screensaver**, **X-Ray Pause Cast Strip**, **Projectivy / Google TV Watch Next**, and optional **Smart Lights** webhook.
+- **True 23.976 Hz HDMI Matching & 90% Lighter Startup:** Media3 native 4K HDR10/HDR10+ + automatic `libmpv` fallback, single shared HTTP/2 connection pool, and 1-click GitHub Auto-Updater.
 
 ## Highlights in v3.5.0 — AI Cinema Superpowers
 
