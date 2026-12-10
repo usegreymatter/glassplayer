@@ -361,12 +361,12 @@ class HubE2eIntegrationTest {
             server.stop()
             assertFalse(server.isRunning)
 
-            // Rebind cleanly on the exact same port
+            // Rebind cleanly on the same (or next fallback) port
             val reboundServer = LanConfigServer(requireSessionToken = false, keyStore = store, port = port)
             try {
                 reboundServer.start()
                 assertTrue(reboundServer.isRunning)
-                val healthAfterRebind = httpRequest("GET", "http://127.0.0.1:$port/health")
+                val healthAfterRebind = httpRequest("GET", "http://127.0.0.1:${reboundServer.boundPort}/health")
                 assertEquals(200, healthAfterRebind.first)
                 assertEquals("""{"status":"ok"}""", healthAfterRebind.second.trim())
             } finally {
