@@ -765,9 +765,9 @@ class LanConfigServer(
                 $banner
                 <form method="POST" action="/save">
                   <div class="rd-box">
-                    <label>1. Real-Debrid API Key <span class="status">${statusLabel(creds.rdAccessToken)}</span></label>
+                    <label>1. Real-Debrid API Key (Direct Paste) <span class="status">${statusLabel(creds.rdAccessToken)}</span></label>
                     <input type="password" name="rd_api_key" placeholder="Paste key from real-debrid.com/apitoken" autocomplete="off">
-                    <div class="field-hint">Streams 4K HDR movies with zero buffering. All TVs on your home Wi-Fi can share one key (just don't stream from two different Wi-Fi/VPN networks at the same time).</div>
+                    <div class="field-hint">Streams 4K HDR movies with zero buffering. All profiles on your home Wi-Fi can share one key. Just don't stream from two different Wi-Fi/VPN networks at the same time.</div>
 
                     <label style="margin-top:16px;">2. Addon Link (Stream Source)</label>
                     <textarea name="scraper_urls" placeholder="https://your-addon.example.com">$scraperValue</textarea>
