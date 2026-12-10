@@ -549,7 +549,9 @@ fun HubHomeScreen(
             if (hero != null || state.isLoadingHome) {
                 item(key = "hero") {
                     if (hero != null) {
-                        val heroInLibrary = "${hero.mediaType}:${hero.tmdbId}" in watchlistKeys
+                        val heroInLibrary = watchlist.any {
+                            it.tmdbId == hero.tmdbId && it.mediaType.equals(hero.mediaType, ignoreCase = true)
+                        }
                         HeroSpotlightSection(
                             meta = hero,
                             isInLibrary = heroInLibrary,
