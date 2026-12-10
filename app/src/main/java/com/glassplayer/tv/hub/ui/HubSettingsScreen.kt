@@ -67,10 +67,10 @@ private enum class SettingsCategory(
     val subtitle: String,
     val icon: ImageVector
 ) {
-    SETUP_QR("Setup & QR", "Phone config & key check", Icons.Rounded.QrCode2),
-    PROFILES_PIN("Profiles & PIN", "Household & Kids lock", Icons.Rounded.People),
-    ACCOUNTS_ADDONS("Accounts & Addons", "Real-Debrid, Trakt & health", Icons.Rounded.CloudQueue),
-    PLAYBACK_APP("Playback & App", "HDR, subtitles & updates", Icons.Rounded.Tune)
+    SETUP_QR("Quick Setup", "Scan QR from phone", Icons.Rounded.QrCode2),
+    PLAYBACK_APP("Look & Playback", "Theme, picture, subtitles & updates", Icons.Rounded.Tune),
+    PROFILES_PIN("Profiles & Kids", "Who's watching & PIN lock", Icons.Rounded.People),
+    ACCOUNTS_ADDONS("Services & Addons", "Real-Debrid, Trakt & sources", Icons.Rounded.CloudQueue)
 }
 
 @OptIn(ExperimentalComposeUiApi::class)
@@ -470,13 +470,13 @@ private fun SetupQrPane(
         item(key = "setup_header") {
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text(
-                    text = "Setup & QR",
+                    text = "Quick Setup",
                     color = palette.textPrimary,
                     fontSize = 22.sp,
                     fontWeight = FontWeight.SemiBold
                 )
                 Text(
-                    text = "Scan with your phone on the same Wi-Fi to paste API keys and addon URLs without typing on TV.",
+                    text = "Scan the QR code with your phone (same Wi-Fi) — paste your Real-Debrid key and addon link with zero TV typing.",
                     color = palette.textSecondary,
                     fontSize = 13.sp
                 )
@@ -503,7 +503,7 @@ private fun SetupQrPane(
                     verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
                     Text(
-                        text = "Phone LAN Config URL",
+                        text = "Scan with your phone camera (same Wi-Fi)",
                         color = palette.textMuted,
                         fontSize = 12.sp,
                         fontWeight = FontWeight.Medium
@@ -511,9 +511,9 @@ private fun SetupQrPane(
                     Text(
                         text = state.lanServerUrl
                             ?: state.lanServerError
-                            ?: "Starting local server on port 8765...",
+                            ?: "Starting phone setup...",
                         color = if (state.lanServerError != null) dangerColor else successColor,
-                        fontSize = 16.sp,
+                        fontSize = 15.sp,
                         fontFamily = FontFamily.Monospace,
                         fontWeight = FontWeight.SemiBold
                     )
@@ -522,20 +522,27 @@ private fun SetupQrPane(
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                         verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        CompactStatusPill("RD", creds.hasRdAuth)
-                        CompactStatusPill("TMDB", creds.hasTmdbKey)
-                        CompactStatusPill("OpenAI", creds.hasOpenAiKey)
-                        CompactStatusPill("SubDL", creds.hasSubdlKey)
+                        CompactStatusPill("Real-Debrid", creds.hasRdAuth)
                         val addonCount = creds.scraperBaseUrls.size
                         CompactStatusPill(
                             label = when (addonCount) {
-                                0 -> "Addons"
+                                0 -> "Addon Link"
                                 1 -> "1 Addon"
                                 else -> "$addonCount Addons"
                             },
                             active = addonCount > 0
                         )
+                        CompactStatusPill("TMDB (Optional)", creds.hasTmdbKey)
+                        CompactStatusPill("Voice AI (Optional)", creds.hasOpenAiKey)
+                        CompactStatusPill("Subtitles (Optional)", creds.hasSubdlKey)
                     }
+
+                    Text(
+                        text = "Required to play: Real-Debrid + Addon Link. Everything else is optional and explained on the phone page.",
+                        color = palette.textMuted,
+                        fontSize = 11.sp,
+                        lineHeight = 15.sp
+                    )
                 }
             }
         }
@@ -1272,12 +1279,19 @@ private fun PlaybackAppPane(
         verticalArrangement = Arrangement.spacedBy(18.dp)
     ) {
         item(key = "playback_header") {
-            Text(
-                text = "Playback & App",
-                color = palette.textPrimary,
-                fontSize = 22.sp,
-                fontWeight = FontWeight.SemiBold
-            )
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text(
+                    text = "Look & Playback",
+                    color = palette.textPrimary,
+                    fontSize = 22.sp,
+                    fontWeight = FontWeight.SemiBold
+                )
+                Text(
+                    text = "Customize themes, picture quality, languages, Watch Party, and 1-click app updates.",
+                    color = palette.textSecondary,
+                    fontSize = 13.sp
+                )
+            }
         }
 
         // TV HDR Profile
@@ -1373,9 +1387,9 @@ private fun PlaybackAppPane(
             SettingsRowSection(
                 title = if (activeCode != null) "Online Watch Party · $activeCode" else "Online Watch Party",
                 subtitle = if (activeCode != null) {
-                    "Share room code $activeCode with friends to sync Play, Pause & Seek online."
+                    "Share room code $activeCode with a friend to sync Play, Pause & Seek together."
                 } else {
-                    "Watch together online over HTTPS — zero account or port-forwarding required."
+                    "Watch the same movie in sync with a friend in another house — just share the room code."
                 }
             ) {
                 HubGlassPill(

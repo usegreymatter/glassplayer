@@ -757,71 +757,81 @@ class LanConfigServer(
               <div class="card">
                 ${renderNav("/")}
                 <h1>GlassPlayer TV Setup</h1>
-                <p class="sub">Paste your keys below. Blank fields keep their existing saved values.</p>
+                <p class="sub">Only 2 things are needed to start watching. Everything else is optional and tucked below. Blank fields keep saved values.</p>
                 <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:14px;font-size:12px;">
                   <span style="padding:5px 10px;border-radius:999px;background:${if (creds.hasRdAuth) "rgba(52,199,89,0.18);color:#86efac" else "rgba(255,255,255,0.08);color:#c7d0dd"};">${if (creds.hasRdAuth) "✓" else "1."} Real-Debrid</span>
-                  <span style="padding:5px 10px;border-radius:999px;background:${if (creds.hasTmdbKey) "rgba(52,199,89,0.18);color:#86efac" else "rgba(255,255,255,0.08);color:#c7d0dd"};">${if (creds.hasTmdbKey) "✓" else "2."} TMDB Key</span>
-                  <span style="padding:5px 10px;border-radius:999px;background:${if (creds.scraperBaseUrls.isNotEmpty()) "rgba(52,199,89,0.18);color:#86efac" else "rgba(255,255,255,0.08);color:#c7d0dd"};">${if (creds.scraperBaseUrls.isNotEmpty()) "✓" else "3."} Addon URL</span>
+                  <span style="padding:5px 10px;border-radius:999px;background:${if (creds.scraperBaseUrls.isNotEmpty()) "rgba(52,199,89,0.18);color:#86efac" else "rgba(255,255,255,0.08);color:#c7d0dd"};">${if (creds.scraperBaseUrls.isNotEmpty()) "✓" else "2."} Addon Link</span>
                 </div>
                 $banner
                 <form method="POST" action="/save">
                   <div class="rd-box">
-                    <label>Real-Debrid API Key (Direct Paste) <span class="status">${statusLabel(creds.rdAccessToken)}</span></label>
-                    <input type="password" name="rd_api_key" placeholder="Paste private API token from real-debrid.com/apitoken" autocomplete="off">
-                    <div class="field-hint">All profiles on your home Wi-Fi can share one key. Just don't stream from two different networks (like home Wi-Fi + cellular/VPN) at the same time.</div>
+                    <label>1. Real-Debrid API Key <span class="status">${statusLabel(creds.rdAccessToken)}</span></label>
+                    <input type="password" name="rd_api_key" placeholder="Paste key from real-debrid.com/apitoken" autocomplete="off">
+                    <div class="field-hint">Streams 4K HDR movies with zero buffering. All TVs on your home Wi-Fi can share one key (just don't stream from two different Wi-Fi/VPN networks at the same time).</div>
 
-                    <label style="margin-top:14px;">Backup Real-Debrid API Key (Optional Failover) <span class="status">${statusLabel(keyStore.getBackupRdApiKey())}</span></label>
-                    <input type="password" name="rd_backup_api_key" placeholder="Optional backup API token for automatic failover" autocomplete="off">
-                    <div class="field-hint">Used automatically if the main key hits a 2-network conflict or expires.</div>
+                    <label style="margin-top:16px;">2. Addon Link (Stream Source)</label>
+                    <textarea name="scraper_urls" placeholder="https://your-addon.example.com">$scraperValue</textarea>
+                    <div class="field-hint">Paste any Stremio-compatible addon URL (one per line) so GlassPlayer can find playable links.</div>
                   </div>
 
-                  <label>OpenAI API Key <span class="status">${statusLabel(creds.openAiApiKey)}</span></label>
-                  <input type="password" name="openai_key" placeholder="sk-..." autocomplete="off">
+                  <button type="submit">Save to TV</button>
 
-                  <label>TMDB API Key or Read Token <span class="status">${statusLabel(creds.tmdbApiKey)}</span></label>
-                  <input type="password" name="tmdb_key" placeholder="TMDB v3 key or v4 Bearer token" autocomplete="off">
+                  <details style="margin-top:16px;padding:12px;border-radius:12px;background:rgba(255,255,255,0.03);border:1px solid rgba(255,255,255,0.09);">
+                    <summary style="cursor:pointer;font-size:13px;font-weight:600;color:#e2e8f0;">Optional Features (Posters+, Voice AI, Subtitles, Sync)</summary>
 
-                  <label>SubDL API Key <span class="status">${statusLabel(creds.subdlApiKey)}</span></label>
-                  <input type="password" name="subdl_key" placeholder="SubDL API key" autocomplete="off">
+                    <label>TMDB API Key or Read Token <span class="status">${statusLabel(creds.tmdbApiKey)}</span></label>
+                    <input type="password" name="tmdb_key" placeholder="Optional — free at themoviedb.org" autocomplete="off">
+                    <div class="field-hint">Posters &amp; search already work out of the box. Add this for Netflix/Apple TV+ rows, trailers &amp; movie collections.</div>
 
-                  <label>OpenSubtitles API Key (Optional Fallback) <span class="status">${statusLabel(creds.openSubtitlesApiKey)}</span></label>
-                  <input type="password" name="opensubtitles_key" placeholder="OpenSubtitles API key" autocomplete="off">
+                    <label>OpenAI API Key <span class="status">${statusLabel(creds.openAiApiKey)}</span></label>
+                    <input type="password" name="openai_key" placeholder="Optional — sk-..." autocomplete="off">
+                    <div class="field-hint">Unlocks Voice AI, mid-movie zero-spoiler Q&amp;A, 1-click subtitle translation &amp; AI chapters.</div>
 
-                  <label>Trakt Client ID (Optional Sync) <span class="status">${statusLabel(creds.traktClientId)}</span></label>
-                  <input type="password" name="trakt_client_id" placeholder="Trakt OAuth Client ID" autocomplete="off">
+                    <label>SubDL API Key <span class="status">${statusLabel(creds.subdlApiKey)}</span></label>
+                    <input type="password" name="subdl_key" placeholder="Optional — free at subdl.com" autocomplete="off">
+                    <div class="field-hint">Automatically downloads missing subtitles in your preferred language.</div>
 
-                  <label>Trakt Client Secret (Optional Sync) <span class="status">${statusLabel(creds.traktClientSecret)}</span></label>
-                  <input type="password" name="trakt_client_secret" placeholder="Trakt OAuth Client Secret" autocomplete="off">
+                    <label>OpenSubtitles API Key <span class="status">${statusLabel(creds.openSubtitlesApiKey)}</span></label>
+                    <input type="password" name="opensubtitles_key" placeholder="Optional fallback subtitle key" autocomplete="off">
 
-                  <label>Addon Base URLs (one per line — leave blank to clear)</label>
-                  <textarea name="scraper_urls" placeholder="https://your-addon.example.com">$scraperValue</textarea>
+                    <label>Trakt Client ID <span class="status">${statusLabel(creds.traktClientId)}</span></label>
+                    <input type="password" name="trakt_client_id" placeholder="Optional — syncs watch history across devices" autocomplete="off">
 
-                  <label>Home Cache Server URL (Optional LAN / NAS)</label>
-                  <input type="text" name="home_cache_url" value="$homeCacheValue" placeholder="http://192.168.4.50:8780 (optional NAS / Home Cache Server)" autocomplete="off">
+                    <label>Trakt Client Secret <span class="status">${statusLabel(creds.traktClientSecret)}</span></label>
+                    <input type="password" name="trakt_client_secret" placeholder="Trakt OAuth Client Secret" autocomplete="off">
+                  </details>
 
-                  <details style="margin-top:14px;padding:12px;border-radius:12px;background:rgba(255,255,255,0.03);border:1px solid rgba(255,255,255,0.09);">
-                    <summary style="cursor:pointer;font-size:13px;font-weight:600;color:#c7d0dd;">Optional: Smart Lights &amp; Watch Party Relay</summary>
+                  <details style="margin-top:10px;padding:12px;border-radius:12px;background:rgba(255,255,255,0.03);border:1px solid rgba(255,255,255,0.09);">
+                    <summary style="cursor:pointer;font-size:13px;font-weight:600;color:#c7d0dd;">Picture, Language &amp; Backup Key</summary>
+
+                    <label>Preferred Subtitle Language</label>
+                    <select name="preferred_sub_lang">
+                      $subOptions
+                    </select>
+
+                    <label>Watch Region (2-letter code, e.g. US, GB, AE)</label>
+                    <input type="text" name="watch_region" value="$regionValue" maxlength="2" placeholder="US">
+
+                    <input type="hidden" name="tv_supports_dv_present" value="1">
+                    <div class="check-row">
+                      <input type="checkbox" id="tv_supports_dv" name="tv_supports_dv" value="1"$dvChecked>
+                      <label for="tv_supports_dv">TV supports Dolby Vision (leave off for Samsung / HDR10+ / SDR TVs)</label>
+                    </div>
+
+                    <label>Backup Real-Debrid API Key <span class="status">${statusLabel(keyStore.getBackupRdApiKey())}</span></label>
+                    <input type="password" name="rd_backup_api_key" placeholder="Optional failover key" autocomplete="off">
+                    <div class="field-hint">Used automatically if your main key ever expires or hits a 2-network conflict.</div>
+                  </details>
+
+                  <details style="margin-top:10px;padding:12px;border-radius:12px;background:rgba(255,255,255,0.03);border:1px solid rgba(255,255,255,0.09);">
+                    <summary style="cursor:pointer;font-size:13px;font-weight:600;color:#c7d0dd;">Advanced (Smart Lights, Watch Party Relay, Home Cache)</summary>
                     <label>Smart Lights Webhook URL (Home Assistant / Hue / Govee)</label>
                     <input type="text" name="smart_lights_webhook" value="$smartLightsValue" placeholder="http://homeassistant.local:8123/api/webhook/movie_night" autocomplete="off">
                     <label>Custom Watch Party Relay URL (defaults to https://ntfy.sh)</label>
                     <input type="text" name="watch_party_relay" value="$watchPartyRelayValue" placeholder="https://ntfy.sh" autocomplete="off">
+                    <label>Home Cache Server URL (Optional LAN / NAS)</label>
+                    <input type="text" name="home_cache_url" value="$homeCacheValue" placeholder="http://192.168.4.50:8780" autocomplete="off">
                   </details>
-
-                  <label>Watch Region (2-letter ISO code)</label>
-                  <input type="text" name="watch_region" value="$regionValue" maxlength="2" placeholder="US">
-
-                  <label>Preferred Subtitle Language</label>
-                  <select name="preferred_sub_lang">
-                    $subOptions
-                  </select>
-
-                  <input type="hidden" name="tv_supports_dv_present" value="1">
-                  <div class="check-row">
-                    <input type="checkbox" id="tv_supports_dv" name="tv_supports_dv" value="1"$dvChecked>
-                    <label for="tv_supports_dv">TV supports Dolby Vision (leave unchecked for HDR10+ / SDR displays)</label>
-                  </div>
-
-                  <button type="submit">Save to TV</button>
                 </form>
 
                 <details style="margin-top:16px;padding:12px;border-radius:12px;background:rgba(255,255,255,0.03);border:1px solid rgba(255,255,255,0.09);">
