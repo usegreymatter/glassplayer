@@ -311,7 +311,7 @@ fun HubDetailScreen(
                         ) {
                             if (state.isResolvingStream) {
                                 HubGlassPill(
-                                    label = "Cancel Resolve",
+                                    label = "Cancel",
                                     icon = Icons.Rounded.Close,
                                     selected = true,
                                     accentBorder = HubTokens.AccentDanger.copy(alpha = 0.85f),
@@ -355,7 +355,7 @@ fun HubDetailScreen(
                             val trailerKey = state.details?.trailerYoutubeKey?.takeIf { it.isNotBlank() }
                             if (trailerKey != null) {
                                 HubGlassPill(
-                                    label = "Watch Trailer",
+                                    label = "Trailer",
                                     icon = Icons.Rounded.Movie,
                                     onClick = {
                                         val appIntent = Intent(Intent.ACTION_VIEW, Uri.parse("vnd.youtube:$trailerKey")).apply {
