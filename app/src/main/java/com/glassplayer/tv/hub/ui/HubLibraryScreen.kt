@@ -43,7 +43,7 @@ import com.glassplayer.tv.hub.data.MediaItemMeta
 import java.util.Locale
 
 private enum class LibraryFilter(val label: String) {
-    ALL("Watchlist"),
+    ALL("All Saved"),
     CONTINUE_WATCHING("Continue Watching"),
     MOVIES("Movies"),
     TV_SHOWS("TV Shows")
@@ -158,9 +158,9 @@ fun HubLibraryScreen(
                         maxLines = 1
                     )
                     Text(
-                        text = "${displayedItems.size}",
+                        text = "${displayedItems.size} · Hold OK to remove",
                         color = palette.textMuted,
-                        fontSize = 15.sp,
+                        fontSize = 13.sp,
                         fontWeight = FontWeight.Medium
                     )
                 }

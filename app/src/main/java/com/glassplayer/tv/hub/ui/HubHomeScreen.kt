@@ -549,10 +549,13 @@ fun HubHomeScreen(
             if (hero != null || state.isLoadingHome) {
                 item(key = "hero") {
                     if (hero != null) {
+                        val heroInLibrary = "${hero.mediaType}:${hero.tmdbId}" in watchlistKeys
                         HeroSpotlightSection(
                             meta = hero,
+                            isInLibrary = heroInLibrary,
                             onPlay = { onSmartPlay(hero) },
-                            onDetails = { onOpenDetails(hero) }
+                            onDetails = { onOpenDetails(hero) },
+                            onToggleLibrary = { onToggleWatchlist(hero) }
                         )
                     } else if (state.isLoadingHome) {
                         Box(
@@ -784,12 +787,12 @@ fun HubHomeScreen(
                 }
             }
 
-            // 6. My Watchlist Rail when non-empty (zero-dig access right below Continue Watching)
+            // 6. My Library Rail when non-empty (zero-dig access right below Continue Watching)
             if (watchlist.isNotEmpty()) {
                 item(key = "my_list") {
                     RailSectionHeader(
-                        title = "My Watchlist",
-                        trailing = "${watchlist.size} saved"
+                        title = "My Library",
+                        trailing = "${watchlist.size} saved · Hold OK to remove"
                     )
                     LazyRow(
                         contentPadding = PaddingValues(horizontal = horizontalInset),
@@ -1268,8 +1271,10 @@ private fun HomeRailNavItem(
 @Composable
 private fun HeroSpotlightSection(
     meta: MediaItemMeta,
+    isInLibrary: Boolean = false,
     onPlay: () -> Unit,
-    onDetails: () -> Unit
+    onDetails: () -> Unit,
+    onToggleLibrary: () -> Unit = {}
 ) {
     val palette = hubThemePalette(LocalHubThemeMode.current)
     val isLeftRail = LocalHubHomeLayout.current == HubHomeLayout.LEFT_RAIL
@@ -1333,6 +1338,12 @@ private fun HeroSpotlightSection(
                 label = "Details",
                 icon = Icons.Rounded.Info,
                 onClick = onDetails
+            )
+            HubGlassPill(
+                label = if (isInLibrary) "In Library" else "Add to Library",
+                icon = if (isInLibrary) Icons.Rounded.Check else Icons.Rounded.Add,
+                selected = isInLibrary,
+                onClick = onToggleLibrary
             )
         }
     }
