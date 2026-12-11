@@ -28,6 +28,8 @@ object StreamRanker {
     const val PENALTY_SAMPLE = -300
     const val PENALTY_UPSCALE = -30
     const val PENALTY_STARVED_4K = -35
+    const val BONUS_BALANCED_CINEMA = 12
+    const val PENALTY_STEREO_ONLY_4K = -10
     const val PENALTY_FOREIGN_TRACKER = -60
     const val PENALTY_FULL_DISC = -25
     private const val MIN_REAL_4K_BYTES = 1_200_000_000L
@@ -212,8 +214,23 @@ object StreamRanker {
             }
         }
 
-        // 4. Audio badge + small quality tie-breaker
+        // 4. Audio badge + quality tie-breaker + balanced 10/10 video & audio bonus
         val audio = stream.audioTag
+        val hasSurroundOrLosslessAudio = !audio.isNullOrBlank() && (
+            audio.contains("Atmos", ignoreCase = true) ||
+                audio.contains("TrueHD", ignoreCase = true) ||
+                audio.contains("DTS-HD", ignoreCase = true) ||
+                audio.contains("DDP", ignoreCase = true) ||
+                audio.contains("EAC3", ignoreCase = true) ||
+                audio.contains("DTS", ignoreCase = true) ||
+                audio.contains("5.1") ||
+                audio.contains("7.1")
+            )
+        val isStereoOnlyAudio = !hasSurroundOrLosslessAudio && (
+            combinedText.contains("2.0") ||
+                combinedText.contains("AAC2.0", ignoreCase = true) ||
+                combinedText.contains("Stereo", ignoreCase = true)
+            )
         if (!audio.isNullOrBlank()) {
             badges += audio
             when {
@@ -263,6 +280,13 @@ object StreamRanker {
             if (stream.sizeBytes != null && stream.sizeBytes in 1L until MIN_REAL_4K_BYTES) {
                 score += PENALTY_STARVED_4K
                 reasons += "Low-bitrate 4K ($PENALTY_STARVED_4K)"
+            }
+            if (dvCompatible && hasSurroundOrLosslessAudio) {
+                score += BONUS_BALANCED_CINEMA
+                reasons += "Balanced 4K+Surround (+$BONUS_BALANCED_CINEMA)"
+            } else if (isStereoOnlyAudio) {
+                score += PENALTY_STEREO_ONLY_4K
+                reasons += "4K Stereo-only ($PENALTY_STEREO_ONLY_4K)"
             }
         }
 

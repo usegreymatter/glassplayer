@@ -11,6 +11,9 @@ import com.glassplayer.tv.hub.data.ScraperStream
 import com.glassplayer.tv.hub.data.StreamRanker
 import com.glassplayer.tv.MediaTrack
 import com.glassplayer.tv.formatFriendlyAudioTrack
+import com.glassplayer.tv.formatPlainAudioSync
+import com.glassplayer.tv.hub.data.ScraperStream
+import com.glassplayer.tv.hub.data.StreamRanker
 import com.glassplayer.tv.hub.ui.HubHomeLayout
 import com.glassplayer.tv.hub.ui.HubThemeMode
 import com.glassplayer.tv.hub.ui.adaptiveGridColumns
@@ -313,6 +316,44 @@ class UniversalDeviceStressTest {
         // 2-channel Dolby/EAC3 must display as Clear Stereo (2.0), never Home Theater Surround
         val dolbyStereo = formatFriendlyAudioTrack(MediaTrack(id = 4, type = "audio", lang = "en", title = "", codec = "eac3", channels = 2, selected = false))
         assertEquals("English · Clear Stereo (2.0)", dolbyStereo.first)
+    }
+
+    @Test
+    fun formatPlainAudioSync_explainsDirectionWithoutPlusMinusConfusion() {
+        assertEquals("In Sync (0 ms)", formatPlainAudioSync(0.0))
+        assertEquals("Shifted 150ms later (fixes early sound)", formatPlainAudioSync(0.15))
+        assertEquals("Shifted 100ms earlier (fixes late sound)", formatPlainAudioSync(-0.10))
+    }
+
+    @Test
+    fun streamRanker_prefersBalanced4kSurroundOver4kStereoOr1080pAtmos() {
+        val balanced4k = ScraperStream(
+            title = "Movie.2024.2160p.WEB-DL.HDR10.DDP5.1.Atmos.ENG",
+            infoHash = "1111111111111111111111111111111111111111",
+            resolution = "2160p",
+            hdrTag = "HDR10",
+            audioTag = "Atmos",
+            sizeBytes = 12_000_000_000L
+        )
+        val stereo4k = ScraperStream(
+            title = "Movie.2024.2160p.WEB-DL.HDR10.AAC2.0.Stereo.ENG",
+            infoHash = "2222222222222222222222222222222222222222",
+            resolution = "2160p",
+            hdrTag = "HDR10",
+            audioTag = "AAC",
+            sizeBytes = 12_000_000_000L
+        )
+        val atmos1080p = ScraperStream(
+            title = "Movie.2024.1080p.BluRay.TrueHD.Atmos.ENG",
+            infoHash = "3333333333333333333333333333333333333333",
+            resolution = "1080p",
+            hdrTag = null,
+            audioTag = "Atmos",
+            sizeBytes = 14_000_000_000L
+        )
+        val ranked = StreamRanker.rank(listOf(stereo4k, atmos1080p, balanced4k))
+        assertEquals(balanced4k.infoHash, ranked.first().stream.infoHash)
+        assertTrue(ranked.first().score > StreamRanker.scoreStream(stereo4k).score + 15)
     }
 
     // =========================================================================

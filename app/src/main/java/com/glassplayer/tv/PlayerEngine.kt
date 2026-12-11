@@ -42,6 +42,7 @@ interface PlayerEngine {
     /** Toggles one language in the Language Filter; `null` clears it back to All Languages. */
     fun togglePreferredLanguage(code: String?)
     fun adjustSubDelay(deltaSec: Double)
+    fun adjustAudioDelay(deltaSec: Double) {}
 
     fun getPositionMs(): Long
     fun getDurationMs(): Long
@@ -68,6 +69,7 @@ data class EngineHandoff(
     val subtitlesOff: Boolean = false,
     val isPaused: Boolean = false,
     val subDelaySec: Double = 0.0,
+    val audioDelaySec: Double = 0.0,
     val media3Overrides: List<TrackSelectionOverride> = emptyList(),
     val mpvAudioId: Int? = null,
     val mpvSubtitleId: Int? = null
@@ -362,6 +364,7 @@ enum class PlayerSetting(val label: String) {
     HWDEC("Hardware Decoding"),
     DIALOGUE_BOOST("Dialogue Boost"),
     AUDIO_PASSTHROUGH("Audio Passthrough"),
+    AUTO_SKIP_INTRO("Auto-Skip Intro"),
     STATS("Stream Stats HUD")
 }
 
@@ -392,6 +395,7 @@ data class PlayerUiState(
     val hwdecMode: String = HWDEC_MODES.first(),
     val playbackSpeed: Double = 1.0,
     val subDelaySec: Double = 0.0,
+    val audioDelaySec: Double = 0.0,
     val aspectMode: String = "Fit",
     val subSize: String = DEFAULT_SUB_SIZE,
     val subBrightness: String = "Soft HDR",
@@ -400,6 +404,7 @@ data class PlayerUiState(
     val nightMode: Boolean = false,
     val dialogueBoost: Boolean = false,
     val audioPassthrough: Boolean = false,
+    val autoSkipIntro: Boolean = false,
     val showStats: Boolean = false,
     val audioTracks: List<MediaTrack> = emptyList(),
     val subtitleTracks: List<MediaTrack> = emptyList(),

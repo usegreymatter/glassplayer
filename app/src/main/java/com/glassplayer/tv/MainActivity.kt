@@ -827,6 +827,20 @@ class MainActivity : ComponentActivity() {
                 },
                 onToggleLanguage = { engine.togglePreferredLanguage(it) },
                 onAdjustSubDelay = { engine.adjustSubDelay(it) },
+                onAdjustAudioDelay = { deltaSec ->
+                    if (engine.engineName == ENGINE_MPV) {
+                        engine.adjustAudioDelay(deltaSec)
+                    } else {
+                        // Media3 has no live audio-delay knob; seamlessly hand off to MPV with the exact offset
+                        val h = engine.handoff()
+                        val nextDelay = (Math.round((h.audioDelaySec + deltaSec) * 20) / 20.0).coerceIn(-5.0, 5.0)
+                        switchEngine(
+                            ENGINE_MPV,
+                            h.copy(audioDelaySec = nextDelay),
+                            formatPlainAudioSync(nextDelay)
+                        )
+                    }
+                },
                 onSetPlaybackSpeed = { engine.setPlaybackSpeed(it) },
                 onExit = {
                     pendingSourceSwitchHandoff = null

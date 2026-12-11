@@ -70,6 +70,8 @@ class MpvEngine(
             audioPassthrough = prefs.audioPassthrough,
             isPaused = startHandoff.isPaused,
             subDelaySec = startHandoff.subDelaySec,
+            audioDelaySec = startHandoff.audioDelaySec,
+            autoSkipIntro = prefs.autoSkipIntro,
             showStats = prefs.showStats,
             playbackSpeed = startHandoff.playbackSpeed
         )
@@ -156,6 +158,9 @@ class MpvEngine(
             MPVLib.setOptionString("ao", if (passthrough) "audiotrack" else "aaudio,audiotrack,opensles")
             MPVLib.setOptionString("audio-spdif", if (passthrough) "ac3,eac3,dts,dts-hd,truehd" else "")
             MPVLib.setOptionString("sub-delay", startHandoff.subDelaySec.toString())
+            if (kotlin.math.abs(startHandoff.audioDelaySec) > 0.001) {
+                MPVLib.setOptionString("audio-delay", startHandoff.audioDelaySec.toString())
+            }
             MPVLib.setOptionString("pause", if (startHandoff.isPaused) "yes" else "no")
             MPVLib.setOptionString("audio-buffer", "0.5")
             MPVLib.setOptionString("audio-channels", "auto")
@@ -353,6 +358,13 @@ class MpvEngine(
         _state.update { it.copy(subDelaySec = next) }
     }
 
+    override fun adjustAudioDelay(deltaSec: Double) {
+        if (!isInitialized) return
+        val next = (Math.round((_state.value.audioDelaySec + deltaSec) * 20) / 20.0).coerceIn(-5.0, 5.0)
+        MPVLib.setPropertyDouble("audio-delay", next)
+        _state.update { it.copy(audioDelaySec = next) }
+    }
+
     override fun togglePreferredLanguage(code: String?) {
         val next = toggledLanguages(_state.value.preferredLanguages, code)
         prefs.preferredLanguages = next
@@ -403,6 +415,11 @@ class MpvEngine(
             }
             // Audio settings that rebuild the sink are handled by MainActivity.
             PlayerSetting.AUDIO_PASSTHROUGH, PlayerSetting.DIALOGUE_BOOST -> Unit
+            PlayerSetting.AUTO_SKIP_INTRO -> {
+                val next = !cur.autoSkipIntro
+                prefs.autoSkipIntro = next
+                _state.update { it.copy(autoSkipIntro = next) }
+            }
             PlayerSetting.STATS -> {
                 val next = !cur.showStats
                 prefs.showStats = next
@@ -422,6 +439,7 @@ class MpvEngine(
             subLang = sub?.lang?.takeIf { it.isNotBlank() },
             isPaused = s.isPaused,
             subDelaySec = s.subDelaySec,
+            audioDelaySec = s.audioDelaySec,
             mpvAudioId = audio?.id,
             mpvSubtitleId = sub?.id,
             subtitlesOff = fileLoadedSuccessfully && sub == null

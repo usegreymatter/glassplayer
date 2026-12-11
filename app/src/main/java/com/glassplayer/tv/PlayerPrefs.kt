@@ -49,6 +49,10 @@ class PlayerPrefs(context: Context) {
         get() = prefs.getBoolean(KEY_STATS, false)
         set(v) = prefs.edit().putBoolean(KEY_STATS, v).apply()
 
+    var autoSkipIntro: Boolean
+        get() = prefs.getBoolean("autoSkipIntro", false)
+        set(v) = prefs.edit().putBoolean("autoSkipIntro", v).apply()
+
     /** Language Filter picks as 2-letter codes. Empty = All Languages (the default). */
     var preferredLanguages: Set<String>
         get() = prefs.getStringSet(KEY_PREF_LANGS, null)

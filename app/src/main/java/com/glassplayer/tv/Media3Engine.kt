@@ -161,6 +161,8 @@ class Media3Engine(
             audioPassthrough = prefs.audioPassthrough,
             isPaused = startHandoff.isPaused,
             subDelaySec = startHandoff.subDelaySec,
+            audioDelaySec = startHandoff.audioDelaySec,
+            autoSkipIntro = prefs.autoSkipIntro,
             showStats = prefs.showStats,
             playbackSpeed = startHandoff.playbackSpeed,
             hwdecMode = "mediacodec"
@@ -796,6 +798,11 @@ class Media3Engine(
             }
             // Audio settings that rebuild the sink are handled by MainActivity.
             PlayerSetting.AUDIO_PASSTHROUGH, PlayerSetting.DIALOGUE_BOOST -> Unit
+            PlayerSetting.AUTO_SKIP_INTRO -> {
+                val next = !cur.autoSkipIntro
+                prefs.autoSkipIntro = next
+                _state.update { it.copy(autoSkipIntro = next) }
+            }
             PlayerSetting.STATS -> {
                 val next = !cur.showStats
                 prefs.showStats = next
@@ -814,7 +821,8 @@ class Media3Engine(
                 positionMs = (s.positionSec * 1000).toLong().coerceAtLeast(0L),
                 playbackSpeed = s.playbackSpeed,
                 isPaused = s.isPaused,
-                subDelaySec = s.subDelaySec
+                subDelaySec = s.subDelaySec,
+                audioDelaySec = s.audioDelaySec
             )
         }
         val tracks = player.currentTracks
@@ -829,6 +837,7 @@ class Media3Engine(
             subLang = sub?.language,
             isPaused = !player.playWhenReady,
             subDelaySec = _state.value.subDelaySec,
+            audioDelaySec = _state.value.audioDelaySec,
             media3Overrides = player.trackSelectionParameters.overrides.values.toList(),
             subtitlesOff = textDisabled
         )

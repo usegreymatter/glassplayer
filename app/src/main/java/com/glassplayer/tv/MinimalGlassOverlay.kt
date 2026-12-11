@@ -13,6 +13,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
@@ -44,6 +45,7 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.key.*
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -118,6 +120,7 @@ fun MinimalGlassOverlay(
     onToggleLanguage: (String?) -> Unit,
     onAdjustSubDelay: (Double) -> Unit,
     onExit: () -> Unit,
+    onAdjustAudioDelay: (Double) -> Unit = {},
     moodAccent: Color = DefaultMoodAccent,
     engineToast: String? = null,
     onChromeVisibilityChanged: (Boolean) -> Unit = {},
@@ -327,6 +330,15 @@ fun MinimalGlassOverlay(
     LaunchedEffect(activeSkipSegment?.id) {
         if (dismissedSkipSegmentId != null && activeSkipSegment?.id != dismissedSkipSegmentId) {
             dismissedSkipSegmentId = null
+        }
+    }
+    LaunchedEffect(activeSkipSegment?.id, state.autoSkipIntro) {
+        val seg = activeSkipSegment ?: return@LaunchedEffect
+        if (state.autoSkipIntro && seg.id != dismissedSkipSegmentId) {
+            dismissedSkipSegmentId = seg.id
+            onSeekAbsolute(seg.endSec)
+            seekToast = "Auto-skipped ${seg.label.removePrefix("Skip ").ifBlank { "Intro" }}"
+            seekToastNonce++
         }
     }
     val skipPillActive = activeSkipSegment != null && activeSkipSegment.id != dismissedSkipSegmentId
@@ -719,7 +731,7 @@ fun MinimalGlassOverlay(
                                 val maxIdx = when (activeSheet) {
                                     ActiveSheet.SUBTITLES -> subSheetMaxIdx
                                     ActiveSheet.ONLINE_SUBTITLES -> if (isSearchingOnlineSubtitles) 0 else onlineSubtitles.size
-                                    ActiveSheet.AUDIO -> (state.audioTracks.size - 1).coerceAtLeast(0)
+                                    ActiveSheet.AUDIO -> state.audioTracks.size + (if (abs(state.audioDelaySec) > 0.005) 2 else 1)
                                     ActiveSheet.SOURCES -> (availableSources.size - 1).coerceAtLeast(0)
                                     ActiveSheet.CHAPTERS -> (resolvedChapters.size - 1).coerceAtLeast(0)
                                     ActiveSheet.CAST -> (castMembers.size - 1).coerceAtLeast(0)
@@ -806,10 +818,25 @@ fun MinimalGlassOverlay(
                                 true
                             }
                             activeSheet == ActiveSheet.AUDIO -> {
-                                state.audioTracks.getOrNull(sheetFocusIndex)?.let {
-                                    onSelectAudio(it.id)
+                                val tracksCount = state.audioTracks.size
+                                when {
+                                    sheetFocusIndex < tracksCount -> {
+                                        state.audioTracks.getOrNull(sheetFocusIndex)?.let { onSelectAudio(it.id) }
+                                        activeSheet = ActiveSheet.NONE
+                                    }
+                                    sheetFocusIndex == tracksCount -> {
+                                        // Sound is Too Early -> shift audio +50ms later
+                                        onAdjustAudioDelay(+0.05)
+                                    }
+                                    sheetFocusIndex == tracksCount + 1 -> {
+                                        // Sound is Too Late -> shift audio -50ms earlier
+                                        onAdjustAudioDelay(-0.05)
+                                    }
+                                    else -> {
+                                        // Reset audio sync back to 0ms
+                                        onAdjustAudioDelay(-state.audioDelaySec)
+                                    }
                                 }
-                                activeSheet = ActiveSheet.NONE
                                 bumpHud()
                                 true
                             }
@@ -923,6 +950,28 @@ fun MinimalGlassOverlay(
                     }
                     else -> false
                 }
+            }
+            .pointerInput(hudVisible, activeSheet) {
+                detectTapGestures(
+                    onTap = {
+                        if (activeSheet != ActiveSheet.NONE) {
+                            activeSheet = ActiveSheet.NONE
+                        } else if (hudVisible) {
+                            hudVisible = false
+                        } else {
+                            bumpHud()
+                        }
+                    },
+                    onDoubleTap = { offset ->
+                        if (activeSheet == ActiveSheet.NONE) {
+                            val delta = if (offset.x < size.width / 2f) -10.0 else 10.0
+                            onSeekRelative(delta)
+                            seekToast = if (delta < 0) "−10s" else "+10s"
+                            seekToastNonce++
+                            bumpHud()
+                        }
+                    }
+                )
             }
     ) {
         // Media3 subtitles, drawn by Compose (MPV burns its own libass subtitles into the video surface)
@@ -1917,25 +1966,66 @@ fun MinimalGlassOverlay(
                     }
                     ActiveSheet.AUDIO -> {
                         Column {
-                            Text("Audio Tracks", color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
-                            Spacer(modifier = Modifier.height(14.dp))
-                            if (state.audioTracks.isEmpty()) {
-                                Text("No audio tracks detected", color = Color.White.copy(alpha = 0.6f), fontSize = 14.sp)
-                            } else {
-                                GlassSheetList(focusIndex = sheetFocusIndex) {
-                                    itemsIndexed(
-                                        items = state.audioTracks,
-                                        key = { idx, track -> "audio-${track.id}-$idx" }
-                                    ) { idx, track ->
-                                        val (friendlyTitle, friendlySubtitle) = formatFriendlyAudioTrack(track)
+                            Text("Audio & Sync", color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
+                            Spacer(modifier = Modifier.height(6.dp))
+                            Text(
+                                text = "Sync: ${formatPlainAudioSync(state.audioDelaySec)}",
+                                color = if (abs(state.audioDelaySec) > 0.005) Color(0xFF93C5FD) else Color.White.copy(alpha = 0.6f),
+                                fontSize = 12.sp
+                            )
+                            Spacer(modifier = Modifier.height(12.dp))
+                            val tracksCount = state.audioTracks.size
+                            GlassSheetList(focusIndex = sheetFocusIndex) {
+                                itemsIndexed(
+                                    items = state.audioTracks,
+                                    key = { idx, track -> "audio-${track.id}-$idx" }
+                                ) { idx, track ->
+                                    val (friendlyTitle, friendlySubtitle) = formatFriendlyAudioTrack(track)
+                                    GlassSheetRow(
+                                        title = friendlyTitle,
+                                        subtitle = friendlySubtitle,
+                                        selected = track.selected,
+                                        focused = sheetFocusIndex == idx,
+                                        onClick = {
+                                            onSelectAudio(track.id)
+                                            activeSheet = ActiveSheet.NONE
+                                            bumpHud()
+                                        }
+                                    )
+                                }
+                                item(key = "audio_sync_early") {
+                                    GlassSheetRow(
+                                        title = "Sound is Too Early",
+                                        subtitle = "Push audio 50ms later so voices match lips",
+                                        selected = false,
+                                        focused = sheetFocusIndex == tracksCount,
+                                        onClick = {
+                                            onAdjustAudioDelay(+0.05)
+                                            bumpHud()
+                                        }
+                                    )
+                                }
+                                item(key = "audio_sync_late") {
+                                    GlassSheetRow(
+                                        title = "Sound is Too Late",
+                                        subtitle = "Pull audio 50ms earlier so voices match lips",
+                                        selected = false,
+                                        focused = sheetFocusIndex == tracksCount + 1,
+                                        onClick = {
+                                            onAdjustAudioDelay(-0.05)
+                                            bumpHud()
+                                        }
+                                    )
+                                }
+                                if (abs(state.audioDelaySec) > 0.005) {
+                                    item(key = "audio_sync_reset") {
                                         GlassSheetRow(
-                                            title = friendlyTitle,
-                                            subtitle = friendlySubtitle,
-                                            selected = track.selected,
-                                            focused = sheetFocusIndex == idx,
+                                            title = "Reset Audio Sync (0 ms)",
+                                            subtitle = "Return to original timing",
+                                            selected = false,
+                                            focused = sheetFocusIndex == tracksCount + 2,
                                             onClick = {
-                                                onSelectAudio(track.id)
-                                                activeSheet = ActiveSheet.NONE
+                                                onAdjustAudioDelay(-state.audioDelaySec)
                                                 bumpHud()
                                             }
                                         )
@@ -2190,6 +2280,8 @@ fun MinimalGlassOverlay(
                                         PlayerSetting.HWDEC -> state.hwdecMode to false
                                         PlayerSetting.AUDIO_PASSTHROUGH ->
                                             (if (state.audioPassthrough) "On" else "Off") to state.audioPassthrough
+                                        PlayerSetting.AUTO_SKIP_INTRO ->
+                                            (if (state.autoSkipIntro) "On (Automatic)" else "Off (Show Button)") to state.autoSkipIntro
                                         PlayerSetting.DIALOGUE_BOOST -> when {
                                             state.audioPassthrough -> "Off (Passthrough)" to false
                                             state.dialogueBoost -> "On" to true
@@ -2549,4 +2641,13 @@ internal fun formatFriendlyAudioTrack(track: MediaTrack): Pair<String, String> {
         chLabel.takeIf { it.isNotBlank() }
     )
     return displayTitle to techParts.joinToString(" · ")
+}
+
+internal fun formatPlainAudioSync(delaySec: Double): String {
+    val ms = Math.round(delaySec * 1000.0)
+    return when {
+        ms == 0L -> "In Sync (0 ms)"
+        ms > 0L -> "Shifted ${ms}ms later (fixes early sound)"
+        else -> "Shifted ${abs(ms)}ms earlier (fixes late sound)"
+    }
 }
