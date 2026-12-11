@@ -317,9 +317,13 @@ class MpvEngine(
     override fun selectAudioTrack(trackId: Int) {
         if (!isInitialized) return
         val picked = allAudio.firstOrNull { it.id == trackId }
-        if (picked != null && !picked.external) {
-            currentExternalAudioUrl = null
-            currentExternalAudioLabel = null
+        if (picked != null) {
+            if (!picked.external) {
+                currentExternalAudioUrl = null
+                currentExternalAudioLabel = null
+            } else {
+                currentExternalAudioLabel = picked.label.ifBlank { "External Audio" }
+            }
         }
         MPVLib.setPropertyInt("aid", trackId)
         refreshTracksAndMetadata()

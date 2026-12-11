@@ -229,19 +229,19 @@ class DualStreamAndAudioSyncTest {
 
     @Test
     fun findBestAudioUpgradeCandidates_prefersLightweightAudioDonorAtSameTier() {
-        val active = stream(
+        val active = ScraperStream(
             infoHash = "hash-active-4k",
             title = "Dune.Part.Two.2024.2160p.DV.HDR.AAC.2.0",
             audioTag = "AAC 2.0",
             sizeBytes = 24L * 1024 * 1024 * 1024
         )
-        val giantRemuxAtmos = stream(
+        val giantRemuxAtmos = ScraperStream(
             infoHash = "hash-giant-remux",
             title = "Dune.Part.Two.2024.2160p.UHD.BluRay.REMUX.TrueHD.Atmos",
             audioTag = "Atmos",
             sizeBytes = 68L * 1024 * 1024 * 1024
         )
-        val lightWebDlAtmos = stream(
+        val lightWebDlAtmos = ScraperStream(
             infoHash = "hash-light-webdl",
             title = "Dune.Part.Two.2024.1080p.WEB-DL.DDP5.1.Atmos",
             audioTag = "Atmos",

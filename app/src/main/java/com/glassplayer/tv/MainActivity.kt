@@ -545,11 +545,15 @@ class MainActivity : ComponentActivity() {
             currentStream?.title?.ifBlank { request.title } ?: request.title
         }
         val externalAudioCandidatesById = remember(currentStream, allAvailableStreams) {
-            StreamRanker.findBestAudioUpgradeCandidates(currentStream, allAvailableStreams)
-                .mapIndexed { idx, stream ->
-                    val id = "${stream.infoHash}:${stream.fileIdx ?: -1}:${stream.source}:$idx"
-                    id to stream
-                }
+            if (currentStream == null) {
+                emptyList()
+            } else {
+                StreamRanker.findBestAudioUpgradeCandidates(currentStream, allAvailableStreams)
+                    .mapIndexed { idx, stream ->
+                        val id = "${stream.infoHash}:${stream.fileIdx ?: -1}:${stream.source}:$idx"
+                        id to stream
+                    }
+            }
         }
         val externalAudioCandidatePairs = remember(externalAudioCandidatesById, activeStreamTitle) {
             externalAudioCandidatesById.map { (id, stream) ->
@@ -575,21 +579,37 @@ class MainActivity : ComponentActivity() {
             }
         }
 
+        val latestRequestState = rememberUpdatedState(request)
+        val latestSourceIdState = rememberUpdatedState(activeSourceId)
+
         fun selectExternalAudio(stream: ScraperStream) {
             val vm = activeHubViewModel ?: return
             if (isMergingExternalAudio) return
             val label = StreamRanker.formatAudioUpgradeLabel(stream, activeStreamTitle)
+            val startRequest = request
+            val startSourceId = activeSourceId
             isMergingExternalAudio = true
             coroutineScope.launch {
                 try {
-                    val resolvedUrl = vm.resolveExternalAudioUrl(stream)
+                    val resolvedUrl = withContext(Dispatchers.IO) {
+                        vm.resolveExternalAudioUrl(stream)
+                    }
+                    // Abort if user switched movies/sources while Stream B was resolving
+                    if (latestRequestState.value !== startRequest || latestSourceIdState.value != startSourceId) {
+                        return@launch
+                    }
                     if (resolvedUrl.isNullOrBlank()) {
                         engineToast = "Could not load external audio"
                         engineToastNonce++
                     } else {
                         val curEngine = activeEngine ?: engine
                         if (curEngine.engineName == ENGINE_MPV) {
-                            val ok = curEngine.attachExternalAudio(resolvedUrl, label)
+                            val ok = withContext(Dispatchers.IO) {
+                                curEngine.attachExternalAudio(resolvedUrl, label)
+                            }
+                            if (latestRequestState.value !== startRequest || latestSourceIdState.value != startSourceId) {
+                                return@launch
+                            }
                             if (ok) {
                                 activeExternalAudioLabel = label
                                 engineToast = "Audio upgraded: $label"
@@ -609,10 +629,14 @@ class MainActivity : ComponentActivity() {
                     }
                 } catch (e: Exception) {
                     android.util.Log.w("GlassPlayerDualAudio", "External audio merge failed", e)
-                    engineToast = "Could not load external audio"
-                    engineToastNonce++
+                    if (latestRequestState.value === startRequest && latestSourceIdState.value == startSourceId) {
+                        engineToast = "Could not load external audio"
+                        engineToastNonce++
+                    }
                 } finally {
-                    isMergingExternalAudio = false
+                    if (latestRequestState.value === startRequest && latestSourceIdState.value == startSourceId) {
+                        isMergingExternalAudio = false
+                    }
                 }
             }
         }
@@ -951,8 +975,18 @@ class MainActivity : ComponentActivity() {
                 onSeekRelative = { engine.seekRelative(it) },
                 onSeekAbsolute = { engine.seekAbsolute(it) },
                 onSelectAudio = { trackId ->
+                    val wasExternal = !activeExternalAudioLabel.isNullOrBlank()
                     engine.selectAudioTrack(trackId)
-                    activeExternalAudioLabel = engine.activeExternalAudioLabel()
+                    val newExternalLabel = engine.activeExternalAudioLabel()
+                    activeExternalAudioLabel = newExternalLabel
+                    // If user switched from external audio back to an internal track via the track list,
+                    // restore their global speaker/headphone delay so one-movie dual-stream offsets never leak.
+                    if (wasExternal && newExternalLabel.isNullOrBlank() && engine.engineName == ENGINE_MPV) {
+                        val restoredMs = if (prefs.autoRestoreAudioSync) {
+                            prefs.getAudioDelayForOutput(detectedOutputType.name)
+                        } else 0
+                        engine.setAudioDelayMs(restoredMs)
+                    }
                     val chosenAudioLang = uiState.audioTracks.firstOrNull { it.id == trackId }
                         ?.lang?.takeIf { it.isNotBlank() }
                     val currentSub = uiState.subtitleTracks.firstOrNull { it.selected }

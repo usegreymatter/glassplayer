@@ -356,6 +356,15 @@ fun MinimalGlassOverlay(
         seekToastNonce++
     }
 
+    LaunchedEffect(audioTapSyncStage) {
+        if (audioTapSyncStage == AudioTapSyncStage.WAITING_FOR_SOUND) {
+            delay(3_000)
+            audioTapSyncStage = AudioTapSyncStage.IDLE
+            seekToast = "Tap-to-sync timed out — try again"
+            seekToastNonce++
+        }
+    }
+
     fun handleAudioTapSyncClick() {
         when (audioTapSyncStage) {
             AudioTapSyncStage.IDLE -> {
@@ -368,7 +377,17 @@ fun MinimalGlassOverlay(
             }
             AudioTapSyncStage.WAITING_FOR_SOUND -> {
                 val audioTapMs = SystemClock.elapsedRealtime()
-                val deltaMs = AudioSyncHelper.computeTapSyncDeltaMs(audioTapVisualMs, audioTapMs)
+                val rawGapMs = audioTapMs - audioTapVisualMs
+                if (rawGapMs > 2_500L) {
+                    audioTapSyncStage = AudioTapSyncStage.IDLE
+                    seekToast = "Tap-to-sync timed out — try again"
+                    seekToastNonce++
+                    return
+                }
+                // Subtract a 150ms human double-tap reaction floor so tapping rapidly on an in-sync
+                // scene doesn't falsely push audio earlier.
+                val adjustedAudioTapMs = (audioTapVisualMs + (rawGapMs - 150L).coerceAtLeast(0L))
+                val deltaMs = AudioSyncHelper.computeTapSyncDeltaMs(audioTapVisualMs, adjustedAudioTapMs)
                 val currentDelayMs = Math.round(state.audioDelaySec * 1000.0).toInt()
                 val nextDelayMs = AudioSyncHelper.clampAndRoundDelayMs(currentDelayMs + deltaMs)
                 applyAudioDelayMs(nextDelayMs)
