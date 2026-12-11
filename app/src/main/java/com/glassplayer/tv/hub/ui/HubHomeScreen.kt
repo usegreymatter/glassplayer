@@ -519,6 +519,9 @@ fun HubHomeScreen(
                                 onLongClick = { quickMenuItem = entryMeta },
                                 onFocused = {
                                     pendingHero = entryMeta
+                                    if (listState.firstVisibleItemIndex > 0 || listState.firstVisibleItemScrollOffset > 0) {
+                                        coroutineScope.launch { listState.animateScrollToItem(0) }
+                                    }
                                     prefetchBackdrop(
                                         context,
                                         tmdbImageUrl(state.continueWatching.getOrNull(index + 1)?.backdropPath, "w780")
@@ -625,7 +628,17 @@ fun HubHomeScreen(
                     MediaPosterRail(
                         items = state.trendingMovies,
                         onItemClick = onOpenDetails,
-                        onItemFocused = { pendingHero = it },
+                        onItemFocused = {
+                            pendingHero = it
+                            if (state.continueWatching.isEmpty() &&
+                                watchlist.isEmpty() &&
+                                readyRadarItems.isEmpty() &&
+                                tasteDnaItems.isEmpty() &&
+                                (listState.firstVisibleItemIndex > 0 || listState.firstVisibleItemScrollOffset > 0)
+                            ) {
+                                coroutineScope.launch { listState.animateScrollToItem(0) }
+                            }
+                        },
                         onItemLongClick = { quickMenuItem = it }
                     )
                     Spacer(modifier = Modifier.height(22.dp))
@@ -639,7 +652,18 @@ fun HubHomeScreen(
                     MediaPosterRail(
                         items = state.trendingShows,
                         onItemClick = onOpenDetails,
-                        onItemFocused = { pendingHero = it },
+                        onItemFocused = {
+                            pendingHero = it
+                            if (state.continueWatching.isEmpty() &&
+                                watchlist.isEmpty() &&
+                                readyRadarItems.isEmpty() &&
+                                tasteDnaItems.isEmpty() &&
+                                (!showMoviesRail || state.trendingMovies.isEmpty()) &&
+                                (listState.firstVisibleItemIndex > 0 || listState.firstVisibleItemScrollOffset > 0)
+                            ) {
+                                coroutineScope.launch { listState.animateScrollToItem(0) }
+                            }
+                        },
                         onItemLongClick = { quickMenuItem = it }
                     )
                 }

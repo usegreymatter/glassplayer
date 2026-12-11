@@ -23,6 +23,7 @@ import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import org.json.JSONArray
 import org.json.JSONObject
@@ -2262,12 +2263,19 @@ class HubViewModel(context: Context) {
         }
         playFocusDwellJob?.cancel()
         playFocusDwellJob = scope.launch {
+            // If Play auto-focused on Detail open before addons returned streams, wait cleanly for
+            // streams to arrive first; cancelled automatically if focus leaves Play.
+            val readyDetail = withTimeoutOrNull(12_000L) {
+                _detailState.first {
+                    it.meta?.tmdbId == meta.tmdbId && it.rankedStreams.isNotEmpty()
+                }
+            } ?: return@launch
             delay(PLAY_FOCUS_DWELL_MS)
             val creds = withContext(Dispatchers.IO) { keyStore.getCredentials() }
             if (!creds.hasRdAuth) return@launch
             val detail = _detailState.value
             if (detail.rankedStreams.isEmpty() || detail.isResolvingStream) return@launch
-            if (detail.meta?.tmdbId != meta.tmdbId) return@launch
+            if (detail.meta?.tmdbId != readyDetail.meta?.tmdbId) return@launch
             val effectiveSeason = if (meta.isTv) season ?: detail.selectedSeason else null
             val effectiveEpisode = if (meta.isTv) episode ?: detail.selectedEpisode?.episodeNumber else null
             val key = warmMediaKey(meta, effectiveSeason, effectiveEpisode)

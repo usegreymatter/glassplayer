@@ -30,8 +30,8 @@ Works on **Google TV Streamer, Chromecast with Google TV, Onn 4K / 4K Pro, Nvidi
 3. Open **Downloader** and enter:
    `https://github.com/usegreymatter/glassplayer/releases/latest`
    *(Tip: You can also shorten that link at [aftv.news](https://aftv.news) to get a 6-digit number you just type like a TV channel!)*
-4. Scroll down to **Assets**, tap **`GlassPlayer-v4.x.x.apk`**, and tap **Install**.
-5. **Done forever with Downloader** — future updates install in 1 click inside GlassPlayer's **Settings → Check for Update**.
+4. Scroll down to **Assets**, tap **`app-release.apk`**, and tap **Install**.
+5. **Done forever with Downloader** — future updates install in 1 click right from the **Update Now** banner on GlassPlayer's Home screen.
 
 ---
 
