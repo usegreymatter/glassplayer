@@ -336,8 +336,8 @@ fun MinimalGlassOverlay(
         val seg = activeSkipSegment ?: return@LaunchedEffect
         if (state.autoSkipIntro && seg.id != dismissedSkipSegmentId) {
             dismissedSkipSegmentId = seg.id
-            onSeekAbsolute(seg.endSec)
-            seekToast = "Auto-skipped ${seg.label.removePrefix("Skip ").ifBlank { "Intro" }}"
+            onSeekAbsolute(seg.endMs / 1000.0)
+            seekToast = "Auto-skipped ${seg.title.ifBlank { "Intro" }}"
             seekToastNonce++
         }
     }
