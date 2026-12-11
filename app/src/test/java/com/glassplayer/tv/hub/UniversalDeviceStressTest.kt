@@ -12,8 +12,6 @@ import com.glassplayer.tv.hub.data.StreamRanker
 import com.glassplayer.tv.MediaTrack
 import com.glassplayer.tv.formatFriendlyAudioTrack
 import com.glassplayer.tv.formatPlainAudioSync
-import com.glassplayer.tv.hub.data.ScraperStream
-import com.glassplayer.tv.hub.data.StreamRanker
 import com.glassplayer.tv.hub.ui.HubHomeLayout
 import com.glassplayer.tv.hub.ui.HubThemeMode
 import com.glassplayer.tv.hub.ui.adaptiveGridColumns
