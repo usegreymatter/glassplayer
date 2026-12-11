@@ -66,6 +66,7 @@ fun HubHomeScreen(
     rdAccountInfo: RdAccountInfo? = null,
     availableUpdate: AppUpdateInfo? = null,
     updateDismissed: Boolean = false,
+    updateDownloadProgress: Int? = null,
     tasteDnaTitle: String? = null,
     tasteDnaItems: List<MediaItemMeta> = emptyList(),
     listState: LazyListState = rememberLazyListState(),
@@ -75,6 +76,7 @@ fun HubHomeScreen(
     onNavigateProfiles: () -> Unit = {},
     onOpenLibrary: () -> Unit = {},
     onDismissUpdateBanner: () -> Unit = {},
+    onInstallUpdate: (() -> Unit)? = null,
     onVoiceClick: () -> Unit = {},
     onSurpriseMe: () -> Unit = {},
     onDismissSurprise: () -> Unit = {},
@@ -468,17 +470,28 @@ fun HubHomeScreen(
                             )
                         }
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            val isDownloading = updateDownloadProgress != null
                             HubGlassPill(
-                                label = "Install in Settings",
+                                label = if (isDownloading) {
+                                    "Downloading ${updateDownloadProgress}%"
+                                } else {
+                                    "Update Now"
+                                },
                                 icon = Icons.Rounded.Download,
                                 accentBorder = HubTokens.AccentSuccess.copy(alpha = 0.7f),
-                                onClick = onNavigateSettings
+                                onClick = {
+                                    if (!isDownloading) {
+                                        onInstallUpdate?.invoke() ?: onNavigateSettings()
+                                    }
+                                }
                             )
-                            HubGlassPill(
-                                label = "Dismiss",
-                                icon = Icons.Rounded.Close,
-                                onClick = onDismissUpdateBanner
-                            )
+                            if (!isDownloading) {
+                                HubGlassPill(
+                                    label = "Dismiss",
+                                    icon = Icons.Rounded.Close,
+                                    onClick = onDismissUpdateBanner
+                                )
+                            }
                         }
                     }
                 }
