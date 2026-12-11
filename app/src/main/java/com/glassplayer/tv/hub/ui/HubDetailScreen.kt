@@ -98,7 +98,8 @@ fun HubDetailScreen(
     onSelectEpisode: (TvEpisodeMeta, Long) -> Unit,
     onOpenPersonCredits: (CastMember) -> Unit = {},
     onHideFromDiscovery: (tmdbId: Int, mediaType: String) -> Unit = { _, _ -> },
-    onOpenSimilar: (MediaItemMeta) -> Unit
+    onOpenSimilar: (MediaItemMeta) -> Unit,
+    onPlayFocused: ((Boolean) -> Unit)? = null
 ) {
     val meta = state.meta ?: return
     var showMoreModal by remember { mutableStateOf(false) }
@@ -369,7 +370,9 @@ fun HubDetailScreen(
                                             activeEpisode?.title
                                         )
                                     },
-                                    modifier = Modifier.focusRequester(playFocus)
+                                    modifier = Modifier
+                                        .focusRequester(playFocus)
+                                        .onFocusChanged { onPlayFocused?.invoke(it.isFocused) }
                                 )
                             }
 

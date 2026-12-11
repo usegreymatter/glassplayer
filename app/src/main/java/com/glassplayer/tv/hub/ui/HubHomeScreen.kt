@@ -13,7 +13,6 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.LazyRow
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
@@ -35,6 +34,7 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.onPreviewKeyEvent
@@ -43,6 +43,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
@@ -138,7 +139,11 @@ fun HubHomeScreen(
     val coroutineScope = rememberCoroutineScope()
 
     // Standard TV couch ergonomics: Back when scrolled scrolls smoothly to top & focuses Top Bar
-    BackHandler(enabled = surprisePick == null && quickMenuItem == null && listState.firstVisibleItemIndex > 0) {
+    BackHandler(
+        enabled = surprisePick == null &&
+            quickMenuItem == null &&
+            (listState.firstVisibleItemIndex > 0 || listState.firstVisibleItemScrollOffset > 0)
+    ) {
         coroutineScope.launch {
             listState.animateScrollToItem(0)
             runCatching { topNavFocus.requestFocus() }
@@ -176,25 +181,9 @@ fun HubHomeScreen(
     val showMoviesRail = state.providerMediaType != "tv"
     val showShowsRail = state.providerMediaType != "movie"
 
-    val hero = when {
-        state.providerMediaType == "tv" ->
-            state.heroMeta?.takeIf { it.isTv }
-                ?: state.trendingShows.firstOrNull()
-                ?: state.trendingMovies.firstOrNull()
-        state.providerMediaType == "movie" ->
-            state.heroMeta?.takeIf { !it.isTv }
-                ?: state.trendingMovies.firstOrNull()
-                ?: state.trendingShows.firstOrNull()
-        else ->
-            state.heroMeta
-                ?: state.trendingMovies.firstOrNull()
-                ?: state.trendingShows.firstOrNull()
-    }
-
     val isEmptyCatalog = state.trendingMovies.isEmpty() && state.trendingShows.isEmpty()
 
     val context = LocalContext.current
-    val heroBackdropUrl = hero?.backdropUrl("w780")
 
     Box(
         modifier = Modifier
@@ -207,65 +196,11 @@ fun HubHomeScreen(
                 false
             }
     ) {
-        // Full-bleed Hero Backdrop (top ~60% with TopCenter framing so heads are never cropped)
-        Crossfade(
-            targetState = heroBackdropUrl,
-            animationSpec = tween(200),
-            label = "hero_backdrop",
-            modifier = Modifier
-                .fillMaxWidth()
-                .fillMaxHeight(0.60f)
-                .align(Alignment.TopEnd)
-        ) { backdropUrl ->
-            val backdropRequest = rememberOptimizedImageRequest(
-                context = context,
-                url = backdropUrl,
-                widthDp = 780.dp,
-                heightDp = 440.dp,
-                highQuality = true,
-                crossfadeMs = 0
-            )
-            if (backdropRequest != null) {
-                AsyncImage(
-                    model = backdropRequest,
-                    contentDescription = hero?.title,
-                    contentScale = ContentScale.Crop,
-                    alignment = Alignment.TopCenter,
-                    modifier = Modifier.fillMaxSize()
-                )
-            }
-        }
-        if (hero != null && heroBackdropUrl != null) {
-            // Left-to-right scrim for title legibility
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .fillMaxHeight(0.64f)
-                    .align(Alignment.TopCenter)
-                    .background(
-                        Brush.horizontalGradient(
-                            0.0f to canvasColor.copy(alpha = 0.94f),
-                            0.45f to canvasColor.copy(alpha = 0.68f),
-                            1.0f to Color.Transparent
-                        )
-                    )
-            )
-            // Bottom-up scrim blending hero into the poster rails
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .fillMaxHeight(0.64f)
-                    .align(Alignment.TopCenter)
-                    .background(
-                        Brush.verticalGradient(
-                            0.0f to Color.Black.copy(alpha = 0.45f),
-                            0.55f to Color.Transparent,
-                            0.85f to canvasColor.copy(alpha = 0.88f),
-                            1.0f to canvasColor
-                        )
-                    )
-            )
-        }
+        // Isolated Hero Backdrop & Scrims (state.heroMeta changes never recompose the LazyColumn)
+        HeroBackdropLayer(
+            state = state,
+            canvasColor = canvasColor
+        )
 
         val profileLabel = when {
             activeProfile == null -> "Main"
@@ -283,6 +218,10 @@ fun HubHomeScreen(
                 modifier = Modifier.fillMaxSize(),
                 contentPadding = PaddingValues(top = if (isLeftRail) 18.dp else 76.dp, bottom = 36.dp)
             ) {
+            // 1. Fixed-height transparent spacer reserving space for PinnedHeroOverlay (zero height jumps)
+            item(key = "hero_spacer", contentType = "spacer") {
+                Spacer(Modifier.height(if (isLeftRail) 172.dp else 188.dp))
+            }
 
             // 1b. Subtle Dismissible Update Available Pill + RD Expiry Amber Banner
             val showUpdateBanner = availableUpdate != null && !updateDismissed
@@ -406,24 +345,6 @@ fun HubHomeScreen(
                 }
             }
 
-            // 2b. Hero Spotlight (pure Apple TV+ full-bleed cinematic backdrop)
-            if (hero != null || state.isLoadingHome) {
-                item(key = "hero") {
-                    if (hero != null) {
-                        HeroSpotlightSection(meta = hero)
-                    } else if (state.isLoadingHome) {
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(200.dp),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            CircularProgressIndicator(color = Color.White, strokeWidth = 2.5.dp)
-                        }
-                    }
-                }
-            }
-
             // 4. Error / Offline Banner with clean Retry pill when network failed
             if (!state.errorMessage.isNullOrBlank() || (state.hasNetworkError && isEmptyCatalog)) {
                 item(key = "home_error") {
@@ -508,7 +429,11 @@ fun HubHomeScreen(
                         contentPadding = PaddingValues(horizontal = horizontalInset, vertical = 10.dp),
                         horizontalArrangement = Arrangement.spacedBy(18.dp)
                     ) {
-                        items(readyRadarItems, key = { "radar_${it.mediaType}_${it.tmdbId}" }) { item ->
+                        itemsIndexed(
+                            readyRadarItems,
+                            key = { _, it -> "radar_${it.mediaType}_${it.tmdbId}" },
+                            contentType = { _, _ -> "poster" }
+                        ) { _, item ->
                             val meta = remember(item.tmdbId, item.mediaType, item.title, item.year, item.posterPath, item.imdbId) {
                                 MediaItemMeta(
                                     tmdbId = item.tmdbId,
@@ -551,7 +476,11 @@ fun HubHomeScreen(
                         contentPadding = PaddingValues(horizontal = horizontalInset, vertical = 10.dp),
                         horizontalArrangement = Arrangement.spacedBy(18.dp)
                     ) {
-                        itemsIndexed(state.continueWatching, key = { _, it -> it.storageKey }) { index, entry ->
+                        itemsIndexed(
+                            state.continueWatching,
+                            key = { _, it -> it.storageKey },
+                            contentType = { _, _ -> "poster" }
+                        ) { index, entry ->
                             val cardArtworkUrl = remember(entry.backdropPath, entry.posterPath) {
                                 tmdbImageUrl(entry.backdropPath, "w780") ?: tmdbImageUrl(entry.posterPath, "w342")
                             }
@@ -617,7 +546,11 @@ fun HubHomeScreen(
                         contentPadding = PaddingValues(horizontal = horizontalInset, vertical = 10.dp),
                         horizontalArrangement = Arrangement.spacedBy(18.dp)
                     ) {
-                        itemsIndexed(watchlist, key = { _, it -> "${it.mediaType}_${it.tmdbId}" }) { index, item ->
+                        itemsIndexed(
+                            watchlist,
+                            key = { _, it -> "${it.mediaType}_${it.tmdbId}" },
+                            contentType = { _, _ -> "poster" }
+                        ) { index, item ->
                             val meta = remember(item.tmdbId, item.mediaType, item.title, item.year, item.posterPath) {
                                 MediaItemMeta(
                                     tmdbId = item.tmdbId,
@@ -729,6 +662,15 @@ fun HubHomeScreen(
                 }
             }
             }
+
+            // Pinned & Isolated Hero Spotlight (melts away on scroll; zero top-edge slicing or rail recomposition)
+            PinnedHeroOverlay(
+                state = state,
+                listState = listState,
+                isLeftRail = isLeftRail,
+                horizontalInset = horizontalInset,
+                modifier = Modifier.align(Alignment.TopStart)
+            )
 
             // Floating Apple TV+ Liquid Glass Top Navigation Pill (when Top Bar layout is active)
             if (!isLeftRail) {
@@ -1100,6 +1042,7 @@ private fun HomeLeftIconRail(
     modifier: Modifier = Modifier
 ) {
     val palette = hubThemePalette(LocalHubThemeMode.current)
+    val canvasColor = palette.canvas
     var railExpanded by remember { mutableStateOf(false) }
     val railWidth by animateDpAsState(
         targetValue = if (railExpanded) 196.dp else 68.dp,
@@ -1109,29 +1052,41 @@ private fun HomeLeftIconRail(
 
     Box(
         modifier = modifier
-            .width(railWidth)
             .fillMaxHeight()
-            .background(
-                if (railExpanded) {
-                    Brush.horizontalGradient(
-                        0.0f to palette.canvas.copy(alpha = 0.98f),
-                        0.85f to palette.canvas.copy(alpha = 0.94f),
-                        1.0f to palette.canvas.copy(alpha = 0.84f)
-                    )
-                } else {
-                    Brush.horizontalGradient(
-                        listOf(
-                            palette.canvas.copy(alpha = 0.80f),
-                            palette.canvas.copy(alpha = 0.74f)
-                        )
-                    )
-                }
-            )
             .onFocusChanged { state -> railExpanded = state.hasFocus }
     ) {
+        if (railExpanded) {
+            Box(
+                modifier = Modifier
+                    .width(268.dp)
+                    .fillMaxHeight()
+                    .background(
+                        Brush.horizontalGradient(
+                            0f to canvasColor.copy(alpha = 0.96f),
+                            0.68f to canvasColor.copy(alpha = 0.88f),
+                            1f to Color.Transparent
+                        )
+                    )
+            )
+        }
         Column(
             modifier = Modifier
-                .fillMaxSize()
+                .width(railWidth)
+                .fillMaxHeight()
+                .then(
+                    if (!railExpanded) {
+                        Modifier.background(
+                            Brush.horizontalGradient(
+                                listOf(
+                                    canvasColor.copy(alpha = 0.80f),
+                                    canvasColor.copy(alpha = 0.74f)
+                                )
+                            )
+                        )
+                    } else {
+                        Modifier
+                    }
+                )
                 .padding(horizontal = 10.dp, vertical = 22.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
             horizontalAlignment = if (railExpanded) Alignment.Start else Alignment.CenterHorizontally
@@ -1197,15 +1152,6 @@ private fun HomeLeftIconRail(
                 onClick = onProfiles
             )
         }
-        if (railExpanded) {
-            Box(
-                modifier = Modifier
-                    .align(Alignment.CenterEnd)
-                    .width(1.dp)
-                    .fillMaxHeight()
-                    .background(palette.borderSubtle)
-            )
-        }
     }
 }
 
@@ -1262,12 +1208,141 @@ private fun HomeRailNavItem(
     }
 }
 
+private fun resolveHeroMeta(state: HubHomeUiState): MediaItemMeta? = when {
+    state.providerMediaType == "tv" ->
+        state.heroMeta?.takeIf { it.isTv }
+            ?: state.trendingShows.firstOrNull()
+            ?: state.trendingMovies.firstOrNull()
+    state.providerMediaType == "movie" ->
+        state.heroMeta?.takeIf { !it.isTv }
+            ?: state.trendingMovies.firstOrNull()
+            ?: state.trendingShows.firstOrNull()
+    else ->
+        state.heroMeta
+            ?: state.trendingMovies.firstOrNull()
+            ?: state.trendingShows.firstOrNull()
+}
+
+@Composable
+private fun BoxScope.HeroBackdropLayer(
+    state: HubHomeUiState,
+    canvasColor: Color
+) {
+    val hero = resolveHeroMeta(state)
+    val heroBackdropUrl = hero?.backdropUrl("w780")
+    val context = LocalContext.current
+
+    // Full-bleed Hero Backdrop (top ~60% with TopCenter framing so heads are never cropped)
+    Crossfade(
+        targetState = heroBackdropUrl,
+        animationSpec = tween(200),
+        label = "hero_backdrop",
+        modifier = Modifier
+            .fillMaxWidth()
+            .fillMaxHeight(0.60f)
+            .align(Alignment.TopEnd)
+    ) { backdropUrl ->
+        val backdropRequest = rememberOptimizedImageRequest(
+            context = context,
+            url = backdropUrl,
+            widthDp = 780.dp,
+            heightDp = 440.dp,
+            highQuality = true,
+            crossfadeMs = 0
+        )
+        if (backdropRequest != null) {
+            AsyncImage(
+                model = backdropRequest,
+                contentDescription = hero?.title,
+                contentScale = ContentScale.Crop,
+                alignment = Alignment.TopCenter,
+                modifier = Modifier.fillMaxSize()
+            )
+        }
+    }
+    if (hero != null && heroBackdropUrl != null) {
+        // Left-to-right scrim for title legibility
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .fillMaxHeight(0.64f)
+                .align(Alignment.TopCenter)
+                .background(
+                    Brush.horizontalGradient(
+                        0.0f to canvasColor.copy(alpha = 0.94f),
+                        0.45f to canvasColor.copy(alpha = 0.68f),
+                        1.0f to Color.Transparent
+                    )
+                )
+        )
+        // Bottom-up scrim blending hero into the poster rails
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .fillMaxHeight(0.64f)
+                .align(Alignment.TopCenter)
+                .background(
+                    Brush.verticalGradient(
+                        0.0f to Color.Black.copy(alpha = 0.45f),
+                        0.55f to Color.Transparent,
+                        0.85f to canvasColor.copy(alpha = 0.88f),
+                        1.0f to canvasColor
+                    )
+                )
+        )
+    }
+}
+
+@Composable
+private fun PinnedHeroOverlay(
+    state: HubHomeUiState,
+    listState: LazyListState,
+    isLeftRail: Boolean,
+    horizontalInset: Dp,
+    modifier: Modifier = Modifier
+) {
+    val hero = resolveHeroMeta(state)
+    val heroScrollAlpha by remember(listState) {
+        derivedStateOf {
+            if (listState.firstVisibleItemIndex == 0) {
+                (1f - listState.firstVisibleItemScrollOffset / 90f).coerceIn(0f, 1f)
+            } else {
+                0f
+            }
+        }
+    }
+    if (hero == null && !state.isLoadingHome) return
+
+    Box(
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(
+                top = if (isLeftRail) 20.dp else 72.dp,
+                start = horizontalInset,
+                end = horizontalInset
+            )
+            .height(if (isLeftRail) 172.dp else 188.dp)
+            .graphicsLayer { alpha = heroScrollAlpha },
+        contentAlignment = Alignment.CenterStart
+    ) {
+        if (hero != null) {
+            HeroSpotlightSection(meta = hero)
+        } else if (state.isLoadingHome) {
+            Box(
+                modifier = Modifier.fillMaxSize(),
+                contentAlignment = Alignment.Center
+            ) {
+                CircularProgressIndicator(color = Color.White, strokeWidth = 2.5.dp)
+            }
+        }
+    }
+}
+
 @Composable
 private fun HeroSpotlightSection(
     meta: MediaItemMeta
 ) {
     val palette = hubThemePalette(LocalHubThemeMode.current)
-    val isLeftRail = LocalHubHomeLayout.current == HubHomeLayout.LEFT_RAIL
     val metaLine = remember(meta.year, meta.rating, meta.isTv, meta.runtimeMin, meta.genres) {
         buildList {
             meta.year?.let { add(it.toString()) }
@@ -1282,12 +1357,6 @@ private fun HeroSpotlightSection(
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(
-                start = if (isLeftRail) 32.dp else 48.dp,
-                end = if (isLeftRail) 32.dp else 48.dp,
-                top = 18.dp,
-                bottom = 18.dp
-            )
             .widthIn(max = 640.dp)
     ) {
         HubTitleLogoOrText(
@@ -1525,7 +1594,11 @@ private fun MediaPosterRail(
         horizontalArrangement = Arrangement.spacedBy(18.dp),
         verticalAlignment = Alignment.Top
     ) {
-        itemsIndexed(items, key = { _, it -> "${it.mediaType}_${it.tmdbId}" }) { index, item ->
+        itemsIndexed(
+            items,
+            key = { _, it -> "${it.mediaType}_${it.tmdbId}" },
+            contentType = { _, _ -> "poster" }
+        ) { index, item ->
             val sub = remember(item.year, item.rating) {
                 listOfNotNull(
                     item.year?.toString(),

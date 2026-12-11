@@ -312,6 +312,7 @@ class MainActivity : ComponentActivity() {
                                 onAutoRescueMissingSubtitles = superpowers.onAutoRescueMissingSubtitles,
                                 preferredSubtitleLang = superpowers.preferredSubtitleLang,
                                 onLivePlayerBridgeChanged = superpowers.onLivePlayerBridgeChanged,
+                                onUpNextVisible = superpowers.onUpNextVisible,
                                 onExitEngine = { engine ->
                                     onProgressSnapshot(
                                         engine.getPositionMs(),
@@ -369,6 +370,7 @@ class MainActivity : ComponentActivity() {
         onAutoRescueMissingSubtitles: ((preferredLang: String, onLoaded: (uri: String, label: String, lang: String?) -> Unit) -> Unit)? = null,
         preferredSubtitleLang: String = "en",
         onLivePlayerBridgeChanged: ((LivePlayerBridge?) -> Unit)? = null,
+        onUpNextVisible: (() -> Unit)? = null,
         onExitEngine: (PlayerEngine) -> Unit = { finishWithProgress(it) }
     ) {
         var detectedOutputType by remember(request) {
@@ -1134,6 +1136,7 @@ class MainActivity : ComponentActivity() {
                 },
                 nextEpisodeLabel = effectiveNextLabel,
                 onPlayNextEpisode = effectivePlayNext,
+                onUpNextVisible = onUpNextVisible,
                 externalSkipSegments = externalSkipSegments,
                 onlineSubtitles = onlineSubtitles,
                 isSearchingOnlineSubtitles = isSearchingOnlineSubtitles,

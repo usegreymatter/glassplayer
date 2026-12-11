@@ -58,6 +58,7 @@ class RealDebridClient(
     private val refreshMutex = Mutex()
 
     private data class TorrentsCacheEntry(val torrents: List<RdTorrent>, val storedAtMs: Long)
+    private data class ExistingTorrentsCacheEntry(val torrents: List<RdTorrent>, val storedAtMs: Long)
     private data class CachedUnrestrictedStream(
         val unrestrictedLink: RdUnrestrictedLink,
         val torrentId: String?,
@@ -68,6 +69,9 @@ class RealDebridClient(
 
     @Volatile
     private var cachedAccountInfo: CachedAccountInfo? = null
+
+    @Volatile
+    private var existingTorrentsCache: ExistingTorrentsCacheEntry? = null
 
     private val torrentsCache = object : LinkedHashMap<String, TorrentsCacheEntry>(MAX_TORRENTS_CACHE, 0.75f, true) {
         override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, TorrentsCacheEntry>?): Boolean =
@@ -85,6 +89,7 @@ class RealDebridClient(
     }
 
     fun invalidateTorrentsCache() {
+        existingTorrentsCache = null
         synchronized(torrentsCache) {
             torrentsCache.clear()
         }
@@ -273,6 +278,43 @@ class RealDebridClient(
         parsed
     }
 
+    /**
+     * Checks if [infoHash] (case-insensitive) is already in the user's Real-Debrid cloud with
+     * `status == "downloaded"` and returns its torrent ID, backed by a 15-second in-memory cache
+     * of `GET /torrents?limit=50` so repeated lookups don't spam the API.
+     */
+    suspend fun findExistingDownloadedTorrentId(infoHash: String): String? = withContext(Dispatchers.IO) {
+        val normalizedHash = infoHash.trim().lowercase()
+        if (normalizedHash.isEmpty()) return@withContext null
+        val nowMs = System.currentTimeMillis()
+        val cached = existingTorrentsCache
+        val torrents = if (cached != null && nowMs - cached.storedAtMs < EXISTING_TORRENTS_CACHE_TTL_MS) {
+            cached.torrents
+        } else {
+            try {
+                val body = authorizedRequest("GET", "$apiBaseUrl/torrents?limit=50")
+                val arr = if (body.isBlank()) JSONArray() else JSONArray(body)
+                val parsed = buildList(arr.length()) {
+                    for (i in 0 until arr.length()) {
+                        val obj = arr.optJSONObject(i) ?: continue
+                        add(parseTorrent(obj))
+                    }
+                }
+                existingTorrentsCache = ExistingTorrentsCacheEntry(parsed, System.currentTimeMillis())
+                parsed
+            } catch (ce: CancellationException) {
+                throw ce
+            } catch (_: Throwable) {
+                return@withContext null
+            }
+        }
+        torrents.firstOrNull {
+            it.hash.equals(normalizedHash, ignoreCase = true) &&
+                it.status.equals("downloaded", ignoreCase = true) &&
+                it.id.isNotBlank()
+        }?.id
+    }
+
     suspend fun getTorrentInfo(torrentId: String): RdTorrent = withContext(Dispatchers.IO) {
         val body = authorizedRequest("GET", "$apiBaseUrl/torrents/info/$torrentId")
         parseTorrent(JSONObject(body))
@@ -285,6 +327,7 @@ class RealDebridClient(
             "$apiBaseUrl/torrents/addMagnet",
             formBody = mapOf("magnet" to magnetUri)
         )
+        invalidateTorrentsCache()
         JSONObject(body).getString("id")
     }
 
@@ -492,9 +535,53 @@ class RealDebridClient(
 
             onProgress?.invoke("Checking stream ${index + 1}/${candidates.size} (${ranked.badges.take(3).joinToString(" · ")})...")
 
-            var torrentId: String? = null
+            var addedTorrentId: String? = null
             try {
-                torrentId = addMagnet(magnetFromInfoHash(stream.infoHash))
+                val existingId = findExistingDownloadedTorrentId(stream.infoHash)
+                if (existingId != null) {
+                    val existingInfo = runCatching { getTorrentInfo(existingId) }
+                        .onFailure { if (it is CancellationException) throw it }
+                        .getOrNull()
+                    if (existingInfo != null &&
+                        existingInfo.status.equals("downloaded", ignoreCase = true) &&
+                        existingInfo.links.isNotEmpty()
+                    ) {
+                        val targetFileId = if (existingInfo.files.isNotEmpty()) {
+                            matchTargetFileId(
+                                files = existingInfo.files,
+                                targetFilename = stream.filename,
+                                targetSizeBytes = stream.sizeBytes,
+                                stremioFileIdx = stream.fileIdx,
+                                season = season,
+                                episode = episode
+                            )
+                        } else null
+                        val selectedFiles = existingInfo.files.filter { it.selected }
+                        val hasTargetSelected = targetFileId == null ||
+                            selectedFiles.isEmpty() ||
+                            selectedFiles.any { it.id == targetFileId }
+                        if (hasTargetSelected) {
+                            val chosenLink = pickTargetLink(existingInfo, targetFileId)
+                            val unrestricted = unrestrictLink(chosenLink)
+                            synchronized(resolvedStreamCache) {
+                                val entry = CachedUnrestrictedStream(unrestricted, existingId, System.currentTimeMillis())
+                                resolvedStreamCache[streamCacheKey] = entry
+                                if (targetFileId != null) {
+                                    val fileIdKey = "${stream.infoHash.lowercase()}:$targetFileId:${season ?: -1}:${episode ?: -1}"
+                                    resolvedStreamCache[fileIdKey] = entry
+                                }
+                            }
+                            return@withContext ResolvedStreamResult(
+                                rankedStream = ranked,
+                                unrestrictedLink = unrestricted,
+                                torrentId = existingId
+                            )
+                        }
+                    }
+                }
+
+                val torrentId = addMagnet(magnetFromInfoHash(stream.infoHash))
+                addedTorrentId = torrentId
                 var info = getTorrentInfo(torrentId)
 
                 // Wait briefly if magnet metadata is still converting
@@ -554,12 +641,12 @@ class RealDebridClient(
                     deleteTorrent(torrentId)
                 }
             } catch (ce: CancellationException) {
-                torrentId?.let { id ->
+                addedTorrentId?.let { id ->
                     withContext(NonCancellable + Dispatchers.IO) { deleteTorrent(id) }
                 }
                 throw ce
             } catch (e: RealDebridException) {
-                torrentId?.let { id ->
+                addedTorrentId?.let { id ->
                     withContext(NonCancellable + Dispatchers.IO) { deleteTorrent(id) }
                 }
                 if (e.isSingleIpError || e.httpCode == 401 || e.errorCode == 8 || e.httpCode == 429 || e.errorCode == 34) {
@@ -567,7 +654,7 @@ class RealDebridClient(
                 }
                 lastFailure = e.userMessage
             } catch (t: Throwable) {
-                torrentId?.let { id ->
+                addedTorrentId?.let { id ->
                     withContext(NonCancellable + Dispatchers.IO) { deleteTorrent(id) }
                 }
                 lastFailure = t.message ?: "Failed to resolve stream ${index + 1}."
@@ -795,6 +882,7 @@ class RealDebridClient(
         const val OPENSOURCE_CLIENT_ID = "X245A4XAIBGVM"
         const val ERROR_CODE_PERMISSION_DENIED = 9
         const val DEFAULT_TORRENTS_CACHE_TTL_MS = 30_000L // 30 seconds
+        const val EXISTING_TORRENTS_CACHE_TTL_MS = 15_000L // 15 seconds
         const val UNRESTRICT_CACHE_TTL_MS = 30L * 60L * 1000L // 30 minutes
         const val ACCOUNT_STATUS_CACHE_TTL_MS = 12L * 60L * 60L * 1000L // 12 hours
         private const val MAX_UNRESTRICT_CACHE = 64

@@ -126,6 +126,18 @@ private const val EXIT_GUARD_MS = 2_200L
 private const val SCRUB_END_GUARD_SEC = 3.0
 private const val UP_NEXT_TRIGGER_REMAINING_SEC = 15.0
 private const val UP_NEXT_COUNTDOWN_SECONDS = 10
+private val CREDITS_CHAPTER_REGEX = Regex("\\b(end\\s+)?(credits|outro|ending)\\b", RegexOption.IGNORE_CASE)
+
+internal fun findCreditsChapterStartSec(
+    chapters: List<MediaChapter>,
+    durationSec: Double
+): Double? {
+    if (durationSec <= 0.0 || chapters.isEmpty()) return null
+    val minStartSec = durationSec * 0.82
+    return chapters
+        .filter { it.timeSec >= minStartSec && CREDITS_CHAPTER_REGEX.containsMatchIn(it.title) }
+        .minOfOrNull { it.timeSec }
+}
 
 @Composable
 fun MinimalGlassOverlay(
@@ -179,7 +191,8 @@ fun MinimalGlassOverlay(
     activeExternalAudioLabel: String? = null,
     isMergingExternalAudio: Boolean = false,
     onSelectExternalAudioId: ((String) -> Unit)? = null,
-    onClearExternalAudio: (() -> Unit)? = null
+    onClearExternalAudio: (() -> Unit)? = null,
+    onUpNextVisible: (() -> Unit)? = null
 ) {
     var hudVisible by remember { mutableStateOf(true) }
     var activeSheet by remember { mutableStateOf(ActiveSheet.NONE) }
@@ -490,13 +503,22 @@ fun MinimalGlassOverlay(
     }
     val skipPillActive = activeSkipSegment != null && activeSkipSegment.id != dismissedSkipSegmentId
 
-    // Cancelable 10-second "Up Next" card when playback ends or enters the final 15 seconds
+    // Cancelable 10-second "Up Next" card when playback ends, enters the final 15s, or enters an end-credits chapter
     val remainingSec = if (state.durationSec > 0.0) (state.durationSec - state.positionSec).coerceAtLeast(0.0) else Double.MAX_VALUE
     val inFinal15Sec = state.durationSec > UP_NEXT_TRIGGER_REMAINING_SEC && remainingSec <= UP_NEXT_TRIGGER_REMAINING_SEC
+    val creditsChapterStartSec = remember(resolvedChapters, state.durationSec) {
+        findCreditsChapterStartSec(resolvedChapters, state.durationSec)
+    }
+    val inCreditsChapter = creditsChapterStartSec != null && state.positionSec >= creditsChapterStartSec
     val upNextEligible = !effectiveNextLabel.isNullOrBlank() && effectivePlayNext != null &&
         sleepTimerMode != SleepTimerMode.END_OF_EPISODE &&
-        !upNextCancelled && !upNextTriggered && (state.hasEnded || inFinal15Sec)
+        !upNextCancelled && !upNextTriggered && (state.hasEnded || inFinal15Sec || inCreditsChapter)
     val upNextCardVisible = upNextEligible && activeSheet == ActiveSheet.NONE
+    val showUpNext = upNextCardVisible && !hudVisible
+
+    LaunchedEffect(showUpNext) {
+        if (showUpNext) onUpNextVisible?.invoke()
+    }
 
     LaunchedEffect(upNextEligible) {
         if (upNextEligible) {
@@ -1280,8 +1302,8 @@ fun MinimalGlassOverlay(
         // Main Minimal Glass HUD (Top + Bottom vignettes & controls)
         AnimatedVisibility(
             visible = hudVisible,
-            enter = fadeIn(),
-            exit = fadeOut(),
+            enter = fadeIn(tween(180)),
+            exit = fadeOut(tween(200)),
             modifier = Modifier.fillMaxSize()
         ) {
             Box(modifier = Modifier.fillMaxSize()) {
@@ -1650,11 +1672,11 @@ fun MinimalGlassOverlay(
             }
         }
 
-        // Cancelable 10-second "Up Next" Minimal Glass Card (final 15s or playback end)
+        // Cancelable 10-second "Up Next" Minimal Glass Card (credits chapter, final 15s, or playback end)
         AnimatedVisibility(
-            visible = upNextCardVisible && !hudVisible,
-            enter = fadeIn(),
-            exit = fadeOut(),
+            visible = showUpNext,
+            enter = fadeIn(tween(180)),
+            exit = fadeOut(tween(200)),
             modifier = Modifier
                 .align(Alignment.BottomEnd)
                 .padding(end = 52.dp, bottom = 68.dp)

@@ -27,6 +27,7 @@ import kotlinx.coroutines.flow.update
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
+import java.util.concurrent.ConcurrentHashMap
 
 data class HubPlaybackSession(
     val request: MediaRequest,
@@ -218,6 +219,20 @@ class HubViewModel(context: Context) {
     private var autoRescueSubJob: Job? = null
     private var tasteDnaJob: Job? = null
     private var preloadJob: Job? = null
+    private var warmDetailReadOnlyJob: Job? = null
+    private var playFocusDwellJob: Job? = null
+    private val warmedSubtitleCache = ConcurrentHashMap<String, Pair<Long, File>>()
+    @Volatile
+    private var warmedStreamKey: String? = null
+    @Volatile
+    private var warmedStreamTopHash: String? = null
+    @Volatile
+    private var warmedStreamStartedAtMs: Long = 0L
+    @Volatile
+    private var inFlightWarmResolve: Deferred<ResolvedStreamResult?>? = null
+    private val prefetchedNextStreams = ConcurrentHashMap<String, List<RankedStream>>()
+    private val prefetchedNextStreamJobs = ConcurrentHashMap<String, Job>()
+    private val prefetchedNextResolved = ConcurrentHashMap<String, Deferred<ResolvedStreamResult?>>()
     private var lastTasteDnaProfileId: String? = null
     private var lastNewEpisodeCheckAtMs: Long = 0L
     private var lastNewEpisodeCheckKey: String = ""
@@ -350,6 +365,9 @@ class HubViewModel(context: Context) {
 
     private val _hiddenKeys = MutableStateFlow<Set<String>>(emptySet())
     val hiddenKeys: StateFlow<Set<String>> = _hiddenKeys.asStateFlow()
+
+    private val _watchedKeys = MutableStateFlow<Set<String>>(emptySet())
+    val watchedKeys: StateFlow<Set<String>> = _watchedKeys.asStateFlow()
 
     private val _whatDidTheySayNonce = MutableStateFlow(0)
     val whatDidTheySayNonce: StateFlow<Int> = _whatDidTheySayNonce.asStateFlow()
@@ -663,6 +681,9 @@ class HubViewModel(context: Context) {
 
     fun navigateTo(route: HubRoute) {
         if (backStack.lastOrNull() == route) return
+        if (backStack.lastOrNull() is HubRoute.Detail && route !is HubRoute.Player && route !is HubRoute.Detail) {
+            cancelDetailWarmUp()
+        }
         when {
             route == HubRoute.Home -> {
                 backStack.clear()
@@ -737,6 +758,10 @@ class HubViewModel(context: Context) {
         lastNewEpisodeCheckKey = ""
         lastTasteDnaProfileId = null
         tasteDnaJob?.cancel()
+        cancelDetailWarmUp()
+        warmedSubtitleCache.clear()
+        clearNextEpisodePrefetchCaches()
+        _watchedKeys.value = emptySet()
         _tasteDnaTitle.value = null
         _tasteDnaItems.value = emptyList()
         _rdAccountInfo.value = null
@@ -989,6 +1014,7 @@ class HubViewModel(context: Context) {
         if (popped is HubRoute.Detail) {
             collectionJob?.cancel()
             _collectionInfo.value = null
+            cancelDetailWarmUp()
         }
         val top = backStack.last()
         _currentRoute.value = top
@@ -1050,12 +1076,32 @@ class HubViewModel(context: Context) {
         }
     }
 
+    private fun computeWatchedKeys(): Set<String> {
+        val entries = watchProgressStore.getAllEntries()
+        val byTitle = entries.groupBy { "${it.mediaType.lowercase()}:${it.tmdbId}" }
+        val result = LinkedHashSet<String>()
+        for ((key, titleEntries) in byTitle) {
+            if (key.startsWith("movie:")) {
+                if (titleEntries.any { it.isCompleted }) result += key
+            } else {
+                // For TV series, only treat the show as watched when explicitly marked watched
+                // at the series level (season == null) or every tracked episode is completed.
+                val seriesCompleted = titleEntries.any { it.season == null && it.isCompleted }
+                val allTrackedCompleted = titleEntries.isNotEmpty() && titleEntries.all { it.isCompleted }
+                if (seriesCompleted || allTrackedCompleted) result += key
+            }
+        }
+        return result
+    }
+
     fun removeContinueWatching(tmdbId: Int, mediaType: String) {
         scope.launch(Dispatchers.IO) {
             watchProgressStore.removeTitleProgress(tmdbId, mediaType)
             WatchNextPublisher.removeWatchNext(appContext, tmdbId, mediaType)
             val cw = watchProgressStore.getContinueWatching()
+            val watched = computeWatchedKeys()
             withContext(Dispatchers.Main.immediate) {
+                _watchedKeys.value = watched
                 _homeState.update { it.copy(continueWatching = cw) }
                 showToast("Removed from Continue Watching")
             }
@@ -1067,7 +1113,9 @@ class HubViewModel(context: Context) {
             watchProgressStore.removeTitleProgress(meta.tmdbId, meta.mediaType)
             WatchNextPublisher.removeWatchNext(appContext, meta.tmdbId, meta.mediaType)
             val cw = watchProgressStore.getContinueWatching()
+            val watched = computeWatchedKeys()
             withContext(Dispatchers.Main.immediate) {
+                _watchedKeys.value = watched
                 _homeState.update { it.copy(continueWatching = cw) }
                 val detailMeta = _detailState.value.meta
                 if (detailMeta != null &&
@@ -1086,7 +1134,9 @@ class HubViewModel(context: Context) {
             watchProgressStore.markTitleWatched(meta)
             WatchNextPublisher.removeWatchNext(appContext, meta.tmdbId, meta.mediaType)
             val cw = watchProgressStore.getContinueWatching()
+            val watched = computeWatchedKeys()
             withContext(Dispatchers.Main.immediate) {
+                _watchedKeys.value = watched
                 _homeState.update { it.copy(continueWatching = cw) }
                 val detailMeta = _detailState.value.meta
                 if (detailMeta != null &&
@@ -1109,6 +1159,7 @@ class HubViewModel(context: Context) {
             val wl = watchProgressStore.getWatchlist()
             val radar = watchProgressStore.getRadarItems()
             val hidden = watchProgressStore.getHiddenKeys()
+            val watched = computeWatchedKeys()
             if (cw.isNotEmpty()) {
                 WatchNextPublisher.syncAllContinueWatching(appContext, cw)
             }
@@ -1116,6 +1167,7 @@ class HubViewModel(context: Context) {
                 _watchlist.value = wl
                 _radarItems.value = radar
                 _hiddenKeys.value = hidden
+                _watchedKeys.value = watched
                 _homeState.update { it.copy(continueWatching = cw, credentials = creds) }
                 _settingsState.update { it.copy(credentials = creds) }
                 if (creds.hasRdAuth) refreshRdAccountStatus(forceRefresh = false)
@@ -1368,20 +1420,22 @@ class HubViewModel(context: Context) {
                 val wl = watchProgressStore.getWatchlist()
                 val radar = watchProgressStore.getRadarItems()
                 val hidden = watchProgressStore.getHiddenKeys()
+                val watched = computeWatchedKeys()
                 val cached = if (_homeState.value.trendingMovies.isEmpty() && _homeState.value.trendingShows.isEmpty()) {
                     runCatching { watchProgressStore.loadHomeCache()?.let { decodeHomeCacheJson(it) } }.getOrNull()
                 } else null
-                Triple(creds to radar, (cw to wl) to cached, hidden)
+                Triple(creds to radar, (cw to wl) to cached, hidden to watched)
             }
             val (creds, radar) = hydrated.first
             val (cw, wl) = hydrated.second.first
             val cached = hydrated.second.second
-            val hidden = hydrated.third
+            val (hidden, watched) = hydrated.third
             val isKids = _activeProfile.value.isKids
 
             _watchlist.value = wl
             _radarItems.value = radar
             _hiddenKeys.value = hidden
+            _watchedKeys.value = watched
             _settingsState.update { it.copy(credentials = creds) }
             _homeState.update { state ->
                 val base = state.copy(continueWatching = cw, credentials = creds)
@@ -1971,6 +2025,7 @@ class HubViewModel(context: Context) {
         episodeStreamJob?.cancel()
         collectionJob?.cancel()
         explainEndingJob?.cancel()
+        cancelDetailWarmUp()
         _collectionInfo.value = null
         val inListHint = _watchlist.value.any {
             it.tmdbId == meta.tmdbId && it.mediaType.equals(meta.mediaType, ignoreCase = true)
@@ -2037,9 +2092,10 @@ class HubViewModel(context: Context) {
                     loadCollectionAsync(colId, result.meta.tmdbId)
                 }
                 if (result.meta.isTv) {
-                    loadSeasonEpisodes(result.meta, targetSeason, preferredEpisodeNum = targetEpNum)
+                    loadSeasonEpisodes(resolvedMeta, targetSeason, preferredEpisodeNum = targetEpNum)
                 } else {
-                    loadStreamsForMovie(result.meta)
+                    loadStreamsForMovie(resolvedMeta)
+                    warmDetailReadOnly(resolvedMeta, season = null, episode = null)
                 }
             } catch (ce: CancellationException) {
                 throw ce
@@ -2091,8 +2147,11 @@ class HubViewModel(context: Context) {
                     episodeProgressMap = epMap
                 )
             }
-            if (selectedEp != null && !meta.imdbId.isNullOrBlank()) {
-                loadStreamsForEpisode(meta.imdbId, selectedEp.seasonNumber, selectedEp.episodeNumber)
+            if (selectedEp != null) {
+                if (!meta.imdbId.isNullOrBlank()) {
+                    loadStreamsForEpisode(meta.imdbId, selectedEp.seasonNumber, selectedEp.episodeNumber)
+                }
+                warmDetailReadOnly(meta, season = selectedEp.seasonNumber, episode = selectedEp.episodeNumber)
             }
         }
     }
@@ -2105,6 +2164,135 @@ class HubViewModel(context: Context) {
         episodeStreamJob = scope.launch {
             if (debounceMs > 0L) delay(debounceMs)
             loadStreamsForEpisodeInternal(imdbId, episode.seasonNumber, episode.episodeNumber)
+            warmDetailReadOnly(meta, season = episode.seasonNumber, episode = episode.episodeNumber)
+        }
+    }
+
+    private fun warmMediaKey(meta: MediaItemMeta, season: Int?, episode: Int?): String =
+        "${meta.mediaType}:${meta.tmdbId}:${season ?: 0}:${episode ?: 0}"
+
+    private fun streamCandidateKey(ranked: RankedStream?): String? =
+        ranked?.stream?.let { it.infoHash.lowercase().ifBlank { it.directUrl.orEmpty() } }?.takeIf { it.isNotBlank() }
+
+    private fun cancelWarmedStreamResolve() {
+        inFlightWarmResolve?.cancel()
+        inFlightWarmResolve = null
+        warmedStreamKey = null
+        warmedStreamTopHash = null
+        warmedStreamStartedAtMs = 0L
+    }
+
+    private fun cancelDetailWarmUp() {
+        warmDetailReadOnlyJob?.cancel()
+        warmDetailReadOnlyJob = null
+        playFocusDwellJob?.cancel()
+        playFocusDwellJob = null
+        cancelWarmedStreamResolve()
+    }
+
+    /**
+     * Zero-write background warm-up on Detail open:
+     * 1. Fetches IMDb ID via lightweight 200-byte TMDB external_ids if missing.
+     * 2. Pre-downloads the best subtitle into [warmedSubtitleCache] (5-min TTL).
+     * Performs ZERO Real-Debrid writes.
+     */
+    private fun warmDetailReadOnly(meta: MediaItemMeta, season: Int?, episode: Int?) {
+        warmDetailReadOnlyJob?.cancel()
+        val key = warmMediaKey(meta, season, episode)
+        warmDetailReadOnlyJob = scope.launch(Dispatchers.IO) {
+            val effectiveImdbId = if (!meta.imdbId.isNullOrBlank()) {
+                meta.imdbId
+            } else {
+                val fetched = runCatching { tmdbClient.getImdbId(meta.mediaType, meta.tmdbId) }.getOrNull()
+                if (!fetched.isNullOrBlank()) {
+                    withContext(Dispatchers.Main.immediate) {
+                        val current = _detailState.value
+                        val currentMeta = current.meta
+                        if (currentMeta != null && currentMeta.tmdbId == meta.tmdbId && currentMeta.imdbId.isNullOrBlank()) {
+                            val updatedMeta = currentMeta.copy(imdbId = fetched)
+                            _detailState.update {
+                                it.copy(
+                                    meta = updatedMeta,
+                                    details = it.details?.copy(meta = updatedMeta)
+                                )
+                            }
+                            if (updatedMeta.isTv && season != null && episode != null && current.rankedStreams.isEmpty() && !current.isLoadingStreams) {
+                                loadStreamsForEpisode(fetched, season, episode)
+                            } else if (!updatedMeta.isTv && current.rankedStreams.isEmpty() && !current.isLoadingStreams) {
+                                loadStreamsForMovie(updatedMeta)
+                            }
+                        }
+                    }
+                }
+                fetched
+            }
+
+            val nowMs = System.currentTimeMillis()
+            val cached = warmedSubtitleCache[key]
+            if (cached != null && nowMs - cached.first < WARMED_SUBTITLE_TTL_MS && cached.second.exists()) {
+                return@launch
+            }
+            val preferredLang = keyStore.getPreferredSubtitleLang()
+            val downloaded = runCatching {
+                subtitleClient.searchAndDownloadBestSubtitle(
+                    imdbId = effectiveImdbId,
+                    tmdbId = meta.tmdbId,
+                    title = meta.title,
+                    mediaType = meta.mediaType,
+                    season = season,
+                    episode = episode,
+                    preferredLang = preferredLang
+                )
+            }.getOrNull()
+            if (downloaded != null && downloaded.exists()) {
+                warmedSubtitleCache[key] = System.currentTimeMillis() to downloaded
+            }
+        }
+    }
+
+    /**
+     * Play-button dwell pre-warm: after 800ms of focus on Play, starts a single shared
+     * Real-Debrid resolve for the top 2 ranked streams so clicking Play launches near-instantly.
+     */
+    fun onPlayButtonFocused(focused: Boolean, meta: MediaItemMeta, season: Int?, episode: Int?) {
+        if (!focused) {
+            playFocusDwellJob?.cancel()
+            playFocusDwellJob = null
+            return
+        }
+        playFocusDwellJob?.cancel()
+        playFocusDwellJob = scope.launch {
+            delay(PLAY_FOCUS_DWELL_MS)
+            val creds = withContext(Dispatchers.IO) { keyStore.getCredentials() }
+            if (!creds.hasRdAuth) return@launch
+            val detail = _detailState.value
+            if (detail.rankedStreams.isEmpty() || detail.isResolvingStream) return@launch
+            if (detail.meta?.tmdbId != meta.tmdbId) return@launch
+            val effectiveSeason = if (meta.isTv) season ?: detail.selectedSeason else null
+            val effectiveEpisode = if (meta.isTv) episode ?: detail.selectedEpisode?.episodeNumber else null
+            val key = warmMediaKey(meta, effectiveSeason, effectiveEpisode)
+            val topCandidates = detail.rankedStreams.take(2)
+            val topHash = streamCandidateKey(topCandidates.firstOrNull()) ?: return@launch
+            val existing = inFlightWarmResolve
+            val isFresh = warmedStreamKey == key &&
+                warmedStreamTopHash == topHash &&
+                (System.currentTimeMillis() - warmedStreamStartedAtMs) < WARMED_STREAM_TTL_MS
+            if (isFresh && existing != null && !existing.isCancelled) return@launch
+
+            inFlightWarmResolve?.cancel()
+            warmedStreamKey = key
+            warmedStreamTopHash = topHash
+            warmedStreamStartedAtMs = System.currentTimeMillis()
+            inFlightWarmResolve = scope.async(Dispatchers.IO) {
+                runCatching {
+                    realDebridClient.resolveBestCachedStream(
+                        rankedStreams = topCandidates,
+                        maxAttempts = 2,
+                        season = effectiveSeason,
+                        episode = effectiveEpisode
+                    )
+                }.getOrNull()
+            }
         }
     }
 
@@ -2997,9 +3185,175 @@ class HubViewModel(context: Context) {
         )
     }
 
+    private fun nextEpisodePrefetchKey(meta: MediaItemMeta, next: TvEpisodeMeta): String =
+        "${meta.tmdbId}:s${next.seasonNumber}e${next.episodeNumber}"
+
+    private fun clearNextEpisodePrefetchCaches() {
+        prefetchedNextStreamJobs.values.forEach { it.cancel() }
+        prefetchedNextStreamJobs.clear()
+        prefetchedNextResolved.values.forEach { it.cancel() }
+        prefetchedNextResolved.clear()
+        prefetchedNextStreams.clear()
+    }
+
+    /**
+     * 2-Stage Next-Episode Prefetch — Stage 1 (Read-Only):
+     * At >= 88% playback of a >60s episode with a known [HubPlaybackSession.nextEpisode],
+     * scrapes & ranks streams (and warms subtitles) once per episode key with ZERO Real-Debrid writes.
+     */
+    fun onPlaybackProgressTick(session: HubPlaybackSession, posMs: Long, durMs: Long) {
+        val meta = session.meta ?: return
+        val next = session.nextEpisode ?: return
+        // Start read-only Stage 1 at 78% so streams are already scraped before the 82% credits-chapter Up Next trigger
+        if (durMs <= 60_000L || posMs < (durMs * 0.78).toLong()) return
+        val key = nextEpisodePrefetchKey(meta, next)
+        if (prefetchedNextStreams.containsKey(key) || prefetchedNextStreamJobs[key]?.isActive == true) return
+        // Store empty sentinel immediately so failed/empty scrapes never retry on every progress tick
+        prefetchedNextStreams.putIfAbsent(key, emptyList())
+
+        prefetchedNextStreamJobs[key] = scope.launch(Dispatchers.IO) {
+            try {
+                val resolvedMeta = ensureImdbId(meta)
+                val imdbId = resolvedMeta.imdbId ?: return@launch
+                val creds = keyStore.getCredentials()
+                val ranked = runCatching {
+                    scraperClient.fetchAndRankEpisodeStreams(
+                        imdbId = imdbId,
+                        season = next.seasonNumber,
+                        episode = next.episodeNumber,
+                        tvSupportsDolbyVision = effectiveDolbyVisionSupport(creds),
+                        hideCamStreams = creds.hideCamStreams,
+                        preferredAudioLang = creds.preferredAudioLang
+                    )
+                }.getOrDefault(emptyList())
+                if (ranked.isNotEmpty()) {
+                    prefetchedNextStreams[key] = ranked
+                }
+
+                val subKey = warmMediaKey(resolvedMeta, next.seasonNumber, next.episodeNumber)
+                val existingSub = warmedSubtitleCache[subKey]
+                val nowMs = System.currentTimeMillis()
+                if (existingSub == null || nowMs - existingSub.first >= WARMED_SUBTITLE_TTL_MS || !existingSub.second.exists()) {
+                    val subFile = runCatching {
+                        subtitleClient.searchAndDownloadBestSubtitle(
+                            imdbId = imdbId,
+                            tmdbId = resolvedMeta.tmdbId,
+                            title = resolvedMeta.title,
+                            mediaType = resolvedMeta.mediaType,
+                            season = next.seasonNumber,
+                            episode = next.episodeNumber,
+                            preferredLang = creds.preferredSubtitleLang
+                        )
+                    }.getOrNull()
+                    if (subFile != null && subFile.exists()) {
+                        warmedSubtitleCache[subKey] = System.currentTimeMillis() to subFile
+                    }
+                }
+            } finally {
+                prefetchedNextStreamJobs.remove(key)
+            }
+        }
+    }
+
+    /**
+     * 2-Stage Next-Episode Prefetch — Stage 2 (Up Next card visible):
+     * If Stage 1 already ranked streams for [HubPlaybackSession.nextEpisode] and no resolve is
+     * in flight yet, pre-resolves the top cached stream (`maxAttempts = 2`) into [prefetchedNextResolved].
+     */
+    fun warmUpNextEpisodeStream(session: HubPlaybackSession) {
+        val meta = session.meta ?: return
+        val next = session.nextEpisode ?: return
+        val key = nextEpisodePrefetchKey(meta, next)
+        val existing = prefetchedNextResolved[key]
+        if (existing != null && !existing.isCancelled) return
+        val ranked = prefetchedNextStreams[key]
+        if (ranked.isNullOrEmpty()) return
+        if (!keyStore.getCredentials().hasRdAuth) return
+
+        prefetchedNextResolved[key] = scope.async(Dispatchers.IO) {
+            runCatching {
+                realDebridClient.resolveBestCachedStream(
+                    rankedStreams = ranked.take(2),
+                    maxAttempts = 2,
+                    season = next.seasonNumber,
+                    episode = next.episodeNumber
+                )
+            }.getOrNull()
+        }
+    }
+
     fun playNextEpisode(currentSession: HubPlaybackSession, exitOnFailure: Boolean = false) {
         val meta = currentSession.meta ?: return
         val next = currentSession.nextEpisode ?: return
+        val key = nextEpisodePrefetchKey(meta, next)
+        val preResolvedDeferred = prefetchedNextResolved.remove(key)
+        val preScraped = prefetchedNextStreams.remove(key)
+
+        if (preResolvedDeferred != null || !preScraped.isNullOrEmpty()) {
+            val creds = keyStore.getCredentials()
+            if (!creds.hasRdAuth) {
+                showToast("Connect Real-Debrid in Settings to stream")
+                navigateTo(HubRoute.Settings)
+                return
+            }
+            resolveJob?.cancel()
+            resolveJob = scope.launch {
+                try {
+                    val resolvedMeta = ensureImdbId(meta)
+                    val preResolved = preResolvedDeferred?.let { runCatching { it.await() }.getOrNull() }
+                    val ranked = when {
+                        !preScraped.isNullOrEmpty() -> preScraped
+                        preResolved != null -> listOf(preResolved.rankedStream)
+                        else -> emptyList()
+                    }
+                    if (preResolved != null) {
+                        resolveAndLaunch(
+                            meta = resolvedMeta,
+                            candidates = ranked,
+                            allRankedForSwitching = ranked,
+                            season = next.seasonNumber,
+                            episode = next.episodeNumber,
+                            episodeTitle = next.title,
+                            pendingSceneQuery = null,
+                            preResolvedStream = preResolved
+                        )
+                        return@launch
+                    }
+                    if (ranked.isNotEmpty()) {
+                        showToast("Loading next episode: S${next.seasonNumber}E${next.episodeNumber}...")
+                        resolveAndLaunch(
+                            meta = resolvedMeta,
+                            candidates = ranked,
+                            allRankedForSwitching = ranked,
+                            season = next.seasonNumber,
+                            episode = next.episodeNumber,
+                            episodeTitle = next.title,
+                            pendingSceneQuery = null
+                        )
+                        return@launch
+                    }
+                } catch (ce: CancellationException) {
+                    throw ce
+                } catch (e: Exception) {
+                    val msg = e.message ?: "Unable to resolve next episode"
+                    val toastDuration = if (e is RealDebridException && e.isSingleIpError) 7_500L else 3_200L
+                    showToast(msg, toastDuration)
+                    if (exitOnFailure) navigateBack()
+                    return@launch
+                }
+                // Fallback to full smartPlay if prefetched data was empty/expired
+                smartPlay(
+                    meta = meta,
+                    season = next.seasonNumber,
+                    episode = next.episodeNumber,
+                    episodeTitle = next.title,
+                    forceInstant = true,
+                    onFailure = if (exitOnFailure) ({ navigateBack() }) else null
+                )
+            }
+            return
+        }
+
         smartPlay(
             meta = meta,
             season = next.seasonNumber,
@@ -3051,40 +3405,85 @@ class HubViewModel(context: Context) {
         season: Int?,
         episode: Int?,
         episodeTitle: String?,
-        pendingSceneQuery: String?
+        pendingSceneQuery: String?,
+        preResolvedStream: ResolvedStreamResult? = null
     ) {
+        playFocusDwellJob?.cancel()
+        playFocusDwellJob = null
+
+        val mediaKey = warmMediaKey(meta, season, episode)
+        val cachedSub = warmedSubtitleCache[mediaKey]
+            ?.takeIf { System.currentTimeMillis() - it.first < WARMED_SUBTITLE_TTL_MS && it.second.exists() }
+            ?.second
+
         // Launch subtitle search on viewModel scope (NOT a child of coroutineScope) so a slow
         // blocking OkHttp call never stalls player launch, Cancel, or error reporting beyond 1.5s.
-        val subDeferred = scope.async(Dispatchers.IO) {
-            val preferredLang = keyStore.getPreferredSubtitleLang()
-            runCatching {
-                subtitleClient.searchAndDownloadBestSubtitle(
-                    imdbId = meta.imdbId,
-                    tmdbId = meta.tmdbId,
-                    title = meta.title,
-                    mediaType = meta.mediaType,
-                    season = season,
-                    episode = episode,
-                    preferredLang = preferredLang
-                )
-            }.getOrNull()
+        val subDeferred = if (cachedSub != null) {
+            null
+        } else {
+            scope.async(Dispatchers.IO) {
+                val preferredLang = keyStore.getPreferredSubtitleLang()
+                runCatching {
+                    subtitleClient.searchAndDownloadBestSubtitle(
+                        imdbId = meta.imdbId,
+                        tmdbId = meta.tmdbId,
+                        title = meta.title,
+                        mediaType = meta.mediaType,
+                        season = season,
+                        episode = episode,
+                        preferredLang = preferredLang
+                    )
+                }.getOrNull()?.also { file ->
+                    if (file.exists()) {
+                        warmedSubtitleCache[mediaKey] = System.currentTimeMillis() to file
+                    }
+                }
+            }
         }
         val (resolved, subFile) = try {
-            val rdResult = realDebridClient.resolveBestCachedStream(
-                rankedStreams = candidates,
-                season = season,
-                episode = episode,
-                onProgress = { status ->
-                    _detailState.update { it.copy(resolvingStatus = status) }
+            val rdResult = if (preResolvedStream != null) {
+                preResolvedStream
+            } else {
+                val topHash = streamCandidateKey(candidates.firstOrNull())
+                val warmDeferred = inFlightWarmResolve
+                val canReuseWarm = warmDeferred != null &&
+                    !warmDeferred.isCancelled &&
+                    warmedStreamKey == mediaKey &&
+                    topHash != null &&
+                    warmedStreamTopHash == topHash &&
+                    (System.currentTimeMillis() - warmedStreamStartedAtMs) < WARMED_STREAM_TTL_MS
+                val reused = if (canReuseWarm) {
+                    inFlightWarmResolve = null
+                    warmedStreamKey = null
+                    warmedStreamTopHash = null
+                    warmedStreamStartedAtMs = 0L
+                    runCatching { warmDeferred.await() }
+                        .onFailure { if (it is CancellationException) throw it }
+                        .getOrNull()
+                } else {
+                    null
                 }
-            )
-            val downloadedSub = withTimeoutOrNull(1_500L) { subDeferred.await() }
-            if (downloadedSub == null) {
-                subDeferred.cancel()
+                reused ?: realDebridClient.resolveBestCachedStream(
+                    rankedStreams = candidates,
+                    season = season,
+                    episode = episode,
+                    onProgress = { status ->
+                        _detailState.update { it.copy(resolvingStatus = status) }
+                    }
+                )
+            }
+            val downloadedSub = cachedSub ?: if (subDeferred != null) {
+                val awaited = withTimeoutOrNull(1_500L) { subDeferred.await() }
+                if (awaited == null) {
+                    subDeferred.cancel()
+                }
+                awaited
+            } else {
+                null
             }
             rdResult to downloadedSub
         } catch (t: Throwable) {
-            subDeferred.cancel()
+            subDeferred?.cancel()
             throw t
         }
 
@@ -3281,8 +3680,10 @@ class HubViewModel(context: Context) {
                 WatchNextPublisher.publishWatchNext(appContext, entry)
             }
             val cw = watchProgressStore.getContinueWatching()
+            val watched = computeWatchedKeys()
             val creds = keyStore.getCredentials()
             withContext(Dispatchers.Main.immediate) {
+                _watchedKeys.value = watched
                 _homeState.update { it.copy(continueWatching = cw, credentials = creds) }
             }
             if (creds.hasTraktAuth) {
@@ -4807,6 +5208,9 @@ class HubViewModel(context: Context) {
         private const val RADAR_CHECK_THROTTLE_MS = 6L * 60L * 60L * 1000L // 6 hours per item
         private const val NEW_EPISODE_CHECK_THROTTLE_MS = 30L * 60L * 1000L // 30 min cooldown
         private const val MAX_NEW_EPISODE_CHECKS_PER_REFRESH = 6
+        private const val WARMED_SUBTITLE_TTL_MS = 5L * 60L * 1000L // 5 minutes
+        private const val WARMED_STREAM_TTL_MS = 4L * 60L * 1000L // 4 minutes
+        private const val PLAY_FOCUS_DWELL_MS = 800L
     }
 }
 

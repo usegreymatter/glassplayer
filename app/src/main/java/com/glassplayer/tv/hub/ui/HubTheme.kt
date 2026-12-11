@@ -550,6 +550,16 @@ fun HubPosterCard(
         ),
         label = "poster_focus_scale"
     )
+    val captionAlpha by animateFloatAsState(
+        targetValue = if (focused) 1f else 0.58f,
+        animationSpec = tween(120),
+        label = "poster_caption_alpha"
+    )
+    val subtitleAlpha by animateFloatAsState(
+        targetValue = if (focused) 0.85f else 0.45f,
+        animationSpec = tween(120),
+        label = "poster_subtitle_alpha"
+    )
     val context = LocalContext.current
     val imageRequest = rememberOptimizedImageRequest(context, posterUrl, width, height)
 
@@ -557,10 +567,6 @@ fun HubPosterCard(
         modifier = modifier
             .width(width)
             .zIndex(if (focused) 1f else 0f)
-            .graphicsLayer {
-                scaleX = scale
-                scaleY = scale
-            }
             .onFocusChanged { state ->
                 focused = state.isFocused
                 if (state.isFocused) onFocused?.invoke()
@@ -572,6 +578,10 @@ fun HubPosterCard(
             modifier = Modifier
                 .fillMaxWidth()
                 .height(height)
+                .graphicsLayer {
+                    scaleX = scale
+                    scaleY = scale
+                }
                 .clip(RoundedCornerShape(14.dp))
                 .background(palette.surface)
                 .border(
@@ -700,11 +710,12 @@ fun HubPosterCard(
         Spacer(modifier = Modifier.height(7.dp))
         Text(
             text = title,
-            color = if (focused) palette.textPrimary else palette.textSecondary,
+            color = palette.textPrimary,
             fontSize = 13.sp,
-            fontWeight = if (focused) FontWeight.SemiBold else FontWeight.Medium,
+            fontWeight = FontWeight.Medium,
             maxLines = 1,
-            overflow = TextOverflow.Ellipsis
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.graphicsLayer { alpha = captionAlpha }
         )
         if (subtitle.isNotBlank()) {
             Text(
@@ -712,7 +723,8 @@ fun HubPosterCard(
                 color = palette.textMuted,
                 fontSize = 11.sp,
                 maxLines = 1,
-                overflow = TextOverflow.Ellipsis
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.graphicsLayer { alpha = subtitleAlpha }
             )
         }
     }

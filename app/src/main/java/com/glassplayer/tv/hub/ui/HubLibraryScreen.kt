@@ -76,6 +76,7 @@ fun HubLibraryScreen(
     watchlist: List<MediaItemMeta>,
     continueWatching: List<MediaItemMeta>,
     inCloudKeys: Set<String> = emptySet(),
+    watchedKeys: Set<String> = emptySet(),
     onOpenItem: (MediaItemMeta) -> Unit,
     onPlayItem: (MediaItemMeta) -> Unit,
     onToggleWatchlist: (MediaItemMeta) -> Unit,
@@ -89,6 +90,7 @@ fun HubLibraryScreen(
 
     var selectedFilter by remember { mutableStateOf(LibraryFilter.ALL) }
     var selectedSort by remember { mutableStateOf(LibrarySort.RECENT) }
+    var hideWatched by remember { mutableStateOf(false) }
     var quickMenuItem by remember { mutableStateOf<MediaItemMeta?>(null) }
     var hadQuickMenu by remember { mutableStateOf(false) }
 
@@ -108,12 +110,19 @@ fun HubLibraryScreen(
         continueWatching.forEach { merged.putIfAbsent(it.libraryKey(), it) }
         merged.values.toList()
     }
-    val displayedItems = remember(selectedFilter, selectedSort, allItems, continueWatching) {
-        val filtered = when (selectedFilter) {
+    val categoryFilteredItems = remember(selectedFilter, allItems, continueWatching) {
+        when (selectedFilter) {
             LibraryFilter.ALL -> allItems
             LibraryFilter.MOVIES -> allItems.filter { it.isMovie }
             LibraryFilter.TV_SHOWS -> allItems.filter { it.isTv }
             LibraryFilter.CONTINUE_WATCHING -> continueWatching
+        }
+    }
+    val displayedItems = remember(categoryFilteredItems, selectedSort, hideWatched, watchedKeys) {
+        val filtered = if (hideWatched && watchedKeys.isNotEmpty()) {
+            categoryFilteredItems.filterNot { it.libraryKey() in watchedKeys }
+        } else {
+            categoryFilteredItems
         }
         when (selectedSort) {
             LibrarySort.RECENT -> filtered
@@ -131,7 +140,7 @@ fun HubLibraryScreen(
         }
     }
 
-    LaunchedEffect(selectedFilter, selectedSort) {
+    LaunchedEffect(selectedFilter, selectedSort, hideWatched) {
         gridState.scrollToItem(0)
     }
 
@@ -207,6 +216,14 @@ fun HubLibraryScreen(
                         horizontalPadding = 14.dp,
                         verticalPadding = 8.dp
                     )
+                    HubGlassPill(
+                        label = "Hide Watched",
+                        selected = hideWatched,
+                        borderless = true,
+                        onClick = { hideWatched = !hideWatched },
+                        horizontalPadding = 14.dp,
+                        verticalPadding = 8.dp
+                    )
                 }
             }
 
@@ -232,6 +249,8 @@ fun HubLibraryScreen(
                         )
                         Text(
                             text = when {
+                                hideWatched && categoryFilteredItems.isNotEmpty() ->
+                                    "All items in this view are marked watched. Toggle Hide Watched to show them."
                                 allItems.isEmpty() || selectedFilter == LibraryFilter.ALL ->
                                     "Your Library is empty. Press + Library on any movie or hold OK on a poster to save it here."
                                 selectedFilter == LibraryFilter.MOVIES ->

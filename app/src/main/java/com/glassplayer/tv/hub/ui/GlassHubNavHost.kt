@@ -71,7 +71,8 @@ data class PlayerSuperpowersBindings(
     val onAutoRescueMissingSubtitles: (preferredLang: String, onLoaded: (uri: String, label: String, lang: String?) -> Unit) -> Unit,
     val preferredSubtitleLang: String,
     val onLivePlayerBridgeChanged: (LivePlayerBridge?) -> Unit,
-    val onSearchOnlineSubtitlesForLang: (langCode: String) -> Unit = {}
+    val onSearchOnlineSubtitlesForLang: (langCode: String) -> Unit = {},
+    val onUpNextVisible: () -> Unit = {}
 )
 
 /**
@@ -108,6 +109,7 @@ fun GlassHubNavHost(
     val route by viewModel.currentRoute.collectAsState()
     val homeState by viewModel.homeState.collectAsState()
     val watchlist by viewModel.watchlist.collectAsState()
+    val watchedKeys by viewModel.watchedKeys.collectAsState()
     val radarItems by viewModel.radarItems.collectAsState()
     val collectionInfo by viewModel.collectionInfo.collectAsState()
     val newEpisodeBadges by viewModel.newEpisodeBadges.collectAsState()
@@ -355,6 +357,7 @@ fun GlassHubNavHost(
                     watchlist = libraryWatchlist,
                     continueWatching = libraryContinueWatching,
                     inCloudKeys = libraryInCloudKeys,
+                    watchedKeys = watchedKeys,
                     onOpenItem = { meta -> viewModel.navigateTo(HubRoute.Detail(meta)) },
                     onPlayItem = { meta -> viewModel.smartPlay(meta) },
                     onToggleWatchlist = { toggleWatchlistMeta(it) },
@@ -413,7 +416,16 @@ fun GlassHubNavHost(
                     onSelectEpisode = viewModel::selectEpisode,
                     onOpenPersonCredits = viewModel::openPersonCredits,
                     onHideFromDiscovery = viewModel::hideFromDiscovery,
-                    onOpenSimilar = { sim -> viewModel.navigateTo(HubRoute.Detail(sim)) }
+                    onOpenSimilar = { sim -> viewModel.navigateTo(HubRoute.Detail(sim)) },
+                    onPlayFocused = { focused ->
+                        val activeEp = if (detailState.meta?.isTv == true) detailState.selectedEpisode else null
+                        viewModel.onPlayButtonFocused(
+                            focused,
+                            detailState.meta ?: current.meta,
+                            activeEp?.seasonNumber,
+                            activeEp?.episodeNumber
+                        )
+                    }
                 )
             }
 
@@ -530,6 +542,7 @@ fun GlassHubNavHost(
                         { activeMovie, chapters -> launchVoice(activeMovie, chapters) },
                         { posMs, durMs, ended ->
                             viewModel.recordPlaybackProgress(current.session, posMs, durMs, ended)
+                            viewModel.onPlaybackProgressTick(current.session, posMs, durMs)
                         },
                         { source, posMs ->
                             viewModel.switchPlaybackSource(source, posMs)
@@ -557,6 +570,9 @@ fun GlassHubNavHost(
                             onLivePlayerBridgeChanged = viewModel::setLivePlayerBridge,
                             onSearchOnlineSubtitlesForLang = { langCode ->
                                 viewModel.searchOnlineSubtitlesForActiveSession(langCode)
+                            },
+                            onUpNextVisible = {
+                                viewModel.warmUpNextEpisodeStream(current.session)
                             }
                         ),
                         { viewModel.navigateBack() }
