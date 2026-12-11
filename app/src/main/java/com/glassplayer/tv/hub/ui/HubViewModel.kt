@@ -249,6 +249,9 @@ class HubViewModel(context: Context) {
     private val _detailState = MutableStateFlow(HubDetailUiState())
     val detailState: StateFlow<HubDetailUiState> = _detailState.asStateFlow()
 
+    private val _currentAvailableStreams = MutableStateFlow<List<ScraperStream>>(emptyList())
+    val currentAvailableStreams: StateFlow<List<ScraperStream>> = _currentAvailableStreams.asStateFlow()
+
     private val _cloudState = MutableStateFlow(RdCloudUiState())
     val cloudState: StateFlow<RdCloudUiState> = _cloudState.asStateFlow()
 
@@ -2069,6 +2072,7 @@ class HubViewModel(context: Context) {
                     preferredAudioLang = audioLang
                 )
             }.getOrDefault(emptyList())
+            _currentAvailableStreams.value = ranked.map { it.stream }
             _detailState.update {
                 it.copy(
                     rankedStreams = ranked,
@@ -2106,6 +2110,7 @@ class HubViewModel(context: Context) {
                 preferredAudioLang = audioLang
             )
         }.getOrDefault(emptyList())
+        _currentAvailableStreams.value = ranked.map { it.stream }
         _detailState.update {
             it.copy(
                 rankedStreams = ranked,
@@ -2846,6 +2851,39 @@ class HubViewModel(context: Context) {
         }
     }
 
+    /**
+     * Resolves an alternative [ScraperStream] to a direct playable HTTP(S) URL for dual-stream
+     * external audio merge without mutating active playback state or disrupting video playback.
+     */
+    suspend fun resolveExternalAudioUrl(stream: ScraperStream): String? {
+        val direct = stream.directUrl?.trim()
+        if (!direct.isNullOrBlank()) return direct
+        if (stream.infoHash.isBlank()) return null
+        if (!keyStore.getCredentials().hasRdAuth) return null
+
+        val playerSession = (_currentRoute.value as? HubRoute.Player)?.session
+        val detail = _detailState.value
+        val season = playerSession?.season
+            ?: detail.selectedSeason.takeIf { detail.meta?.isTv == true }
+        val episode = playerSession?.episode
+            ?: detail.selectedEpisode?.episodeNumber?.takeIf { detail.meta?.isTv == true }
+
+        return try {
+            val resolved = realDebridClient.resolveBestCachedStream(
+                rankedStreams = listOf(RankedStream(stream = stream, score = 0)),
+                maxAttempts = 1,
+                season = season,
+                episode = episode,
+                onProgress = null
+            )
+            resolved.unrestrictedLink.downloadUrl.takeIf { it.isNotBlank() }
+        } catch (ce: CancellationException) {
+            throw ce
+        } catch (_: Exception) {
+            null
+        }
+    }
+
     fun switchPlaybackSource(source: SwitchableSource, currentPositionMs: Long) {
         val currentSession = (_currentRoute.value as? HubRoute.Player)?.session ?: return
         val targetRanked = currentSession.rankedCandidates.firstOrNull { rankedSourceId(it) == source.id }
@@ -3032,6 +3070,7 @@ class HubViewModel(context: Context) {
             meta.title
         }
 
+        _currentAvailableStreams.value = allRankedForSwitching.map { it.stream }
         val topRanked = allRankedForSwitching.take(10)
         val switchableSources = topRanked.map { it.toSwitchableSource(tvSupportsDv) }
         val activeSourceId = rankedSourceId(resolved.rankedStream)

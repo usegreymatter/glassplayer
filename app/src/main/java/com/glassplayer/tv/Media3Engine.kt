@@ -822,7 +822,9 @@ class Media3Engine(
                 playbackSpeed = s.playbackSpeed,
                 isPaused = s.isPaused,
                 subDelaySec = s.subDelaySec,
-                audioDelaySec = s.audioDelaySec
+                audioDelaySec = s.audioDelaySec,
+                externalAudioUrl = startHandoff.externalAudioUrl ?: request.externalAudioUrl,
+                externalAudioLabel = startHandoff.externalAudioLabel ?: request.externalAudioLabel
             )
         }
         val tracks = player.currentTracks
@@ -839,7 +841,9 @@ class Media3Engine(
             subDelaySec = _state.value.subDelaySec,
             audioDelaySec = _state.value.audioDelaySec,
             media3Overrides = player.trackSelectionParameters.overrides.values.toList(),
-            subtitlesOff = textDisabled
+            subtitlesOff = textDisabled,
+            externalAudioUrl = startHandoff.externalAudioUrl ?: request.externalAudioUrl,
+            externalAudioLabel = startHandoff.externalAudioLabel ?: request.externalAudioLabel
         )
     }
 

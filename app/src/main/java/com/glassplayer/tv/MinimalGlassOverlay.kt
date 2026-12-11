@@ -1,5 +1,6 @@
 package com.glassplayer.tv
 
+import android.os.SystemClock
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
@@ -71,6 +72,25 @@ import kotlin.math.abs
 enum class ActiveSheet { NONE, SUBTITLES, ONLINE_SUBTITLES, AUDIO, SOURCES, CHAPTERS, CAST, SETTINGS, LANGUAGES }
 
 private enum class HudPill { PLAY, SUBTITLES, AUDIO, SOURCES, CHAPTERS, CAST, SETTINGS }
+
+private enum class AudioTapSyncStage { IDLE, WAITING_FOR_LIPS, WAITING_FOR_SOUND }
+
+private val AUDIO_SYNC_PRESETS = listOf(
+    "Bluetooth (-150ms)" to -150,
+    "Soundbar (-80ms)" to -80
+)
+
+private sealed interface AudioSheetRow {
+    data class ActiveExternalBanner(val label: String) : AudioSheetRow
+    data class Track(val track: MediaTrack, val idx: Int) : AudioSheetRow
+    data object TapToSync : AudioSheetRow
+    data object QuickPresets : AudioSheetRow
+    data object SoundTooEarly : AudioSheetRow
+    data object SoundTooLate : AudioSheetRow
+    data object ResetSync : AudioSheetRow
+    data object ExternalAudioToggle : AudioSheetRow
+    data class ExternalAudioCandidate(val id: String, val label: String, val idx: Int) : AudioSheetRow
+}
 
 private val AI_TRANSLATE_LANGS = listOf(
     "ar" to "Arabic",
@@ -152,7 +172,14 @@ fun MinimalGlassOverlay(
     aiChapters: List<MediaChapter> = emptyList(),
     isGeneratingAiChapters: Boolean = false,
     onGenerateAiChapters: (() -> Unit)? = null,
-    watchPartyRoomCode: String? = null
+    watchPartyRoomCode: String? = null,
+    audioOutputBadge: String = "",
+    onApplyAudioDelayMs: ((Int) -> Unit)? = null,
+    externalAudioCandidates: List<Pair<String, String>> = emptyList(),
+    activeExternalAudioLabel: String? = null,
+    isMergingExternalAudio: Boolean = false,
+    onSelectExternalAudioId: ((String) -> Unit)? = null,
+    onClearExternalAudio: (() -> Unit)? = null
 ) {
     var hudVisible by remember { mutableStateOf(true) }
     var activeSheet by remember { mutableStateOf(ActiveSheet.NONE) }
@@ -174,7 +201,45 @@ fun MinimalGlassOverlay(
     var tapSyncFocusConfirm by remember { mutableStateOf(true) }
     var aiTranslateLangIndex by remember { mutableIntStateOf(0) }
     var onlineSubLangIndex by remember { mutableIntStateOf(0) }
+    var audioTapSyncStage by remember { mutableStateOf(AudioTapSyncStage.IDLE) }
+    var audioTapVisualMs by remember { mutableLongStateOf(0L) }
+    var audioTapConfirmMsg by remember { mutableStateOf<String?>(null) }
+    var audioTapConfirmNonce by remember { mutableIntStateOf(0) }
+    var audioPresetIndex by remember { mutableIntStateOf(0) }
+    var externalAudioExpanded by remember { mutableStateOf(false) }
     val focusRequester = remember { FocusRequester() }
+
+    val audioSheetRows = remember(
+        activeExternalAudioLabel,
+        state.audioTracks,
+        state.audioDelaySec,
+        externalAudioCandidates,
+        externalAudioExpanded
+    ) {
+        buildList {
+            if (!activeExternalAudioLabel.isNullOrBlank()) {
+                add(AudioSheetRow.ActiveExternalBanner(activeExternalAudioLabel))
+            }
+            state.audioTracks.forEachIndexed { idx, track ->
+                add(AudioSheetRow.Track(track, idx))
+            }
+            add(AudioSheetRow.TapToSync)
+            add(AudioSheetRow.QuickPresets)
+            add(AudioSheetRow.SoundTooEarly)
+            add(AudioSheetRow.SoundTooLate)
+            if (abs(state.audioDelaySec) > 0.005) {
+                add(AudioSheetRow.ResetSync)
+            }
+            if (externalAudioCandidates.isNotEmpty()) {
+                add(AudioSheetRow.ExternalAudioToggle)
+                if (externalAudioExpanded) {
+                    externalAudioCandidates.forEachIndexed { idx, (id, label) ->
+                        add(AudioSheetRow.ExternalAudioCandidate(id, label, idx))
+                    }
+                }
+            }
+        }
+    }
 
     val resolvedChapters = remember(state.chapters, aiChapters) {
         effectiveChapters(state.chapters, aiChapters)
@@ -273,6 +338,54 @@ fun MinimalGlassOverlay(
         }
     }
 
+    fun applyAudioDelayMs(targetMs: Int) {
+        val clampedMs = AudioSyncHelper.clampAndRoundDelayMs(targetMs)
+        if (onApplyAudioDelayMs != null) {
+            onApplyAudioDelayMs(clampedMs)
+        } else {
+            onAdjustAudioDelay((clampedMs / 1000.0) - state.audioDelaySec)
+        }
+    }
+
+    fun applyAudioPreset(presetIdx: Int) {
+        val (label, delayMs) = AUDIO_SYNC_PRESETS[presetIdx.coerceIn(0, AUDIO_SYNC_PRESETS.lastIndex)]
+        audioPresetIndex = presetIdx.coerceIn(0, AUDIO_SYNC_PRESETS.lastIndex)
+        audioTapSyncStage = AudioTapSyncStage.IDLE
+        applyAudioDelayMs(delayMs)
+        seekToast = "Audio sync: $label"
+        seekToastNonce++
+    }
+
+    fun handleAudioTapSyncClick() {
+        when (audioTapSyncStage) {
+            AudioTapSyncStage.IDLE -> {
+                audioTapConfirmMsg = null
+                audioTapSyncStage = AudioTapSyncStage.WAITING_FOR_LIPS
+            }
+            AudioTapSyncStage.WAITING_FOR_LIPS -> {
+                audioTapVisualMs = SystemClock.elapsedRealtime()
+                audioTapSyncStage = AudioTapSyncStage.WAITING_FOR_SOUND
+            }
+            AudioTapSyncStage.WAITING_FOR_SOUND -> {
+                val audioTapMs = SystemClock.elapsedRealtime()
+                val deltaMs = AudioSyncHelper.computeTapSyncDeltaMs(audioTapVisualMs, audioTapMs)
+                val currentDelayMs = Math.round(state.audioDelaySec * 1000.0).toInt()
+                val nextDelayMs = AudioSyncHelper.clampAndRoundDelayMs(currentDelayMs + deltaMs)
+                applyAudioDelayMs(nextDelayMs)
+                val msg = when {
+                    deltaMs == 0 -> "Synced! Already in sync"
+                    deltaMs < 0 -> "Synced! Shifted ${-deltaMs}ms earlier"
+                    else -> "Synced! Shifted ${deltaMs}ms later"
+                }
+                audioTapConfirmMsg = msg
+                audioTapConfirmNonce++
+                seekToast = msg
+                seekToastNonce++
+                audioTapSyncStage = AudioTapSyncStage.IDLE
+            }
+        }
+    }
+
     fun triggerAiTranslate(langCode: String, langLabel: String) {
         if (isTranslatingSubtitles) return
         val translate = onTranslateSubtitles ?: return
@@ -313,6 +426,21 @@ fun MinimalGlassOverlay(
         if (activeSheet == ActiveSheet.ONLINE_SUBTITLES) {
             val maxIdx = if (isSearchingOnlineSubtitles) 0 else onlineSubtitles.size
             sheetFocusIndex = sheetFocusIndex.coerceIn(0, maxIdx)
+        }
+    }
+
+    LaunchedEffect(activeSheet, audioSheetRows.size) {
+        if (activeSheet == ActiveSheet.AUDIO) {
+            sheetFocusIndex = sheetFocusIndex.coerceIn(0, (audioSheetRows.lastIndex).coerceAtLeast(0))
+        } else {
+            audioTapSyncStage = AudioTapSyncStage.IDLE
+        }
+    }
+
+    LaunchedEffect(audioTapConfirmNonce) {
+        if (audioTapConfirmNonce > 0) {
+            delay(2_800L)
+            audioTapConfirmMsg = null
         }
     }
 
@@ -390,6 +518,10 @@ fun MinimalGlassOverlay(
                 // Back from the language picker returns to Settings, focused on its Language Filter row
                 activeSheet = ActiveSheet.SETTINGS
                 sheetFocusIndex = state.supportedSettings.indexOf(PlayerSetting.LANGUAGE_FILTER).coerceAtLeast(0)
+                interactionNonce++
+            }
+            activeSheet == ActiveSheet.AUDIO && audioTapSyncStage != AudioTapSyncStage.IDLE -> {
+                audioTapSyncStage = AudioTapSyncStage.IDLE
                 interactionNonce++
             }
             activeSheet != ActiveSheet.NONE -> {
@@ -517,7 +649,10 @@ fun MinimalGlassOverlay(
     fun openTrackSheet(sheet: ActiveSheet) {
         sheetFocusIndex = if (sheet == ActiveSheet.SUBTITLES) {
             state.subtitleTracks.indexOfFirst { it.selected } + 1
-        } else state.audioTracks.indexOfFirst { it.selected }.coerceAtLeast(0)
+        } else {
+            val selectedRowIdx = audioSheetRows.indexOfFirst { it is AudioSheetRow.Track && it.track.selected }
+            if (selectedRowIdx >= 0) selectedRowIdx else 0
+        }
         activeSheet = sheet
         bumpHud()
     }
@@ -622,6 +757,10 @@ fun MinimalGlassOverlay(
                                 cycleOnlineSubLang(-1)
                                 true
                             }
+                            activeSheet == ActiveSheet.AUDIO && audioSheetRows.getOrNull(sheetFocusIndex) == AudioSheetRow.QuickPresets -> {
+                                audioPresetIndex = (audioPresetIndex - 1).coerceAtLeast(0)
+                                true
+                            }
                             activeSheet == ActiveSheet.SETTINGS && focusedSetting() == PlayerSetting.SLEEP_TIMER -> {
                                 onSetSleepTimer?.invoke(sleepTimerMode.previous())
                                 true
@@ -671,6 +810,10 @@ fun MinimalGlassOverlay(
                             }
                             activeSheet == ActiveSheet.ONLINE_SUBTITLES && sheetFocusIndex == 0 -> {
                                 cycleOnlineSubLang(+1)
+                                true
+                            }
+                            activeSheet == ActiveSheet.AUDIO && audioSheetRows.getOrNull(sheetFocusIndex) == AudioSheetRow.QuickPresets -> {
+                                audioPresetIndex = (audioPresetIndex + 1).coerceAtMost(AUDIO_SYNC_PRESETS.lastIndex)
                                 true
                             }
                             activeSheet == ActiveSheet.SETTINGS && focusedSetting() == PlayerSetting.SLEEP_TIMER -> {
@@ -731,7 +874,7 @@ fun MinimalGlassOverlay(
                                 val maxIdx = when (activeSheet) {
                                     ActiveSheet.SUBTITLES -> subSheetMaxIdx
                                     ActiveSheet.ONLINE_SUBTITLES -> if (isSearchingOnlineSubtitles) 0 else onlineSubtitles.size
-                                    ActiveSheet.AUDIO -> state.audioTracks.size + (if (abs(state.audioDelaySec) > 0.005) 2 else 1)
+                                    ActiveSheet.AUDIO -> (audioSheetRows.lastIndex).coerceAtLeast(0)
                                     ActiveSheet.SOURCES -> (availableSources.size - 1).coerceAtLeast(0)
                                     ActiveSheet.CHAPTERS -> (resolvedChapters.size - 1).coerceAtLeast(0)
                                     ActiveSheet.CAST -> (castMembers.size - 1).coerceAtLeast(0)
@@ -818,24 +961,43 @@ fun MinimalGlassOverlay(
                                 true
                             }
                             activeSheet == ActiveSheet.AUDIO -> {
-                                val tracksCount = state.audioTracks.size
-                                when {
-                                    sheetFocusIndex < tracksCount -> {
-                                        state.audioTracks.getOrNull(sheetFocusIndex)?.let { onSelectAudio(it.id) }
+                                when (val row = audioSheetRows.getOrNull(sheetFocusIndex)) {
+                                    is AudioSheetRow.ActiveExternalBanner -> {
+                                        onClearExternalAudio?.invoke()
+                                        seekToast = "Restored original audio"
+                                        seekToastNonce++
+                                    }
+                                    is AudioSheetRow.Track -> {
+                                        onSelectAudio(row.track.id)
                                         activeSheet = ActiveSheet.NONE
                                     }
-                                    sheetFocusIndex == tracksCount -> {
+                                    AudioSheetRow.TapToSync -> {
+                                        handleAudioTapSyncClick()
+                                    }
+                                    AudioSheetRow.QuickPresets -> {
+                                        applyAudioPreset(audioPresetIndex)
+                                    }
+                                    AudioSheetRow.SoundTooEarly -> {
                                         // Sound is Too Early -> shift audio +50ms later
                                         onAdjustAudioDelay(+0.05)
                                     }
-                                    sheetFocusIndex == tracksCount + 1 -> {
+                                    AudioSheetRow.SoundTooLate -> {
                                         // Sound is Too Late -> shift audio -50ms earlier
                                         onAdjustAudioDelay(-0.05)
                                     }
-                                    else -> {
+                                    AudioSheetRow.ResetSync -> {
                                         // Reset audio sync back to 0ms
-                                        onAdjustAudioDelay(-state.audioDelaySec)
+                                        applyAudioDelayMs(0)
                                     }
+                                    AudioSheetRow.ExternalAudioToggle -> {
+                                        externalAudioExpanded = !externalAudioExpanded
+                                    }
+                                    is AudioSheetRow.ExternalAudioCandidate -> {
+                                        if (!isMergingExternalAudio) {
+                                            onSelectExternalAudioId?.invoke(row.id)
+                                        }
+                                    }
+                                    null -> Unit
                                 }
                                 bumpHud()
                                 true
@@ -1973,62 +2135,298 @@ fun MinimalGlassOverlay(
                                 color = if (abs(state.audioDelaySec) > 0.005) Color(0xFF93C5FD) else Color.White.copy(alpha = 0.6f),
                                 fontSize = 12.sp
                             )
+                            if (audioOutputBadge.isNotBlank()) {
+                                Spacer(modifier = Modifier.height(8.dp))
+                                Row(
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(999.dp))
+                                        .background(Color(0x1EFFFFFF))
+                                        .border(1.dp, Color(0x33FFFFFF), RoundedCornerShape(999.dp))
+                                        .padding(horizontal = 11.dp, vertical = 5.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.GraphicEq,
+                                        contentDescription = null,
+                                        tint = accent,
+                                        modifier = Modifier.size(13.dp)
+                                    )
+                                    Text(
+                                        text = audioOutputBadge,
+                                        color = Color.White.copy(alpha = 0.9f),
+                                        fontSize = 11.sp,
+                                        fontWeight = FontWeight.Medium,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                            }
                             Spacer(modifier = Modifier.height(12.dp))
-                            val tracksCount = state.audioTracks.size
+                            val currentDelayMs = Math.round(state.audioDelaySec * 1000.0).toInt()
                             GlassSheetList(focusIndex = sheetFocusIndex) {
                                 itemsIndexed(
-                                    items = state.audioTracks,
-                                    key = { idx, track -> "audio-${track.id}-$idx" }
-                                ) { idx, track ->
-                                    val (friendlyTitle, friendlySubtitle) = formatFriendlyAudioTrack(track)
-                                    GlassSheetRow(
-                                        title = friendlyTitle,
-                                        subtitle = friendlySubtitle,
-                                        selected = track.selected,
-                                        focused = sheetFocusIndex == idx,
-                                        onClick = {
-                                            onSelectAudio(track.id)
-                                            activeSheet = ActiveSheet.NONE
-                                            bumpHud()
+                                    items = audioSheetRows,
+                                    key = { _, row ->
+                                        when (row) {
+                                            is AudioSheetRow.ActiveExternalBanner -> "audio_ext_banner"
+                                            is AudioSheetRow.Track -> "audio-${row.track.id}-${row.idx}"
+                                            AudioSheetRow.TapToSync -> "audio_tap_sync"
+                                            AudioSheetRow.QuickPresets -> "audio_quick_presets"
+                                            AudioSheetRow.SoundTooEarly -> "audio_sync_early"
+                                            AudioSheetRow.SoundTooLate -> "audio_sync_late"
+                                            AudioSheetRow.ResetSync -> "audio_sync_reset"
+                                            AudioSheetRow.ExternalAudioToggle -> "audio_ext_toggle"
+                                            is AudioSheetRow.ExternalAudioCandidate -> "audio_ext_${row.id}_${row.idx}"
                                         }
-                                    )
-                                }
-                                item(key = "audio_sync_early") {
-                                    GlassSheetRow(
-                                        title = "Sound is Too Early",
-                                        subtitle = "Push audio 50ms later so voices match lips",
-                                        selected = false,
-                                        focused = sheetFocusIndex == tracksCount,
-                                        onClick = {
-                                            onAdjustAudioDelay(+0.05)
-                                            bumpHud()
-                                        }
-                                    )
-                                }
-                                item(key = "audio_sync_late") {
-                                    GlassSheetRow(
-                                        title = "Sound is Too Late",
-                                        subtitle = "Pull audio 50ms earlier so voices match lips",
-                                        selected = false,
-                                        focused = sheetFocusIndex == tracksCount + 1,
-                                        onClick = {
-                                            onAdjustAudioDelay(-0.05)
-                                            bumpHud()
-                                        }
-                                    )
-                                }
-                                if (abs(state.audioDelaySec) > 0.005) {
-                                    item(key = "audio_sync_reset") {
-                                        GlassSheetRow(
-                                            title = "Reset Audio Sync (0 ms)",
-                                            subtitle = "Return to original timing",
-                                            selected = false,
-                                            focused = sheetFocusIndex == tracksCount + 2,
-                                            onClick = {
-                                                onAdjustAudioDelay(-state.audioDelaySec)
-                                                bumpHud()
+                                    }
+                                ) { rowIdx, row ->
+                                    val rowFocused = sheetFocusIndex == rowIdx
+                                    when (row) {
+                                        is AudioSheetRow.ActiveExternalBanner -> {
+                                            Column(
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .clip(RoundedCornerShape(12.dp))
+                                                    .background(if (rowFocused) Color(0x3D4ADE80) else Color(0x2422C55E))
+                                                    .border(
+                                                        width = if (rowFocused) 1.5.dp else 1.dp,
+                                                        color = if (rowFocused) Color(0xFF86EFAC) else Color(0x664ADE80),
+                                                        shape = RoundedCornerShape(12.dp)
+                                                    )
+                                                    .clickable {
+                                                        sheetFocusIndex = rowIdx
+                                                        onClearExternalAudio?.invoke()
+                                                        seekToast = "Restored original audio"
+                                                        seekToastNonce++
+                                                        bumpHud()
+                                                    }
+                                                    .padding(horizontal = 14.dp, vertical = 11.dp),
+                                                verticalArrangement = Arrangement.spacedBy(6.dp)
+                                            ) {
+                                                Text(
+                                                    text = "Using audio from: ${row.label}",
+                                                    color = Color(0xFFDCFCE7),
+                                                    fontSize = 13.sp,
+                                                    fontWeight = FontWeight.SemiBold,
+                                                    maxLines = 2,
+                                                    overflow = TextOverflow.Ellipsis
+                                                )
+                                                Row(
+                                                    verticalAlignment = Alignment.CenterVertically,
+                                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                                ) {
+                                                    Box(
+                                                        modifier = Modifier
+                                                            .clip(RoundedCornerShape(999.dp))
+                                                            .background(if (rowFocused) Color.White else Color(0x33FFFFFF))
+                                                            .padding(horizontal = 10.dp, vertical = 4.dp)
+                                                    ) {
+                                                        Text(
+                                                            text = "Back to Original Audio",
+                                                            color = if (rowFocused) Color.Black else Color.White,
+                                                            fontSize = 11.sp,
+                                                            fontWeight = FontWeight.SemiBold
+                                                        )
+                                                    }
+                                                }
                                             }
-                                        )
+                                        }
+                                        is AudioSheetRow.Track -> {
+                                            val (friendlyTitle, friendlySubtitle) = formatFriendlyAudioTrack(row.track)
+                                            GlassSheetRow(
+                                                title = friendlyTitle,
+                                                subtitle = friendlySubtitle,
+                                                selected = row.track.selected,
+                                                focused = rowFocused,
+                                                onClick = {
+                                                    onSelectAudio(row.track.id)
+                                                    activeSheet = ActiveSheet.NONE
+                                                    bumpHud()
+                                                }
+                                            )
+                                        }
+                                        AudioSheetRow.TapToSync -> {
+                                            val (title, subtitle, badge) = when (audioTapSyncStage) {
+                                                AudioTapSyncStage.IDLE -> Triple(
+                                                    "Tap to Sync",
+                                                    audioTapConfirmMsg ?: "Auto-measure delay in 2 taps",
+                                                    "2-TAP"
+                                                )
+                                                AudioTapSyncStage.WAITING_FOR_LIPS -> Triple(
+                                                    "1. Tap when lips move / clap",
+                                                    "Press OK or tap at the exact visual cue",
+                                                    "STEP 1/2"
+                                                )
+                                                AudioTapSyncStage.WAITING_FOR_SOUND -> Triple(
+                                                    "2. Tap when you hear the sound",
+                                                    "Press OK or tap the instant you hear it",
+                                                    "STEP 2/2"
+                                                )
+                                            }
+                                            GlassSheetRow(
+                                                title = title,
+                                                subtitle = subtitle,
+                                                badges = listOf(badge),
+                                                selected = audioTapSyncStage != AudioTapSyncStage.IDLE,
+                                                focused = rowFocused,
+                                                onClick = {
+                                                    sheetFocusIndex = rowIdx
+                                                    handleAudioTapSyncClick()
+                                                    bumpHud()
+                                                }
+                                            )
+                                        }
+                                        AudioSheetRow.QuickPresets -> {
+                                            Column(
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .clip(RoundedCornerShape(12.dp))
+                                                    .background(if (rowFocused) Color(0x33FFFFFF) else Color(0x14FFFFFF))
+                                                    .border(
+                                                        width = if (rowFocused) 1.5.dp else 1.dp,
+                                                        color = if (rowFocused) Color.White else Color(0x22FFFFFF),
+                                                        shape = RoundedCornerShape(12.dp)
+                                                    )
+                                                    .padding(horizontal = 14.dp, vertical = 10.dp),
+                                                verticalArrangement = Arrangement.spacedBy(8.dp)
+                                            ) {
+                                                Text(
+                                                    text = "Quick Presets",
+                                                    color = Color.White.copy(alpha = 0.78f),
+                                                    fontSize = 12.sp,
+                                                    fontWeight = if (rowFocused) FontWeight.SemiBold else FontWeight.Medium
+                                                )
+                                                Row(
+                                                    modifier = Modifier.fillMaxWidth(),
+                                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                                ) {
+                                                    AUDIO_SYNC_PRESETS.forEachIndexed { chipIdx, (label, delayMs) ->
+                                                        val chipFocused = rowFocused && audioPresetIndex == chipIdx
+                                                        val isCurrentPreset = currentDelayMs == delayMs
+                                                        Box(
+                                                            modifier = Modifier
+                                                                .weight(1f)
+                                                                .clip(RoundedCornerShape(999.dp))
+                                                                .background(
+                                                                    when {
+                                                                        chipFocused -> Color.White
+                                                                        isCurrentPreset -> Color(0x4093C5FD)
+                                                                        else -> Color(0x26FFFFFF)
+                                                                    }
+                                                                )
+                                                                .border(
+                                                                    width = if (chipFocused) 1.5.dp else 1.dp,
+                                                                    color = when {
+                                                                        chipFocused -> Color.White
+                                                                        isCurrentPreset -> Color(0x9993C5FD)
+                                                                        else -> Color(0x33FFFFFF)
+                                                                    },
+                                                                    shape = RoundedCornerShape(999.dp)
+                                                                )
+                                                                .clickable {
+                                                                    sheetFocusIndex = rowIdx
+                                                                    applyAudioPreset(chipIdx)
+                                                                    bumpHud()
+                                                                }
+                                                                .padding(horizontal = 8.dp, vertical = 7.dp),
+                                                            contentAlignment = Alignment.Center
+                                                        ) {
+                                                            Text(
+                                                                text = label,
+                                                                color = if (chipFocused) Color.Black else Color.White,
+                                                                fontSize = 11.sp,
+                                                                fontWeight = if (chipFocused || isCurrentPreset) FontWeight.SemiBold else FontWeight.Medium,
+                                                                maxLines = 1,
+                                                                overflow = TextOverflow.Ellipsis
+                                                            )
+                                                        }
+                                                    }
+                                                }
+                                            }
+                                        }
+                                        AudioSheetRow.SoundTooEarly -> {
+                                            GlassSheetRow(
+                                                title = "Sound is Too Early",
+                                                subtitle = "Push audio 50ms later so voices match lips",
+                                                selected = false,
+                                                focused = rowFocused,
+                                                onClick = {
+                                                    sheetFocusIndex = rowIdx
+                                                    onAdjustAudioDelay(+0.05)
+                                                    bumpHud()
+                                                }
+                                            )
+                                        }
+                                        AudioSheetRow.SoundTooLate -> {
+                                            GlassSheetRow(
+                                                title = "Sound is Too Late",
+                                                subtitle = "Pull audio 50ms earlier so voices match lips",
+                                                selected = false,
+                                                focused = rowFocused,
+                                                onClick = {
+                                                    sheetFocusIndex = rowIdx
+                                                    onAdjustAudioDelay(-0.05)
+                                                    bumpHud()
+                                                }
+                                            )
+                                        }
+                                        AudioSheetRow.ResetSync -> {
+                                            GlassSheetRow(
+                                                title = "Reset Audio Sync (0 ms)",
+                                                subtitle = "Return to original timing",
+                                                selected = false,
+                                                focused = rowFocused,
+                                                onClick = {
+                                                    sheetFocusIndex = rowIdx
+                                                    applyAudioDelayMs(0)
+                                                    bumpHud()
+                                                }
+                                            )
+                                        }
+                                        AudioSheetRow.ExternalAudioToggle -> {
+                                            val count = externalAudioCandidates.size
+                                            GlassSheetRow(
+                                                title = "Upgrade Audio From Another Version",
+                                                subtitle = when {
+                                                    isMergingExternalAudio -> "Merging audio..."
+                                                    externalAudioExpanded -> "Pick a version to borrow its sound"
+                                                    else -> "$count version${if (count == 1) "" else "s"} with better audio"
+                                                },
+                                                badges = listOf(
+                                                    when {
+                                                        isMergingExternalAudio -> "MERGING"
+                                                        externalAudioExpanded -> "HIDE"
+                                                        else -> "SHOW"
+                                                    }
+                                                ),
+                                                selected = false,
+                                                focused = rowFocused,
+                                                onClick = {
+                                                    sheetFocusIndex = rowIdx
+                                                    externalAudioExpanded = !externalAudioExpanded
+                                                    bumpHud()
+                                                }
+                                            )
+                                        }
+                                        is AudioSheetRow.ExternalAudioCandidate -> {
+                                            val isSelected = !activeExternalAudioLabel.isNullOrBlank() &&
+                                                activeExternalAudioLabel == row.label
+                                            GlassSheetRow(
+                                                title = row.label,
+                                                subtitle = if (isMergingExternalAudio) "Merging audio..." else "Use audio from this version",
+                                                badges = if (isMergingExternalAudio) listOf("...") else emptyList(),
+                                                selected = isSelected,
+                                                focused = rowFocused,
+                                                onClick = {
+                                                    sheetFocusIndex = rowIdx
+                                                    if (!isMergingExternalAudio) {
+                                                        onSelectExternalAudioId?.invoke(row.id)
+                                                    }
+                                                    bumpHud()
+                                                }
+                                            )
+                                        }
                                     }
                                 }
                             }

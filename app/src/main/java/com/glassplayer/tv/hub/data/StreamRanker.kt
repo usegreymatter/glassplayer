@@ -75,6 +75,44 @@ object StreamRanker {
     )
     private val REMUX_REGEX = Regex("(?i)(?:^|[^A-Za-z0-9])(REMUX|BDRemux|BluRay[.\\s_-]?REMUX)(?:$|[^A-Za-z0-9])")
 
+    private val EDITION_MARKER_PATTERNS: List<Pair<String, Regex>> = listOf(
+        "extended" to Regex("\\bextended\\b", RegexOption.IGNORE_CASE),
+        "director" to Regex("\\bdirector(?:'s|s)?\\b", RegexOption.IGNORE_CASE),
+        "unrated" to Regex("\\bunrated\\b", RegexOption.IGNORE_CASE),
+        "imax" to Regex("\\bimax\\b", RegexOption.IGNORE_CASE),
+        "theatrical" to Regex("\\btheatrical\\b", RegexOption.IGNORE_CASE),
+        "remastered" to Regex("\\bremastered\\b", RegexOption.IGNORE_CASE),
+        "ultimate" to Regex("\\bultimate\\b", RegexOption.IGNORE_CASE),
+        "open matte" to Regex("\\bopen[\\s._-]+matte\\b", RegexOption.IGNORE_CASE),
+        "recut" to Regex("\\brecut\\b", RegexOption.IGNORE_CASE),
+        "special edition" to Regex("\\bspecial[\\s._-]+edition\\b", RegexOption.IGNORE_CASE)
+    )
+    private val EDITION_SEPARATOR_REGEX = Regex("[._-]+")
+
+    private val AUDIO_TIER_4_REGEX = Regex(
+        "(?i)(?:(?<![a-z])atmos(?![a-z])|(?<![a-z])truehd(?![a-z])|(?<![a-z])dts[.\\s_-]?hd(?:[.\\s_-]?ma)?(?![a-z])|(?<![a-z])dts[:.\\s_-]?x(?![a-z]))"
+    )
+    private val AUDIO_TIER_3_REGEX = Regex(
+        "(?i)(?:(?<![a-z])dd\\+|(?<![a-z])ddp(?![a-z])|(?<![a-z])e-?ac-?3(?![a-z0-9])|(?<![a-z])dts(?![a-z])|(?<![0-9])[57]\\.1(?![0-9]))"
+    )
+    private val AUDIO_TIER_2_REGEX = Regex(
+        "(?i)(?:(?<![a-z])ac-?3(?![a-z0-9])|(?<![a-z])dd(?![a-z])|(?<![a-z])dolby\\s+digital(?![a-z])|(?<![a-z])surround(?![a-z]))"
+    )
+    private val AUDIO_TIER_1_REGEX = Regex(
+        "(?i)(?:(?<![a-z])stereo(?![a-z])|(?<![a-z])aac(?![a-z])|(?<![0-9])2\\.0(?![0-9]))"
+    )
+    private val CACHED_INSTANT_REGEX = Regex(
+        "(?i)(?:\\[?(?:RD|AD|PM|TB|DL|EN)\\+\\]?|⚡|\\bcached\\b|\\binstant\\b)"
+    )
+    private val LABEL_ATMOS_REGEX = Regex("(?i)(?<![a-z])atmos(?![a-z])")
+    private val LABEL_TRUEHD_REGEX = Regex("(?i)(?<![a-z])truehd(?![a-z])")
+    private val LABEL_DTS_HD_REGEX = Regex("(?i)(?<![a-z])dts[.\\s_-]?hd(?:[.\\s_-]?ma)?(?![a-z])")
+    private val LABEL_DTS_X_REGEX = Regex("(?i)(?<![a-z])dts[:.\\s_-]?x(?![a-z])")
+    private val LABEL_7_1_REGEX = Regex("(?<![0-9])7\\.1(?![0-9])")
+    private val LABEL_DDP_REGEX = Regex("(?i)(?:(?<![a-z])dd\\+|(?<![a-z])ddp(?![a-z])|(?<![a-z])e-?ac-?3(?![a-z0-9]))")
+    private val LABEL_DTS_REGEX = Regex("(?i)(?<![a-z])dts(?![a-z])")
+    private val LABEL_5_1_REGEX = Regex("(?<![0-9])5\\.1(?![0-9])")
+
     fun isLowQualityCam(raw: String): Boolean {
         if (raw.isBlank()) return false
         return CAM_REGEX.containsMatchIn(raw.replace('_', ' '))
@@ -433,6 +471,143 @@ object StreamRanker {
 
     fun formatStreamHeadline(ranked: RankedStream, tvSupportsDv: Boolean): Pair<String, String> =
         com.glassplayer.tv.hub.data.formatStreamHeadline(ranked, tvSupportsDv)
+
+    /**
+     * Detects special-cut edition markers in [titleA] and [titleB].
+     * Returns `true` when one title contains a special-cut marker that the other lacks,
+     * indicating Stream A and Stream B may have different runtimes and need a quick sync tap.
+     */
+    fun isEditionMismatch(titleA: String, titleB: String): Boolean {
+        val markersA = extractEditionMarkers(titleA)
+        val markersB = extractEditionMarkers(titleB)
+        return markersA != markersB
+    }
+
+    /**
+     * Scores a stream's audio quality tier for dual-stream audio upgrade selection:
+     * - 4: Dolby Atmos / TrueHD / DTS-HD MA / DTS:X
+     * - 3: DD+ / EAC3 / DTS / 5.1 / 7.1
+     * - 2: AC3 / Dolby Digital / Surround
+     * - 1: Stereo / AAC / 2.0
+     * - 0: Unknown
+     */
+    fun audioTierScore(stream: ScraperStream): Int {
+        val text = listOfNotNull(stream.audioTag, stream.title, stream.filename)
+            .filter { it.isNotBlank() }
+            .joinToString(" ")
+        if (text.isBlank()) return 0
+        return when {
+            AUDIO_TIER_4_REGEX.containsMatchIn(text) -> 4
+            AUDIO_TIER_3_REGEX.containsMatchIn(text) -> 3
+            AUDIO_TIER_2_REGEX.containsMatchIn(text) -> 2
+            AUDIO_TIER_1_REGEX.containsMatchIn(text) -> 1
+            else -> 0
+        }
+    }
+
+    /**
+     * Recommends the best alternative audio streams for dual-stream audio merge.
+     * Prefers same-cut releases (instant sync), higher audio tier, cached/instant sources,
+     * and lighter file sizes when tied.
+     */
+    fun findBestAudioUpgradeCandidates(
+        activeStream: ScraperStream?,
+        allStreams: List<ScraperStream>,
+        limit: Int = 5
+    ): List<ScraperStream> {
+        if (limit <= 0 || allStreams.isEmpty()) return emptyList()
+
+        val activeTier = activeStream?.let { audioTierScore(it) } ?: 0
+        val activeTitleText = activeStream?.let { combinedTitleText(it) }.orEmpty()
+
+        return allStreams
+            .asSequence()
+            .filterNot { candidate -> isSameStream(activeStream, candidate) }
+            .filter { candidate ->
+                val combined = "${candidate.title} ${candidate.filename.orEmpty()} ${candidate.bingeGroup.orEmpty()}"
+                if (isLowQualityCam(combined) || SAMPLE_REGEX.containsMatchIn(combined)) {
+                    return@filter false
+                }
+                val tier = audioTierScore(candidate)
+                tier > activeTier ||
+                    (tier >= 3 && (activeTier <= 1 || tier >= activeTier)) ||
+                    (tier >= 2 && MULTI_DUAL_REGEX.containsMatchIn(combined))
+            }
+            .sortedWith(
+                compareBy<ScraperStream> { candidate ->
+                    if (activeTitleText.isBlank()) false
+                    else isEditionMismatch(activeTitleText, combinedTitleText(candidate))
+                }
+                    .thenByDescending { audioTierScore(it) }
+                    .thenByDescending { isLikelyInstantOrCached(it) }
+                    .thenBy { it.sizeBytes?.takeIf { size -> size > 0L } ?: Long.MAX_VALUE }
+            )
+            .take(limit)
+            .toList()
+    }
+
+    /**
+     * Plain-English label describing an external audio upgrade candidate for non-technical users,
+     * e.g. `"Cinema Surround (Dolby Atmos) · Same cut"` or `"5.1 Surround · Different cut (may need sync)"`.
+     */
+    fun formatAudioUpgradeLabel(stream: ScraperStream, activeTitle: String): String {
+        val text = listOfNotNull(stream.audioTag, stream.title, stream.filename)
+            .filter { it.isNotBlank() }
+            .joinToString(" ")
+        val audioDescription = when {
+            LABEL_ATMOS_REGEX.containsMatchIn(text) -> "Cinema Surround (Dolby Atmos)"
+            LABEL_TRUEHD_REGEX.containsMatchIn(text) -> "Lossless Surround (TrueHD)"
+            LABEL_DTS_HD_REGEX.containsMatchIn(text) -> "Lossless Surround (DTS-HD)"
+            LABEL_DTS_X_REGEX.containsMatchIn(text) -> "Cinema Surround (DTS:X)"
+            LABEL_7_1_REGEX.containsMatchIn(text) -> "7.1 Surround"
+            LABEL_DDP_REGEX.containsMatchIn(text) -> "5.1 Surround (Dolby Digital+)"
+            LABEL_DTS_REGEX.containsMatchIn(text) -> "5.1 Surround (DTS)"
+            LABEL_5_1_REGEX.containsMatchIn(text) -> "5.1 Surround"
+            AUDIO_TIER_2_REGEX.containsMatchIn(text) -> "Surround Sound (Dolby)"
+            AUDIO_TIER_1_REGEX.containsMatchIn(text) -> "Stereo Audio"
+            else -> "Alternative Audio"
+        }
+        val mismatch = activeTitle.isNotBlank() && isEditionMismatch(activeTitle, combinedTitleText(stream))
+        val cutSuffix = if (mismatch) "Different cut (may need sync)" else "Same cut"
+        return "$audioDescription · $cutSuffix"
+    }
+
+    private fun extractEditionMarkers(title: String): Set<String> {
+        if (title.isBlank()) return emptySet()
+        val normalized = EDITION_SEPARATOR_REGEX.replace(title, " ")
+        val found = LinkedHashSet<String>()
+        for ((key, regex) in EDITION_MARKER_PATTERNS) {
+            if (regex.containsMatchIn(normalized)) {
+                found += key
+            }
+        }
+        return found
+    }
+
+    private fun combinedTitleText(stream: ScraperStream): String =
+        listOfNotNull(stream.title, stream.filename)
+            .filter { it.isNotBlank() }
+            .joinToString(" ")
+
+    private fun isSameStream(active: ScraperStream?, candidate: ScraperStream): Boolean {
+        if (active == null) return false
+        if (active.infoHash.isNotBlank() && candidate.infoHash.equals(active.infoHash, ignoreCase = true)) {
+            return true
+        }
+        if (!active.directUrl.isNullOrBlank() && candidate.directUrl == active.directUrl) {
+            return true
+        }
+        if (active.title.isNotBlank() && candidate.title.equals(active.title, ignoreCase = true)) {
+            return true
+        }
+        return false
+    }
+
+    private fun isLikelyInstantOrCached(stream: ScraperStream): Boolean {
+        if (!stream.directUrl.isNullOrBlank()) return true
+        val meta = "${stream.title} ${stream.source}"
+        return CACHED_INSTANT_REGEX.containsMatchIn(meta)
+    }
 
     private fun resolutionOrdinal(res: String?): Int = when (res?.lowercase()) {
         "2160p", "4k" -> 4

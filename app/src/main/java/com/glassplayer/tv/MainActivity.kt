@@ -47,7 +47,9 @@ import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import com.glassplayer.tv.hub.data.LanConfigServer
 import com.glassplayer.tv.hub.data.NowPlayingSnapshot
+import com.glassplayer.tv.hub.data.ScraperStream
 import com.glassplayer.tv.hub.data.SecureKeyStore
+import com.glassplayer.tv.hub.data.StreamRanker
 import com.glassplayer.tv.hub.ui.GlassHubNavHost
 import com.glassplayer.tv.hub.ui.HubPlaybackSession
 import com.glassplayer.tv.hub.ui.HubViewModel
@@ -56,9 +58,11 @@ import com.glassplayer.tv.hub.voice.MediaKind
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
 import kotlin.coroutines.resume
+import kotlin.math.roundToInt
 
 class MainActivity : ComponentActivity() {
 
@@ -367,6 +371,12 @@ class MainActivity : ComponentActivity() {
         onLivePlayerBridgeChanged: ((LivePlayerBridge?) -> Unit)? = null,
         onExitEngine: (PlayerEngine) -> Unit = { finishWithProgress(it) }
     ) {
+        val detectedOutputType = remember(request) {
+            AudioSyncHelper.detectOutputType(applicationContext)
+        }
+        val savedOutputDelayMs = remember(request, detectedOutputType) {
+            if (prefs.autoRestoreAudioSync) prefs.getAudioDelayForOutput(detectedOutputType.name) else 0
+        }
         var session by remember(request) {
             val carried = pendingSourceSwitchHandoff
                 ?.takeIf { (targetId, _) -> targetId == activeSourceId }
@@ -386,10 +396,16 @@ class MainActivity : ComponentActivity() {
                     audioLang = preferredShowAudioLang?.takeIf { it.isNotBlank() },
                     subLang = if (preferredShowSubsOff) null else preferredShowSubLang?.takeIf { it.isNotBlank() },
                     subtitlesOff = preferredShowSubsOff,
-                    subDelaySec = initialSubDelaySec
+                    subDelaySec = initialSubDelaySec,
+                    audioDelaySec = savedOutputDelayMs / 1000.0,
+                    externalAudioUrl = request.externalAudioUrl,
+                    externalAudioLabel = request.externalAudioLabel
                 )
             }
-            mutableStateOf(EngineSession(0, prefs.engine, initialHandoff))
+            val needsMpv = !initialHandoff.externalAudioUrl.isNullOrBlank() ||
+                kotlin.math.abs(initialHandoff.audioDelaySec) > 0.001
+            val startEngineKind = if (needsMpv) ENGINE_MPV else prefs.engine
+            mutableStateOf(EngineSession(0, startEngineKind, initialHandoff))
         }
         var engineToast by remember { mutableStateOf<String?>(null) }
         var engineToastNonce by remember { mutableIntStateOf(0) }
@@ -398,6 +414,14 @@ class MainActivity : ComponentActivity() {
         var sleepTimerTriggered by remember { mutableStateOf(false) }
         var tempSubActive by remember(request) { mutableStateOf(false) }
         var tempSubAutoOffNonce by remember(request) { mutableIntStateOf(0) }
+        val coroutineScope = rememberCoroutineScope()
+        var activeExternalAudioLabel by remember(request) {
+            mutableStateOf(
+                session.handoff.externalAudioLabel?.takeIf { it.isNotBlank() }
+                    ?: request.externalAudioLabel?.takeIf { it.isNotBlank() }
+            )
+        }
+        var isMergingExternalAudio by remember(request) { mutableStateOf(false) }
 
         // Releases the running engine first (libmpv is a process singleton), then starts the other one
         // at the same position with the same speed and track languages.
@@ -447,6 +471,103 @@ class MainActivity : ComponentActivity() {
         }
 
         val uiState by engine.state.collectAsState()
+
+        val currentAudioDelayMs = (uiState.audioDelaySec * 1000.0).roundToInt()
+        val audioOutputBadge = remember(detectedOutputType, currentAudioDelayMs) {
+            AudioSyncHelper.formatAutoSyncBadge(detectedOutputType, currentAudioDelayMs)
+        }
+
+        val vmAvailableStreams = activeHubViewModel?.currentAvailableStreams?.collectAsState()?.value.orEmpty()
+        val allAvailableStreams = remember(vmAvailableStreams, hubSession?.rankedCandidates) {
+            if (vmAvailableStreams.isNotEmpty()) vmAvailableStreams
+            else hubSession?.rankedCandidates?.map { it.stream }.orEmpty()
+        }
+        val currentStream = remember(activeSourceId, allAvailableStreams) {
+            if (activeSourceId.isNullOrBlank()) null
+            else allAvailableStreams.firstOrNull { s ->
+                "${s.infoHash}:${s.fileIdx ?: -1}:${s.source}" == activeSourceId
+            }
+        }
+        val activeStreamTitle = remember(currentStream, request.title) {
+            currentStream?.title?.ifBlank { request.title } ?: request.title
+        }
+        val externalAudioCandidatesById = remember(currentStream, allAvailableStreams) {
+            StreamRanker.findBestAudioUpgradeCandidates(currentStream, allAvailableStreams)
+                .mapIndexed { idx, stream ->
+                    val id = "${stream.infoHash}:${stream.fileIdx ?: -1}:${stream.source}:$idx"
+                    id to stream
+                }
+        }
+        val externalAudioCandidatePairs = remember(externalAudioCandidatesById, activeStreamTitle) {
+            externalAudioCandidatesById.map { (id, stream) ->
+                id to StreamRanker.formatAudioUpgradeLabel(stream, activeStreamTitle)
+            }
+        }
+
+        fun applyAbsoluteAudioDelayMs(targetDelayMs: Int) {
+            val clampedMs = targetDelayMs.coerceIn(AudioSyncHelper.MIN_DELAY_MS, AudioSyncHelper.MAX_DELAY_MS)
+            prefs.setAudioDelayForOutput(detectedOutputType.name, clampedMs)
+            if (engine.engineName == ENGINE_MPV) {
+                engine.setAudioDelayMs(clampedMs)
+            } else {
+                val h = engine.handoff()
+                switchEngine(
+                    ENGINE_MPV,
+                    h.copy(audioDelaySec = clampedMs / 1000.0),
+                    formatPlainAudioSync(clampedMs / 1000.0)
+                )
+            }
+        }
+
+        fun selectExternalAudio(stream: ScraperStream) {
+            val vm = activeHubViewModel ?: return
+            if (isMergingExternalAudio) return
+            val label = StreamRanker.formatAudioUpgradeLabel(stream, activeStreamTitle)
+            isMergingExternalAudio = true
+            coroutineScope.launch {
+                try {
+                    val resolvedUrl = vm.resolveExternalAudioUrl(stream)
+                    if (resolvedUrl.isNullOrBlank()) {
+                        engineToast = "Could not load external audio"
+                        engineToastNonce++
+                    } else {
+                        val curEngine = activeEngine ?: engine
+                        if (curEngine.engineName == ENGINE_MPV) {
+                            val ok = curEngine.attachExternalAudio(resolvedUrl, label)
+                            if (ok) {
+                                activeExternalAudioLabel = label
+                                engineToast = "Audio upgraded: $label"
+                                engineToastNonce++
+                            } else {
+                                engineToast = "Could not attach external audio"
+                                engineToastNonce++
+                            }
+                        } else {
+                            activeExternalAudioLabel = label
+                            val h = curEngine.handoff().copy(
+                                externalAudioUrl = resolvedUrl,
+                                externalAudioLabel = label
+                            )
+                            switchEngine(ENGINE_MPV, h, "Audio upgraded: $label")
+                        }
+                    }
+                } catch (e: Exception) {
+                    android.util.Log.w("GlassPlayerDualAudio", "External audio merge failed", e)
+                    engineToast = "Could not load external audio"
+                    engineToastNonce++
+                } finally {
+                    isMergingExternalAudio = false
+                }
+            }
+        }
+
+        fun clearExternalAudio() {
+            val curEngine = activeEngine ?: engine
+            curEngine.clearExternalAudio()
+            activeExternalAudioLabel = null
+            engineToast = "Switched back to original audio"
+            engineToastNonce++
+        }
 
         // 2-House Online Watch Party & Smart Lights live sync hooks (protected by anti-echo suppression in HubViewModel)
         LaunchedEffect(hubSession?.meta?.tmdbId, hubSession?.request?.title) {
@@ -768,6 +889,7 @@ class MainActivity : ComponentActivity() {
                 onSeekAbsolute = { engine.seekAbsolute(it) },
                 onSelectAudio = { trackId ->
                     engine.selectAudioTrack(trackId)
+                    activeExternalAudioLabel = engine.activeExternalAudioLabel()
                     val chosenAudioLang = uiState.audioTracks.firstOrNull { it.id == trackId }
                         ?.lang?.takeIf { it.isNotBlank() }
                     val currentSub = uiState.subtitleTracks.firstOrNull { it.selected }
@@ -828,12 +950,14 @@ class MainActivity : ComponentActivity() {
                 onToggleLanguage = { engine.togglePreferredLanguage(it) },
                 onAdjustSubDelay = { engine.adjustSubDelay(it) },
                 onAdjustAudioDelay = { deltaSec ->
+                    val currentSec = engine.state.value.audioDelaySec
+                    val nextDelay = (Math.round((currentSec + deltaSec) * 20) / 20.0).coerceIn(-5.0, 5.0)
+                    prefs.setAudioDelayForOutput(detectedOutputType.name, (nextDelay * 1000.0).roundToInt())
                     if (engine.engineName == ENGINE_MPV) {
                         engine.adjustAudioDelay(deltaSec)
                     } else {
                         // Media3 has no live audio-delay knob; seamlessly hand off to MPV with the exact offset
                         val h = engine.handoff()
-                        val nextDelay = (Math.round((h.audioDelaySec + deltaSec) * 20) / 20.0).coerceIn(-5.0, 5.0)
                         switchEngine(
                             ENGINE_MPV,
                             h.copy(audioDelaySec = nextDelay),
@@ -841,6 +965,17 @@ class MainActivity : ComponentActivity() {
                         )
                     }
                 },
+                audioOutputBadge = audioOutputBadge,
+                onApplyAudioDelayMs = { targetMs -> applyAbsoluteAudioDelayMs(targetMs) },
+                externalAudioCandidates = externalAudioCandidatePairs,
+                activeExternalAudioLabel = activeExternalAudioLabel,
+                isMergingExternalAudio = isMergingExternalAudio,
+                onSelectExternalAudioId = { id ->
+                    externalAudioCandidatesById.firstOrNull { it.first == id }?.second?.let { stream ->
+                        selectExternalAudio(stream)
+                    }
+                },
+                onClearExternalAudio = { clearExternalAudio() },
                 onSetPlaybackSpeed = { engine.setPlaybackSpeed(it) },
                 onExit = {
                     pendingSourceSwitchHandoff = null

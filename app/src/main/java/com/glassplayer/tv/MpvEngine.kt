@@ -44,6 +44,12 @@ class MpvEngine(
     @Volatile private var lastAppliedFps: Float = 0f
     @Volatile private var allAudio: List<MediaTrack> = emptyList()
     @Volatile private var allSubs: List<MediaTrack> = emptyList()
+    @Volatile private var currentExternalAudioUrl: String? =
+        startHandoff.externalAudioUrl?.takeIf { it.isNotBlank() }
+            ?: request.externalAudioUrl?.takeIf { it.isNotBlank() }
+    @Volatile private var currentExternalAudioLabel: String? =
+        startHandoff.externalAudioLabel?.takeIf { it.isNotBlank() }
+            ?: request.externalAudioLabel?.takeIf { it.isNotBlank() }
 
     private val cleanInitialTitle = cleanTitle(request.title)
     private val probeScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
@@ -310,9 +316,52 @@ class MpvEngine(
 
     override fun selectAudioTrack(trackId: Int) {
         if (!isInitialized) return
+        val picked = allAudio.firstOrNull { it.id == trackId }
+        if (picked != null && !picked.external) {
+            currentExternalAudioUrl = null
+            currentExternalAudioLabel = null
+        }
         MPVLib.setPropertyInt("aid", trackId)
         refreshTracksAndMetadata()
     }
+
+    override fun attachExternalAudio(url: String, label: String): Boolean {
+        if (!isInitialized || released || url.isBlank()) return false
+        return try {
+            val cmd = if (label.isNotBlank()) {
+                arrayOf("audio-add", url, "select", label)
+            } else {
+                arrayOf("audio-add", url, "select")
+            }
+            MPVLib.command(cmd)
+            currentExternalAudioUrl = url
+            currentExternalAudioLabel = label.ifBlank { "External Audio" }
+            refreshTracksAndMetadata()
+            true
+        } catch (e: Exception) {
+            Log.w(TAG, "attachExternalAudio failed for $url", e)
+            false
+        }
+    }
+
+    override fun clearExternalAudio() {
+        currentExternalAudioUrl = null
+        currentExternalAudioLabel = null
+        if (!isInitialized || released) return
+        try {
+            val internalTrack = allAudio.firstOrNull { !it.external }
+            if (internalTrack != null) {
+                MPVLib.setPropertyInt("aid", internalTrack.id)
+            } else {
+                MPVLib.setPropertyString("aid", "auto")
+            }
+            refreshTracksAndMetadata()
+        } catch (e: Exception) {
+            Log.w(TAG, "clearExternalAudio failed", e)
+        }
+    }
+
+    override fun activeExternalAudioLabel(): String? = currentExternalAudioLabel
 
     override fun selectSubtitleTrack(trackId: Int?) {
         if (!isInitialized) return
@@ -361,6 +410,13 @@ class MpvEngine(
     override fun adjustAudioDelay(deltaSec: Double) {
         if (!isInitialized) return
         val next = (Math.round((_state.value.audioDelaySec + deltaSec) * 20) / 20.0).coerceIn(-5.0, 5.0)
+        MPVLib.setPropertyDouble("audio-delay", next)
+        _state.update { it.copy(audioDelaySec = next) }
+    }
+
+    override fun setAudioDelayMs(delayMs: Int) {
+        if (!isInitialized) return
+        val next = delayMs.coerceIn(-5000, 5000) / 1000.0
         MPVLib.setPropertyDouble("audio-delay", next)
         _state.update { it.copy(audioDelaySec = next) }
     }
@@ -442,7 +498,9 @@ class MpvEngine(
             audioDelaySec = s.audioDelaySec,
             mpvAudioId = audio?.id,
             mpvSubtitleId = sub?.id,
-            subtitlesOff = fileLoadedSuccessfully && sub == null
+            subtitlesOff = fileLoadedSuccessfully && sub == null,
+            externalAudioUrl = currentExternalAudioUrl,
+            externalAudioLabel = currentExternalAudioLabel
         )
     }
 
@@ -580,7 +638,19 @@ class MpvEngine(
                 request.externalSubtitles.filter { it.isNotBlank() }.forEach { subUrl ->
                     runCatching { MPVLib.command(arrayOf("sub-add", subUrl, subAddFlag)) }
                 }
-                startHandoff.mpvAudioId?.let { runCatching { MPVLib.setPropertyInt("aid", it) } }
+                val extAudioUrl = currentExternalAudioUrl
+                if (!extAudioUrl.isNullOrBlank()) {
+                    val extLabel = currentExternalAudioLabel.orEmpty()
+                    val cmd = if (extLabel.isNotBlank()) {
+                        arrayOf("audio-add", extAudioUrl, "select", extLabel)
+                    } else {
+                        arrayOf("audio-add", extAudioUrl, "select")
+                    }
+                    runCatching { MPVLib.command(cmd) }
+                        .onFailure { e -> Log.w(TAG, "Failed to attach external audio on load: $extAudioUrl", e) }
+                } else {
+                    startHandoff.mpvAudioId?.let { runCatching { MPVLib.setPropertyInt("aid", it) } }
+                }
                 startHandoff.mpvSubtitleId?.let { runCatching { MPVLib.setPropertyInt("sid", it) } }
                 refreshTracksAndMetadata()
             }

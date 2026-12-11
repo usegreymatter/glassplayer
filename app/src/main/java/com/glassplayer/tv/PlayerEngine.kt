@@ -43,6 +43,13 @@ interface PlayerEngine {
     fun togglePreferredLanguage(code: String?)
     fun adjustSubDelay(deltaSec: Double)
     fun adjustAudioDelay(deltaSec: Double) {}
+    fun setAudioDelayMs(delayMs: Int) {
+        adjustAudioDelay((delayMs / 1000.0) - state.value.audioDelaySec)
+    }
+
+    fun attachExternalAudio(url: String, label: String): Boolean = false
+    fun clearExternalAudio() {}
+    fun activeExternalAudioLabel(): String? = null
 
     fun getPositionMs(): Long
     fun getDurationMs(): Long
@@ -72,7 +79,9 @@ data class EngineHandoff(
     val audioDelaySec: Double = 0.0,
     val media3Overrides: List<TrackSelectionOverride> = emptyList(),
     val mpvAudioId: Int? = null,
-    val mpvSubtitleId: Int? = null
+    val mpvSubtitleId: Int? = null,
+    val externalAudioUrl: String? = null,
+    val externalAudioLabel: String? = null
 )
 
 /** Everything an engine needs to open a stream. */
@@ -80,7 +89,9 @@ data class MediaRequest(
     val url: String,
     val title: String,
     val mimeType: String? = null,
-    val externalSubtitles: List<String> = emptyList()
+    val externalSubtitles: List<String> = emptyList(),
+    val externalAudioUrl: String? = null,
+    val externalAudioLabel: String? = null
 )
 
 data class MediaTrack(

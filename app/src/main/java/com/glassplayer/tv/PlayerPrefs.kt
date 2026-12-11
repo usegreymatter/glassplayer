@@ -53,6 +53,27 @@ class PlayerPrefs(context: Context) {
         get() = prefs.getBoolean("autoSkipIntro", false)
         set(v) = prefs.edit().putBoolean("autoSkipIntro", v).apply()
 
+    /** Automatically restore saved per-output audio sync offsets when playback starts. */
+    var autoRestoreAudioSync: Boolean
+        get() = prefs.getBoolean(KEY_AUTO_RESTORE_AUDIO_SYNC, true)
+        set(v) = prefs.edit().putBoolean(KEY_AUTO_RESTORE_AUDIO_SYNC, v).apply()
+
+    fun getAudioDelayForOutput(outputKey: String): Int =
+        prefs.getInt(audioDelayKey(outputKey), 0)
+            .coerceIn(AudioSyncHelper.MIN_DELAY_MS, AudioSyncHelper.MAX_DELAY_MS)
+
+    fun setAudioDelayForOutput(outputKey: String, delayMs: Int) {
+        val clamped = delayMs.coerceIn(AudioSyncHelper.MIN_DELAY_MS, AudioSyncHelper.MAX_DELAY_MS)
+        prefs.edit().putInt(audioDelayKey(outputKey), clamped).apply()
+    }
+
+    fun clearAudioDelayForOutput(outputKey: String) {
+        prefs.edit().remove(audioDelayKey(outputKey)).apply()
+    }
+
+    private fun audioDelayKey(outputKey: String): String =
+        "$KEY_AUDIO_DELAY_PREFIX${outputKey.trim()}"
+
     /** Language Filter picks as 2-letter codes. Empty = All Languages (the default). */
     var preferredLanguages: Set<String>
         get() = prefs.getStringSet(KEY_PREF_LANGS, null)
@@ -91,5 +112,7 @@ class PlayerPrefs(context: Context) {
         private const val KEY_NIGHT_MODE = "nightMode"
         private const val KEY_PREF_LANGS = "preferredLanguages"
         private const val KEY_LEGACY_LANG_FILTER = "languageFilter"
+        private const val KEY_AUTO_RESTORE_AUDIO_SYNC = "autoRestoreAudioSync"
+        private const val KEY_AUDIO_DELAY_PREFIX = "audioDelayMs_"
     }
 }
