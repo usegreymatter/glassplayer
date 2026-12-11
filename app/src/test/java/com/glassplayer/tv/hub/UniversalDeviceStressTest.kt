@@ -9,6 +9,8 @@ import com.glassplayer.tv.hub.data.HdrMode
 import com.glassplayer.tv.hub.data.HubCredentials
 import com.glassplayer.tv.hub.data.ScraperStream
 import com.glassplayer.tv.hub.data.StreamRanker
+import com.glassplayer.tv.MediaTrack
+import com.glassplayer.tv.formatFriendlyAudioTrack
 import com.glassplayer.tv.hub.ui.HubHomeLayout
 import com.glassplayer.tv.hub.ui.HubThemeMode
 import com.glassplayer.tv.hub.ui.adaptiveGridColumns
@@ -294,6 +296,19 @@ class UniversalDeviceStressTest {
         assertEquals(HubHomeLayout.LEFT_RAIL, resolveEffectiveHomeLayout(HubHomeLayout.LEFT_RAIL, 600))
         assertEquals(HubHomeLayout.LEFT_RAIL, resolveEffectiveHomeLayout(HubHomeLayout.LEFT_RAIL, 960))
         assertEquals(HubHomeLayout.TOP_BAR, resolveEffectiveHomeLayout(HubHomeLayout.TOP_BAR, 1920))
+    }
+
+    @Test
+    fun formatFriendlyAudioTrack_translatesTechnicalCodecsToPlainEnglish() {
+        val atmos = formatFriendlyAudioTrack(MediaTrack(id = 1, lang = "eng", title = "TrueHD Atmos", codec = "truehd", channels = 8, selected = true))
+        assertEquals("English · Cinema Surround (Dolby Atmos)", atmos.first)
+        assertTrue(atmos.second.contains("Best Quality"))
+
+        val surround = formatFriendlyAudioTrack(MediaTrack(id = 2, lang = "en", title = "", codec = "eac3", channels = 6, selected = false))
+        assertEquals("English · Home Theater Surround (5.1)", surround.first)
+
+        val stereo = formatFriendlyAudioTrack(MediaTrack(id = 3, lang = "ara", title = "", codec = "aac", channels = 2, selected = false))
+        assertEquals("Arabic · Clear Stereo (2.0)", stereo.first)
     }
 
     // =========================================================================

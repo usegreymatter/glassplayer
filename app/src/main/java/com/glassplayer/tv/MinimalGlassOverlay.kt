@@ -1927,16 +1927,10 @@ fun MinimalGlassOverlay(
                                         items = state.audioTracks,
                                         key = { idx, track -> "audio-${track.id}-$idx" }
                                     ) { idx, track ->
-                                        val chLabel = when (track.channels) {
-                                            8 -> "7.1"
-                                            6 -> "5.1"
-                                            2 -> "2.0"
-                                            else -> ""
-                                        }
-                                        val langLabel = track.lang.uppercase()
+                                        val (friendlyTitle, friendlySubtitle) = formatFriendlyAudioTrack(track)
                                         GlassSheetRow(
-                                            title = track.title.ifBlank { langLabel.ifBlank { "Audio ${track.id}" } },
-                                            subtitle = listOf(langLabel, track.codec.uppercase(), chLabel).filter { it.isNotBlank() }.joinToString(" · "),
+                                            title = friendlyTitle,
+                                            subtitle = friendlySubtitle,
                                             selected = track.selected,
                                             focused = sheetFocusIndex == idx,
                                             onClick = {
@@ -2508,3 +2502,51 @@ private val EndsAt24h = DateTimeFormatter.ofPattern("HH:mm")
 
 private fun formatEndsAt(remainingSec: Double, use24h: Boolean): String =
     LocalTime.now().plusSeconds(remainingSec.toLong()).format(if (use24h) EndsAt24h else EndsAt12h)
+
+internal fun formatFriendlyAudioTrack(track: MediaTrack): Pair<String, String> {
+    val langCode = track.lang.trim().lowercase(Locale.US)
+    val langName = when (langCode) {
+        "en", "eng" -> "English"
+        "ar", "ara" -> "Arabic"
+        "es", "spa" -> "Spanish"
+        "fr", "fra", "fre" -> "French"
+        "de", "deu", "ger" -> "German"
+        "it", "ita" -> "Italian"
+        "pt", "por" -> "Portuguese"
+        "ja", "jpn" -> "Japanese"
+        "ko", "kor" -> "Korean"
+        "hi", "hin" -> "Hindi"
+        "tr", "tur" -> "Turkish"
+        else -> track.lang.uppercase(Locale.US).ifBlank { "Audio ${track.id}" }
+    }
+    val chLabel = when (track.channels) {
+        8 -> "7.1"
+        6 -> "5.1"
+        2 -> "2.0"
+        1 -> "Mono"
+        else -> ""
+    }
+    val rawCodec = track.codec.trim().lowercase(Locale.US)
+    val rawTitle = track.title.trim().lowercase(Locale.US)
+    val isAtmos = rawTitle.contains("atmos") || rawCodec.contains("atmos") || rawCodec.contains("joc")
+    val qualityLabel = when {
+        isAtmos -> "Cinema Surround (Dolby Atmos)"
+        rawCodec.contains("truehd") || rawCodec.contains("mlp") -> "Studio Lossless (TrueHD)"
+        rawCodec.contains("dts-hd") || rawCodec.contains("dtshd") || rawCodec.contains("dts:x") -> "Studio Lossless (DTS-HD)"
+        rawCodec.contains("flac") || rawCodec.contains("pcm") -> "Studio Lossless"
+        rawCodec.contains("eac3") || rawCodec.contains("ec-3") || rawCodec.contains("ac3") || rawCodec.contains("ac-3") || rawCodec.contains("dts") || track.channels >= 6 ->
+            if (chLabel.isNotBlank()) "Home Theater Surround ($chLabel)" else "Home Theater Surround"
+        track.channels == 2 -> "Clear Stereo (2.0)"
+        track.channels == 1 -> "Clear Mono"
+        else -> "Standard Audio"
+    }
+    val isBest = isAtmos || rawCodec.contains("truehd") || rawCodec.contains("dts-hd") || rawCodec.contains("dtshd")
+    val displayTitle = "$langName · $qualityLabel"
+    val techParts = listOfNotNull(
+        if (isBest) "Best Quality" else null,
+        track.title.takeIf { it.isNotBlank() && !it.equals(langName, ignoreCase = true) && !it.equals(langCode, ignoreCase = true) },
+        track.codec.uppercase(Locale.US).takeIf { it.isNotBlank() },
+        chLabel.takeIf { it.isNotBlank() }
+    )
+    return displayTitle to techParts.joinToString(" · ")
+}
