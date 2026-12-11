@@ -3203,7 +3203,7 @@ class HubViewModel(context: Context) {
                 }
             } else null
             val castDeferred = if (needCast) {
-                async {
+                async<List<XRayCastMember>> {
                     val creds = keyStore.getCredentials()
                     if (!creds.hasTmdbKey) emptyList()
                     else runCatching {

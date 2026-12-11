@@ -546,7 +546,7 @@ fun HubPosterCard(
         targetValue = if (focused) 1.06f else 1.0f,
         animationSpec = spring(
             dampingRatio = Spring.DampingRatioNoBouncy,
-            stiffness = Spring.StiffnessMediumHigh
+            stiffness = Spring.StiffnessMedium
         ),
         label = "poster_focus_scale"
     )
