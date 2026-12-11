@@ -118,7 +118,7 @@ fun HubDetailScreen(
         showSources,
         state.rankedStreams.isNotEmpty(),
         state.isLoadingDetails,
-        state.episodes.isNotEmpty(),
+        state.seasonEpisodes.isNotEmpty(),
         state.isLoadingStreams,
         pendingSourceFocus
     ) {
@@ -129,7 +129,7 @@ fun HubDetailScreen(
                 yield()
                 runCatching { firstStreamFocus.requestFocus() }
                 pendingSourceFocus = false
-            } else if (!state.isLoadingDetails && !state.isLoadingStreams && state.details != null && (!meta.isTv || state.episodes.isNotEmpty())) {
+            } else if (!state.isLoadingDetails && !state.isLoadingStreams && state.details != null && (!meta.isTv || state.seasonEpisodes.isNotEmpty())) {
                 pendingSourceFocus = false
             }
         }
