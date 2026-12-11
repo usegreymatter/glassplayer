@@ -448,6 +448,53 @@ class TmdbClient(
         }
     }
 
+    suspend fun discoverByGenre(
+        mediaType: String,
+        genreId: Int,
+        page: Int = 1,
+        kidsMode: Boolean = false
+    ): List<MediaItemMeta> = withContext(Dispatchers.IO) {
+        val safeType = if (mediaType.equals("tv", ignoreCase = true)) "tv" else "movie"
+        if (!hasApiKey()) {
+            val items = cinemeta.trending(safeType)
+            val targetGenre = GENRE_ID_TO_NAME[genreId]
+            if (targetGenre != null) {
+                val keywords = buildList {
+                    add(targetGenre.lowercase())
+                    if (targetGenre.contains("Sci-Fi", ignoreCase = true)) add("science fiction")
+                    targetGenre.split('&')
+                        .map { it.trim().lowercase() }
+                        .filter { it.isNotEmpty() }
+                        .forEach { add(it) }
+                }.distinct()
+                val matched = items.filter { item ->
+                    item.genres.any { g ->
+                        val gl = g.lowercase()
+                        keywords.any { kw -> gl == kw || gl.contains(kw) || kw.contains(gl) }
+                    }
+                }
+                if (matched.isNotEmpty()) return@withContext matched
+            }
+            return@withContext items
+        }
+        val params = linkedMapOf(
+            "with_genres" to genreId.toString(),
+            "sort_by" to "popularity.desc",
+            "include_adult" to "false",
+            "page" to page.coerceAtLeast(1).toString()
+        )
+        if (kidsMode && safeType == "movie") {
+            params["certification_country"] = "US"
+            params["certification.lte"] = "PG-13"
+        }
+        val json = getJson("/discover/$safeType", params)
+        parseResultsArray(
+            json.optJSONArray("results"),
+            defaultMediaType = safeType,
+            excludeAdult = kidsMode
+        )
+    }
+
     suspend fun findByImdbId(imdbId: String): MediaItemMeta? = withContext(Dispatchers.IO) {
         val clean = imdbId.trim()
         if (clean.isEmpty()) return@withContext null

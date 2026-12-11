@@ -23,7 +23,9 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.composed
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
@@ -431,6 +433,56 @@ fun HubTitleLogoOrText(
     }
 }
 
+/**
+ * Real Android TV D-pad remote long-press handler.
+ * Intercepts sustained OK/Enter key presses (and remote Menu/Info keys) before
+ * [combinedClickable] sees the KeyUp so releasing OK after a long-press never triggers onClick.
+ */
+fun Modifier.tvLongPress(onLongClick: (() -> Unit)?): Modifier {
+    if (onLongClick == null) return this
+    return composed {
+        val latestOnLongClick by rememberUpdatedState(onLongClick)
+        var longPressFired by remember { mutableStateOf(false) }
+        onPreviewKeyEvent { keyEvent ->
+            val key = keyEvent.key
+            val native = keyEvent.nativeKeyEvent
+            val isConfirmKey = key == Key.DirectionCenter ||
+                key == Key.Enter ||
+                key == Key.NumPadEnter
+            val isMenuOrInfo = native.keyCode == android.view.KeyEvent.KEYCODE_MENU ||
+                native.keyCode == android.view.KeyEvent.KEYCODE_INFO
+
+            when {
+                keyEvent.type == KeyEventType.KeyDown && isMenuOrInfo -> {
+                    latestOnLongClick()
+                    true
+                }
+                keyEvent.type == KeyEventType.KeyDown && isConfirmKey -> {
+                    if (native.isLongPress || native.repeatCount >= 1) {
+                        if (!longPressFired) {
+                            longPressFired = true
+                            latestOnLongClick()
+                        }
+                        true
+                    } else {
+                        longPressFired = false
+                        false
+                    }
+                }
+                keyEvent.type == KeyEventType.KeyUp && isConfirmKey -> {
+                    if (longPressFired) {
+                        longPressFired = false
+                        true
+                    } else {
+                        false
+                    }
+                }
+                else -> false
+            }
+        }
+    }
+}
+
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun HubPosterCard(
@@ -452,7 +504,7 @@ fun HubPosterCard(
     val palette = hubThemePalette(LocalHubThemeMode.current)
     var focused by remember { mutableStateOf(false) }
     val scale by animateFloatAsState(
-        targetValue = if (focused) 1.06f else 1.0f,
+        targetValue = if (focused) 1.07f else 1.0f,
         animationSpec = spring(
             dampingRatio = Spring.DampingRatioNoBouncy,
             stiffness = Spring.StiffnessMediumLow
@@ -474,17 +526,30 @@ fun HubPosterCard(
                 focused = state.isFocused
                 if (state.isFocused) onFocused?.invoke()
             }
+            .tvLongPress(onLongClick)
             .combinedClickable(onClick = onClick, onLongClick = onLongClick)
     ) {
         Box(
             modifier = Modifier
                 .fillMaxWidth()
                 .height(height)
+                .then(
+                    if (focused) {
+                        Modifier.shadow(
+                            elevation = 16.dp,
+                            shape = RoundedCornerShape(14.dp),
+                            ambientColor = Color.White.copy(alpha = 0.28f),
+                            spotColor = Color.White.copy(alpha = 0.36f)
+                        )
+                    } else {
+                        Modifier
+                    }
+                )
                 .clip(RoundedCornerShape(14.dp))
                 .background(palette.surface)
                 .border(
-                    width = if (focused) 2.5.dp else 1.dp,
-                    color = if (focused) palette.focusFill else palette.borderSubtle,
+                    width = if (focused) 2.dp else 1.dp,
+                    color = if (focused) Color.White.copy(alpha = 0.92f) else palette.borderSubtle,
                     shape = RoundedCornerShape(14.dp)
                 )
         ) {

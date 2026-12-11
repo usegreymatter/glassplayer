@@ -800,7 +800,21 @@ class MainActivity : ComponentActivity() {
                 seekRelativeMs = { deltaMs -> engine.seekRelative(deltaMs / 1000.0) },
                 toggleNightMode = { toggleNightMode() },
                 triggerWhatDidTheySay = { triggerWhatDidTheySay() },
-                getTitle = { engine.state.value.title }
+                getTitle = { engine.state.value.title },
+                setSubtitlesEnabled = { enabled ->
+                    if (!enabled) {
+                        tempSubActive = false
+                        engine.selectSubtitleTrack(null)
+                    } else {
+                        val tracks = engine.state.value.subtitleTracks
+                        val preferred = tracks.firstOrNull {
+                            !it.forced && it.lang.equals(preferredSubtitleLang, ignoreCase = true)
+                        } ?: tracks.firstOrNull { !it.forced } ?: tracks.firstOrNull()
+                        if (preferred != null) {
+                            engine.selectSubtitleTrack(preferred.id)
+                        }
+                    }
+                }
             )
             onLivePlayerBridgeChanged?.invoke(bridge)
             onDispose {

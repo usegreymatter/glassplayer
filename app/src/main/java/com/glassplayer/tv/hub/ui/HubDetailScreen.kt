@@ -113,12 +113,25 @@ fun HubDetailScreen(
         runCatching { playFocus.requestFocus() }
     }
 
-    LaunchedEffect(meta.tmdbId, state.rankedStreams.isNotEmpty(), pendingSourceFocus) {
-        if (pendingSourceFocus && state.rankedStreams.isNotEmpty()) {
-            runCatching { detailListState.animateScrollToItem(index = 1) }
-            yield()
-            runCatching { firstStreamFocus.requestFocus() }
-            pendingSourceFocus = false
+    LaunchedEffect(
+        meta.tmdbId,
+        showSources,
+        state.rankedStreams.isNotEmpty(),
+        state.isLoadingDetails,
+        state.isLoadingSeason,
+        state.isLoadingStreams,
+        pendingSourceFocus
+    ) {
+        if (pendingSourceFocus && showSources) {
+            val sourcesHeaderIndex = if (meta.providers.isNotEmpty()) 2 else 1
+            runCatching { detailListState.animateScrollToItem(index = sourcesHeaderIndex) }
+            if (state.rankedStreams.isNotEmpty()) {
+                yield()
+                runCatching { firstStreamFocus.requestFocus() }
+                pendingSourceFocus = false
+            } else if (!state.isLoadingDetails && !state.isLoadingStreams && state.details != null && (!meta.isTv || !state.isLoadingSeason)) {
+                pendingSourceFocus = false
+            }
         }
     }
 
@@ -337,6 +350,22 @@ fun HubDetailScreen(
                                     modifier = Modifier.focusRequester(playFocus)
                                 )
                             }
+
+                            val versionsLabel = if (state.rankedStreams.isNotEmpty()) {
+                                "Versions (${state.rankedStreams.size})"
+                            } else {
+                                "Versions"
+                            }
+                            HubGlassPill(
+                                label = versionsLabel,
+                                icon = Icons.Rounded.Tune,
+                                selected = showSources,
+                                onClick = {
+                                    val nextShow = !showSources
+                                    showSources = nextShow
+                                    pendingSourceFocus = nextShow
+                                }
+                            )
 
                             HubGlassPill(
                                 label = if (state.isInWatchlist) "Remove from Library" else "Add to Library",

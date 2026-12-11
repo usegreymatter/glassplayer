@@ -231,6 +231,8 @@ class HubViewModel(context: Context) {
     @Volatile
     private var livePlayerBridge: LivePlayerBridge? = null
     @Volatile
+    private var preferSystemSpeechRecognizer: Boolean = false
+    @Volatile
     private var lastCuratedInCloudKeys: Set<String> = emptySet()
 
     private val backStack = mutableListOf<HubRoute>(HubRoute.Home)
@@ -245,6 +247,9 @@ class HubViewModel(context: Context) {
 
     private val _searchState = MutableStateFlow(HubSearchUiState())
     val searchState: StateFlow<HubSearchUiState> = _searchState.asStateFlow()
+
+    private val _activeBrowseHeading = MutableStateFlow<String?>(null)
+    val activeBrowseHeading: StateFlow<String?> = _activeBrowseHeading.asStateFlow()
 
     private val _detailState = MutableStateFlow(HubDetailUiState())
     val detailState: StateFlow<HubDetailUiState> = _detailState.asStateFlow()
@@ -1775,6 +1780,7 @@ class HubViewModel(context: Context) {
     // --- Manual TV Search (works with or without OpenAI key) ---
 
     fun searchManual(query: String) {
+        _activeBrowseHeading.value = null
         _searchState.update { it.copy(query = query, activeChip = null, errorMessage = null) }
         searchJob?.cancel()
         val trimmed = query.trim()
@@ -1813,6 +1819,7 @@ class HubViewModel(context: Context) {
      * otherwise runs TMDB search immediately and falls back to Smart Brain if 0 results for 3+ words.
      */
     fun submitSearch(query: String) {
+        _activeBrowseHeading.value = null
         _searchState.update { it.copy(query = query, activeChip = null, errorMessage = null) }
         searchJob?.cancel()
         val trimmed = query.trim()
@@ -1851,6 +1858,7 @@ class HubViewModel(context: Context) {
 
     fun searchQuickChip(label: String, genreName: String? = null, mediaType: String = "movie") {
         searchJob?.cancel()
+        _activeBrowseHeading.value = null
         _searchState.update { it.copy(query = "", activeChip = label, isSearching = true, errorMessage = null) }
         searchJob = scope.launch {
             try {
@@ -1877,8 +1885,46 @@ class HubViewModel(context: Context) {
         }
     }
 
+    fun browseByGenre(mediaType: String, genreId: Int, genreLabel: String) {
+        searchJob?.cancel()
+        _activeBrowseHeading.value = genreLabel
+        _searchState.update {
+            it.copy(
+                query = "",
+                activeChip = genreLabel,
+                isSearching = true,
+                errorMessage = null
+            )
+        }
+        searchJob = scope.launch {
+            try {
+                val results = if (genreId <= 0) {
+                    tmdbClient.trending(
+                        mediaType = if (mediaType == "tv") "tv" else "movie",
+                        window = "week",
+                        kidsMode = _activeProfile.value.isKids
+                    )
+                } else {
+                    tmdbClient.discoverByGenre(
+                        mediaType = mediaType,
+                        genreId = genreId,
+                        kidsMode = _activeProfile.value.isKids
+                    )
+                }
+                _searchState.update { it.copy(results = results, isSearching = false) }
+            } catch (ce: CancellationException) {
+                throw ce
+            } catch (e: Exception) {
+                _searchState.update {
+                    it.copy(isSearching = false, errorMessage = e.message ?: "Could not load $genreLabel")
+                }
+            }
+        }
+    }
+
     fun clearSearch() {
         searchJob?.cancel()
+        _activeBrowseHeading.value = null
         _searchState.value = HubSearchUiState()
     }
 
@@ -4000,11 +4046,6 @@ class HubViewModel(context: Context) {
         chapters: List<MediaChapter> = emptyList(),
         srtPath: String? = null
     ) {
-        if (!keyStore.getCredentials().hasOpenAiKey) {
-            showToast("Add your OpenAI API key in Settings (LAN QR) to use Voice AI")
-            navigateTo(HubRoute.Settings)
-            return
-        }
         val (resolvedMovie, resolvedChapters, resolvedSrt) = resolveLiveVoiceContext(activeMovie, chapters, srtPath)
         lastVoiceMovieContext = resolvedMovie
         if (resolvedMovie == null) {
@@ -4015,6 +4056,13 @@ class HubViewModel(context: Context) {
         if (resolvedSrt != null) activePlayerSrtPath = resolvedSrt
 
         voiceCaptureJob?.cancel()
+
+        val hasOpenAiKey = keyStore.getCredentials().hasOpenAiKey
+        if (!hasOpenAiKey || preferSystemSpeechRecognizer) {
+            launchHeadlessSpeechFallback()
+            return
+        }
+
         voiceController.startListening()
         _voiceAmplitude.value = 0.1f
 
@@ -4034,9 +4082,13 @@ class HubViewModel(context: Context) {
                         voiceController.reset()
                         return@launch
                     }
+                    if (tryExecuteLocalVoiceCommand(transcript)) {
+                        return@launch
+                    }
                     processVoiceTranscript(transcript, resolvedMovie)
                 }
                 is VoiceAudioCapture.CaptureResult.FallbackToSpeechRecognizer -> {
+                    preferSystemSpeechRecognizer = true
                     launchHeadlessSpeechFallback()
                 }
                 is VoiceAudioCapture.CaptureResult.Failed -> {
@@ -4182,8 +4234,143 @@ class HubViewModel(context: Context) {
         )
         if (resolvedChapters.isNotEmpty()) activePlayerChapters = resolvedChapters
         if (resolvedSrt != null) activePlayerSrtPath = resolvedSrt
+        if (tryExecuteLocalVoiceCommand(transcript)) {
+            return
+        }
+        if (!keyStore.getCredentials().hasOpenAiKey) {
+            voiceController.reset()
+            return
+        }
         scope.launch {
             processVoiceTranscript(transcript, resolvedMovie)
+        }
+    }
+
+    private fun tryExecuteLocalVoiceCommand(transcript: String): Boolean {
+        val cmd = LocalVoiceCommandParser.parse(
+            transcript = transcript,
+            isInPlayer = livePlayerBridge != null,
+            hasOpenAiKey = keyStore.getCredentials().hasOpenAiKey
+        ) ?: return false
+
+        voiceController.reset()
+        when (cmd) {
+            LocalVoiceCommand.Pause -> {
+                livePlayerBridge?.let { bridge ->
+                    if (!bridge.isPaused()) bridge.togglePause()
+                    showToast("Paused")
+                }
+            }
+            LocalVoiceCommand.Resume -> {
+                livePlayerBridge?.let { bridge ->
+                    if (bridge.isPaused()) bridge.togglePause()
+                    showToast("Resumed")
+                }
+            }
+            is LocalVoiceCommand.SeekRelative -> {
+                livePlayerBridge?.let { bridge ->
+                    bridge.seekRelativeMs(cmd.deltaSec * 1000L)
+                    if (bridge.isPaused()) bridge.togglePause()
+                    val label = if (cmd.deltaSec >= 0) {
+                        "Skipped +${cmd.deltaSec}s"
+                    } else {
+                        "Rewound ${-cmd.deltaSec}s"
+                    }
+                    showToast(label)
+                }
+            }
+            is LocalVoiceCommand.SetSubtitles -> {
+                livePlayerBridge?.let { bridge ->
+                    bridge.setSubtitlesEnabled(cmd.enabled)
+                    if (bridge.isPaused()) bridge.togglePause()
+                }
+                showToast(if (cmd.enabled) "Subtitles ON" else "Subtitles OFF")
+            }
+            LocalVoiceCommand.WhatDidTheySay -> {
+                val bridge = livePlayerBridge
+                if (bridge != null) {
+                    bridge.triggerWhatDidTheySay()
+                    if (bridge.isPaused()) bridge.togglePause()
+                    showToast("Rewinding 10s with subtitles")
+                } else if (_currentRoute.value is HubRoute.Player) {
+                    _whatDidTheySayNonce.update { it + 1 }
+                    showToast("Rewinding 10s with subtitles")
+                }
+            }
+            is LocalVoiceCommand.SetNightMode -> {
+                livePlayerBridge?.let { bridge ->
+                    if (bridge.isNightMode() != cmd.enabled) bridge.toggleNightMode()
+                    if (bridge.isPaused()) bridge.togglePause()
+                    showToast(if (cmd.enabled) "Night Mode ON" else "Night Mode OFF")
+                }
+            }
+            LocalVoiceCommand.OpenHome -> {
+                navigateTo(HubRoute.Home)
+                showToast("Home")
+            }
+            LocalVoiceCommand.OpenLibrary -> {
+                navigateTo(HubRoute.Library)
+                showToast("Library")
+            }
+            LocalVoiceCommand.OpenSettings -> {
+                navigateTo(HubRoute.Settings)
+                showToast("Settings")
+            }
+            LocalVoiceCommand.OpenSearch -> {
+                navigateTo(HubRoute.Search)
+                showToast("Search")
+            }
+            is LocalVoiceCommand.SearchQuery -> {
+                _activeBrowseHeading.value = null
+                navigateTo(HubRoute.Search)
+                submitSearch(cmd.query)
+                showToast("Searching \"${cmd.query}\"")
+            }
+            is LocalVoiceCommand.PlayTitle -> {
+                _activeBrowseHeading.value = null
+                navigateTo(HubRoute.Search)
+                executeVoicePlayTitle(cmd.query)
+            }
+        }
+        return true
+    }
+
+    private fun executeVoicePlayTitle(query: String) {
+        val trimmed = query.trim()
+        if (trimmed.isEmpty()) return
+        searchJob?.cancel()
+        _searchState.update {
+            it.copy(query = trimmed, activeChip = null, isSearching = true, errorMessage = null)
+        }
+        showToast("Finding \"$trimmed\"...")
+        searchJob = scope.launch {
+            try {
+                val results = tmdbClient.searchMulti(trimmed, kidsMode = _activeProfile.value.isKids)
+                _searchState.update { it.copy(results = results, isSearching = false) }
+                val normQuery = normalizeTitleForCloudMatch(trimmed)
+                val clearTopMatch = when {
+                    results.isEmpty() -> null
+                    results.size == 1 -> results.first()
+                    else -> results.firstOrNull { normalizeTitleForCloudMatch(it.title) == normQuery }
+                        ?: results.firstOrNull()?.takeIf {
+                            normalizeTitleForCloudMatch(it.title).startsWith(normQuery)
+                        }
+                }
+                if (clearTopMatch != null) {
+                    showToast("Playing ${clearTopMatch.title}")
+                    smartPlay(clearTopMatch)
+                } else if (results.isNotEmpty()) {
+                    showToast("Showing results for \"$trimmed\"")
+                } else {
+                    showToast("No results for \"$trimmed\"")
+                }
+            } catch (ce: CancellationException) {
+                throw ce
+            } catch (e: Exception) {
+                _searchState.update {
+                    it.copy(isSearching = false, errorMessage = e.message ?: "Search failed")
+                }
+            }
         }
     }
 

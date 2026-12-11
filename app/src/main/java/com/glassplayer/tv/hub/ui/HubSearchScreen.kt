@@ -44,27 +44,42 @@ import androidx.compose.ui.unit.sp
 import com.glassplayer.tv.hub.data.MediaItemMeta
 import java.util.Locale
 
-private data class QuickSearchChip(
-    val label: String,
-    val genreName: String? = null,
-    val mediaType: String = "movie"
+private data class SearchTypeChip(
+    val id: String,
+    val label: String
 )
 
-private val QUICK_SEARCH_CHIPS = listOf(
-    QuickSearchChip("Trending Movies", null, "movie"),
-    QuickSearchChip("Trending TV", null, "tv"),
-    QuickSearchChip("Sci-Fi", "Science Fiction", "movie"),
-    QuickSearchChip("Thriller", "Thriller", "movie"),
-    QuickSearchChip("Action", "Action", "movie"),
-    QuickSearchChip("Comedy", "Comedy", "movie"),
-    QuickSearchChip("Animation", "Animation", "movie"),
-    QuickSearchChip("Drama Series", "Drama", "tv"),
-    QuickSearchChip("Documentary", "Documentary", "movie")
+private data class SearchGenreChip(
+    val label: String,
+    val tmdbGenreName: String,
+    val movieGenreId: Int,
+    val tvGenreId: Int
+) {
+    fun genreIdFor(mediaType: String): Int =
+        if (mediaType == "tv") tvGenreId else movieGenreId
+}
+
+private val SEARCH_TYPE_CHIPS = listOf(
+    SearchTypeChip("all", "All"),
+    SearchTypeChip("movie", "Movies"),
+    SearchTypeChip("tv", "TV Shows")
+)
+
+private val SEARCH_GENRE_CHIPS = listOf(
+    SearchGenreChip("Action", "Action", movieGenreId = 28, tvGenreId = 10759),
+    SearchGenreChip("Sci-Fi", "Science Fiction", movieGenreId = 878, tvGenreId = 10765),
+    SearchGenreChip("Comedy", "Comedy", movieGenreId = 35, tvGenreId = 35),
+    SearchGenreChip("Thriller", "Thriller", movieGenreId = 53, tvGenreId = 9648),
+    SearchGenreChip("Horror", "Horror", movieGenreId = 27, tvGenreId = 9648),
+    SearchGenreChip("Drama", "Drama", movieGenreId = 18, tvGenreId = 18),
+    SearchGenreChip("Animation", "Animation", movieGenreId = 16, tvGenreId = 16),
+    SearchGenreChip("Documentary", "Documentary", movieGenreId = 99, tvGenreId = 99)
 )
 
 /**
  * Minimal Glass TV Search screen — works with or without an OpenAI key.
- * Provides an on-screen TV search field, quick trending/genre chips, and a 5-column TMDB poster grid.
+ * Provides an on-screen TV search field, Voice Search shortcut, 1-click type & genre filters,
+ * and a 5-column TMDB poster grid.
  */
 @Composable
 fun HubSearchScreen(
@@ -76,7 +91,9 @@ fun HubSearchScreen(
     onClearQuery: () -> Unit,
     onSelectQuickChip: (label: String, genreName: String?, mediaType: String) -> Unit,
     onOpenDetails: (MediaItemMeta) -> Unit,
-    onVoiceClick: () -> Unit
+    onVoiceClick: (() -> Unit)? = null,
+    onBrowseByGenre: ((mediaType: String, genreId: Int, genreLabel: String) -> Unit)? = null,
+    activeBrowseHeading: String? = null
 ) {
     val palette = hubThemePalette(LocalHubThemeMode.current)
     val keyboardController = LocalSoftwareKeyboardController.current
@@ -86,7 +103,31 @@ fun HubSearchScreen(
     var containerFocused by remember { mutableStateOf(false) }
     var fieldFocused by remember { mutableStateOf(false) }
     var focusResultsAfterSubmit by remember { mutableStateOf(false) }
+    var selectedType by remember { mutableStateOf("all") }
+    var selectedGenre by remember { mutableStateOf<SearchGenreChip?>(null) }
     val barFocused = containerFocused || fieldFocused
+
+    val displayedResults = remember(state.results, state.query, selectedType) {
+        if (state.query.isNotBlank() && selectedType != "all") {
+            state.results.filter { item ->
+                if (selectedType == "tv") item.isTv else !item.isTv
+            }
+        } else {
+            state.results
+        }
+    }
+
+    fun triggerGenreBrowse(mediaType: String, genre: SearchGenreChip) {
+        val browseType = if (mediaType == "tv") "tv" else "movie"
+        val genreId = genre.genreIdFor(browseType)
+        val typeSuffix = if (browseType == "tv") "TV Shows" else "Movies"
+        val label = "${genre.label} $typeSuffix"
+        if (onBrowseByGenre != null) {
+            onBrowseByGenre(browseType, genreId, label)
+        } else {
+            onSelectQuickChip(label, genre.tmdbGenreName, browseType)
+        }
+    }
 
     fun activateKeyboard() {
         runCatching { searchFieldFocus.requestFocus() }
@@ -97,7 +138,7 @@ fun HubSearchScreen(
         keyboardController?.hide()
         focusResultsAfterSubmit = true
         onSubmitSearch(state.query)
-        if (state.results.isNotEmpty()) {
+        if (displayedResults.isNotEmpty()) {
             focusResultsAfterSubmit = false
             runCatching { firstResultFocus.requestFocus() }
         }
@@ -110,10 +151,10 @@ fun HubSearchScreen(
         }
     }
 
-    LaunchedEffect(state.results, state.isSearching, focusResultsAfterSubmit) {
+    LaunchedEffect(displayedResults, state.isSearching, focusResultsAfterSubmit) {
         if (focusResultsAfterSubmit && !state.isSearching) {
             focusResultsAfterSubmit = false
-            if (state.results.isNotEmpty()) {
+            if (displayedResults.isNotEmpty()) {
                 runCatching { firstResultFocus.requestFocus() }
             }
         }
@@ -187,7 +228,12 @@ fun HubSearchScreen(
                     }
                     BasicTextField(
                         value = state.query,
-                        onValueChange = onQueryChange,
+                        onValueChange = { updated ->
+                            if (updated.isNotBlank()) {
+                                selectedGenre = null
+                            }
+                            onQueryChange(updated)
+                        },
                         singleLine = true,
                         textStyle = TextStyle(
                             color = palette.textPrimary,
@@ -237,6 +283,15 @@ fun HubSearchScreen(
                 }
             }
 
+            if (onVoiceClick != null) {
+                HubGlassPill(
+                    label = "Voice Search",
+                    icon = Icons.Rounded.Mic,
+                    accentBorder = palette.textPrimary.copy(alpha = 0.55f),
+                    onClick = onVoiceClick
+                )
+            }
+
             if (state.query.isNotBlank()) {
                 HubGlassPill(
                     label = "Search",
@@ -246,24 +301,25 @@ fun HubSearchScreen(
                 )
             }
 
-            if (state.query.isNotEmpty() || state.activeChip != null) {
+            if (state.query.isNotEmpty() || state.activeChip != null || !activeBrowseHeading.isNullOrBlank() || selectedGenre != null) {
                 HubGlassPill(
                     label = "Clear",
                     icon = Icons.Rounded.Close,
-                    onClick = onClearQuery
+                    onClick = {
+                        selectedType = "all"
+                        selectedGenre = null
+                        onClearQuery()
+                    }
                 )
             }
-
-            HubGlassPill(
-                label = "Voice",
-                icon = Icons.Rounded.Mic,
-                accentBorder = palette.textPrimary.copy(alpha = 0.45f),
-                onClick = onVoiceClick
-            )
         }
 
         Text(
-            text = "Press OK to type · or click 🎤 Voice",
+            text = if (onVoiceClick != null) {
+                "Press OK to type · or click Voice Search"
+            } else {
+                "Press OK to type · or pick a genre below"
+            },
             color = palette.textMuted,
             fontSize = 12.sp,
             modifier = Modifier.padding(start = 104.dp, top = 6.dp)
@@ -271,22 +327,63 @@ fun HubSearchScreen(
 
         Spacer(modifier = Modifier.height(10.dp))
 
-        // Quick Genre & Trending Chips
-        LazyRow(
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
+        // 1-Click Type Filter Row: All · Movies · TV Shows
+        Row(
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically,
             modifier = Modifier.fillMaxWidth()
         ) {
-            itemsIndexed(QUICK_SEARCH_CHIPS, key = { _, chip -> chip.label }) { idx, chip ->
+            SEARCH_TYPE_CHIPS.forEachIndexed { idx, typeChip ->
                 HubGlassPill(
-                    label = chip.label,
-                    selected = state.activeChip == chip.label,
-                    onClick = { onSelectQuickChip(chip.label, chip.genreName, chip.mediaType) },
+                    label = typeChip.label,
+                    selected = selectedType == typeChip.id,
+                    horizontalPadding = 14.dp,
+                    verticalPadding = 7.dp,
+                    onClick = {
+                        selectedType = typeChip.id
+                        val activeGenre = selectedGenre
+                        if (state.query.isNotBlank()) {
+                            // Filter existing search results by selectedType
+                        } else if (activeGenre != null) {
+                            triggerGenreBrowse(typeChip.id, activeGenre)
+                        } else if (typeChip.id != "all") {
+                            val trendingLabel = if (typeChip.id == "tv") "Trending TV" else "Trending Movies"
+                            if (onBrowseByGenre != null) {
+                                onBrowseByGenre(typeChip.id, 0, trendingLabel)
+                            } else {
+                                onSelectQuickChip(trendingLabel, null, typeChip.id)
+                            }
+                        }
+                    },
                     modifier = if (idx == 0) Modifier.focusRequester(firstChipFocus) else Modifier
                 )
             }
         }
 
-        Spacer(modifier = Modifier.height(18.dp))
+        Spacer(modifier = Modifier.height(8.dp))
+
+        // 1-Click Genre Browse Row
+        LazyRow(
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            itemsIndexed(SEARCH_GENRE_CHIPS, key = { _, genre -> genre.label }) { _, genre ->
+                val isSelected = selectedGenre?.label == genre.label ||
+                    state.activeChip?.startsWith(genre.label, ignoreCase = true) == true
+                HubGlassPill(
+                    label = genre.label,
+                    selected = isSelected,
+                    horizontalPadding = 14.dp,
+                    verticalPadding = 7.dp,
+                    onClick = {
+                        selectedGenre = genre
+                        triggerGenreBrowse(selectedType, genre)
+                    }
+                )
+            }
+        }
+
+        Spacer(modifier = Modifier.height(16.dp))
 
         // Results / Status Area
         when {
@@ -303,11 +400,19 @@ fun HubSearchScreen(
                 }
             }
 
-            state.results.isNotEmpty() -> {
+            displayedResults.isNotEmpty() -> {
                 val heading = when {
-                    state.query.isNotBlank() -> "${state.results.size} results for \"${state.query}\""
-                    !state.activeChip.isNullOrBlank() -> "${state.activeChip} · ${state.results.size} titles"
-                    else -> "${state.results.size} titles"
+                    !activeBrowseHeading.isNullOrBlank() -> "$activeBrowseHeading · ${displayedResults.size} titles"
+                    state.query.isNotBlank() -> {
+                        val typeSuffix = when (selectedType) {
+                            "movie" -> " (Movies)"
+                            "tv" -> " (TV Shows)"
+                            else -> ""
+                        }
+                        "${displayedResults.size} results for \"${state.query}\"$typeSuffix"
+                    }
+                    !state.activeChip.isNullOrBlank() -> "${state.activeChip} · ${displayedResults.size} titles"
+                    else -> "${displayedResults.size} titles"
                 }
                 Text(
                     text = heading,
@@ -334,7 +439,7 @@ fun HubSearchScreen(
                         verticalArrangement = Arrangement.spacedBy(20.dp),
                         contentPadding = PaddingValues(bottom = 28.dp)
                     ) {
-                        itemsIndexed(state.results, key = { _, it -> "${it.mediaType}_${it.tmdbId}" }) { idx, item ->
+                        itemsIndexed(displayedResults, key = { _, it -> "${it.mediaType}_${it.tmdbId}" }) { idx, item ->
                             val sub = listOfNotNull(
                                 item.year?.toString(),
                                 if (item.rating > 0.1) String.format(Locale.US, "★ %.1f", item.rating) else null
@@ -361,9 +466,14 @@ fun HubSearchScreen(
             }
 
             state.query.isNotBlank() -> {
+                val emptyTarget = when (selectedType) {
+                    "movie" -> "movies"
+                    "tv" -> "TV shows"
+                    else -> "movies or TV shows"
+                }
                 Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                     Text(
-                        text = "No movies or TV shows matched \"${state.query}\".",
+                        text = "No $emptyTarget matched \"${state.query}\".",
                         color = palette.textMuted,
                         fontSize = 15.sp
                     )
@@ -383,7 +493,7 @@ fun HubSearchScreen(
                             modifier = Modifier.size(36.dp)
                         )
                         Text(
-                            text = "Type a title above or pick a quick genre chip to browse.",
+                            text = "Type a title above or pick a genre chip to browse.",
                             color = palette.textSecondary,
                             fontSize = 15.sp
                         )

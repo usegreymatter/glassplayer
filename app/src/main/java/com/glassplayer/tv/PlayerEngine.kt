@@ -152,7 +152,8 @@ data class LivePlayerBridge(
     val seekRelativeMs: (Long) -> Unit,
     val toggleNightMode: () -> Unit,
     val triggerWhatDidTheySay: () -> Unit,
-    val getTitle: () -> String = { "" }
+    val getTitle: () -> String = { "" },
+    val setSubtitlesEnabled: (Boolean) -> Unit = {}
 )
 
 /**

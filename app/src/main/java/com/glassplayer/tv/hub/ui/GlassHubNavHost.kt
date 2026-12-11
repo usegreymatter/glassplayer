@@ -124,6 +124,7 @@ fun GlassHubNavHost(
     val openAiKeyTestStatus by viewModel.openAiKeyTestStatus.collectAsState()
     val isTestingOpenAiKey by viewModel.isTestingOpenAiKey.collectAsState()
     val searchState by viewModel.searchState.collectAsState()
+    val activeBrowseHeading by viewModel.activeBrowseHeading.collectAsState()
     val detailState by viewModel.detailState.collectAsState()
     val cloudState by viewModel.cloudState.collectAsState()
     val settingsState by viewModel.settingsState.collectAsState()
@@ -373,7 +374,9 @@ fun GlassHubNavHost(
                     onClearQuery = viewModel::clearSearch,
                     onSelectQuickChip = viewModel::searchQuickChip,
                     onOpenDetails = { meta -> viewModel.navigateTo(HubRoute.Detail(meta)) },
-                    onVoiceClick = { launchVoice() }
+                    onVoiceClick = { launchVoice() },
+                    onBrowseByGenre = viewModel::browseByGenre,
+                    activeBrowseHeading = activeBrowseHeading
                 )
             }
 

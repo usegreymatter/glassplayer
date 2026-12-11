@@ -34,6 +34,11 @@ import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -158,7 +163,7 @@ fun HubLibraryScreen(
                         maxLines = 1
                     )
                     Text(
-                        text = "${displayedItems.size} · Hold OK to remove",
+                        text = "${displayedItems.size} · Hold OK for options",
                         color = palette.textMuted,
                         fontSize = 13.sp,
                         fontWeight = FontWeight.Medium
@@ -328,6 +333,9 @@ internal fun PosterQuickMenuModal(
     val successColor = if (palette.isLight) Color(0xFF15803D) else HubTokens.AccentSuccess
     val warnColor = if (palette.isLight) Color(0xFFB45309) else HubTokens.AccentWarn
     val playFocus = remember { FocusRequester() }
+    // Guard against the long-press OK KeyUp from the poster that opened this modal
+    // accidentally activating the newly-focused "Play" button when the user lifts their finger.
+    var sawFreshOkDown by remember(meta.tmdbId, meta.mediaType) { mutableStateOf(false) }
 
     LaunchedEffect(meta.tmdbId, meta.mediaType) {
         runCatching { playFocus.requestFocus() }
@@ -343,6 +351,26 @@ internal fun PosterQuickMenuModal(
         modifier = Modifier
             .fillMaxSize()
             .background(Color.Black.copy(alpha = 0.72f))
+            .onPreviewKeyEvent { keyEvent ->
+                val isOk = keyEvent.key == Key.DirectionCenter ||
+                    keyEvent.key == Key.Enter ||
+                    keyEvent.key == Key.NumPadEnter
+                if (!isOk) return@onPreviewKeyEvent false
+                when (keyEvent.type) {
+                    KeyEventType.KeyDown -> {
+                        if (keyEvent.nativeKeyEvent.repeatCount == 0) {
+                            sawFreshOkDown = true
+                            false
+                        } else {
+                            !sawFreshOkDown
+                        }
+                    }
+                    KeyEventType.KeyUp -> {
+                        if (!sawFreshOkDown) true else false
+                    }
+                    else -> false
+                }
+            }
             .focusProperties { exit = { FocusRequester.Cancel } }
             .focusGroup()
             .padding(48.dp),
