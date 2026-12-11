@@ -100,12 +100,10 @@ fun HubSearchScreen(
     val searchFieldFocus = remember { FocusRequester() }
     val firstChipFocus = remember { FocusRequester() }
     val firstResultFocus = remember { FocusRequester() }
-    var containerFocused by remember { mutableStateOf(false) }
     var fieldFocused by remember { mutableStateOf(false) }
     var focusResultsAfterSubmit by remember { mutableStateOf(false) }
     var selectedType by remember { mutableStateOf("all") }
     var selectedGenre by remember { mutableStateOf<SearchGenreChip?>(null) }
-    val barFocused = containerFocused || fieldFocused
 
     val displayedResults = remember(state.results, state.query, selectedType) {
         if (state.query.isNotBlank() && selectedType != "all") {
@@ -127,11 +125,6 @@ fun HubSearchScreen(
         } else {
             onSelectQuickChip(label, genre.tmdbGenreName, browseType)
         }
-    }
-
-    fun activateKeyboard() {
-        runCatching { searchFieldFocus.requestFocus() }
-        keyboardController?.show()
     }
 
     fun submitAndFocusResults() {
@@ -178,36 +171,20 @@ fun HubSearchScreen(
                 onClick = onBack
             )
 
+            val showClear = state.query.isNotEmpty() || state.activeChip != null || !activeBrowseHeading.isNullOrBlank() || selectedGenre != null
+            var clearFocused by remember { mutableStateOf(false) }
+
             Row(
                 modifier = Modifier
                     .weight(1f)
                     .height(48.dp)
                     .clip(RoundedCornerShape(999.dp))
-                    .background(if (barFocused) palette.pillSelectedFill else palette.surface)
+                    .background(if (fieldFocused) palette.pillSelectedFill else palette.surface)
                     .border(
-                        width = if (barFocused) 2.dp else 1.dp,
-                        color = if (barFocused) palette.focusFill else palette.borderSubtle,
+                        width = if (fieldFocused) 2.dp else 1.dp,
+                        color = if (fieldFocused) palette.focusFill else palette.borderSubtle,
                         shape = RoundedCornerShape(999.dp)
                     )
-                    .onFocusChanged { containerFocused = it.isFocused }
-                    .clickable { activateKeyboard() }
-                    .onPreviewKeyEvent { keyEvent ->
-                        if (keyEvent.type == KeyEventType.KeyDown) {
-                            when (keyEvent.key) {
-                                Key.DirectionCenter, Key.Enter, Key.NumPadEnter -> {
-                                    activateKeyboard()
-                                    true
-                                }
-                                Key.DirectionDown -> {
-                                    runCatching { firstChipFocus.requestFocus() }
-                                    true
-                                }
-                                else -> false
-                            }
-                        } else {
-                            false
-                        }
-                    }
                     .padding(horizontal = 18.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(10.dp)
@@ -281,59 +258,66 @@ fun HubSearchScreen(
                         modifier = Modifier.size(16.dp)
                     )
                 }
+                if (showClear) {
+                    Box(
+                        modifier = Modifier
+                            .size(28.dp)
+                            .clip(RoundedCornerShape(999.dp))
+                            .background(if (clearFocused) palette.focusFill else palette.pillFill)
+                            .border(
+                                width = if (clearFocused) 1.5.dp else 1.dp,
+                                color = if (clearFocused) palette.focusFill else palette.borderSubtle,
+                                shape = RoundedCornerShape(999.dp)
+                            )
+                            .onFocusChanged { clearFocused = it.isFocused }
+                            .clickable {
+                                selectedType = "all"
+                                selectedGenre = null
+                                onClearQuery()
+                            },
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Close,
+                            contentDescription = "Clear",
+                            tint = if (clearFocused) palette.focusText else palette.textSecondary,
+                            modifier = Modifier.size(15.dp)
+                        )
+                    }
+                }
             }
 
             if (onVoiceClick != null) {
                 HubGlassPill(
-                    label = "Voice Search",
+                    label = "Voice",
                     icon = Icons.Rounded.Mic,
                     accentBorder = palette.textPrimary.copy(alpha = 0.55f),
                     onClick = onVoiceClick
-                )
-            }
-
-            if (state.query.isNotBlank()) {
-                HubGlassPill(
-                    label = "Search",
-                    icon = Icons.Rounded.Search,
-                    selected = true,
-                    onClick = { submitAndFocusResults() }
-                )
-            }
-
-            if (state.query.isNotEmpty() || state.activeChip != null || !activeBrowseHeading.isNullOrBlank() || selectedGenre != null) {
-                HubGlassPill(
-                    label = "Clear",
-                    icon = Icons.Rounded.Close,
-                    onClick = {
-                        selectedType = "all"
-                        selectedGenre = null
-                        onClearQuery()
-                    }
                 )
             }
         }
 
         Text(
             text = if (onVoiceClick != null) {
-                "Press OK to type · or click Voice Search"
+                "Press OK to type · or click Voice"
             } else {
-                "Press OK to type · or pick a genre below"
+                "Press OK to type · or pick a filter below"
             },
             color = palette.textMuted,
             fontSize = 12.sp,
-            modifier = Modifier.padding(start = 104.dp, top = 6.dp)
+            modifier = Modifier.padding(top = 6.dp)
         )
 
         Spacer(modifier = Modifier.height(10.dp))
 
-        // 1-Click Type Filter Row: All · Movies · TV Shows
-        Row(
+        // Unified 1-Click Type + Genre Filter Row
+        LazyRow(
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalAlignment = Alignment.CenterVertically,
+            contentPadding = PaddingValues(vertical = 4.dp),
             modifier = Modifier.fillMaxWidth()
         ) {
-            SEARCH_TYPE_CHIPS.forEachIndexed { idx, typeChip ->
+            itemsIndexed(SEARCH_TYPE_CHIPS, key = { _, chip -> "type_${chip.id}" }) { idx, typeChip ->
                 HubGlassPill(
                     label = typeChip.label,
                     selected = selectedType == typeChip.id,
@@ -344,10 +328,17 @@ fun HubSearchScreen(
                         val activeGenre = selectedGenre
                         if (state.query.isNotBlank()) {
                             // Filter existing search results by selectedType
+                        } else if (typeChip.id == "all") {
+                            selectedGenre = null
+                            if (onBrowseByGenre != null) {
+                                onBrowseByGenre("all", 0, "Trending")
+                            } else {
+                                onSelectQuickChip("Trending", null, "all")
+                            }
                         } else if (activeGenre != null) {
                             triggerGenreBrowse(typeChip.id, activeGenre)
-                        } else if (typeChip.id != "all") {
-                            val trendingLabel = if (typeChip.id == "tv") "Trending TV" else "Trending Movies"
+                        } else {
+                            val trendingLabel = if (typeChip.id == "tv") "Trending TV Shows" else "Trending Movies"
                             if (onBrowseByGenre != null) {
                                 onBrowseByGenre(typeChip.id, 0, trendingLabel)
                             } else {
@@ -358,16 +349,18 @@ fun HubSearchScreen(
                     modifier = if (idx == 0) Modifier.focusRequester(firstChipFocus) else Modifier
                 )
             }
-        }
 
-        Spacer(modifier = Modifier.height(8.dp))
+            item(key = "filter_divider") {
+                Box(
+                    modifier = Modifier
+                        .padding(horizontal = 4.dp)
+                        .width(1.dp)
+                        .height(20.dp)
+                        .background(palette.borderSubtle)
+                )
+            }
 
-        // 1-Click Genre Browse Row
-        LazyRow(
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            modifier = Modifier.fillMaxWidth()
-        ) {
-            itemsIndexed(SEARCH_GENRE_CHIPS, key = { _, genre -> genre.label }) { _, genre ->
+            itemsIndexed(SEARCH_GENRE_CHIPS, key = { _, genre -> "genre_${genre.label}" }) { _, genre ->
                 val isSelected = selectedGenre?.label == genre.label ||
                     state.activeChip?.startsWith(genre.label, ignoreCase = true) == true
                 HubGlassPill(
@@ -376,14 +369,20 @@ fun HubSearchScreen(
                     horizontalPadding = 14.dp,
                     verticalPadding = 7.dp,
                     onClick = {
+                        val effectiveType = if (selectedType == "all") {
+                            selectedType = "movie"
+                            "movie"
+                        } else {
+                            selectedType
+                        }
                         selectedGenre = genre
-                        triggerGenreBrowse(selectedType, genre)
+                        triggerGenreBrowse(effectiveType, genre)
                     }
                 )
             }
         }
 
-        Spacer(modifier = Modifier.height(16.dp))
+        Spacer(modifier = Modifier.height(14.dp))
 
         // Results / Status Area
         when {
@@ -428,7 +427,7 @@ fun HubSearchScreen(
                 ) {
                     val columns = adaptiveGridColumns(maxWidth.value.toInt())
                     val spacing = 16.dp
-                    val cardWidth = ((maxWidth - spacing * (columns - 1)) / columns).coerceIn(96.dp, 180.dp)
+                    val cardWidth = ((maxWidth - 16.dp - spacing * (columns - 1)) / columns).coerceIn(96.dp, 180.dp)
                     val cardHeight = cardWidth * 1.45f
 
                     LazyVerticalGrid(
@@ -437,7 +436,7 @@ fun HubSearchScreen(
                         modifier = Modifier.fillMaxSize(),
                         horizontalArrangement = Arrangement.spacedBy(spacing),
                         verticalArrangement = Arrangement.spacedBy(20.dp),
-                        contentPadding = PaddingValues(bottom = 28.dp)
+                        contentPadding = PaddingValues(start = 8.dp, end = 8.dp, top = 10.dp, bottom = 32.dp)
                     ) {
                         itemsIndexed(displayedResults, key = { _, it -> "${it.mediaType}_${it.tmdbId}" }) { idx, item ->
                             val sub = listOfNotNull(

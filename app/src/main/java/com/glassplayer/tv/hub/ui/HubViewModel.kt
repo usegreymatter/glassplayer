@@ -201,6 +201,7 @@ class HubViewModel(context: Context) {
     private var streamsJob: Job? = null
     private var episodeStreamJob: Job? = null
     private var introDbJob: Job? = null
+    private var playerMetadataJob: Job? = null
     private var onlineSubtitlesJob: Job? = null
     private var personCreditsJob: Job? = null
     private var collectionJob: Job? = null
@@ -978,6 +979,7 @@ class HubViewModel(context: Context) {
         val popped = backStack.removeAt(backStack.lastIndex)
         if (popped is HubRoute.Player) {
             introDbJob?.cancel()
+            playerMetadataJob?.cancel()
             onlineSubtitlesJob?.cancel()
             _externalSkipSegments.value = emptyList()
             _onlineSubtitles.value = emptyList()
@@ -1015,6 +1017,17 @@ class HubViewModel(context: Context) {
     // --- Watchlist & Continue Watching ---
 
     fun toggleWatchlist(item: WatchlistItem) {
+        _detailState.update { state ->
+            val detailMeta = state.meta
+            if (detailMeta != null &&
+                detailMeta.tmdbId == item.tmdbId &&
+                detailMeta.mediaType.equals(item.mediaType, ignoreCase = true)
+            ) {
+                state.copy(isInWatchlist = !state.isInWatchlist)
+            } else {
+                state
+            }
+        }
         scope.launch(Dispatchers.IO) {
             val exists = watchProgressStore.isInWatchlist(item.tmdbId, item.mediaType)
             if (exists) {
@@ -1473,6 +1486,7 @@ class HubViewModel(context: Context) {
                 ?: state.heroMeta?.takeIf {
                     it.tmdbId == meta.tmdbId && it.mediaType.equals(meta.mediaType, ignoreCase = true)
                 }?.logoPath
+                ?: tmdbClient.getCachedLogoPath(meta.mediaType, meta.tmdbId)
             val updatedHero = if (preservedLogo != null && meta.logoPath == null) {
                 meta.copy(logoPath = preservedLogo)
             } else {
@@ -1480,7 +1494,6 @@ class HubViewModel(context: Context) {
             }
             state.copy(heroMeta = updatedHero)
         }
-        fetchHeroLogoIfNeeded(_homeState.value.heroMeta)
     }
 
     private fun fetchHeroLogoIfNeeded(hero: MediaItemMeta?) {
@@ -1900,7 +1913,11 @@ class HubViewModel(context: Context) {
             try {
                 val results = if (genreId <= 0) {
                     tmdbClient.trending(
-                        mediaType = if (mediaType == "tv") "tv" else "movie",
+                        mediaType = when (mediaType) {
+                            "tv" -> "tv"
+                            "movie" -> "movie"
+                            else -> "all"
+                        },
                         timeWindow = "week",
                         kidsMode = _activeProfile.value.isKids
                     )
@@ -2002,10 +2019,6 @@ class HubViewModel(context: Context) {
                     ?: result.seasons.firstOrNull()?.seasonNumber
                     ?: 1
                 val targetEpNum = nextUnwatched?.second
-                val (inList, onRadar) = withContext(Dispatchers.IO) {
-                    watchProgressStore.isInWatchlist(result.meta.tmdbId, result.meta.mediaType) to
-                        watchProgressStore.isOnRadar(result.meta.tmdbId, result.meta.mediaType)
-                }
                 val resolvedMeta = if (result.meta.logoPath.isNullOrBlank() && !initialMeta.logoPath.isNullOrBlank()) {
                     result.meta.copy(logoPath = initialMeta.logoPath)
                 } else {
@@ -2017,8 +2030,6 @@ class HubViewModel(context: Context) {
                         meta = resolvedMeta,
                         details = resolvedResult,
                         selectedSeason = targetSeason,
-                        isInWatchlist = inList,
-                        isOnRadar = onRadar,
                         isLoadingDetails = false
                     )
                 }
@@ -3001,13 +3012,8 @@ class HubViewModel(context: Context) {
 
     private suspend fun ensureImdbId(meta: MediaItemMeta): MediaItemMeta {
         if (!meta.imdbId.isNullOrBlank()) return meta
-        val region = keyStore.getWatchRegion()
-        val details = if (meta.isTv) {
-            tmdbClient.tvDetails(meta.tmdbId, region)
-        } else {
-            tmdbClient.movieDetails(meta.tmdbId, region)
-        }
-        return details.meta
+        val imdbId = tmdbClient.getImdbId(meta.mediaType, meta.tmdbId)
+        return if (!imdbId.isNullOrBlank()) meta.copy(imdbId = imdbId) else meta
     }
 
     private suspend fun computeNextEpisode(
@@ -3047,61 +3053,69 @@ class HubViewModel(context: Context) {
         episodeTitle: String?,
         pendingSceneQuery: String?
     ) {
-        val resolved = realDebridClient.resolveBestCachedStream(
-            rankedStreams = candidates,
-            season = season,
-            episode = episode,
-            onProgress = { status ->
-                _detailState.update { it.copy(resolvingStatus = status) }
-            }
-        )
-
-        val preferredLang = keyStore.getPreferredSubtitleLang()
-        _detailState.update { it.copy(resolvingStatus = "Fetching subtitles (${preferredLang.uppercase()})...") }
-        val subFile = runCatching {
-            subtitleClient.searchAndDownloadBestSubtitle(
-                imdbId = meta.imdbId,
-                tmdbId = meta.tmdbId,
-                title = meta.title,
-                mediaType = meta.mediaType,
+        // Launch subtitle search on viewModel scope (NOT a child of coroutineScope) so a slow
+        // blocking OkHttp call never stalls player launch, Cancel, or error reporting beyond 1.5s.
+        val subDeferred = scope.async(Dispatchers.IO) {
+            val preferredLang = keyStore.getPreferredSubtitleLang()
+            runCatching {
+                subtitleClient.searchAndDownloadBestSubtitle(
+                    imdbId = meta.imdbId,
+                    tmdbId = meta.tmdbId,
+                    title = meta.title,
+                    mediaType = meta.mediaType,
+                    season = season,
+                    episode = episode,
+                    preferredLang = preferredLang
+                )
+            }.getOrNull()
+        }
+        val (resolved, subFile) = try {
+            val rdResult = realDebridClient.resolveBestCachedStream(
+                rankedStreams = candidates,
                 season = season,
                 episode = episode,
-                preferredLang = preferredLang
+                onProgress = { status ->
+                    _detailState.update { it.copy(resolvingStatus = status) }
+                }
             )
-        }.getOrNull()
-
-        val nextEp = if (meta.isTv && season != null && episode != null) {
-            computeNextEpisode(meta, season, episode)
-        } else null
+            val downloadedSub = withTimeoutOrNull(1_500L) { subDeferred.await() }
+            if (downloadedSub == null) {
+                subDeferred.cancel()
+            }
+            rdResult to downloadedSub
+        } catch (t: Throwable) {
+            subDeferred.cancel()
+            throw t
+        }
 
         val subDelayKey = subtitleDelayMediaKey(meta, season, episode)
-        val (saved, showTrackPref, tvSupportsDv) = withContext(Dispatchers.IO) {
-            Triple(
+        val (ioTriple, savedSubDelaySec) = withContext(Dispatchers.IO) {
+            val triple = Triple(
                 watchProgressStore.getEntry(meta.tmdbId, meta.mediaType, season, episode),
                 watchProgressStore.getShowTrackPreference(meta.tmdbId),
                 keyStore.getTvSupportsDolbyVision()
             )
+            val delaySec = subDelayKey?.let { watchProgressStore.getSubtitleDelay(it) } ?: 0.0
+            triple to delaySec
         }
-        val savedSubDelaySec = withContext(Dispatchers.IO) {
-            subDelayKey?.let { watchProgressStore.getSubtitleDelay(it) } ?: 0.0
-        }
+        val (saved, showTrackPref, tvSupportsDv) = ioTriple
         val resumeMs = if (saved != null && !saved.isCompleted && saved.positionMs > 15_000L) {
             saved.positionMs
         } else 0L
 
-        val detailCast = _detailState.value
+        val detailSnapshot = _detailState.value
+        val cachedNextEp = if (meta.isTv && season != null && episode != null) {
+            detailSnapshot.seasonEpisodes
+                .takeIf { it.isNotEmpty() && detailSnapshot.meta?.tmdbId == meta.tmdbId && detailSnapshot.selectedSeason == season }
+                ?.firstOrNull { it.episodeNumber == episode + 1 }
+        } else null
+
+        val cachedCast = detailSnapshot
             .takeIf { it.meta?.tmdbId == meta.tmdbId }
             ?.details?.cast
             ?.takeIf { it.isNotEmpty() }
-            ?: withContext(Dispatchers.IO) {
-                val creds = keyStore.getCredentials()
-                if (!creds.hasTmdbKey) emptyList()
-                else runCatching {
-                    if (meta.isTv) tmdbClient.tvDetails(meta.tmdbId, creds.watchRegion).cast
-                    else tmdbClient.movieDetails(meta.tmdbId, creds.watchRegion).cast
-                }.getOrDefault(emptyList())
-            }
-        val xRayCast = detailCast.take(12).map { member ->
+            .orEmpty()
+        val xRayCast = cachedCast.take(12).map { member ->
             XRayCastMember(
                 name = member.name,
                 character = member.character,
@@ -3144,7 +3158,7 @@ class HubViewModel(context: Context) {
             season = season,
             episode = episode,
             episodeTitle = episodeTitle,
-            nextEpisode = nextEp,
+            nextEpisode = cachedNextEp,
             pendingSceneQuery = pendingSceneQuery,
             subtitleSrtFilePath = subFile?.absolutePath,
             availableSources = switchableSources,
@@ -3162,6 +3176,78 @@ class HubViewModel(context: Context) {
 
         _detailState.update { it.copy(isResolvingStream = false, resolvingStatus = null) }
         navigateTo(HubRoute.Player(session))
+
+        // Non-blocking next-episode & X-Ray cast enrichment after launch (0ms startup delay)
+        fetchPlayerMetadataAsync(
+            session = session,
+            needNextEpisode = meta.isTv && season != null && episode != null && cachedNextEp == null,
+            needCast = xRayCast.isEmpty()
+        )
+    }
+
+    private fun fetchPlayerMetadataAsync(
+        session: HubPlaybackSession,
+        needNextEpisode: Boolean,
+        needCast: Boolean
+    ) {
+        playerMetadataJob?.cancel()
+        if (!needNextEpisode && !needCast) return
+        val meta = session.meta ?: return
+        val season = session.season
+        val episode = session.episode
+        val sessionUrl = session.request.url
+        playerMetadataJob = scope.launch(Dispatchers.IO) {
+            val nextEpDeferred = if (needNextEpisode && meta.isTv && season != null && episode != null) {
+                async {
+                    runCatching { computeNextEpisode(meta, season, episode) }.getOrNull()
+                }
+            } else null
+            val castDeferred = if (needCast) {
+                async {
+                    val creds = keyStore.getCredentials()
+                    if (!creds.hasTmdbKey) emptyList()
+                    else runCatching {
+                        val castList = if (meta.isTv) {
+                            tmdbClient.tvDetails(meta.tmdbId, creds.watchRegion).cast
+                        } else {
+                            tmdbClient.movieDetails(meta.tmdbId, creds.watchRegion).cast
+                        }
+                        castList.take(12).map { member ->
+                            XRayCastMember(
+                                name = member.name,
+                                character = member.character,
+                                photoUrl = member.profileUrl("w185")
+                            )
+                        }
+                    }.getOrDefault(emptyList())
+                }
+            } else null
+
+            val fetchedNextEp = nextEpDeferred?.await()
+            val fetchedCast = castDeferred?.await().orEmpty()
+            if (!isActive || (fetchedNextEp == null && fetchedCast.isEmpty())) return@launch
+
+            withContext(Dispatchers.Main.immediate) {
+                val currentRoute = _currentRoute.value as? HubRoute.Player ?: return@withContext
+                val currentSession = currentRoute.session
+                if (currentSession.meta?.tmdbId != meta.tmdbId ||
+                    currentSession.season != season ||
+                    currentSession.episode != episode
+                ) return@withContext
+
+                val updatedSession = currentSession.copy(
+                    nextEpisode = fetchedNextEp ?: currentSession.nextEpisode,
+                    castMembers = if (fetchedCast.isNotEmpty()) fetchedCast else currentSession.castMembers
+                )
+                if (updatedSession != currentSession) {
+                    val updatedRoute = HubRoute.Player(updatedSession)
+                    if (backStack.lastOrNull() is HubRoute.Player) {
+                        backStack[backStack.lastIndex] = updatedRoute
+                    }
+                    _currentRoute.value = updatedRoute
+                }
+            }
+        }
     }
 
     fun recordPlaybackProgress(
@@ -3802,25 +3888,49 @@ class HubViewModel(context: Context) {
         }
     }
 
+    private inline fun updateCredentialsOptimistically(
+        crossinline transform: (HubCredentials) -> HubCredentials
+    ) {
+        _settingsState.update { it.copy(credentials = transform(it.credentials)) }
+        _homeState.update { it.copy(credentials = transform(it.credentials)) }
+    }
+
     fun setWatchRegion(region: String) {
-        keyStore.setWatchRegion(region)
-        refreshCredentials()
-        val provider = _homeState.value.selectedProvider
-        if (provider != StreamingProvider.ALL) {
-            selectProvider(provider)
+        val clean = region.trim().uppercase()
+        if (clean.length == 2 && clean.all { it in 'A'..'Z' }) {
+            updateCredentialsOptimistically { it.copy(watchRegion = clean) }
+        }
+        scope.launch(Dispatchers.IO) {
+            keyStore.setWatchRegion(region)
+            val provider = _homeState.value.selectedProvider
+            if (provider != StreamingProvider.ALL) {
+                withContext(Dispatchers.Main.immediate) {
+                    selectProvider(provider)
+                }
+            }
         }
     }
 
     fun setPreferredSubtitleLang(lang: String) {
-        keyStore.setPreferredSubtitleLang(lang)
-        refreshCredentials()
+        val clean = lang.trim().lowercase()
+        if (clean.length == 2 && clean.all { it in 'a'..'z' }) {
+            updateCredentialsOptimistically { it.copy(preferredSubtitleLang = clean) }
+        }
         showToast("Subtitle language: ${lang.uppercase()}")
+        scope.launch(Dispatchers.IO) {
+            keyStore.setPreferredSubtitleLang(lang)
+        }
     }
 
     fun setPreferredAudioLang(lang: String) {
-        keyStore.setPreferredAudioLang(lang)
-        refreshCredentials()
+        val clean = lang.trim().lowercase()
+        if (clean.length == 2 && clean.all { it in 'a'..'z' }) {
+            updateCredentialsOptimistically { it.copy(preferredAudioLang = clean) }
+        }
         showToast("Audio language: ${lang.uppercase()}")
+        scope.launch(Dispatchers.IO) {
+            keyStore.setPreferredAudioLang(lang)
+        }
     }
 
     fun saveShowTrackPreference(
@@ -3842,66 +3952,86 @@ class HubViewModel(context: Context) {
     }
 
     fun setTvSupportsDolbyVision(supported: Boolean) {
-        keyStore.setTvSupportsDolbyVision(supported)
-        refreshCredentials()
+        updateCredentialsOptimistically { it.copy(tvSupportsDolbyVision = supported) }
         showToast(if (supported) "HDR Profile: Dolby Vision TV" else "HDR Profile: Samsung HDR10+")
+        scope.launch(Dispatchers.IO) {
+            keyStore.setTvSupportsDolbyVision(supported)
+        }
     }
 
     fun setHideCamStreams(hide: Boolean) {
-        keyStore.setHideCamStreams(hide)
-        refreshCredentials()
+        updateCredentialsOptimistically { it.copy(hideCamStreams = hide) }
         showToast(if (hide) "CAM / Screener streams hidden" else "Showing all streams (CAMs labeled)")
+        scope.launch(Dispatchers.IO) {
+            keyStore.setHideCamStreams(hide)
+        }
     }
 
     fun setAlwaysChooseSource(enabled: Boolean) {
-        keyStore.setAlwaysChooseSource(enabled)
-        refreshCredentials()
+        updateCredentialsOptimistically { it.copy(alwaysChooseSource = enabled) }
         showToast(if (enabled) "Play Button: Always Choose Source" else "Play Button: Instant Best")
+        scope.launch(Dispatchers.IO) {
+            keyStore.setAlwaysChooseSource(enabled)
+        }
     }
 
     fun setThemeMode(mode: String) {
         val normalized = mode.trim().lowercase().ifEmpty { "oled" }
-        keyStore.setThemeMode(normalized)
-        refreshCredentials()
+        updateCredentialsOptimistically { it.copy(themeMode = normalized) }
         val label = HubThemeMode.fromKey(normalized).label
         showToast("Theme: $label")
+        scope.launch(Dispatchers.IO) {
+            keyStore.setThemeMode(normalized)
+        }
     }
 
     fun setHomeLayout(layout: String) {
         val normalized = layout.trim().lowercase().ifEmpty { "left_rail" }
-        keyStore.setHomeLayout(normalized)
-        refreshCredentials()
+        updateCredentialsOptimistically { it.copy(homeLayout = normalized) }
         val label = HubHomeLayout.fromKey(normalized).label
         showToast("Home Layout: $label")
+        scope.launch(Dispatchers.IO) {
+            keyStore.setHomeLayout(normalized)
+        }
     }
 
     fun setAmbientScreensaverEnabled(enabled: Boolean) {
-        keyStore.setAmbientScreensaverEnabled(enabled)
-        refreshCredentials()
+        updateCredentialsOptimistically { it.copy(ambientScreensaverEnabled = enabled) }
         showToast(if (enabled) "4K Ambient Screensaver: On" else "4K Ambient Screensaver: Off")
+        scope.launch(Dispatchers.IO) {
+            keyStore.setAmbientScreensaverEnabled(enabled)
+        }
     }
 
     fun setAutoDayNightTheme(enabled: Boolean) {
-        keyStore.setAutoDayNightTheme(enabled)
-        refreshCredentials()
+        updateCredentialsOptimistically { it.copy(autoDayNightTheme = enabled) }
         showToast(if (enabled) "Auto Day/Night Theme: On" else "Auto Day/Night Theme: Off")
+        scope.launch(Dispatchers.IO) {
+            keyStore.setAutoDayNightTheme(enabled)
+        }
     }
 
     fun setHdrMode(mode: String) {
         val parsed = HdrMode.fromKey(mode)
-        keyStore.setHdrMode(parsed.key)
         val detected = DisplayCapabilities.detectCurrentDisplayHdr(appContext)
         val effectiveDv = DisplayCapabilities.resolveDolbyVisionSupport(parsed, detected)
-        keyStore.setTvSupportsDolbyVision(effectiveDv)
-        refreshCredentials()
+        updateCredentialsOptimistically {
+            it.copy(hdrMode = parsed.key, tvSupportsDolbyVision = effectiveDv)
+        }
         showToast(if (parsed == HdrMode.AUTO) "HDR: Auto (${detected.label})" else "HDR: ${parsed.label}")
+        scope.launch(Dispatchers.IO) {
+            keyStore.setHdrMode(parsed.key)
+            keyStore.setTvSupportsDolbyVision(effectiveDv)
+        }
     }
 
     fun setCinemaClarity(clarity: String) {
         val parsed = CinemaClarity.fromKey(clarity)
-        keyStore.setCinemaClarity(parsed.key)
-        refreshCredentials()
+        updateCredentialsOptimistically { it.copy(cinemaClarity = parsed.key) }
         showToast("Cinema Clarity: ${parsed.label}")
+        scope.launch(Dispatchers.IO) {
+            keyStore.setCinemaClarity(parsed.key)
+        }
     }
 
     fun hostWatchParty(customRoomCode: String? = null): String {
@@ -4552,6 +4682,7 @@ class HubViewModel(context: Context) {
         streamsJob?.cancel()
         episodeStreamJob?.cancel()
         introDbJob?.cancel()
+        playerMetadataJob?.cancel()
         onlineSubtitlesJob?.cancel()
         personCreditsJob?.cancel()
         collectionJob?.cancel()

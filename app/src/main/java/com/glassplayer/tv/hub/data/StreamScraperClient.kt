@@ -30,9 +30,9 @@ class StreamScraperClient(
 
     private val client: OkHttpClient = (httpClient ?: HubHttpClient.shared)
         .newBuilder()
-        .connectTimeout(CONNECT_TIMEOUT_MS.toLong(), TimeUnit.MILLISECONDS)
-        .readTimeout(READ_TIMEOUT_MS.toLong(), TimeUnit.MILLISECONDS)
-        .callTimeout(CALL_TIMEOUT_MS.toLong(), TimeUnit.MILLISECONDS)
+        .connectTimeout(CONNECT_TIMEOUT_MS, TimeUnit.MILLISECONDS)
+        .readTimeout(READ_TIMEOUT_MS, TimeUnit.MILLISECONDS)
+        .callTimeout(CALL_TIMEOUT_MS, TimeUnit.MILLISECONDS)
         .build()
 
     private data class CacheEntry(val streams: List<ScraperStream>, val storedAtMs: Long)
@@ -262,9 +262,9 @@ class StreamScraperClient(
     }
 
     companion object {
-        private const val CONNECT_TIMEOUT_MS = 8_000
-        private const val READ_TIMEOUT_MS = 12_000
-        private const val CALL_TIMEOUT_MS = 18_000
+        private const val CONNECT_TIMEOUT_MS = 4_000L
+        private const val READ_TIMEOUT_MS = 6_000L
+        private const val CALL_TIMEOUT_MS = 8_000L
         private const val HEALTH_CHECK_TIMEOUT_MS = 4_000L
         private const val CACHE_TTL_MS = 5L * 60L * 1000L // 5 minutes
         private const val MAX_CACHE_ENTRIES = 64

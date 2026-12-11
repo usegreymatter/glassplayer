@@ -518,7 +518,7 @@ fun GlassHubNavHost(
             }
 
             is HubRoute.Player -> {
-                key(current.session) {
+                key(current.session.request.url, current.session.activeSourceId) {
                     renderPlayer(
                         current.session,
                         voiceOverlayVisible,

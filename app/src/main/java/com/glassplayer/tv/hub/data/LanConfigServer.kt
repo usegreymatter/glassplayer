@@ -402,7 +402,7 @@ class LanConfigServer(
                                     .put("year", m.year ?: 0)
                                     .put("rating", m.rating)
                                     .put("overview", m.overview.take(180))
-                                    .put("posterUrl", m.posterUrl("w500").orEmpty())
+                                    .put("posterUrl", m.posterUrl("w342").orEmpty())
                                     .put("votes", pickVotes[m.tmdbId]?.size ?: 0)
                             )
                         }

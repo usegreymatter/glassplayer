@@ -59,6 +59,17 @@ import com.glassplayer.tv.hub.data.WatchlistItem
 import kotlinx.coroutines.yield
 import java.util.Locale
 
+private val STREAM_CACHED_INSTANT_REGEX = Regex(
+    "(?i)(?:\\[?(?:RD|AD|PM|TB|DL|EN)\\+\\]?|⚡|\\bcached\\b|\\binstant\\b)"
+)
+
+private fun isLikelyCachedOrDirect(ranked: RankedStream): Boolean {
+    val s = ranked.stream
+    if (!s.directUrl.isNullOrBlank()) return true
+    return STREAM_CACHED_INSTANT_REGEX.containsMatchIn("${s.title} ${s.source}")
+}
+
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun HubDetailScreen(
     state: HubDetailUiState,
@@ -113,6 +124,17 @@ fun HubDetailScreen(
         runCatching { playFocus.requestFocus() }
     }
 
+    var wasResolvingStream by remember(meta.tmdbId) { mutableStateOf(false) }
+    LaunchedEffect(state.isResolvingStream) {
+        if (state.isResolvingStream) {
+            wasResolvingStream = true
+            runCatching { playFocus.requestFocus() }
+        } else if (wasResolvingStream) {
+            wasResolvingStream = false
+            runCatching { playFocus.requestFocus() }
+        }
+    }
+
     LaunchedEffect(
         meta.tmdbId,
         showSources,
@@ -124,7 +146,7 @@ fun HubDetailScreen(
     ) {
         if (pendingSourceFocus && showSources) {
             val sourcesHeaderIndex = if (meta.providers.isNotEmpty()) 2 else 1
-            runCatching { detailListState.animateScrollToItem(index = sourcesHeaderIndex) }
+            runCatching { detailListState.scrollToItem(index = sourcesHeaderIndex) }
             if (state.rankedStreams.isNotEmpty()) {
                 yield()
                 runCatching { firstStreamFocus.requestFocus() }
@@ -320,10 +342,10 @@ fun HubDetailScreen(
 
                         Spacer(modifier = Modifier.height(18.dp))
 
-                        // Clean minimalist Hero Action Bar (3-4 primary pills)
-                        Row(
+                        // Clean minimalist Hero Action Bar (wrapping safely on 1080p TV / 960dp)
+                        FlowRow(
                             horizontalArrangement = Arrangement.spacedBy(10.dp),
-                            verticalAlignment = Alignment.CenterVertically
+                            verticalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
                             if (state.isResolvingStream) {
                                 HubGlassPill(
@@ -368,8 +390,8 @@ fun HubDetailScreen(
                             )
 
                             HubGlassPill(
-                                label = if (state.isInWatchlist) "Remove from Library" else "Add to Library",
-                                icon = if (state.isInWatchlist) Icons.Rounded.BookmarkRemove else Icons.Rounded.Add,
+                                label = if (state.isInWatchlist) "Saved" else "+ Library",
+                                icon = if (state.isInWatchlist) Icons.Rounded.Bookmark else Icons.Rounded.Add,
                                 selected = state.isInWatchlist,
                                 onClick = {
                                     onToggleWatchlist(
@@ -518,7 +540,7 @@ fun HubDetailScreen(
                                 activeEpisode?.title
                             )
                         },
-                        onOrder = if (ranked.stream.infoHash.isNotBlank()) {
+                        onOrder = if (ranked.stream.infoHash.isNotBlank() && !isLikelyCachedOrDirect(ranked)) {
                             { onOrderUncachedStream(ranked) }
                         } else null
                     )
@@ -587,7 +609,10 @@ fun HubDetailScreen(
                                 textColor = HubTokens.TextSecondary
                             )
                         }
-                        LazyRow(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                        LazyRow(
+                            horizontalArrangement = Arrangement.spacedBy(16.dp),
+                            contentPadding = PaddingValues(vertical = 10.dp)
+                        ) {
                             items(
                                 collectionInfo.parts,
                                 key = { "col_${it.mediaType}_${it.tmdbId}" }
@@ -662,7 +687,10 @@ fun HubDetailScreen(
                             fontSize = 18.sp,
                             fontWeight = FontWeight.SemiBold
                         )
-                        LazyRow(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                        LazyRow(
+                            horizontalArrangement = Arrangement.spacedBy(16.dp),
+                            contentPadding = PaddingValues(vertical = 10.dp)
+                        ) {
                             items(similarList, key = { "${it.mediaType}_${it.tmdbId}" }) { sim ->
                                 HubPosterCard(
                                     title = sim.title,
@@ -687,12 +715,6 @@ fun HubDetailScreen(
                 isOnRadar = state.isOnRadar,
                 showQueueBestToRd = firstOrderableStream != null && (state.uncachedOrderAvailable || !state.errorMessage.isNullOrBlank()),
                 isOrderingStream = state.isOrderingStream,
-                showChooseVersion = !showSources && hasConfiguredAddons,
-                onChooseVersion = {
-                    showMoreModal = false
-                    showSources = true
-                    pendingSourceFocus = true
-                },
                 onCatchMeUp = {
                     showMoreModal = false
                     onRequestRecap(
@@ -805,8 +827,6 @@ private fun MoreActionsModal(
     isOnRadar: Boolean,
     showQueueBestToRd: Boolean,
     isOrderingStream: Boolean,
-    showChooseVersion: Boolean = false,
-    onChooseVersion: () -> Unit = {},
     onCatchMeUp: () -> Unit,
     onExplainEnding: () -> Unit,
     onPreloadToHomeServer: (() -> Unit)? = null,
@@ -867,17 +887,6 @@ private fun MoreActionsModal(
 
             Spacer(modifier = Modifier.height(2.dp))
 
-            if (showChooseVersion) {
-                MoreActionRow(
-                    label = "Choose Version",
-                    subtitle = "Pick a specific quality, HDR format, or file size",
-                    icon = Icons.Rounded.HighQuality,
-                    iconTint = Color.White,
-                    onClick = onChooseVersion,
-                    modifier = Modifier.focusRequester(firstItemFocus)
-                )
-            }
-
             if (hasOpenAiKey) {
                 MoreActionRow(
                     label = "Catch Me Up",
@@ -885,7 +894,7 @@ private fun MoreActionsModal(
                     icon = Icons.Rounded.AutoAwesome,
                     iconTint = HubTokens.AccentWarn,
                     onClick = onCatchMeUp,
-                    modifier = if (!showChooseVersion) Modifier.focusRequester(firstItemFocus) else Modifier
+                    modifier = Modifier.focusRequester(firstItemFocus)
                 )
                 MoreActionRow(
                     label = "Explain Ending",
@@ -1514,15 +1523,15 @@ private fun StreamRowCard(
                     )
                 }
             }
-            if (cleanFileLine.isNotBlank() && (focused || isBestMatch)) {
-                Text(
-                    text = cleanFileLine,
-                    color = palette.textMuted,
-                    fontSize = 12.sp,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-            }
+            Text(
+                text = cleanFileLine.ifBlank { " " },
+                color = if (focused || isBestMatch) palette.textMuted else palette.textMuted.copy(alpha = 0.65f),
+                fontSize = 12.sp,
+                lineHeight = 16.sp,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.height(16.dp)
+            )
         }
         Spacer(modifier = Modifier.width(16.dp))
         Row(

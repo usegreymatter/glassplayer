@@ -14,6 +14,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -44,6 +45,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.zIndex
 import coil3.compose.AsyncImage
 import com.glassplayer.tv.hub.data.AppUpdateInfo
 import com.glassplayer.tv.hub.data.MediaItemMeta
@@ -53,6 +55,7 @@ import com.glassplayer.tv.hub.data.StreamingProvider
 import com.glassplayer.tv.hub.data.UserProfile
 import com.glassplayer.tv.hub.data.WatchProgressEntry
 import com.glassplayer.tv.hub.data.WatchlistItem
+import com.glassplayer.tv.hub.data.tmdbImageUrl
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import java.util.Locale
@@ -153,17 +156,17 @@ fun HubHomeScreen(
         }
     }
 
-    // 350ms debounced Hero Spotlight on focus change
+    // 130ms debounced Hero Spotlight on focus change
     LaunchedEffect(pendingHero) {
         val target = pendingHero ?: return@LaunchedEffect
-        delay(350)
+        delay(130)
         onHeroDebouncedFocus(target)
     }
 
     // Only auto-focus top element on fresh Home entry at scroll position 0 (preserves scroll/focus on Back from Detail)
     LaunchedEffect(Unit) {
         if (listState.firstVisibleItemIndex == 0 && listState.firstVisibleItemScrollOffset == 0) {
-            val needsSetupNow = !state.credentials.hasTmdbKey || !state.credentials.hasRdAuth
+            val needsSetupNow = !state.credentials.hasRdAuth || state.credentials.scraperBaseUrls.isEmpty()
             runCatching {
                 if (needsSetupNow) initialFocus.requestFocus() else topNavFocus.requestFocus()
             }
@@ -207,7 +210,7 @@ fun HubHomeScreen(
         // Full-bleed Hero Backdrop (top ~60% with TopCenter framing so heads are never cropped)
         Crossfade(
             targetState = heroBackdropUrl,
-            animationSpec = tween(420),
+            animationSpec = tween(200),
             label = "hero_backdrop",
             modifier = Modifier
                 .fillMaxWidth()
@@ -270,46 +273,16 @@ fun HubHomeScreen(
             else -> activeProfile.name
         }
 
-        Row(modifier = Modifier.fillMaxSize()) {
-            // Collapsible Left Icon Rail (Default — press Left from any row to jump here in 1 click)
-            if (isLeftRail) {
-                HomeLeftIconRail(
-                    activeMediaType = state.providerMediaType,
-                    profileLabel = profileLabel,
-                    isKidsProfile = activeProfile?.isKids == true,
-                    homeFocusRequester = topNavFocus,
-                    onSearch = onNavigateSearch,
-                    onHome = {
-                        pendingHero = null
-                        if (state.providerMediaType != "all") {
-                            onSelectProviderMediaType("all")
-                        } else {
-                            onRefresh()
-                        }
-                        coroutineScope.launch { listState.animateScrollToItem(0) }
-                    },
-                    onMovies = {
-                        pendingHero = null
-                        onSelectProviderMediaType("movie")
-                        coroutineScope.launch { listState.animateScrollToItem(0) }
-                    },
-                    onTv = {
-                        pendingHero = null
-                        onSelectProviderMediaType("tv")
-                        coroutineScope.launch { listState.animateScrollToItem(0) }
-                    },
-                    onLibrary = onOpenLibrary,
-                    onSettings = onNavigateSettings,
-                    onProfiles = onNavigateProfiles
-                )
-            }
-
-            Box(modifier = Modifier.weight(1f).fillMaxHeight()) {
-                LazyColumn(
-                    state = listState,
-                    modifier = Modifier.fillMaxSize(),
-                    contentPadding = PaddingValues(top = if (isLeftRail) 18.dp else 76.dp, bottom = 36.dp)
-                ) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(start = if (isLeftRail) 68.dp else 0.dp)
+        ) {
+            LazyColumn(
+                state = listState,
+                modifier = Modifier.fillMaxSize(),
+                contentPadding = PaddingValues(top = if (isLeftRail) 18.dp else 76.dp, bottom = 36.dp)
+            ) {
 
             // 1b. Subtle Dismissible Update Available Pill + RD Expiry Amber Banner
             val showUpdateBanner = availableUpdate != null && !updateDismissed
@@ -319,7 +292,7 @@ fun HubHomeScreen(
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(horizontal = 48.dp, vertical = 4.dp)
+                            .padding(horizontal = horizontalInset, vertical = 4.dp)
                             .clip(RoundedCornerShape(14.dp))
                             .background(Color(0xCC111D2B))
                             .border(1.dp, HubTokens.AccentSuccess.copy(alpha = 0.55f), RoundedCornerShape(14.dp))
@@ -382,7 +355,7 @@ fun HubHomeScreen(
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(horizontal = 48.dp, vertical = 4.dp)
+                            .padding(horizontal = horizontalInset, vertical = 4.dp)
                             .clip(RoundedCornerShape(14.dp))
                             .background(Color(0xCC261D0D))
                             .border(1.dp, HubTokens.AccentWarn.copy(alpha = 0.7f), RoundedCornerShape(14.dp))
@@ -457,7 +430,7 @@ fun HubHomeScreen(
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(horizontal = 48.dp, vertical = 8.dp)
+                            .padding(horizontal = horizontalInset, vertical = 8.dp)
                             .clip(RoundedCornerShape(14.dp))
                             .background(if (state.isOfflineCache) Color(0xCC181E2B) else Color(0xCC241216))
                             .border(
@@ -495,7 +468,7 @@ fun HubHomeScreen(
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(horizontal = 48.dp, vertical = 8.dp),
+                            .padding(horizontal = horizontalInset, vertical = 8.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.SpaceBetween
                     ) {
@@ -532,7 +505,7 @@ fun HubHomeScreen(
                         }
                     }
                     LazyRow(
-                        contentPadding = PaddingValues(horizontal = 48.dp),
+                        contentPadding = PaddingValues(horizontal = horizontalInset, vertical = 10.dp),
                         horizontalArrangement = Arrangement.spacedBy(18.dp)
                     ) {
                         items(readyRadarItems, key = { "radar_${it.mediaType}_${it.tmdbId}" }) { item ->
@@ -575,12 +548,12 @@ fun HubHomeScreen(
                         trailing = "Hold OK for options"
                     )
                     LazyRow(
-                        contentPadding = PaddingValues(horizontal = horizontalInset),
+                        contentPadding = PaddingValues(horizontal = horizontalInset, vertical = 10.dp),
                         horizontalArrangement = Arrangement.spacedBy(18.dp)
                     ) {
-                        items(state.continueWatching, key = { it.storageKey }) { entry ->
-                            val posterUrl = remember(entry.posterPath) {
-                                com.glassplayer.tv.hub.data.tmdbImageUrl(entry.posterPath, "w342")
+                        itemsIndexed(state.continueWatching, key = { _, it -> it.storageKey }) { index, entry ->
+                            val cardArtworkUrl = remember(entry.backdropPath, entry.posterPath) {
+                                tmdbImageUrl(entry.backdropPath, "w780") ?: tmdbImageUrl(entry.posterPath, "w342")
                             }
                             val sub = remember(entry.season, entry.episode, entry.progressPercent) {
                                 if (entry.season != null && entry.episode != null) {
@@ -605,15 +578,27 @@ fun HubHomeScreen(
                             HubPosterCard(
                                 title = entry.title,
                                 subtitle = sub,
-                                posterUrl = posterUrl,
+                                posterUrl = cardArtworkUrl,
                                 badge = newEpBadge ?: if (entry.mediaType.equals("tv", true)) "TV" else null,
                                 badgeTint = if (newEpBadge != null) Color(0xE61F2A12) else Color(0xCC0D1017),
                                 badgeBorderTint = if (newEpBadge != null) HubTokens.AccentWarn.copy(alpha = 0.9f) else Color(0x66FFFFFF),
                                 badgeTextColor = if (newEpBadge != null) HubTokens.AccentWarn else Color.White,
                                 progressFraction = entry.progressPercent / 100f,
+                                width = 236.dp,
+                                height = 133.dp,
                                 onClick = { onResumeWatching(entry) },
                                 onLongClick = { quickMenuItem = entryMeta },
-                                onFocused = { pendingHero = entryMeta }
+                                onFocused = {
+                                    pendingHero = entryMeta
+                                    prefetchBackdrop(
+                                        context,
+                                        tmdbImageUrl(state.continueWatching.getOrNull(index + 1)?.backdropPath, "w780")
+                                    )
+                                    prefetchBackdrop(
+                                        context,
+                                        tmdbImageUrl(state.continueWatching.getOrNull(index - 1)?.backdropPath, "w780")
+                                    )
+                                }
                             )
                         }
                     }
@@ -629,10 +614,10 @@ fun HubHomeScreen(
                         trailing = "${watchlist.size} saved · Hold OK to remove"
                     )
                     LazyRow(
-                        contentPadding = PaddingValues(horizontal = horizontalInset),
+                        contentPadding = PaddingValues(horizontal = horizontalInset, vertical = 10.dp),
                         horizontalArrangement = Arrangement.spacedBy(18.dp)
                     ) {
-                        items(watchlist, key = { "${it.mediaType}_${it.tmdbId}" }) { item ->
+                        itemsIndexed(watchlist, key = { _, it -> "${it.mediaType}_${it.tmdbId}" }) { index, item ->
                             val meta = remember(item.tmdbId, item.mediaType, item.title, item.year, item.posterPath) {
                                 MediaItemMeta(
                                     tmdbId = item.tmdbId,
@@ -655,7 +640,21 @@ fun HubHomeScreen(
                                 badgeTextColor = if (newEpBadge != null) HubTokens.AccentWarn else Color.White,
                                 onClick = { onOpenDetails(meta) },
                                 onLongClick = { quickMenuItem = meta },
-                                onFocused = { pendingHero = meta }
+                                onFocused = {
+                                    pendingHero = meta
+                                    val nextWl = watchlist.getOrNull(index + 1)
+                                    val prevWl = watchlist.getOrNull(index - 1)
+                                    val nextBackdrop = nextWl?.let { w ->
+                                        state.trendingMovies.firstOrNull { it.tmdbId == w.tmdbId }?.backdropUrl("w780")
+                                            ?: state.trendingShows.firstOrNull { it.tmdbId == w.tmdbId }?.backdropUrl("w780")
+                                    }
+                                    val prevBackdrop = prevWl?.let { w ->
+                                        state.trendingMovies.firstOrNull { it.tmdbId == w.tmdbId }?.backdropUrl("w780")
+                                            ?: state.trendingShows.firstOrNull { it.tmdbId == w.tmdbId }?.backdropUrl("w780")
+                                    }
+                                    prefetchBackdrop(context, nextBackdrop)
+                                    prefetchBackdrop(context, prevBackdrop)
+                                }
                             )
                         }
                     }
@@ -833,6 +832,42 @@ fun HubHomeScreen(
                 }
             }
         }
+
+        // Collapsible Left Icon Rail overlaid on top of content (zero layout reflow on expand/collapse)
+        if (isLeftRail) {
+            HomeLeftIconRail(
+                activeMediaType = state.providerMediaType,
+                profileLabel = profileLabel,
+                isKidsProfile = activeProfile?.isKids == true,
+                homeFocusRequester = topNavFocus,
+                onSearch = onNavigateSearch,
+                onVoice = onVoiceClick,
+                onHome = {
+                    pendingHero = null
+                    if (state.providerMediaType != "all") {
+                        onSelectProviderMediaType("all")
+                    } else {
+                        onRefresh()
+                    }
+                    coroutineScope.launch { listState.animateScrollToItem(0) }
+                },
+                onMovies = {
+                    pendingHero = null
+                    onSelectProviderMediaType("movie")
+                    coroutineScope.launch { listState.animateScrollToItem(0) }
+                },
+                onTv = {
+                    pendingHero = null
+                    onSelectProviderMediaType("tv")
+                    coroutineScope.launch { listState.animateScrollToItem(0) }
+                },
+                onLibrary = onOpenLibrary,
+                onSettings = onNavigateSettings,
+                onProfiles = onNavigateProfiles,
+                modifier = Modifier
+                    .align(Alignment.CenterStart)
+                    .zIndex(3f)
+            )
         }
 
         // Surprise Me Pick Modal
@@ -872,6 +907,10 @@ fun HubHomeScreen(
                     null
                 },
                 onMarkWatched = { onMarkWatched(activeMeta) },
+                onOpenDetails = {
+                    onOpenDetails(activeMeta)
+                    quickMenuItem = null
+                },
                 onDismiss = { quickMenuItem = null }
             )
         }
@@ -908,7 +947,7 @@ private fun SurprisePickModal(
     val context = LocalContext.current
     val backdropRequest = rememberOptimizedImageRequest(
         context = context,
-        url = pick.backdropUrl("w1280") ?: pick.posterUrl("w342"),
+        url = pick.backdropUrl("w780") ?: pick.posterUrl("w342"),
         widthDp = 680.dp,
         heightDp = 240.dp,
         highQuality = true
@@ -1051,12 +1090,14 @@ private fun HomeLeftIconRail(
     isKidsProfile: Boolean,
     homeFocusRequester: FocusRequester,
     onSearch: () -> Unit,
+    onVoice: () -> Unit,
     onHome: () -> Unit,
     onMovies: () -> Unit,
     onTv: () -> Unit,
     onLibrary: () -> Unit,
     onSettings: () -> Unit,
-    onProfiles: () -> Unit
+    onProfiles: () -> Unit,
+    modifier: Modifier = Modifier
 ) {
     val palette = hubThemePalette(LocalHubThemeMode.current)
     var railExpanded by remember { mutableStateOf(false) }
@@ -1066,69 +1107,105 @@ private fun HomeLeftIconRail(
         label = "left_rail_width"
     )
 
-    Column(
-        modifier = Modifier
+    Box(
+        modifier = modifier
             .width(railWidth)
             .fillMaxHeight()
-            .background(palette.canvas.copy(alpha = if (railExpanded) 0.96f else 0.78f))
+            .background(
+                if (railExpanded) {
+                    Brush.horizontalGradient(
+                        0.0f to palette.canvas.copy(alpha = 0.98f),
+                        0.85f to palette.canvas.copy(alpha = 0.94f),
+                        1.0f to palette.canvas.copy(alpha = 0.84f)
+                    )
+                } else {
+                    Brush.horizontalGradient(
+                        listOf(
+                            palette.canvas.copy(alpha = 0.80f),
+                            palette.canvas.copy(alpha = 0.74f)
+                        )
+                    )
+                }
+            )
             .onFocusChanged { state -> railExpanded = state.hasFocus }
-            .padding(horizontal = 10.dp, vertical = 22.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp),
-        horizontalAlignment = if (railExpanded) Alignment.Start else Alignment.CenterHorizontally
     ) {
-        HomeRailNavItem(
-            icon = Icons.Rounded.Search,
-            label = "Search",
-            selected = false,
-            expanded = railExpanded,
-            onClick = onSearch
-        )
-        HomeRailNavItem(
-            icon = Icons.Rounded.Home,
-            label = "Home",
-            selected = activeMediaType == "all",
-            expanded = railExpanded,
-            onClick = onHome,
-            modifier = Modifier.focusRequester(homeFocusRequester)
-        )
-        HomeRailNavItem(
-            icon = Icons.Rounded.Movie,
-            label = "Movies",
-            selected = activeMediaType == "movie",
-            expanded = railExpanded,
-            onClick = onMovies
-        )
-        HomeRailNavItem(
-            icon = Icons.Rounded.Tv,
-            label = "TV Shows",
-            selected = activeMediaType == "tv",
-            expanded = railExpanded,
-            onClick = onTv
-        )
-        HomeRailNavItem(
-            icon = Icons.Rounded.VideoLibrary,
-            label = "Library",
-            selected = false,
-            expanded = railExpanded,
-            onClick = onLibrary
-        )
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(horizontal = 10.dp, vertical = 22.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+            horizontalAlignment = if (railExpanded) Alignment.Start else Alignment.CenterHorizontally
+        ) {
+            HomeRailNavItem(
+                icon = Icons.Rounded.Search,
+                label = "Search",
+                selected = false,
+                expanded = railExpanded,
+                onClick = onSearch
+            )
+            HomeRailNavItem(
+                icon = Icons.Rounded.Mic,
+                label = "Voice",
+                selected = false,
+                expanded = railExpanded,
+                onClick = onVoice
+            )
+            HomeRailNavItem(
+                icon = Icons.Rounded.Home,
+                label = "Home",
+                selected = activeMediaType == "all",
+                expanded = railExpanded,
+                onClick = onHome,
+                modifier = Modifier.focusRequester(homeFocusRequester)
+            )
+            HomeRailNavItem(
+                icon = Icons.Rounded.Movie,
+                label = "Movies",
+                selected = activeMediaType == "movie",
+                expanded = railExpanded,
+                onClick = onMovies
+            )
+            HomeRailNavItem(
+                icon = Icons.Rounded.Tv,
+                label = "TV Shows",
+                selected = activeMediaType == "tv",
+                expanded = railExpanded,
+                onClick = onTv
+            )
+            HomeRailNavItem(
+                icon = Icons.Rounded.VideoLibrary,
+                label = "Library",
+                selected = false,
+                expanded = railExpanded,
+                onClick = onLibrary
+            )
 
-        Spacer(modifier = Modifier.weight(1f))
+            Spacer(modifier = Modifier.weight(1f))
 
-        HomeRailNavItem(
-            icon = Icons.Rounded.Settings,
-            label = "Settings",
-            selected = false,
-            expanded = railExpanded,
-            onClick = onSettings
-        )
-        HomeRailNavItem(
-            icon = if (isKidsProfile) Icons.Rounded.ChildCare else Icons.Rounded.Person,
-            label = profileLabel,
-            selected = false,
-            expanded = railExpanded,
-            onClick = onProfiles
-        )
+            HomeRailNavItem(
+                icon = Icons.Rounded.Settings,
+                label = "Settings",
+                selected = false,
+                expanded = railExpanded,
+                onClick = onSettings
+            )
+            HomeRailNavItem(
+                icon = if (isKidsProfile) Icons.Rounded.ChildCare else Icons.Rounded.Person,
+                label = profileLabel,
+                selected = false,
+                expanded = railExpanded,
+                onClick = onProfiles
+            )
+        }
+        if (railExpanded) {
+            Box(
+                modifier = Modifier
+                    .align(Alignment.CenterEnd)
+                    .width(1.dp)
+                    .fillMaxHeight()
+                    .background(palette.borderSubtle)
+            )
+        }
     }
 }
 
@@ -1254,10 +1331,12 @@ private fun SetupOnboardingCard(
     onOpenSettings: () -> Unit,
     ctaFocusRequester: FocusRequester
 ) {
+    val isLeftRail = LocalHubHomeLayout.current == HubHomeLayout.LEFT_RAIL
+    val horizontalInset = if (isLeftRail) 32.dp else 48.dp
     val completedCount = (if (hasRd) 1 else 0) + (if (hasAddon) 1 else 0)
     Column(
         modifier = Modifier
-            .padding(horizontal = 48.dp, vertical = 14.dp)
+            .padding(horizontal = horizontalInset, vertical = 14.dp)
             .fillMaxWidth(0.78f)
             .clip(RoundedCornerShape(22.dp))
             .background(HubTokens.GlassFill)
@@ -1438,14 +1517,15 @@ private fun MediaPosterRail(
         }
     }
 
+    val context = LocalContext.current
     val isLeftRail = LocalHubHomeLayout.current == HubHomeLayout.LEFT_RAIL
     LazyRow(
         state = rowState,
-        contentPadding = PaddingValues(horizontal = if (isLeftRail) 32.dp else 48.dp),
+        contentPadding = PaddingValues(horizontal = if (isLeftRail) 32.dp else 48.dp, vertical = 10.dp),
         horizontalArrangement = Arrangement.spacedBy(18.dp),
         verticalAlignment = Alignment.Top
     ) {
-        items(items, key = { "${it.mediaType}_${it.tmdbId}" }) { item ->
+        itemsIndexed(items, key = { _, it -> "${it.mediaType}_${it.tmdbId}" }) { index, item ->
             val sub = remember(item.year, item.rating) {
                 listOfNotNull(
                     item.year?.toString(),
@@ -1459,7 +1539,11 @@ private fun MediaPosterRail(
                 badge = if (item.isTv) "TV" else null,
                 onClick = { onItemClick(item) },
                 onLongClick = onItemLongClick?.let { cb -> { cb(item) } },
-                onFocused = { onItemFocused(item) }
+                onFocused = {
+                    onItemFocused(item)
+                    prefetchBackdrop(context, items.getOrNull(index + 1)?.backdropUrl("w780"))
+                    prefetchBackdrop(context, items.getOrNull(index - 1)?.backdropUrl("w780"))
+                }
             )
         }
         if (isLoadingMore) {

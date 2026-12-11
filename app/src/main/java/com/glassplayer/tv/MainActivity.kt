@@ -696,7 +696,7 @@ class MainActivity : ComponentActivity() {
                 )
             }
         }
-        DisposableEffect(hubSession) {
+        DisposableEffect(request) {
             onDispose {
                 activeHubViewModel?.triggerSmartLights("stop", hubSession?.request?.title ?: request.title)
             }
@@ -899,8 +899,8 @@ class MainActivity : ComponentActivity() {
         }
 
         // If launched with a pending voice scene query ("Play Interstellar docking scene"), resolve once duration is ready
-        var pendingSceneTriggered by remember(hubSession) { mutableStateOf(false) }
-        LaunchedEffect(hubSession, uiState.durationSec, uiState.chapters, aiChapters) {
+        var pendingSceneTriggered by remember(request) { mutableStateOf(false) }
+        LaunchedEffect(request, uiState.durationSec, uiState.chapters, aiChapters) {
             if (!pendingSceneTriggered &&
                 hubSession?.pendingSceneQuery != null &&
                 uiState.durationSec > 10.0

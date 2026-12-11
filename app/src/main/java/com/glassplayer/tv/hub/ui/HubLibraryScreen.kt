@@ -18,6 +18,7 @@ import androidx.compose.material.icons.rounded.BookmarkRemove
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.DeleteOutline
+import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.VideoLibrary
 import androidx.compose.material3.Icon
@@ -48,8 +49,8 @@ import com.glassplayer.tv.hub.data.MediaItemMeta
 import java.util.Locale
 
 private enum class LibraryFilter(val label: String) {
-    ALL("All Saved"),
-    CONTINUE_WATCHING("Continue Watching"),
+    ALL("All"),
+    CONTINUE_WATCHING("Continue"),
     MOVIES("Movies"),
     TV_SHOWS("TV Shows")
 }
@@ -89,6 +90,7 @@ fun HubLibraryScreen(
     var selectedFilter by remember { mutableStateOf(LibraryFilter.ALL) }
     var selectedSort by remember { mutableStateOf(LibrarySort.RECENT) }
     var quickMenuItem by remember { mutableStateOf<MediaItemMeta?>(null) }
+    var hadQuickMenu by remember { mutableStateOf(false) }
 
     val gridState = rememberLazyGridState()
     val firstPosterFocus = remember { FocusRequester() }
@@ -131,6 +133,19 @@ fun HubLibraryScreen(
 
     LaunchedEffect(selectedFilter, selectedSort) {
         gridState.scrollToItem(0)
+    }
+
+    LaunchedEffect(quickMenuItem) {
+        if (quickMenuItem != null) {
+            hadQuickMenu = true
+        } else if (hadQuickMenu) {
+            hadQuickMenu = false
+            if (displayedItems.isNotEmpty()) {
+                runCatching { firstPosterFocus.requestFocus() }
+            } else {
+                runCatching { firstFilterFocus.requestFocus() }
+            }
+        }
     }
 
     BackHandler(enabled = quickMenuItem == null, onBack = onBack)
@@ -241,7 +256,7 @@ fun HubLibraryScreen(
                 ) {
                     val columns = adaptiveGridColumns(maxWidth.value.toInt())
                     val spacing = 18.dp
-                    val cardWidth = ((maxWidth - spacing * (columns - 1)) / columns).coerceIn(96.dp, 180.dp)
+                    val cardWidth = ((maxWidth - 16.dp - spacing * (columns - 1)) / columns).coerceIn(96.dp, 180.dp)
                     val cardHeight = cardWidth * 1.45f
 
                     LazyVerticalGrid(
@@ -250,7 +265,7 @@ fun HubLibraryScreen(
                         modifier = Modifier.fillMaxSize(),
                         horizontalArrangement = Arrangement.spacedBy(spacing),
                         verticalArrangement = Arrangement.spacedBy(22.dp),
-                        contentPadding = PaddingValues(bottom = 32.dp)
+                        contentPadding = PaddingValues(start = 8.dp, end = 8.dp, top = 10.dp, bottom = 32.dp)
                     ) {
                         itemsIndexed(
                             items = displayedItems,
@@ -300,6 +315,10 @@ fun HubLibraryScreen(
                 isInWatchlist = isInWl,
                 isInContinueWatching = isInCw,
                 onPlay = { onPlayItem(activeMeta) },
+                onOpenDetails = {
+                    onOpenItem(activeMeta)
+                    quickMenuItem = null
+                },
                 onToggleWatchlist = { onToggleWatchlist(activeMeta) },
                 onRemoveContinueWatching = if (isInCw) {
                     { onRemoveContinueWatching(activeMeta) }
@@ -327,7 +346,8 @@ internal fun PosterQuickMenuModal(
     onToggleWatchlist: () -> Unit,
     onRemoveContinueWatching: (() -> Unit)? = null,
     onMarkWatched: () -> Unit,
-    onDismiss: () -> Unit
+    onDismiss: () -> Unit,
+    onOpenDetails: (() -> Unit)? = null
 ) {
     val palette = hubThemePalette(LocalHubThemeMode.current)
     val successColor = if (palette.isLight) Color(0xFF15803D) else HubTokens.AccentSuccess
@@ -414,6 +434,18 @@ internal fun PosterQuickMenuModal(
                 },
                 modifier = Modifier.focusRequester(playFocus)
             )
+
+            if (onOpenDetails != null) {
+                QuickMenuActionRow(
+                    label = "Open Details",
+                    icon = Icons.Rounded.Info,
+                    accentColor = palette.textPrimary,
+                    onClick = {
+                        onDismiss()
+                        onOpenDetails()
+                    }
+                )
+            }
 
             QuickMenuActionRow(
                 label = if (isInWatchlist) "Remove from Library" else "Add to Library",

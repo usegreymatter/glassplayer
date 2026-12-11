@@ -6,6 +6,7 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -25,7 +26,6 @@ import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.composed
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
@@ -48,11 +48,14 @@ import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
+import coil3.SingletonImageLoader
 import coil3.compose.AsyncImage
 import coil3.request.CachePolicy
 import coil3.request.ImageRequest
 import coil3.request.allowRgb565
 import coil3.request.crossfade
+import coil3.size.Precision
+import coil3.size.Scale
 import com.google.zxing.BarcodeFormat
 import com.google.zxing.EncodeHintType
 import com.google.zxing.qrcode.QRCodeWriter
@@ -238,18 +241,23 @@ fun HubGlassPill(
 ) {
     val palette = hubThemePalette(LocalHubThemeMode.current)
     var focused by remember { mutableStateOf(false) }
+    val scale by animateFloatAsState(
+        targetValue = if (focused) 1.04f else 1.0f,
+        animationSpec = tween(100),
+        label = "pill_focus_scale"
+    )
 
-    val useSolidInverted = focused || primary
     val bg = when {
         focused -> palette.focusFill
-        primary -> palette.focusFill.copy(alpha = 0.92f)
+        primary -> palette.pillSelectedFill
         borderless && selected -> palette.pillSelectedFill
         borderless -> Color.Transparent
         selected -> palette.pillSelectedFill
         else -> palette.pillFill
     }
     val contentColor = when {
-        useSolidInverted -> palette.focusText
+        focused -> palette.focusText
+        primary -> palette.textPrimary
         selected -> palette.textPrimary
         borderless -> palette.textMuted
         else -> palette.textPrimary
@@ -257,19 +265,24 @@ fun HubGlassPill(
     val borderColor = when {
         focused -> palette.focusFill
         accentBorder != null -> accentBorder
+        primary -> palette.accent
         borderless -> Color.Transparent
-        primary -> Color.Transparent
         selected -> palette.textPrimary.copy(alpha = 0.45f)
         else -> palette.borderSubtle
     }
     val borderWidth = when {
         focused -> 2.dp
+        primary -> 1.5.dp
         borderColor == Color.Transparent -> 0.dp
         else -> 1.dp
     }
 
     Row(
         modifier = modifier
+            .graphicsLayer {
+                scaleX = scale
+                scaleY = scale
+            }
             .clip(RoundedCornerShape(999.dp))
             .background(bg)
             .then(
@@ -336,8 +349,8 @@ fun HubBadge(
 
 /**
  * Builds a PowerVR-friendly Coil 3 ImageRequest pinned to exact target pixel dimensions.
- * When [highQuality] is true (e.g. Hero / Detail 4K backdrops), uses ARGB_8888 (`allowRgb565(false)`)
- * to prevent gradient banding and ensures at least 1280x720 resolution for landscape backdrops.
+ * Caps landscape / w780 backdrops to 960x540 with RGB_565 (except transparent PNGs / w300 logos)
+ * to keep backdrop RAM around ~0.7-1.0 MB while matching [prefetchBackdrop] cache keys.
  */
 @Composable
 fun rememberOptimizedImageRequest(
@@ -351,20 +364,46 @@ fun rememberOptimizedImageRequest(
     val density = LocalDensity.current
     val rawWidthPx = with(density) { widthDp.roundToPx().coerceAtLeast(1) }
     val rawHeightPx = with(density) { heightDp.roundToPx().coerceAtLeast(1) }
-    val widthPx = if (highQuality && rawWidthPx >= rawHeightPx) maxOf(rawWidthPx, 960) else rawWidthPx
-    val heightPx = if (highQuality && rawWidthPx >= rawHeightPx) maxOf(rawHeightPx, 540) else rawHeightPx
-    return remember(context, url, widthPx, heightPx, highQuality, crossfadeMs) {
+    val isBackdrop = url?.contains("/w780/") == true || (highQuality && rawWidthPx >= rawHeightPx)
+    val widthPx = if (isBackdrop) rawWidthPx.coerceAtMost(960) else rawWidthPx
+    val heightPx = if (isBackdrop) rawHeightPx.coerceAtMost(540) else rawHeightPx
+    val isTransparentLogo = url?.let {
+        it.endsWith(".png", ignoreCase = true) || it.contains("/w300/")
+    } ?: false
+    val useRgb565 = !isTransparentLogo && (isBackdrop || !highQuality)
+    return remember(context, url, widthPx, heightPx, useRgb565, crossfadeMs) {
         url?.takeIf { it.isNotBlank() }?.let { validUrl ->
             ImageRequest.Builder(context)
                 .data(validUrl)
                 .size(widthPx, heightPx)
-                .allowRgb565(!highQuality)
+                .precision(Precision.INEXACT)
+                .scale(Scale.FILL)
+                .allowRgb565(useRgb565)
                 .crossfade(crossfadeMs)
                 .memoryCachePolicy(CachePolicy.ENABLED)
                 .diskCachePolicy(CachePolicy.ENABLED)
                 .build()
         }
     }
+}
+
+/**
+ * Prefetches a w780 backdrop into Coil's memory/disk cache at the exact 960x540 RGB_565 decode
+ * geometry used by Hero/Card views so stepping left/right on Home hits memory cache at 0 ms.
+ */
+fun prefetchBackdrop(context: Context, backdropUrl: String?) {
+    val validUrl = backdropUrl?.takeIf { it.isNotBlank() } ?: return
+    val isTransparent = validUrl.endsWith(".png", ignoreCase = true) || validUrl.contains("/w300/")
+    val request = ImageRequest.Builder(context)
+        .data(validUrl)
+        .size(960, 540)
+        .precision(Precision.INEXACT)
+        .scale(Scale.FILL)
+        .allowRgb565(!isTransparent)
+        .memoryCachePolicy(CachePolicy.ENABLED)
+        .diskCachePolicy(CachePolicy.ENABLED)
+        .build()
+    SingletonImageLoader.get(context).enqueue(request)
 }
 
 /**
@@ -504,10 +543,10 @@ fun HubPosterCard(
     val palette = hubThemePalette(LocalHubThemeMode.current)
     var focused by remember { mutableStateOf(false) }
     val scale by animateFloatAsState(
-        targetValue = if (focused) 1.07f else 1.0f,
+        targetValue = if (focused) 1.06f else 1.0f,
         animationSpec = spring(
             dampingRatio = Spring.DampingRatioNoBouncy,
-            stiffness = Spring.StiffnessMediumLow
+            stiffness = Spring.StiffnessMediumHigh
         ),
         label = "poster_focus_scale"
     )
@@ -533,18 +572,6 @@ fun HubPosterCard(
             modifier = Modifier
                 .fillMaxWidth()
                 .height(height)
-                .then(
-                    if (focused) {
-                        Modifier.shadow(
-                            elevation = 16.dp,
-                            shape = RoundedCornerShape(14.dp),
-                            ambientColor = Color.White.copy(alpha = 0.28f),
-                            spotColor = Color.White.copy(alpha = 0.36f)
-                        )
-                    } else {
-                        Modifier
-                    }
-                )
                 .clip(RoundedCornerShape(14.dp))
                 .background(palette.surface)
                 .border(

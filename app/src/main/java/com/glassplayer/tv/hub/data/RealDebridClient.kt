@@ -521,8 +521,14 @@ class RealDebridClient(
                     } else {
                         selectFiles(torrentId, emptyList())
                     }
-                    delay(350)
+                    delay(120)
                     info = getTorrentInfo(torrentId)
+                    if (info.status.equals("waiting_files_selection", ignoreCase = true) ||
+                        info.status.equals("queued", ignoreCase = true)
+                    ) {
+                        delay(250)
+                        info = getTorrentInfo(torrentId)
+                    }
                 }
 
                 // Cached torrents transition immediately to "downloaded" with non-empty links

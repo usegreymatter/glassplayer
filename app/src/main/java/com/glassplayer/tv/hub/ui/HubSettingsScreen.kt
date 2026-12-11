@@ -26,6 +26,11 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -254,7 +259,18 @@ fun HubSettingsScreen(
                                 category = category,
                                 selected = selectedCategory == category,
                                 modifier = Modifier
-                                    .focusRequester(sidebarRequesters.getValue(category)),
+                                    .focusRequester(sidebarRequesters.getValue(category))
+                                    .onPreviewKeyEvent { keyEvent ->
+                                        if (category == SettingsCategory.SETUP_QR &&
+                                            selectedCategory == category &&
+                                            keyEvent.type == KeyEventType.KeyDown &&
+                                            keyEvent.key == Key.DirectionRight
+                                        ) {
+                                            runCatching { setupFirstFocus.requestFocus() }.isSuccess
+                                        } else {
+                                            false
+                                        }
+                                    },
                                 onFocused = { selectedCategory = category },
                                 onClick = {
                                     selectedCategory = category
@@ -289,7 +305,9 @@ fun HubSettingsScreen(
                             state = state,
                             creds = creds,
                             firstFocusRequester = setupFirstFocus,
-                            leftSidebarFocus = activeSidebarFocus
+                            leftSidebarFocus = activeSidebarFocus,
+                            onDone = onBack,
+                            onRefreshQr = onStartLanServer
                         )
 
                         SettingsCategory.PROFILES_PIN -> ProfilesPinPane(
@@ -466,7 +484,9 @@ private fun SetupQrPane(
     state: HubSettingsUiState,
     creds: HubCredentials,
     firstFocusRequester: FocusRequester,
-    leftSidebarFocus: FocusRequester
+    leftSidebarFocus: FocusRequester,
+    onDone: () -> Unit,
+    onRefreshQr: () -> Unit
 ) {
     val palette = hubThemePalette(LocalHubThemeMode.current)
     val successColor = if (palette.isLight) Color(0xFF15803D) else HubTokens.AccentSuccess
@@ -559,26 +579,44 @@ private fun SetupQrPane(
 
         item(key = "ready_status_banner") {
             val isReady = creds.hasRdAuth && creds.scraperBaseUrls.isNotEmpty()
+            var bannerFocused by remember { mutableStateOf(false) }
+            val bannerBg = when {
+                bannerFocused -> palette.focusFill
+                isReady -> successColor.copy(alpha = 0.14f)
+                else -> palette.pillFill
+            }
+            val bannerBorderColor = when {
+                bannerFocused -> palette.focusFill
+                isReady -> successColor.copy(alpha = 0.45f)
+                else -> palette.borderSubtle
+            }
+            val bannerContentColor = when {
+                bannerFocused -> palette.focusText
+                isReady -> successColor
+                else -> palette.textPrimary
+            }
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
                     .clip(RoundedCornerShape(16.dp))
-                    .background(if (isReady) successColor.copy(alpha = 0.14f) else palette.pillFill)
+                    .background(bannerBg)
                     .border(
-                        1.dp,
-                        if (isReady) successColor.copy(alpha = 0.45f) else palette.borderSubtle,
-                        RoundedCornerShape(16.dp)
+                        width = if (bannerFocused) 2.dp else 1.dp,
+                        color = bannerBorderColor,
+                        shape = RoundedCornerShape(16.dp)
                     )
-                    .padding(horizontal = 18.dp, vertical = 14.dp)
                     .focusRequester(firstFocusRequester)
-                    .focusProperties { left = leftSidebarFocus },
+                    .focusProperties { left = leftSidebarFocus }
+                    .onFocusChanged { bannerFocused = it.isFocused }
+                    .clickable(onClick = if (isReady) onDone else onRefreshQr)
+                    .padding(horizontal = 18.dp, vertical = 14.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 Icon(
                     imageVector = if (isReady) Icons.Rounded.CheckCircle else Icons.Rounded.QrCodeScanner,
                     contentDescription = null,
-                    tint = if (isReady) successColor else palette.textSecondary,
+                    tint = if (bannerFocused) palette.focusText else if (isReady) successColor else palette.textSecondary,
                     modifier = Modifier.size(20.dp)
                 )
                 Text(
@@ -587,9 +625,16 @@ private fun SetupQrPane(
                     } else {
                         "Scan the QR code above on your phone and save your Real-Debrid key + Addon Link."
                     },
-                    color = if (isReady) successColor else palette.textPrimary,
+                    color = bannerContentColor,
                     fontSize = 14.sp,
-                    fontWeight = FontWeight.Medium
+                    fontWeight = FontWeight.Medium,
+                    modifier = Modifier.weight(1f)
+                )
+                Text(
+                    text = if (isReady) "Done" else "Refresh QR",
+                    color = if (bannerFocused) palette.focusText else palette.textSecondary,
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.SemiBold
                 )
             }
         }
@@ -649,22 +694,17 @@ private fun ProfilesPinPane(
                     val isActive = activeProfile?.id == profile.id
                     Row(
                         modifier = Modifier
-                            .clip(RoundedCornerShape(16.dp))
+                            .clip(RoundedCornerShape(12.dp))
                             .background(
-                                if (isActive) palette.pillSelectedFill else palette.pillFill
+                                if (isActive) successColor.copy(alpha = 0.10f) else Color.Transparent
                             )
-                            .border(
-                                width = if (isActive) 1.5.dp else 1.dp,
-                                color = if (isActive) successColor.copy(alpha = 0.75f) else palette.borderSubtle,
-                                shape = RoundedCornerShape(16.dp)
-                            )
-                            .padding(horizontal = 14.dp, vertical = 12.dp),
+                            .padding(horizontal = 10.dp, vertical = 8.dp),
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
                         Box(
                             modifier = Modifier
-                                .size(38.dp)
+                                .size(34.dp)
                                 .clip(CircleShape)
                                 .background(Color(profile.avatarColorHex)),
                             contentAlignment = Alignment.Center
@@ -672,7 +712,7 @@ private fun ProfilesPinPane(
                             Text(
                                 text = profile.name.firstOrNull()?.uppercaseChar()?.toString() ?: "G",
                                 color = Color.White,
-                                fontSize = 16.sp,
+                                fontSize = 15.sp,
                                 fontWeight = FontWeight.Bold
                             )
                         }
@@ -680,7 +720,7 @@ private fun ProfilesPinPane(
                             Text(
                                 text = profile.name,
                                 color = palette.textPrimary,
-                                fontSize = 15.sp,
+                                fontSize = 14.sp,
                                 fontWeight = FontWeight.SemiBold,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
@@ -1258,7 +1298,7 @@ private fun AccountsAddonsPane(
     }
 }
 
-@OptIn(ExperimentalComposeUiApi::class)
+@OptIn(ExperimentalComposeUiApi::class, ExperimentalLayoutApi::class)
 @Composable
 private fun PlaybackAppPane(
     creds: HubCredentials,
@@ -1319,7 +1359,10 @@ private fun PlaybackAppPane(
                 title = "Theme · ${activeTheme.label}",
                 subtitle = "Pure OLED, Minimal Glass, Warm Cinema, or Daylight Paper for bright rooms."
             ) {
-                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
                     HubThemeMode.entries.forEachIndexed { idx, mode ->
                         val isSelected = activeTheme == mode
                         HubGlassPill(
@@ -1352,7 +1395,10 @@ private fun PlaybackAppPane(
                 title = "Home Layout · ${activeLayout.label}",
                 subtitle = "Left Rail gives 1-click navigation from any row; Top Bar uses classic borderless tabs."
             ) {
-                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
                     HubHomeLayout.entries.forEachIndexed { idx, layout ->
                         val isSelected = activeLayout == layout
                         HubGlassPill(
@@ -1491,7 +1537,10 @@ private fun PlaybackAppPane(
                 title = if (activeHdr == HdrMode.AUTO) "Display HDR Profile · Auto ($detectedHdrLabel)" else "Display HDR Profile · ${activeHdr.label}",
                 subtitle = "Auto-detects Dolby Vision, HDR10+, or SDR on any TV, monitor, or tablet."
             ) {
-                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
                     HdrMode.entries.forEachIndexed { idx, mode ->
                         val isSelected = activeHdr == mode
                         HubGlassPill(
@@ -1512,7 +1561,10 @@ private fun PlaybackAppPane(
                 title = "Cinema Clarity & Debanding · ${activeClarity.label}",
                 subtitle = "Reduces dark-scene banding and adds subtle sharpness on 1080p & 4K screens."
             ) {
-                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
                     CinemaClarity.entries.forEachIndexed { idx, clarity ->
                         val isSelected = activeClarity == clarity
                         HubGlassPill(

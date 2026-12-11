@@ -217,6 +217,15 @@ class TmdbClient(
         )
     }
 
+    fun getCachedLogoPath(mediaType: String, tmdbId: Int): String? {
+        if (tmdbId <= 0) return null
+        val safeType = if (mediaType.equals("tv", ignoreCase = true)) "tv" else "movie"
+        val cacheKey = "$safeType:$tmdbId"
+        return synchronized(logoCache) {
+            logoCache[cacheKey]?.logoPath
+        }
+    }
+
     suspend fun fetchLogoPath(mediaType: String, tmdbId: Int): String? {
         if (tmdbId <= 0 || !hasApiKey()) return null
         val safeType = if (mediaType.equals("tv", ignoreCase = true)) "tv" else "movie"
@@ -334,7 +343,13 @@ class TmdbClient(
     suspend fun getTvShowSeasonCount(
         tvTmdbId: Int,
         watchRegion: String = "US"
-    ): Int = tvDetails(tvTmdbId, watchRegion).numberOfSeasons
+    ): Int = withContext(Dispatchers.IO) {
+        if (tvTmdbId <= 0 || !hasApiKey()) return@withContext 0
+        runCatching {
+            // Lightweight base /tv/{id} (~4 KB) instead of full tvDetails() (~250 KB)
+            getJson("/tv/$tvTmdbId").optInt("number_of_seasons", 0).coerceAtLeast(0)
+        }.getOrDefault(0)
+    }
 
     suspend fun seasonEpisodes(
         tvTmdbId: Int,
