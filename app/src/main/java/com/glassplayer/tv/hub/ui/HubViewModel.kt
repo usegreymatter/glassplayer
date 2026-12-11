@@ -1901,7 +1901,7 @@ class HubViewModel(context: Context) {
                 val results = if (genreId <= 0) {
                     tmdbClient.trending(
                         mediaType = if (mediaType == "tv") "tv" else "movie",
-                        window = "week",
+                        timeWindow = "week",
                         kidsMode = _activeProfile.value.isKids
                     )
                 } else {
