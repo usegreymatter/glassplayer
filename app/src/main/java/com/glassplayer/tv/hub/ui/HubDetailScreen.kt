@@ -101,6 +101,9 @@ fun HubDetailScreen(
     var pendingSourceFocus by remember(meta.tmdbId, focusSourcesOnOpen) {
         mutableStateOf(focusSourcesOnOpen)
     }
+    var showSources by remember(meta.tmdbId, focusSourcesOnOpen) {
+        mutableStateOf(focusSourcesOnOpen)
+    }
 
     LaunchedEffect(meta.tmdbId) {
         showMoreModal = false
@@ -121,9 +124,9 @@ fun HubDetailScreen(
 
     val activeEpisode = if (meta.isTv) state.selectedEpisode else null
     val playLabel = if (meta.isTv && activeEpisode != null) {
-        "Smart Play S${activeEpisode.seasonNumber}E${activeEpisode.episodeNumber}"
+        "Play S${activeEpisode.seasonNumber}E${activeEpisode.episodeNumber}"
     } else {
-        "Smart Play"
+        "Play"
     }
     val showRecapModal = state.isLoadingRecap || state.recapBullets != null || !state.recapError.isNullOrBlank()
     val anyModalOpen = showMoreModal || showOrderQrModal || showRecapModal || showEndingModal
@@ -410,7 +413,8 @@ fun HubDetailScreen(
                 }
             }
 
-            // Available Sources (always visible right below hero)
+            // Available Versions (hidden by default for clean Netflix/Apple TV+ look; open via More -> Choose Version or Always Choose Version)
+            if (showSources || !hasConfiguredAddons) {
             item(key = "stream_picker_header") {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -422,7 +426,7 @@ fun HubDetailScreen(
                         horizontalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
                         Text(
-                            text = "Available Sources",
+                            text = "Available Versions",
                             color = palette.textPrimary,
                             fontSize = 18.sp,
                             fontWeight = FontWeight.SemiBold
@@ -457,9 +461,9 @@ fun HubDetailScreen(
                 item(key = "no_streams") {
                     Text(
                         text = if (!hasConfiguredAddons) {
-                            "No addon URLs configured. Open Settings → Phone LAN Config to add an addon URL, or open More → \"Paste Magnet (QR)\" to send a magnet from your phone."
+                            "No Addon Link configured yet. Open Settings → Quick Setup and scan the QR code from your phone."
                         } else {
-                            "No streams returned by configured addons. Open More → \"Paste Magnet (QR)\" to send a magnet from your phone."
+                            "No streams returned by your Addon Link. Open More → \"Paste Magnet (QR)\" to send one from your phone."
                         },
                         color = HubTokens.TextMuted,
                         fontSize = 14.sp
@@ -490,6 +494,7 @@ fun HubDetailScreen(
                         } else null
                     )
                 }
+            }
             }
 
             // TV Show Season & Episode Picker
@@ -653,6 +658,12 @@ fun HubDetailScreen(
                 isOnRadar = state.isOnRadar,
                 showQueueBestToRd = firstOrderableStream != null && (state.uncachedOrderAvailable || !state.errorMessage.isNullOrBlank()),
                 isOrderingStream = state.isOrderingStream,
+                showChooseVersion = !showSources && hasConfiguredAddons,
+                onChooseVersion = {
+                    showMoreModal = false
+                    showSources = true
+                    pendingSourceFocus = true
+                },
                 onCatchMeUp = {
                     showMoreModal = false
                     onRequestRecap(
@@ -765,6 +776,8 @@ private fun MoreActionsModal(
     isOnRadar: Boolean,
     showQueueBestToRd: Boolean,
     isOrderingStream: Boolean,
+    showChooseVersion: Boolean = false,
+    onChooseVersion: () -> Unit = {},
     onCatchMeUp: () -> Unit,
     onExplainEnding: () -> Unit,
     onPreloadToHomeServer: (() -> Unit)? = null,
@@ -825,6 +838,17 @@ private fun MoreActionsModal(
 
             Spacer(modifier = Modifier.height(2.dp))
 
+            if (showChooseVersion) {
+                MoreActionRow(
+                    label = "Choose Version",
+                    subtitle = "Pick a specific quality, HDR format, or file size",
+                    icon = Icons.Rounded.HighQuality,
+                    iconTint = Color.White,
+                    onClick = onChooseVersion,
+                    modifier = Modifier.focusRequester(firstItemFocus)
+                )
+            }
+
             if (hasOpenAiKey) {
                 MoreActionRow(
                     label = "Catch Me Up",
@@ -832,7 +856,7 @@ private fun MoreActionsModal(
                     icon = Icons.Rounded.AutoAwesome,
                     iconTint = HubTokens.AccentWarn,
                     onClick = onCatchMeUp,
-                    modifier = Modifier.focusRequester(firstItemFocus)
+                    modifier = if (!showChooseVersion) Modifier.focusRequester(firstItemFocus) else Modifier
                 )
                 MoreActionRow(
                     label = "Explain Ending",

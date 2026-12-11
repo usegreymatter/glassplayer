@@ -2530,14 +2530,14 @@ internal fun formatFriendlyAudioTrack(track: MediaTrack): Pair<String, String> {
     val rawTitle = track.title.trim().lowercase(Locale.US)
     val isAtmos = rawTitle.contains("atmos") || rawCodec.contains("atmos") || rawCodec.contains("joc")
     val qualityLabel = when {
-        isAtmos -> "Cinema Surround (Dolby Atmos)"
+        isAtmos && (track.channels == 0 || track.channels >= 6) -> "Cinema Surround (Dolby Atmos)"
+        track.channels == 2 -> "Clear Stereo (2.0)"
+        track.channels == 1 -> "Clear Mono"
         rawCodec.contains("truehd") || rawCodec.contains("mlp") -> "Studio Lossless (TrueHD)"
         rawCodec.contains("dts-hd") || rawCodec.contains("dtshd") || rawCodec.contains("dts:x") -> "Studio Lossless (DTS-HD)"
         rawCodec.contains("flac") || rawCodec.contains("pcm") -> "Studio Lossless"
-        rawCodec.contains("eac3") || rawCodec.contains("ec-3") || rawCodec.contains("ac3") || rawCodec.contains("ac-3") || rawCodec.contains("dts") || track.channels >= 6 ->
+        track.channels >= 6 || rawCodec.contains("eac3") || rawCodec.contains("ec-3") || rawCodec.contains("ac3") || rawCodec.contains("ac-3") || rawCodec.contains("dts") ->
             if (chLabel.isNotBlank()) "Home Theater Surround ($chLabel)" else "Home Theater Surround"
-        track.channels == 2 -> "Clear Stereo (2.0)"
-        track.channels == 1 -> "Clear Mono"
         else -> "Standard Audio"
     }
     val isBest = isAtmos || rawCodec.contains("truehd") || rawCodec.contains("dts-hd") || rawCodec.contains("dtshd")

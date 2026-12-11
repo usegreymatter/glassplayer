@@ -1404,8 +1404,8 @@ private fun SetupOnboardingCard(
             )
             SetupStepRow(
                 stepNumber = 2,
-                title = "Add an Addon URL via QR",
-                detail = "Finds playable stream links (e.g., AIOStreams / Stremio manifest)",
+                title = "Add an Addon Link via QR",
+                detail = "Paste your Stremio-compatible addon link so GlassPlayer can find streams",
                 completed = hasAddon
             )
         }

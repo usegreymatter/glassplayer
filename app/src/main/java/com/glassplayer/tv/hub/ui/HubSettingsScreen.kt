@@ -209,16 +209,29 @@ fun HubSettingsScreen(
                     letterSpacing = (-0.3).sp
                 )
 
-                HubGlassPill(
-                    label = "Phone Setup & Movie Night",
-                    icon = Icons.Rounded.QrCode2,
-                    borderless = true,
-                    onClick = {
-                        onStartLanServer()
-                        showOrderQrModal = true
-                    },
-                    modifier = Modifier.focusRequester(orderQrPillFocus)
-                )
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    val activeWp = watchPartyRoomCode?.takeIf { it.isNotBlank() }
+                    HubGlassPill(
+                        label = if (activeWp != null) "Watch Party · $activeWp" else "Watch Party",
+                        icon = if (activeWp != null) Icons.Rounded.Close else Icons.Rounded.Groups,
+                        selected = activeWp != null,
+                        borderless = activeWp == null,
+                        onClick = onToggleWatchParty
+                    )
+                    HubGlassPill(
+                        label = "Phone Setup & Movie Night",
+                        icon = Icons.Rounded.QrCode2,
+                        borderless = true,
+                        onClick = {
+                            onStartLanServer()
+                            showOrderQrModal = true
+                        },
+                        modifier = Modifier.focusRequester(orderQrPillFocus)
+                    )
+                }
             }
 
             // 2-Column TV Settings Layout: Left Sidebar (240.dp) + Right Obsidian Glass Pane
@@ -275,11 +288,8 @@ fun HubSettingsScreen(
                         SettingsCategory.SETUP_QR -> SetupQrPane(
                             state = state,
                             creds = creds,
-                            openAiKeyTestStatus = openAiKeyTestStatus,
-                            isTestingOpenAiKey = isTestingOpenAiKey,
                             firstFocusRequester = setupFirstFocus,
-                            leftSidebarFocus = activeSidebarFocus,
-                            onTestOpenAiKey = onTestOpenAiKey
+                            leftSidebarFocus = activeSidebarFocus
                         )
 
                         SettingsCategory.PROFILES_PIN -> ProfilesPinPane(
@@ -302,6 +312,8 @@ fun HubSettingsScreen(
                             rdAccountInfo = rdAccountInfo,
                             addonHealth = addonHealth,
                             isCheckingAddons = isCheckingAddons,
+                            openAiKeyTestStatus = openAiKeyTestStatus,
+                            isTestingOpenAiKey = isTestingOpenAiKey,
                             firstFocusRequester = accountsFirstFocus,
                             leftSidebarFocus = activeSidebarFocus,
                             onStartRdAuth = onStartRdAuth,
@@ -309,7 +321,8 @@ fun HubSettingsScreen(
                             onOpenCloud = onOpenCloud,
                             onStartTraktAuth = onStartTraktAuth,
                             onDisconnectTrakt = onDisconnectTrakt,
-                            onRecheckAddons = onRecheckAddons
+                            onRecheckAddons = onRecheckAddons,
+                            onTestOpenAiKey = onTestOpenAiKey
                         )
 
                         SettingsCategory.PLAYBACK_APP -> PlaybackAppPane(
@@ -452,11 +465,8 @@ private fun SidebarCategoryItem(
 private fun SetupQrPane(
     state: HubSettingsUiState,
     creds: HubCredentials,
-    openAiKeyTestStatus: String?,
-    isTestingOpenAiKey: Boolean,
     firstFocusRequester: FocusRequester,
-    leftSidebarFocus: FocusRequester,
-    onTestOpenAiKey: () -> Unit
+    leftSidebarFocus: FocusRequester
 ) {
     val palette = hubThemePalette(LocalHubThemeMode.current)
     val successColor = if (palette.isLight) Color(0xFF15803D) else HubTokens.AccentSuccess
@@ -547,83 +557,40 @@ private fun SetupQrPane(
             }
         }
 
-        item(key = "openai_key_diagnostics") {
-            Column(
+        item(key = "ready_status_banner") {
+            val isReady = creds.hasRdAuth && creds.scraperBaseUrls.isNotEmpty()
+            Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clip(RoundedCornerShape(18.dp))
-                    .background(palette.pillFill)
-                    .border(1.dp, palette.borderSubtle, RoundedCornerShape(18.dp))
-                    .padding(20.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Column(
-                        modifier = Modifier
-                            .weight(1f)
-                            .padding(end = 16.dp),
-                        verticalArrangement = Arrangement.spacedBy(2.dp)
-                    ) {
-                        Text(
-                            text = "OpenAI Voice & AI Key",
-                            color = palette.textPrimary,
-                            fontSize = 16.sp,
-                            fontWeight = FontWeight.SemiBold
-                        )
-                        Text(
-                            text = "Verify your OpenAI key directly against api.openai.com/v1/models.",
-                            color = palette.textSecondary,
-                            fontSize = 12.sp
-                        )
-                    }
-
-                    HubGlassPill(
-                        label = if (isTestingOpenAiKey) "Testing..." else "Test OpenAI",
-                        icon = Icons.Rounded.VpnKey,
-                        selected = true,
-                        onClick = onTestOpenAiKey,
-                        modifier = Modifier
-                            .focusRequester(firstFocusRequester)
-                            .focusProperties { left = leftSidebarFocus }
+                    .clip(RoundedCornerShape(16.dp))
+                    .background(if (isReady) successColor.copy(alpha = 0.14f) else palette.pillFill)
+                    .border(
+                        1.dp,
+                        if (isReady) successColor.copy(alpha = 0.45f) else palette.borderSubtle,
+                        RoundedCornerShape(16.dp)
                     )
-                }
-
-                if (!openAiKeyTestStatus.isNullOrBlank()) {
-                    val isVerified = openAiKeyTestStatus.contains("verified", ignoreCase = true)
-                    val isPending = openAiKeyTestStatus.startsWith("Testing", ignoreCase = true)
-                    val statusColor = when {
-                        isVerified -> successColor
-                        isPending -> palette.textSecondary
-                        else -> dangerColor
-                    }
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(12.dp))
-                            .background(statusColor.copy(alpha = 0.12f))
-                            .border(1.dp, statusColor.copy(alpha = 0.45f), RoundedCornerShape(12.dp))
-                            .padding(horizontal = 14.dp, vertical = 10.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        Icon(
-                            imageVector = if (isVerified) Icons.Rounded.CheckCircle else Icons.Rounded.Info,
-                            contentDescription = null,
-                            tint = statusColor,
-                            modifier = Modifier.size(16.dp)
-                        )
-                        Text(
-                            text = openAiKeyTestStatus,
-                            color = statusColor,
-                            fontSize = 13.sp,
-                            fontWeight = FontWeight.Medium
-                        )
-                    }
-                }
+                    .padding(horizontal = 18.dp, vertical = 14.dp)
+                    .focusRequester(firstFocusRequester)
+                    .focusProperties { left = leftSidebarFocus },
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Icon(
+                    imageVector = if (isReady) Icons.Rounded.CheckCircle else Icons.Rounded.QrCodeScanner,
+                    contentDescription = null,
+                    tint = if (isReady) successColor else palette.textSecondary,
+                    modifier = Modifier.size(20.dp)
+                )
+                Text(
+                    text = if (isReady) {
+                        "Ready to watch! Press Back to browse and play movies in 4K HDR."
+                    } else {
+                        "Scan the QR code above on your phone and save your Real-Debrid key + Addon Link."
+                    },
+                    color = if (isReady) successColor else palette.textPrimary,
+                    fontSize = 14.sp,
+                    fontWeight = FontWeight.Medium
+                )
             }
         }
     }
@@ -840,6 +807,8 @@ private fun AccountsAddonsPane(
     rdAccountInfo: RdAccountInfo?,
     addonHealth: List<AddonHealthStatus>,
     isCheckingAddons: Boolean,
+    openAiKeyTestStatus: String? = null,
+    isTestingOpenAiKey: Boolean = false,
     firstFocusRequester: FocusRequester,
     leftSidebarFocus: FocusRequester,
     onStartRdAuth: () -> Unit,
@@ -847,7 +816,8 @@ private fun AccountsAddonsPane(
     onOpenCloud: () -> Unit = {},
     onStartTraktAuth: () -> Unit,
     onDisconnectTrakt: () -> Unit,
-    onRecheckAddons: () -> Unit
+    onRecheckAddons: () -> Unit,
+    onTestOpenAiKey: () -> Unit = {}
 ) {
     val palette = hubThemePalette(LocalHubThemeMode.current)
     val successColor = if (palette.isLight) Color(0xFF15803D) else HubTokens.AccentSuccess
@@ -1239,6 +1209,52 @@ private fun AccountsAddonsPane(
                 )
             }
         }
+
+        // Optional OpenAI Voice & AI Diagnostics (kept out of beginner Quick Setup)
+        item(key = "openai_key_diagnostics") {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(18.dp))
+                    .background(palette.pillFill)
+                    .border(1.dp, palette.borderSubtle, RoundedCornerShape(18.dp))
+                    .padding(18.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f).padding(end = 16.dp)) {
+                        Text(
+                            text = "Voice AI Key (Optional)",
+                            color = palette.textPrimary,
+                            fontSize = 16.sp,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                        Text(
+                            text = if (creds.hasOpenAiKey) "Connected · Tap Test to verify your OpenAI key." else "Not set · Add via Phone Setup for Voice AI & zero-spoiler Q&A.",
+                            color = palette.textSecondary,
+                            fontSize = 12.sp
+                        )
+                    }
+                    HubGlassPill(
+                        label = if (isTestingOpenAiKey) "Testing..." else "Test OpenAI",
+                        icon = Icons.Rounded.VpnKey,
+                        onClick = onTestOpenAiKey,
+                        modifier = Modifier.focusProperties { left = leftSidebarFocus }
+                    )
+                }
+                if (!openAiKeyTestStatus.isNullOrBlank()) {
+                    Text(
+                        text = openAiKeyTestStatus,
+                        color = if (openAiKeyTestStatus.contains("verified", ignoreCase = true)) successColor else palette.textSecondary,
+                        fontSize = 13.sp
+                    )
+                }
+            }
+        }
     }
 }
 
@@ -1272,6 +1288,7 @@ private fun PlaybackAppPane(
 ) {
     val palette = hubThemePalette(LocalHubThemeMode.current)
     val successColor = if (palette.isLight) Color(0xFF15803D) else HubTokens.AccentSuccess
+    var showMoreOptions by remember { mutableStateOf(false) }
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
@@ -1358,6 +1375,68 @@ private fun PlaybackAppPane(
             }
         }
 
+        // Preferred Subtitle Language
+        item(key = "subtitle_lang") {
+            SettingsRowSection(
+                title = "Preferred Subtitle Language (${creds.preferredSubtitleLang.uppercase()})",
+                subtitle = "Used automatically by SubDL & OpenSubtitles on Smart Play."
+            ) {
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    itemsIndexed(SUBTITLE_LANGS, key = { _, item -> item.first }) { idx, (code, name) ->
+                        HubGlassPill(
+                            label = "$name (${code.uppercase()})",
+                            selected = creds.preferredSubtitleLang.equals(code, ignoreCase = true),
+                            onClick = { onSelectSubtitleLang(code) },
+                            horizontalPadding = 14.dp,
+                            verticalPadding = 8.dp,
+                            modifier = if (idx == 0) {
+                                Modifier.focusProperties { left = leftSidebarFocus }
+                            } else {
+                                Modifier
+                            }
+                        )
+                    }
+                }
+            }
+        }
+
+        // Preferred Audio Language
+        item(key = "audio_lang") {
+            SettingsRowSection(
+                title = "Preferred Audio Language (${creds.preferredAudioLang.uppercase()})",
+                subtitle = "Boosts matching & multi-audio streams and penalizes foreign-dub-only releases."
+            ) {
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    itemsIndexed(AUDIO_LANGS, key = { _, item -> item.first }) { idx, (code, name) ->
+                        HubGlassPill(
+                            label = "$name (${code.uppercase()})",
+                            selected = creds.preferredAudioLang.equals(code, ignoreCase = true),
+                            onClick = { onSelectAudioLang(code) },
+                            horizontalPadding = 14.dp,
+                            verticalPadding = 8.dp,
+                            modifier = if (idx == 0) {
+                                Modifier.focusProperties { left = leftSidebarFocus }
+                            } else {
+                                Modifier
+                            }
+                        )
+                    }
+                }
+            }
+        }
+
+        // Collapsible More Options (keeps Look & Playback clean with 5 everyday rows)
+        item(key = "more_playback_options_toggle") {
+            HubGlassPill(
+                label = if (showMoreOptions) "Hide More Options" else "More Options (HDR, Clarity, Screensaver, Region)",
+                icon = if (showMoreOptions) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
+                selected = showMoreOptions,
+                onClick = { showMoreOptions = !showMoreOptions },
+                modifier = Modifier.focusProperties { left = leftSidebarFocus }
+            )
+        }
+
+        if (showMoreOptions) {
         item(key = "ambient_screensaver") {
             SettingsRowSection(
                 title = "4K Ambient Screensaver",
@@ -1379,26 +1458,6 @@ private fun PlaybackAppPane(
                         onClick = { onSelectAmbientScreensaver(false) }
                     )
                 }
-            }
-        }
-
-        item(key = "online_watch_party") {
-            val activeCode = watchPartyRoomCode?.takeIf { it.isNotBlank() }
-            SettingsRowSection(
-                title = if (activeCode != null) "Online Watch Party · $activeCode" else "Online Watch Party",
-                subtitle = if (activeCode != null) {
-                    "Share room code $activeCode with a friend to sync Play, Pause & Seek together."
-                } else {
-                    "Watch the same movie in sync with a friend in another house — just share the room code."
-                }
-            ) {
-                HubGlassPill(
-                    label = if (activeCode != null) "Leave Room ($activeCode)" else "Start Watch Party",
-                    icon = if (activeCode != null) Icons.Rounded.Close else Icons.Rounded.Groups,
-                    primary = activeCode == null,
-                    onClick = onToggleWatchParty,
-                    modifier = Modifier.focusProperties { left = leftSidebarFocus }
-                )
             }
         }
 
@@ -1451,7 +1510,7 @@ private fun PlaybackAppPane(
             val activeClarity = CinemaClarity.fromKey(creds.cinemaClarity)
             SettingsRowSection(
                 title = "Cinema Clarity & Debanding · ${activeClarity.label}",
-                subtitle = "MPV shadow debanding + subtle edge clarity for crisper 1080p & 4K playback on any screen."
+                subtitle = "Reduces dark-scene banding and adds subtle sharpness on 1080p & 4K screens."
             ) {
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     CinemaClarity.entries.forEachIndexed { idx, clarity ->
@@ -1468,61 +1527,11 @@ private fun PlaybackAppPane(
             }
         }
 
-        // Preferred Subtitle Language
-        item(key = "subtitle_lang") {
-            SettingsRowSection(
-                title = "Preferred Subtitle Language (${creds.preferredSubtitleLang.uppercase()})",
-                subtitle = "Used automatically by SubDL & OpenSubtitles on Smart Play."
-            ) {
-                LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    itemsIndexed(SUBTITLE_LANGS, key = { _, item -> item.first }) { idx, (code, name) ->
-                        HubGlassPill(
-                            label = "$name (${code.uppercase()})",
-                            selected = creds.preferredSubtitleLang.equals(code, ignoreCase = true),
-                            onClick = { onSelectSubtitleLang(code) },
-                            horizontalPadding = 14.dp,
-                            verticalPadding = 8.dp,
-                            modifier = if (idx == 0) {
-                                Modifier.focusProperties { left = leftSidebarFocus }
-                            } else {
-                                Modifier
-                            }
-                        )
-                    }
-                }
-            }
-        }
-
-        // Preferred Audio Language
-        item(key = "audio_lang") {
-            SettingsRowSection(
-                title = "Preferred Audio Language (${creds.preferredAudioLang.uppercase()})",
-                subtitle = "Boosts matching & multi-audio streams and penalizes foreign-dub-only releases."
-            ) {
-                LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    itemsIndexed(AUDIO_LANGS, key = { _, item -> item.first }) { idx, (code, name) ->
-                        HubGlassPill(
-                            label = "$name (${code.uppercase()})",
-                            selected = creds.preferredAudioLang.equals(code, ignoreCase = true),
-                            onClick = { onSelectAudioLang(code) },
-                            horizontalPadding = 14.dp,
-                            verticalPadding = 8.dp,
-                            modifier = if (idx == 0) {
-                                Modifier.focusProperties { left = leftSidebarFocus }
-                            } else {
-                                Modifier
-                            }
-                        )
-                    }
-                }
-            }
-        }
-
         // Hide CAM / Screener Streams
         item(key = "hide_cam_streams") {
             SettingsRowSection(
-                title = "Hide CAM / Screener Streams (${if (creds.hideCamStreams) "On" else "Off"})",
-                subtitle = "Filter low-quality CAM, TS, and Telecine releases from Smart Play and stream lists."
+                title = "Hide Low-Quality CAM Releases (${if (creds.hideCamStreams) "On" else "Off"})",
+                subtitle = "Automatically hides theater-recorded CAM / screener copies."
             ) {
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     HubGlassPill(
@@ -1534,7 +1543,7 @@ private fun PlaybackAppPane(
                         modifier = Modifier.focusProperties { left = leftSidebarFocus }
                     )
                     HubGlassPill(
-                        label = "Show with ⚠ CAM Warning",
+                        label = "Show with ⚠ Warning",
                         icon = Icons.Rounded.Warning,
                         selected = !creds.hideCamStreams,
                         onClick = { onSelectHideCamStreams(false) }
@@ -1546,8 +1555,8 @@ private fun PlaybackAppPane(
         // Play Button Behavior
         item(key = "play_button_behavior") {
             SettingsRowSection(
-                title = "Play Button Behavior (${if (creds.alwaysChooseSource) "Choose Source" else "Instant Best"})",
-                subtitle = "Instant Best plays the #1 ranked 4K stream in 1 click. Always Choose Source opens the ranked sizes list with #1 pre-focused."
+                title = "Play Button (${if (creds.alwaysChooseSource) "Choose Version" else "Instant Best"})",
+                subtitle = "Instant Best starts the highest-quality 4K stream immediately. Choose Version shows the file list first."
             ) {
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     HubGlassPill(
@@ -1559,7 +1568,7 @@ private fun PlaybackAppPane(
                         modifier = Modifier.focusProperties { left = leftSidebarFocus }
                     )
                     HubGlassPill(
-                        label = "Always Choose Source",
+                        label = "Choose Version",
                         icon = Icons.Rounded.HighQuality,
                         selected = creds.alwaysChooseSource,
                         accentBorder = if (creds.alwaysChooseSource) HubTokens.AccentSuccess.copy(alpha = 0.7f) else null,
@@ -1573,7 +1582,7 @@ private fun PlaybackAppPane(
         item(key = "watch_region") {
             SettingsRowSection(
                 title = "Watch Region (${creds.watchRegion})",
-                subtitle = "Streaming provider catalogs for Netflix, Disney+, Apple TV+, Max & Prime Video."
+                subtitle = "Streaming catalogs for Netflix, Disney+, Apple TV+, Max & Prime Video."
             ) {
                 LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     itemsIndexed(WATCH_REGIONS, key = { _, region -> region }) { idx, region ->
@@ -1592,6 +1601,7 @@ private fun PlaybackAppPane(
                     }
                 }
             }
+        }
         }
 
         // App Updates

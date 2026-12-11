@@ -309,6 +309,10 @@ class UniversalDeviceStressTest {
 
         val stereo = formatFriendlyAudioTrack(MediaTrack(id = 3, type = "audio", lang = "ara", title = "", codec = "aac", channels = 2, selected = false))
         assertEquals("Arabic · Clear Stereo (2.0)", stereo.first)
+
+        // 2-channel Dolby/EAC3 must display as Clear Stereo (2.0), never Home Theater Surround
+        val dolbyStereo = formatFriendlyAudioTrack(MediaTrack(id = 4, type = "audio", lang = "en", title = "", codec = "eac3", channels = 2, selected = false))
+        assertEquals("English · Clear Stereo (2.0)", dolbyStereo.first)
     }
 
     // =========================================================================
