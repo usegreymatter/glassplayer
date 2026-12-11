@@ -371,8 +371,8 @@ class MainActivity : ComponentActivity() {
         onLivePlayerBridgeChanged: ((LivePlayerBridge?) -> Unit)? = null,
         onExitEngine: (PlayerEngine) -> Unit = { finishWithProgress(it) }
     ) {
-        val detectedOutputType = remember(request) {
-            AudioSyncHelper.detectOutputType(applicationContext)
+        var detectedOutputType by remember(request) {
+            mutableStateOf(AudioSyncHelper.detectOutputType(applicationContext))
         }
         val savedOutputDelayMs = remember(request, detectedOutputType) {
             if (prefs.autoRestoreAudioSync) prefs.getAudioDelayForOutput(detectedOutputType.name) else 0
@@ -473,8 +473,61 @@ class MainActivity : ComponentActivity() {
         val uiState by engine.state.collectAsState()
 
         val currentAudioDelayMs = (uiState.audioDelaySec * 1000.0).roundToInt()
-        val audioOutputBadge = remember(detectedOutputType, currentAudioDelayMs) {
-            AudioSyncHelper.formatAutoSyncBadge(detectedOutputType, currentAudioDelayMs)
+        val audioOutputBadge = remember(detectedOutputType, currentAudioDelayMs, activeExternalAudioLabel) {
+            if (!activeExternalAudioLabel.isNullOrBlank()) {
+                val offsetText = if (currentAudioDelayMs == 0) "In Sync"
+                else formatPlainAudioSync(currentAudioDelayMs / 1000.0)
+                "Dual-Stream Sync (This Movie Only) · $offsetText"
+            } else {
+                AudioSyncHelper.formatAutoSyncBadge(detectedOutputType, currentAudioDelayMs)
+            }
+        }
+
+        // Live hot-swap detection: if Bluetooth headphones or a Soundbar connect/disconnect mid-movie,
+        // automatically restore that output's saved audio delay without restarting playback.
+        DisposableEffect(request) {
+            val callback = object : android.media.AudioDeviceCallback() {
+                private fun handleOutputChange() {
+                    val nextType = AudioSyncHelper.detectOutputType(applicationContext)
+                    if (nextType == detectedOutputType) return
+                    detectedOutputType = nextType
+                    if (!prefs.autoRestoreAudioSync || !activeExternalAudioLabel.isNullOrBlank()) return
+                    val restoredMs = prefs.getAudioDelayForOutput(nextType.name)
+                    val curEngine = activeEngine
+                    if (curEngine != null) {
+                        if (curEngine.engineName == ENGINE_MPV) {
+                            curEngine.setAudioDelayMs(restoredMs)
+                        } else if (restoredMs != 0) {
+                            val h = curEngine.handoff()
+                            switchEngine(
+                                ENGINE_MPV,
+                                h.copy(audioDelaySec = restoredMs / 1000.0),
+                                "${nextType.displayName} · ${formatPlainAudioSync(restoredMs / 1000.0)}"
+                            )
+                            return
+                        }
+                    }
+                    engineToast = if (restoredMs == 0) {
+                        "${nextType.displayName} · In Sync"
+                    } else {
+                        "${nextType.displayName} · Auto-sync ${formatPlainAudioSync(restoredMs / 1000.0)}"
+                    }
+                    engineToastNonce++
+                }
+
+                override fun onAudioDevicesAdded(addedDevices: Array<out android.media.AudioDeviceInfo>?) {
+                    handleOutputChange()
+                }
+
+                override fun onAudioDevicesRemoved(removedDevices: Array<out android.media.AudioDeviceInfo>?) {
+                    handleOutputChange()
+                }
+            }
+            val mainHandler = android.os.Handler(android.os.Looper.getMainLooper())
+            runCatching { audioManager.registerAudioDeviceCallback(callback, mainHandler) }
+            onDispose {
+                runCatching { audioManager.unregisterAudioDeviceCallback(callback) }
+            }
         }
 
         val vmAvailableStreams = activeHubViewModel?.currentAvailableStreams?.collectAsState()?.value.orEmpty()
@@ -506,7 +559,10 @@ class MainActivity : ComponentActivity() {
 
         fun applyAbsoluteAudioDelayMs(targetDelayMs: Int) {
             val clampedMs = targetDelayMs.coerceIn(AudioSyncHelper.MIN_DELAY_MS, AudioSyncHelper.MAX_DELAY_MS)
-            prefs.setAudioDelayForOutput(detectedOutputType.name, clampedMs)
+            // Never overwrite global speaker calibration with a one-off dual-stream movie cut offset
+            if (activeExternalAudioLabel.isNullOrBlank()) {
+                prefs.setAudioDelayForOutput(detectedOutputType.name, clampedMs)
+            }
             if (engine.engineName == ENGINE_MPV) {
                 engine.setAudioDelayMs(clampedMs)
             } else {
@@ -565,6 +621,13 @@ class MainActivity : ComponentActivity() {
             val curEngine = activeEngine ?: engine
             curEngine.clearExternalAudio()
             activeExternalAudioLabel = null
+            // Restore the user's saved delay for the active speaker/headphone output
+            val restoredMs = if (prefs.autoRestoreAudioSync) {
+                prefs.getAudioDelayForOutput(detectedOutputType.name)
+            } else 0
+            if (curEngine.engineName == ENGINE_MPV) {
+                curEngine.setAudioDelayMs(restoredMs)
+            }
             engineToast = "Switched back to original audio"
             engineToastNonce++
         }
@@ -952,7 +1015,9 @@ class MainActivity : ComponentActivity() {
                 onAdjustAudioDelay = { deltaSec ->
                     val currentSec = engine.state.value.audioDelaySec
                     val nextDelay = (Math.round((currentSec + deltaSec) * 20) / 20.0).coerceIn(-5.0, 5.0)
-                    prefs.setAudioDelayForOutput(detectedOutputType.name, (nextDelay * 1000.0).roundToInt())
+                    if (activeExternalAudioLabel.isNullOrBlank()) {
+                        prefs.setAudioDelayForOutput(detectedOutputType.name, (nextDelay * 1000.0).roundToInt())
+                    }
                     if (engine.engineName == ENGINE_MPV) {
                         engine.adjustAudioDelay(deltaSec)
                     } else {
@@ -1007,7 +1072,15 @@ class MainActivity : ComponentActivity() {
                     { source, posMs ->
                         val liveHandoff = engine.handoff()
                         val exactPosMs = liveHandoff.positionMs.takeIf { it > 0L } ?: posMs
-                        pendingSourceSwitchHandoff = source.id to liveHandoff.copy(positionMs = exactPosMs)
+                        val restoredDelaySec = if (prefs.autoRestoreAudioSync) {
+                            prefs.getAudioDelayForOutput(detectedOutputType.name) / 1000.0
+                        } else 0.0
+                        pendingSourceSwitchHandoff = source.id to liveHandoff.copy(
+                            positionMs = exactPosMs,
+                            audioDelaySec = restoredDelaySec,
+                            externalAudioUrl = null,
+                            externalAudioLabel = null
+                        )
                         callback(source, exactPosMs)
                     }
                 },

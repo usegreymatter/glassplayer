@@ -226,4 +226,33 @@ class DualStreamAndAudioSyncTest {
         assertEquals("https://example.com/audio.mkv", propagatedHandoff.externalAudioUrl)
         assertEquals("Cinema Surround (Dolby Atmos) · Same cut", propagatedHandoff.externalAudioLabel)
     }
+
+    @Test
+    fun findBestAudioUpgradeCandidates_prefersLightweightAudioDonorAtSameTier() {
+        val active = stream(
+            infoHash = "hash-active-4k",
+            title = "Dune.Part.Two.2024.2160p.DV.HDR.AAC.2.0",
+            audioTag = "AAC 2.0",
+            sizeBytes = 24L * 1024 * 1024 * 1024
+        )
+        val giantRemuxAtmos = stream(
+            infoHash = "hash-giant-remux",
+            title = "Dune.Part.Two.2024.2160p.UHD.BluRay.REMUX.TrueHD.Atmos",
+            audioTag = "Atmos",
+            sizeBytes = 68L * 1024 * 1024 * 1024
+        )
+        val lightWebDlAtmos = stream(
+            infoHash = "hash-light-webdl",
+            title = "Dune.Part.Two.2024.1080p.WEB-DL.DDP5.1.Atmos",
+            audioTag = "Atmos",
+            sizeBytes = 4L * 1024 * 1024 * 1024
+        )
+
+        val candidates = StreamRanker.findBestAudioUpgradeCandidates(
+            activeStream = active,
+            allStreams = listOf(active, giantRemuxAtmos, lightWebDlAtmos),
+            limit = 5
+        )
+        assertEquals(listOf("hash-light-webdl", "hash-giant-remux"), candidates.map { it.infoHash })
+    }
 }

@@ -540,10 +540,23 @@ object StreamRanker {
                 }
                     .thenByDescending { audioTierScore(it) }
                     .thenByDescending { isLikelyInstantOrCached(it) }
+                    // Stream 2 only supplies audio, so prefer lightweight fast-loading files (<= 12 GB)
+                    // over giant 4K remuxes at the same audio tier to save bandwidth and start faster.
+                    .thenBy { audioDonorSizeBucket(it.sizeBytes) }
                     .thenBy { it.sizeBytes?.takeIf { size -> size > 0L } ?: Long.MAX_VALUE }
             )
             .take(limit)
             .toList()
+    }
+
+    private fun audioDonorSizeBucket(sizeBytes: Long?): Int {
+        if (sizeBytes == null || sizeBytes <= 0L) return 1
+        val gb = sizeBytes / (1024.0 * 1024.0 * 1024.0)
+        return when {
+            gb <= 12.0 -> 0 // Fast-loading WEB-DL / 1080p audio donor
+            gb <= 25.0 -> 1 // Mid-size donor
+            else -> 2       // Heavy 4K remux donor (avoid unless only option)
+        }
     }
 
     /**

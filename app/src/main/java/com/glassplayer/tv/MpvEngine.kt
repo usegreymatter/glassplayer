@@ -349,11 +349,15 @@ class MpvEngine(
         currentExternalAudioLabel = null
         if (!isInitialized || released) return
         try {
+            val externalIds = allAudio.filter { it.external }.map { it.id }
             val internalTrack = allAudio.firstOrNull { !it.external }
             if (internalTrack != null) {
                 MPVLib.setPropertyInt("aid", internalTrack.id)
             } else {
                 MPVLib.setPropertyString("aid", "auto")
+            }
+            for (extId in externalIds) {
+                runCatching { MPVLib.command(arrayOf("audio-remove", extId.toString())) }
             }
             refreshTracksAndMetadata()
         } catch (e: Exception) {
