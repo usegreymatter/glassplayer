@@ -300,14 +300,14 @@ class UniversalDeviceStressTest {
 
     @Test
     fun formatFriendlyAudioTrack_translatesTechnicalCodecsToPlainEnglish() {
-        val atmos = formatFriendlyAudioTrack(MediaTrack(id = 1, lang = "eng", title = "TrueHD Atmos", codec = "truehd", channels = 8, selected = true))
+        val atmos = formatFriendlyAudioTrack(MediaTrack(id = 1, type = "audio", lang = "eng", title = "TrueHD Atmos", codec = "truehd", channels = 8, selected = true))
         assertEquals("English · Cinema Surround (Dolby Atmos)", atmos.first)
         assertTrue(atmos.second.contains("Best Quality"))
 
-        val surround = formatFriendlyAudioTrack(MediaTrack(id = 2, lang = "en", title = "", codec = "eac3", channels = 6, selected = false))
+        val surround = formatFriendlyAudioTrack(MediaTrack(id = 2, type = "audio", lang = "en", title = "", codec = "eac3", channels = 6, selected = false))
         assertEquals("English · Home Theater Surround (5.1)", surround.first)
 
-        val stereo = formatFriendlyAudioTrack(MediaTrack(id = 3, lang = "ara", title = "", codec = "aac", channels = 2, selected = false))
+        val stereo = formatFriendlyAudioTrack(MediaTrack(id = 3, type = "audio", lang = "ara", title = "", codec = "aac", channels = 2, selected = false))
         assertEquals("Arabic · Clear Stereo (2.0)", stereo.first)
     }
 
