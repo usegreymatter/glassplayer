@@ -322,7 +322,7 @@ class MpvEngine(
                 currentExternalAudioUrl = null
                 currentExternalAudioLabel = null
             } else {
-                currentExternalAudioLabel = picked.label.ifBlank { "External Audio" }
+                currentExternalAudioLabel = picked.title.ifBlank { "External Audio" }
             }
         }
         MPVLib.setPropertyInt("aid", trackId)
