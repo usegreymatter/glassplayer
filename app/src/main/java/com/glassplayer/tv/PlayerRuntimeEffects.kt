@@ -571,7 +571,7 @@ internal fun isSuspectedDebridPlaceholderClip(
     val minExpectedRuntimeMin = if (isMovie) 40 else 15
     return (expectedRuntimeMin == null || expectedRuntimeMin >= minExpectedRuntimeMin) &&
         videoWidth > 0 &&
-        loadedDurationSec in 3.0..59.0
+        loadedDurationSec in 3.0..240.0
 }
 
 /**

@@ -280,27 +280,29 @@ fun RdCloudScreen(
                                     } else {
                                         Modifier.focusRequester(primaryPillFocus)
                                     }
-                                    if (isMultiFile) {
-                                        HubGlassPill(
-                                            label = if (isResolving) "Opening..." else "Episodes (${torrent.links.size})",
-                                            icon = Icons.Rounded.FolderOpen,
-                                            selected = isResolving,
-                                            onClick = {
-                                                if (!isResolving) {
-                                                    restoreModalFocus = primaryPillFocus
-                                                    onOpenTorrentFiles(torrent)
-                                                }
-                                            },
-                                            modifier = firstCardMod
-                                        )
-                                    } else {
-                                        HubGlassPill(
-                                            label = if (isResolving) "Opening..." else "Play",
-                                            icon = Icons.Rounded.PlayArrow,
-                                            selected = isResolving,
-                                            onClick = { if (!isResolving) onPlayTorrent(torrent) },
-                                            modifier = firstCardMod
-                                        )
+                                    if (ready) {
+                                        if (isMultiFile) {
+                                            HubGlassPill(
+                                                label = if (isResolving) "Opening..." else "Episodes (${torrent.links.size})",
+                                                icon = Icons.Rounded.FolderOpen,
+                                                selected = isResolving,
+                                                onClick = {
+                                                    if (!isResolving) {
+                                                        restoreModalFocus = primaryPillFocus
+                                                        onOpenTorrentFiles(torrent)
+                                                    }
+                                                },
+                                                modifier = firstCardMod
+                                            )
+                                        } else {
+                                            HubGlassPill(
+                                                label = if (isResolving) "Opening..." else "Play",
+                                                icon = Icons.Rounded.PlayArrow,
+                                                selected = isResolving,
+                                                onClick = { if (!isResolving) onPlayTorrent(torrent) },
+                                                modifier = firstCardMod
+                                            )
+                                        }
                                     }
                                     HubGlassPill(
                                         label = "Delete",
@@ -310,7 +312,11 @@ fun RdCloudScreen(
                                             restoreModalFocus = deletePillFocus
                                             pendingDeleteTorrent = torrent
                                         },
-                                        modifier = Modifier.focusRequester(deletePillFocus)
+                                        modifier = if (!ready && idx == 0) {
+                                            Modifier.focusRequester(initialFocus).focusRequester(deletePillFocus)
+                                        } else {
+                                            Modifier.focusRequester(deletePillFocus)
+                                        }
                                     )
                                 }
                             }

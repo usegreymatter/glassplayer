@@ -215,7 +215,15 @@ fun formatStreamHeadline(ranked: RankedStream, tvSupportsDv: Boolean): Pair<Stri
         if (gb >= 1.0) String.format(Locale.US, "%.1f GB", gb)
         else String.format(Locale.US, "%.0f MB", bytes / (1024.0 * 1024.0))
     }
-    val audioLabel = stream.audioTag?.takeIf { it.isNotBlank() }
+    val audioLabel = stream.audioTag?.takeIf { it.isNotBlank() }?.let { raw ->
+        when {
+            raw.contains("Atmos", ignoreCase = true) -> "Dolby Atmos"
+            raw.contains("TrueHD", ignoreCase = true) || raw.contains("DTS-HD", ignoreCase = true) -> "Lossless Surround"
+            raw.contains("DDP", ignoreCase = true) || raw.contains("EAC3", ignoreCase = true) ||
+                raw.contains("DTS", ignoreCase = true) || raw.contains("5.1") || raw.contains("7.1") -> "Surround Sound"
+            else -> raw
+        }
+    }
     val sourceLabel = stream.source.takeIf { it.isNotBlank() }
 
     val secondary = listOfNotNull(sizeLabel, audioLabel, sourceLabel)

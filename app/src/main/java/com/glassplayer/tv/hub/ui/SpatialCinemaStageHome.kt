@@ -204,7 +204,8 @@ internal fun BoxScope.SpatialCinemaStageHome(
     // Smoothly keep active tab visible inside the minimalist scrollable Deck Dock
     LaunchedEffect(activeDeckIndex) {
         if (availableDecks.isNotEmpty()) {
-            runCatching { dockListState.animateScrollToItem((activeDeckIndex - 1).coerceAtLeast(0)) }
+            val dockScrollTarget = if (activeDeckIndex <= 2) 0 else (activeDeckIndex - 1).coerceAtLeast(0)
+            runCatching { dockListState.animateScrollToItem(dockScrollTarget) }
         }
     }
 

@@ -520,7 +520,7 @@ class MainActivity : ComponentActivity() {
             when (s.kind) {
                 ENGINE_MPV -> MpvEngine(applicationContext, request, s.handoff)
                 else -> Media3Engine(applicationContext, request, s.handoff) { handoff ->
-                    switchEngine(ENGINE_MPV, handoff, "Switched to MPV engine")
+                    switchEngine(ENGINE_MPV, handoff, "Enhanced playback active")
                 }
             }.also { activeEngine = it }
         }
@@ -1260,7 +1260,7 @@ class MainActivity : ComponentActivity() {
             }
 
             MinimalGlassOverlay(
-                state = uiState,
+                state = if (isEngineSwitching && uiState.videoWidth == 0) uiState.copy(isBuffering = false) else uiState,
                 onSetPaused = engine::setPaused,
                 onTogglePlayPause = { engine.togglePlayPause() },
                 onSeekRelative = { engine.seekRelative(it) },

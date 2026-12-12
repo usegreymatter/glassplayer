@@ -562,7 +562,7 @@ fun HubSearchScreen(
                         onSelectType = onSegmentSelect,
                         modifier = segmentBarModifier
                     )
-                    if (displayedResults.isNotEmpty()) {
+                    if (displayedResults.isNotEmpty() && state.query.isBlank()) {
                         Text(
                             text = "${displayedResults.size} ${if (displayedResults.size == 1) "title" else "titles"}",
                             color = palette.textMuted,
@@ -603,7 +603,7 @@ fun HubSearchScreen(
                         )
                     }
 
-                    if (displayedResults.isNotEmpty()) {
+                    if (displayedResults.isNotEmpty() && state.query.isBlank()) {
                         Text(
                             text = "${displayedResults.size} ${if (displayedResults.size == 1) "title" else "titles"}",
                             color = palette.textMuted,

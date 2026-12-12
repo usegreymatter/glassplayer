@@ -440,7 +440,7 @@ fun HubDetailScreen(
                             )
 
                             HubGlassPill(
-                                label = if (state.isInWatchlist) "Saved" else "+ Library",
+                                label = if (state.isInWatchlist) "Saved" else "Library",
                                 icon = if (state.isInWatchlist) Icons.Rounded.Bookmark else Icons.Rounded.Add,
                                 selected = state.isInWatchlist,
                                 onClick = {

@@ -2032,7 +2032,7 @@ internal fun formatFriendlyAudioTrack(track: MediaTrack): Pair<String, String> {
         "ko", "kor" -> "Korean"
         "hi", "hin" -> "Hindi"
         "tr", "tur" -> "Turkish"
-        else -> track.lang.uppercase(Locale.US).ifBlank { "Audio ${track.id}" }
+        else -> track.lang.uppercase(Locale.US).ifBlank { "Original Audio" }
     }
     val chLabel = when (track.channels) {
         8 -> "7.1"

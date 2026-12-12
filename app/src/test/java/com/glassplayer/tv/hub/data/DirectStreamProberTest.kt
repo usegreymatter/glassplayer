@@ -110,4 +110,40 @@ class DirectStreamProberTest {
         assertTrue("Expected 'Caching' label, got: $primary", primary.contains("Caching"))
         assertFalse("Should not show 'Instant' for uncached proxy: $primary", primary.contains("Instant"))
     }
+
+    @Test
+    fun elfHostedTwoMinuteSlate_isDetectedAsPlaceholder() {
+        assertTrue(
+            com.glassplayer.tv.isSuspectedDebridPlaceholderClip(
+                isMovie = true,
+                expectedRuntimeMin = 100,
+                loadedDurationSec = 120.0,
+                videoWidth = 1280
+            )
+        )
+        assertFalse(
+            com.glassplayer.tv.isSuspectedDebridPlaceholderClip(
+                isMovie = true,
+                expectedRuntimeMin = 100,
+                loadedDurationSec = 6000.0,
+                videoWidth = 1920
+            )
+        )
+    }
+
+    @Test
+    fun formatStreamHeadline_replacesAudioJargonWithPlainEnglish() {
+        val stream = ScraperStream(
+            infoHash = "abc123",
+            title = "Burnt.2015.1080p.BluRay.DTS-HD.MA.mkv",
+            resolution = "1080p",
+            audioTag = "DTS-HD MA",
+            sizeBytes = 22_900_000_000L,
+            source = "Comet"
+        )
+        val ranked = StreamRanker.scoreStream(stream)
+        val (_, secondary) = formatStreamHeadline(ranked, tvSupportsDv = false)
+        assertTrue("Expected plain-English audio label, got: $secondary", secondary.contains("Lossless Surround"))
+        assertFalse("Should not leak raw DTS-HD MA jargon: $secondary", secondary.contains("DTS-HD"))
+    }
 }

@@ -162,9 +162,15 @@ fun HubViewModel.onPlayButtonFocused(focused: Boolean, meta: MediaItemMeta, seas
 }
 
 internal fun HubViewModel.loadStreamsForMovie(meta: MediaItemMeta) {
-    val imdbId = meta.imdbId ?: return
     streamsJob?.cancel()
     streamsJob = scope.launch {
+        _detailState.update { it.copy(isLoadingStreams = true, uncachedOrderAvailable = false) }
+        val resolvedMeta = ensureImdbId(meta)
+        val imdbId = resolvedMeta.imdbId
+        if (imdbId.isNullOrBlank()) {
+            _detailState.update { it.copy(isLoadingStreams = false) }
+            return@launch
+        }
         val (dvSupported, hideCam, audioLang) = withContext(Dispatchers.IO) {
             val creds = keyStore.getCredentials()
             Triple(
@@ -173,7 +179,6 @@ internal fun HubViewModel.loadStreamsForMovie(meta: MediaItemMeta) {
                 creds.preferredAudioLang
             )
         }
-        _detailState.update { it.copy(isLoadingStreams = true, uncachedOrderAvailable = false) }
         val ranked = runCatching {
             scraperClient.fetchAndRankMovieStreams(
                 imdbId,
@@ -185,6 +190,7 @@ internal fun HubViewModel.loadStreamsForMovie(meta: MediaItemMeta) {
         _currentAvailableStreams.value = ranked.map { it.stream }
         _detailState.update {
             it.copy(
+                meta = if (it.meta?.tmdbId == resolvedMeta.tmdbId && it.meta.imdbId.isNullOrBlank()) resolvedMeta else it.meta,
                 rankedStreams = ranked,
                 isLoadingStreams = false,
                 uncachedOrderAvailable = ranked.any { r -> r.stream.infoHash.isNotBlank() }
@@ -419,6 +425,17 @@ fun HubViewModel.smartPlay(
                     "No streams found from configured addons. Use Paste Magnet (QR) to send a magnet from your phone."
                 }
                 throw IllegalStateException(emptyMsg)
+            }
+            if (!canReuseDetailStreams && _detailState.value.meta?.tmdbId == resolvedMeta.tmdbId) {
+                _currentAvailableStreams.value = ranked.map { it.stream }
+                _detailState.update {
+                    it.copy(
+                        meta = if (it.meta?.imdbId.isNullOrBlank()) resolvedMeta else it.meta,
+                        rankedStreams = ranked,
+                        isLoadingStreams = false,
+                        uncachedOrderAvailable = ranked.any { r -> r.stream.infoHash.isNotBlank() }
+                    )
+                }
             }
 
             resolveAndLaunch(
@@ -1555,6 +1572,16 @@ fun HubViewModel.recordPlaybackProgress(
 ) {
     val meta = session.meta ?: return
     if (durationMs <= 0L) return
+    // Never overwrite Continue Watching or mark watched from a short debrid caching/placeholder slate
+    if (com.glassplayer.tv.isSuspectedDebridPlaceholderClip(
+            isMovie = meta.isMovie,
+            expectedRuntimeMin = meta.runtimeMin,
+            loadedDurationSec = durationMs / 1000.0,
+            videoWidth = 1280
+        )
+    ) {
+        return
+    }
     val effectivePos = if (ended) durationMs else positionMs
     // Never wipe a saved resume position with 00:00 if the user exited during initial buffering
     // or before the player's resume seek settled.
@@ -1636,8 +1663,14 @@ fun HubViewModel.saveShowTrackPreference(
     }
 }
 
-internal fun rankedSourceId(ranked: RankedStream): String =
-    "${ranked.stream.infoHash}:${ranked.stream.fileIdx ?: -1}:${ranked.stream.source}"
+internal fun rankedSourceId(ranked: RankedStream): String {
+    val s = ranked.stream
+    val primary = s.infoHash.trim().lowercase().ifEmpty {
+        s.directUrl?.trim()?.takeIf { it.isNotEmpty() }
+            ?: "${s.title}|${s.filename.orEmpty()}|${s.sizeBytes ?: 0L}"
+    }
+    return "$primary:${s.fileIdx ?: -1}:${s.source}"
+}
 
 internal fun RankedStream.toSwitchableSource(tvSupportsDv: Boolean): SwitchableSource {
     val s = stream
