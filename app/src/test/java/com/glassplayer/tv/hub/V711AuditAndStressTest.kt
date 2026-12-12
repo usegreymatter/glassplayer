@@ -51,7 +51,8 @@ class V711AuditAndStressTest {
             return file.readText(Charsets.UTF_8)
         }
 
-        val settingsSrc = readSrc("hub/ui/HubSettingsScreen.kt")
+        val settingsSrc = readSrc("hub/ui/HubSettingsScreen.kt") + "\n" +
+            readSrc("hub/ui/HubSettingsPlaybackPane.kt")
         val navHostSrc = readSrc("hub/ui/GlassHubNavHost.kt")
         val mainActivitySrc = readSrc("MainActivity.kt")
         val overlaySrc = readSrc("MinimalGlassOverlay.kt")
@@ -76,9 +77,15 @@ class V711AuditAndStressTest {
         assertTrue(runtimeEffectsSrc.contains("familySkipListUrl"))
         assertTrue(runtimeEffectsSrc.contains("validateFamilySkipListUrl"))
 
-        // New v7.1.1 modular files exist
+        // New modular files exist (v7.1.1 + v7.3.0)
         assertTrue(File(root, "PlayerSheets.kt").exists())
         assertTrue(File(root, "hub/ui/SpatialCinemaStageHome.kt").exists())
+        assertTrue(File(root, "hub/ui/HubViewModelPlayback.kt").exists())
+        assertTrue(File(root, "hub/ui/HubViewModelVoiceAndAi.kt").exists())
+        assertTrue(File(root, "hub/ui/HubViewModelSocialAndOps.kt").exists())
+        assertTrue(File(root, "hub/data/LanConfigHtmlPages.kt").exists())
+        assertTrue(File(root, "hub/ui/HubDetailSections.kt").exists())
+        assertTrue(File(root, "hub/ui/HubSettingsPlaybackPane.kt").exists())
     }
 
     // -------------------------------------------------------------------------
