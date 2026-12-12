@@ -2131,6 +2131,52 @@ class HubViewModel(context: Context) {
         }
     }
 
+    fun browseByProviderInSearch(mediaType: String, provider: StreamingProvider) {
+        searchJob?.cancel()
+        val safeType = if (mediaType == "tv") "tv" else "movie"
+        val typeLabel = if (safeType == "tv") "TV Shows" else "Movies"
+        val heading = "${provider.displayName} $typeLabel"
+        _activeBrowseHeading.value = heading
+        _searchState.update {
+            it.copy(
+                query = "",
+                activeChip = heading,
+                selectedType = safeType,
+                isSearching = true,
+                errorMessage = null
+            )
+        }
+        searchJob = scope.launch {
+            try {
+                val creds = withContext(Dispatchers.IO) { keyStore.getCredentials() }
+                val isKids = _activeProfile.value.isKids
+                var results = tmdbClient.discoverByProvider(
+                    provider = provider,
+                    mediaType = safeType,
+                    watchRegion = creds.watchRegion,
+                    kidsMode = isKids
+                )
+                if (!creds.hasTmdbKey) {
+                    if (results.isEmpty()) {
+                        results = tmdbClient.trending(
+                            mediaType = safeType,
+                            timeWindow = "week",
+                            kidsMode = isKids
+                        )
+                    }
+                    _activeBrowseHeading.value = "Trending $typeLabel · Add TMDB key in Settings for ${provider.displayName}"
+                }
+                _searchState.update { it.copy(results = results, isSearching = false) }
+            } catch (ce: CancellationException) {
+                throw ce
+            } catch (e: Exception) {
+                _searchState.update {
+                    it.copy(isSearching = false, errorMessage = e.message ?: "Could not load $heading")
+                }
+            }
+        }
+    }
+
     fun setSearchMediaType(type: String) {
         val normalized = when (type.lowercase()) {
             "movie" -> "movie"

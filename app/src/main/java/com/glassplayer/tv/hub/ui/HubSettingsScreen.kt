@@ -1548,8 +1548,12 @@ private fun PlaybackAppPane(
         item(key = "home_layout") {
             val activeLayout = HubHomeLayout.fromKey(creds.homeLayout)
             SettingsRowSection(
-                title = "Home Layout · ${activeLayout.label}",
-                subtitle = "Left Rail gives 1-click navigation from any row; Top Bar uses classic borderless tabs."
+                title = "Home Style · ${activeLayout.label}",
+                subtitle = when (activeLayout) {
+                    HubHomeLayout.SPATIAL_STAGE -> "Full-screen cinema backdrop with bottom carousel."
+                    HubHomeLayout.LEFT_RAIL -> "Classic grid with 1-click Left Rail navigation · Try Spatial Stage for a full-screen cinema backdrop."
+                    HubHomeLayout.TOP_BAR -> "Classic grid with borderless Top Bar tabs · Try Spatial Stage for a full-screen cinema backdrop."
+                }
             ) {
                 FlowRow(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -1562,6 +1566,7 @@ private fun PlaybackAppPane(
                             icon = when (layout) {
                                 HubHomeLayout.LEFT_RAIL -> Icons.Rounded.ViewSidebar
                                 HubHomeLayout.TOP_BAR -> Icons.Rounded.ViewStream
+                                HubHomeLayout.SPATIAL_STAGE -> Icons.Rounded.ViewCarousel
                             },
                             selected = isSelected,
                             primary = isSelected,

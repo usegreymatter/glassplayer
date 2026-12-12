@@ -17,6 +17,10 @@ import android.view.SurfaceView
 import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -26,6 +30,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material3.Icon
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -37,7 +42,10 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.key.*
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
@@ -45,6 +53,13 @@ import androidx.core.graphics.ColorUtils
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
+import coil3.compose.AsyncImage
+import coil3.request.CachePolicy
+import coil3.request.ImageRequest
+import coil3.request.allowRgb565
+import coil3.request.crossfade
+import coil3.size.Precision
+import coil3.size.Scale
 import com.glassplayer.tv.hub.data.LanConfigServer
 import com.glassplayer.tv.hub.data.NowPlayingSnapshot
 import com.glassplayer.tv.hub.data.ScraperStream
@@ -1023,6 +1038,34 @@ class MainActivity : ComponentActivity() {
                 )
             }
 
+            // Theatrical Backdrop-to-Video Launch Overlay: paints cached backdrop on frame 0
+            // and dissolves once the first video frame arrives. Sits below MinimalGlassOverlay
+            // so error overlays, playback controls, and Back navigation are never blocked.
+            val launchTitle = remember(hubSession?.meta?.title, uiState.title, request.title) {
+                hubSession?.meta?.title?.takeIf { it.isNotBlank() }
+                    ?: uiState.title.takeIf { it.isNotBlank() && it != "GlassPlayer" }
+                    ?: request.title.takeIf { it.isNotBlank() }
+                    ?: uiState.title
+            }
+            val launchEpisodeSubtitle = remember(hubSession?.season, hubSession?.episode, hubSession?.episodeTitle) {
+                val season = hubSession?.season
+                val episode = hubSession?.episode
+                val epTitle = hubSession?.episodeTitle?.takeIf { it.isNotBlank() }
+                when {
+                    season != null && episode != null && epTitle != null -> "S${season} · E${episode} · $epTitle"
+                    season != null && episode != null -> "S${season} · E${episode}"
+                    epTitle != null -> epTitle
+                    else -> null
+                }
+            }
+            TheatricalLaunchOverlay(
+                visible = uiState.isBuffering && uiState.videoWidth == 0 && uiState.errorMessage.isNullOrBlank(),
+                backdropUrl = hubSession?.meta?.backdropUrl("w780"),
+                title = launchTitle,
+                episodeSubtitle = launchEpisodeSubtitle,
+                modifier = Modifier.fillMaxSize()
+            )
+
             MinimalGlassOverlay(
                 state = uiState,
                 onSetPaused = engine::setPaused,
@@ -1288,6 +1331,123 @@ class MainActivity : ComponentActivity() {
             android.util.Log.w("GlassPlayerMood", "PixelCopy skipped", e)
             disable()
             if (cont.isActive) cont.resume(MoodSample.Unsupported)
+        }
+    }
+}
+
+/**
+ * Theatrical Backdrop-to-Video Launch Overlay.
+ * Renders the cached TMDB backdrop (matching [prefetchBackdrop]'s 960x540 RGB_565 cache key,
+ * with crossfade disabled) or a dark cinema gradient on frame 0, then fades out cleanly in 260ms
+ * once the decoder delivers the first video frame. Non-focusable so it never intercepts Back or HUD.
+ */
+@Composable
+private fun TheatricalLaunchOverlay(
+    visible: Boolean,
+    backdropUrl: String?,
+    title: String,
+    episodeSubtitle: String?,
+    modifier: Modifier = Modifier
+) {
+    val context = LocalContext.current
+    val imageRequest = remember(context, backdropUrl) {
+        backdropUrl?.takeIf { it.isNotBlank() }?.let { validUrl ->
+            ImageRequest.Builder(context)
+                .data(validUrl)
+                .size(960, 540)
+                .precision(Precision.INEXACT)
+                .scale(Scale.FILL)
+                .allowRgb565(true)
+                .crossfade(false)
+                .memoryCachePolicy(CachePolicy.ENABLED)
+                .diskCachePolicy(CachePolicy.ENABLED)
+                .build()
+        }
+    }
+
+    AnimatedVisibility(
+        visible = visible,
+        enter = EnterTransition.None,
+        exit = fadeOut(tween(260)),
+        modifier = modifier
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(
+                    Brush.verticalGradient(
+                        colors = listOf(
+                            Color(0xFF141821),
+                            Color(0xFF0A0D13),
+                            Color(0xFF050608)
+                        )
+                    )
+                )
+        ) {
+            if (imageRequest != null) {
+                AsyncImage(
+                    model = imageRequest,
+                    contentDescription = null,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.fillMaxSize()
+                )
+            }
+
+            // Subtle cinema dark scrim so lower-left typography stays effortlessly legible
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(
+                        Brush.verticalGradient(
+                            colorStops = arrayOf(
+                                0.0f to Color.Black.copy(alpha = 0.22f),
+                                0.55f to Color.Black.copy(alpha = 0.36f),
+                                1.0f to Color.Black.copy(alpha = 0.84f)
+                            )
+                        )
+                    )
+            )
+
+            // Lower-left title & optional episode subtitle (clear of MinimalGlassOverlay's center spinner)
+            if (title.isNotBlank() || !episodeSubtitle.isNullOrBlank()) {
+                Column(
+                    modifier = Modifier
+                        .align(Alignment.BottomStart)
+                        .padding(start = 52.dp, end = 52.dp, bottom = 36.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    if (title.isNotBlank()) {
+                        Text(
+                            text = title,
+                            color = Color.White.copy(alpha = 0.96f),
+                            fontSize = 28.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                    if (!episodeSubtitle.isNullOrBlank()) {
+                        Text(
+                            text = episodeSubtitle,
+                            color = Color.White.copy(alpha = 0.72f),
+                            fontSize = 15.sp,
+                            fontWeight = FontWeight.Medium,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
+            }
+
+            // Whisper-thin 2dp progress bar along the bottom edge
+            LinearProgressIndicator(
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .fillMaxWidth()
+                    .height(2.dp),
+                color = Color.White.copy(alpha = 0.78f),
+                trackColor = Color.White.copy(alpha = 0.14f)
+            )
         }
     }
 }

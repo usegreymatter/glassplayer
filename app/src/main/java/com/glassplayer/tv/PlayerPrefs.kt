@@ -63,6 +63,11 @@ class PlayerPrefs(context: Context) {
         get() = prefs.getInt(KEY_MEASURED_WIFI_MBPS, 0).coerceIn(0, 10_000)
         set(v) = prefs.edit().putInt(KEY_MEASURED_WIFI_MBPS, v.coerceIn(0, 10_000)).apply()
 
+    /** Learned hint flag: true once the user has long-pressed a card to open quick actions. */
+    var hasUsedLongPress: Boolean
+        get() = prefs.getBoolean(KEY_HAS_USED_LONG_PRESS, false)
+        set(v) = prefs.edit().putBoolean(KEY_HAS_USED_LONG_PRESS, v).apply()
+
     fun getAudioDelayForOutput(outputKey: String): Int =
         prefs.getInt(audioDelayKey(outputKey), 0)
             .coerceIn(AudioSyncHelper.MIN_DELAY_MS, AudioSyncHelper.MAX_DELAY_MS)
@@ -120,5 +125,6 @@ class PlayerPrefs(context: Context) {
         private const val KEY_AUTO_RESTORE_AUDIO_SYNC = "autoRestoreAudioSync"
         private const val KEY_AUDIO_DELAY_PREFIX = "audioDelayMs_"
         private const val KEY_MEASURED_WIFI_MBPS = "measuredWifiMbps"
+        private const val KEY_HAS_USED_LONG_PRESS = "hasUsedLongPress"
     }
 }

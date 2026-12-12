@@ -90,11 +90,13 @@ enum class HubThemeMode(val key: String, val label: String) {
 
 enum class HubHomeLayout(val key: String, val label: String) {
     LEFT_RAIL("left_rail", "Left Rail"),
-    TOP_BAR("top_bar", "Top Bar");
+    TOP_BAR("top_bar", "Top Bar"),
+    SPATIAL_STAGE("spatial_stage", "Spatial Stage");
 
     companion object {
         fun fromKey(key: String?): HubHomeLayout = when (key?.trim()?.lowercase()) {
             "top_bar", "topbar", "classic" -> TOP_BAR
+            "spatial_stage", "spatial", "stage", "cinema_stage" -> SPATIAL_STAGE
             else -> LEFT_RAIL
         }
     }

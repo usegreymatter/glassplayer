@@ -383,6 +383,7 @@ fun GlassHubNavHost(
                     onOpenDetails = { meta -> viewModel.navigateTo(HubRoute.Detail(meta)) },
                     onVoiceClick = { launchVoice() },
                     onBrowseByGenre = viewModel::browseByGenre,
+                    onBrowseByProvider = viewModel::browseByProviderInSearch,
                     activeBrowseHeading = activeBrowseHeading
                 )
             }

@@ -1,5 +1,7 @@
 package com.glassplayer.tv.hub.ui
 
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -11,6 +13,7 @@ import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.itemsIndexed
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
@@ -30,6 +33,7 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
@@ -40,10 +44,31 @@ import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.glassplayer.tv.hub.data.MediaItemMeta
+import com.glassplayer.tv.hub.data.StreamingProvider
 import java.util.Locale
+
+private enum class SearchBrowseMode(val label: String) {
+    GENRES("Genres"),
+    SERVICES("Services")
+}
+
+private val SEARCH_SERVICE_CHIPS: List<StreamingProvider> =
+    StreamingProvider.entries.filter { it != StreamingProvider.ALL }
+
+private fun StreamingProvider.brandAccentColor(isLight: Boolean): Color = when (this) {
+    StreamingProvider.NETFLIX -> if (isLight) Color(0xFFC8101A) else Color(0xFFE50914)
+    StreamingProvider.DISNEY_PLUS -> if (isLight) Color(0xFF1152B8) else Color(0xFF2B7BF4)
+    StreamingProvider.APPLE_TV -> if (isLight) Color(0xFF1C1C1E) else Color(0xFFE5E7EB)
+    StreamingProvider.MAX -> if (isLight) Color(0xFF1D4ED8) else Color(0xFF4F8EF7)
+    StreamingProvider.HULU -> if (isLight) Color(0xFF0E9F58) else Color(0xFF1CE783)
+    StreamingProvider.PRIME_VIDEO -> if (isLight) Color(0xFF0078B8) else Color(0xFF00A8E1)
+    StreamingProvider.PARAMOUNT_PLUS -> if (isLight) Color(0xFF0052CC) else Color(0xFF1A73E8)
+    StreamingProvider.ALL -> Color.Unspecified
+}
 
 private data class SearchGenreChip(
     val label: String,
@@ -83,6 +108,8 @@ fun HubSearchScreen(
     onOpenDetails: (MediaItemMeta) -> Unit,
     onVoiceClick: (() -> Unit)? = null,
     onBrowseByGenre: ((mediaType: String, genreId: Int, genreLabel: String) -> Unit)? = null,
+    selectedProvider: StreamingProvider? = null,
+    onBrowseByProvider: ((mediaType: String, provider: StreamingProvider) -> Unit)? = null,
     activeBrowseHeading: String? = null,
     initialType: String = "all",
     onTypeChanged: ((String) -> Unit)? = null
@@ -97,6 +124,20 @@ fun HubSearchScreen(
     var focusResultsAfterSubmit by remember { mutableStateOf(false) }
     var selectedType by remember(initialType) { mutableStateOf(initialType) }
     var selectedGenre by remember { mutableStateOf<SearchGenreChip?>(null) }
+    val inferredProvider = remember(selectedProvider, state.activeChip) {
+        selectedProvider?.takeIf { it != StreamingProvider.ALL }
+            ?: SEARCH_SERVICE_CHIPS.firstOrNull { provider ->
+                state.activeChip?.startsWith(provider.displayName, ignoreCase = true) == true
+            }
+    }
+    var activeProvider by remember(selectedProvider) {
+        mutableStateOf(inferredProvider)
+    }
+    var browseMode by remember {
+        mutableStateOf(
+            if (inferredProvider != null) SearchBrowseMode.SERVICES else SearchBrowseMode.GENRES
+        )
+    }
 
     fun updateSelectedType(next: String) {
         selectedType = next
@@ -122,6 +163,16 @@ fun HubSearchScreen(
             onBrowseByGenre(browseType, genreId, label)
         } else {
             onSelectQuickChip(label, genre.tmdbGenreName, browseType)
+        }
+    }
+
+    fun triggerProviderBrowse(mediaType: String, provider: StreamingProvider) {
+        val browseType = if (mediaType == "tv") "tv" else "movie"
+        if (onBrowseByProvider != null) {
+            onBrowseByProvider(browseType, provider)
+        } else {
+            val typeSuffix = if (browseType == "tv") "TV Shows" else "Movies"
+            onSelectQuickChip("${provider.displayName} $typeSuffix", null, browseType)
         }
     }
 
@@ -197,7 +248,7 @@ fun HubSearchScreen(
                 )
             }
 
-            val showClear = state.query.isNotEmpty() || state.activeChip != null || !activeBrowseHeading.isNullOrBlank() || selectedGenre != null
+            val showClear = state.query.isNotEmpty() || state.activeChip != null || !activeBrowseHeading.isNullOrBlank() || selectedGenre != null || activeProvider != null
             var clearFocused by remember { mutableStateOf(false) }
 
             Row(
@@ -235,6 +286,7 @@ fun HubSearchScreen(
                         onValueChange = { updated ->
                             if (updated.isNotBlank()) {
                                 selectedGenre = null
+                                activeProvider = null
                             }
                             onQueryChange(updated)
                         },
@@ -300,6 +352,7 @@ fun HubSearchScreen(
                             .clickable {
                                 updateSelectedType("all")
                                 selectedGenre = null
+                                activeProvider = null
                                 onClearQuery()
                             },
                         contentAlignment = Alignment.Center
@@ -364,79 +417,153 @@ fun HubSearchScreen(
 
         Spacer(modifier = Modifier.height(10.dp))
 
-        // Tier 1: Pinned Unified Media Type Segment Control + Live Result Count on the right
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween
-        ) {
-            HubMediaSegmentControl(
-                selectedType = selectedType,
-                onSelectType = { nextType ->
-                    updateSelectedType(nextType)
-                    val activeGenre = selectedGenre
-                    if (state.query.isNotBlank()) {
-                        // Filter existing search results by selectedType
-                    } else if (nextType == "all") {
-                        selectedGenre = null
-                        if (onBrowseByGenre != null) {
-                            onBrowseByGenre("all", 0, "Trending")
-                        } else {
-                            onSelectQuickChip("Trending", null, "all")
-                        }
-                    } else if (activeGenre != null) {
-                        triggerGenreBrowse(nextType, activeGenre)
-                    } else {
-                        val trendingLabel = if (nextType == "tv") "Trending TV Shows" else "Trending Movies"
-                        if (onBrowseByGenre != null) {
-                            onBrowseByGenre(nextType, 0, trendingLabel)
-                        } else {
-                            onSelectQuickChip(trendingLabel, null, nextType)
-                        }
-                    }
-                },
-                modifier = Modifier.focusRequester(firstChipFocus)
-            )
+        // Tier 1: Pinned Unified Media Type Segment Control + Genres/Services Toggle + Live Result Count
+        val onSegmentSelect: (String) -> Unit = { nextType ->
+            updateSelectedType(nextType)
+            val currentProvider = activeProvider
+            val activeGenre = selectedGenre
+            if (state.query.isNotBlank()) {
+                // Filter existing search results by selectedType
+            } else if (nextType == "all") {
+                selectedGenre = null
+                activeProvider = null
+                if (onBrowseByGenre != null) {
+                    onBrowseByGenre("all", 0, "Trending")
+                } else {
+                    onSelectQuickChip("Trending", null, "all")
+                }
+            } else if (currentProvider != null) {
+                triggerProviderBrowse(nextType, currentProvider)
+            } else if (activeGenre != null) {
+                triggerGenreBrowse(nextType, activeGenre)
+            } else {
+                val trendingLabel = if (nextType == "tv") "Trending TV Shows" else "Trending Movies"
+                if (onBrowseByGenre != null) {
+                    onBrowseByGenre(nextType, 0, trendingLabel)
+                } else {
+                    onSelectQuickChip(trendingLabel, null, nextType)
+                }
+            }
+        }
 
-            if (displayedResults.isNotEmpty()) {
-                Text(
-                    text = "${displayedResults.size} ${if (displayedResults.size == 1) "title" else "titles"}",
-                    color = palette.textMuted,
-                    fontSize = 12.sp,
-                    fontWeight = FontWeight.Medium,
-                    maxLines = 1
+        if (isCompact) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                HubMediaSegmentControl(
+                    selectedType = selectedType,
+                    onSelectType = onSegmentSelect,
+                    modifier = Modifier.focusRequester(firstChipFocus)
                 )
+                if (displayedResults.isNotEmpty()) {
+                    Text(
+                        text = "${displayedResults.size} ${if (displayedResults.size == 1) "title" else "titles"}",
+                        color = palette.textMuted,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Medium,
+                        maxLines = 1
+                    )
+                }
+            }
+            Spacer(modifier = Modifier.height(6.dp))
+            SearchBrowseModeToggle(
+                selectedMode = browseMode,
+                onSelectMode = { browseMode = it }
+            )
+        } else {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    HubMediaSegmentControl(
+                        selectedType = selectedType,
+                        onSelectType = onSegmentSelect,
+                        modifier = Modifier.focusRequester(firstChipFocus)
+                    )
+                    SearchBrowseModeToggle(
+                        selectedMode = browseMode,
+                        onSelectMode = { browseMode = it }
+                    )
+                }
+
+                if (displayedResults.isNotEmpty()) {
+                    Text(
+                        text = "${displayedResults.size} ${if (displayedResults.size == 1) "title" else "titles"}",
+                        color = palette.textMuted,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Medium,
+                        maxLines = 1
+                    )
+                }
             }
         }
 
         Spacer(modifier = Modifier.height(8.dp))
 
-        // Tier 2: Horizontal Genre Chips
-        LazyRow(
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            contentPadding = PaddingValues(vertical = 2.dp),
-            modifier = Modifier.fillMaxWidth()
-        ) {
-            itemsIndexed(SEARCH_GENRE_CHIPS, key = { _, genre -> "genre_${genre.label}" }) { _, genre ->
-                val isSelected = selectedGenre?.label == genre.label ||
-                    state.activeChip?.startsWith(genre.label, ignoreCase = true) == true
-                HubGlassPill(
-                    label = genre.label,
-                    selected = isSelected,
-                    horizontalPadding = 14.dp,
-                    verticalPadding = 7.dp,
-                    onClick = {
-                        val effectiveType = if (selectedType == "all") {
-                            updateSelectedType("movie")
-                            "movie"
-                        } else {
-                            selectedType
+        // Tier 2: Horizontal Genre Chips or Streaming Service Chips
+        if (browseMode == SearchBrowseMode.GENRES) {
+            LazyRow(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                contentPadding = PaddingValues(vertical = 2.dp),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                itemsIndexed(SEARCH_GENRE_CHIPS, key = { _, genre -> "genre_${genre.label}" }) { _, genre ->
+                    val isSelected = selectedGenre?.label == genre.label ||
+                        (activeProvider == null && state.activeChip?.startsWith(genre.label, ignoreCase = true) == true)
+                    HubGlassPill(
+                        label = genre.label,
+                        selected = isSelected,
+                        horizontalPadding = 14.dp,
+                        verticalPadding = 7.dp,
+                        onClick = {
+                            val effectiveType = if (selectedType == "all") {
+                                updateSelectedType("movie")
+                                "movie"
+                            } else {
+                                selectedType
+                            }
+                            activeProvider = null
+                            selectedGenre = genre
+                            triggerGenreBrowse(effectiveType, genre)
                         }
-                        selectedGenre = genre
-                        triggerGenreBrowse(effectiveType, genre)
-                    }
-                )
+                    )
+                }
+            }
+        } else {
+            LazyRow(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                contentPadding = PaddingValues(vertical = 2.dp),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                itemsIndexed(SEARCH_SERVICE_CHIPS, key = { _, provider -> "service_${provider.name}" }) { _, provider ->
+                    val isSelected = activeProvider == provider
+                    SearchServiceChip(
+                        provider = provider,
+                        selected = isSelected,
+                        onClick = {
+                            val effectiveType = if (selectedType == "tv") {
+                                "tv"
+                            } else {
+                                if (selectedType == "all") {
+                                    updateSelectedType("movie")
+                                }
+                                "movie"
+                            }
+                            selectedGenre = null
+                            activeProvider = provider
+                            triggerProviderBrowse(effectiveType, provider)
+                        }
+                    )
+                }
             }
         }
 
@@ -556,7 +683,7 @@ fun HubSearchScreen(
                             modifier = Modifier.size(36.dp)
                         )
                         Text(
-                            text = "Type a title above or pick a genre chip to browse.",
+                            text = "Type a title above or browse by genre or streaming service.",
                             color = palette.textSecondary,
                             fontSize = 15.sp
                         )
@@ -564,5 +691,136 @@ fun HubSearchScreen(
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun SearchBrowseModeToggle(
+    selectedMode: SearchBrowseMode,
+    onSelectMode: (SearchBrowseMode) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val palette = hubThemePalette(LocalHubThemeMode.current)
+    val selectedFill = if (palette.isLight) palette.pillSelectedFill else Color.White.copy(alpha = 0.18f)
+    val selectedBorder = if (palette.isLight) Color.Black.copy(alpha = 0.14f) else Color.White.copy(alpha = 0.30f)
+
+    Row(
+        modifier = modifier
+            .clip(RoundedCornerShape(999.dp))
+            .background(palette.surface.copy(alpha = 0.78f))
+            .border(1.dp, palette.borderSubtle, RoundedCornerShape(999.dp))
+            .padding(3.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(2.dp)
+    ) {
+        SearchBrowseMode.entries.forEach { mode ->
+            val isSelected = selectedMode == mode
+            var isFocused by remember { mutableStateOf(false) }
+            val bg = when {
+                isFocused -> palette.focusFill
+                isSelected -> selectedFill
+                else -> Color.Transparent
+            }
+            val textColor = when {
+                isFocused -> palette.focusText
+                isSelected -> palette.textPrimary
+                else -> palette.textMuted
+            }
+            Box(
+                modifier = Modifier
+                    .clip(RoundedCornerShape(999.dp))
+                    .background(bg)
+                    .then(
+                        if (isSelected && !isFocused) {
+                            Modifier.border(1.dp, selectedBorder, RoundedCornerShape(999.dp))
+                        } else {
+                            Modifier
+                        }
+                    )
+                    .onFocusChanged { isFocused = it.isFocused }
+                    .clickable { onSelectMode(mode) }
+                    .padding(horizontal = 12.dp, vertical = 6.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                Text(
+                    text = mode.label,
+                    color = textColor,
+                    fontSize = 13.sp,
+                    fontWeight = if (isSelected || isFocused) FontWeight.SemiBold else FontWeight.Medium,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun SearchServiceChip(
+    provider: StreamingProvider,
+    selected: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val palette = hubThemePalette(LocalHubThemeMode.current)
+    val brandAccent = provider.brandAccentColor(palette.isLight)
+    var focused by remember { mutableStateOf(false) }
+    val scale by animateFloatAsState(
+        targetValue = if (focused) 1.04f else 1.0f,
+        animationSpec = tween(100),
+        label = "service_chip_focus_scale"
+    )
+
+    val bg = when {
+        focused -> palette.focusFill
+        selected -> brandAccent.copy(alpha = if (palette.isLight) 0.16f else 0.24f)
+        else -> palette.pillFill
+    }
+    val borderColor = when {
+        focused -> palette.focusFill
+        selected -> brandAccent.copy(alpha = 0.88f)
+        else -> brandAccent.copy(alpha = if (palette.isLight) 0.42f else 0.48f)
+    }
+    val borderWidth = when {
+        focused -> 2.dp
+        selected -> 1.5.dp
+        else -> 1.dp
+    }
+    val textColor = if (focused) palette.focusText else palette.textPrimary
+    val dotColor = if (focused && provider == StreamingProvider.APPLE_TV) {
+        palette.focusText
+    } else {
+        brandAccent
+    }
+
+    Row(
+        modifier = modifier
+            .graphicsLayer {
+                scaleX = scale
+                scaleY = scale
+            }
+            .clip(RoundedCornerShape(999.dp))
+            .background(bg)
+            .border(borderWidth, borderColor, RoundedCornerShape(999.dp))
+            .onFocusChanged { focused = it.isFocused }
+            .clickable(onClick = onClick)
+            .padding(horizontal = 14.dp, vertical = 7.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(7.dp)
+    ) {
+        Box(
+            modifier = Modifier
+                .size(7.dp)
+                .clip(CircleShape)
+                .background(dotColor)
+        )
+        Text(
+            text = provider.displayName,
+            color = textColor,
+            fontSize = 14.sp,
+            fontWeight = if (focused || selected) FontWeight.SemiBold else FontWeight.Medium,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
     }
 }

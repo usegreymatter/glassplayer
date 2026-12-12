@@ -1,9 +1,15 @@
 package com.glassplayer.tv.hub.ui
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.Crossfade
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandHorizontally
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkHorizontally
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -27,16 +33,20 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.layout.ContentScale
@@ -48,6 +58,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
 import coil3.compose.AsyncImage
+import com.glassplayer.tv.PlayerPrefs
 import com.glassplayer.tv.hub.data.AppUpdateInfo
 import com.glassplayer.tv.hub.data.MediaItemMeta
 import com.glassplayer.tv.hub.data.QualityRadarItem
@@ -110,13 +121,24 @@ fun HubHomeScreen(
     val dangerColor = if (palette.isLight) Color(0xFFB91C1C) else HubTokens.AccentDanger
     val isLeftRail = homeLayout == HubHomeLayout.LEFT_RAIL
     val layoutMetrics = rememberHubLayoutMetrics()
+    val isSpatialStage = homeLayout == HubHomeLayout.SPATIAL_STAGE && !layoutMetrics.isCompactPhone
     val horizontalInset = when {
         layoutMetrics.isCompactPhone -> layoutMetrics.horizontalPadding
         isLeftRail -> 32.dp
         else -> 48.dp
     }
+    val context = LocalContext.current
+    val playerPrefs = remember(context) { PlayerPrefs(context) }
+    var hasUsedLongPress by remember(playerPrefs) { mutableStateOf(playerPrefs.hasUsedLongPress) }
     var pendingHero by remember { mutableStateOf<MediaItemMeta?>(null) }
     var quickMenuItem by remember { mutableStateOf<MediaItemMeta?>(null) }
+    val openQuickMenu: (MediaItemMeta) -> Unit = { meta ->
+        if (!hasUsedLongPress) {
+            hasUsedLongPress = true
+            playerPrefs.hasUsedLongPress = true
+        }
+        quickMenuItem = meta
+    }
     var lastInteractionMs by remember { mutableLongStateOf(System.currentTimeMillis()) }
     var screensaverActive by remember { mutableStateOf(false) }
 
@@ -159,7 +181,8 @@ fun HubHomeScreen(
 
     // Standard TV couch ergonomics: Back when scrolled scrolls smoothly to top & focuses Top Bar
     BackHandler(
-        enabled = surprisePick == null &&
+        enabled = !isSpatialStage &&
+            surprisePick == null &&
             quickMenuItem == null &&
             (listState.firstVisibleItemIndex > 0 || listState.firstVisibleItemScrollOffset > 0)
     ) {
@@ -210,7 +233,8 @@ fun HubHomeScreen(
     }
 
     // Restore D-pad focus on Home entry (both at top and when returning to a scrolled Home screen)
-    LaunchedEffect(Unit) {
+    LaunchedEffect(isSpatialStage) {
+        if (isSpatialStage) return@LaunchedEffect
         val atTop = listState.firstVisibleItemIndex == 0 && listState.firstVisibleItemScrollOffset == 0
         val needsSetupNow = !state.credentials.hasRdAuth || state.credentials.scraperBaseUrls.isEmpty()
         runCatching {
@@ -223,7 +247,11 @@ fun HubHomeScreen(
 
     val isEmptyCatalog = state.trendingMovies.isEmpty() && state.trendingShows.isEmpty()
 
-    val context = LocalContext.current
+    val profileLabel = when {
+        activeProfile == null -> "Main"
+        activeProfile.isKids -> "${activeProfile.name} · Kids"
+        else -> activeProfile.name
+    }
 
     Box(
         modifier = Modifier
@@ -236,18 +264,37 @@ fun HubHomeScreen(
                 false
             }
     ) {
+        if (isSpatialStage) {
+            SpatialCinemaStageHome(
+                state = state,
+                watchlist = watchlist,
+                newEpisodeBadges = newEpisodeBadges,
+                activeProfile = activeProfile,
+                profileLabel = profileLabel,
+                availableUpdate = availableUpdate,
+                updateDismissed = updateDismissed,
+                updateDownloadProgress = updateDownloadProgress,
+                hasUsedLongPress = hasUsedLongPress,
+                topNavFocus = topNavFocus,
+                onNavigateSearch = onNavigateSearch,
+                onVoiceClick = onVoiceClick,
+                onOpenLibrary = onOpenLibrary,
+                onNavigateSettings = onNavigateSettings,
+                onNavigateProfiles = onNavigateProfiles,
+                onInstallUpdate = onInstallUpdate,
+                onRefresh = onRefresh,
+                onFocusHero = { pendingHero = it },
+                onOpenDetails = onOpenDetails,
+                onResumeWatching = onResumeWatching,
+                onOpenQuickMenu = openQuickMenu
+            )
+        } else {
         // Isolated Hero Backdrop & Scrims (state.heroMeta changes never recompose the LazyColumn)
         HeroBackdropLayer(
             state = state,
             listState = listState,
             canvasColor = canvasColor
         )
-
-        val profileLabel = when {
-            activeProfile == null -> "Main"
-            activeProfile.isKids -> "${activeProfile.name} · Kids"
-            else -> activeProfile.name
-        }
 
         Box(
             modifier = Modifier
@@ -500,7 +547,7 @@ fun HubHomeScreen(
                                 badgeBorderTint = HubTokens.AccentSuccess.copy(alpha = 0.85f),
                                 badgeTextColor = HubTokens.AccentSuccess,
                                 onClick = { onOpenDetails(meta) },
-                                onLongClick = { quickMenuItem = meta },
+                                onLongClick = { openQuickMenu(meta) },
                                 onFocused = {
                                     focusedRadarItem = item
                                     pendingHero = meta
@@ -517,7 +564,7 @@ fun HubHomeScreen(
                 item(key = "continue_watching") {
                     RailSectionHeader(
                         title = "Continue Watching",
-                        trailing = "Hold OK for options"
+                        trailing = if (!hasUsedLongPress) "Hold OK for options" else null
                     )
                     LazyRow(
                         contentPadding = PaddingValues(horizontal = horizontalInset, vertical = 10.dp),
@@ -563,7 +610,7 @@ fun HubHomeScreen(
                                 width = 236.dp,
                                 height = 133.dp,
                                 onClick = { onResumeWatching(entry) },
-                                onLongClick = { quickMenuItem = entryMeta },
+                                onLongClick = { openQuickMenu(entryMeta) },
                                 onFocused = {
                                     pendingHero = entryMeta
                                     if (listState.firstVisibleItemIndex > 0 || listState.firstVisibleItemScrollOffset > 0) {
@@ -590,7 +637,11 @@ fun HubHomeScreen(
                 item(key = "my_list") {
                     RailSectionHeader(
                         title = "My Library",
-                        trailing = "${filteredWatchlist.size} saved · Hold OK to remove"
+                        trailing = if (!hasUsedLongPress) {
+                            "${filteredWatchlist.size} saved · Hold OK to remove"
+                        } else {
+                            "${filteredWatchlist.size} saved"
+                        }
                     )
                     LazyRow(
                         contentPadding = PaddingValues(horizontal = horizontalInset, vertical = 10.dp),
@@ -622,7 +673,7 @@ fun HubHomeScreen(
                                 badgeBorderTint = if (newEpBadge != null) HubTokens.AccentWarn.copy(alpha = 0.9f) else Color(0x66FFFFFF),
                                 badgeTextColor = if (newEpBadge != null) HubTokens.AccentWarn else Color.White,
                                 onClick = { onOpenDetails(meta) },
-                                onLongClick = { quickMenuItem = meta },
+                                onLongClick = { openQuickMenu(meta) },
                                 onFocused = {
                                     pendingHero = meta
                                     val nextWl = filteredWatchlist.getOrNull(index + 1)
@@ -659,7 +710,7 @@ fun HubHomeScreen(
                         items = filteredTasteDna,
                         onItemClick = onOpenDetails,
                         onItemFocused = { pendingHero = it },
-                        onItemLongClick = { quickMenuItem = it }
+                        onItemLongClick = { openQuickMenu(it) }
                     )
                     Spacer(modifier = Modifier.height(22.dp))
                 }
@@ -670,7 +721,7 @@ fun HubHomeScreen(
                 item(key = "trending_movies") {
                     RailSectionHeader(
                         title = "Trending Movies",
-                        trailing = if (filteredContinueWatching.isEmpty() && filteredWatchlist.isEmpty()) "Hold OK on any title for options" else null
+                        trailing = if (!hasUsedLongPress && filteredContinueWatching.isEmpty() && filteredWatchlist.isEmpty()) "Hold OK on any title for options" else null
                     )
                     MediaPosterRail(
                         items = state.trendingMovies,
@@ -686,7 +737,7 @@ fun HubHomeScreen(
                                 coroutineScope.launch { listState.animateScrollToItem(0) }
                             }
                         },
-                        onItemLongClick = { quickMenuItem = it }
+                        onItemLongClick = { openQuickMenu(it) }
                     )
                     Spacer(modifier = Modifier.height(22.dp))
                 }
@@ -711,25 +762,27 @@ fun HubHomeScreen(
                                 coroutineScope.launch { listState.animateScrollToItem(0) }
                             }
                         },
-                        onItemLongClick = { quickMenuItem = it }
+                        onItemLongClick = { openQuickMenu(it) }
                     )
                 }
             }
 
-            // Quiet discoverability footer hint for TV remote long-press
-            item(key = "long_press_hint_footer") {
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(top = 24.dp, bottom = 8.dp),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Text(
-                        text = "Hold OK on any title for options",
-                        color = palette.textMuted.copy(alpha = 0.72f),
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.Medium
-                    )
+            // Quiet discoverability footer hint for TV remote long-press (auto-hides once learned)
+            if (!hasUsedLongPress) {
+                item(key = "long_press_hint_footer") {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(top = 24.dp, bottom = 8.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = "Hold OK on any title for options",
+                            color = palette.textMuted.copy(alpha = 0.72f),
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Medium
+                        )
+                    }
                 }
             }
             }
@@ -889,6 +942,7 @@ fun HubHomeScreen(
                     .align(Alignment.CenterStart)
                     .zIndex(3f)
             )
+        }
         }
 
         // Surprise Me Pick Modal
@@ -1766,6 +1820,829 @@ private fun MediaPosterRail(
                     )
                 }
             }
+        }
+    }
+}
+
+private enum class SpatialDeckKind(val label: String) {
+    CONTINUE_WATCHING("Continue Watching"),
+    MY_LIBRARY("My Library"),
+    TRENDING_MOVIES("Trending Movies"),
+    TRENDING_SHOWS("Trending Shows")
+}
+
+private fun resolveMovieAmbientGlow(meta: MediaItemMeta?): Color {
+    if (meta == null) return Color(0xFF1E293B)
+    val genresLower = meta.genres.map { it.lowercase(Locale.US) }
+    return when {
+        genresLower.any { it.contains("sci") || it.contains("science") } -> Color(0xFF1E3A5F)
+        genresLower.any { it.contains("action") || it.contains("adventure") || it.contains("western") || it.contains("war") } -> Color(0xFF4A3219)
+        genresLower.any { it.contains("horror") || it.contains("thriller") || it.contains("crime") || it.contains("mystery") } -> Color(0xFF3D1622)
+        genresLower.any { it.contains("animation") || it.contains("family") || it.contains("fantasy") } -> Color(0xFF2A2352)
+        genresLower.any { it.contains("comedy") || it.contains("romance") || it.contains("music") } -> Color(0xFF382442)
+        genresLower.any { it.contains("drama") || it.contains("history") || it.contains("documentary") } -> Color(0xFF1B3340)
+        else -> {
+            // Deterministic atmospheric fallback when genre tags are sparse
+            val palette = listOf(
+                Color(0xFF1E3A5F),
+                Color(0xFF4A3219),
+                Color(0xFF3D1622),
+                Color(0xFF2A2352),
+                Color(0xFF1E293B)
+            )
+            val hash = (meta.title.hashCode() and Int.MAX_VALUE) % palette.size
+            palette[hash]
+        }
+    }
+}
+
+@Composable
+private fun BoxScope.SpatialCinemaStageHome(
+    state: HubHomeUiState,
+    watchlist: List<WatchlistItem>,
+    newEpisodeBadges: Map<Int, String>,
+    activeProfile: UserProfile?,
+    profileLabel: String,
+    availableUpdate: AppUpdateInfo?,
+    updateDismissed: Boolean,
+    updateDownloadProgress: Int?,
+    hasUsedLongPress: Boolean,
+    topNavFocus: FocusRequester,
+    onNavigateSearch: () -> Unit,
+    onVoiceClick: () -> Unit,
+    onOpenLibrary: () -> Unit,
+    onNavigateSettings: () -> Unit,
+    onNavigateProfiles: () -> Unit,
+    onInstallUpdate: (() -> Unit)?,
+    onRefresh: () -> Unit,
+    onFocusHero: (MediaItemMeta) -> Unit,
+    onOpenDetails: (MediaItemMeta) -> Unit,
+    onResumeWatching: (WatchProgressEntry) -> Unit,
+    onOpenQuickMenu: (MediaItemMeta) -> Unit
+) {
+    val palette = hubThemePalette(LocalHubThemeMode.current)
+    val canvasColor = palette.canvas
+    val context = LocalContext.current
+    val coroutineScope = rememberCoroutineScope()
+
+    val availableDecks = remember(
+        state.continueWatching,
+        watchlist,
+        state.trendingMovies,
+        state.trendingShows
+    ) {
+        buildList {
+            if (state.continueWatching.isNotEmpty()) add(SpatialDeckKind.CONTINUE_WATCHING)
+            if (watchlist.isNotEmpty()) add(SpatialDeckKind.MY_LIBRARY)
+            if (state.trendingMovies.isNotEmpty()) add(SpatialDeckKind.TRENDING_MOVIES)
+            if (state.trendingShows.isNotEmpty()) add(SpatialDeckKind.TRENDING_SHOWS)
+        }
+    }
+
+    var activeDeck by remember { mutableStateOf(availableDecks.firstOrNull() ?: SpatialDeckKind.TRENDING_MOVIES) }
+    LaunchedEffect(availableDecks) {
+        if (availableDecks.isNotEmpty() && activeDeck !in availableDecks) {
+            activeDeck = availableDecks.first()
+        }
+    }
+
+    val activeDeckIndex = availableDecks.indexOf(activeDeck).coerceAtLeast(0)
+    val carouselState = rememberLazyListState()
+    val firstCardFocus = remember { FocusRequester() }
+    var focusCarouselNonce by remember { mutableIntStateOf(0) }
+
+    // Resolve the first item of any deck so switching decks immediately previews its backdrop
+    fun firstMetaForDeck(deck: SpatialDeckKind): MediaItemMeta? = when (deck) {
+        SpatialDeckKind.CONTINUE_WATCHING -> state.continueWatching.firstOrNull()?.let { entry ->
+            MediaItemMeta(
+                tmdbId = entry.tmdbId,
+                imdbId = entry.imdbId,
+                mediaType = entry.mediaType,
+                title = entry.title,
+                posterPath = entry.posterPath,
+                backdropPath = entry.backdropPath
+            )
+        }
+        SpatialDeckKind.MY_LIBRARY -> watchlist.firstOrNull()?.let { item ->
+            state.trendingMovies.firstOrNull { it.tmdbId == item.tmdbId }
+                ?: state.trendingShows.firstOrNull { it.tmdbId == item.tmdbId }
+                ?: MediaItemMeta(
+                    tmdbId = item.tmdbId,
+                    mediaType = item.mediaType,
+                    title = item.title,
+                    year = item.year?.toIntOrNull(),
+                    posterPath = item.posterPath
+                )
+        }
+        SpatialDeckKind.TRENDING_MOVIES -> state.trendingMovies.firstOrNull()
+        SpatialDeckKind.TRENDING_SHOWS -> state.trendingShows.firstOrNull()
+    }
+
+    val heroMeta = state.heroMeta
+        ?: firstMetaForDeck(activeDeck)
+        ?: state.trendingMovies.firstOrNull()
+        ?: state.trendingShows.firstOrNull()
+
+    val targetGlowColor = remember(heroMeta?.tmdbId, heroMeta?.genres, heroMeta?.title) {
+        resolveMovieAmbientGlow(heroMeta)
+    }
+    val ambientGlowColor by animateColorAsState(
+        targetValue = targetGlowColor,
+        animationSpec = tween(450),
+        label = "spatial_ambient_glow"
+    )
+
+    fun switchDeck(nextDeck: SpatialDeckKind, moveFocusToCarousel: Boolean) {
+        if (nextDeck == activeDeck) {
+            if (moveFocusToCarousel) {
+                focusCarouselNonce++
+            }
+            return
+        }
+        activeDeck = nextDeck
+        firstMetaForDeck(nextDeck)?.let(onFocusHero)
+        coroutineScope.launch {
+            carouselState.scrollToItem(0)
+            if (moveFocusToCarousel) {
+                focusCarouselNonce++
+            }
+        }
+    }
+
+    // Request initial focus on the first carousel card (or top capsule if catalog is empty)
+    LaunchedEffect(availableDecks.isNotEmpty(), focusCarouselNonce) {
+        if (availableDecks.isNotEmpty()) {
+            delay(40)
+            runCatching { firstCardFocus.requestFocus() }
+        } else {
+            runCatching { topNavFocus.requestFocus() }
+        }
+    }
+
+    // 1. 100% Full-Bleed Living 4K Backdrop + Movie-Matched Ambient Color Glow
+    SpatialStageBackdropLayer(
+        hero = heroMeta,
+        ambientGlowColor = ambientGlowColor,
+        canvasColor = canvasColor,
+        isLight = palette.isLight
+    )
+
+    // 2. Quiet Top-Start Status Pill (Setup / Update / Offline Retry — only shown when actionable)
+    val needsSetup = !state.credentials.hasRdAuth || state.credentials.scraperBaseUrls.isEmpty()
+    val showUpdateBanner = availableUpdate != null && !updateDismissed
+    val isEmptyCatalog = state.trendingMovies.isEmpty() && state.trendingShows.isEmpty()
+    val successColor = if (palette.isLight) Color(0xFF15803D) else HubTokens.AccentSuccess
+    val warnColor = if (palette.isLight) Color(0xFFB45309) else HubTokens.AccentWarn
+
+    if (needsSetup || showUpdateBanner || (state.hasNetworkError && isEmptyCatalog)) {
+        Row(
+            modifier = Modifier
+                .align(Alignment.TopStart)
+                .padding(top = 24.dp, start = 44.dp),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            if (needsSetup) {
+                HubGlassPill(
+                    label = "Finish TV Setup",
+                    icon = Icons.Rounded.QrCode2,
+                    accentBorder = warnColor.copy(alpha = 0.7f),
+                    horizontalPadding = 14.dp,
+                    verticalPadding = 8.dp,
+                    onClick = onNavigateSettings
+                )
+            }
+            if (showUpdateBanner) {
+                val isDownloading = updateDownloadProgress != null
+                HubGlassPill(
+                    label = if (isDownloading) {
+                        "Updating ${updateDownloadProgress}%"
+                    } else {
+                        "Update v${availableUpdate!!.versionName}"
+                    },
+                    icon = Icons.Rounded.SystemUpdate,
+                    accentBorder = successColor.copy(alpha = 0.7f),
+                    horizontalPadding = 14.dp,
+                    verticalPadding = 8.dp,
+                    onClick = {
+                        if (!isDownloading) {
+                            onInstallUpdate?.invoke() ?: onNavigateSettings()
+                        }
+                    }
+                )
+            }
+            if (state.hasNetworkError && isEmptyCatalog) {
+                HubGlassPill(
+                    label = "Retry",
+                    icon = Icons.Rounded.Refresh,
+                    horizontalPadding = 14.dp,
+                    verticalPadding = 8.dp,
+                    onClick = onRefresh
+                )
+            }
+        }
+    }
+
+    // 3. Top-Right Micro-Glass Capsule with Smooth Focus-Expanding 1-Word Labels
+    SpatialTopRightCapsule(
+        profileLabel = profileLabel,
+        isKidsProfile = activeProfile?.isKids == true,
+        searchFocusRequester = topNavFocus,
+        onSearch = onNavigateSearch,
+        onVoice = onVoiceClick,
+        onLibrary = onOpenLibrary,
+        onSettings = onNavigateSettings,
+        onProfiles = onNavigateProfiles,
+        modifier = Modifier
+            .align(Alignment.TopEnd)
+            .padding(top = 24.dp, end = 40.dp)
+            .zIndex(3f)
+    )
+
+    // 4. Lower Stage: Pinned Lower-Left Hero Info + Visible Deck Tabs + Single Depth-of-Field Carousel
+    Column(
+        modifier = Modifier
+            .align(Alignment.BottomStart)
+            .fillMaxWidth()
+            .padding(bottom = 18.dp)
+    ) {
+        // Pinned Lower-Left Hero Info (ZERO action buttons)
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 44.dp)
+                .padding(bottom = 14.dp),
+            contentAlignment = Alignment.BottomStart
+        ) {
+            if (heroMeta != null) {
+                SpatialHeroInfo(meta = heroMeta)
+            } else if (state.isLoadingHome) {
+                CircularProgressIndicator(
+                    color = palette.textPrimary,
+                    strokeWidth = 2.5.dp,
+                    modifier = Modifier.size(28.dp)
+                )
+            }
+        }
+
+        // Visible Deck Tabs directly above the single bottom carousel
+        if (availableDecks.isNotEmpty()) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 44.dp, vertical = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(20.dp)
+                ) {
+                    availableDecks.forEach { deck ->
+                        SpatialDeckTab(
+                            label = deck.label,
+                            selected = deck == activeDeck,
+                            onClick = { switchDeck(deck, moveFocusToCarousel = true) }
+                        )
+                    }
+                }
+                if (!hasUsedLongPress) {
+                    Text(
+                        text = "Hold OK for options",
+                        color = palette.textMuted.copy(alpha = 0.72f),
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Medium
+                    )
+                }
+            }
+
+            // Single Floating Depth-of-Field Bottom Carousel (fixed height prevents Hero vertical jitter)
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(248.dp)
+                    .onPreviewKeyEvent { keyEvent ->
+                        if (keyEvent.type != KeyEventType.KeyDown || availableDecks.size <= 1) {
+                            return@onPreviewKeyEvent false
+                        }
+                        when (keyEvent.key) {
+                            Key.DirectionDown -> {
+                                if (activeDeckIndex < availableDecks.lastIndex) {
+                                    switchDeck(availableDecks[activeDeckIndex + 1], moveFocusToCarousel = true)
+                                    true
+                                } else {
+                                    false
+                                }
+                            }
+                            Key.DirectionUp -> {
+                                if (activeDeckIndex > 0) {
+                                    switchDeck(availableDecks[activeDeckIndex - 1], moveFocusToCarousel = true)
+                                    true
+                                } else {
+                                    // At deck 0, let Up move naturally to the Deck Tabs / Top-Right Capsule
+                                    false
+                                }
+                            }
+                            else -> false
+                        }
+                    },
+                contentAlignment = Alignment.BottomStart
+            ) {
+                LazyRow(
+                    state = carouselState,
+                    contentPadding = PaddingValues(horizontal = 44.dp, vertical = 10.dp),
+                    horizontalArrangement = Arrangement.spacedBy(18.dp),
+                    verticalAlignment = Alignment.Bottom
+                ) {
+                    when (activeDeck) {
+                        SpatialDeckKind.CONTINUE_WATCHING -> {
+                            itemsIndexed(
+                                state.continueWatching,
+                                key = { _, it -> "spatial_cw_${it.storageKey}" },
+                                contentType = { _, _ -> "spatial_cw_card" }
+                            ) { index, entry ->
+                                val cardArtworkUrl = remember(entry.backdropPath, entry.posterPath) {
+                                    tmdbImageUrl(entry.backdropPath, "w780")
+                                        ?: tmdbImageUrl(entry.posterPath, "w342")
+                                }
+                                val sub = remember(entry.season, entry.episode, entry.progressPercent) {
+                                    if (entry.season != null && entry.episode != null) {
+                                        "S${entry.season}E${entry.episode} · ${entry.progressPercent.toInt()}%"
+                                    } else {
+                                        "${entry.progressPercent.toInt()}% watched"
+                                    }
+                                }
+                                val newEpBadge = if (entry.mediaType.equals("tv", true)) {
+                                    newEpisodeBadges[entry.tmdbId]
+                                } else null
+                                val entryMeta = remember(
+                                    entry.tmdbId,
+                                    entry.imdbId,
+                                    entry.mediaType,
+                                    entry.title,
+                                    entry.posterPath,
+                                    entry.backdropPath
+                                ) {
+                                    MediaItemMeta(
+                                        tmdbId = entry.tmdbId,
+                                        imdbId = entry.imdbId,
+                                        mediaType = entry.mediaType,
+                                        title = entry.title,
+                                        posterPath = entry.posterPath,
+                                        backdropPath = entry.backdropPath
+                                    )
+                                }
+                                HubPosterCard(
+                                    title = entry.title,
+                                    subtitle = sub,
+                                    posterUrl = cardArtworkUrl,
+                                    badge = newEpBadge ?: if (entry.mediaType.equals("tv", true)) "TV" else null,
+                                    badgeTint = if (newEpBadge != null) Color(0xE61F2A12) else Color(0xCC0D1017),
+                                    badgeBorderTint = if (newEpBadge != null) HubTokens.AccentWarn.copy(alpha = 0.9f) else Color(0x66FFFFFF),
+                                    badgeTextColor = if (newEpBadge != null) HubTokens.AccentWarn else Color.White,
+                                    progressFraction = entry.progressPercent / 100f,
+                                    width = 236.dp,
+                                    height = 133.dp,
+                                    modifier = if (index == 0) Modifier.focusRequester(firstCardFocus) else Modifier,
+                                    onClick = { onResumeWatching(entry) },
+                                    onLongClick = { onOpenQuickMenu(entryMeta) },
+                                    onFocused = {
+                                        onFocusHero(entryMeta)
+                                        prefetchBackdrop(
+                                            context,
+                                            tmdbImageUrl(state.continueWatching.getOrNull(index + 1)?.backdropPath, "w780")
+                                        )
+                                        prefetchBackdrop(
+                                            context,
+                                            tmdbImageUrl(state.continueWatching.getOrNull(index - 1)?.backdropPath, "w780")
+                                        )
+                                    }
+                                )
+                            }
+                        }
+
+                        SpatialDeckKind.MY_LIBRARY -> {
+                            itemsIndexed(
+                                watchlist,
+                                key = { _, it -> "spatial_wl_${it.mediaType}_${it.tmdbId}" },
+                                contentType = { _, _ -> "spatial_poster" }
+                            ) { index, item ->
+                                val resolvedMeta = remember(
+                                    item.tmdbId,
+                                    item.mediaType,
+                                    item.title,
+                                    item.year,
+                                    item.posterPath,
+                                    state.trendingMovies,
+                                    state.trendingShows
+                                ) {
+                                    state.trendingMovies.firstOrNull { it.tmdbId == item.tmdbId }
+                                        ?: state.trendingShows.firstOrNull { it.tmdbId == item.tmdbId }
+                                        ?: MediaItemMeta(
+                                            tmdbId = item.tmdbId,
+                                            mediaType = item.mediaType,
+                                            title = item.title,
+                                            year = item.year?.toIntOrNull(),
+                                            posterPath = item.posterPath
+                                        )
+                                }
+                                val newEpBadge = if (item.mediaType.equals("tv", true)) {
+                                    newEpisodeBadges[item.tmdbId]
+                                } else null
+                                HubPosterCard(
+                                    title = item.title,
+                                    subtitle = item.year.orEmpty(),
+                                    posterUrl = item.posterUrl("w342"),
+                                    badge = newEpBadge ?: if (item.mediaType.equals("tv", true)) "TV" else null,
+                                    badgeTint = if (newEpBadge != null) Color(0xE61F2A12) else Color(0xCC0D1017),
+                                    badgeBorderTint = if (newEpBadge != null) HubTokens.AccentWarn.copy(alpha = 0.9f) else Color(0x66FFFFFF),
+                                    badgeTextColor = if (newEpBadge != null) HubTokens.AccentWarn else Color.White,
+                                    width = 136.dp,
+                                    height = 204.dp,
+                                    modifier = if (index == 0) Modifier.focusRequester(firstCardFocus) else Modifier,
+                                    onClick = { onOpenDetails(resolvedMeta) },
+                                    onLongClick = { onOpenQuickMenu(resolvedMeta) },
+                                    onFocused = {
+                                        onFocusHero(resolvedMeta)
+                                        val nextWl = watchlist.getOrNull(index + 1)
+                                        val prevWl = watchlist.getOrNull(index - 1)
+                                        val nextBackdrop = nextWl?.let { w ->
+                                            state.trendingMovies.firstOrNull { it.tmdbId == w.tmdbId }?.backdropUrl("w780")
+                                                ?: state.trendingShows.firstOrNull { it.tmdbId == w.tmdbId }?.backdropUrl("w780")
+                                        }
+                                        val prevBackdrop = prevWl?.let { w ->
+                                            state.trendingMovies.firstOrNull { it.tmdbId == w.tmdbId }?.backdropUrl("w780")
+                                                ?: state.trendingShows.firstOrNull { it.tmdbId == w.tmdbId }?.backdropUrl("w780")
+                                        }
+                                        prefetchBackdrop(context, nextBackdrop)
+                                        prefetchBackdrop(context, prevBackdrop)
+                                    }
+                                )
+                            }
+                        }
+
+                        SpatialDeckKind.TRENDING_MOVIES, SpatialDeckKind.TRENDING_SHOWS -> {
+                            val items = if (activeDeck == SpatialDeckKind.TRENDING_MOVIES) {
+                                state.trendingMovies
+                            } else {
+                                state.trendingShows
+                            }
+                            itemsIndexed(
+                                items,
+                                key = { _, it -> "spatial_${activeDeck.name}_${it.mediaType}_${it.tmdbId}" },
+                                contentType = { _, _ -> "spatial_poster" }
+                            ) { index, item ->
+                                val sub = remember(item.year, item.rating) {
+                                    listOfNotNull(
+                                        item.year?.toString(),
+                                        if (item.rating > 0.1) String.format(Locale.US, "★ %.1f", item.rating) else null
+                                    ).joinToString(" · ")
+                                }
+                                HubPosterCard(
+                                    title = item.title,
+                                    subtitle = sub,
+                                    posterUrl = item.posterUrl("w342"),
+                                    badge = if (item.isTv) "TV" else null,
+                                    width = 136.dp,
+                                    height = 204.dp,
+                                    modifier = if (index == 0) Modifier.focusRequester(firstCardFocus) else Modifier,
+                                    onClick = { onOpenDetails(item) },
+                                    onLongClick = { onOpenQuickMenu(item) },
+                                    onFocused = {
+                                        onFocusHero(item)
+                                        prefetchBackdrop(context, items.getOrNull(index + 1)?.backdropUrl("w780"))
+                                        prefetchBackdrop(context, items.getOrNull(index - 1)?.backdropUrl("w780"))
+                                    }
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun BoxScope.SpatialStageBackdropLayer(
+    hero: MediaItemMeta?,
+    ambientGlowColor: Color,
+    canvasColor: Color,
+    isLight: Boolean
+) {
+    val heroBackdropUrl = hero?.backdropUrl("w780")
+    val context = LocalContext.current
+
+    // 100% Full-Bleed Living Backdrop with 200ms crossfade & capped w780 RGB_565 decode
+    Crossfade(
+        targetState = heroBackdropUrl,
+        animationSpec = tween(200),
+        label = "spatial_hero_backdrop",
+        modifier = Modifier.fillMaxSize()
+    ) { backdropUrl ->
+        val backdropRequest = rememberOptimizedImageRequest(
+            context = context,
+            url = backdropUrl,
+            widthDp = 960.dp,
+            heightDp = 540.dp,
+            highQuality = true,
+            crossfadeMs = 0
+        )
+        if (backdropRequest != null) {
+            AsyncImage(
+                model = backdropRequest,
+                contentDescription = hero?.title,
+                contentScale = ContentScale.Crop,
+                alignment = Alignment.TopCenter,
+                modifier = Modifier.fillMaxSize()
+            )
+        }
+    }
+
+    // Movie-Matched Ambient Color Glow behind the Hero (0ms GPU radial gradient, zero Modifier.blur())
+    val glowAlpha = if (isLight) 0.12f else 0.18f
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .drawBehind {
+                val radius = maxOf(size.width, size.height) * 0.72f
+                drawRect(
+                    brush = Brush.radialGradient(
+                        colors = listOf(
+                            ambientGlowColor.copy(alpha = glowAlpha),
+                            ambientGlowColor.copy(alpha = glowAlpha * 0.42f),
+                            Color.Transparent
+                        ),
+                        center = Offset(size.width * 0.24f, size.height * 0.56f),
+                        radius = radius.coerceAtLeast(1f)
+                    )
+                )
+            }
+    )
+
+    // Left-to-right 5-stop cubic vignette for crisp Hero legibility
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(
+                Brush.horizontalGradient(
+                    0.0f to canvasColor.copy(alpha = if (isLight) 0.92f else 0.88f),
+                    0.24f to canvasColor.copy(alpha = if (isLight) 0.68f else 0.58f),
+                    0.50f to canvasColor.copy(alpha = if (isLight) 0.34f else 0.24f),
+                    0.76f to canvasColor.copy(alpha = 0.06f),
+                    1.0f to Color.Transparent
+                )
+            )
+    )
+
+    // Bottom-up 5-stop cubic scrim anchoring the Deck Tabs & Bottom Carousel cleanly
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(
+                Brush.verticalGradient(
+                    0.0f to Color.Transparent,
+                    0.34f to canvasColor.copy(alpha = if (isLight) 0.18f else 0.12f),
+                    0.56f to canvasColor.copy(alpha = if (isLight) 0.58f else 0.48f),
+                    0.78f to canvasColor.copy(alpha = if (isLight) 0.88f else 0.84f),
+                    1.0f to canvasColor.copy(alpha = 0.98f)
+                )
+            )
+    )
+
+    // Subtle top scrim for Top-Right Capsule contrast on bright backdrops
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(92.dp)
+            .align(Alignment.TopCenter)
+            .background(
+                Brush.verticalGradient(
+                    0.0f to canvasColor.copy(alpha = if (isLight) 0.62f else 0.46f),
+                    0.55f to canvasColor.copy(alpha = if (isLight) 0.20f else 0.14f),
+                    1.0f to Color.Transparent
+                )
+            )
+    )
+}
+
+@Composable
+private fun SpatialTopRightCapsule(
+    profileLabel: String,
+    isKidsProfile: Boolean,
+    searchFocusRequester: FocusRequester,
+    onSearch: () -> Unit,
+    onVoice: () -> Unit,
+    onLibrary: () -> Unit,
+    onSettings: () -> Unit,
+    onProfiles: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val palette = hubThemePalette(LocalHubThemeMode.current)
+    val capsuleFill = if (palette.isLight) Color(0xD9FFFFFF) else Color(0xB312151E)
+    val capsuleBorder = if (palette.isLight) {
+        Brush.verticalGradient(
+            listOf(Color.Black.copy(alpha = 0.14f), Color.Black.copy(alpha = 0.06f))
+        )
+    } else {
+        Brush.verticalGradient(
+            listOf(Color.White.copy(alpha = 0.30f), Color.White.copy(alpha = 0.10f))
+        )
+    }
+
+    Row(
+        modifier = modifier
+            .shadow(
+                elevation = 12.dp,
+                shape = RoundedCornerShape(999.dp),
+                ambientColor = Color.Black.copy(alpha = 0.40f),
+                spotColor = Color.Black.copy(alpha = 0.50f)
+            )
+            .clip(RoundedCornerShape(999.dp))
+            .background(capsuleFill)
+            .border(1.dp, capsuleBorder, RoundedCornerShape(999.dp))
+            .padding(horizontal = 6.dp, vertical = 5.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(4.dp)
+    ) {
+        SpatialCapsuleIconButton(
+            icon = Icons.Rounded.Search,
+            label = "Search",
+            onClick = onSearch,
+            modifier = Modifier.focusRequester(searchFocusRequester)
+        )
+        SpatialCapsuleIconButton(
+            icon = Icons.Rounded.Mic,
+            label = "Voice",
+            onClick = onVoice
+        )
+        SpatialCapsuleIconButton(
+            icon = Icons.Rounded.VideoLibrary,
+            label = "Library",
+            onClick = onLibrary
+        )
+        SpatialCapsuleIconButton(
+            icon = Icons.Rounded.Settings,
+            label = "Settings",
+            onClick = onSettings
+        )
+        Box(
+            modifier = Modifier
+                .padding(horizontal = 2.dp)
+                .width(1.dp)
+                .height(16.dp)
+                .background(palette.borderSubtle)
+        )
+        SpatialCapsuleIconButton(
+            icon = if (isKidsProfile) Icons.Rounded.ChildCare else Icons.Rounded.Person,
+            label = profileLabel,
+            onClick = onProfiles
+        )
+    }
+}
+
+@Composable
+private fun SpatialCapsuleIconButton(
+    icon: ImageVector,
+    label: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val palette = hubThemePalette(LocalHubThemeMode.current)
+    var focused by remember { mutableStateOf(false) }
+
+    val bg = if (focused) palette.focusFill else Color.Transparent
+    val fg = if (focused) palette.focusText else palette.textSecondary
+
+    Row(
+        modifier = modifier
+            .clip(RoundedCornerShape(999.dp))
+            .background(bg)
+            .onFocusChanged { focused = it.isFocused }
+            .clickable(onClick = onClick)
+            .padding(horizontal = if (focused) 12.dp else 9.dp, vertical = 7.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.Center
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = label,
+            tint = fg,
+            modifier = Modifier.size(18.dp)
+        )
+        AnimatedVisibility(
+            visible = focused,
+            enter = fadeIn(tween(140)) + expandHorizontally(tween(160)),
+            exit = fadeOut(tween(100)) + shrinkHorizontally(tween(140))
+        ) {
+            Text(
+                text = label,
+                color = fg,
+                fontSize = 13.sp,
+                fontWeight = FontWeight.SemiBold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.padding(start = 6.dp)
+            )
+        }
+    }
+}
+
+@Composable
+private fun SpatialHeroInfo(
+    meta: MediaItemMeta
+) {
+    val palette = hubThemePalette(LocalHubThemeMode.current)
+    val metaLine = remember(meta.year, meta.genres, meta.rating, meta.isTv) {
+        buildList {
+            meta.year?.let { add(it.toString()) }
+            val primaryTag = meta.genres.firstOrNull() ?: if (meta.isTv) "TV Series" else "Movie"
+            add(primaryTag)
+            if (meta.rating > 0.1) add(String.format(Locale.US, "★ %.1f", meta.rating))
+        }.joinToString(" · ")
+    }
+
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .widthIn(max = 620.dp)
+    ) {
+        HubTitleLogoOrText(
+            title = meta.title,
+            logoUrl = if (meta.logoPath != null) meta.logoUrl("w300") else null,
+            maxWidth = 400.dp,
+            maxHeight = 76.dp,
+            fallbackFontSize = 36.sp,
+            fallbackLineHeight = 40.sp
+        )
+        if (metaLine.isNotBlank()) {
+            Spacer(modifier = Modifier.height(6.dp))
+            Text(
+                text = metaLine,
+                color = palette.textMuted,
+                fontSize = 14.sp,
+                fontWeight = FontWeight.Medium,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+        if (meta.overview.isNotBlank()) {
+            Spacer(modifier = Modifier.height(8.dp))
+            Text(
+                text = meta.overview,
+                color = palette.textSecondary,
+                fontSize = 14.sp,
+                lineHeight = 20.sp,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.fillMaxWidth(0.52f)
+            )
+        }
+    }
+}
+
+@Composable
+private fun SpatialDeckTab(
+    label: String,
+    selected: Boolean,
+    onClick: () -> Unit
+) {
+    val palette = hubThemePalette(LocalHubThemeMode.current)
+    var focused by remember { mutableStateOf(false) }
+
+    val textColor = when {
+        focused -> palette.focusText
+        selected -> palette.textPrimary
+        else -> palette.textPrimary.copy(alpha = 0.45f)
+    }
+    val bgColor = if (focused) palette.focusFill else Color.Transparent
+
+    Column(
+        modifier = Modifier
+            .clip(RoundedCornerShape(999.dp))
+            .background(bgColor)
+            .onFocusChanged { focused = it.isFocused }
+            .clickable(onClick = onClick)
+            .padding(horizontal = if (focused) 12.dp else 4.dp, vertical = 5.dp),
+        horizontalAlignment = Alignment.CenterHorizontally
+    ) {
+        Text(
+            text = label,
+            color = textColor,
+            fontSize = 14.sp,
+            fontWeight = if (selected || focused) FontWeight.SemiBold else FontWeight.Medium,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
+        if (selected && !focused) {
+            Spacer(modifier = Modifier.height(3.dp))
+            Box(
+                modifier = Modifier
+                    .width(20.dp)
+                    .height(2.dp)
+                    .clip(RoundedCornerShape(999.dp))
+                    .background(palette.textPrimary)
+            )
         }
     }
 }
