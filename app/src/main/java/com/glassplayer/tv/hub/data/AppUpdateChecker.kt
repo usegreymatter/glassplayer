@@ -295,7 +295,10 @@ class AppUpdateChecker(
             val parsed = downloadUrl.trim().toHttpUrlOrNull() ?: return false
             val host = parsed.host.lowercase()
             if (parsed.scheme == "https") {
-                if (host == "objects.githubusercontent.com") return true
+                if (host == "objects.githubusercontent.com" ||
+                    host == "release-assets.githubusercontent.com" ||
+                    host == "github-releases.githubusercontent.com"
+                ) return true
                 if (host == "github.com" && parsed.pathSegments.size >= 3 &&
                     parsed.pathSegments[0].equals("usegreymatter", ignoreCase = true) &&
                     parsed.pathSegments[1].equals("glassplayer", ignoreCase = true)

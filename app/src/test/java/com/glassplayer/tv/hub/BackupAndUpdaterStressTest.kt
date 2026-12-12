@@ -69,6 +69,16 @@ class BackupAndUpdaterStressTest {
                 "https://objects.githubusercontent.com/github-production-release-asset/app-release.apk"
             )
         )
+        assertTrue(
+            AppUpdateChecker.isTrustedApkUrl(
+                "https://release-assets.githubusercontent.com/github-production-release-asset/1479968531/app-release.apk"
+            )
+        )
+        assertTrue(
+            AppUpdateChecker.isTrustedApkUrl(
+                "https://github-releases.githubusercontent.com/1479968531/app-release.apk"
+            )
+        )
         assertFalse(AppUpdateChecker.isTrustedApkUrl("http://github.com/usegreymatter/glassplayer/releases/download/v4.5.0/app.apk"))
         assertFalse(AppUpdateChecker.isTrustedApkUrl("https://github.com/usegreymatter/glassplayer/../../attacker/repo/releases/download/v1/app.apk"))
         assertFalse(AppUpdateChecker.isTrustedApkUrl("https://evil.attacker.com/app-release.apk"))

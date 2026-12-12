@@ -534,7 +534,7 @@ fun HubHomeScreen(
                             HubPosterCard(
                                 title = item.title,
                                 subtitle = item.year?.toString().orEmpty(),
-                                posterUrl = item.posterUrl("w342"),
+                                posterUrl = item.posterUrl("w500"),
                                 badge = item.foundQualityBadge ?: item.targetQuality.label,
                                 badgeTint = Color(0xE00E2418),
                                 badgeBorderTint = HubTokens.AccentSuccess.copy(alpha = 0.85f),
@@ -569,7 +569,7 @@ fun HubHomeScreen(
                             contentType = { _, _ -> "poster" }
                         ) { index, entry ->
                             val cardArtworkUrl = remember(entry.backdropPath, entry.posterPath) {
-                                tmdbImageUrl(entry.backdropPath, "w780") ?: tmdbImageUrl(entry.posterPath, "w342")
+                                tmdbImageUrl(entry.backdropPath, "w1280") ?: tmdbImageUrl(entry.posterPath, "w500")
                             }
                             val sub = remember(entry.season, entry.episode, entry.progressPercent) {
                                 if (entry.season != null && entry.episode != null) {
@@ -620,11 +620,11 @@ fun HubHomeScreen(
                                     }
                                     prefetchBackdrop(
                                         context,
-                                        tmdbImageUrl(filteredContinueWatching.getOrNull(index + 1)?.backdropPath, "w780")
+                                        tmdbImageUrl(filteredContinueWatching.getOrNull(index + 1)?.backdropPath, "w1280")
                                     )
                                     prefetchBackdrop(
                                         context,
-                                        tmdbImageUrl(filteredContinueWatching.getOrNull(index - 1)?.backdropPath, "w780")
+                                        tmdbImageUrl(filteredContinueWatching.getOrNull(index - 1)?.backdropPath, "w1280")
                                     )
                                 }
                             )
@@ -669,7 +669,7 @@ fun HubHomeScreen(
                             HubPosterCard(
                                 title = item.title,
                                 subtitle = item.year.orEmpty(),
-                                posterUrl = item.posterUrl("w342"),
+                                posterUrl = item.posterUrl("w500"),
                                 badge = newEpBadge ?: if (item.mediaType.equals("tv", true)) "TV" else null,
                                 badgeTint = if (newEpBadge != null) Color(0xE61F2A12) else Color(0xCC0D1017),
                                 badgeBorderTint = if (newEpBadge != null) HubTokens.AccentWarn.copy(alpha = 0.9f) else Color(0x66FFFFFF),
@@ -680,8 +680,8 @@ fun HubHomeScreen(
                                     pendingHero = meta
                                     val nextWl = filteredWatchlist.getOrNull(index + 1)
                                     val prevWl = filteredWatchlist.getOrNull(index - 1)
-                                    val nextBackdrop = nextWl?.let { w -> trendingById[w.tmdbId]?.backdropUrl("w780") }
-                                    val prevBackdrop = prevWl?.let { w -> trendingById[w.tmdbId]?.backdropUrl("w780") }
+                                    val nextBackdrop = nextWl?.let { w -> trendingById[w.tmdbId]?.backdropUrl("w1280") }
+                                    val prevBackdrop = prevWl?.let { w -> trendingById[w.tmdbId]?.backdropUrl("w1280") }
                                     prefetchBackdrop(context, nextBackdrop)
                                     prefetchBackdrop(context, prevBackdrop)
                                 }
@@ -1020,7 +1020,7 @@ private fun SurprisePickModal(
     val context = LocalContext.current
     val backdropRequest = rememberOptimizedImageRequest(
         context = context,
-        url = pick.backdropUrl("w780") ?: pick.posterUrl("w342"),
+        url = pick.backdropUrl("w1280") ?: pick.posterUrl("w500"),
         widthDp = 680.dp,
         heightDp = 240.dp,
         highQuality = true
@@ -1358,7 +1358,7 @@ private fun BoxScope.HeroBackdropLayer(
     canvasColor: Color
 ) {
     val hero = resolveHeroMeta(state)
-    val heroBackdropUrl = hero?.backdropUrl("w780")
+    val heroBackdropUrl = hero?.backdropUrl("w1280")
     val context = LocalContext.current
 
     // Full-bleed Hero Backdrop (top ~60% with TopCenter framing + draw-phase scroll parallax)
@@ -1790,14 +1790,14 @@ private fun MediaPosterRail(
             HubPosterCard(
                 title = item.title,
                 subtitle = sub,
-                posterUrl = item.posterUrl("w342"),
+                posterUrl = item.posterUrl("w500"),
                 badge = if (item.isTv) "TV" else null,
                 onClick = { onItemClick(item) },
                 onLongClick = onItemLongClick?.let { cb -> { cb(item) } },
                 onFocused = {
                     onItemFocused(item)
-                    prefetchBackdrop(context, items.getOrNull(index + 1)?.backdropUrl("w780"))
-                    prefetchBackdrop(context, items.getOrNull(index - 1)?.backdropUrl("w780"))
+                    prefetchBackdrop(context, items.getOrNull(index + 1)?.backdropUrl("w1280"))
+                    prefetchBackdrop(context, items.getOrNull(index - 1)?.backdropUrl("w1280"))
                 }
             )
         }

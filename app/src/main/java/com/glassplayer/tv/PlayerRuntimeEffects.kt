@@ -551,10 +551,10 @@ internal fun TheatricalLaunchOverlay(
         backdropUrl?.takeIf { it.isNotBlank() }?.let { validUrl ->
             ImageRequest.Builder(context)
                 .data(validUrl)
-                .size(960, 540)
-                .precision(Precision.INEXACT)
+                .size(1280, 720)
+                .precision(Precision.EXACT)
                 .scale(Scale.FILL)
-                .allowRgb565(true)
+                .allowRgb565(false)
                 .crossfade(false)
                 .memoryCachePolicy(CachePolicy.ENABLED)
                 .diskCachePolicy(CachePolicy.ENABLED)

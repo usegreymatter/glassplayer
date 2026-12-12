@@ -171,7 +171,7 @@ fun PosterGridScreen(
                         HubPosterCard(
                             title = item.title,
                             subtitle = sub,
-                            posterUrl = item.posterUrl("w342"),
+                            posterUrl = item.posterUrl("w500"),
                             badge = when {
                                 isInCloud -> "✓ In Cloud"
                                 item.isTv -> "TV"

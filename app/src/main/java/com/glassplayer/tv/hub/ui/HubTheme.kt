@@ -508,9 +508,10 @@ fun HubBadge(
 }
 
 /**
- * Builds a PowerVR-friendly Coil 3 ImageRequest pinned to exact target pixel dimensions.
- * Caps landscape / w780 backdrops to 960x540 with RGB_565 (except transparent PNGs / w300 logos)
- * to keep backdrop RAM around ~0.7-1.0 MB while matching [prefetchBackdrop] cache keys.
+ * Builds a crystal-clear Coil 3 ImageRequest pinned to exact target pixel dimensions.
+ * Uses Precision.EXACT + full 32-bit ARGB_8888 color (no RGB_565 banding or half-res inSampleSize=2
+ * blur on 4K TVs), decoding full-screen w1280 backdrops at 1280x720 (matching [prefetchBackdrop])
+ * and posters at 1.5x supersampled density (capped at 500x750) so focused cards stay razor-sharp.
  */
 @Composable
 fun rememberOptimizedImageRequest(
@@ -524,21 +525,27 @@ fun rememberOptimizedImageRequest(
     val density = LocalDensity.current
     val rawWidthPx = with(density) { widthDp.roundToPx().coerceAtLeast(1) }
     val rawHeightPx = with(density) { heightDp.roundToPx().coerceAtLeast(1) }
-    val isBackdrop = url?.contains("/w780/") == true || (highQuality && rawWidthPx >= rawHeightPx)
-    val widthPx = if (isBackdrop) rawWidthPx.coerceAtMost(960) else rawWidthPx
-    val heightPx = if (isBackdrop) rawHeightPx.coerceAtMost(540) else rawHeightPx
-    val isTransparentLogo = url?.let {
-        it.endsWith(".png", ignoreCase = true) || it.contains("/w300/")
-    } ?: false
-    val useRgb565 = !isTransparentLogo && (isBackdrop || !highQuality)
-    return remember(context, url, widthPx, heightPx, useRgb565, crossfadeMs) {
+    val isBackdrop = url?.contains("/w1280/") == true ||
+        url?.contains("/w780/") == true ||
+        (highQuality && rawWidthPx >= rawHeightPx)
+    val widthPx = if (isBackdrop) {
+        1280
+    } else {
+        (rawWidthPx * 3 / 2).coerceIn(rawWidthPx, 500)
+    }
+    val heightPx = if (isBackdrop) {
+        720
+    } else {
+        (rawHeightPx * 3 / 2).coerceIn(rawHeightPx, 750)
+    }
+    return remember(context, url, widthPx, heightPx, crossfadeMs) {
         url?.takeIf { it.isNotBlank() }?.let { validUrl ->
             ImageRequest.Builder(context)
                 .data(validUrl)
                 .size(widthPx, heightPx)
-                .precision(Precision.INEXACT)
+                .precision(Precision.EXACT)
                 .scale(Scale.FILL)
-                .allowRgb565(useRgb565)
+                .allowRgb565(false)
                 .crossfade(crossfadeMs)
                 .memoryCachePolicy(CachePolicy.ENABLED)
                 .diskCachePolicy(CachePolicy.ENABLED)
@@ -548,18 +555,17 @@ fun rememberOptimizedImageRequest(
 }
 
 /**
- * Prefetches a w780 backdrop into Coil's memory/disk cache at the exact 960x540 RGB_565 decode
+ * Prefetches a w1280 backdrop into Coil's memory/disk cache at the exact 1280x720 ARGB_8888 decode
  * geometry used by Hero/Card views so stepping left/right on Home hits memory cache at 0 ms.
  */
 fun prefetchBackdrop(context: Context, backdropUrl: String?) {
     val validUrl = backdropUrl?.takeIf { it.isNotBlank() } ?: return
-    val isTransparent = validUrl.endsWith(".png", ignoreCase = true) || validUrl.contains("/w300/")
     val request = ImageRequest.Builder(context)
         .data(validUrl)
-        .size(960, 540)
-        .precision(Precision.INEXACT)
+        .size(1280, 720)
+        .precision(Precision.EXACT)
         .scale(Scale.FILL)
-        .allowRgb565(!isTransparent)
+        .allowRgb565(false)
         .memoryCachePolicy(CachePolicy.ENABLED)
         .diskCachePolicy(CachePolicy.ENABLED)
         .build()

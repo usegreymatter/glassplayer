@@ -434,8 +434,8 @@ internal fun BoxScope.SpatialCinemaStageHome(
                                 contentType = { _, _ -> "spatial_cw_card" }
                             ) { index, entry ->
                                 val cardArtworkUrl = remember(entry.backdropPath, entry.posterPath) {
-                                    tmdbImageUrl(entry.backdropPath, "w780")
-                                        ?: tmdbImageUrl(entry.posterPath, "w342")
+                                    tmdbImageUrl(entry.backdropPath, "w1280")
+                                        ?: tmdbImageUrl(entry.posterPath, "w500")
                                 }
                                 val sub = remember(entry.season, entry.episode, entry.progressPercent) {
                                     if (entry.season != null && entry.episode != null) {
@@ -491,11 +491,11 @@ internal fun BoxScope.SpatialCinemaStageHome(
                                         onFocusHero(entryMeta)
                                         prefetchBackdrop(
                                             context,
-                                            tmdbImageUrl(state.continueWatching.getOrNull(index + 1)?.backdropPath, "w780")
+                                            tmdbImageUrl(state.continueWatching.getOrNull(index + 1)?.backdropPath, "w1280")
                                         )
                                         prefetchBackdrop(
                                             context,
-                                            tmdbImageUrl(state.continueWatching.getOrNull(index - 1)?.backdropPath, "w780")
+                                            tmdbImageUrl(state.continueWatching.getOrNull(index - 1)?.backdropPath, "w1280")
                                         )
                                     }
                                 )
@@ -531,7 +531,7 @@ internal fun BoxScope.SpatialCinemaStageHome(
                                 HubPosterCard(
                                     title = item.title,
                                     subtitle = item.year.orEmpty(),
-                                    posterUrl = item.posterUrl("w342"),
+                                    posterUrl = item.posterUrl("w500"),
                                     badge = newEpBadge ?: if (item.mediaType.equals("tv", true)) "TV" else null,
                                     badgeTint = if (newEpBadge != null) Color(0xE61F2A12) else Color(0xCC0D1017),
                                     badgeBorderTint = if (newEpBadge != null) HubTokens.AccentWarn.copy(alpha = 0.9f) else Color(0x66FFFFFF),
@@ -545,8 +545,8 @@ internal fun BoxScope.SpatialCinemaStageHome(
                                         onFocusHero(resolvedMeta)
                                         val nextWl = watchlist.getOrNull(index + 1)
                                         val prevWl = watchlist.getOrNull(index - 1)
-                                        val nextBackdrop = nextWl?.let { w -> trendingById[w.tmdbId]?.backdropUrl("w780") }
-                                        val prevBackdrop = prevWl?.let { w -> trendingById[w.tmdbId]?.backdropUrl("w780") }
+                                        val nextBackdrop = nextWl?.let { w -> trendingById[w.tmdbId]?.backdropUrl("w1280") }
+                                        val prevBackdrop = prevWl?.let { w -> trendingById[w.tmdbId]?.backdropUrl("w1280") }
                                         prefetchBackdrop(context, nextBackdrop)
                                         prefetchBackdrop(context, prevBackdrop)
                                     }
@@ -574,7 +574,7 @@ internal fun BoxScope.SpatialCinemaStageHome(
                                 HubPosterCard(
                                     title = item.title,
                                     subtitle = sub,
-                                    posterUrl = item.posterUrl("w342"),
+                                    posterUrl = item.posterUrl("w500"),
                                     badge = if (item.isTv) "TV" else null,
                                     width = 136.dp,
                                     height = 204.dp,
@@ -583,8 +583,8 @@ internal fun BoxScope.SpatialCinemaStageHome(
                                     onLongClick = { onOpenQuickMenu(item) },
                                     onFocused = {
                                         onFocusHero(item)
-                                        prefetchBackdrop(context, items.getOrNull(index + 1)?.backdropUrl("w780"))
-                                        prefetchBackdrop(context, items.getOrNull(index - 1)?.backdropUrl("w780"))
+                                        prefetchBackdrop(context, items.getOrNull(index + 1)?.backdropUrl("w1280"))
+                                        prefetchBackdrop(context, items.getOrNull(index - 1)?.backdropUrl("w1280"))
                                     }
                                 )
                             }
@@ -603,7 +603,7 @@ private fun BoxScope.SpatialStageBackdropLayer(
     canvasColor: Color,
     isLight: Boolean
 ) {
-    val heroBackdropUrl = hero?.backdropUrl("w780")
+    val heroBackdropUrl = hero?.backdropUrl("w1280")
     val context = LocalContext.current
 
     // 100% Full-Bleed Living Backdrop with 200ms crossfade & capped w780 RGB_565 decode

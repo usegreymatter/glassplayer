@@ -184,14 +184,14 @@ fun HubDetailScreen(
     val context = LocalContext.current
     val backdropRequest = rememberOptimizedImageRequest(
         context = context,
-        url = meta.backdropUrl("w780"),
+        url = meta.backdropUrl("w1280"),
         widthDp = 780.dp,
         heightDp = 440.dp,
         highQuality = true
     )
     val detailPosterRequest = rememberOptimizedImageRequest(
         context = context,
-        url = meta.posterUrl("w342"),
+        url = meta.posterUrl("w500"),
         widthDp = 172.dp,
         heightDp = 256.dp
     )
