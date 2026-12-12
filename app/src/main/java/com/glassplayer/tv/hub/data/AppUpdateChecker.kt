@@ -1,5 +1,10 @@
 package com.glassplayer.tv.hub.data
 
+import android.content.Context
+import android.content.pm.PackageInfo
+import android.content.pm.PackageManager
+import android.content.pm.Signature
+import android.os.Build
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -10,6 +15,7 @@ import org.json.JSONObject
 import java.io.File
 import java.io.FileOutputStream
 import java.io.IOException
+import java.security.MessageDigest
 import java.util.concurrent.TimeUnit
 
 /**
@@ -25,6 +31,12 @@ class AppUpdateChecker(
         .newBuilder()
         .connectTimeout(10, TimeUnit.SECONDS)
         .readTimeout(30, TimeUnit.SECONDS)
+        .build()
+
+    private val downloadClient: OkHttpClient = client
+        .newBuilder()
+        .followRedirects(false)
+        .followSslRedirects(false)
         .build()
 
     private data class CachedRelease(val info: AppUpdateInfo?, val storedAtMs: Long)
@@ -116,36 +128,78 @@ class AppUpdateChecker(
         destFile: File,
         onProgress: ((Float) -> Unit)? = null
     ): Result<File> = withContext(Dispatchers.IO) {
-        val tmpFile = File(destFile.parentFile ?: File("."), "${destFile.name}.tmp")
+        val parentDir = destFile.parentFile
+            ?: return@withContext Result.failure(IOException("APK destination must have a parent directory"))
+        val tmpFile = File(parentDir, "${destFile.name}.tmp")
         try {
-            destFile.parentFile?.mkdirs()
-            val request = Request.Builder()
-                .url(url)
-                .get()
-                .header("User-Agent", "GlassPlayerTV")
-                .build()
+            parentDir.mkdirs()
+            val canonicalParent = parentDir.canonicalPath
+            val canonicalDest = destFile.canonicalPath
+            if (!canonicalDest.startsWith(canonicalParent + File.separator)) {
+                throw IOException("Invalid APK destination path")
+            }
 
-            client.newCall(request).execute().use { resp ->
-                if (!resp.isSuccessful) {
-                    throw IOException("APK download failed (HTTP ${resp.code})")
-                }
-                val body = resp.body ?: throw IOException("Empty APK response body")
-                val totalBytes = body.contentLength()
-                var downloaded = 0L
-                val buf = ByteArray(16 * 1024)
-                body.byteStream().use { input ->
-                    FileOutputStream(tmpFile).use { output ->
-                        while (true) {
-                            val read = input.read(buf)
-                            if (read < 0) break
-                            output.write(buf, 0, read)
-                            downloaded += read
-                            if (totalBytes > 0L) {
-                                onProgress?.invoke((downloaded.toFloat() / totalBytes.toFloat()).coerceIn(0f, 1f))
-                            }
+            var currentUrl = url.trim()
+            if (!isTrustedApkUrl(currentUrl, releaseApiUrl)) {
+                throw IOException("Untrusted APK download URL")
+            }
+
+            var redirectCount = 0
+            while (true) {
+                val request = Request.Builder()
+                    .url(currentUrl)
+                    .get()
+                    .header("User-Agent", "GlassPlayerTV")
+                    .build()
+
+                val nextRedirectUrl = downloadClient.newCall(request).execute().use { resp ->
+                    if (resp.isRedirect) {
+                        val location = resp.header("Location")?.trim()
+                            ?: throw IOException("APK download redirect missing Location header")
+                        val resolved = resp.request.url.resolve(location)?.toString()
+                            ?: throw IOException("Invalid APK redirect Location")
+                        redirectCount++
+                        if (redirectCount > MAX_APK_REDIRECTS) {
+                            throw IOException("Too many redirects while downloading APK")
                         }
-                        output.flush()
+                        if (!isTrustedApkUrl(resolved, releaseApiUrl)) {
+                            throw IOException("Untrusted APK redirect URL")
+                        }
+                        return@use resolved
                     }
+                    if (!resp.isSuccessful) {
+                        throw IOException("APK download failed (HTTP ${resp.code})")
+                    }
+                    val body = resp.body ?: throw IOException("Empty APK response body")
+                    val totalBytes = body.contentLength()
+                    if (totalBytes > MAX_APK_BYTES) {
+                        throw IOException("APK exceeds maximum allowed size of 150 MiB")
+                    }
+                    var downloaded = 0L
+                    val buf = ByteArray(16 * 1024)
+                    body.byteStream().use { input ->
+                        FileOutputStream(tmpFile).use { output ->
+                            while (true) {
+                                val read = input.read(buf)
+                                if (read < 0) break
+                                downloaded += read
+                                if (downloaded > MAX_APK_BYTES) {
+                                    throw IOException("APK download exceeded maximum allowed size of 150 MiB")
+                                }
+                                output.write(buf, 0, read)
+                                if (totalBytes > 0L) {
+                                    onProgress?.invoke((downloaded.toFloat() / totalBytes.toFloat()).coerceIn(0f, 1f))
+                                }
+                            }
+                            output.flush()
+                        }
+                    }
+                    null
+                }
+                if (nextRedirectUrl != null) {
+                    currentUrl = nextRedirectUrl
+                } else {
+                    break
                 }
             }
 
@@ -165,9 +219,77 @@ class AppUpdateChecker(
         }
     }
 
+    fun verifyApkSignatureMatchesInstalled(context: Context, apkFile: File): Boolean =
+        Companion.verifyApkSignatureMatchesInstalled(context, apkFile)
+
     companion object {
         const val DEFAULT_RELEASE_API_URL = "https://api.github.com/repos/usegreymatter/glassplayer/releases/latest"
         const val DEFAULT_CACHE_TTL_MS = 12L * 60L * 60L * 1000L // 12 hours
+        const val MAX_APK_BYTES = 150L * 1024L * 1024L // 150 MiB
+        private const val MAX_APK_REDIRECTS = 5
+        private val STRICT_VERSION_REGEX = Regex("^[0-9]+(\\.[0-9]+){1,3}(-[A-Za-z0-9.]+)?$")
+
+        /**
+         * Verifies that [apkFile]'s signing certificate SHA-256 digests match the currently installed package.
+         * Returns `false` on any mismatch, missing signature, or archive parse failure.
+         */
+        @Suppress("DEPRECATION")
+        fun verifyApkSignatureMatchesInstalled(context: Context, apkFile: File): Boolean {
+            if (!apkFile.isFile) return false
+            return try {
+                val pm = context.packageManager
+                val installedInfo: PackageInfo = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                    pm.getPackageInfo(
+                        context.packageName,
+                        PackageManager.PackageInfoFlags.of(PackageManager.GET_SIGNING_CERTIFICATES.toLong())
+                    )
+                } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                    pm.getPackageInfo(context.packageName, PackageManager.GET_SIGNING_CERTIFICATES)
+                } else {
+                    pm.getPackageInfo(context.packageName, PackageManager.GET_SIGNATURES)
+                }
+
+                val apkInfo: PackageInfo = (if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                    pm.getPackageArchiveInfo(
+                        apkFile.absolutePath,
+                        PackageManager.PackageInfoFlags.of(PackageManager.GET_SIGNING_CERTIFICATES.toLong())
+                    )
+                } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                    pm.getPackageArchiveInfo(apkFile.absolutePath, PackageManager.GET_SIGNING_CERTIFICATES)
+                } else {
+                    pm.getPackageArchiveInfo(apkFile.absolutePath, PackageManager.GET_SIGNATURES)
+                }) ?: return false
+
+                if (apkInfo.packageName != context.packageName) return false
+
+                val installedDigests = extractCertSha256Digests(installedInfo)
+                val apkDigests = extractCertSha256Digests(apkInfo)
+                installedDigests.isNotEmpty() && apkDigests.isNotEmpty() && installedDigests == apkDigests
+            } catch (_: Throwable) {
+                false
+            }
+        }
+
+        @Suppress("DEPRECATION")
+        private fun extractCertSha256Digests(pkgInfo: PackageInfo): Set<String> {
+            val signatures: Array<Signature>? = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                val signingInfo = pkgInfo.signingInfo
+                if (signingInfo == null) {
+                    null
+                } else if (signingInfo.hasMultipleSigners()) {
+                    signingInfo.apkContentsSigners
+                } else {
+                    signingInfo.signingCertificateHistory
+                }
+            } else {
+                pkgInfo.signatures
+            }
+            if (signatures.isNullOrEmpty()) return emptySet()
+            val md = MessageDigest.getInstance("SHA-256")
+            return signatures.mapTo(LinkedHashSet()) { sig ->
+                md.digest(sig.toByteArray()).joinToString("") { "%02x".format(it) }
+            }
+        }
 
         fun isTrustedApkUrl(downloadUrl: String, apiUrl: String = DEFAULT_RELEASE_API_URL): Boolean {
             val parsed = downloadUrl.trim().toHttpUrlOrNull() ?: return false
@@ -189,8 +311,13 @@ class AppUpdateChecker(
                 (host == "127.0.0.1" || host == "localhost")
         }
 
-        fun normalizeVersion(raw: String): String =
-            raw.trim().removePrefix("v").removePrefix("V").trim()
+        fun normalizeVersion(raw: String): String {
+            val cleaned = raw.trim().removePrefix("v").removePrefix("V").trim()
+            if (cleaned.contains('/') || cleaned.contains("..") || !STRICT_VERSION_REGEX.matches(cleaned)) {
+                return ""
+            }
+            return cleaned
+        }
 
         /**
          * Semver comparison: returns `true` iff [latest] is strictly newer than [current].

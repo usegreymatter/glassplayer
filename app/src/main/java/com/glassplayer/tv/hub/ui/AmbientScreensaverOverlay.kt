@@ -1,5 +1,6 @@
 package com.glassplayer.tv.hub.ui
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
@@ -43,6 +44,7 @@ fun AmbientScreensaverOverlay(
     onOpenItem: (MediaItemMeta) -> Unit,
     onDismiss: () -> Unit
 ) {
+    BackHandler(onBack = onDismiss)
     val gallery = remember(items) {
         items.filter { !it.backdropPath.isNullOrBlank() }.distinctBy { it.tmdbId }.take(20)
     }

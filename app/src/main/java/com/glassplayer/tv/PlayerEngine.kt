@@ -67,6 +67,14 @@ val ENGINES = listOf(ENGINE_MEDIA3, ENGINE_MPV)
 
 fun engineLabel(name: String): String = if (name == ENGINE_MPV) "MPV · Compatibility" else "Media3 · 4K HDR"
 
+/** One live-added external subtitle carried across engine handoffs. */
+data class ExternalSubtitleSpec(
+    val uri: String,
+    val label: String,
+    val lang: String? = null,
+    val selected: Boolean = false
+)
+
 /** What a live engine switch carries across: position, speed and the user's track language choices. */
 data class EngineHandoff(
     val positionMs: Long = 0L,
@@ -81,7 +89,8 @@ data class EngineHandoff(
     val mpvAudioId: Int? = null,
     val mpvSubtitleId: Int? = null,
     val externalAudioUrl: String? = null,
-    val externalAudioLabel: String? = null
+    val externalAudioLabel: String? = null,
+    val addedExternalSubtitles: List<ExternalSubtitleSpec> = emptyList()
 )
 
 /** Everything an engine needs to open a stream. */
@@ -188,15 +197,20 @@ fun pickBestSubtitleTrackForTemp(
     return tracks.firstOrNull { !it.forced } ?: tracks.first()
 }
 
-/** True when at least one subtitle track matches [preferredLang] by code or alias. */
+/**
+ * True when at least one subtitle track matches [preferredLang] by code or alias.
+ * When [requireFullDialogue] is true, forced-only tracks are excluded so Auto-Rescue
+ * still fetches full dialogue subtitles.
+ */
 fun hasSubtitleTrackForLanguage(
     tracks: List<MediaTrack>,
-    preferredLang: String
+    preferredLang: String,
+    requireFullDialogue: Boolean = false
 ): Boolean {
     val norm = normalizedLang(preferredLang)
     if (norm.isBlank() || tracks.isEmpty()) return false
     val aliases = languageAliases(setOf(norm)) + norm
-    return tracks.any { normalizedLang(it.lang) in aliases }
+    return tracks.any { (!requireFullDialogue || !it.forced) && normalizedLang(it.lang) in aliases }
 }
 
 /** Sleep timer presets selectable from Player Settings. */

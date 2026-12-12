@@ -11,6 +11,7 @@ import java.net.InetSocketAddress
 import java.net.NetworkInterface
 import java.net.ServerSocket
 import java.net.Socket
+import java.net.SocketTimeoutException
 import java.net.URLDecoder
 import java.nio.charset.StandardCharsets
 import java.security.MessageDigest
@@ -18,6 +19,7 @@ import java.security.SecureRandom
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 
 /**
@@ -39,7 +41,7 @@ class LanConfigServer(
     private val requireSessionToken: Boolean = true
 ) {
     val sessionToken: String = run {
-        val bytes = ByteArray(8)
+        val bytes = ByteArray(16)
         SecureRandom().nextBytes(bytes)
         bytes.joinToString("") { "%02x".format(it) }
     }
@@ -136,7 +138,8 @@ class LanConfigServer(
 
     private fun handleClient(socket: Socket) {
         socket.use { client ->
-            client.soTimeout = 10_000
+            val deadlineNs = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(REQUEST_DEADLINE_MS)
+            client.soTimeout = REQUEST_DEADLINE_MS.toInt()
             val output = try {
                 client.getOutputStream()
             } catch (_: Throwable) {
@@ -145,7 +148,7 @@ class LanConfigServer(
             try {
                 val input = BufferedInputStream(client.getInputStream())
 
-                val requestLine = readLine(input) ?: return
+                val requestLine = readLine(input, deadlineNs) ?: return
                 val parts = requestLine.split(' ')
                 if (parts.size < 2) {
                     writeResponse(output, 400, "Bad Request", "text/plain; charset=utf-8", "Bad Request")
@@ -159,7 +162,8 @@ class LanConfigServer(
                 val headers = LinkedHashMap<String, String>()
                 var headerCount = 0
                 while (true) {
-                    val line = readLine(input) ?: break
+                    checkDeadline(deadlineNs)
+                    val line = readLine(input, deadlineNs) ?: break
                     if (line.isEmpty()) break
                     headerCount++
                     if (headerCount > MAX_HEADERS) {
@@ -216,6 +220,19 @@ class LanConfigServer(
                     return
                 }
 
+                // 4. Gate setup/companion HTML pages behind valid session when requireSessionToken is enabled
+                if (requireSessionToken && method == "GET" && path in PROTECTED_HTML_PATHS && !hasValidSession) {
+                    writeResponse(
+                        output,
+                        401,
+                        "Unauthorized",
+                        "text/html; charset=utf-8",
+                        renderScanQrRequiredHtml(),
+                        noStore = true
+                    )
+                    return
+                }
+
                 when {
                     method == "GET" && path == "/health" -> {
                         writeResponse(output, 200, "OK", "application/json; charset=utf-8", """{"status":"ok"}""")
@@ -231,16 +248,26 @@ class LanConfigServer(
                         )
                     }
                     method == "POST" && path == "/save" -> {
-                        val body = readBody(input, headers)
+                        val body = readBody(input, headers, deadlineNs)
                         val params = parseFormUrlEncoded(body)
 
+                        var invalidAddonCount = 0
                         val scraperUrls = if (params.containsKey("scraper_urls")) {
-                            params["scraper_urls"]
+                            val rawEntries = params["scraper_urls"]
                                 .orEmpty()
                                 .split('\n', '\r', ',')
-                                .map { StreamScraperClient.normalizeBaseUrl(it) }
-                                .filter { it.startsWith("http://") || it.startsWith("https://") }
-                                .distinct()
+                                .map { it.trim() }
+                                .filter { it.isNotEmpty() }
+                            val validUrls = ArrayList<String>(rawEntries.size)
+                            for (entry in rawEntries) {
+                                val normalized = normalizeAddonInputUrl(entry)
+                                if (normalized != null) {
+                                    validUrls.add(normalized)
+                                } else {
+                                    invalidAddonCount++
+                                }
+                            }
+                            validUrls.distinct()
                         } else {
                             null
                         }
@@ -286,7 +313,13 @@ class LanConfigServer(
                         }
                         val updated = keyStore.getCredentials()
                         onConfigSaved?.invoke(updated)
-                        writeResponse(output, 200, "OK", "text/html; charset=utf-8", renderFormHtml(saved = true))
+                        writeResponse(
+                            output,
+                            200,
+                            "OK",
+                            "text/html; charset=utf-8",
+                            renderFormHtml(saved = true, invalidAddonCount = invalidAddonCount)
+                        )
                     }
                     method == "GET" && path == "/order" -> {
                         val queryParams = parseFormUrlEncoded(queryString)
@@ -302,7 +335,7 @@ class LanConfigServer(
                         )
                     }
                     method == "POST" && path == "/order" -> {
-                        val body = readBody(input, headers)
+                        val body = readBody(input, headers, deadlineNs)
                         val params = parseFormUrlEncoded(body)
                         val magnet = params["magnet"]?.trim().orEmpty()
                         val titleHint = params["title_hint"]?.trim()?.takeIf { it.isNotEmpty() }
@@ -344,7 +377,7 @@ class LanConfigServer(
                         )
                     }
                     method == "POST" && path == "/play" -> {
-                        val body = readBody(input, headers)
+                        val body = readBody(input, headers, deadlineNs)
                         val params = parseFormUrlEncoded(body)
                         val query = params["query"]?.trim().orEmpty()
 
@@ -414,7 +447,7 @@ class LanConfigServer(
                         writeResponse(output, 200, "OK", "application/json; charset=utf-8", resp.toString())
                     }
                     method == "POST" && path == "/api/pick-vote" -> {
-                        val body = readBody(input, headers)
+                        val body = readBody(input, headers, deadlineNs)
                         val json = runCatching { JSONObject(body) }.getOrNull()
                         val voter = json?.optString("voterId").orEmpty().trim().take(32)
                         val tmdbId = json?.optInt("tmdbId", 0) ?: 0
@@ -429,11 +462,21 @@ class LanConfigServer(
                         } else {
                             var votesCount = 0
                             if (liked) {
-                                val voters = pickVotes.computeIfAbsent(tmdbId) { ConcurrentHashMap.newKeySet() }
-                                voters.add(voter)
-                                votesCount = voters.size
-                                if (votesCount >= 2 && pickMatchedId == null) {
-                                    pickMatchedId = tmdbId
+                                val existingVoters = pickVotes[tmdbId]
+                                val voters = when {
+                                    existingVoters != null -> existingVoters
+                                    pickVotes.size < MAX_PICK_TITLES ->
+                                        pickVotes.computeIfAbsent(tmdbId) { ConcurrentHashMap.newKeySet() }
+                                    else -> null
+                                }
+                                if (voters != null) {
+                                    if (voters.contains(voter) || voters.size < MAX_VOTERS_PER_TITLE) {
+                                        voters.add(voter)
+                                    }
+                                    votesCount = voters.size
+                                    if (votesCount >= 2 && pickMatchedId == null) {
+                                        pickMatchedId = tmdbId
+                                    }
                                 }
                             }
                             val items = runCatching { pickCatalogProvider?.invoke().orEmpty() }.getOrDefault(emptyList())
@@ -448,7 +491,7 @@ class LanConfigServer(
                         }
                     }
                     method == "POST" && path == "/api/pick-play" -> {
-                        val body = readBody(input, headers)
+                        val body = readBody(input, headers, deadlineNs)
                         val tmdbId = runCatching { JSONObject(body).optInt("tmdbId", 0) }.getOrDefault(0)
                         val items = runCatching { pickCatalogProvider?.invoke().orEmpty() }.getOrDefault(emptyList())
                         val target = items.firstOrNull { it.tmdbId == tmdbId }
@@ -468,7 +511,7 @@ class LanConfigServer(
                         writeResponse(output, 200, "OK", "application/json; charset=utf-8", resp.toString())
                     }
                     method == "POST" && path == "/api/watch-party" -> {
-                        val body = readBody(input, headers)
+                        val body = readBody(input, headers, deadlineNs)
                         val json = runCatching { JSONObject(body) }.getOrNull()
                         val action = json?.optString("action").orEmpty().trim().lowercase()
                         val code = json?.optString("roomCode")?.trim()
@@ -555,7 +598,7 @@ class LanConfigServer(
                         )
                     }
                     method == "POST" && path == "/api/import-setup" -> {
-                        val body = readBody(input, headers)
+                        val body = readBody(input, headers, deadlineNs)
                         val json = runCatching { JSONObject(body) }.getOrNull()
                         if (json == null || json.optString("schema") != "glassplayer-setup-v1") {
                             writeResponse(
@@ -617,7 +660,7 @@ class LanConfigServer(
                         }
                     }
                     method == "POST" && path == "/api/remote-cmd" -> {
-                        val body = readBody(input, headers)
+                        val body = readBody(input, headers, deadlineNs)
                         val contentType = headers["content-type"].orEmpty().lowercase()
                         val (cmd, value) = parseRemoteCmdBody(body, contentType)
                         val callback = onRemoteCommand
@@ -658,6 +701,10 @@ class LanConfigServer(
                         writeResponse(output, 404, "Not Found", "text/plain; charset=utf-8", "Not Found")
                     }
                 }
+            } catch (_: SocketTimeoutException) {
+                runCatching {
+                    writeResponse(output, 408, "Request Timeout", "text/plain; charset=utf-8", "Request Timeout")
+                }
             } catch (_: Throwable) {
                 runCatching {
                     writeResponse(output, 400, "Bad Request", "text/plain; charset=utf-8", "Bad Request")
@@ -666,11 +713,18 @@ class LanConfigServer(
         }
     }
 
-    private fun readBody(input: BufferedInputStream, headers: Map<String, String>): String {
+    private fun checkDeadline(deadlineNs: Long) {
+        if (System.nanoTime() > deadlineNs) {
+            throw SocketTimeoutException("Request deadline exceeded")
+        }
+    }
+
+    private fun readBody(input: BufferedInputStream, headers: Map<String, String>, deadlineNs: Long): String {
         val contentLength = headers["content-length"]?.toIntOrNull()?.coerceIn(0, MAX_BODY_BYTES) ?: 0
         val bodyBytes = ByteArray(contentLength)
         var read = 0
         while (read < contentLength) {
+            checkDeadline(deadlineNs)
             val n = input.read(bodyBytes, read, contentLength - read)
             if (n <= 0) break
             read += n
@@ -678,7 +732,38 @@ class LanConfigServer(
         return String(bodyBytes, 0, read, StandardCharsets.UTF_8)
     }
 
-    private fun renderFormHtml(saved: Boolean): String {
+    private fun renderScanQrRequiredHtml(): String = """
+        <!doctype html>
+        <html lang="en">
+        <head>
+          <meta charset="utf-8">
+          <meta name="viewport" content="width=device-width,initial-scale=1">
+          <title>GlassPlayer TV Setup</title>
+          <style>
+            :root { color-scheme: dark; }
+            body {
+              margin: 0; padding: 24px; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+              background: #0a0c10; color: #f2f5fa;
+            }
+            .card {
+              max-width: 440px; margin: 48px auto 0; padding: 26px; border-radius: 18px;
+              background: rgba(255,255,255,0.06); border: 1px solid rgba(255,255,255,0.12);
+              text-align: center;
+            }
+            h1 { margin: 0 0 10px; font-size: 20px; font-weight: 600; }
+            p { margin: 0; font-size: 14px; color: #9aa4b2; line-height: 1.5; }
+          </style>
+        </head>
+        <body>
+          <div class="card">
+            <h1>GlassPlayer TV Setup</h1>
+            <p>Scan the QR code on your TV to open GlassPlayer Setup.</p>
+          </div>
+        </body>
+        </html>
+    """.trimIndent()
+
+    private fun renderFormHtml(saved: Boolean, invalidAddonCount: Int = 0): String {
         val creds = keyStore.getCredentials()
         val scraperValue = escapeHtml(creds.scraperBaseUrls.joinToString("\n"))
         val homeCacheValue = escapeHtml(creds.homeCacheServerUrl)
@@ -688,7 +773,20 @@ class LanConfigServer(
         val currentSubLang = creds.preferredSubtitleLang.lowercase()
         val dvChecked = if (creds.tvSupportsDolbyVision) " checked" else ""
         val banner = if (saved) {
-            """<div class="banner">Saved to GlassPlayer TV. You can return to your TV now.</div>"""
+            when {
+                invalidAddonCount > 0 -> {
+                    val plural = if (invalidAddonCount == 1) "URL was" else "URLs were"
+                    """<div class="banner err">Saved to GlassPlayer TV — $invalidAddonCount invalid addon $plural skipped. Use a valid URL (e.g. https://addon.example.com).</div>"""
+                }
+                !creds.hasRdAuth && creds.scraperBaseUrls.isEmpty() ->
+                    """<div class="banner warn">Saved to GlassPlayer TV — Still needed: paste your Real-Debrid API key and an Addon Link to start watching.</div>"""
+                !creds.hasRdAuth ->
+                    """<div class="banner warn">Saved to GlassPlayer TV — Still needed: paste your Real-Debrid API key to start watching.</div>"""
+                creds.scraperBaseUrls.isEmpty() ->
+                    """<div class="banner warn">Saved to GlassPlayer TV — Still needed: add an Addon Link so GlassPlayer can find playable streams.</div>"""
+                else ->
+                    """<div class="banner">Saved to GlassPlayer TV. Ready to watch — you can return to your TV now.</div>"""
+            }
         } else ""
         val subOptions = SUPPORTED_SUB_LANGS.joinToString("\n") { (code, label) ->
             val sel = if (code == currentSubLang) " selected" else ""
@@ -724,6 +822,12 @@ class LanConfigServer(
                 .banner {
                   background: rgba(52, 199, 89, 0.18); border: 1px solid rgba(52, 199, 89, 0.45);
                   color: #b7f5c6; padding: 12px 14px; border-radius: 12px; margin-bottom: 18px; font-size: 14px;
+                }
+                .banner.warn {
+                  background: rgba(245, 158, 11, 0.18); border-color: rgba(245, 158, 11, 0.50); color: #fde68a;
+                }
+                .banner.err {
+                  background: rgba(239, 68, 68, 0.18); border-color: rgba(239, 68, 68, 0.45); color: #fecaca;
                 }
                 label { display: block; font-size: 13px; color: #c7d0dd; margin: 14px 0 6px; }
                 .status { font-size: 11px; color: #7dd3fc; float: right; }
@@ -880,6 +984,7 @@ class LanConfigServer(
                 </script>
                 <p class="hint">Keys are encrypted locally on your TV using Android Keystore AES-GCM.</p>
               </div>
+              $TOKEN_STRIP_SCRIPT
             </body>
             </html>
         """.trimIndent()
@@ -981,6 +1086,12 @@ class LanConfigServer(
                   background: rgba(52, 199, 89, 0.18); border: 1px solid rgba(52, 199, 89, 0.45);
                   color: #b7f5c6; padding: 12px 14px; border-radius: 12px; margin-bottom: 18px; font-size: 14px;
                 }
+                .banner.warn {
+                  background: rgba(245, 158, 11, 0.18); border-color: rgba(245, 158, 11, 0.50); color: #fde68a;
+                }
+                .banner.err {
+                  background: rgba(239, 68, 68, 0.18); border-color: rgba(239, 68, 68, 0.45); color: #fecaca;
+                }
                 .banner.err {
                   background: rgba(239, 68, 68, 0.18); border-color: rgba(239, 68, 68, 0.45); color: #fecaca;
                 }
@@ -1028,6 +1139,7 @@ class LanConfigServer(
                 <p class="hint">Uncached torrents stay queued in your Real-Debrid Cloud tab until ready to stream.</p>
               </div>
               $copyScript
+              $TOKEN_STRIP_SCRIPT
             </body>
             </html>
         """.trimIndent()
@@ -1076,6 +1188,12 @@ class LanConfigServer(
                   background: rgba(52, 199, 89, 0.18); border: 1px solid rgba(52, 199, 89, 0.45);
                   color: #b7f5c6; padding: 12px 14px; border-radius: 12px; margin-bottom: 18px; font-size: 14px;
                 }
+                .banner.warn {
+                  background: rgba(245, 158, 11, 0.18); border-color: rgba(245, 158, 11, 0.50); color: #fde68a;
+                }
+                .banner.err {
+                  background: rgba(239, 68, 68, 0.18); border-color: rgba(239, 68, 68, 0.45); color: #fecaca;
+                }
                 .banner.err {
                   background: rgba(239, 68, 68, 0.18); border-color: rgba(239, 68, 68, 0.45); color: #fecaca;
                 }
@@ -1105,6 +1223,7 @@ class LanConfigServer(
                 </form>
                 <p class="hint">Works instantly over your home Wi-Fi without typing on the TV remote.</p>
               </div>
+              $TOKEN_STRIP_SCRIPT
             </body>
             </html>
         """.trimIndent()
@@ -1333,28 +1452,7 @@ class LanConfigServer(
                   .then(function(data) {
                     var toast = document.getElementById('cmd_toast');
                     if (toast) toast.textContent = data.message || (data.ok ? 'Sent' : 'Failed');
-                    function wpCmd(action) {
-                  var code = (document.getElementById('wp_code') || {}).value || '';
-                  fetch('/api/watch-party', {
-                    method: 'POST',
-                    headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({ action: action, roomCode: code })
-                  }).then(function(r){ return r.json(); }).then(function(d){
-                    var el = document.getElementById('wp_status');
-                    if (el) el.textContent = d.active ? ('Live Room: ' + d.roomCode + ' — share with your friend!') : (d.message || 'Not in a room');
-                    if (d.active && document.getElementById('wp_code')) document.getElementById('wp_code').value = d.roomCode;
-                  });
-                }
-
-                fetch('/api/watch-party').then(function(r){ return r.json(); }).then(function(d){
-                  var el = document.getElementById('wp_status');
-                  if (el && d.active) {
-                    el.textContent = 'Live Room: ' + d.roomCode + ' — share with your friend!';
-                    if (document.getElementById('wp_code')) document.getElementById('wp_code').value = d.roomCode;
-                  }
-                }).catch(function(){});
-
-                pollNowPlaying();
+                    pollNowPlaying();
                     return data;
                   })
                   .catch(function() {
@@ -1458,6 +1556,7 @@ class LanConfigServer(
                 pollNowPlaying();
                 setInterval(pollNowPlaying, 2000);
               </script>
+              $TOKEN_STRIP_SCRIPT
             </body>
             </html>
         """.trimIndent()
@@ -1554,6 +1653,7 @@ class LanConfigServer(
                 loadCatalog();
                 setInterval(function(){ if (!matchedId) fetch('/api/pick-catalog').then(function(r){ return r.json(); }).then(function(d){ if (d.matchedId) { matchedId = d.matchedId; matchedTitle = d.matchedTitle; render(); } }); }, 3000);
               </script>
+              $TOKEN_STRIP_SCRIPT
             </body>
             </html>
         """.trimIndent()
@@ -1662,6 +1762,7 @@ class LanConfigServer(
             if (noStore) {
                 append("Cache-Control: no-store\r\n")
             }
+            append("Referrer-Policy: no-referrer\r\n")
             append("Content-Type: ").append(contentType).append("\r\n")
             append("Content-Length: ").append(bodyBytes.size).append("\r\n")
             append("Connection: close\r\n")
@@ -1672,10 +1773,11 @@ class LanConfigServer(
         output.flush()
     }
 
-    private fun readLine(input: BufferedInputStream): String? {
+    private fun readLine(input: BufferedInputStream, deadlineNs: Long): String? {
         val buf = ByteArrayOutputStream()
         var prev = -1
         while (true) {
+            checkDeadline(deadlineNs)
             val b = input.read()
             if (b == -1) {
                 return if (buf.size() == 0) null else buf.toString(StandardCharsets.UTF_8.name())
@@ -1699,6 +1801,33 @@ class LanConfigServer(
         private const val MAX_LINE_BYTES = 8 * 1024
         private const val MAX_HEADERS = 64
         private const val MAX_CLIENT_THREADS = 8
+        private const val REQUEST_DEADLINE_MS = 5_000L
+        private const val MAX_PICK_TITLES = 32
+        private const val MAX_VOTERS_PER_TITLE = 16
+        private val PROTECTED_HTML_PATHS = setOf("/", "/index.html", "/order", "/play", "/remote", "/pick")
+        private const val TOKEN_STRIP_SCRIPT =
+            "<script>(function(){try{var u=new URL(window.location.href);if(u.searchParams.has('token')){u.searchParams.delete('token');window.history.replaceState({},'',u.pathname+(u.search?u.search:'')+u.hash);}}catch(e){}})();</script>"
+
+        fun normalizeAddonInputUrl(raw: String): String? {
+            var trimmed = raw.trim()
+            if (trimmed.isEmpty()) return null
+            if (trimmed.startsWith("stremio://", ignoreCase = true)) {
+                trimmed = "https://" + trimmed.substring("stremio://".length)
+            } else if (!trimmed.contains("://")) {
+                if (trimmed.any { it.isWhitespace() }) return null
+                val hostPart = trimmed.substringBefore('/').substringBefore('?').substringBefore(':')
+                if (hostPart.isEmpty() || (!hostPart.contains('.') && !hostPart.equals("localhost", ignoreCase = true))) {
+                    return null
+                }
+                trimmed = "https://$trimmed"
+            }
+            val normalized = StreamScraperClient.normalizeBaseUrl(trimmed)
+            if (!normalized.startsWith("http://") && !normalized.startsWith("https://")) return null
+            val withoutScheme = normalized.substringAfter("://")
+            val host = withoutScheme.substringBefore('/').substringBefore('?').substringBefore(':')
+            if (host.isEmpty() || withoutScheme.any { it.isWhitespace() }) return null
+            return normalized
+        }
 
         val SUPPORTED_REMOTE_CMDS: Set<String> = setOf(
             "play_pause",

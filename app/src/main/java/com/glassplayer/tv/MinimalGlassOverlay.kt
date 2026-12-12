@@ -126,17 +126,25 @@ private const val EXIT_GUARD_MS = 2_200L
 private const val SCRUB_END_GUARD_SEC = 3.0
 private const val UP_NEXT_TRIGGER_REMAINING_SEC = 15.0
 private const val UP_NEXT_COUNTDOWN_SECONDS = 10
-private val CREDITS_CHAPTER_REGEX = Regex("\\b(end\\s+)?(credits|outro|ending)\\b", RegexOption.IGNORE_CASE)
+private val CREDITS_CHAPTER_REGEX = Regex("\\b(end\\s+)?(credits|outro)\\b", RegexOption.IGNORE_CASE)
 
 internal fun findCreditsChapterStartSec(
     chapters: List<MediaChapter>,
     durationSec: Double
 ): Double? {
     if (durationSec <= 0.0 || chapters.isEmpty()) return null
-    val minStartSec = durationSec * 0.82
-    return chapters
-        .filter { it.timeSec >= minStartSec && CREDITS_CHAPTER_REGEX.containsMatchIn(it.title) }
-        .minOfOrNull { it.timeSec }
+    val minStartSec = durationSec * 0.84
+    val sorted = chapters.sortedBy { it.timeSec }
+    for (i in sorted.indices) {
+        val ch = sorted[i]
+        if (ch.timeSec < minStartSec) continue
+        if (!CREDITS_CHAPTER_REGEX.containsMatchIn(ch.title)) continue
+        val hasLaterNonCredits = sorted.drop(i + 1).any { later ->
+            !CREDITS_CHAPTER_REGEX.containsMatchIn(later.title)
+        }
+        if (!hasLaterNonCredits) return ch.timeSec
+    }
+    return null
 }
 
 @Composable
@@ -379,6 +387,12 @@ fun MinimalGlassOverlay(
     }
 
     fun handleAudioTapSyncClick() {
+        if (state.isPaused) {
+            audioTapSyncStage = AudioTapSyncStage.IDLE
+            seekToast = "Unpause to use Tap to Sync"
+            seekToastNonce++
+            return
+        }
         when (audioTapSyncStage) {
             AudioTapSyncStage.IDLE -> {
                 audioTapConfirmMsg = null
@@ -397,9 +411,9 @@ fun MinimalGlassOverlay(
                     seekToastNonce++
                     return
                 }
-                // Subtract a 150ms human double-tap reaction floor so tapping rapidly on an in-sync
-                // scene doesn't falsely push audio earlier.
-                val adjustedAudioTapMs = (audioTapVisualMs + (rawGapMs - 150L).coerceAtLeast(0L))
+                // Ignore tiny <=35ms double-tap jitter without biasing real lip-sync offsets.
+                val effectiveGapMs = if (rawGapMs <= 35L) 0L else rawGapMs
+                val adjustedAudioTapMs = audioTapVisualMs + effectiveGapMs
                 val deltaMs = AudioSyncHelper.computeTapSyncDeltaMs(audioTapVisualMs, adjustedAudioTapMs)
                 val currentDelayMs = Math.round(state.audioDelaySec * 1000.0).toInt()
                 val nextDelayMs = AudioSyncHelper.clampAndRoundDelayMs(currentDelayMs + deltaMs)
@@ -512,6 +526,7 @@ fun MinimalGlassOverlay(
     val inCreditsChapter = creditsChapterStartSec != null && state.positionSec >= creditsChapterStartSec
     val upNextEligible = !effectiveNextLabel.isNullOrBlank() && effectivePlayNext != null &&
         sleepTimerMode != SleepTimerMode.END_OF_EPISODE &&
+        scrubPreviewSec == null &&
         !upNextCancelled && !upNextTriggered && (state.hasEnded || inFinal15Sec || inCreditsChapter)
     val upNextCardVisible = upNextEligible && activeSheet == ActiveSheet.NONE
     val showUpNext = upNextCardVisible && !hudVisible
@@ -566,6 +581,7 @@ fun MinimalGlassOverlay(
                 interactionNonce++
             }
             activeSheet != ActiveSheet.NONE -> {
+                audioTapSyncStage = AudioTapSyncStage.IDLE
                 activeSheet = ActiveSheet.NONE
                 hudVisible = true
                 interactionNonce++
@@ -751,10 +767,12 @@ fun MinimalGlassOverlay(
                         bumpHud()
                         true
                     }
-                    Key.Search, Key.Bookmark -> {
+                    Key.Search, Key.Bookmark, Key.Menu, Key.Info, Key.Guide -> {
+                        val allowWithHud = keyEvent.key == Key.Search || keyEvent.key == Key.Bookmark
                         if (isVoiceShortcutKey(keyEvent.key) &&
                             keyEvent.nativeKeyEvent.repeatCount == 0 &&
                             activeSheet == ActiveSheet.NONE &&
+                            (allowWithHud || !hudVisible) &&
                             onVoiceClick != null
                         ) {
                             hudVisible = false
@@ -2857,7 +2875,8 @@ private fun BoxScope.ComposeSubtitles(state: PlayerUiState, liftForHud: Boolean)
         fontSize = fontSize,
         lineHeight = fontSize * 1.18f,
         fontWeight = FontWeight.Medium,
-        textAlign = TextAlign.Center
+        textAlign = TextAlign.Center,
+        textDirection = androidx.compose.ui.text.style.TextDirection.Content
     )
     Box(
         modifier = Modifier

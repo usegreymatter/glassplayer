@@ -1,5 +1,6 @@
 package com.glassplayer.tv.hub.data
 
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -27,6 +28,7 @@ class TmdbClient(
 
     private val client: OkHttpClient = (httpClient ?: HubHttpClient.shared)
         .newBuilder()
+        .cache(null)
         .connectTimeout(CONNECT_TIMEOUT_MS.toLong(), TimeUnit.MILLISECONDS)
         .readTimeout(READ_TIMEOUT_MS.toLong(), TimeUnit.MILLISECONDS)
         .callTimeout(CALL_TIMEOUT_MS.toLong(), TimeUnit.MILLISECONDS)
@@ -512,12 +514,18 @@ class TmdbClient(
 
     suspend fun findByImdbId(imdbId: String): MediaItemMeta? = withContext(Dispatchers.IO) {
         val clean = imdbId.trim()
-        if (clean.isEmpty()) return@withContext null
-        val json = getJson("/find/$clean", mapOf("external_source" to "imdb_id"))
-        val movie = parseResultsArray(json.optJSONArray("movie_results"), "movie").firstOrNull()
-        if (movie != null) return@withContext movie.copy(imdbId = clean)
-        val tv = parseResultsArray(json.optJSONArray("tv_results"), "tv").firstOrNull()
-        tv?.copy(imdbId = clean)
+        if (clean.isEmpty() || !hasApiKey()) return@withContext null
+        try {
+            val json = getJson("/find/$clean", mapOf("external_source" to "imdb_id"))
+            val movie = parseResultsArray(json.optJSONArray("movie_results"), "movie").firstOrNull()
+            if (movie != null) return@withContext movie.copy(imdbId = clean)
+            val tv = parseResultsArray(json.optJSONArray("tv_results"), "tv").firstOrNull()
+            tv?.copy(imdbId = clean)
+        } catch (ce: CancellationException) {
+            throw ce
+        } catch (_: Throwable) {
+            null
+        }
     }
 
     private suspend fun getJson(path: String, queryParams: Map<String, String> = emptyMap()): JSONObject {

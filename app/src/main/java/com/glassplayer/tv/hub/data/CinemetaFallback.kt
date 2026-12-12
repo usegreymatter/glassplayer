@@ -3,6 +3,7 @@ package com.glassplayer.tv.hub.data
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import org.json.JSONArray
+import org.json.JSONException
 import org.json.JSONObject
 import java.io.IOException
 import java.net.URLEncoder
@@ -134,9 +135,14 @@ class CinemetaFallback(
             .header("Accept", "application/json")
             .build()
         client.newCall(req).execute().use { resp ->
-            val body = resp.body?.string().orEmpty()
             if (!resp.isSuccessful) throw IOException("Cinemeta HTTP ${resp.code}")
-            return JSONObject(body)
+            val body = if (resp.body == null) "" else resp.peekBody(MAX_RESPONSE_BYTES).string()
+            if (body.isBlank()) throw IOException("Empty Cinemeta response for $path")
+            return try {
+                JSONObject(body)
+            } catch (e: JSONException) {
+                throw IOException("Invalid Cinemeta JSON for $path", e)
+            }
         }
     }
 
@@ -193,6 +199,7 @@ class CinemetaFallback(
 
     companion object {
         const val DEFAULT_BASE_URL = "https://v3-cinemeta.strem.io"
+        private const val MAX_RESPONSE_BYTES = 4L * 1024L * 1024L
 
         /** Deterministic negative ID from an IMDb ID so Cinemeta items never collide with positive TMDB IDs. */
         fun syntheticTmdbId(imdbId: String): Int {

@@ -29,6 +29,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.AtomicLong
 
 data class HubPlaybackSession(
     val request: MediaRequest,
@@ -251,6 +252,7 @@ class HubViewModel(context: Context) {
     private var preferSystemSpeechRecognizer: Boolean = false
     @Volatile
     private var lastCuratedInCloudKeys: Set<String> = emptySet()
+    private val profileGeneration = AtomicLong(0L)
 
     private val backStack = mutableListOf<HubRoute>(HubRoute.Home)
     private val _currentRoute = MutableStateFlow<HubRoute>(HubRoute.Home)
@@ -680,10 +682,29 @@ class HubViewModel(context: Context) {
 
     // --- Navigation ---
 
+    private fun cancelPlayerBackgroundJobs() {
+        introDbJob?.cancel()
+        playerMetadataJob?.cancel()
+        onlineSubtitlesJob?.cancel()
+        translateSubtitlesJob?.cancel()
+        aiChaptersJob?.cancel()
+        autoRescueSubJob?.cancel()
+        _externalSkipSegments.value = emptyList()
+        _onlineSubtitles.value = emptyList()
+        _isSearchingOnlineSubtitles.value = false
+        onlineSubtitleCandidates = emptyList()
+    }
+
     fun navigateTo(route: HubRoute) {
         if (backStack.lastOrNull() == route) return
         if (backStack.lastOrNull() is HubRoute.Detail && route !is HubRoute.Player && route !is HubRoute.Detail) {
             cancelDetailWarmUp()
+        }
+        if (_currentRoute.value is HubRoute.Player && route !is HubRoute.Player) {
+            if (backStack.lastOrNull() is HubRoute.Player) {
+                backStack.removeAt(backStack.lastIndex)
+            }
+            cancelPlayerBackgroundJobs()
         }
         when {
             route == HubRoute.Home -> {
@@ -738,8 +759,26 @@ class HubViewModel(context: Context) {
     fun dismissProfilePickerOnLaunch() {
         _showProfilePickerOnLaunch.value = false
         if (_currentRoute.value == HubRoute.Profiles) {
-            navigateTo(HubRoute.Home)
+            if (!navigateBack()) {
+                navigateTo(HubRoute.Home)
+            }
         }
+    }
+
+    fun verifyProfilePin(profileId: String, pin: String): Boolean {
+        val attempt = pin.trim()
+        if (attempt.length != 4 || !attempt.all { it.isDigit() }) return false
+        return profileStore.verifyPin(profileId, attempt)
+    }
+
+    private fun cancelProfileScopedJobs() {
+        resolveJob?.cancel()
+        providerLoadJob?.cancel()
+        searchJob?.cancel()
+        radarCheckJob?.cancel()
+        episodeStreamJob?.cancel()
+        tasteDnaJob?.cancel()
+        cancelDetailWarmUp()
     }
 
     fun switchProfile(profileId: String, pinAttempt: String? = null): Boolean {
@@ -751,6 +790,8 @@ class HubViewModel(context: Context) {
             }
         }
         val switched = profileStore.setActiveProfile(target.id) ?: return false
+        profileGeneration.incrementAndGet()
+        cancelProfileScopedJobs()
         watchProgressStore.setActiveProfileId(switched.id)
         realDebridClient.clearAllCaches()
         providerPicksCache.clear()
@@ -758,8 +799,6 @@ class HubViewModel(context: Context) {
         lastNewEpisodeCheckAtMs = 0L
         lastNewEpisodeCheckKey = ""
         lastTasteDnaProfileId = null
-        tasteDnaJob?.cancel()
-        cancelDetailWarmUp()
         warmedSubtitleCache.clear()
         clearNextEpisodePrefetchCaches()
         _watchedKeys.value = emptySet()
@@ -793,9 +832,15 @@ class HubViewModel(context: Context) {
         return created
     }
 
-    fun toggleProfileKidsMode(profileId: String) {
-        val current = profileStore.getProfiles().firstOrNull { it.id == profileId } ?: return
-        val updated = profileStore.updateProfile(profileId, isKids = !current.isKids) ?: return
+    fun toggleProfileKidsMode(profileId: String, currentPin: String? = null): Boolean {
+        val current = profileStore.getProfiles().firstOrNull { it.id == profileId } ?: return false
+        if (current.hasPin && (current.isKids || currentPin != null)) {
+            if (currentPin == null || !verifyProfilePin(current.id, currentPin)) {
+                showToast("Enter 4-digit PIN to change Kids Mode")
+                return false
+            }
+        }
+        val updated = profileStore.updateProfile(profileId, isKids = !current.isKids) ?: return false
         _profiles.value = profileStore.getProfiles()
         if (_activeProfile.value.id == updated.id) {
             _activeProfile.value = updated
@@ -811,19 +856,29 @@ class HubViewModel(context: Context) {
             refreshHome()
         }
         showToast(if (updated.isKids) "${updated.name}: Kids Mode ON" else "${updated.name}: Kids Mode OFF")
+        return true
     }
 
-    fun setProfilePin(profileId: String, pin4Digits: String?) {
+    fun setProfilePin(profileId: String, pin4Digits: String?, currentPin: String? = null): Boolean {
+        val target = profileStore.getProfiles().firstOrNull { it.id == profileId }
+        if (target != null && target.hasPin && (target.isKids || currentPin != null)) {
+            if (currentPin == null || !verifyProfilePin(target.id, currentPin)) {
+                showToast("Enter current 4-digit PIN first")
+                return false
+            }
+        }
         if (pin4Digits.isNullOrBlank()) {
             profileStore.clearPin(profileId)
             showToast("Profile PIN cleared")
         } else {
-            runCatching { profileStore.setPin(profileId, pin4Digits) }
+            val saved = runCatching { profileStore.setPin(profileId, pin4Digits) }
                 .onSuccess { showToast("4-digit PIN saved") }
                 .onFailure { showToast(it.message ?: "PIN must be 4 digits") }
+            if (saved.isFailure) return false
         }
         _profiles.value = profileStore.getProfiles()
         _activeProfile.value = profileStore.getActiveProfile()
+        return true
     }
 
     fun setProfileRdKey(profileId: String, key: String?) {
@@ -835,16 +890,27 @@ class HubViewModel(context: Context) {
         showToast(if (key.isNullOrBlank()) "Using Household Real-Debrid key" else "Saved personal Real-Debrid key")
     }
 
-    fun deleteProfile(profileId: String): Boolean {
+    fun deleteProfile(profileId: String, currentPin: String? = null): Boolean {
+        val target = profileStore.getProfiles().firstOrNull { it.id == profileId }
+        if (target != null && target.hasPin && (target.isKids || currentPin != null)) {
+            if (currentPin == null || !verifyProfilePin(target.id, currentPin)) {
+                showToast("Enter 4-digit PIN to delete this profile")
+                return false
+            }
+        }
         val deleted = profileStore.deleteProfile(profileId)
         if (!deleted) {
             showToast("Main profile cannot be deleted")
             return false
         }
+        profileGeneration.incrementAndGet()
+        cancelProfileScopedJobs()
         val active = profileStore.getActiveProfile()
         watchProgressStore.setActiveProfileId(active.id)
         realDebridClient.clearAllCaches()
         providerPicksCache.clear()
+        warmedSubtitleCache.clear()
+        clearNextEpisodePrefetchCaches()
         _profiles.value = profileStore.getProfiles()
         _activeProfile.value = active
         refreshHome()
@@ -979,6 +1045,14 @@ class HubViewModel(context: Context) {
             }
             _updateDownloadProgress.value = null
             result.onSuccess { apkFile ->
+                val signatureOk = withContext(Dispatchers.IO) {
+                    updateChecker.verifyApkSignatureMatchesInstalled(appContext, apkFile)
+                }
+                if (!signatureOk) {
+                    withContext(Dispatchers.IO) { runCatching { apkFile.delete() } }
+                    showToast("Update verification failed — signature mismatch", 5_000L)
+                    return@onSuccess
+                }
                 runCatching {
                     val uri = FileProvider.getUriForFile(
                         context,
@@ -1004,13 +1078,7 @@ class HubViewModel(context: Context) {
         if (backStack.size <= 1) return false
         val popped = backStack.removeAt(backStack.lastIndex)
         if (popped is HubRoute.Player) {
-            introDbJob?.cancel()
-            playerMetadataJob?.cancel()
-            onlineSubtitlesJob?.cancel()
-            _externalSkipSegments.value = emptyList()
-            _onlineSubtitles.value = emptyList()
-            _isSearchingOnlineSubtitles.value = false
-            onlineSubtitleCandidates = emptyList()
+            cancelPlayerBackgroundJobs()
         }
         if (popped is HubRoute.Detail) {
             collectionJob?.cancel()
@@ -3497,10 +3565,11 @@ class HubViewModel(context: Context) {
 
         val subDelayKey = subtitleDelayMediaKey(meta, season, episode)
         val (ioTriple, savedSubDelaySec) = withContext(Dispatchers.IO) {
+            val creds = keyStore.getCredentials()
             val triple = Triple(
                 watchProgressStore.getEntry(meta.tmdbId, meta.mediaType, season, episode),
                 watchProgressStore.getShowTrackPreference(meta.tmdbId),
-                keyStore.getTvSupportsDolbyVision()
+                effectiveDolbyVisionSupport(creds)
             )
             val delaySec = subDelayKey?.let { watchProgressStore.getSubtitleDelay(it) } ?: 0.0
             triple to delaySec
@@ -3739,6 +3808,8 @@ class HubViewModel(context: Context) {
                 if (hasActiveDownloads || trackedOrderingIds.isNotEmpty()) {
                     startCloudPollingIfNeeded()
                 }
+            } catch (ce: CancellationException) {
+                throw ce
             } catch (e: Exception) {
                 if (!silent) {
                     _cloudState.update {
@@ -3849,6 +3920,8 @@ class HubViewModel(context: Context) {
                     )
                 }
                 navigateTo(HubRoute.Player(session))
+            } catch (ce: CancellationException) {
+                throw ce
             } catch (e: Exception) {
                 val msg = e.message ?: "Could not play selected file"
                 _cloudState.update { it.copy(resolvingTorrentId = null) }
@@ -3884,6 +3957,8 @@ class HubViewModel(context: Context) {
                 )
                 _cloudState.update { it.copy(resolvingTorrentId = null) }
                 navigateTo(HubRoute.Player(session))
+            } catch (ce: CancellationException) {
+                throw ce
             } catch (e: Exception) {
                 val msg = e.message ?: "Could not play cloud torrent"
                 _cloudState.update { it.copy(resolvingTorrentId = null, errorMessage = msg) }
@@ -3926,9 +4001,6 @@ class HubViewModel(context: Context) {
             return Result.failure(IllegalArgumentException("Enter a movie/show title, IMDb ID, or TMDB link."))
         }
         val creds = withContext(Dispatchers.IO) { keyStore.getCredentials() }
-        if (!creds.hasTmdbKey) {
-            return Result.failure(IllegalStateException("Add a TMDB API key in Settings first."))
-        }
         val region = creds.watchRegion
         val isKids = _activeProfile.value.isKids
 
@@ -3949,9 +4021,8 @@ class HubViewModel(context: Context) {
             }
             imdbMatch != null -> {
                 val imdbId = imdbMatch.groupValues[1].lowercase()
-                runCatching {
-                    tmdbClient.searchMulti(imdbId, kidsMode = isKids).firstOrNull()
-                }.getOrNull()
+                runCatching { tmdbClient.findByImdbId(imdbId) }.getOrNull()
+                    ?: runCatching { tmdbClient.searchMulti(imdbId, kidsMode = isKids).firstOrNull() }.getOrNull()
             }
             else -> {
                 runCatching {
@@ -4017,6 +4088,11 @@ class HubViewModel(context: Context) {
                         _settingsState.update { it.copy(credentials = updated) }
                         _homeState.update { it.copy(credentials = updated) }
                         showToast("Settings saved from phone!")
+                        if (updated.hasRdAuth) {
+                            refreshRdAccountStatus(forceRefresh = true)
+                        } else {
+                            _rdAccountInfo.value = null
+                        }
                         refreshHome()
                         checkAddonsHealth()
                     }
@@ -4218,6 +4294,8 @@ class HubViewModel(context: Context) {
                 _settingsState.update {
                     it.copy(isPollingRd = false, rdStatusMessage = "Code expired. Start again.")
                 }
+            } catch (ce: CancellationException) {
+                throw ce
             } catch (e: Exception) {
                 _settingsState.update {
                     it.copy(isPollingRd = false, rdStatusMessage = e.message ?: "Real-Debrid auth failed")
@@ -4280,6 +4358,8 @@ class HubViewModel(context: Context) {
                 _settingsState.update {
                     it.copy(isPollingTrakt = false, traktStatusMessage = "Trakt code expired. Try again.")
                 }
+            } catch (ce: CancellationException) {
+                throw ce
             } catch (e: Exception) {
                 _settingsState.update {
                     it.copy(isPollingTrakt = false, traktStatusMessage = e.message ?: "Trakt auth failed")
@@ -5103,6 +5183,8 @@ class HubViewModel(context: Context) {
         updateDownloadJob?.cancel()
         resolveJob?.cancel()
         stopLanConfigServer()
+        destroyAndroidSpeechRecognizer()
+        watchPartyClient.stop()
         voiceAudioCapture.stop()
         scope.cancel()
     }

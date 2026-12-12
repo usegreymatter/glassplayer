@@ -32,6 +32,8 @@ class MpvEngine(
     override val engineName = ENGINE_MPV
     override val handlesAudioFocus = false
 
+    private val mpvLock = Any()
+    @Volatile private var nativeCreated = false
     @Volatile private var isInitialized = false
     @Volatile private var released = false
     private var initStarted = false
@@ -39,11 +41,15 @@ class MpvEngine(
     @Volatile private var fileLoadedSuccessfully = false
     @Volatile private var currentSurface: Surface? = null
     private var pendingSurfaceSize: Pair<Int, Int>? = null
+    @Volatile private var pendingAudioDelaySec: Double? = null
     private var lastPosUpdateMs: Long = 0L
     @Volatile private var detectedFrameRate: Float = 0f
     @Volatile private var lastAppliedFps: Float = 0f
     @Volatile private var allAudio: List<MediaTrack> = emptyList()
     @Volatile private var allSubs: List<MediaTrack> = emptyList()
+    private val addedSubtitles = java.util.concurrent.CopyOnWriteArrayList<ExternalSubtitleSpec>(
+        startHandoff.addedExternalSubtitles
+    )
     @Volatile private var currentExternalAudioUrl: String? =
         startHandoff.externalAudioUrl?.takeIf { it.isNotBlank() }
             ?: request.externalAudioUrl?.takeIf { it.isNotBlank() }
@@ -121,143 +127,164 @@ class MpvEngine(
 
     private fun initMpv(surface: Surface, fontsDir: String?, caBundle: String?) {
         try {
-            MPVLib.create(context)
+            synchronized(mpvLock) {
+                if (released) {
+                    initStarted = false
+                    return
+                }
+                MPVLib.create(context)
+                nativeCreated = true
 
-            // Fast, zero-glitch GPU + zero-copy MediaCodec pipeline for Google TV Streamer
-            MPVLib.setOptionString("profile", "fast")
-            MPVLib.setOptionString("vo", "gpu")
-            MPVLib.setOptionString("gpu-context", "android")
-            MPVLib.setOptionString("opengl-es", "yes")
-            MPVLib.setOptionString("hwdec", _state.value.hwdecMode)
-            MPVLib.setOptionString("hwdec-codecs", "all")
-            MPVLib.setOptionString("vd-lavc-fast", "yes")
-            MPVLib.setOptionString("vd-lavc-threads", "4")
-            MPVLib.setOptionString("video-sync", "audio")
-            MPVLib.setOptionString("interpolation", "no")
+                // Fast, zero-glitch GPU + zero-copy MediaCodec pipeline for Google TV Streamer
+                MPVLib.setOptionString("profile", "fast")
+                MPVLib.setOptionString("vo", "gpu")
+                MPVLib.setOptionString("gpu-context", "android")
+                MPVLib.setOptionString("opengl-es", "yes")
+                MPVLib.setOptionString("hwdec", _state.value.hwdecMode)
+                MPVLib.setOptionString("hwdec-codecs", "all")
+                MPVLib.setOptionString("vd-lavc-fast", "yes")
+                MPVLib.setOptionString("vd-lavc-threads", "4")
+                MPVLib.setOptionString("video-sync", "audio")
+                MPVLib.setOptionString("interpolation", "no")
 
-            val memoryBudget = DisplayCapabilities.currentMemoryBudget(context)
-            val clarity = runCatching {
-                CinemaClarity.fromKey(SecureKeyStore(context).getCinemaClarity())
-            }.getOrDefault(CinemaClarity.SUBTLE)
+                val memoryBudget = DisplayCapabilities.currentMemoryBudget(context)
+                val clarity = runCatching {
+                    CinemaClarity.fromKey(SecureKeyStore(context).getCinemaClarity())
+                }.getOrDefault(CinemaClarity.SUBTLE)
 
-            // Crisp, lightweight GPU scaling + single-pass shadow debanding + Cinema Clarity sharpen
-            MPVLib.setOptionString("scale", "spline36")
-            MPVLib.setOptionString("dscale", "mitchell")
-            MPVLib.setOptionString("cscale", "bilinear")
-            MPVLib.setOptionString("dither-depth", "no")
-            MPVLib.setOptionString("deband", "yes")
-            MPVLib.setOptionString("deband-iterations", "1")
-            MPVLib.setOptionString("deband-threshold", "32")
-            MPVLib.setOptionString("deband-range", "16")
-            MPVLib.setOptionString("deband-grain", "0")
-            MPVLib.setOptionString("sharpen", clarity.sharpenValue.toString())
-            // rgba8 FBOs halve intermediate bandwidth vs rgba16f; measured 0 missed vsyncs at 1080p
-            MPVLib.setOptionString("fbo-format", "rgba8")
+                // Crisp, lightweight GPU scaling + single-pass shadow debanding + Cinema Clarity sharpen
+                MPVLib.setOptionString("scale", "spline36")
+                MPVLib.setOptionString("dscale", "mitchell")
+                MPVLib.setOptionString("cscale", "bilinear")
+                MPVLib.setOptionString("dither-depth", "no")
+                MPVLib.setOptionString("deband", "yes")
+                MPVLib.setOptionString("deband-iterations", "1")
+                MPVLib.setOptionString("deband-threshold", "32")
+                MPVLib.setOptionString("deband-range", "16")
+                MPVLib.setOptionString("deband-grain", "0")
+                MPVLib.setOptionString("sharpen", clarity.sharpenValue.toString())
+                // rgba8 FBOs halve intermediate bandwidth vs rgba16f; measured 0 missed vsyncs at 1080p
+                MPVLib.setOptionString("fbo-format", "rgba8")
 
-            // Dolby Vision / HDR tone-mapping for HDR10 TVs
-            MPVLib.setOptionString("tone-mapping", "hable") // native to vo=gpu (bt.2446a forced a fallback warning)
-            MPVLib.setOptionString("hdr-compute-peak", "no")
-            MPVLib.setOptionString("target-colorspace-hint", "yes")
+                // Dolby Vision / HDR tone-mapping for HDR10 TVs
+                MPVLib.setOptionString("tone-mapping", "hable") // native to vo=gpu (bt.2446a forced a fallback warning)
+                MPVLib.setOptionString("hdr-compute-peak", "no")
+                MPVLib.setOptionString("target-colorspace-hint", "yes")
 
-            // AAudio first (low-latency multichannel on Android 14); 0.5 s buffer stops TrueHD 7.1 underruns
-            val passthrough = prefs.audioPassthrough
-            MPVLib.setOptionString("ao", if (passthrough) "audiotrack" else "aaudio,audiotrack,opensles")
-            MPVLib.setOptionString("audio-spdif", if (passthrough) "ac3,eac3,dts,dts-hd,truehd" else "")
-            MPVLib.setOptionString("sub-delay", startHandoff.subDelaySec.toString())
-            if (kotlin.math.abs(startHandoff.audioDelaySec) > 0.001) {
-                MPVLib.setOptionString("audio-delay", startHandoff.audioDelaySec.toString())
-            }
-            MPVLib.setOptionString("pause", if (startHandoff.isPaused) "yes" else "no")
-            MPVLib.setOptionString("audio-buffer", "0.5")
-            MPVLib.setOptionString("audio-channels", "auto")
-            MPVLib.setOptionString("ad-lavc-threads", "2")
-            MPVLib.setOptionString("alang", langPreference(startHandoff.audioLang, prefs.preferredLanguages, "und"))
-            MPVLib.setOptionString("slang", langPreference(startHandoff.subLang, prefs.preferredLanguages, null))
-            if (startHandoff.subtitlesOff) MPVLib.setOptionString("sid", "no")
+                // AAudio first (low-latency multichannel on Android 14); 0.5 s buffer stops TrueHD 7.1 underruns
+                val passthrough = prefs.audioPassthrough
+                MPVLib.setOptionString("ao", if (passthrough) "audiotrack" else "aaudio,audiotrack,opensles")
+                MPVLib.setOptionString("audio-spdif", if (passthrough) "ac3,eac3,dts,dts-hd,truehd" else "")
+                MPVLib.setOptionString("sub-delay", startHandoff.subDelaySec.toString())
+                val initialAudioDelay = pendingAudioDelaySec ?: startHandoff.audioDelaySec
+                pendingAudioDelaySec = null
+                if (kotlin.math.abs(initialAudioDelay) > 0.001) {
+                    MPVLib.setOptionString("audio-delay", initialAudioDelay.toString())
+                }
+                MPVLib.setOptionString("pause", if (startHandoff.isPaused) "yes" else "no")
+                MPVLib.setOptionString("audio-buffer", "0.5")
+                MPVLib.setOptionString("audio-channels", "auto")
+                MPVLib.setOptionString("ad-lavc-threads", "2")
+                MPVLib.setOptionString("alang", langPreference(startHandoff.audioLang, prefs.preferredLanguages, "und"))
+                MPVLib.setOptionString("slang", langPreference(startHandoff.subLang, prefs.preferredLanguages, null))
+                if (startHandoff.subtitlesOff) MPVLib.setOptionString("sid", "no")
 
-            // Fast startup + RAM-scaled wire-efficient cache + silent Wi-Fi auto-reconnect
-            MPVLib.setOptionString("cache", "yes")
-            MPVLib.setOptionString("cache-pause-initial", "yes")
-            MPVLib.setOptionString("cache-pause-wait", "1")
-            MPVLib.setOptionString("demuxer-max-bytes", "${memoryBudget.mpvDemuxerMiB}MiB")
-            MPVLib.setOptionString("demuxer-max-back-bytes", "16MiB")
-            MPVLib.setOptionString("demuxer-readahead-secs", "60")
-            Log.i(TAG, "MPV init profile: tier=${memoryBudget.tierLabel} demuxer=${memoryBudget.mpvDemuxerMiB}MiB clarity=${clarity.key}(${clarity.sharpenValue}) deband=yes")
-            MPVLib.setOptionString("network-timeout", "30")
-            MPVLib.setOptionString("stream-lavf-o", "reconnect=1,reconnect_streamed=1,reconnect_on_network_error=1,reconnect_at_eof=1,reconnect_delay_max=5")
+                // Fast startup + RAM-scaled wire-efficient cache + silent Wi-Fi auto-reconnect
+                MPVLib.setOptionString("cache", "yes")
+                MPVLib.setOptionString("cache-pause-initial", "yes")
+                MPVLib.setOptionString("cache-pause-wait", "1")
+                MPVLib.setOptionString("demuxer-max-bytes", "${memoryBudget.mpvDemuxerMiB}MiB")
+                MPVLib.setOptionString("demuxer-max-back-bytes", "16MiB")
+                MPVLib.setOptionString("demuxer-readahead-secs", "60")
+                Log.i(TAG, "MPV init profile: tier=${memoryBudget.tierLabel} demuxer=${memoryBudget.mpvDemuxerMiB}MiB clarity=${clarity.key}(${clarity.sharpenValue}) deband=yes")
+                MPVLib.setOptionString("network-timeout", "30")
+                MPVLib.setOptionString("stream-lavf-o", "reconnect=1,reconnect_streamed=1,reconnect_on_network_error=1,reconnect_at_eof=1,reconnect_delay_max=5")
 
-            // libmpv on Android has no fontconfig, so libass needs an explicit fonts dir or text never renders
-            fontsDir?.let { dir ->
-                MPVLib.setOptionString("sub-fonts-dir", dir)
-                MPVLib.setOptionString("osd-fonts-dir", dir)
-                MPVLib.setOptionString("sub-font", "Roboto")
-            }
-            MPVLib.setOptionString("sub-auto", "fuzzy")
-            MPVLib.setOptionString("sub-font-size", subFontSize(_state.value.subSize).toString())
-            MPVLib.setOptionString(
-                "sub-color",
-                if (_state.value.nightMode) NIGHT_MODE_SUB_COLOR_HEX else subColor(_state.value.subBrightness)
-            )
-            MPVLib.setOptionString("sub-border-size", "2.5")
-            MPVLib.setOptionString("sub-border-color", "#CC000000")
-            MPVLib.setOptionString("sub-shadow-offset", "1")
-            MPVLib.setOptionString("sub-margin-y", "42")
+                // libmpv on Android has no fontconfig, so libass needs an explicit fonts dir with Latin + Arabic/CJK fonts;
+                // do not force Latin-only sub-font=Roboto so libass automatically selects Arabic/CJK glyphs.
+                fontsDir?.let { dir ->
+                    MPVLib.setOptionString("sub-fonts-dir", dir)
+                    MPVLib.setOptionString("osd-fonts-dir", dir)
+                }
+                MPVLib.setOptionString("sub-auto", "fuzzy")
+                MPVLib.setOptionString("sub-font-size", subFontSize(_state.value.subSize).toString())
+                MPVLib.setOptionString(
+                    "sub-color",
+                    if (_state.value.nightMode) NIGHT_MODE_SUB_COLOR_HEX else subColor(_state.value.subBrightness)
+                )
+                MPVLib.setOptionString("sub-border-size", "2.5")
+                MPVLib.setOptionString("sub-border-color", "#CC000000")
+                MPVLib.setOptionString("sub-shadow-offset", "1")
+                MPVLib.setOptionString("sub-margin-y", "42")
 
-            // Misc & network compatibility (export Android's system CA store so GnuTLS verifies HTTPS)
-            MPVLib.setOptionString("ytdl", "no")
-            if (caBundle != null) {
-                MPVLib.setOptionString("tls-ca-file", caBundle)
+                // Misc & network compatibility (export Android's system CA store so GnuTLS verifies HTTPS)
+                MPVLib.setOptionString("ytdl", "no")
+                if (caBundle != null) {
+                    MPVLib.setOptionString("tls-ca-file", caBundle)
+                } else {
+                    Log.w(TAG, "CA bundle export unavailable; keeping tls-verify=yes")
+                }
                 MPVLib.setOptionString("tls-verify", "yes")
-            } else {
-                MPVLib.setOptionString("tls-verify", "no")
-            }
-            MPVLib.setOptionString("user-agent", USER_AGENT)
-            MPVLib.setOptionString("save-position-on-quit", "no")
-            MPVLib.setOptionString("keep-open", "yes")
-            MPVLib.setOptionString("force-window", "yes")
-            MPVLib.setOptionString("speed", startHandoff.playbackSpeed.toString())
-            if (startHandoff.positionMs > 0L) {
-                MPVLib.setOptionString("start", (startHandoff.positionMs / 1000.0).toString())
-            }
+                MPVLib.setOptionString("user-agent", USER_AGENT)
+                MPVLib.setOptionString("save-position-on-quit", "no")
+                MPVLib.setOptionString("keep-open", "yes")
+                MPVLib.setOptionString("force-window", "yes")
+                MPVLib.setOptionString("speed", startHandoff.playbackSpeed.toString())
+                if (startHandoff.positionMs > 0L) {
+                    MPVLib.setOptionString("start", (startHandoff.positionMs / 1000.0).toString())
+                }
 
-            MPVLib.init()
-            MPVLib.attachSurface(surface)
-            MPVLib.addObserver(this)
+                MPVLib.init()
+                MPVLib.attachSurface(surface)
+                MPVLib.addObserver(this)
 
-            listOf(
-                "time-pos" to MPVLib.MPV_FORMAT_DOUBLE,
-                "duration" to MPVLib.MPV_FORMAT_DOUBLE,
-                "pause" to MPVLib.MPV_FORMAT_FLAG,
-                "eof-reached" to MPVLib.MPV_FORMAT_FLAG,
-                "paused-for-cache" to MPVLib.MPV_FORMAT_FLAG,
-                "cache-buffering-state" to MPVLib.MPV_FORMAT_INT64,
-                "demuxer-cache-duration" to MPVLib.MPV_FORMAT_DOUBLE,
-                "track-list/count" to MPVLib.MPV_FORMAT_INT64,
-                "aid" to MPVLib.MPV_FORMAT_STRING,
-                "sid" to MPVLib.MPV_FORMAT_STRING,
-                "video-params/w" to MPVLib.MPV_FORMAT_INT64,
-                "video-params/h" to MPVLib.MPV_FORMAT_INT64,
-                "frame-drop-count" to MPVLib.MPV_FORMAT_INT64,
-                "video-params/primaries" to MPVLib.MPV_FORMAT_STRING,
-                "video-params/gamma" to MPVLib.MPV_FORMAT_STRING,
-                "video-codec" to MPVLib.MPV_FORMAT_STRING,
-                "hwdec-current" to MPVLib.MPV_FORMAT_STRING,
-                "audio-codec-name" to MPVLib.MPV_FORMAT_STRING,
-                "container-fps" to MPVLib.MPV_FORMAT_DOUBLE,
-                "video-bitrate" to MPVLib.MPV_FORMAT_DOUBLE
-            ).forEach { (name, format) -> MPVLib.observeProperty(name, format) }
+                listOf(
+                    "time-pos" to MPVLib.MPV_FORMAT_DOUBLE,
+                    "duration" to MPVLib.MPV_FORMAT_DOUBLE,
+                    "pause" to MPVLib.MPV_FORMAT_FLAG,
+                    "eof-reached" to MPVLib.MPV_FORMAT_FLAG,
+                    "paused-for-cache" to MPVLib.MPV_FORMAT_FLAG,
+                    "cache-buffering-state" to MPVLib.MPV_FORMAT_INT64,
+                    "demuxer-cache-duration" to MPVLib.MPV_FORMAT_DOUBLE,
+                    "track-list/count" to MPVLib.MPV_FORMAT_INT64,
+                    "aid" to MPVLib.MPV_FORMAT_STRING,
+                    "sid" to MPVLib.MPV_FORMAT_STRING,
+                    "video-params/w" to MPVLib.MPV_FORMAT_INT64,
+                    "video-params/h" to MPVLib.MPV_FORMAT_INT64,
+                    "frame-drop-count" to MPVLib.MPV_FORMAT_INT64,
+                    "video-params/primaries" to MPVLib.MPV_FORMAT_STRING,
+                    "video-params/gamma" to MPVLib.MPV_FORMAT_STRING,
+                    "video-codec" to MPVLib.MPV_FORMAT_STRING,
+                    "hwdec-current" to MPVLib.MPV_FORMAT_STRING,
+                    "audio-codec-name" to MPVLib.MPV_FORMAT_STRING,
+                    "container-fps" to MPVLib.MPV_FORMAT_DOUBLE,
+                    "video-bitrate" to MPVLib.MPV_FORMAT_DOUBLE
+                ).forEach { (name, format) -> MPVLib.observeProperty(name, format) }
 
-            isInitialized = true
+                isInitialized = true
 
-            pendingSurfaceSize?.let { (w, h) -> setProp("android-surface-size", "${w}x$h") }
-            applyAspect(_state.value.aspectMode)
+                pendingSurfaceSize?.let { (w, h) -> setProp("android-surface-size", "${w}x$h") }
+                applyAspect(_state.value.aspectMode)
 
-            if (request.url.isNotBlank() && !hasLoadedFile) {
-                hasLoadedFile = true
-                MPVLib.command(arrayOf("loadfile", request.url, "replace"))
+                if (request.url.isNotBlank() && !hasLoadedFile) {
+                    hasLoadedFile = true
+                    MPVLib.command(arrayOf("loadfile", request.url, "replace"))
+                }
             }
         } catch (e: Exception) {
             Log.e(TAG, "Failed to initialize MPV", e)
+            if (nativeCreated) {
+                runCatching { MPVLib.removeObserver(this) }
+                synchronized(mpvLock) {
+                    if (nativeCreated) {
+                        isInitialized = false
+                        runCatching { MPVLib.detachSurface() }
+                        runCatching { MPVLib.destroy() }
+                        nativeCreated = false
+                    }
+                }
+            }
+            initStarted = false
             _state.update { it.copy(isBuffering = false, errorMessage = "Player init error: ${e.message}") }
         }
     }
@@ -315,76 +342,106 @@ class MpvEngine(
     }
 
     override fun selectAudioTrack(trackId: Int) {
-        if (!isInitialized) return
-        val picked = allAudio.firstOrNull { it.id == trackId }
-        if (picked != null) {
-            if (!picked.external) {
-                currentExternalAudioUrl = null
-                currentExternalAudioLabel = null
-            } else {
-                currentExternalAudioLabel = picked.title.ifBlank { "External Audio" }
+        synchronized(mpvLock) {
+            if (released || !isInitialized) return
+            val picked = allAudio.firstOrNull { it.id == trackId }
+            if (picked != null) {
+                if (!picked.external) {
+                    currentExternalAudioUrl = null
+                    currentExternalAudioLabel = null
+                } else {
+                    currentExternalAudioLabel = picked.title.ifBlank { "External Audio" }
+                }
             }
+            MPVLib.setPropertyInt("aid", trackId)
+            refreshTracksAndMetadata()
         }
-        MPVLib.setPropertyInt("aid", trackId)
-        refreshTracksAndMetadata()
     }
 
     override fun attachExternalAudio(url: String, label: String): Boolean {
-        if (!isInitialized || released || url.isBlank()) return false
-        return try {
-            val cmd = if (label.isNotBlank()) {
-                arrayOf("audio-add", url, "select", label)
-            } else {
-                arrayOf("audio-add", url, "select")
+        if (url.isBlank()) return false
+        return synchronized(mpvLock) {
+            if (released || !isInitialized) return@synchronized false
+            try {
+                val cmd = if (label.isNotBlank()) {
+                    arrayOf("audio-add", url, "select", label)
+                } else {
+                    arrayOf("audio-add", url, "select")
+                }
+                MPVLib.command(cmd)
+                refreshTracksAndMetadata()
+                if (!allAudio.any { it.external }) {
+                    Log.w(TAG, "attachExternalAudio did not register an external track for ${redactedUrlHost(url)}")
+                    return@synchronized false
+                }
+                currentExternalAudioUrl = url
+                currentExternalAudioLabel = label.ifBlank { "External Audio" }
+                true
+            } catch (e: Exception) {
+                Log.w(TAG, "attachExternalAudio failed for ${redactedUrlHost(url)}", e)
+                false
             }
-            MPVLib.command(cmd)
-            currentExternalAudioUrl = url
-            currentExternalAudioLabel = label.ifBlank { "External Audio" }
-            refreshTracksAndMetadata()
-            true
-        } catch (e: Exception) {
-            Log.w(TAG, "attachExternalAudio failed for $url", e)
-            false
         }
     }
 
     override fun clearExternalAudio() {
         currentExternalAudioUrl = null
         currentExternalAudioLabel = null
-        if (!isInitialized || released) return
-        try {
-            val externalIds = allAudio.filter { it.external }.map { it.id }
-            val internalTrack = allAudio.firstOrNull { !it.external }
-            if (internalTrack != null) {
-                MPVLib.setPropertyInt("aid", internalTrack.id)
-            } else {
-                MPVLib.setPropertyString("aid", "auto")
+        synchronized(mpvLock) {
+            if (released || !isInitialized) return
+            try {
+                val externalIds = allAudio.filter { it.external }.map { it.id }
+                val internalTrack = allAudio.firstOrNull { !it.external }
+                if (internalTrack != null) {
+                    MPVLib.setPropertyInt("aid", internalTrack.id)
+                } else {
+                    MPVLib.setPropertyString("aid", "auto")
+                }
+                for (extId in externalIds) {
+                    runCatching { MPVLib.command(arrayOf("audio-remove", extId.toString())) }
+                }
+                refreshTracksAndMetadata()
+            } catch (e: Exception) {
+                Log.w(TAG, "clearExternalAudio failed", e)
             }
-            for (extId in externalIds) {
-                runCatching { MPVLib.command(arrayOf("audio-remove", extId.toString())) }
-            }
-            refreshTracksAndMetadata()
-        } catch (e: Exception) {
-            Log.w(TAG, "clearExternalAudio failed", e)
         }
     }
 
     override fun activeExternalAudioLabel(): String? = currentExternalAudioLabel
 
     override fun selectSubtitleTrack(trackId: Int?) {
-        if (!isInitialized) return
-        if (trackId == null) MPVLib.setPropertyString("sid", "no") else MPVLib.setPropertyInt("sid", trackId)
-        refreshTracksAndMetadata()
+        synchronized(mpvLock) {
+            if (released || !isInitialized) return
+            if (trackId == null) MPVLib.setPropertyString("sid", "no") else MPVLib.setPropertyInt("sid", trackId)
+            refreshTracksAndMetadata()
+        }
     }
 
     override fun addAndSelectExternalSubtitle(uri: String, label: String, language: String?) {
-        if (!isInitialized || released || uri.isBlank()) return
+        if (uri.isBlank()) return
         val pathOrUri = if (uri.startsWith("file://")) android.net.Uri.parse(uri).path ?: uri else uri
-        try {
-            MPVLib.command(arrayOf("sub-add", pathOrUri, "select", label, language.orEmpty()))
-            refreshTracksAndMetadata()
-        } catch (e: Exception) {
-            Log.w(TAG, "addAndSelectExternalSubtitle failed for $uri", e)
+        synchronized(mpvLock) {
+            if (released || !isInitialized) return
+            try {
+                MPVLib.command(arrayOf("sub-add", pathOrUri, "select", label, language.orEmpty()))
+                val spec = ExternalSubtitleSpec(
+                    uri = uri,
+                    label = label,
+                    lang = language?.takeIf { it.isNotBlank() },
+                    selected = true
+                )
+                for (i in addedSubtitles.indices) {
+                    val existing = addedSubtitles[i]
+                    if (existing.selected) {
+                        addedSubtitles[i] = existing.copy(selected = false)
+                    }
+                }
+                addedSubtitles.removeAll { it.uri == uri }
+                addedSubtitles.add(spec)
+                refreshTracksAndMetadata()
+            } catch (e: Exception) {
+                Log.w(TAG, "addAndSelectExternalSubtitle failed for ${redactedUrlHost(uri)}", e)
+            }
         }
     }
 
@@ -416,17 +473,26 @@ class MpvEngine(
     }
 
     override fun adjustAudioDelay(deltaSec: Double) {
-        if (!isInitialized) return
-        val next = (Math.round((_state.value.audioDelaySec + deltaSec) * 20) / 20.0).coerceIn(-5.0, 5.0)
-        MPVLib.setPropertyDouble("audio-delay", next)
-        _state.update { it.copy(audioDelaySec = next) }
+        synchronized(mpvLock) {
+            if (released || !isInitialized) return
+            val next = (Math.round((_state.value.audioDelaySec + deltaSec) * 20) / 20.0).coerceIn(-5.0, 5.0)
+            MPVLib.setPropertyDouble("audio-delay", next)
+            _state.update { it.copy(audioDelaySec = next) }
+        }
     }
 
     override fun setAudioDelayMs(delayMs: Int) {
-        if (!isInitialized) return
         val next = delayMs.coerceIn(-5000, 5000) / 1000.0
-        MPVLib.setPropertyDouble("audio-delay", next)
-        _state.update { it.copy(audioDelaySec = next) }
+        synchronized(mpvLock) {
+            if (released) return
+            if (!isInitialized) {
+                pendingAudioDelaySec = next
+                _state.update { it.copy(audioDelaySec = next) }
+                return
+            }
+            MPVLib.setPropertyDouble("audio-delay", next)
+            _state.update { it.copy(audioDelaySec = next) }
+        }
     }
 
     override fun togglePreferredLanguage(code: String?) {
@@ -496,6 +562,13 @@ class MpvEngine(
         val s = _state.value
         val audio = allAudio.firstOrNull { it.selected }
         val sub = allSubs.firstOrNull { it.selected }
+        val carriedSubtitles = addedSubtitles.map { spec ->
+            val isSelected = sub != null && sub.external && (
+                (spec.label.isNotBlank() && sub.title.equals(spec.label, ignoreCase = true)) ||
+                    spec.selected
+                )
+            spec.copy(selected = isSelected)
+        }
         return EngineHandoff(
             positionMs = getPositionMs(),
             playbackSpeed = s.playbackSpeed,
@@ -508,7 +581,8 @@ class MpvEngine(
             mpvSubtitleId = sub?.id,
             subtitlesOff = fileLoadedSuccessfully && sub == null,
             externalAudioUrl = currentExternalAudioUrl,
-            externalAudioLabel = currentExternalAudioLabel
+            externalAudioLabel = currentExternalAudioLabel,
+            addedExternalSubtitles = carriedSubtitles
         )
     }
 
@@ -558,20 +632,55 @@ class MpvEngine(
         null
     }
 
-    /** Copies one system sans font into app storage (once) and returns that directory for libass. */
+    /** Copies system Latin + Arabic/CJK/Hebrew/Devanagari fonts into app storage for libass. */
     private fun prepareSubtitleFontsDir(): String? = try {
         val dir = java.io.File(context.filesDir, "subfonts").apply { mkdirs() }
+        val systemFonts = listOf(
+            "Roboto-Regular.ttf",
+            "RobotoStatic-Regular.ttf",
+            "NotoNaskhArabic-Regular.ttf",
+            "NotoSansArabic-Regular.ttf",
+            "NotoSansArabicUI-Regular.ttf",
+            "NotoSansCJK-Regular.ttc",
+            "NotoSansHebrew-Regular.ttf",
+            "NotoSansDevanagari-Regular.ttf",
+            "DroidSansFallback.ttf",
+            "DroidSans.ttf",
+            "NotoSans-Regular.ttf"
+        )
+        var copiedAny = false
+        for (fontName in systemFonts) {
+            val src = java.io.File("/system/fonts", fontName)
+            if (src.canRead() && src.length() > 0) {
+                val dest = java.io.File(dir, fontName)
+                if (dest.length() != src.length()) {
+                    runCatching { src.copyTo(dest, overwrite = true) }
+                }
+                if (dest.length() > 0) copiedAny = true
+            }
+        }
         val target = java.io.File(dir, "subfont.ttf")
-        val source = listOf("Roboto-Regular.ttf", "RobotoStatic-Regular.ttf", "DroidSans.ttf", "NotoSans-Regular.ttf")
+        val fallbackSource = listOf("Roboto-Regular.ttf", "RobotoStatic-Regular.ttf", "DroidSans.ttf", "NotoSans-Regular.ttf")
             .map { java.io.File("/system/fonts", it) }
             .firstOrNull { it.canRead() && it.length() > 0 }
-        if (source != null && target.length() != source.length()) {
-            source.copyTo(target, overwrite = true)
+        if (fallbackSource != null && target.length() != fallbackSource.length()) {
+            runCatching { fallbackSource.copyTo(target, overwrite = true) }
         }
-        if (target.length() > 0) dir.absolutePath else null
+        if (copiedAny || target.length() > 0) dir.absolutePath else null
     } catch (e: Exception) {
         Log.w(TAG, "Subtitle font setup failed", e)
         null
+    }
+
+    private fun redactedUrlHost(url: String): String {
+        val parsed = runCatching { android.net.Uri.parse(url) }.getOrNull()
+        val scheme = parsed?.scheme?.takeIf { it.isNotBlank() }
+        val host = parsed?.host?.takeIf { it.isNotBlank() }
+        return when {
+            scheme != null && host != null -> "$scheme://$host"
+            scheme != null -> "$scheme://<redacted>"
+            else -> "<redacted>"
+        }
     }
 
     private fun subFontSize(label: String): Int = SUB_SIZES.firstOrNull { it.first == label }?.second ?: 46
@@ -625,14 +734,19 @@ class MpvEngine(
         resetSurfaceFrameRate(currentSurface)
         lastAppliedFps = 0f
         currentSurface = null
-        if (!isInitialized) return
-        isInitialized = false
-        try {
-            MPVLib.removeObserver(this)
-            MPVLib.detachSurface()
-            MPVLib.destroy()
-        } catch (e: Exception) {
-            Log.w(TAG, "Error releasing MPV", e)
+        if (nativeCreated || isInitialized) {
+            runCatching { MPVLib.removeObserver(this) }
+        }
+        synchronized(mpvLock) {
+            if (!nativeCreated && !isInitialized) return
+            isInitialized = false
+            nativeCreated = false
+            try {
+                MPVLib.detachSurface()
+                MPVLib.destroy()
+            } catch (e: Exception) {
+                Log.w(TAG, "Error releasing MPV", e)
+            }
         }
     }
 
@@ -646,8 +760,18 @@ class MpvEngine(
                 request.externalSubtitles.filter { it.isNotBlank() }.forEach { subUrl ->
                     runCatching { MPVLib.command(arrayOf("sub-add", subUrl, subAddFlag)) }
                 }
+                startHandoff.addedExternalSubtitles.filter { it.uri.isNotBlank() }.forEach { spec ->
+                    val pathOrUri = if (spec.uri.startsWith("file://")) {
+                        android.net.Uri.parse(spec.uri).path ?: spec.uri
+                    } else spec.uri
+                    val flag = if (spec.selected && !startHandoff.subtitlesOff) "select" else "cached"
+                    runCatching { MPVLib.command(arrayOf("sub-add", pathOrUri, flag, spec.label, spec.lang.orEmpty())) }
+                        .onFailure { e -> Log.w(TAG, "Failed to replay external subtitle ${redactedUrlHost(spec.uri)}", e) }
+                }
                 val extAudioUrl = currentExternalAudioUrl
+                var extAudioAttempted = false
                 if (!extAudioUrl.isNullOrBlank()) {
+                    extAudioAttempted = true
                     val extLabel = currentExternalAudioLabel.orEmpty()
                     val cmd = if (extLabel.isNotBlank()) {
                         arrayOf("audio-add", extAudioUrl, "select", extLabel)
@@ -655,12 +779,23 @@ class MpvEngine(
                         arrayOf("audio-add", extAudioUrl, "select")
                     }
                     runCatching { MPVLib.command(cmd) }
-                        .onFailure { e -> Log.w(TAG, "Failed to attach external audio on load: $extAudioUrl", e) }
+                        .onFailure { e ->
+                            Log.w(TAG, "Failed to attach external audio on load: ${redactedUrlHost(extAudioUrl)}", e)
+                            currentExternalAudioUrl = null
+                            currentExternalAudioLabel = null
+                        }
                 } else {
                     startHandoff.mpvAudioId?.let { runCatching { MPVLib.setPropertyInt("aid", it) } }
                 }
-                startHandoff.mpvSubtitleId?.let { runCatching { MPVLib.setPropertyInt("sid", it) } }
+                val replayedSelectedSub = !startHandoff.subtitlesOff && startHandoff.addedExternalSubtitles.any { it.selected }
+                if (!replayedSelectedSub) {
+                    startHandoff.mpvSubtitleId?.let { runCatching { MPVLib.setPropertyInt("sid", it) } }
+                }
                 refreshTracksAndMetadata()
+                if (extAudioAttempted && !allAudio.any { it.external }) {
+                    currentExternalAudioUrl = null
+                    currentExternalAudioLabel = null
+                }
             }
             MPVLib.MPV_EVENT_VIDEO_RECONFIG,
             MPVLib.MPV_EVENT_AUDIO_RECONFIG -> refreshTracksAndMetadata()

@@ -513,12 +513,14 @@ object StreamRanker {
     fun findBestAudioUpgradeCandidates(
         activeStream: ScraperStream?,
         allStreams: List<ScraperStream>,
-        limit: Int = 5
+        limit: Int = 5,
+        preferredAudioLang: String = "en"
     ): List<ScraperStream> {
         if (limit <= 0 || allStreams.isEmpty()) return emptyList()
 
         val activeTier = activeStream?.let { audioTierScore(it) } ?: 0
         val activeTitleText = activeStream?.let { combinedTitleText(it) }.orEmpty()
+        val prefLang = normalizeLangCode(preferredAudioLang).ifBlank { "en" }
 
         return allStreams
             .asSequence()
@@ -528,10 +530,32 @@ object StreamRanker {
                 if (isLowQualityCam(combined) || SAMPLE_REGEX.containsMatchIn(combined)) {
                     return@filter false
                 }
+                val fnLower = candidate.filename?.lowercase().orEmpty()
+                if (FULL_DISC_REGEX.containsMatchIn(combined) &&
+                    !fnLower.endsWith(".mkv") && !fnLower.endsWith(".mp4")
+                ) {
+                    return@filter false
+                }
+                val hasMultiOrDual = MULTI_DUAL_REGEX.containsMatchIn(combined)
+                val russianFirst = prefLang != "ru" && isRussianFirst(candidate)
+                val detectedLangs = detectAllLanguages(candidate, combined)
+                val hasPreferredAudio = when {
+                    hasMultiOrDual -> true
+                    prefLang == "en" -> isEnglishAvailable(candidate, russianFirst) || ENGLISH_TAG_REGEX.containsMatchIn(combined)
+                    else -> prefLang in detectedLangs
+                }
+                val isForeignDubOnly = !hasMultiOrDual && !hasPreferredAudio && (
+                    russianFirst ||
+                        (prefLang != "zh" && CJK_REGEX.containsMatchIn(combined)) ||
+                        (detectedLangs.isNotEmpty() && prefLang !in detectedLangs)
+                    )
+                if (isForeignDubOnly) {
+                    return@filter false
+                }
                 val tier = audioTierScore(candidate)
                 tier > activeTier ||
                     (tier >= 3 && (activeTier <= 1 || tier >= activeTier)) ||
-                    (tier >= 2 && MULTI_DUAL_REGEX.containsMatchIn(combined))
+                    (tier >= 2 && hasMultiOrDual)
             }
             .sortedWith(
                 compareBy<ScraperStream> { candidate ->
@@ -580,9 +604,17 @@ object StreamRanker {
             AUDIO_TIER_1_REGEX.containsMatchIn(text) -> "Stereo Audio"
             else -> "Alternative Audio"
         }
+        val combined = "${stream.title} ${stream.filename.orEmpty()} ${stream.bingeGroup.orEmpty()}"
+        val hasMulti = MULTI_DUAL_REGEX.containsMatchIn(combined)
+        val nonEnglishLangs = detectAllLanguages(stream, combined).filter { it != "en" }
+        val langTag = when {
+            hasMulti -> "Multi-Audio"
+            nonEnglishLangs.isNotEmpty() -> nonEnglishLangs.first().uppercase()
+            else -> null
+        }
         val mismatch = activeTitle.isNotBlank() && isEditionMismatch(activeTitle, combinedTitleText(stream))
         val cutSuffix = if (mismatch) "Different cut (may need sync)" else "Same cut"
-        return "$audioDescription · $cutSuffix"
+        return listOfNotNull(audioDescription, langTag, cutSuffix).joinToString(" · ")
     }
 
     private fun extractEditionMarkers(title: String): Set<String> {

@@ -806,6 +806,30 @@ fun formatSecondsClock(seconds: Double): String {
     }
 }
 
+fun buildLanSubpageUrl(
+    baseUrl: String,
+    subPath: String,
+    extraParams: Map<String, String> = emptyMap()
+): String {
+    val trimmedBase = baseUrl.trim()
+    val qIdx = trimmedBase.indexOf('?')
+    val origin = (if (qIdx >= 0) trimmedBase.substring(0, qIdx) else trimmedBase).trimEnd('/')
+    val existingQuery = if (qIdx >= 0) trimmedBase.substring(qIdx + 1).trim().trimEnd('&') else ""
+    val cleanSubPath = subPath.trim().trimStart('/')
+    val fullPath = if (cleanSubPath.isEmpty()) origin else "$origin/$cleanSubPath"
+
+    val queryParts = mutableListOf<String>()
+    if (existingQuery.isNotEmpty()) {
+        queryParts.add(existingQuery)
+    }
+    for ((rawKey, rawVal) in extraParams) {
+        val key = rawKey.trim()
+        if (key.isEmpty()) continue
+        queryParts.add("${URLEncoder.encode(key, "UTF-8")}=${URLEncoder.encode(rawVal, "UTF-8")}")
+    }
+    return if (queryParts.isEmpty()) fullPath else "$fullPath?${queryParts.joinToString("&")}"
+}
+
 @OptIn(ExperimentalComposeUiApi::class)
 @Composable
 fun OrderMagnetQrModal(
@@ -825,15 +849,17 @@ fun OrderMagnetQrModal(
     BackHandler(onBack = onDismiss)
 
     val orderUrl = remember(lanServerUrl, queryTitle, queryYear) {
-        val base = lanServerUrl?.trimEnd('/') ?: return@remember null
+        val base = lanServerUrl?.takeIf { it.isNotBlank() } ?: return@remember null
         val qTitle = queryTitle?.trim()?.takeIf { it.isNotBlank() }
-        if (qTitle != null) {
-            val encodedTitle = URLEncoder.encode(qTitle, "UTF-8")
-            val yearParam = queryYear?.toString().orEmpty()
-            "$base/order?title=$encodedTitle&year=$yearParam"
+        val params = if (qTitle != null) {
+            linkedMapOf(
+                "title" to qTitle,
+                "year" to queryYear?.toString().orEmpty()
+            )
         } else {
-            "$base/order"
+            emptyMap()
         }
+        buildLanSubpageUrl(base, "/order", params)
     }
 
     Box(

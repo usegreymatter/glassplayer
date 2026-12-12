@@ -133,6 +133,7 @@ class Media3Engine(
     private var bitrateBaseBytes = 0L
     private var bitrateBaseMs = startHandoff.positionMs.coerceAtLeast(0L)
     private val extraSubtitles = mutableListOf<MediaItem.SubtitleConfiguration>()
+    private val addedExternalSubtitlesById = mutableListOf<Pair<String, ExternalSubtitleSpec>>()
     private var liveSubtitleCounter = 0
     private var pendingSelectSubId: String? = null
 
@@ -161,7 +162,7 @@ class Media3Engine(
             audioPassthrough = prefs.audioPassthrough,
             isPaused = startHandoff.isPaused,
             subDelaySec = startHandoff.subDelaySec,
-            audioDelaySec = startHandoff.audioDelaySec,
+            audioDelaySec = 0.0,
             autoSkipIntro = prefs.autoSkipIntro,
             showStats = prefs.showStats,
             playbackSpeed = startHandoff.playbackSpeed,
@@ -176,6 +177,7 @@ class Media3Engine(
                 // English first so an English film never opens on its Russian dub; carried-over choice wins
                 .setPreferredAudioLanguages(*preferredLangs(startHandoff.audioLang, prefs.preferredLanguages))
                 .setPreferredTextLanguages(*preferredLangs(startHandoff.subLang, prefs.preferredLanguages))
+                .setIgnoredTextSelectionFlags(C.SELECTION_FLAG_FORCED)
                 .setSelectUndeterminedTextLanguage(false)
                 .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, startHandoff.subtitlesOff)
                 .apply { startHandoff.media3Overrides.forEach { addOverride(it) } }
@@ -399,6 +401,26 @@ class Media3Engine(
     }
 
     init {
+        startHandoff.addedExternalSubtitles
+            .filter { it.uri.isNotBlank() }
+            .forEach { spec ->
+                val n = ++liveSubtitleCounter
+                val subId = "glass-ext-live-$n"
+                val parsedUri = if (spec.uri.startsWith("/")) Uri.fromFile(java.io.File(spec.uri)) else Uri.parse(spec.uri)
+                val selectThis = spec.selected && !startHandoff.subtitlesOff
+                val config = MediaItem.SubtitleConfiguration.Builder(parsedUri)
+                    .setMimeType(subtitleMimeFor(spec.uri))
+                    .setId(subId)
+                    .setLabel(spec.label.ifBlank { "Online $n" })
+                    .apply { spec.lang?.takeIf { it.isNotBlank() }?.let { setLanguage(it) } }
+                    .apply { if (selectThis) setSelectionFlags(C.SELECTION_FLAG_DEFAULT) }
+                    .build()
+                extraSubtitles.add(config)
+                addedExternalSubtitlesById.add(subId to spec.copy(selected = selectThis))
+                if (selectThis) {
+                    pendingSelectSubId = subId
+                }
+            }
         player.addListener(playerListener)
         player.addAnalyticsListener(analyticsListener)
         player.setPlaybackSpeed(startHandoff.playbackSpeed.toFloat())
@@ -708,6 +730,21 @@ class Media3Engine(
             .setSelectionFlags(C.SELECTION_FLAG_DEFAULT)
             .build()
         extraSubtitles.add(config)
+        for (i in addedExternalSubtitlesById.indices) {
+            val (existingId, existingSpec) = addedExternalSubtitlesById[i]
+            if (existingSpec.selected) {
+                addedExternalSubtitlesById[i] = existingId to existingSpec.copy(selected = false)
+            }
+        }
+        addedExternalSubtitlesById.removeAll { it.second.uri == uri }
+        addedExternalSubtitlesById.add(
+            subId to ExternalSubtitleSpec(
+                uri = uri,
+                label = label.ifBlank { "Online $n" },
+                lang = language?.takeIf { it.isNotBlank() },
+                selected = true
+            )
+        )
         pendingSelectSubId = subId
 
         val pos = player.currentPosition.coerceAtLeast(0L)
@@ -822,9 +859,10 @@ class Media3Engine(
                 playbackSpeed = s.playbackSpeed,
                 isPaused = s.isPaused,
                 subDelaySec = s.subDelaySec,
-                audioDelaySec = s.audioDelaySec,
+                audioDelaySec = 0.0,
                 externalAudioUrl = startHandoff.externalAudioUrl ?: request.externalAudioUrl,
-                externalAudioLabel = startHandoff.externalAudioLabel ?: request.externalAudioLabel
+                externalAudioLabel = startHandoff.externalAudioLabel ?: request.externalAudioLabel,
+                addedExternalSubtitles = addedExternalSubtitlesById.map { it.second }
             )
         }
         val tracks = player.currentTracks
@@ -832,6 +870,14 @@ class Media3Engine(
             ?.let { g -> (0 until g.length).firstOrNull { g.isTrackSelected(it) }?.let { g.getTrackFormat(it) } }
         val textDisabled = player.trackSelectionParameters.disabledTrackTypes.contains(C.TRACK_TYPE_TEXT)
         val sub = selectedFormat(C.TRACK_TYPE_TEXT)
+        val selectedSubId = sub?.id
+        val carriedSubtitles = addedExternalSubtitlesById.map { (subId, spec) ->
+            val isSelected = !textDisabled && (
+                selectedSubId?.contains(subId) == true ||
+                    (selectedSubId == null && pendingSelectSubId == subId)
+                )
+            spec.copy(selected = isSelected)
+        }
         return EngineHandoff(
             positionMs = player.currentPosition.coerceAtLeast(0L),
             playbackSpeed = _state.value.playbackSpeed,
@@ -839,11 +885,12 @@ class Media3Engine(
             subLang = sub?.language,
             isPaused = !player.playWhenReady,
             subDelaySec = _state.value.subDelaySec,
-            audioDelaySec = _state.value.audioDelaySec,
+            audioDelaySec = 0.0,
             media3Overrides = player.trackSelectionParameters.overrides.values.toList(),
             subtitlesOff = textDisabled,
             externalAudioUrl = startHandoff.externalAudioUrl ?: request.externalAudioUrl,
-            externalAudioLabel = startHandoff.externalAudioLabel ?: request.externalAudioLabel
+            externalAudioLabel = startHandoff.externalAudioLabel ?: request.externalAudioLabel,
+            addedExternalSubtitles = carriedSubtitles
         )
     }
 
@@ -891,7 +938,7 @@ class Media3Engine(
     }
 }
 
-private val DV_FALLBACK_CODEC_PREFIXES = listOf("dvhe.05", "dvh1.05", "dvhe.07", "dvh1.07")
+private val DV_FALLBACK_CODEC_PREFIXES = listOf("dvhe.05", "dvh1.05", "dvav.05", "dva1.05", "dvhe.07", "dvh1.07")
 
 internal data class VideoTrackProbe(
     val sampleMimeType: String?,
@@ -924,6 +971,7 @@ private fun legacyHdrTypes(display: Display): IntArray? = display.hdrCapabilitie
 internal fun isDolbyVisionProfile5Or7(sampleMimeType: String?, codecs: String?): Boolean {
     if (sampleMimeType != MimeTypes.VIDEO_DOLBY_VISION) return false
     val normalized = codecs.orEmpty().trim().lowercase()
+    if (normalized.isEmpty()) return true
     return DV_FALLBACK_CODEC_PREFIXES.any { normalized.startsWith(it) }
 }
 

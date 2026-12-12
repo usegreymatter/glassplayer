@@ -8,9 +8,10 @@ A plain-English, zero-jargon walkthrough so anyone can go from download to watch
 
 | Piece | Cost | Why You Need It |
 | :--- | :--- | :--- |
-| **GlassPlayer App** | **100% Free** | The 4K HDR TV player itself (open-source, no account, no ads). |
-| **TMDB Account** | **100% Free** | Loads movie posters, official logos, trailers, cast & ratings. |
+| **GlassPlayer App** | **100% Free** | The 4K HDR TV player itself (open-source, no account, no ads). Posters & search work out of the box! |
 | **Real-Debrid** | **~€3–€4 / month** *(prepaid, NO auto-renew)* | High-speed 4K streaming servers so movies play instantly with zero buffering. |
+| **Addon Link** | **100% Free** | Any Stremio-compatible addon link (`stremio://...` or `https://...`) that tells GlassPlayer where to find stream links. |
+| **TMDB Account** *(Optional)* | **100% Free** | Unlocks streaming provider rows (Netflix, Apple TV+, Max, Disney+), movie collections, YouTube trailers, and new-episode badges. |
 
 > **Real-Debrid NEVER auto-renews.** You buy a prepaid pass (for example, **30 days for €4** or **180 days for €16** — about $2.90/month). When your days run out, it simply stops until you choose to top up again. No hidden subscriptions!
 
@@ -28,9 +29,9 @@ Works on **Google TV Streamer, Chromecast with Google TV, Onn 4K / 4K Pro, Nvidi
    - **Amazon Fire TV:** Open the **Amazon Appstore** → search **Downloader**.
 2. In your device's Settings, allow **Install unknown apps** for **Downloader**.
 3. Open **Downloader** and enter:
-   `https://github.com/usegreymatter/glassplayer/releases/latest`
-   *(Tip: You can also shorten that link at [aftv.news](https://aftv.news) to get a 6-digit number you just type like a TV channel!)*
-4. Scroll down to **Assets**, tap **`app-release.apk`**, and tap **Install**.
+   `https://usegreymatter.github.io/glassplayer/download`
+   *(This starts the direct 1-click APK download immediately — no GitHub scrolling required!)*
+4. When the download finishes, tap **Install**.
 5. **Done forever with Downloader** — future updates install in 1 click right from the **Update Now** banner on GlassPlayer's Home screen.
 
 ---
@@ -60,21 +61,13 @@ Do this right on your **phone**:
 
 ---
 
-## Step 2 · Get Your Free TMDB Key *(1 Minute)*
+## Step 2 · Copy Your Addon Link *(30 Seconds)*
 
-![Step 2 · Get a Free TMDB Key](setup/step2_tmdb_key.jpg)
+An **Addon Link** is simply the web address (`stremio://...` or `https://.../manifest.json`) from your Stremio-compatible stream addon (such as Torrentio, MediaFusion, Comet, or AIOStreams). It tells GlassPlayer which sources to search when you press Play.
 
-Still on your **phone**:
-
-1. Go to **https://www.themoviedb.org/signup** and create a free account (verify your email).
-2. Tap your **Profile Circle** (top right) → **Settings** → **API** (left menu).
-3. Tap **Create** → choose **Developer** → accept the terms.
-4. Fill in the short personal-use form:
-   - **Type of Use:** `Personal`
-   - **Application Name:** `GlassPlayer`
-   - **Application URL:** `http://localhost`
-   - **Summary:** `Personal home TV media player`
-5. Tap **Submit** — your free **API Key** appears right away!
+- **Already use Stremio or an addon configurator?** Open your addon's configure page on your phone, tap **Copy Link** (or **Copy Install URL**), and keep it in your clipboard.
+- **Got GlassPlayer from a friend or family member?** Ask them to text you the Addon Link they use — you can paste it directly into Quick Setup in Step 3.
+- You can paste either a `stremio://...` link or an `https://...` link — GlassPlayer accepts both automatically.
 
 ---
 
@@ -84,12 +77,11 @@ Still on your **phone**:
 
 Make sure your **phone and TV are on the same Wi-Fi**:
 
-1. Open **GlassPlayer** on your TV → open **Settings** (gear icon on the left rail) → **Setup & QR**.
+1. Open **GlassPlayer** on your TV → open **Settings** (gear icon on the left rail) → **Quick Setup**.
 2. Point your **phone camera** at the QR code on your TV and tap the link that pops up.
-3. Paste your 3 items into the form on your phone:
+3. Paste your 2 required items into the form on your phone:
    - **Real-Debrid API Key** *(from Step 1)*
-   - **TMDB API Key** *(from Step 2)*
-   - **Addon URL** *(your Stremio / AIOStreams manifest URL — the connector that finds stream links; if a friend shared GlassPlayer with you, ask them which addon URL they use)*
+   - **Addon Link** *(your `stremio://` or `https://...` link from Step 2)*
 4. Tap **Save to TV**.
 
 ---
@@ -102,3 +94,21 @@ Press **Back** on your TV remote to return to Home, pick any movie or show, and 
 
 - **100% Private:** Your keys are encrypted locally on your TV using Android Keystore AES-GCM (`allowBackup="false"`).
 - **1-Click Updates:** Whenever a new version releases, tap **Update Available → Install in Settings** right on your TV.
+
+---
+
+## Optional · Add a Free TMDB Key for Extra Rows & Trailers *(1 Minute)*
+
+![Optional · Get a Free TMDB Key](setup/step2_tmdb_key.jpg)
+
+Posters, trending carousels, and search already work out of the box with **zero TMDB key**. If you also want streaming provider rows (Netflix, Apple TV+, Max, Disney+), movie collections, YouTube trailers, and new-episode badges:
+
+1. On your phone, go to **https://www.themoviedb.org/signup** and create a free account (verify your email).
+2. Tap your **Profile Circle** (top right) → **Settings** → **API** (left menu).
+3. Tap **Create** → choose **Developer** → accept the terms.
+4. Fill in the short personal-use form:
+   - **Type of Use:** `Personal`
+   - **Application Name:** `GlassPlayer`
+   - **Application URL:** `http://localhost`
+   - **Summary:** `Personal home TV media player`
+5. Tap **Submit** — copy your free **API Key**, open **Settings → Quick Setup** on your TV, scan the QR code, paste it into **TMDB API Key or Read Token**, and tap **Save to TV**.

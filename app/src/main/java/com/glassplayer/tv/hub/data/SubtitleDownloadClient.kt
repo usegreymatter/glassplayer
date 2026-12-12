@@ -7,9 +7,11 @@ import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
+import org.json.JSONException
 import org.json.JSONObject
 import java.io.ByteArrayInputStream
 import java.io.File
+import java.io.IOException
 import java.net.URLEncoder
 import java.util.concurrent.TimeUnit
 import java.util.zip.ZipInputStream
@@ -75,7 +77,11 @@ class SubtitleDownloadClient(
             "${URLEncoder.encode(k, "UTF-8")}=${URLEncoder.encode(v, "UTF-8")}"
         }
         val body = httpGet("$subdlApiBaseUrl?$query") ?: return@withContext emptyList()
-        val json = JSONObject(body)
+        val json = try {
+            JSONObject(body)
+        } catch (_: JSONException) {
+            return@withContext emptyList()
+        }
         if (!json.optBoolean("status", false)) return@withContext emptyList()
         val arr = json.optJSONArray("subtitles") ?: return@withContext emptyList()
 
@@ -103,9 +109,9 @@ class SubtitleDownloadClient(
         candidate: SubtitleCandidate,
         cacheKey: String
     ): File? = withContext(Dispatchers.IO) {
-        if (!cacheDir.exists()) cacheDir.mkdirs()
         val safeKey = sanitizeFilename(cacheKey)
-        val outFile = File(cacheDir, "${safeKey}_${candidate.language.lowercase()}.srt")
+        val safeLang = sanitizeFilename(candidate.language.lowercase().ifBlank { "en" })
+        val outFile = resolveSafeCacheFile("${safeKey}_${safeLang}.srt") ?: return@withContext null
         if (outFile.exists() && outFile.length() > 64) {
             return@withContext outFile
         }
@@ -149,7 +155,11 @@ class SubtitleDownloadClient(
             "User-Agent" to USER_AGENT
         )
         val body = httpGet("$osApiBaseUrl/subtitles?$qs", headers) ?: return@withContext emptyList()
-        val arr = JSONObject(body).optJSONArray("data") ?: return@withContext emptyList()
+        val arr = try {
+            JSONObject(body).optJSONArray("data")
+        } catch (_: JSONException) {
+            return@withContext emptyList()
+        } ?: return@withContext emptyList()
 
         buildList(arr.length()) {
             for (i in 0 until arr.length()) {
@@ -179,16 +189,17 @@ class SubtitleDownloadClient(
         cacheKey: String
     ): File? = withContext(Dispatchers.IO) {
         val fileId = candidate.id.toIntOrNull() ?: return@withContext null
-        if (!cacheDir.exists()) cacheDir.mkdirs()
         val safeKey = sanitizeFilename(cacheKey)
-        val outFile = File(cacheDir, "${safeKey}_${candidate.language.lowercase()}_os.srt")
+        val safeLang = sanitizeFilename(candidate.language.lowercase().ifBlank { "en" })
+        val outFile = resolveSafeCacheFile("${safeKey}_${safeLang}_os.srt") ?: return@withContext null
         if (outFile.exists() && outFile.length() > 64) {
             return@withContext outFile
         }
 
         val link = fetchOpenSubtitlesDownloadLink(fileId) ?: return@withContext null
-        val srtBytes = httpGetBytes(link) ?: return@withContext null
-        outFile.writeBytes(srtBytes)
+        val res = httpGetBytesWithMeta(link) ?: return@withContext null
+        if (isHtmlResponse(res.contentType, res.bytes)) return@withContext null
+        outFile.writeBytes(res.bytes)
         outFile
     }
 
@@ -338,11 +349,10 @@ class SubtitleDownloadClient(
         candidate: OnlineSubtitleCandidate,
         cacheKey: String
     ): File? = withContext(Dispatchers.IO) {
-        if (!cacheDir.exists()) cacheDir.mkdirs()
         val safeKey = sanitizeFilename(cacheKey)
         val safeLang = sanitizeFilename(candidate.language.lowercase().ifBlank { "en" })
         val safeId = sanitizeFilename(candidate.id.ifBlank { candidate.downloadUrl.hashCode().toString() })
-        val outFile = File(cacheDir, "${safeKey}_${safeLang}_${safeId}.srt")
+        val outFile = resolveSafeCacheFile("${safeKey}_${safeLang}_${safeId}.srt") ?: return@withContext null
         if (outFile.exists() && outFile.length() > 64) {
             return@withContext outFile
         }
@@ -351,21 +361,39 @@ class SubtitleDownloadClient(
             val fileId = candidate.id.toIntOrNull() ?: return@withContext null
             val downloadEndpoint = candidate.downloadUrl.ifBlank { "$osApiBaseUrl/download" }
             val link = fetchOpenSubtitlesDownloadLink(fileId, downloadEndpoint) ?: return@withContext null
-            val srtBytes = httpGetBytes(link) ?: return@withContext null
-            outFile.writeBytes(srtBytes)
+            val res = httpGetBytesWithMeta(link) ?: return@withContext null
+            if (isHtmlResponse(res.contentType, res.bytes)) return@withContext null
+            outFile.writeBytes(res.bytes)
             return@withContext outFile
         }
 
-        val bytes = httpGetBytes(candidate.downloadUrl) ?: return@withContext null
+        val res = httpGetBytesWithMeta(candidate.downloadUrl) ?: return@withContext null
+        val bytes = res.bytes
         extractFirstSubtitleFromZip(bytes, outFile) ?: run {
-            // Fallback if server returned raw .srt/.vtt bytes instead of a zip archive
-            if (bytes.size >= 4 && !(bytes[0] == 'P'.code.toByte() && bytes[1] == 'K'.code.toByte())) {
+            // Fallback if server returned raw .srt/.vtt bytes instead of a zip archive;
+            // reject HTML error pages (e.g. Cloudflare 403/502) so they are never cached as .srt.
+            if (bytes.size >= 4 &&
+                !(bytes[0] == 'P'.code.toByte() && bytes[1] == 'K'.code.toByte()) &&
+                !isHtmlResponse(res.contentType, bytes)
+            ) {
                 outFile.parentFile?.mkdirs()
                 outFile.writeBytes(bytes)
                 outFile
             } else {
                 null
             }
+        }
+    }
+
+    private fun resolveSafeCacheFile(fileName: String): File? {
+        if (!cacheDir.exists()) cacheDir.mkdirs()
+        val outFile = File(cacheDir, fileName)
+        return try {
+            val canonicalBase = cacheDir.canonicalPath
+            val canonicalOut = outFile.canonicalPath
+            if (canonicalOut.startsWith(canonicalBase + File.separator)) outFile else null
+        } catch (_: IOException) {
+            null
         }
     }
 
@@ -385,7 +413,11 @@ class SubtitleDownloadClient(
         return client.newCall(request).execute().use { resp ->
             if (!resp.isSuccessful) return null
             val respBody = resp.body?.string().orEmpty()
-            JSONObject(respBody).optString("link").takeIf { it.isNotBlank() }
+            try {
+                JSONObject(respBody).optString("link").takeIf { it.isNotBlank() }
+            } catch (_: JSONException) {
+                null
+            }
         }
     }
 
@@ -400,14 +432,20 @@ class SubtitleDownloadClient(
         }
     }
 
-    private fun httpGetBytes(url: String): ByteArray? {
+    private data class HttpBytesResult(val bytes: ByteArray, val contentType: String?)
+
+    private fun httpGetBytes(url: String): ByteArray? = httpGetBytesWithMeta(url)?.bytes
+
+    private fun httpGetBytesWithMeta(url: String): HttpBytesResult? {
         val request = Request.Builder()
             .url(url)
             .get()
             .build()
         return client.newCall(request).execute().use { resp ->
-            if (!resp.isSuccessful) null
-            else resp.body?.byteStream()?.use { readBounded(it, MAX_SUBTITLE_BYTES) }
+            if (!resp.isSuccessful) return null
+            val contentType = resp.header("Content-Type")
+            val bytes = resp.body?.byteStream()?.use { readBounded(it, MAX_SUBTITLE_BYTES) } ?: return null
+            HttpBytesResult(bytes, contentType)
         }
     }
 
@@ -419,6 +457,31 @@ class SubtitleDownloadClient(
         private const val CONNECT_TIMEOUT_MS = 10_000
         private const val READ_TIMEOUT_MS = 15_000
         private const val MAX_SUBTITLE_BYTES = 5 * 1024 * 1024 // 5 MiB cap against zip-bombs / huge payloads
+        private const val MAX_ZIP_ENTRIES = 64
+
+        private fun isHtmlResponse(contentType: String?, bytes: ByteArray): Boolean {
+            if (contentType != null && contentType.contains("text/html", ignoreCase = true)) {
+                return true
+            }
+            // Skip optional UTF-8 BOM and leading whitespace, then reject bodies starting with '<' (<!DOCTYPE / <html)
+            var idx = 0
+            if (bytes.size >= 3 &&
+                bytes[0] == 0xEF.toByte() &&
+                bytes[1] == 0xBB.toByte() &&
+                bytes[2] == 0xBF.toByte()
+            ) {
+                idx = 3
+            }
+            while (idx < bytes.size) {
+                val c = bytes[idx].toInt() and 0xFF
+                if (c == ' '.code || c == '\t'.code || c == '\r'.code || c == '\n'.code) {
+                    idx++
+                } else {
+                    return c == '<'.code
+                }
+            }
+            return false
+        }
 
         private fun readBounded(input: java.io.InputStream, maxBytes: Int): ByteArray? {
             val out = java.io.ByteArrayOutputStream()
@@ -436,29 +499,48 @@ class SubtitleDownloadClient(
 
         /**
          * Extracts the first `.srt` (or `.vtt`/`.ass` fallback) entry from a zip byte payload.
-         * Guards against zip-slip by writing strictly to [destFile] and caps extracted size at 5 MiB.
+         * Guards against zip-slip by writing strictly to [destFile] and caps total entries and extracted size at 5 MiB.
          */
         fun extractFirstSubtitleFromZip(zipBytes: ByteArray, destFile: File): File? {
             var fallbackBytes: ByteArray? = null
-            ZipInputStream(ByteArrayInputStream(zipBytes)).use { zis ->
-                var entry = zis.nextEntry
-                while (entry != null) {
-                    if (!entry.isDirectory) {
-                        val name = entry.name.lowercase()
-                        if (name.endsWith(".srt")) {
-                            val data = readBounded(zis, MAX_SUBTITLE_BYTES)
-                            if (data != null && data.isNotEmpty()) {
-                                destFile.parentFile?.mkdirs()
-                                destFile.writeBytes(data)
-                                return destFile
-                            }
-                        } else if (fallbackBytes == null && (name.endsWith(".vtt") || name.endsWith(".ass"))) {
-                            fallbackBytes = readBounded(zis, MAX_SUBTITLE_BYTES)
+            var totalDecompressed = 0
+            var entryCount = 0
+            try {
+                ZipInputStream(ByteArrayInputStream(zipBytes)).use { zis ->
+                    var entry = zis.nextEntry
+                    while (entry != null) {
+                        entryCount++
+                        if (entryCount > MAX_ZIP_ENTRIES) {
+                            return null
                         }
+                        if (!entry.isDirectory) {
+                            val name = entry.name.lowercase()
+                            val remaining = MAX_SUBTITLE_BYTES - totalDecompressed
+                            if (remaining <= 0) {
+                                return null
+                            }
+                            if (name.endsWith(".srt")) {
+                                val data = readBounded(zis, remaining) ?: return null
+                                totalDecompressed += data.size
+                                if (totalDecompressed > MAX_SUBTITLE_BYTES) return null
+                                if (data.isNotEmpty()) {
+                                    destFile.parentFile?.mkdirs()
+                                    destFile.writeBytes(data)
+                                    return destFile
+                                }
+                            } else if (fallbackBytes == null && (name.endsWith(".vtt") || name.endsWith(".ass"))) {
+                                val data = readBounded(zis, remaining) ?: return null
+                                totalDecompressed += data.size
+                                if (totalDecompressed > MAX_SUBTITLE_BYTES) return null
+                                fallbackBytes = data
+                            }
+                        }
+                        zis.closeEntry()
+                        entry = zis.nextEntry
                     }
-                    zis.closeEntry()
-                    entry = zis.nextEntry
                 }
+            } catch (_: IOException) {
+                return null
             }
             val fb = fallbackBytes ?: return null
             if (fb.isEmpty()) return null
@@ -468,6 +550,8 @@ class SubtitleDownloadClient(
         }
 
         private fun sanitizeFilename(raw: String): String =
-            raw.replace(Regex("[^A-Za-z0-9._-]"), "_").take(64)
+            raw.replace(Regex("[^A-Za-z0-9._-]"), "_")
+                .replace("..", "_")
+                .take(64)
     }
 }

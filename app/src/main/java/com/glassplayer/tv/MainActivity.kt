@@ -144,13 +144,34 @@ class MainActivity : ComponentActivity() {
         controller.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
     }
 
+    private fun isBlockedInternalFileUri(rawUri: String?): Boolean {
+        if (rawUri.isNullOrBlank()) return false
+        val parsed = runCatching { Uri.parse(rawUri.trim()) }.getOrNull() ?: return false
+        val scheme = parsed.scheme?.lowercase()
+        if (scheme != null && scheme != "file") return false
+        val path = parsed.path?.takeIf { it.isNotBlank() } ?: return false
+        val dataDirPath = runCatching {
+            java.io.File(applicationInfo.dataDir).canonicalPath
+        }.getOrNull() ?: return true
+        val targetPath = runCatching {
+            java.io.File(path).canonicalPath
+        }.getOrNull() ?: return true
+        return targetPath == dataDirPath || targetPath.startsWith(dataDirPath + java.io.File.separator)
+    }
+
     private fun renderIntent(intent: Intent?) {
         val isVoiceDeepLink = intent?.dataString?.startsWith("glassplayer://voice", ignoreCase = true) == true
         val deepLink = parseGlassDeepLink(intent?.dataString)
         if (deepLink != null) {
             pendingDeepLinkState.value = deepLink
         }
-        val mediaUrl = if (deepLink == null && !isVoiceDeepLink) intent?.data?.toString().orEmpty() else ""
+        val rawMediaUrl = if (deepLink == null && !isVoiceDeepLink) intent?.data?.toString().orEmpty() else ""
+        val mediaUrl = if (isBlockedInternalFileUri(rawMediaUrl)) {
+            android.util.Log.w("GlassPlayerIntent", "Blocked internal file URI in ACTION_VIEW")
+            ""
+        } else {
+            rawMediaUrl
+        }
 
         android.util.Log.i("GlassPlayerIntent", "Extra keys: ${intent?.extras?.keySet().orEmpty()}")
 
@@ -173,6 +194,7 @@ class MainActivity : ComponentActivity() {
         intent?.getParcelableArrayExtra("subs")?.forEach { item ->
             if (item is Uri) subs.add(item.toString())
         }
+        val safeSubs = subs.distinct().filterNot { isBlockedInternalFileUri(it) }
         val mimeType = intent?.type
 
         val launchKey = Any()
@@ -181,7 +203,7 @@ class MainActivity : ComponentActivity() {
                 if (mediaUrl.isNotBlank()) {
                     // External Player Mode (Stremio, Kodi, File Managers via ACTION_VIEW) — 100% intact
                     val request = remember(mediaUrl) {
-                        MediaRequest(mediaUrl, title, mimeType, subs.distinct())
+                        MediaRequest(mediaUrl, title, mimeType, safeSubs)
                     }
                     val extBridgeRef = remember(mediaUrl) {
                         java.util.concurrent.atomic.AtomicReference<LivePlayerBridge?>(null)
@@ -474,6 +496,14 @@ class MainActivity : ComponentActivity() {
 
         val uiState by engine.state.collectAsState()
 
+        LaunchedEffect(engine, uiState.audioTracks, uiState.isBuffering) {
+            if (engine.engineName == ENGINE_MPV) {
+                activeExternalAudioLabel = engine.activeExternalAudioLabel()
+            } else if (!activeExternalAudioLabel.isNullOrBlank()) {
+                activeExternalAudioLabel = null
+            }
+        }
+
         val currentAudioDelayMs = (uiState.audioDelaySec * 1000.0).roundToInt()
         val audioOutputBadge = remember(detectedOutputType, currentAudioDelayMs, activeExternalAudioLabel) {
             if (!activeExternalAudioLabel.isNullOrBlank()) {
@@ -546,11 +576,20 @@ class MainActivity : ComponentActivity() {
         val activeStreamTitle = remember(currentStream, request.title) {
             currentStream?.title?.ifBlank { request.title } ?: request.title
         }
-        val externalAudioCandidatesById = remember(currentStream, allAvailableStreams) {
+        val preferredAudioLangForUpgrade = remember(preferredShowAudioLang, uiState.preferredLanguages) {
+            preferredShowAudioLang?.takeIf { it.isNotBlank() }
+                ?: uiState.preferredLanguages.firstOrNull()
+                ?: "en"
+        }
+        val externalAudioCandidatesById = remember(currentStream, allAvailableStreams, preferredAudioLangForUpgrade) {
             if (currentStream == null) {
                 emptyList()
             } else {
-                StreamRanker.findBestAudioUpgradeCandidates(currentStream, allAvailableStreams)
+                StreamRanker.findBestAudioUpgradeCandidates(
+                    activeStream = currentStream,
+                    allStreams = allAvailableStreams,
+                    preferredAudioLang = preferredAudioLangForUpgrade
+                )
                     .mapIndexed { idx, stream ->
                         val id = "${stream.infoHash}:${stream.fileIdx ?: -1}:${stream.source}:$idx"
                         id to stream
@@ -783,7 +822,7 @@ class MainActivity : ComponentActivity() {
             if (autoRescueAttempted) return@LaunchedEffect
             autoRescueAttempted = true
             val tracks = engine.state.value.subtitleTracks
-            if (!hasSubtitleTrackForLanguage(tracks, effectivePrefSubLang)) {
+            if (!hasSubtitleTrackForLanguage(tracks, effectivePrefSubLang, requireFullDialogue = true)) {
                 rescue(effectivePrefSubLang) { uri, label, lang ->
                     activeEngine?.addAndSelectExternalSubtitle(uri, label, lang)
                 }
@@ -1034,7 +1073,18 @@ class MainActivity : ComponentActivity() {
                     } else if (setting == PlayerSetting.ENGINE) {
                         val next = ENGINES.nextAfter { it == engine.engineName }
                         prefs.engine = next
-                        switchEngine(next, engine.handoff(), "Switched to ${engineLabel(next)}")
+                        val rawHandoff = engine.handoff()
+                        val handoff = if (next == ENGINE_MEDIA3) {
+                            activeExternalAudioLabel = null
+                            rawHandoff.copy(
+                                audioDelaySec = 0.0,
+                                externalAudioUrl = null,
+                                externalAudioLabel = null
+                            )
+                        } else {
+                            rawHandoff
+                        }
+                        switchEngine(next, handoff, "Switched to ${engineLabel(next)}")
                     } else if (setting == PlayerSetting.AUDIO_PASSTHROUGH ||
                         setting == PlayerSetting.DIALOGUE_BOOST
                     ) {
@@ -1181,6 +1231,11 @@ class MainActivity : ComponentActivity() {
         }
         setResult(Activity.RESULT_OK, result)
         finish()
+    }
+
+    override fun onResume() {
+        super.onResume()
+        activeHubViewModel?.startLanConfigServer()
     }
 
     override fun onPause() {
