@@ -299,7 +299,7 @@ class V79VoiceMpvUnreleasedTest {
         assertTrue(
             "PlayerSheets must include the 1-click Quick Fix section",
             playerSheets.contains("Quick Fix") &&
-                playerSheets.contains("Switch Video Engine") &&
+                playerSheets.contains("Switch Video Mode") &&
                 playerSheets.contains("Try Another Version") &&
                 playerSheets.contains("Fix Audio Delay")
         )
