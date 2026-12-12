@@ -104,4 +104,31 @@ class V52RedTeamInvariantTest {
         )
         assertNull(findCreditsChapterStartSec(midCreditsWithPostScene, durationSec))
     }
+
+    @Test
+    fun watchProgressStore_rejectsStaleOutOfOrderOverwrite() {
+        val dir = java.io.File(System.getProperty("java.io.tmpdir"), "gp_resume_test_${System.nanoTime()}")
+        dir.mkdirs()
+        try {
+            val store = com.glassplayer.tv.hub.data.WatchProgressStore(dir)
+            val newer = com.glassplayer.tv.hub.data.WatchProgressEntry(
+                tmdbId = 157336,
+                mediaType = "movie",
+                title = "Interstellar",
+                positionMs = 2_700_000L, // 45:00
+                durationMs = 10_140_000L,
+                updatedAtMs = 2_000L
+            )
+            val staleTick = newer.copy(
+                positionMs = 120_000L, // 02:00 stale tick
+                updatedAtMs = 1_000L
+            )
+            store.upsertProgress(newer)
+            store.upsertProgress(staleTick)
+            val loaded = store.getEntry(157336, "movie")
+            assertEquals(2_700_000L, loaded?.positionMs)
+        } finally {
+            dir.deleteRecursively()
+        }
+    }
 }

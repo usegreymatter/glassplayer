@@ -264,6 +264,16 @@ class Media3Engine(
                     _state.update { it.copy(isBuffering = false, errorMessage = null) }
                     if (!firstReady) {
                         firstReady = true
+                        // 1-shot resume safety net: if an MKV/HTTP stream ignored setMediaItem's initial
+                        // start position before its seek table was parsed, force-seek back to the saved spot.
+                        val targetResumeMs = startHandoff.positionMs
+                        val durMs = player.duration
+                        if (targetResumeMs > 15_000L &&
+                            player.currentPosition < 5_000L &&
+                            (durMs <= 0L || targetResumeMs < durMs - 5_000L)
+                        ) {
+                            player.seekTo(targetResumeMs)
+                        }
                         // Startup/handoff seek was exact. Scrubs may snap to a keyframe up to 1.5 s early (fast on
                         // remuxes with 1-2 s GOPs) but never further, so the overlay's scrub preview never snaps back.
                         player.setSeekParameters(SeekParameters(SCRUB_SNAP_TOLERANCE_US, 0L))

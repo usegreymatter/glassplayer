@@ -3813,6 +3813,11 @@ class HubViewModel(context: Context) {
         val meta = session.meta ?: return
         if (durationMs <= 0L) return
         val effectivePos = if (ended) durationMs else positionMs
+        // Never wipe a saved resume position with 00:00 if the user exited during initial buffering
+        // or before the player's resume seek settled.
+        if (!ended && session.startPosMs > 15_000L && effectivePos < 10_000L) {
+            return
+        }
         val entry = WatchProgressEntry(
             tmdbId = meta.tmdbId,
             imdbId = meta.imdbId,

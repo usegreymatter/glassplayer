@@ -85,8 +85,13 @@ class WatchProgressStore(
             positionMs = entry.positionMs.coerceAtLeast(0L),
             durationMs = entry.durationMs.coerceAtLeast(0L)
         )
+        val existing = entries[sanitized.storageKey]
+        // Reject stale out-of-order IO writes so a delayed 15s tick never overwrites a newer exit/completion save
+        if (existing != null && sanitized.updatedAtMs < existing.updatedAtMs) {
+            return
+        }
         entries[sanitized.storageKey] = sanitized
-        persistLocked()
+        runCatching { persistLocked() }
     }
 
     @Synchronized

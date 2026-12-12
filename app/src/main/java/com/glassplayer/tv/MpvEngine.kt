@@ -756,6 +756,17 @@ class MpvEngine(
             MPVLib.MPV_EVENT_FILE_LOADED -> {
                 fileLoadedSuccessfully = true
                 _state.update { it.copy(isBuffering = false, errorMessage = null) }
+                // 1-shot resume safety net: if an HTTP/MKV container ignored the initial `start` option
+                // and loaded near 00:00, force-seek back to the saved resume position immediately.
+                val targetResumeMs = startHandoff.positionMs
+                if (targetResumeMs > 15_000L) {
+                    val curSec = runCatching { MPVLib.getPropertyDouble("time-pos") ?: 0.0 }.getOrDefault(0.0)
+                    val durSec = runCatching { MPVLib.getPropertyDouble("duration") ?: 0.0 }.getOrDefault(0.0)
+                    val targetSec = targetResumeMs / 1000.0
+                    if (curSec < 5.0 && (durSec <= 0.0 || targetSec < durSec - 5.0)) {
+                        runCatching { MPVLib.command(arrayOf("seek", targetSec.toString(), "absolute")) }
+                    }
+                }
                 val subAddFlag = if (startHandoff.subtitlesOff) "cached" else "auto"
                 request.externalSubtitles.filter { it.isNotBlank() }.forEach { subUrl ->
                     runCatching { MPVLib.command(arrayOf("sub-add", subUrl, subAddFlag)) }
