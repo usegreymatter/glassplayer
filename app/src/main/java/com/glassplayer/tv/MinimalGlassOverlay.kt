@@ -1897,7 +1897,7 @@ fun MinimalGlassOverlay(
             exit = fadeOut(),
             modifier = Modifier
                 .align(Alignment.BottomCenter)
-                .padding(horizontal = 12.dp, bottom = if (isCompactWidth) 48.dp else 110.dp)
+                .padding(start = 12.dp, end = 12.dp, bottom = if (isCompactWidth) 48.dp else 110.dp)
         ) {
             val cue = tapSyncCue
             if (cue != null) {
