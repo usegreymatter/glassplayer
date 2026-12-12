@@ -1,17 +1,24 @@
 package com.glassplayer.tv
 
 import android.app.Activity
+import android.app.PictureInPictureParams
+import android.app.UiModeManager
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
+import android.content.res.Configuration
 import android.graphics.Bitmap
 import android.media.AudioAttributes
 import android.media.AudioFocusRequest
 import android.media.AudioManager
 import android.net.Uri
+import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.HandlerThread
+import android.util.Rational
 import android.view.PixelCopy
+import android.view.Surface
 import android.view.SurfaceHolder
 import android.view.SurfaceView
 import android.view.WindowManager
@@ -60,11 +67,17 @@ import coil3.request.allowRgb565
 import coil3.request.crossfade
 import coil3.size.Precision
 import coil3.size.Scale
+import com.glassplayer.tv.hub.data.FamilySkipEngine
+import com.glassplayer.tv.hub.data.FamilySkipRange
+import com.glassplayer.tv.hub.data.HubHttpClient
 import com.glassplayer.tv.hub.data.LanConfigServer
 import com.glassplayer.tv.hub.data.NowPlayingSnapshot
 import com.glassplayer.tv.hub.data.ScraperStream
 import com.glassplayer.tv.hub.data.SecureKeyStore
+import com.glassplayer.tv.hub.data.SkipAction
+import com.glassplayer.tv.hub.data.SkipCategory
 import com.glassplayer.tv.hub.data.StreamRanker
+import java.io.File
 import com.glassplayer.tv.hub.ui.GlassHubNavHost
 import com.glassplayer.tv.hub.ui.HubPlaybackSession
 import com.glassplayer.tv.hub.ui.HubViewModel
@@ -86,6 +99,7 @@ class MainActivity : ComponentActivity() {
     private var activeHubProgressFlush: (() -> Unit)? = null
     private var pendingSourceSwitchHandoff: Pair<String, EngineHandoff>? = null
     private val pendingDeepLinkState = mutableStateOf<Pair<String, Int>?>(null)
+    private var isInPipMode by mutableStateOf(false)
     private val prefs by lazy { PlayerPrefs(this) }
 
     // Adaptive Cinema Glass: tiny PixelCopy samples run off the main thread, only while chrome is visible
@@ -821,25 +835,223 @@ class MainActivity : ComponentActivity() {
             }
         }
 
-        // Auto-rescue missing or wrong-language subtitles once per playback session after tracks settle
-        var autoRescueAttempted by remember(request) { mutableStateOf(false) }
+        // Track local external .srt file for offline Family-Safe profanity muting
+        var activeExternalSrtFile by remember(request, hubSession?.subtitleSrtFilePath) {
+            val fromSession = hubSession?.subtitleSrtFilePath
+                ?.takeIf { it.isNotBlank() }
+                ?.let { File(it) }
+                ?.takeIf { it.exists() }
+            val fromRequest = if (fromSession == null) {
+                request.externalSubtitles
+                    .firstNotNullOfOrNull { raw -> resolveLocalSrtFile(raw) }
+            } else null
+            mutableStateOf(fromSession ?: fromRequest)
+        }
+
+        // Auto-Configured Subtitles (Arabic / English / User Preference):
+        // 1) If prefLang == "off", leave subtitles off.
+        // 2) First check embedded subtitle tracks for a matching language and auto-select it.
+        // 3) If no embedded match exists and autoDownloadSubtitles is enabled, auto-fetch the best .srt.
+        var autoEmbeddedSelected by remember(request) { mutableStateOf(false) }
+        var autoDownloadAttempted by remember(request) { mutableStateOf(false) }
         val durationReady = uiState.durationSec > 0.0
+        val hasSubtitleTracks = uiState.subtitleTracks.isNotEmpty()
         LaunchedEffect(
             request,
-            onAutoRescueMissingSubtitles,
-            effectivePrefSubLang,
-            preferredShowSubsOff,
-            durationReady
+            hasSubtitleTracks,
+            durationReady,
+            preferredShowSubsOff
         ) {
-            val rescue = onAutoRescueMissingSubtitles ?: return@LaunchedEffect
-            if (autoRescueAttempted || preferredShowSubsOff || !durationReady) return@LaunchedEffect
-            delay(2_000L)
-            if (autoRescueAttempted) return@LaunchedEffect
-            autoRescueAttempted = true
+            if (preferredShowSubsOff) return@LaunchedEffect
+            val prefLang = prefs.preferredSubtitleLanguage.trim().lowercase()
+            if (prefLang == "off" || prefLang.isBlank()) return@LaunchedEffect
+            if (!hasSubtitleTracks && !durationReady) return@LaunchedEffect
+
+            delay(1_200L)
             val tracks = engine.state.value.subtitleTracks
-            if (!hasSubtitleTrackForLanguage(tracks, effectivePrefSubLang, requireFullDialogue = true)) {
-                rescue(effectivePrefSubLang) { uri, label, lang ->
+            val embeddedMatch = matchSubtitleTrackForLanguage(tracks, prefLang)
+            if (embeddedMatch != null) {
+                if (!autoEmbeddedSelected) {
+                    autoEmbeddedSelected = true
+                    if (!embeddedMatch.selected) {
+                        engine.selectSubtitleTrack(embeddedMatch.id)
+                    }
+                }
+                return@LaunchedEffect
+            }
+
+            if (!durationReady || autoDownloadAttempted || !prefs.autoDownloadSubtitles) {
+                return@LaunchedEffect
+            }
+            autoDownloadAttempted = true
+
+            val vm = activeHubViewModel
+            if (hubSession != null && vm != null) {
+                val downloaded = vm.autoFetchPreferredSubtitle(hubSession, prefLang)
+                if (downloaded != null && downloaded.exists()) {
+                    activeExternalSrtFile = downloaded
+                    activeEngine?.addAndSelectExternalSubtitle(
+                        Uri.fromFile(downloaded).toString(),
+                        "Auto · ${prefLang.uppercase()}",
+                        prefLang
+                    )
+                    engineToast = "Auto-loaded ${prefLang.uppercase()} subtitles"
+                    engineToastNonce++
+                }
+            } else if (onAutoRescueMissingSubtitles != null) {
+                onAutoRescueMissingSubtitles(prefLang) { uri, label, lang ->
+                    resolveLocalSrtFile(uri)?.let { activeExternalSrtFile = it }
                     activeEngine?.addAndSelectExternalSubtitle(uri, label, lang)
+                }
+            }
+        }
+
+        // Live Family Skip & Offline Subtitle Profanity Mute Runner
+        var profanityRanges by remember(request) { mutableStateOf<List<FamilySkipRange>>(emptyList()) }
+        LaunchedEffect(request, activeExternalSrtFile, prefs.familyMuteProfanity) {
+            if (!prefs.familyMuteProfanity) {
+                profanityRanges = emptyList()
+                return@LaunchedEffect
+            }
+            val srtFile = activeExternalSrtFile ?: return@LaunchedEffect
+            profanityRanges = withContext(Dispatchers.IO) {
+                runCatching {
+                    if (srtFile.exists() && srtFile.length() in 1L..5_000_000L) {
+                        FamilySkipEngine.parseSrtProfanityRanges(srtFile.readText(Charsets.UTF_8))
+                    } else {
+                        emptyList()
+                    }
+                }.getOrDefault(emptyList())
+            }
+        }
+
+        var explicitSkipRanges by remember(request) { mutableStateOf<List<FamilySkipRange>>(emptyList()) }
+        LaunchedEffect(request, prefs.familyAutoSkipExplicit, prefs.familySkipListUrl) {
+            val rawUrl = prefs.familySkipListUrl.trim()
+            if (!prefs.familyAutoSkipExplicit || rawUrl.isBlank()) {
+                explicitSkipRanges = emptyList()
+                return@LaunchedEffect
+            }
+            explicitSkipRanges = withContext(Dispatchers.IO) {
+                runCatching {
+                    val parsedUri = Uri.parse(rawUrl)
+                    val scheme = parsedUri.scheme?.lowercase()
+                    if (scheme != "http" && scheme != "https") return@runCatching emptyList()
+                    val httpReq = okhttp3.Request.Builder().url(rawUrl).get().build()
+                    val body = HubHttpClient.shared.newCall(httpReq).execute().use { resp ->
+                        if (!resp.isSuccessful) return@runCatching emptyList()
+                        resp.body?.string().orEmpty()
+                    }
+                    val trimmed = body.trimStart()
+                    if (trimmed.startsWith("{") || trimmed.startsWith("[")) {
+                        FamilySkipEngine.parseSkipJson(trimmed)
+                    } else {
+                        FamilySkipEngine.parseEdl(body)
+                    }
+                }.getOrDefault(emptyList())
+            }
+        }
+
+        val familyRanges = remember(profanityRanges, explicitSkipRanges) {
+            profanityRanges + explicitSkipRanges
+        }
+        val enabledFamilyCategories = remember(prefs.familyMuteProfanity, prefs.familyAutoSkipExplicit) {
+            buildSet {
+                if (prefs.familyMuteProfanity) add(SkipCategory.PROFANITY)
+                if (prefs.familyAutoSkipExplicit) {
+                    add(SkipCategory.NUDITY)
+                    add(SkipCategory.SEX)
+                    add(SkipCategory.GORE)
+                    add(SkipCategory.CUSTOM)
+                }
+            }
+        }
+
+        var familyMutedByRunner by remember(engine) { mutableStateOf(false) }
+        var savedStreamVolume by remember(engine) { mutableIntStateOf(-1) }
+        var lastFamilyRangeKey by remember(engine) { mutableStateOf<String?>(null) }
+
+        fun restoreFamilyMuteIfNeeded() {
+            if (familyMutedByRunner) {
+                familyMutedByRunner = false
+                runCatching {
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                        audioManager.adjustStreamVolume(
+                            AudioManager.STREAM_MUSIC,
+                            AudioManager.ADJUST_UNMUTE,
+                            0
+                        )
+                    } else if (savedStreamVolume >= 0) {
+                        audioManager.setStreamVolume(AudioManager.STREAM_MUSIC, savedStreamVolume, 0)
+                    }
+                }
+                savedStreamVolume = -1
+            }
+        }
+
+        DisposableEffect(engine) {
+            onDispose {
+                restoreFamilyMuteIfNeeded()
+            }
+        }
+
+        LaunchedEffect(uiState.positionSec, uiState.isPaused, familyRanges, enabledFamilyCategories) {
+            if (familyRanges.isEmpty() || enabledFamilyCategories.isEmpty()) {
+                restoreFamilyMuteIfNeeded()
+                return@LaunchedEffect
+            }
+            val active = FamilySkipEngine.findActiveRange(
+                positionSec = uiState.positionSec,
+                ranges = familyRanges,
+                enabledCategories = enabledFamilyCategories
+            )
+            if (active == null) {
+                restoreFamilyMuteIfNeeded()
+                return@LaunchedEffect
+            }
+            when (active.action) {
+                SkipAction.SKIP -> {
+                    restoreFamilyMuteIfNeeded()
+                    val rangeKey = "skip:${active.startSec}:${active.endSec}:${active.category}"
+                    if (!uiState.isPaused && lastFamilyRangeKey != rangeKey) {
+                        lastFamilyRangeKey = rangeKey
+                        val maxTarget = if (uiState.durationSec > 0.0) uiState.durationSec else active.endSec + 0.25
+                        val targetSec = (active.endSec + 0.25).coerceAtMost(maxTarget)
+                        engine.seekAbsolute(targetSec)
+                        val label = active.label.ifBlank {
+                            active.category.name.lowercase().replaceFirstChar { it.uppercase() }
+                        }
+                        engineToast = "Family Skip · $label"
+                        engineToastNonce++
+                    }
+                }
+                SkipAction.MUTE -> {
+                    if (!uiState.isPaused && !familyMutedByRunner) {
+                        familyMutedByRunner = true
+                        runCatching {
+                            savedStreamVolume = audioManager.getStreamVolume(AudioManager.STREAM_MUSIC)
+                            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                                audioManager.adjustStreamVolume(
+                                    AudioManager.STREAM_MUSIC,
+                                    AudioManager.ADJUST_MUTE,
+                                    0
+                                )
+                            } else {
+                                audioManager.setStreamVolume(AudioManager.STREAM_MUSIC, 0, 0)
+                            }
+                        }
+                    }
+                }
+                SkipAction.WARN -> {
+                    val rangeKey = "warn:${active.startSec}:${active.endSec}"
+                    if (lastFamilyRangeKey != rangeKey) {
+                        lastFamilyRangeKey = rangeKey
+                        val label = active.label.ifBlank {
+                            active.category.name.lowercase().replaceFirstChar { it.uppercase() }
+                        }
+                        engineToast = "Advisory · $label"
+                        engineToastNonce++
+                    }
                 }
             }
         }
@@ -986,6 +1198,35 @@ class MainActivity : ComponentActivity() {
         var chromeVisible by remember { mutableStateOf(true) }
         var moodAccent by remember { mutableStateOf(DefaultMoodAccent) }
 
+        // 24Hz Cinema Auto Frame-Rate Matching (API 30+)
+        val detectedVideoFps = remember(uiState.videoFrameRate, uiState.fps) {
+            when {
+                uiState.videoFrameRate > 0f -> uiState.videoFrameRate
+                uiState.fps > 0.0 -> uiState.fps.toFloat()
+                else -> 0f
+            }
+        }
+        LaunchedEffect(surfaceView, detectedVideoFps, prefs.autoFrameRateMatch) {
+            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return@LaunchedEffect
+            val surface = surfaceView?.holder?.surface ?: return@LaunchedEffect
+            if (!surface.isValid) return@LaunchedEffect
+            if (prefs.autoFrameRateMatch && detectedVideoFps > 0f) {
+                val matchedFps = normalizeCinemaFrameRate(detectedVideoFps) ?: detectedVideoFps
+                runCatching {
+                    surface.setFrameRate(matchedFps, Surface.FRAME_RATE_COMPATIBILITY_FIXED_SOURCE)
+                }
+            } else if (!prefs.autoFrameRateMatch) {
+                resetSurfaceFrameRate(surface)
+            }
+        }
+        DisposableEffect(surfaceView) {
+            onDispose {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                    resetSurfaceFrameRate(surfaceView?.holder?.surface)
+                }
+            }
+        }
+
         // Sample only while HUD/sheet is visible and a video frame is ready; cancelled the moment chrome hides
         val samplerDisabled = remember(engine) { java.util.concurrent.atomic.AtomicBoolean(false) }
         val hdrSurface = uiState.engineName == ENGINE_MEDIA3 && uiState.hdrBadge.isNotBlank()
@@ -1100,10 +1341,14 @@ class MainActivity : ComponentActivity() {
                     val currentAudioLang = uiState.audioTracks.firstOrNull { it.selected }
                         ?.lang?.takeIf { it.isNotBlank() }
                     if (trackId == null) {
+                        prefs.preferredSubtitleLanguage = "off"
                         onUserTrackChoiceChanged?.invoke(currentAudioLang, null, true)
                     } else {
                         val chosenSubLang = uiState.subtitleTracks.firstOrNull { it.id == trackId }
                             ?.lang?.takeIf { it.isNotBlank() }
+                        canonicalPreferredSubtitleLang(chosenSubLang)?.let { canonical ->
+                            prefs.preferredSubtitleLanguage = canonical
+                        }
                         onUserTrackChoiceChanged?.invoke(currentAudioLang, chosenSubLang, false)
                     }
                 },
@@ -1238,6 +1483,10 @@ class MainActivity : ComponentActivity() {
                 onSelectOnlineSubtitle = onSelectOnlineSubtitle,
                 onAddAndSelectExternalSubtitle = { uri, label, lang ->
                     tempSubActive = false
+                    resolveLocalSrtFile(uri)?.let { activeExternalSrtFile = it }
+                    canonicalPreferredSubtitleLang(lang)?.let { canonical ->
+                        prefs.preferredSubtitleLanguage = canonical
+                    }
                     engine.addAndSelectExternalSubtitle(uri, label, lang)
                     val currentAudioLang = uiState.audioTracks.firstOrNull { it.selected }
                         ?.lang?.takeIf { it.isNotBlank() }
@@ -1261,7 +1510,9 @@ class MainActivity : ComponentActivity() {
                 aiChapters = aiChapters,
                 isGeneratingAiChapters = isGeneratingAiChapters,
                 onGenerateAiChapters = onGenerateAiChapters,
-                watchPartyRoomCode = activeHubViewModel?.watchPartyState?.collectAsState()?.value?.roomCode
+                watchPartyRoomCode = activeHubViewModel?.watchPartyState?.collectAsState()?.value?.roomCode,
+                isInPictureInPicture = isInPipMode,
+                panicSkipSeconds = prefs.panicSkipSeconds
             )
         }
     }
@@ -1276,6 +1527,35 @@ class MainActivity : ComponentActivity() {
         finish()
     }
 
+    override fun onPictureInPictureModeChanged(
+        isInPictureInPictureMode: Boolean,
+        newConfig: Configuration
+    ) {
+        super.onPictureInPictureModeChanged(isInPictureInPictureMode, newConfig)
+        isInPipMode = isInPictureInPictureMode
+        if (!isInPictureInPictureMode) {
+            hideSystemUi()
+        }
+    }
+
+    override fun onUserLeaveHint() {
+        super.onUserLeaveHint()
+        val engineState = activeEngine?.state?.value
+        val isPlaying = engineState != null &&
+            !engineState.isPaused &&
+            !engineState.hasEnded &&
+            engineState.durationSec > 0.0
+        if (isPlaying && !isAndroidTv(this) && Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            runCatching {
+                enterPictureInPictureMode(
+                    PictureInPictureParams.Builder()
+                        .setAspectRatio(Rational(16, 9))
+                        .build()
+                )
+            }
+        }
+    }
+
     override fun onResume() {
         super.onResume()
         activeHubViewModel?.startLanConfigServer()
@@ -1283,9 +1563,20 @@ class MainActivity : ComponentActivity() {
 
     override fun onPause() {
         super.onPause()
+        val inPip = isInPipMode || (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N && isInPictureInPictureMode)
+        if (!inPip) {
+            activeEngine?.setPaused(true)
+        }
+        activeHubProgressFlush?.invoke()
+        if (!inPip) {
+            activeHubViewModel?.onAppBackground()
+        }
+    }
+
+    override fun onStop() {
+        super.onStop()
         activeEngine?.setPaused(true)
         activeHubProgressFlush?.invoke()
-        activeHubViewModel?.onAppBackground()
     }
 
     override fun onDestroy() {
@@ -1515,4 +1806,42 @@ fun parseGlassDeepLink(uriString: String?): Pair<String, Int>? {
     if (mediaType != "movie" && mediaType != "tv") return null
     val tmdbId = parts[2].toIntOrNull()?.takeIf { it > 0 } ?: return null
     return mediaType to tmdbId
+}
+
+private fun isAndroidTv(context: Context): Boolean {
+    if (context.packageManager.hasSystemFeature(PackageManager.FEATURE_LEANBACK)) return true
+    val uiModeManager = context.getSystemService(Context.UI_MODE_SERVICE) as? UiModeManager
+    return uiModeManager?.currentModeType == Configuration.UI_MODE_TYPE_TELEVISION
+}
+
+private val SUPPORTED_AUTO_SUB_LANGS = setOf("en", "ar", "es", "fr", "de", "tr", "hi")
+
+private fun canonicalPreferredSubtitleLang(rawLang: String?): String? {
+    val norm = normalizedLang(rawLang)
+    if (norm.isBlank()) return null
+    val code = LANGUAGE_OPTIONS.firstOrNull { norm in it.aliases }?.code ?: norm
+    return code.takeIf { it in SUPPORTED_AUTO_SUB_LANGS }
+}
+
+private fun matchSubtitleTrackForLanguage(
+    tracks: List<MediaTrack>,
+    preferredLang: String
+): MediaTrack? {
+    val norm = normalizedLang(preferredLang)
+    if (norm.isBlank() || norm == "off" || tracks.isEmpty()) return null
+    val aliases = languageAliases(setOf(norm)) + norm
+    return tracks.firstOrNull { !it.forced && normalizedLang(it.lang) in aliases }
+        ?: tracks.firstOrNull { normalizedLang(it.lang) in aliases }
+}
+
+private fun resolveLocalSrtFile(rawUriOrPath: String?): File? {
+    val raw = rawUriOrPath?.trim()?.takeIf { it.isNotEmpty() } ?: return null
+    val path = if (raw.startsWith("file://", ignoreCase = true)) {
+        runCatching { Uri.parse(raw).path }.getOrNull()
+    } else if (!raw.contains("://")) {
+        raw
+    } else {
+        null
+    } ?: return null
+    return File(path).takeIf { it.exists() && it.isFile }
 }

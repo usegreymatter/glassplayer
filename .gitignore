@@ -29,3 +29,6 @@ local.properties
 # Logs
 *.log
 hs_err_pid*
+
+# CodeGraph local index cache
+.codegraph/

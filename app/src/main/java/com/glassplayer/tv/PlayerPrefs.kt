@@ -68,6 +68,67 @@ class PlayerPrefs(context: Context) {
         get() = prefs.getBoolean(KEY_HAS_USED_LONG_PRESS, false)
         set(v) = prefs.edit().putBoolean(KEY_HAS_USED_LONG_PRESS, v).apply()
 
+    /** Preferred subtitle language code ("off", "en", "ar", "es", "fr", "de", "tr", "hi"). */
+    var preferredSubtitleLanguage: String
+        get() = prefs.getString(KEY_PREFERRED_SUBTITLE_LANG, null)
+            ?.lowercase()
+            ?.takeIf { it in SUBTITLE_LANGUAGE_CODES }
+            ?: DEFAULT_SUBTITLE_LANG
+        set(v) {
+            val normalized = v.trim().lowercase().takeIf { it in SUBTITLE_LANGUAGE_CODES } ?: DEFAULT_SUBTITLE_LANG
+            prefs.edit().putString(KEY_PREFERRED_SUBTITLE_LANG, normalized).apply()
+        }
+
+    /** Automatically download and attach matching subtitles when playback starts. */
+    var autoDownloadSubtitles: Boolean
+        get() = prefs.getBoolean(KEY_AUTO_DOWNLOAD_SUBTITLES, true)
+        set(v) = prefs.edit().putBoolean(KEY_AUTO_DOWNLOAD_SUBTITLES, v).apply()
+
+    /** Preferred audio track language code ("orig", "en", "ar", "es", "fr"). */
+    var preferredAudioLanguage: String
+        get() = prefs.getString(KEY_PREFERRED_AUDIO_LANG, null)
+            ?.lowercase()
+            ?.takeIf { it in AUDIO_LANGUAGE_CODES }
+            ?: DEFAULT_AUDIO_LANG
+        set(v) {
+            val normalized = v.trim().lowercase().takeIf { it in AUDIO_LANGUAGE_CODES } ?: DEFAULT_AUDIO_LANG
+            prefs.edit().putString(KEY_PREFERRED_AUDIO_LANG, normalized).apply()
+        }
+
+    /** Panic Skip jump duration in seconds (15..120, default 45). */
+    var panicSkipSeconds: Int
+        get() = prefs.getInt(KEY_PANIC_SKIP_SECONDS, DEFAULT_PANIC_SKIP_SECONDS)
+            .coerceIn(MIN_PANIC_SKIP_SECONDS, MAX_PANIC_SKIP_SECONDS)
+        set(v) = prefs.edit().putInt(
+            KEY_PANIC_SKIP_SECONDS,
+            v.coerceIn(MIN_PANIC_SKIP_SECONDS, MAX_PANIC_SKIP_SECONDS)
+        ).apply()
+
+    /** Offline profanity mute/censoring from loaded `.srt` subtitles. */
+    var familyMuteProfanity: Boolean
+        get() = prefs.getBoolean(KEY_FAMILY_MUTE_PROFANITY, false)
+        set(v) = prefs.edit().putBoolean(KEY_FAMILY_MUTE_PROFANITY, v).apply()
+
+    /** Automatically skip marked explicit scenes from loaded EDL/JSON skip lists. */
+    var familyAutoSkipExplicit: Boolean
+        get() = prefs.getBoolean(KEY_FAMILY_AUTO_SKIP_EXPLICIT, false)
+        set(v) = prefs.edit().putBoolean(KEY_FAMILY_AUTO_SKIP_EXPLICIT, v).apply()
+
+    /** Optional user-provided URL for EDL/JSON family skip lists. */
+    var familySkipListUrl: String
+        get() = prefs.getString(KEY_FAMILY_SKIP_LIST_URL, "")?.trim().orEmpty()
+        set(v) = prefs.edit().putString(KEY_FAMILY_SKIP_LIST_URL, v.trim()).apply()
+
+    /** Match display refresh rate to 24Hz cinema content when supported by the TV. */
+    var autoFrameRateMatch: Boolean
+        get() = prefs.getBoolean(KEY_AUTO_FRAME_RATE_MATCH, true)
+        set(v) = prefs.edit().putBoolean(KEY_AUTO_FRAME_RATE_MATCH, v).apply()
+
+    /** TV overscan edge safe margin in dp (0, 16, or 28). */
+    var tvSafeAreaDp: Int
+        get() = prefs.getInt(KEY_TV_SAFE_AREA_DP, 0).takeIf { it in TV_SAFE_AREA_OPTIONS } ?: 0
+        set(v) = prefs.edit().putInt(KEY_TV_SAFE_AREA_DP, v.takeIf { it in TV_SAFE_AREA_OPTIONS } ?: 0).apply()
+
     fun getAudioDelayForOutput(outputKey: String): Int =
         prefs.getInt(audioDelayKey(outputKey), 0)
             .coerceIn(AudioSyncHelper.MIN_DELAY_MS, AudioSyncHelper.MAX_DELAY_MS)
@@ -126,5 +187,24 @@ class PlayerPrefs(context: Context) {
         private const val KEY_AUDIO_DELAY_PREFIX = "audioDelayMs_"
         private const val KEY_MEASURED_WIFI_MBPS = "measuredWifiMbps"
         private const val KEY_HAS_USED_LONG_PRESS = "hasUsedLongPress"
+        private const val KEY_PREFERRED_SUBTITLE_LANG = "preferredSubtitleLanguage"
+        private const val KEY_AUTO_DOWNLOAD_SUBTITLES = "autoDownloadSubtitles"
+        private const val KEY_PREFERRED_AUDIO_LANG = "preferredAudioLanguage"
+        private const val KEY_PANIC_SKIP_SECONDS = "panicSkipSeconds"
+        private const val KEY_FAMILY_MUTE_PROFANITY = "familyMuteProfanity"
+        private const val KEY_FAMILY_AUTO_SKIP_EXPLICIT = "familyAutoSkipExplicit"
+        private const val KEY_FAMILY_SKIP_LIST_URL = "familySkipListUrl"
+        private const val KEY_AUTO_FRAME_RATE_MATCH = "autoFrameRateMatch"
+        private const val KEY_TV_SAFE_AREA_DP = "tvSafeAreaDp"
+
+        const val DEFAULT_SUBTITLE_LANG = "en"
+        const val DEFAULT_AUDIO_LANG = "orig"
+        const val DEFAULT_PANIC_SKIP_SECONDS = 45
+        const val MIN_PANIC_SKIP_SECONDS = 15
+        const val MAX_PANIC_SKIP_SECONDS = 120
+
+        val SUBTITLE_LANGUAGE_CODES: Set<String> = setOf("off", "en", "ar", "es", "fr", "de", "tr", "hi")
+        val AUDIO_LANGUAGE_CODES: Set<String> = setOf("orig", "en", "ar", "es", "fr")
+        val TV_SAFE_AREA_OPTIONS: List<Int> = listOf(0, 16, 28)
     }
 }

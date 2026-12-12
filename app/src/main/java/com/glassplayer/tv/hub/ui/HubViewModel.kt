@@ -3083,6 +3083,42 @@ class HubViewModel(context: Context) {
         return runCatching { SceneJumpResolver.findNextCueAfter(srtFile, positionSec) }.getOrNull()
     }
 
+    /**
+     * Searches and downloads the top-ranked `.srt` subtitle for [langCode] (e.g. `"ar"` or `"en"`)
+     * using [subtitleClient]. Returns the cached local [File] cleanly with zero crash if offline or no match.
+     */
+    suspend fun autoFetchPreferredSubtitle(
+        session: HubPlaybackSession,
+        langCode: String
+    ): File? {
+        val cleanLang = langCode.trim().lowercase()
+        if (cleanLang.isBlank() || cleanLang == "off") return null
+        val title = session.meta?.title?.takeIf { it.isNotBlank() } ?: session.request.title
+        val imdbId = session.meta?.imdbId?.takeIf { it.isNotBlank() }
+        val tmdbId = session.meta?.tmdbId?.takeIf { it > 0 }
+        if (imdbId == null && tmdbId == null && title.isBlank()) return null
+
+        val file = withContext(Dispatchers.IO) {
+            runCatching {
+                subtitleClient.searchAndDownloadBestSubtitle(
+                    imdbId = imdbId,
+                    tmdbId = tmdbId,
+                    title = title.takeIf { it.isNotBlank() },
+                    mediaType = session.meta?.mediaType ?: if (session.season != null) "tv" else "movie",
+                    season = session.season,
+                    episode = session.episode,
+                    language = cleanLang,
+                    preferredLang = cleanLang
+                )
+            }.getOrNull()
+        }
+        if (file != null && file.exists() && file.length() > 0L) {
+            activePlayerSrtPath = file.absolutePath
+            return file
+        }
+        return null
+    }
+
     fun autoRescueMissingSubtitles(
         preferredLang: String,
         onLoaded: (uri: String, label: String, lang: String?) -> Unit

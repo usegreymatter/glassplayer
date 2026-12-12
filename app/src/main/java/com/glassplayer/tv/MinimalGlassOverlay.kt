@@ -1,6 +1,14 @@
 package com.glassplayer.tv
 
+import android.app.Activity
+import android.content.Context
+import android.content.ContextWrapper
+import android.content.pm.PackageManager
+import android.content.res.Configuration
+import android.media.AudioManager
 import android.os.SystemClock
+import android.provider.Settings
+import android.view.KeyEvent as AndroidKeyEvent
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
@@ -14,6 +22,8 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -47,6 +57,7 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.key.*
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.positionChange
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
@@ -64,15 +75,23 @@ import coil3.request.ImageRequest
 import coil3.request.allowRgb565
 import coil3.request.crossfade
 import com.glassplayer.tv.hub.ui.isVoiceShortcutKey
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import java.time.LocalTime
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 import kotlin.math.abs
+import kotlin.math.hypot
+import kotlin.math.roundToInt
 
 enum class ActiveSheet { NONE, SUBTITLES, ONLINE_SUBTITLES, AUDIO, SOURCES, CHAPTERS, CAST, SETTINGS, LANGUAGES }
 
-private enum class HudPill { PLAY, NEXT_EPISODE, SUBTITLES, AUDIO, SOURCES, CHAPTERS, CAST, SETTINGS }
+private enum class HudPill { PLAY, REPLAY_10S, FAMILY_SKIP, NEXT_EPISODE, SUBTITLES, AUDIO, SOURCES, CHAPTERS, CAST, TOUCH_LOCK, SETTINGS }
+
+private enum class TouchGestureMode { UNDECIDED, BRIGHTNESS, VOLUME, SCRUB, SPEED_2X, PINCH }
+
+private enum class TouchVerticalIndicator { BRIGHTNESS, VOLUME }
 
 private enum class AudioTapSyncStage { IDLE, WAITING_FOR_LIPS, WAITING_FOR_SOUND }
 
@@ -205,8 +224,15 @@ fun MinimalGlassOverlay(
     isMergingExternalAudio: Boolean = false,
     onSelectExternalAudioId: ((String) -> Unit)? = null,
     onClearExternalAudio: (() -> Unit)? = null,
-    onUpNextVisible: (() -> Unit)? = null
+    onUpNextVisible: (() -> Unit)? = null,
+    panicSkipSeconds: Int = 45,
+    isInPictureInPicture: Boolean = false
 ) {
+    if (isInPictureInPicture) {
+        LaunchedEffect(Unit) { onChromeVisibilityChanged(false) }
+        return
+    }
+
     var hudVisible by remember { mutableStateOf(true) }
     var activeSheet by remember { mutableStateOf(ActiveSheet.NONE) }
     var focusedPill by remember { mutableStateOf(HudPill.PLAY) }
@@ -233,6 +259,9 @@ fun MinimalGlassOverlay(
     var audioTapConfirmNonce by remember { mutableIntStateOf(0) }
     var audioPresetIndex by remember { mutableIntStateOf(0) }
     var externalAudioExpanded by remember { mutableStateOf(false) }
+    var isTouchLocked by remember { mutableStateOf(false) }
+    var unlockPillVisible by remember { mutableStateOf(false) }
+    var unlockPillNonce by remember { mutableIntStateOf(0) }
     val focusRequester = remember { FocusRequester() }
 
     val audioSheetRows = remember(
@@ -574,6 +603,10 @@ fun MinimalGlassOverlay(
     // Close Tap-to-Sync / sheet -> hide HUD -> dismiss Up Next / Skip pill -> "Press Back again" guard -> exit player
     fun handleBack() {
         when {
+            isTouchLocked -> {
+                unlockPillVisible = true
+                unlockPillNonce++
+            }
             tapSyncCue != null -> {
                 tapSyncCue = null
             }
@@ -629,91 +662,297 @@ fun MinimalGlassOverlay(
         }
     }
 
-    val latestPositionSec by rememberUpdatedState(state.positionSec)
+    val context = LocalContext.current
+    val isCompactWidth = LocalConfiguration.current.screenWidthDp < 600
+    val use24h = remember(context) { android.text.format.DateFormat.is24HourFormat(context) }
+    val isTouchscreenDevice = remember(context) {
+        val pm = context.packageManager
+        val isTv = pm.hasSystemFeature(PackageManager.FEATURE_LEANBACK) ||
+            (context.resources.configuration.uiMode and Configuration.UI_MODE_TYPE_MASK) ==
+                Configuration.UI_MODE_TYPE_TELEVISION
+        !isTv && pm.hasSystemFeature(PackageManager.FEATURE_TOUCHSCREEN)
+    }
+    val audioManager = remember(context) {
+        context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
+    }
+    val coroutineScope = rememberCoroutineScope()
 
-    // Commit exponential scrub 380ms after the user stops pressing/holding Left/Right
-    LaunchedEffect(scrubCommitNonce) {
-        if (scrubCommitNonce > 0) {
-            delay(380)
-            val target = scrubPreviewSec
-            if (target != null) {
-                scrubStreak = 0
-                scrubDir = 0
-                seekAbsoluteWithTracking(target)
-                // Keep preview locked until mpv's time-pos catches up (eliminates split-second snap-back on 100GB Remuxes)
-                val waitStart = System.currentTimeMillis()
-                while (scrubPreviewSec == target && System.currentTimeMillis() - waitStart < 5000L) {
-                    if (abs(latestPositionSec - target) < 4.0) break
-                    delay(50)
-                }
-                if (scrubPreviewSec == target) {
-                    scrubPreviewSec = null
+    val latestPositionSec by rememberUpdatedState(state.positionSec)
+    val latestDurationSec by rememberUpdatedState(state.durationSec)
+    val latestPlaybackSpeed by rememberUpdatedState(state.playbackSpeed)
+    val latestAspectMode by rememberUpdatedState(state.aspectMode)
+    val latestHudVisible by rememberUpdatedState(hudVisible)
+    val latestActiveSheet by rememberUpdatedState(activeSheet)
+    val latestTapSyncCue by rememberUpdatedState(tapSyncCue)
+
+    // Progressive hold-to-scrub & quick-action states
+    var holdScrubActive by remember { mutableStateOf(false) }
+    var holdScrubPendingDelta by remember { mutableDoubleStateOf(0.0) }
+    var holdScrubHeartbeatNonce by remember { mutableIntStateOf(0) }
+    var scrubPendingWaitTarget by remember { mutableStateOf<Double?>(null) }
+    var ffLongPressTriggered by remember { mutableStateOf(false) }
+
+    // Self-contained fallback timer for "What Did They Say?" (-10s + temp 15s subtitles)
+    var localTempSubActive by remember { mutableStateOf(false) }
+    var localTempSubNonce by remember { mutableIntStateOf(0) }
+
+    // Family Panic Skip temporary mute restoration
+    var panicMuteNonce by remember { mutableIntStateOf(0) }
+    var panicShouldRestoreMute by remember { mutableStateOf(false) }
+
+    // Phone/Tablet touch gesture states (zero interference on TV)
+    var touchScrubActive by remember { mutableStateOf(false) }
+    var isHoldSpeed2x by remember { mutableStateOf(false) }
+    var touchIndicatorKind by remember { mutableStateOf(TouchVerticalIndicator.BRIGHTNESS) }
+    var touchIndicatorVisible by remember { mutableStateOf(false) }
+    var touchIndicatorLevel by remember { mutableFloatStateOf(0f) }
+    var touchIndicatorHideNonce by remember { mutableIntStateOf(0) }
+
+    LaunchedEffect(localTempSubNonce) {
+        if (localTempSubNonce > 0 && localTempSubActive) {
+            delay(15_000L)
+            if (localTempSubActive) {
+                localTempSubActive = false
+                onSelectSubtitle(null)
+            }
+        }
+    }
+
+    LaunchedEffect(panicMuteNonce) {
+        if (panicMuteNonce > 0 && panicShouldRestoreMute) {
+            delay(1_200L)
+            if (panicShouldRestoreMute) {
+                panicShouldRestoreMute = false
+                runCatching {
+                    audioManager?.adjustStreamVolume(AudioManager.STREAM_MUSIC, AudioManager.ADJUST_UNMUTE, 0)
                 }
             }
         }
     }
 
-    // Always clear quick-seek toast 850ms after the most recent seek press
+    DisposableEffect(Unit) {
+        onDispose {
+            if (panicShouldRestoreMute) {
+                panicShouldRestoreMute = false
+                runCatching {
+                    audioManager?.adjustStreamVolume(AudioManager.STREAM_MUSIC, AudioManager.ADJUST_UNMUTE, 0)
+                }
+            }
+        }
+    }
+
+    LaunchedEffect(unlockPillNonce) {
+        if (unlockPillNonce > 0 && unlockPillVisible) {
+            delay(3_000L)
+            unlockPillVisible = false
+        }
+    }
+
+    LaunchedEffect(touchIndicatorHideNonce) {
+        if (touchIndicatorHideNonce > 0) {
+            delay(750L)
+            touchIndicatorVisible = false
+        }
+    }
+
+    fun bumpHud() {
+        if (isTouchLocked) return
+        hudVisible = true
+        interactionNonce++
+    }
+
+    fun commitPendingScrub(target: Double) {
+        holdScrubActive = false
+        holdScrubPendingDelta = 0.0
+        touchScrubActive = false
+        scrubStreak = 0
+        scrubDir = 0
+        scrubPendingWaitTarget = target
+        seekAbsoluteWithTracking(target)
+        scrubCommitNonce++
+    }
+
+    // Keep scrub preview locked after commit until playback catches up (no snap-back on large remuxes)
+    LaunchedEffect(scrubCommitNonce) {
+        if (scrubCommitNonce > 0) {
+            val target = scrubPendingWaitTarget ?: return@LaunchedEffect
+            val waitStart = System.currentTimeMillis()
+            while (scrubPreviewSec == target && System.currentTimeMillis() - waitStart < 5000L) {
+                if (abs(latestPositionSec - target) < 4.0) break
+                delay(50)
+            }
+            if (scrubPreviewSec == target) {
+                scrubPreviewSec = null
+                scrubPendingWaitTarget = null
+            }
+        }
+    }
+
+    // Safety fallback: if ACTION_UP is ever dropped during a remote hold, commit after 1.2s of silence
+    LaunchedEffect(holdScrubHeartbeatNonce) {
+        if (holdScrubHeartbeatNonce > 0 && holdScrubActive) {
+            delay(1_200L)
+            if (holdScrubActive) {
+                val target = scrubPreviewSec
+                if (target != null) {
+                    commitPendingScrub(target)
+                } else if (abs(holdScrubPendingDelta) > 0.1) {
+                    val delta = holdScrubPendingDelta
+                    holdScrubActive = false
+                    holdScrubPendingDelta = 0.0
+                    seekRelativeWithTracking(delta)
+                    seekToast = formatScrubDelta(delta)
+                    seekToastNonce++
+                } else {
+                    holdScrubActive = false
+                }
+            }
+        }
+    }
+
+    // Always clear quick-seek toast 1.1s after the most recent seek/action
     LaunchedEffect(seekToastNonce) {
         if (seekToastNonce > 0) {
-            delay(850)
+            delay(1_100L)
             seekToast = null
         }
     }
 
-    fun formatDelta(deltaSec: Double): String {
-        val sign = if (deltaSec >= 0) "+" else "-"
-        val total = abs(deltaSec).toLong()
-        val h = total / 3600
-        val m = (total % 3600) / 60
-        val s = total % 60
-        return when {
-            h > 0 -> String.format(Locale.US, "%s%dh %02dm", sign, h, m)
-            m > 0 -> String.format(Locale.US, "%s%dm %02ds", sign, m, s)
-            else -> String.format(Locale.US, "%s%ds", sign, s)
+    fun handleQuickSeekTap(dir: Int) {
+        val delta = dir * 10.0
+        holdScrubActive = false
+        holdScrubPendingDelta = 0.0
+        scrubPreviewSec = null
+        scrubPendingWaitTarget = null
+        scrubStreak = 0
+        scrubDir = 0
+        if (state.durationSec > 0.0) {
+            val target = (state.positionSec + delta)
+                .coerceIn(0.0, (state.durationSec - SCRUB_END_GUARD_SEC).coerceAtLeast(0.0))
+            seekAbsoluteWithTracking(target)
+        } else {
+            seekRelativeWithTracking(delta)
         }
+        seekToast = if (delta >= 0.0) "+10s" else "−10s"
+        seekToastNonce++
+        bumpHud()
     }
 
-    fun stepExponentialScrub(dir: Int) {
+    fun stepHoldScrub(dir: Int, repeatCount: Int) {
+        val stepSec = holdScrubStepSeconds(repeatCount)
         if (state.durationSec <= 0.0) {
-            val delta = dir * 10.0
-            seekRelativeWithTracking(delta)
-            seekToast = formatDelta(delta)
+            holdScrubActive = true
+            holdScrubPendingDelta += dir * stepSec
+            seekToast = formatScrubDelta(holdScrubPendingDelta)
             seekToastNonce++
+            holdScrubHeartbeatNonce++
+            bumpHud()
             return
         }
-        val nextStreak = if (scrubPreviewSec != null && scrubDir == dir) scrubStreak + 1 else 1
-        if (scrubPreviewSec == null) {
+        if (!holdScrubActive || scrubPreviewSec == null) {
             scrubBaseSec = state.positionSec
+            scrubPreviewSec = state.positionSec
         }
-        scrubStreak = nextStreak
+        holdScrubActive = true
+        scrubStreak = repeatCount
         scrubDir = dir
-
-        val stepSec = when {
-            nextStreak <= 2 -> 10.0
-            nextStreak <= 4 -> 30.0
-            nextStreak <= 7 -> 60.0
-            nextStreak <= 10 -> 120.0
-            else -> 300.0
-        }
         val current = scrubPreviewSec ?: state.positionSec
         // Stop just short of the end: an over-eager hold must not finish the film and report it watched
         val target = (current + dir * stepSec).coerceIn(0.0, (state.durationSec - SCRUB_END_GUARD_SEC).coerceAtLeast(0.0))
         scrubPreviewSec = target
+        scrubPendingWaitTarget = null
         seekToast = null
-        scrubCommitNonce++
+        holdScrubHeartbeatNonce++
         hudVisible = true
         focusOnTimeline = true
         interactionNonce++
     }
 
-    val context = LocalContext.current
-    val isCompactWidth = LocalConfiguration.current.screenWidthDp < 600
-    val use24h = remember(context) { android.text.format.DateFormat.is24HourFormat(context) }
+    fun jumpChapter(delta: Int): Boolean {
+        if (resolvedChapters.isEmpty()) return false
+        val targetIdx = if (delta > 0) {
+            (currentChapterIdx + 1).coerceAtMost(resolvedChapters.lastIndex)
+        } else {
+            (currentChapterIdx - 1).coerceAtLeast(0)
+        }
+        val target = resolvedChapters.getOrNull(targetIdx) ?: return false
+        seekAbsoluteWithTracking(target.timeSec)
+        val title = target.title.ifBlank { "Chapter ${targetIdx + 1}" }
+        seekToast = if (delta > 0) "⏭ $title" else "⏮ $title"
+        seekToastNonce++
+        bumpHud()
+        return true
+    }
 
-    fun bumpHud() {
-        hudVisible = true
-        interactionNonce++
+    fun triggerReplayWhatDidTheySay() {
+        if (onWhatDidTheySay != null) {
+            onWhatDidTheySay()
+            seekToast = "Replay −10s · Temp Subtitles"
+            seekToastNonce++
+            bumpHud()
+            return
+        }
+        val targetSec = (state.positionSec - 10.0).coerceAtLeast(0.0)
+        seekAbsoluteWithTracking(targetSec)
+        onSetPaused(false)
+        val subsOff = state.subtitleTracks.none { it.selected }
+        if (subsOff) {
+            val firstTrack = state.subtitleTracks.firstOrNull()
+            if (firstTrack != null) {
+                onSelectSubtitle(firstTrack.id)
+                localTempSubActive = true
+                localTempSubNonce++
+                seekToast = "Replay −10s · Temp Subtitles (15s)"
+            } else {
+                seekToast = "Replay −10s"
+            }
+        } else if (localTempSubActive) {
+            localTempSubNonce++
+            seekToast = "Replay −10s · Temp Subtitles (15s)"
+        } else {
+            seekToast = "Replay −10s"
+        }
+        seekToastNonce++
+        bumpHud()
+    }
+
+    fun triggerFamilyPanicSkip() {
+        val skipSec = panicSkipSeconds.coerceAtLeast(1)
+        runCatching {
+            val am = audioManager
+            if (am != null) {
+                val alreadyMuted = am.isStreamMute(AudioManager.STREAM_MUSIC)
+                if (!alreadyMuted || panicShouldRestoreMute) {
+                    if (!alreadyMuted) {
+                        am.adjustStreamVolume(AudioManager.STREAM_MUSIC, AudioManager.ADJUST_MUTE, 0)
+                    }
+                    panicShouldRestoreMute = true
+                    panicMuteNonce++
+                }
+            }
+        }
+        if (state.durationSec > 0.0) {
+            val target = (state.positionSec + skipSec)
+                .coerceIn(0.0, (state.durationSec - SCRUB_END_GUARD_SEC).coerceAtLeast(0.0))
+            seekAbsoluteWithTracking(target)
+        } else {
+            seekRelativeWithTracking(skipSec.toDouble())
+        }
+        seekToast = "Family Skip +${skipSec}s"
+        seekToastNonce++
+        bumpHud()
+    }
+
+    fun togglePinchAspect(pinchOut: Boolean) {
+        val targetMode = if (pinchOut) "Fill" else "Fit"
+        val curIdx = ASPECT_MODES.indexOf(latestAspectMode).takeIf { it >= 0 } ?: 0
+        val targetIdx = ASPECT_MODES.indexOf(targetMode).takeIf { it >= 0 } ?: 0
+        val steps = (targetIdx - curIdx).mod(ASPECT_MODES.size)
+        if (steps > 0) {
+            repeat(steps) { onCycleSetting(PlayerSetting.ASPECT) }
+        }
+        seekToast = "Aspect: $targetMode"
+        seekToastNonce++
     }
 
     fun openTrackSheet(sheet: ActiveSheet) {
@@ -737,12 +976,15 @@ fun MinimalGlassOverlay(
 
     fun visiblePills(): List<HudPill> = buildList {
         add(HudPill.PLAY)
+        add(HudPill.REPLAY_10S)
+        add(HudPill.FAMILY_SKIP)
         if (nextEpPillVisible) add(HudPill.NEXT_EPISODE)
         add(HudPill.SUBTITLES)
         add(HudPill.AUDIO)
         if (availableSources.size > 1) add(HudPill.SOURCES)
         if (chaptersPillVisible) add(HudPill.CHAPTERS)
         if (castMembers.isNotEmpty()) add(HudPill.CAST)
+        if (isTouchscreenDevice) add(HudPill.TOUCH_LOCK)
         add(HudPill.SETTINGS)
     }
 
@@ -762,7 +1004,57 @@ fun MinimalGlassOverlay(
             .focusRequester(focusRequester)
             .focusable()
             .onPreviewKeyEvent { keyEvent ->
-                if (voiceOverlayVisible || keyEvent.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
+                if (voiceOverlayVisible) return@onPreviewKeyEvent false
+
+                // Commit progressive hold-to-scrub & handle quick-tap fast-forward on ACTION_UP
+                if (keyEvent.type == KeyEventType.KeyUp) {
+                    val keyCode = keyEvent.nativeKeyEvent.keyCode
+                    if (keyEvent.key == Key.DirectionLeft || keyEvent.key == Key.DirectionRight) {
+                        if (holdScrubActive) {
+                            val target = scrubPreviewSec
+                            if (target != null) {
+                                commitPendingScrub(target)
+                            } else if (abs(holdScrubPendingDelta) > 0.1) {
+                                val delta = holdScrubPendingDelta
+                                holdScrubActive = false
+                                holdScrubPendingDelta = 0.0
+                                seekRelativeWithTracking(delta)
+                                seekToast = formatScrubDelta(delta)
+                                seekToastNonce++
+                            } else {
+                                holdScrubActive = false
+                            }
+                            return@onPreviewKeyEvent true
+                        }
+                    } else if (keyCode == AndroidKeyEvent.KEYCODE_MEDIA_FAST_FORWARD || keyEvent.key == Key.MediaFastForward) {
+                        val wasLong = ffLongPressTriggered
+                        ffLongPressTriggered = false
+                        if (!wasLong) {
+                            seekRelativeWithTracking(10.0)
+                            seekToast = "+10s"
+                            seekToastNonce++
+                            bumpHud()
+                        }
+                        return@onPreviewKeyEvent true
+                    }
+                    return@onPreviewKeyEvent false
+                }
+
+                if (keyEvent.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
+
+                val nativeKeyCode = keyEvent.nativeKeyEvent.keyCode
+                if (nativeKeyCode == AndroidKeyEvent.KEYCODE_CHANNEL_UP || nativeKeyCode == AndroidKeyEvent.KEYCODE_MEDIA_NEXT) {
+                    if (keyEvent.nativeKeyEvent.repeatCount == 0 && activeSheet == ActiveSheet.NONE) {
+                        if (jumpChapter(+1)) return@onPreviewKeyEvent true
+                    }
+                    return@onPreviewKeyEvent nativeKeyCode == AndroidKeyEvent.KEYCODE_MEDIA_NEXT
+                }
+                if (nativeKeyCode == AndroidKeyEvent.KEYCODE_CHANNEL_DOWN || nativeKeyCode == AndroidKeyEvent.KEYCODE_MEDIA_PREVIOUS) {
+                    if (keyEvent.nativeKeyEvent.repeatCount == 0 && activeSheet == ActiveSheet.NONE) {
+                        if (jumpChapter(-1)) return@onPreviewKeyEvent true
+                    }
+                    return@onPreviewKeyEvent nativeKeyCode == AndroidKeyEvent.KEYCODE_MEDIA_PREVIOUS
+                }
 
                 when (keyEvent.key) {
                     Key.MediaPlay, Key.MediaPause -> {
@@ -770,14 +1062,20 @@ fun MinimalGlassOverlay(
                         bumpHud()
                         true
                     }
-                    Key.MediaFastForward, Key.MediaRewind -> {
-                        seekRelativeWithTracking(if (keyEvent.key == Key.MediaFastForward) 10.0 else -10.0)
-                        bumpHud()
+                    Key.MediaFastForward -> {
+                        val rep = keyEvent.nativeKeyEvent.repeatCount
+                        if (rep == 0) {
+                            ffLongPressTriggered = false
+                        } else if (rep == 1 && !ffLongPressTriggered) {
+                            ffLongPressTriggered = true
+                            triggerFamilyPanicSkip()
+                        }
                         true
                     }
-                    Key.MediaNext, Key.MediaPrevious -> {
-                        val index = if (keyEvent.key == Key.MediaNext) currentChapterIdx + 1 else currentChapterIdx - 1
-                        resolvedChapters.getOrNull(index)?.let { seekAbsoluteWithTracking(it.timeSec) }
+                    Key.MediaRewind -> {
+                        seekRelativeWithTracking(-10.0)
+                        seekToast = "−10s"
+                        seekToastNonce++
                         bumpHud()
                         true
                     }
@@ -855,7 +1153,8 @@ fun MinimalGlassOverlay(
                                 true
                             }
                             !hudVisible || focusOnTimeline -> {
-                                stepExponentialScrub(-1)
+                                val rep = keyEvent.nativeKeyEvent.repeatCount
+                                if (rep == 0) handleQuickSeekTap(-1) else stepHoldScrub(-1, rep)
                                 true
                             }
                             else -> {
@@ -910,7 +1209,8 @@ fun MinimalGlassOverlay(
                                 true
                             }
                             !hudVisible || focusOnTimeline -> {
-                                stepExponentialScrub(1)
+                                val rep = keyEvent.nativeKeyEvent.repeatCount
+                                if (rep == 0) handleQuickSeekTap(1) else stepHoldScrub(1, rep)
                                 true
                             }
                             else -> {
@@ -981,6 +1281,7 @@ fun MinimalGlassOverlay(
                             activeSheet == ActiveSheet.SUBTITLES -> {
                                 when {
                                     sheetFocusIndex == 0 -> {
+                                        localTempSubActive = false
                                         onSelectSubtitle(null)
                                         activeSheet = ActiveSheet.NONE
                                         bumpHud()
@@ -1010,6 +1311,7 @@ fun MinimalGlassOverlay(
                                     }
                                     else -> {
                                         state.subtitleTracks.getOrNull(sheetFocusIndex - 1)?.let {
+                                            localTempSubActive = false
                                             onSelectSubtitle(it.id)
                                         }
                                         activeSheet = ActiveSheet.NONE
@@ -1158,6 +1460,8 @@ fun MinimalGlassOverlay(
                             else -> {
                                 when (focusedPill) {
                                     HudPill.PLAY -> onTogglePlayPause()
+                                    HudPill.REPLAY_10S -> triggerReplayWhatDidTheySay()
+                                    HudPill.FAMILY_SKIP -> triggerFamilyPanicSkip()
                                     HudPill.NEXT_EPISODE -> {
                                         if (nextEpPillVisible) {
                                             upNextTriggered = true
@@ -1179,12 +1483,19 @@ fun MinimalGlassOverlay(
                                             activeSheet = ActiveSheet.CAST
                                         }
                                     }
+                                    HudPill.TOUCH_LOCK -> {
+                                        isTouchLocked = true
+                                        hudVisible = false
+                                        activeSheet = ActiveSheet.NONE
+                                        unlockPillVisible = true
+                                        unlockPillNonce++
+                                    }
                                     HudPill.SETTINGS -> {
                                         sheetFocusIndex = 0
                                         activeSheet = ActiveSheet.SETTINGS
                                     }
                                 }
-                                bumpHud()
+                                if (focusedPill != HudPill.TOUCH_LOCK) bumpHud()
                                 true
                             }
                         }
@@ -1192,27 +1503,290 @@ fun MinimalGlassOverlay(
                     else -> false
                 }
             }
-            .pointerInput(hudVisible, activeSheet) {
-                detectTapGestures(
-                    onTap = {
-                        if (activeSheet != ActiveSheet.NONE) {
-                            activeSheet = ActiveSheet.NONE
-                        } else if (hudVisible) {
-                            hudVisible = false
-                        } else {
-                            bumpHud()
+            .pointerInput(isTouchscreenDevice, isTouchLocked) {
+                if (!isTouchscreenDevice) {
+                    detectTapGestures(
+                        onTap = {
+                            if (latestActiveSheet != ActiveSheet.NONE) {
+                                activeSheet = ActiveSheet.NONE
+                            } else if (latestHudVisible) {
+                                hudVisible = false
+                            } else {
+                                bumpHud()
+                            }
+                        },
+                        onDoubleTap = { offset ->
+                            if (latestActiveSheet == ActiveSheet.NONE) {
+                                val delta = if (offset.x < size.width / 2f) -10.0 else 10.0
+                                onSeekRelative(delta)
+                                seekToast = if (delta < 0) "−10s" else "+10s"
+                                seekToastNonce++
+                                bumpHud()
+                            }
                         }
-                    },
-                    onDoubleTap = { offset ->
-                        if (activeSheet == ActiveSheet.NONE) {
-                            val delta = if (offset.x < size.width / 2f) -10.0 else 10.0
-                            onSeekRelative(delta)
-                            seekToast = if (delta < 0) "−10s" else "+10s"
-                            seekToastNonce++
-                            bumpHud()
+                    )
+                } else if (isTouchLocked) {
+                    detectTapGestures(
+                        onTap = {
+                            unlockPillVisible = true
+                            unlockPillNonce++
+                        }
+                    )
+                } else {
+                    var lastTapTimeMs = 0L
+                    var lastTapPos = Offset.Zero
+                    var pendingSingleTapJob: Job? = null
+                    val doubleTapDistancePx = with(this) { 96.dp.toPx() }
+                    val doubleTapTimeoutMs = viewConfiguration.doubleTapTimeoutMillis
+                    val touchSlop = viewConfiguration.touchSlop
+
+                    awaitEachGesture {
+                        val down = awaitFirstDown(requireUnconsumed = false)
+                        val startPos = down.position
+                        val startTimeMs = SystemClock.uptimeMillis()
+                        val viewW = size.width.toFloat().coerceAtLeast(1f)
+                        val viewH = size.height.toFloat().coerceAtLeast(1f)
+                        val sheetOpenAtStart = latestActiveSheet != ActiveSheet.NONE || latestTapSyncCue != null
+
+                        var mode = TouchGestureMode.UNDECIDED
+                        var priorSpeed = latestPlaybackSpeed
+                        var speedBoostActive = false
+                        var currentBrightness = 0.5f
+                        var currentVolume = 0.5f
+                        var maxVolume = 15
+                        var touchScrubStartSec = latestPositionSec
+                        var touchScrubTargetSec = latestPositionSec
+                        var initialPinchDist = 0f
+                        var pinchHandled = false
+                        var movedBeyondSlop = false
+
+                        val activity = context.findActivity()
+
+                        try {
+                            while (true) {
+                                val canHold2x = !sheetOpenAtStart &&
+                                    mode == TouchGestureMode.UNDECIDED &&
+                                    !movedBeyondSlop &&
+                                    onSetPlaybackSpeed != null &&
+                                    startPos.x >= viewW * 0.5f
+
+                                val event = if (canHold2x) {
+                                    val elapsed = SystemClock.uptimeMillis() - startTimeMs
+                                    val remaining = 380L - elapsed
+                                    if (remaining > 0L) {
+                                        withTimeoutOrNull(remaining) { awaitPointerEvent() }
+                                    } else {
+                                        null
+                                    }
+                                } else {
+                                    awaitPointerEvent()
+                                }
+
+                                if (event == null) {
+                                    // Long-press threshold reached on right half -> temporary 2.0x speed
+                                    pendingSingleTapJob?.cancel()
+                                    pendingSingleTapJob = null
+                                    mode = TouchGestureMode.SPEED_2X
+                                    priorSpeed = latestPlaybackSpeed
+                                    speedBoostActive = true
+                                    isHoldSpeed2x = true
+                                    onSetPlaybackSpeed?.invoke(2.0)
+                                    continue
+                                }
+
+                                val pressed = event.changes.filter { it.pressed }
+                                if (pressed.isEmpty()) {
+                                    break
+                                }
+
+                                // 2-finger pinch-to-zoom -> Fit <-> Fill aspect toggle
+                                if (!sheetOpenAtStart && pressed.size >= 2 && (mode == TouchGestureMode.UNDECIDED || mode == TouchGestureMode.PINCH)) {
+                                    val p0 = pressed[0].position
+                                    val p1 = pressed[1].position
+                                    val dist = hypot((p1.x - p0.x).toDouble(), (p1.y - p0.y).toDouble()).toFloat()
+                                    if (initialPinchDist <= 0f) {
+                                        initialPinchDist = dist.coerceAtLeast(1f)
+                                    } else if (!pinchHandled) {
+                                        val scale = dist / initialPinchDist
+                                        if (scale > 1.15f || scale < 0.85f) {
+                                            mode = TouchGestureMode.PINCH
+                                            pinchHandled = true
+                                            pendingSingleTapJob?.cancel()
+                                            pendingSingleTapJob = null
+                                            togglePinchAspect(pinchOut = scale > 1.0f)
+                                        }
+                                    }
+                                    pressed.forEach { it.consume() }
+                                    continue
+                                }
+
+                                val change = pressed.first()
+                                val totalDx = change.position.x - startPos.x
+                                val totalDy = change.position.y - startPos.y
+                                val stepDelta = change.positionChange()
+
+                                if (!movedBeyondSlop && (abs(totalDx) > touchSlop || abs(totalDy) > touchSlop)) {
+                                    movedBeyondSlop = true
+                                    pendingSingleTapJob?.cancel()
+                                    pendingSingleTapJob = null
+                                }
+
+                                if (!sheetOpenAtStart && mode == TouchGestureMode.UNDECIDED && movedBeyondSlop) {
+                                    if (abs(totalDx) > abs(totalDy) * 1.15f) {
+                                        mode = TouchGestureMode.SCRUB
+                                        touchScrubStartSec = latestPositionSec
+                                        touchScrubTargetSec = latestPositionSec
+                                        scrubBaseSec = touchScrubStartSec
+                                        scrubPreviewSec = touchScrubTargetSec
+                                        touchScrubActive = true
+                                    } else if (abs(totalDy) >= abs(totalDx)) {
+                                        if (startPos.x < viewW / 3f) {
+                                            mode = TouchGestureMode.BRIGHTNESS
+                                            currentBrightness = runCatching {
+                                                val winB = activity?.window?.attributes?.screenBrightness ?: -1f
+                                                if (winB in 0f..1f) winB else {
+                                                    val sysB = Settings.System.getInt(
+                                                        context.contentResolver,
+                                                        Settings.System.SCREEN_BRIGHTNESS,
+                                                        128
+                                                    )
+                                                    (sysB / 255f).coerceIn(0.05f, 1f)
+                                                }
+                                            }.getOrDefault(0.5f)
+                                            touchIndicatorKind = TouchVerticalIndicator.BRIGHTNESS
+                                            touchIndicatorLevel = currentBrightness
+                                            touchIndicatorVisible = true
+                                        } else if (startPos.x > viewW * 2f / 3f) {
+                                            mode = TouchGestureMode.VOLUME
+                                            maxVolume = runCatching {
+                                                audioManager?.getStreamMaxVolume(AudioManager.STREAM_MUSIC) ?: 15
+                                            }.getOrDefault(15).coerceAtLeast(1)
+                                            currentVolume = runCatching {
+                                                val cur = audioManager?.getStreamVolume(AudioManager.STREAM_MUSIC)
+                                                    ?: (maxVolume / 2)
+                                                (cur.toFloat() / maxVolume.toFloat()).coerceIn(0f, 1f)
+                                            }.getOrDefault(0.5f)
+                                            touchIndicatorKind = TouchVerticalIndicator.VOLUME
+                                            touchIndicatorLevel = currentVolume
+                                            touchIndicatorVisible = true
+                                        }
+                                    }
+                                }
+
+                                when (mode) {
+                                    TouchGestureMode.BRIGHTNESS -> {
+                                        val deltaFrac = -stepDelta.y / (viewH * 0.65f)
+                                        currentBrightness = (currentBrightness + deltaFrac).coerceIn(0.01f, 1.0f)
+                                        runCatching {
+                                            val w = activity?.window ?: return@runCatching
+                                            val lp = w.attributes
+                                            lp.screenBrightness = currentBrightness
+                                            w.attributes = lp
+                                        }
+                                        touchIndicatorKind = TouchVerticalIndicator.BRIGHTNESS
+                                        touchIndicatorLevel = currentBrightness
+                                        touchIndicatorVisible = true
+                                        change.consume()
+                                    }
+                                    TouchGestureMode.VOLUME -> {
+                                        val deltaFrac = -stepDelta.y / (viewH * 0.65f)
+                                        currentVolume = (currentVolume + deltaFrac).coerceIn(0f, 1f)
+                                        runCatching {
+                                            val targetIdx = (currentVolume * maxVolume).roundToInt().coerceIn(0, maxVolume)
+                                            audioManager?.setStreamVolume(AudioManager.STREAM_MUSIC, targetIdx, 0)
+                                        }
+                                        touchIndicatorKind = TouchVerticalIndicator.VOLUME
+                                        touchIndicatorLevel = currentVolume
+                                        touchIndicatorVisible = true
+                                        change.consume()
+                                    }
+                                    TouchGestureMode.SCRUB -> {
+                                        val dur = latestDurationSec
+                                        val spanSec = if (dur > 0.0) {
+                                            minOf(180.0, dur * 0.45).coerceAtLeast(45.0)
+                                        } else {
+                                            90.0
+                                        }
+                                        val deltaSec = (totalDx / viewW) * spanSec
+                                        touchScrubTargetSec = if (dur > 0.0) {
+                                            (touchScrubStartSec + deltaSec)
+                                                .coerceIn(0.0, (dur - SCRUB_END_GUARD_SEC).coerceAtLeast(0.0))
+                                        } else {
+                                            (touchScrubStartSec + deltaSec).coerceAtLeast(0.0)
+                                        }
+                                        scrubPreviewSec = touchScrubTargetSec
+                                        change.consume()
+                                    }
+                                    TouchGestureMode.SPEED_2X, TouchGestureMode.PINCH -> {
+                                        change.consume()
+                                    }
+                                    TouchGestureMode.UNDECIDED -> Unit
+                                }
+                            }
+                        } finally {
+                            if (speedBoostActive) {
+                                isHoldSpeed2x = false
+                                onSetPlaybackSpeed?.invoke(priorSpeed)
+                            }
+                        }
+
+                        when (mode) {
+                            TouchGestureMode.SCRUB -> {
+                                if (latestDurationSec > 0.0) {
+                                    commitPendingScrub(touchScrubTargetSec)
+                                } else {
+                                    touchScrubActive = false
+                                    scrubPreviewSec = null
+                                    val rel = touchScrubTargetSec - touchScrubStartSec
+                                    if (abs(rel) >= 1.0) {
+                                        seekRelativeWithTracking(rel)
+                                        seekToast = formatScrubDelta(rel)
+                                        seekToastNonce++
+                                    }
+                                }
+                            }
+                            TouchGestureMode.BRIGHTNESS, TouchGestureMode.VOLUME -> {
+                                touchIndicatorHideNonce++
+                            }
+                            TouchGestureMode.UNDECIDED -> {
+                                if (!movedBeyondSlop) {
+                                    val nowMs = SystemClock.uptimeMillis()
+                                    val isDoubleTap = !sheetOpenAtStart &&
+                                        (nowMs - lastTapTimeMs) <= doubleTapTimeoutMs &&
+                                        hypot(
+                                            (startPos.x - lastTapPos.x).toDouble(),
+                                            (startPos.y - lastTapPos.y).toDouble()
+                                        ) <= doubleTapDistancePx
+                                    if (isDoubleTap) {
+                                        pendingSingleTapJob?.cancel()
+                                        pendingSingleTapJob = null
+                                        lastTapTimeMs = 0L
+                                        val delta = if (startPos.x < viewW / 2f) -10.0 else 10.0
+                                        onSeekRelative(delta)
+                                        seekToast = if (delta < 0) "−10s" else "+10s"
+                                        seekToastNonce++
+                                        bumpHud()
+                                    } else {
+                                        lastTapTimeMs = nowMs
+                                        lastTapPos = startPos
+                                        pendingSingleTapJob?.cancel()
+                                        pendingSingleTapJob = coroutineScope.launch {
+                                            delay(doubleTapTimeoutMs)
+                                            if (latestActiveSheet != ActiveSheet.NONE) {
+                                                activeSheet = ActiveSheet.NONE
+                                            } else if (latestHudVisible) {
+                                                hudVisible = false
+                                            } else {
+                                                bumpHud()
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                            TouchGestureMode.SPEED_2X, TouchGestureMode.PINCH -> Unit
                         }
                     }
-                )
+                }
             }
     ) {
         // Media3 subtitles, drawn by Compose (MPV burns its own libass subtitles into the video surface)
@@ -1339,7 +1913,7 @@ fun MinimalGlassOverlay(
 
         // Main Minimal Glass HUD (Top + Bottom vignettes & controls)
         AnimatedVisibility(
-            visible = hudVisible,
+            visible = hudVisible && !isTouchLocked,
             enter = fadeIn(tween(180)),
             exit = fadeOut(tween(200)),
             modifier = Modifier.fillMaxSize()
@@ -1453,7 +2027,7 @@ fun MinimalGlassOverlay(
                                     )
                                 )
                                 Text(
-                                    text = formatDelta(preview - scrubBaseSec),
+                                    text = formatScrubDelta(preview - scrubBaseSec),
                                     color = Color.White.copy(alpha = 0.72f),
                                     style = TextStyle(
                                         fontSize = 12.sp,
@@ -1589,6 +2163,20 @@ fun MinimalGlassOverlay(
                             focused = !focusOnTimeline && activeSheet == ActiveSheet.NONE && focusedPill == HudPill.PLAY,
                             onClick = { onTogglePlayPause(); bumpHud() }
                         )
+                        GlassControlPill(
+                            icon = Icons.Rounded.Replay10,
+                            label = "Replay 10s",
+                            accent = accent,
+                            focused = !focusOnTimeline && activeSheet == ActiveSheet.NONE && focusedPill == HudPill.REPLAY_10S,
+                            onClick = { triggerReplayWhatDidTheySay() }
+                        )
+                        GlassControlPill(
+                            icon = Icons.Rounded.FastForward,
+                            label = "Family Skip",
+                            accent = accent,
+                            focused = !focusOnTimeline && activeSheet == ActiveSheet.NONE && focusedPill == HudPill.FAMILY_SKIP,
+                            onClick = { triggerFamilyPanicSkip() }
+                        )
                         if (nextEpPillVisible) {
                             GlassControlPill(
                                 icon = Icons.Rounded.SkipNext,
@@ -1640,6 +2228,21 @@ fun MinimalGlassOverlay(
                                 accent = accent,
                                 focused = !focusOnTimeline && activeSheet == ActiveSheet.NONE && focusedPill == HudPill.CAST,
                                 onClick = { sheetFocusIndex = 0; activeSheet = ActiveSheet.CAST; bumpHud() }
+                            )
+                        }
+                        if (isTouchscreenDevice) {
+                            GlassControlPill(
+                                icon = Icons.Rounded.Lock,
+                                label = "Lock",
+                                accent = accent,
+                                focused = !focusOnTimeline && activeSheet == ActiveSheet.NONE && focusedPill == HudPill.TOUCH_LOCK,
+                                onClick = {
+                                    isTouchLocked = true
+                                    hudVisible = false
+                                    activeSheet = ActiveSheet.NONE
+                                    unlockPillVisible = true
+                                    unlockPillNonce++
+                                }
                             )
                         }
                         GlassControlPill(
@@ -1729,7 +2332,7 @@ fun MinimalGlassOverlay(
 
         // Smart Skip Intro / Skip Recap floating pill (bottom-right, clears subtitle zone)
         AnimatedVisibility(
-            visible = skipPillActive && !upNextCardVisible && !hudVisible && activeSheet == ActiveSheet.NONE,
+            visible = skipPillActive && !upNextCardVisible && !hudVisible && !isTouchLocked && activeSheet == ActiveSheet.NONE,
             enter = fadeIn(),
             exit = fadeOut(),
             modifier = Modifier
@@ -1763,7 +2366,7 @@ fun MinimalGlassOverlay(
 
         // Cancelable 10-second "Up Next" Minimal Glass Card (credits chapter, final 15s, or playback end)
         AnimatedVisibility(
-            visible = showUpNext,
+            visible = showUpNext && !isTouchLocked,
             enter = fadeIn(tween(180)),
             exit = fadeOut(tween(200)),
             modifier = Modifier
@@ -2033,6 +2636,7 @@ fun MinimalGlassOverlay(
                                         selected = noneSelected,
                                         focused = sheetFocusIndex == 0,
                                         onClick = {
+                                            localTempSubActive = false
                                             onSelectSubtitle(null)
                                             activeSheet = ActiveSheet.NONE
                                             bumpHud()
@@ -2054,6 +2658,7 @@ fun MinimalGlassOverlay(
                                         selected = track.selected,
                                         focused = sheetFocusIndex == idx + 1,
                                         onClick = {
+                                            localTempSubActive = false
                                             onSelectSubtitle(track.id)
                                             activeSheet = ActiveSheet.NONE
                                             bumpHud()
@@ -2899,6 +3504,149 @@ fun MinimalGlassOverlay(
                 }
             }
         }
+
+        // Floating Touch Precision Scrub Preview Pill (when horizontal dragging with HUD hidden)
+        AnimatedVisibility(
+            visible = isTouchscreenDevice && touchScrubActive && !hudVisible && !isTouchLocked && scrubPreviewSec != null,
+            enter = fadeIn(tween(120)),
+            exit = fadeOut(tween(150)),
+            modifier = Modifier.align(Alignment.Center)
+        ) {
+            val preview = scrubPreviewSec
+            if (preview != null) {
+                val chapter = resolvedChapters.lastOrNull { it.timeSec <= preview }?.title
+                Column(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(16.dp))
+                        .background(GlassFillFocused)
+                        .border(1.dp, accent.copy(alpha = 0.55f), RoundedCornerShape(16.dp))
+                        .padding(horizontal = 24.dp, vertical = 12.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(2.dp)
+                ) {
+                    Text(
+                        text = formatTime(preview),
+                        color = Color.White,
+                        style = TextStyle(
+                            fontSize = 20.sp,
+                            fontFamily = FontFamily.Monospace,
+                            fontWeight = FontWeight.Bold,
+                            fontFeatureSettings = "tnum"
+                        )
+                    )
+                    Text(
+                        text = formatScrubDelta(preview - scrubBaseSec),
+                        color = accent,
+                        style = TextStyle(
+                            fontSize = 14.sp,
+                            fontFamily = FontFamily.Monospace,
+                            fontWeight = FontWeight.SemiBold,
+                            fontFeatureSettings = "tnum"
+                        )
+                    )
+                    if (!chapter.isNullOrBlank()) {
+                        Text(
+                            text = chapter,
+                            color = Color.White.copy(alpha = 0.82f),
+                            fontSize = 12.sp,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
+            }
+        }
+
+        // Press-and-Hold "2x Speed" Floating Glass Pill (touchscreens)
+        AnimatedVisibility(
+            visible = isTouchscreenDevice && isHoldSpeed2x && !isTouchLocked,
+            enter = fadeIn(tween(120)),
+            exit = fadeOut(tween(150)),
+            modifier = Modifier
+                .align(Alignment.TopCenter)
+                .padding(top = 36.dp)
+        ) {
+            Row(
+                modifier = Modifier
+                    .clip(RoundedCornerShape(999.dp))
+                    .background(GlassFillFocused)
+                    .border(1.dp, accent.copy(alpha = 0.65f), RoundedCornerShape(999.dp))
+                    .padding(horizontal = 20.dp, vertical = 9.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.FastForward,
+                    contentDescription = null,
+                    tint = accent,
+                    modifier = Modifier.size(18.dp)
+                )
+                Text(
+                    text = "2x Speed",
+                    color = Color.White,
+                    fontSize = 15.sp,
+                    fontWeight = FontWeight.SemiBold
+                )
+            }
+        }
+
+        // Liquid Glass Vertical Indicator Pill for Touch Brightness (left) / Volume (right)
+        AnimatedVisibility(
+            visible = isTouchscreenDevice && touchIndicatorVisible && !isTouchLocked,
+            enter = fadeIn(tween(120)),
+            exit = fadeOut(tween(180)),
+            modifier = Modifier
+                .align(
+                    if (touchIndicatorKind == TouchVerticalIndicator.BRIGHTNESS) Alignment.CenterStart
+                    else Alignment.CenterEnd
+                )
+                .padding(horizontal = 36.dp)
+        ) {
+            TouchVerticalLevelPill(
+                kind = touchIndicatorKind,
+                level = touchIndicatorLevel,
+                accent = accent
+            )
+        }
+
+        // Translucent Touch Lock "Unlock" Pill (touchscreens only)
+        AnimatedVisibility(
+            visible = isTouchscreenDevice && isTouchLocked && unlockPillVisible,
+            enter = fadeIn(tween(150)),
+            exit = fadeOut(tween(220)),
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .padding(bottom = 44.dp)
+        ) {
+            Row(
+                modifier = Modifier
+                    .clip(RoundedCornerShape(999.dp))
+                    .background(Color(0x99111318))
+                    .border(1.dp, accent.copy(alpha = 0.55f), RoundedCornerShape(999.dp))
+                    .clickable {
+                        isTouchLocked = false
+                        unlockPillVisible = false
+                        seekToast = "Controls unlocked"
+                        seekToastNonce++
+                    }
+                    .padding(horizontal = 20.dp, vertical = 11.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.LockOpen,
+                    contentDescription = "Unlock controls",
+                    tint = Color.White,
+                    modifier = Modifier.size(18.dp)
+                )
+                Text(
+                    text = "Unlock",
+                    color = Color.White,
+                    fontSize = 14.sp,
+                    fontWeight = FontWeight.SemiBold
+                )
+            }
+        }
     }
 }
 
@@ -3191,5 +3939,93 @@ internal fun formatPlainAudioSync(delaySec: Double): String {
         ms == 0L -> "In Sync (0 ms)"
         ms > 0L -> "Shifted ${ms}ms later (fixes early sound)"
         else -> "Shifted ${abs(ms)}ms earlier (fixes late sound)"
+    }
+}
+
+/**
+ * Progressive hold-to-scrub step curve for TV D-pad Left/Right holds (0 buffering storms).
+ * repeats 1..4 -> 10s, 5..10 -> 30s, 11..18 -> 120s, 19+ -> 300s.
+ */
+internal fun holdScrubStepSeconds(repeatCount: Int): Double = when {
+    repeatCount <= 4 -> 10.0
+    repeatCount <= 10 -> 30.0
+    repeatCount <= 18 -> 120.0
+    else -> 300.0
+}
+
+/** Formats scrub preview delta as compact signed timestamp (e.g. "+2:30", "-0:45", "+1:02:30"). */
+internal fun formatScrubDelta(deltaSec: Double): String {
+    val sign = if (deltaSec >= 0.0) "+" else "-"
+    val total = abs(deltaSec).toLong()
+    val h = total / 3600L
+    val m = (total % 3600L) / 60L
+    val s = total % 60L
+    return if (h > 0L) {
+        String.format(Locale.US, "%s%d:%02d:%02d", sign, h, m, s)
+    } else {
+        String.format(Locale.US, "%s%d:%02d", sign, m, s)
+    }
+}
+
+private tailrec fun Context.findActivity(): Activity? = when (this) {
+    is Activity -> this
+    is ContextWrapper -> baseContext.findActivity()
+    else -> null
+}
+
+@Composable
+private fun TouchVerticalLevelPill(
+    kind: TouchVerticalIndicator,
+    level: Float,
+    accent: Color
+) {
+    val clamped = level.coerceIn(0f, 1f)
+    val icon = when (kind) {
+        TouchVerticalIndicator.BRIGHTNESS -> Icons.Rounded.Brightness6
+        TouchVerticalIndicator.VOLUME -> if (clamped <= 0.01f) Icons.Rounded.VolumeOff else Icons.Rounded.VolumeUp
+    }
+    Column(
+        modifier = Modifier
+            .width(52.dp)
+            .clip(RoundedCornerShape(999.dp))
+            .background(GlassFillFocused)
+            .border(1.dp, accent.copy(alpha = 0.5f), RoundedCornerShape(999.dp))
+            .padding(vertical = 14.dp, horizontal = 10.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = null,
+            tint = Color.White,
+            modifier = Modifier.size(20.dp)
+        )
+        Box(
+            modifier = Modifier
+                .width(6.dp)
+                .height(120.dp)
+                .clip(RoundedCornerShape(999.dp))
+                .background(Color.White.copy(alpha = 0.22f)),
+            contentAlignment = Alignment.BottomCenter
+        ) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .fillMaxHeight(clamped)
+                    .clip(RoundedCornerShape(999.dp))
+                    .background(accent)
+            )
+        }
+        Text(
+            text = "${(clamped * 100f).roundToInt()}%",
+            color = Color.White,
+            style = TextStyle(
+                fontSize = 11.sp,
+                fontFamily = FontFamily.Monospace,
+                fontWeight = FontWeight.SemiBold,
+                fontFeatureSettings = "tnum"
+            ),
+            maxLines = 1
+        )
     }
 }

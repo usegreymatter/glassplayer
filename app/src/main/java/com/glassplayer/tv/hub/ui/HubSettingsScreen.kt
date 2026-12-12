@@ -40,6 +40,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.glassplayer.tv.PlayerPrefs
 import com.glassplayer.tv.hub.data.AddonHealthStatus
 import com.glassplayer.tv.hub.data.AppUpdateInfo
 import com.glassplayer.tv.hub.data.CinemaClarity
@@ -49,16 +50,21 @@ import com.glassplayer.tv.hub.data.RdAccountInfo
 import com.glassplayer.tv.hub.data.UserProfile
 
 private val WATCH_REGIONS = listOf("US", "GB", "CA", "AE", "SA", "KW", "DE", "FR", "AU", "JP")
-private val SUBTITLE_LANGS = listOf(
+
+private val AUTO_SUBTITLE_PILLS = listOf(
+    "off" to "Off",
     "en" to "English",
     "ar" to "Arabic",
     "es" to "Spanish",
-    "fr" to "French",
-    "de" to "German",
-    "pt" to "Portuguese",
-    "it" to "Italian",
-    "ja" to "Japanese",
-    "ko" to "Korean"
+    "fr" to "French"
+)
+
+private val PANIC_SKIP_OPTIONS = listOf(30, 45, 60)
+
+private val TV_SAFE_MARGIN_OPTIONS = listOf(
+    0 to "Off",
+    16 to "Medium",
+    28 to "Wide"
 )
 
 private val AUDIO_LANGS = listOf(
@@ -1483,8 +1489,19 @@ private fun PlaybackAppPane(
     onInstallUpdate: () -> Unit
 ) {
     val palette = hubThemePalette(LocalHubThemeMode.current)
+    val context = LocalContext.current
+    val playerPrefs = remember(context) { PlayerPrefs(context) }
     val successColor = if (palette.isLight) Color(0xFF15803D) else HubTokens.AccentSuccess
     var showMoreOptions by remember { mutableStateOf(false) }
+
+    // 0ms optimistic local state backed immediately by PlayerPrefs
+    var preferredSubLang by remember(playerPrefs) { mutableStateOf(playerPrefs.preferredSubtitleLanguage) }
+    var autoDownloadSubs by remember(playerPrefs) { mutableStateOf(playerPrefs.autoDownloadSubtitles) }
+    var familyAutoSkipExplicit by remember(playerPrefs) { mutableStateOf(playerPrefs.familyAutoSkipExplicit) }
+    var familyMuteProfanity by remember(playerPrefs) { mutableStateOf(playerPrefs.familyMuteProfanity) }
+    var panicSkipSeconds by remember(playerPrefs) { mutableStateOf(playerPrefs.panicSkipSeconds) }
+    var autoFrameRateMatch by remember(playerPrefs) { mutableStateOf(playerPrefs.autoFrameRateMatch) }
+    var tvSafeAreaDp by remember(playerPrefs) { mutableStateOf(playerPrefs.tvSafeAreaDp) }
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
@@ -1582,26 +1599,200 @@ private fun PlaybackAppPane(
             }
         }
 
-        // Preferred Subtitle Language
+        // Auto Subtitles (1-click language pills + Auto-Download toggle)
         item(key = "subtitle_lang") {
+            val activeSubLabel = AUTO_SUBTITLE_PILLS.firstOrNull {
+                it.first.equals(preferredSubLang, ignoreCase = true)
+            }?.second ?: preferredSubLang.uppercase()
             SettingsRowSection(
-                title = "Preferred Subtitle Language (${creds.preferredSubtitleLang.uppercase()})",
-                subtitle = "Used automatically by SubDL & OpenSubtitles on Smart Play."
+                title = "Auto Subtitles · $activeSubLabel",
+                subtitle = "Pick your subtitle language once — Arabic, English, and other languages load automatically and are remembered."
             ) {
-                LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    itemsIndexed(SUBTITLE_LANGS, key = { _, item -> item.first }) { idx, (code, name) ->
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        AUTO_SUBTITLE_PILLS.forEachIndexed { idx, (code, label) ->
+                            val isSelected = preferredSubLang.equals(code, ignoreCase = true)
+                            HubGlassPill(
+                                label = label,
+                                selected = isSelected,
+                                primary = isSelected,
+                                onClick = {
+                                    preferredSubLang = code
+                                    playerPrefs.preferredSubtitleLanguage = code
+                                    if (code != "off") {
+                                        onSelectSubtitleLang(code)
+                                    }
+                                },
+                                horizontalPadding = 14.dp,
+                                verticalPadding = 8.dp,
+                                modifier = if (idx == 0) {
+                                    Modifier.focusProperties { left = leftSidebarFocus }
+                                } else {
+                                    Modifier
+                                }
+                            )
+                        }
+                    }
+
+                    HubGlassPill(
+                        label = if (autoDownloadSubs) {
+                            "Auto-Download Matching Subtitles: On"
+                        } else {
+                            "Auto-Download Matching Subtitles: Off"
+                        },
+                        icon = Icons.Rounded.Subtitles,
+                        selected = autoDownloadSubs,
+                        accentBorder = if (autoDownloadSubs) successColor.copy(alpha = 0.7f) else null,
+                        onClick = {
+                            val next = !autoDownloadSubs
+                            autoDownloadSubs = next
+                            playerPrefs.autoDownloadSubtitles = next
+                        },
+                        modifier = Modifier.focusProperties { left = leftSidebarFocus }
+                    )
+                }
+            }
+        }
+
+        // Family Safe Mode
+        item(key = "family_safe_mode") {
+            SettingsRowSection(
+                title = "Family Safe Mode",
+                subtitle = "Automatically skip marked explicit scenes, mute profanity offline using subtitles, or jump ahead with Panic Skip."
+            ) {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
                         HubGlassPill(
-                            label = "$name (${code.uppercase()})",
-                            selected = creds.preferredSubtitleLang.equals(code, ignoreCase = true),
-                            onClick = { onSelectSubtitleLang(code) },
-                            horizontalPadding = 14.dp,
-                            verticalPadding = 8.dp,
-                            modifier = if (idx == 0) {
-                                Modifier.focusProperties { left = leftSidebarFocus }
+                            label = if (familyAutoSkipExplicit) {
+                                "Auto-Skip Marked Explicit Scenes: On"
                             } else {
-                                Modifier
+                                "Auto-Skip Marked Explicit Scenes: Off"
+                            },
+                            icon = Icons.Rounded.Shield,
+                            selected = familyAutoSkipExplicit,
+                            accentBorder = if (familyAutoSkipExplicit) successColor.copy(alpha = 0.7f) else null,
+                            onClick = {
+                                val next = !familyAutoSkipExplicit
+                                familyAutoSkipExplicit = next
+                                playerPrefs.familyAutoSkipExplicit = next
+                            },
+                            modifier = Modifier.focusProperties { left = leftSidebarFocus }
+                        )
+                        HubGlassPill(
+                            label = if (familyMuteProfanity) {
+                                "Mute Profanity in Subtitles (Offline): On"
+                            } else {
+                                "Mute Profanity in Subtitles (Offline): Off"
+                            },
+                            icon = Icons.Rounded.VolumeOff,
+                            selected = familyMuteProfanity,
+                            accentBorder = if (familyMuteProfanity) successColor.copy(alpha = 0.7f) else null,
+                            onClick = {
+                                val next = !familyMuteProfanity
+                                familyMuteProfanity = next
+                                playerPrefs.familyMuteProfanity = next
                             }
                         )
+                    }
+
+                    Text(
+                        text = "Panic Skip Jump (${panicSkipSeconds}s)",
+                        color = palette.textMuted,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Medium
+                    )
+
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        PANIC_SKIP_OPTIONS.forEachIndexed { idx, seconds ->
+                            val isSelected = panicSkipSeconds == seconds
+                            HubGlassPill(
+                                label = "${seconds}s",
+                                icon = Icons.Rounded.FastForward,
+                                selected = isSelected,
+                                primary = isSelected,
+                                onClick = {
+                                    panicSkipSeconds = seconds
+                                    playerPrefs.panicSkipSeconds = seconds
+                                },
+                                horizontalPadding = 14.dp,
+                                verticalPadding = 8.dp,
+                                modifier = if (idx == 0) {
+                                    Modifier.focusProperties { left = leftSidebarFocus }
+                                } else {
+                                    Modifier
+                                }
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        // Cinema Display (24Hz Match + TV Edge Safe Margin)
+        item(key = "cinema_display") {
+            val activeMarginLabel = TV_SAFE_MARGIN_OPTIONS.firstOrNull { it.first == tvSafeAreaDp }?.second ?: "Off"
+            SettingsRowSection(
+                title = "Cinema Display",
+                subtitle = "Keep movies smooth at 24Hz cinema cadence and prevent TV edges from clipping subtitles or menus."
+            ) {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    HubGlassPill(
+                        label = if (autoFrameRateMatch) {
+                            "Match 24Hz Cinema Frame Rate: On"
+                        } else {
+                            "Match 24Hz Cinema Frame Rate: Off"
+                        },
+                        icon = Icons.Rounded.Movie,
+                        selected = autoFrameRateMatch,
+                        accentBorder = if (autoFrameRateMatch) successColor.copy(alpha = 0.7f) else null,
+                        onClick = {
+                            val next = !autoFrameRateMatch
+                            autoFrameRateMatch = next
+                            playerPrefs.autoFrameRateMatch = next
+                        },
+                        modifier = Modifier.focusProperties { left = leftSidebarFocus }
+                    )
+
+                    Text(
+                        text = "TV Edge Safe Margin · $activeMarginLabel",
+                        color = palette.textMuted,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Medium
+                    )
+
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        TV_SAFE_MARGIN_OPTIONS.forEachIndexed { idx, (dpValue, label) ->
+                            val isSelected = tvSafeAreaDp == dpValue
+                            HubGlassPill(
+                                label = label,
+                                icon = Icons.Rounded.AspectRatio,
+                                selected = isSelected,
+                                primary = isSelected,
+                                onClick = {
+                                    tvSafeAreaDp = dpValue
+                                    playerPrefs.tvSafeAreaDp = dpValue
+                                },
+                                horizontalPadding = 14.dp,
+                                verticalPadding = 8.dp,
+                                modifier = if (idx == 0) {
+                                    Modifier.focusProperties { left = leftSidebarFocus }
+                                } else {
+                                    Modifier
+                                }
+                            )
+                        }
                     }
                 }
             }
@@ -1618,7 +1809,12 @@ private fun PlaybackAppPane(
                         HubGlassPill(
                             label = "$name (${code.uppercase()})",
                             selected = creds.preferredAudioLang.equals(code, ignoreCase = true),
-                            onClick = { onSelectAudioLang(code) },
+                            onClick = {
+                                if (code in PlayerPrefs.AUDIO_LANGUAGE_CODES) {
+                                    playerPrefs.preferredAudioLanguage = code
+                                }
+                                onSelectAudioLang(code)
+                            },
                             horizontalPadding = 14.dp,
                             verticalPadding = 8.dp,
                             modifier = if (idx == 0) {
