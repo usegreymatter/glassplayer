@@ -200,9 +200,13 @@ class V78VoiceSimilarSearchTest {
             "HubSearchScreen.kt must render a living w1280 backdrop",
             searchSource.contains(""""w1280"""")
         )
+        val nonCommentSearchSource = searchSource
+            .lineSequence()
+            .filterNot { it.trimStart().startsWith("//") || it.trimStart().startsWith("*") }
+            .joinToString("\n")
         assertFalse(
             "HubSearchScreen.kt must not use expensive Modifier.blur() on Android TV",
-            searchSource.contains("Modifier.blur(")
+            nonCommentSearchSource.contains("Modifier.blur(")
         )
     }
 }
