@@ -329,7 +329,8 @@ class VoiceSessionController(
             candidates = rawResults,
             yearHint = intent.yearHint,
             animatedHint = intent.animatedHint,
-            mediaType = intent.mediaType
+            mediaType = intent.mediaType,
+            sceneQuery = intent.sceneQuery
         )
 
         return when (decision) {
@@ -643,9 +644,194 @@ class VoiceSessionController(
             return filtered
         }
 
+        private val SCENE_STOP_WORDS = setOf(
+            "the", "and", "for", "with", "from", "into", "that", "this", "they", "them",
+            "what", "when", "where", "which", "who", "why", "how", "about", "after", "before",
+            "right", "just", "then", "than", "very", "more", "some", "there", "their", "here",
+            "scene", "part", "movie", "film", "show", "episode", "moment", "clip", "one",
+            "play", "jump", "skip", "take", "goto", "goes", "going", "gets", "get", "got",
+            "meets", "meet", "met", "does", "did", "have", "has", "had", "was", "were", "are",
+            "his", "her", "him", "she", "you", "your", "our", "out", "off", "over", "down"
+        )
+
+        private data class FranchiseCueRule(
+            val cues: List<String>,
+            val titleSubstrings: List<String>
+        )
+
+        private val FRANCHISE_SCENE_CUES = listOf(
+            // Harry Potter
+            FranchiseCueRule(
+                cues = listOf("cup", "triwizard", "graveyard", "cedric", "goblet", "maze", "yule ball", "barty crouch", "moody"),
+                titleSubstrings = listOf("goblet of fire")
+            ),
+            FranchiseCueRule(
+                cues = listOf("chamber", "basilisk", "tom riddle", "fawkes", "aragog", "parseltongue", "flying car"),
+                titleSubstrings = listOf("chamber of secrets")
+            ),
+            FranchiseCueRule(
+                cues = listOf("azkaban", "dementor", "sirius", "buckbeak", "time turner", "lupin", "werewolf", "expecto patronum", "marauder", "knight bus"),
+                titleSubstrings = listOf("prisoner of azkaban")
+            ),
+            FranchiseCueRule(
+                cues = listOf("stone", "sorcerer", "philosopher", "fluffy", "mirror of erised", "sorting hat", "diagon alley", "chess", "platform 9"),
+                titleSubstrings = listOf("sorcerer s stone", "philosopher s stone")
+            ),
+            FranchiseCueRule(
+                cues = listOf("phoenix", "umbridge", "dumbledore s army", "department of mysteries", "prophecy"),
+                titleSubstrings = listOf("order of the phoenix")
+            ),
+            FranchiseCueRule(
+                cues = listOf("half blood", "slughorn", "felix felicis", "astronomy tower", "snape kills dumbledore"),
+                titleSubstrings = listOf("half blood prince")
+            ),
+            FranchiseCueRule(
+                cues = listOf("battle of hogwarts", "snape s memories", "king s cross", "nagini", "elder wand"),
+                titleSubstrings = listOf("deathly hallows part 2", "deathly hallows part ii")
+            ),
+            FranchiseCueRule(
+                cues = listOf("deathly hallows", "gringotts", "dobby dies"),
+                titleSubstrings = listOf("deathly hallows")
+            ),
+            // Lord of the Rings
+            FranchiseCueRule(
+                cues = listOf("you shall not pass", "balrog", "moria", "council of elrond", "boromir", "rivendell", "weathertop"),
+                titleSubstrings = listOf("fellowship of the ring")
+            ),
+            FranchiseCueRule(
+                cues = listOf("helm s deep", "helms deep", "isengard", "ents", "two towers"),
+                titleSubstrings = listOf("two towers")
+            ),
+            FranchiseCueRule(
+                cues = listOf("mount doom", "pelennor", "minas tirith", "shelob", "witch king", "for frodo", "black gate"),
+                titleSubstrings = listOf("return of the king")
+            ),
+            // Star Wars
+            FranchiseCueRule(
+                cues = listOf("i am your father", "hoth", "dagobah", "cloud city", "bespin", "carbonite"),
+                titleSubstrings = listOf("empire strikes back")
+            ),
+            FranchiseCueRule(
+                cues = listOf("trench run", "cantina", "alderaan", "use the force"),
+                titleSubstrings = listOf("a new hope")
+            ),
+            FranchiseCueRule(
+                cues = listOf("ewok", "endor", "jabba", "sarlacc", "speeder bike", "rancor"),
+                titleSubstrings = listOf("return of the jedi")
+            ),
+            FranchiseCueRule(
+                cues = listOf("high ground", "mustafar", "order 66", "general grievous"),
+                titleSubstrings = listOf("revenge of the sith")
+            ),
+            FranchiseCueRule(
+                cues = listOf("podrace", "podracing", "duel of the fates", "darth maul"),
+                titleSubstrings = listOf("phantom menace")
+            ),
+            // Dark Knight
+            FranchiseCueRule(
+                cues = listOf("why so serious", "joker", "pencil trick", "interrogation", "harvey dent", "two face", "ferry"),
+                titleSubstrings = listOf("the dark knight")
+            ),
+            FranchiseCueRule(
+                cues = listOf("bane", "pit", "catwoman", "stadium"),
+                titleSubstrings = listOf("dark knight rises")
+            ),
+            // Avengers
+            FranchiseCueRule(
+                cues = listOf("avengers assemble", "portals", "i am iron man", "time heist"),
+                titleSubstrings = listOf("endgame")
+            ),
+            FranchiseCueRule(
+                cues = listOf("snap", "thanos snaps", "wakanda", "titan", "i don t feel so good"),
+                titleSubstrings = listOf("infinity war")
+            )
+        )
+
+        private fun containsCuePhrase(normalizedScene: String, cue: String): Boolean {
+            if (cue.isEmpty()) return false
+            val paddedScene = " $normalizedScene "
+            return paddedScene.contains(" $cue ")
+        }
+
+        /**
+         * Deterministic franchise-scene disambiguation scorer: when TMDB returns multiple
+         * installments of a franchise for a spoken [VoiceIntent.PlayTitle] with a non-blank
+         * [sceneQuery], scores each candidate by iconic franchise-scene cues plus discriminative
+         * keyword overlap between [sceneQuery] and the candidate's `title` + `overview`.
+         *
+         * Returns the winning candidate only when it clearly outscores the runner-up; otherwise
+         * returns `null` so the user gets the normal disambiguation picker.
+         */
+        fun pickBestFranchiseMatch(
+            candidates: List<VoiceMediaCandidate>,
+            sceneQuery: String?
+        ): VoiceMediaCandidate? {
+            if (candidates.size < 2 || sceneQuery.isNullOrBlank()) return null
+            val normScene = normalizeTitle(sceneQuery)
+            if (normScene.isEmpty()) return null
+
+            val sceneTokens = normScene.split(' ')
+                .filter { it.length >= 3 && it !in SCENE_STOP_WORDS }
+                .toSet()
+
+            val normalizedTitles = candidates.map { normalizeTitle(it.title) }
+            val normalizedOverviews = candidates.map { normalizeTitle(it.overview) }
+            val titleTokenSets = normalizedTitles.map { it.split(' ').filter { t -> t.length >= 3 }.toSet() }
+            val overviewTokenSets = normalizedOverviews.map { it.split(' ').filter { t -> t.length >= 3 }.toSet() }
+
+            // Tokens present in every candidate title (e.g. "harry", "potter") are non-discriminative.
+            val commonTitleTokens = titleTokenSets.reduce { acc, set -> acc.intersect(set) }
+
+            val scored = candidates.mapIndexed { idx, candidate ->
+                val normTitle = normalizedTitles[idx]
+                val titleTokens = titleTokenSets[idx] - commonTitleTokens
+                val overviewTokens = overviewTokenSets[idx]
+
+                var score = 0
+
+                // 1. Iconic franchise-scene cue rules
+                for (rule in FRANCHISE_SCENE_CUES) {
+                    val matchedCueCount = rule.cues.count { cue -> containsCuePhrase(normScene, cue) }
+                    if (matchedCueCount > 0) {
+                        val titleMatch = rule.titleSubstrings.firstOrNull { sub ->
+                            containsCuePhrase(normTitle, sub)
+                        }
+                        if (titleMatch != null) {
+                            // Prefer more specific target titles (e.g. "deathly hallows part 2" over "deathly hallows",
+                            // and avoid matching "the dark knight" inside "the dark knight rises" unless intended)
+                            val isExactOrPrefix = normTitle == titleMatch ||
+                                !rule.titleSubstrings.any { it == "the dark knight" && normTitle.contains("rises") }
+                            if (isExactOrPrefix) {
+                                score += 100 * matchedCueCount
+                            }
+                        }
+                    }
+                }
+
+                // 2. Discriminative keyword overlap with candidate title (+25) and overview (+10)
+                for (token in sceneTokens) {
+                    if (token in titleTokens) {
+                        score += 25
+                    } else if (token in overviewTokens) {
+                        score += 10
+                    }
+                }
+
+                candidate to score
+            }.sortedWith(compareByDescending<Pair<VoiceMediaCandidate, Int>> { it.second }.thenByDescending { it.first.popularity })
+
+            val (topCandidate, topScore) = scored[0]
+            val (_, secondScore) = scored[1]
+            if (topScore <= 0) return null
+            val clearlyWins = secondScore == 0 || (topScore >= secondScore + 20 && topScore * 2 >= secondScore * 3)
+            return if (clearlyWins) topCandidate else null
+        }
+
         /**
          * TMDB Ambiguity Gate:
          * - Auto-plays when only 1 candidate matches (or explicit hints uniquely select 1).
+         * - When a non-blank [sceneQuery] clearly identifies a single franchise installment via
+         *   [pickBestFranchiseMatch], auto-plays that installment instead of forcing a manual picker.
          * - Surfaces a 2–4 candidate disambiguation strip when multiple candidates share the same
          *   normalized title (remakes/homonyms like Moana 2016 vs 2026) or when top candidates
          *   are closely competitive in popularity without an unambiguous exact-title winner.
@@ -655,7 +841,8 @@ class VoiceSessionController(
             candidates: List<VoiceMediaCandidate>,
             yearHint: Int? = null,
             animatedHint: Boolean? = null,
-            mediaType: MediaKind = MediaKind.ANY
+            mediaType: MediaKind = MediaKind.ANY,
+            sceneQuery: String? = null
         ): GateDecision {
             val baseFiltered = applyHints(candidates, yearHint, animatedHint, mediaType)
             if (baseFiltered.size == 1) return GateDecision.AutoPlay(baseFiltered.first())
@@ -676,6 +863,7 @@ class VoiceSessionController(
             // Homonym / remake collision: 2+ titles with the exact same normalized name (e.g. Moana 2016 vs 2026).
             // Only auto-pick #1 if the runner-up is an old, obscure entry (not a recent/upcoming remake).
             if (exactMatches.size >= 2) {
+                pickBestFranchiseMatch(exactMatches, sceneQuery)?.let { return GateDecision.AutoPlay(it) }
                 val sortedExact = exactMatches.sortedByDescending { it.voteCount }
                 val first = sortedExact[0]
                 val second = sortedExact[1]
@@ -692,6 +880,10 @@ class VoiceSessionController(
             if (exactMatches.size == 1) {
                 return GateDecision.AutoPlay(exactMatches.first())
             }
+
+            // Franchise + scene disambiguation: auto-pick the installment whose title/overview/iconic cues
+            // clearly match the spoken scene (e.g. "Harry Potter" + "where he gets the cup" -> Goblet of Fire).
+            pickBestFranchiseMatch(filtered, sceneQuery)?.let { return GateDecision.AutoPlay(it) }
 
             // No exact match: auto-play only if top result overwhelmingly dominates popularity
             val sorted = filtered.sortedByDescending { it.popularity }

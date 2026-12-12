@@ -975,8 +975,12 @@ class HubViewModel(context: Context) {
             _homeState.update { state ->
                 val base = state.copy(continueWatching = cw, credentials = creds)
                 if (cached != null && (cached.movies.isNotEmpty() || cached.shows.isNotEmpty())) {
-                    val cMovies = cached.movies.filterNot { isMetaHidden(it, hidden) }
-                    val cShows = cached.shows.filterNot { isMetaHidden(it, hidden) }
+                    val cMovies = cached.movies.filter {
+                        !isMetaHidden(it, hidden) && TmdbClient.isReleasedYet(null, year = it.year)
+                    }
+                    val cShows = cached.shows.filter {
+                        !isMetaHidden(it, hidden) && TmdbClient.isReleasedYet(null, year = it.year)
+                    }
                     base.copy(
                         trendingMovies = cMovies,
                         trendingShows = cShows,
@@ -1682,6 +1686,53 @@ class HubViewModel(context: Context) {
 
     // --- Manual TV Search (works with or without OpenAI key) ---
 
+    private suspend fun searchCatalogWithPersonFilmography(
+        cleanQuery: String,
+        isKids: Boolean
+    ): Pair<List<MediaItemMeta>, String?> {
+        val (directRaw, personResult) = coroutineScope {
+            val multiDeferred = async(Dispatchers.IO) {
+                tmdbClient.searchMulti(cleanQuery, kidsMode = isKids)
+            }
+            val personDeferred = async(Dispatchers.IO) {
+                runCatching {
+                    tmdbClient.searchPersonFilmography(cleanQuery, kidsMode = isKids)
+                }.onFailure { err ->
+                    if (err is CancellationException) throw err
+                }.getOrNull()
+            }
+            multiDeferred.await() to personDeferred.await()
+        }
+
+        val hidden = _hiddenKeys.value
+        val directVisible = directRaw.filterNot { isMetaHidden(it, hidden) }
+        val personCredits = personResult?.credits?.filterNot { isMetaHidden(it, hidden) }.orEmpty()
+        val extractedPersonQuery = TmdbClient.extractPersonQuery(cleanQuery)
+        val isExactPersonName = personResult != null && (
+            personResult.personName.equals(cleanQuery, ignoreCase = true) ||
+                personResult.personName.equals(extractedPersonQuery, ignoreCase = true)
+            )
+        val shouldShowPersonFilmography = personResult != null &&
+            personCredits.isNotEmpty() && (
+            TmdbClient.hasPersonIntentPhrasing(cleanQuery) ||
+                isExactPersonName ||
+                directVisible.size < 3
+            )
+
+        if (!shouldShowPersonFilmography) {
+            return directVisible to null
+        }
+
+        val merged = LinkedHashMap<String, MediaItemMeta>(personCredits.size + directVisible.size)
+        for (credit in personCredits) {
+            merged.putIfAbsent("${credit.mediaType.lowercase()}:${credit.tmdbId}", credit)
+        }
+        for (direct in directVisible) {
+            merged.putIfAbsent("${direct.mediaType.lowercase()}:${direct.tmdbId}", direct)
+        }
+        return merged.values.toList() to "${personResult!!.personName} · Filmography"
+    }
+
     fun searchManual(query: String) {
         _activeBrowseHeading.value = null
         _searchState.update { it.copy(query = query, activeChip = null, errorMessage = null) }
@@ -1695,7 +1746,11 @@ class HubViewModel(context: Context) {
             delay(320)
             _searchState.update { it.copy(isSearching = true, errorMessage = null) }
             try {
-                val results = tmdbClient.searchMulti(trimmed, kidsMode = _activeProfile.value.isKids)
+                val (results, browseHeading) = searchCatalogWithPersonFilmography(
+                    cleanQuery = trimmed,
+                    isKids = _activeProfile.value.isKids
+                )
+                _activeBrowseHeading.value = browseHeading
                 _searchState.update { it.copy(results = results, isSearching = false) }
                 // If user dictated or typed a natural-language request (e.g. "show me the hobbit
                 // movies along with lord of the rings") and literal TMDB search returned nothing,
@@ -1719,7 +1774,8 @@ class HubViewModel(context: Context) {
     /**
      * Explicit search submission (IME Search / Done on TV keyboard).
      * Routes natural-language queries straight to the OpenAI Smart Brain when an OpenAI key is configured;
-     * otherwise runs TMDB search immediately and falls back to Smart Brain if 0 results for 3+ words.
+     * otherwise runs TMDB search + actor filmography lookup in parallel and falls back to Smart Brain
+     * if 0 results for 3+ words.
      */
     fun submitSearch(query: String) {
         _activeBrowseHeading.value = null
@@ -1731,7 +1787,10 @@ class HubViewModel(context: Context) {
             return
         }
         val creds = keyStore.getCredentials()
-        if (isNaturalLanguageVoiceQuery(trimmed) && creds.hasOpenAiKey) {
+        if (isNaturalLanguageVoiceQuery(trimmed) &&
+            creds.hasOpenAiKey &&
+            !TmdbClient.hasPersonIntentPhrasing(trimmed)
+        ) {
             searchJob = scope.launch {
                 _searchState.update { it.copy(isSearching = false, errorMessage = null) }
                 processVoiceTranscript(trimmed, null)
@@ -1741,7 +1800,11 @@ class HubViewModel(context: Context) {
         searchJob = scope.launch {
             _searchState.update { it.copy(isSearching = true, errorMessage = null) }
             try {
-                val results = tmdbClient.searchMulti(trimmed, kidsMode = _activeProfile.value.isKids)
+                val (results, browseHeading) = searchCatalogWithPersonFilmography(
+                    cleanQuery = trimmed,
+                    isKids = _activeProfile.value.isKids
+                )
+                _activeBrowseHeading.value = browseHeading
                 _searchState.update { it.copy(results = results, isSearching = false) }
                 if (results.isEmpty() &&
                     creds.hasOpenAiKey &&

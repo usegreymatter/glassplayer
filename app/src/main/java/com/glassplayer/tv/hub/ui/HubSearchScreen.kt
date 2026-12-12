@@ -20,6 +20,7 @@ import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.itemsIndexed
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
@@ -33,11 +34,13 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.Offset
@@ -67,6 +70,7 @@ import coil3.compose.AsyncImage
 import com.glassplayer.tv.hub.data.MediaItemMeta
 import com.glassplayer.tv.hub.data.StreamingProvider
 import com.glassplayer.tv.hub.data.TmdbClient
+import kotlinx.coroutines.launch
 import java.util.Locale
 
 private enum class SearchBrowseMode(val label: String) {
@@ -116,6 +120,7 @@ private val SEARCH_GENRE_CHIPS = listOf(
  * Search Capsule (manual typing), dedicated glowing Voice Mic Orb, minimalist filter dock,
  * focused cinema quick-info strip, and an adaptive w500 ARGB_8888 poster grid.
  */
+@OptIn(ExperimentalComposeUiApi::class)
 @Composable
 fun HubSearchScreen(
     state: HubSearchUiState,
@@ -139,9 +144,20 @@ fun HubSearchScreen(
     val context = LocalContext.current
     val isCompact = LocalConfiguration.current.screenWidthDp < 600
     val keyboardController = LocalSoftwareKeyboardController.current
+    val coroutineScope = rememberCoroutineScope()
+    // 4 explicit vertical focus tiers for TV D-pad navigation:
+    // Tier 0: searchFieldFocus (Top Bar: Back / Search Capsule / Clear / Mic Orb)
+    // Tier 1: modeBarFocus (All | Movies | TV Shows + Genres | Services | Vibes)
+    // Tier 2: activeChipRowFocus (Horizontal chip row: selected chip or index 0)
+    // Tier 3: firstResultFocus (Poster Grid: top row idx < columns returns Up -> Tier 2)
     val searchFieldFocus = remember { FocusRequester() }
-    val firstChipFocus = remember { FocusRequester() }
+    val modeBarFocus = remember { FocusRequester() }
+    val browseModeFocus = remember { FocusRequester() }
+    val activeChipRowFocus = remember { FocusRequester() }
     val firstResultFocus = remember { FocusRequester() }
+    val genresRowState = rememberLazyListState()
+    val servicesRowState = rememberLazyListState()
+    val vibesRowState = rememberLazyListState()
     var fieldFocused by remember { mutableStateOf(false) }
     var focusResultsAfterSubmit by remember { mutableStateOf(false) }
     var selectedType by remember(initialType) { mutableStateOf(initialType) }
@@ -198,6 +214,10 @@ fun HubSearchScreen(
             state.results
         }
     }
+
+    val hasFocusableResults = state.errorMessage.isNullOrBlank() && displayedResults.isNotEmpty()
+    val modeBarDownTarget = if (isCompact) browseModeFocus else activeChipRowFocus
+    val tier2UpTarget = if (isCompact) browseModeFocus else modeBarFocus
 
     var focusedResultMeta by remember { mutableStateOf<MediaItemMeta?>(null) }
     val activePreviewMeta = remember(focusedResultMeta, displayedResults) {
@@ -296,7 +316,8 @@ fun HubSearchScreen(
             ) {
                 SearchGlassBackButton(
                     isCompact = isCompact,
-                    onClick = onBack
+                    onClick = onBack,
+                    modifier = Modifier.focusProperties { down = modeBarFocus }
                 )
 
                 val showClear = state.query.isNotEmpty() ||
@@ -389,6 +410,7 @@ fun HubSearchScreen(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .focusRequester(searchFieldFocus)
+                                .focusProperties { down = modeBarFocus }
                                 .onFocusChanged { fieldFocused = it.isFocused }
                                 .onPreviewKeyEvent { keyEvent ->
                                     if (keyEvent.type == KeyEventType.KeyDown) {
@@ -406,8 +428,7 @@ fun HubSearchScreen(
                                                 true
                                             }
                                             Key.DirectionDown -> {
-                                                runCatching { firstChipFocus.requestFocus() }
-                                                true
+                                                runCatching { modeBarFocus.requestFocus() }.isSuccess
                                             }
                                             else -> false
                                         }
@@ -435,6 +456,7 @@ fun HubSearchScreen(
                                     color = if (clearFocused) palette.focusFill else palette.borderSubtle,
                                     shape = RoundedCornerShape(999.dp)
                                 )
+                                .focusProperties { down = modeBarFocus }
                                 .onFocusChanged { clearFocused = it.isFocused }
                                 .clickable {
                                     updateSelectedType("all")
@@ -442,6 +464,7 @@ fun HubSearchScreen(
                                     activeProvider = null
                                     activeVibe = null
                                     onClearQuery()
+                                    runCatching { searchFieldFocus.requestFocus() }
                                 },
                             contentAlignment = Alignment.Center
                         ) {
@@ -459,7 +482,8 @@ fun HubSearchScreen(
                     SearchVoiceMicOrb(
                         isCompact = isCompact,
                         ambientGlowColor = ambientGlowColor,
-                        onClick = onVoiceClick
+                        onClick = onVoiceClick,
+                        modifier = Modifier.focusProperties { down = modeBarFocus }
                     )
                 }
             }
@@ -469,6 +493,7 @@ fun HubSearchScreen(
             // Minimalist Frosted Filter Dock: Tier 1 (All | Movies | TV Shows + Genres | Services | Vibes)
             val onSegmentSelect: (String) -> Unit = { nextType ->
                 updateSelectedType(nextType)
+                coroutineScope.launch { gridState.scrollToItem(0) }
                 val currentProvider = activeProvider
                 val currentVibe = activeVibe
                 val activeGenre = selectedGenre ?: if (currentProvider == null && currentVibe == null) {
@@ -506,6 +531,24 @@ fun HubSearchScreen(
                 }
             }
 
+            val segmentBarModifier = Modifier
+                .focusRequester(modeBarFocus)
+                .focusProperties {
+                    up = searchFieldFocus
+                    down = modeBarDownTarget
+                }
+                .onPreviewKeyEvent { keyEvent ->
+                    if (keyEvent.type == KeyEventType.KeyDown) {
+                        when (keyEvent.key) {
+                            Key.DirectionUp -> runCatching { searchFieldFocus.requestFocus() }.isSuccess
+                            Key.DirectionDown -> runCatching { modeBarDownTarget.requestFocus() }.isSuccess
+                            else -> false
+                        }
+                    } else {
+                        false
+                    }
+                }
+
             if (isCompact) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -515,7 +558,7 @@ fun HubSearchScreen(
                     HubMediaSegmentControl(
                         selectedType = selectedType,
                         onSelectType = onSegmentSelect,
-                        modifier = Modifier.focusRequester(firstChipFocus)
+                        modifier = segmentBarModifier
                     )
                     if (displayedResults.isNotEmpty()) {
                         Text(
@@ -530,7 +573,10 @@ fun HubSearchScreen(
                 Spacer(modifier = Modifier.height(8.dp))
                 SearchBrowseModeToggle(
                     selectedMode = browseMode,
-                    onSelectMode = { browseMode = it }
+                    onSelectMode = { browseMode = it },
+                    upFocus = modeBarFocus,
+                    downFocus = activeChipRowFocus,
+                    focusRequester = browseModeFocus
                 )
             } else {
                 Row(
@@ -545,11 +591,13 @@ fun HubSearchScreen(
                         HubMediaSegmentControl(
                             selectedType = selectedType,
                             onSelectType = onSegmentSelect,
-                            modifier = Modifier.focusRequester(firstChipFocus)
+                            modifier = segmentBarModifier
                         )
                         SearchBrowseModeToggle(
                             selectedMode = browseMode,
-                            onSelectMode = { browseMode = it }
+                            onSelectMode = { browseMode = it },
+                            upFocus = searchFieldFocus,
+                            downFocus = activeChipRowFocus
                         )
                     }
 
@@ -570,13 +618,34 @@ fun HubSearchScreen(
             // Minimalist Frosted Filter Dock: Tier 2 (Genre / Streaming Service / Mood Vibe Chips)
             when (browseMode) {
                 SearchBrowseMode.GENRES -> {
+                    val selectedGenreIdx = remember(selectedGenre, activeProvider, activeVibe, state.activeChip) {
+                        SEARCH_GENRE_CHIPS.indexOfFirst { genre ->
+                            selectedGenre?.label == genre.label ||
+                                (activeProvider == null && activeVibe == null && state.activeChip?.startsWith(genre.label, ignoreCase = true) == true)
+                        }
+                    }
+                    val genreAnchorIndex by remember(selectedGenreIdx, genresRowState) {
+                        derivedStateOf {
+                            val visible = genresRowState.layoutInfo.visibleItemsInfo
+                            when {
+                                selectedGenreIdx >= 0 && visible.any { it.index == selectedGenreIdx } -> selectedGenreIdx
+                                selectedGenreIdx == 0 && visible.isEmpty() -> 0
+                                else -> genresRowState.firstVisibleItemIndex.coerceIn(0, SEARCH_GENRE_CHIPS.lastIndex)
+                            }
+                        }
+                    }
                     LazyRow(
+                        state = genresRowState,
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         contentPadding = PaddingValues(vertical = 2.dp),
                         modifier = Modifier.fillMaxWidth()
                     ) {
-                        itemsIndexed(SEARCH_GENRE_CHIPS, key = { _, genre -> "genre_${genre.label}" }) { _, genre ->
+                        itemsIndexed(
+                            SEARCH_GENRE_CHIPS,
+                            key = { _, genre -> "genre_${genre.label}" },
+                            contentType = { _, _ -> "search_genre_chip" }
+                        ) { idx, genre ->
                             val isSelected = selectedGenre?.label == genre.label ||
                                 (activeProvider == null && activeVibe == null && state.activeChip?.startsWith(genre.label, ignoreCase = true) == true)
                             HubGlassPill(
@@ -584,6 +653,12 @@ fun HubSearchScreen(
                                 selected = isSelected,
                                 horizontalPadding = 14.dp,
                                 verticalPadding = 7.dp,
+                                modifier = Modifier
+                                    .then(if (idx == genreAnchorIndex) Modifier.focusRequester(activeChipRowFocus) else Modifier)
+                                    .focusProperties {
+                                        up = tier2UpTarget
+                                        down = if (hasFocusableResults) firstResultFocus else FocusRequester.Cancel
+                                    },
                                 onClick = {
                                     val effectiveType = if (selectedType == "all") {
                                         updateSelectedType("movie")
@@ -594,6 +669,7 @@ fun HubSearchScreen(
                                     activeProvider = null
                                     activeVibe = null
                                     selectedGenre = genre
+                                    coroutineScope.launch { gridState.scrollToItem(0) }
                                     triggerGenreBrowse(effectiveType, genre)
                                 }
                             )
@@ -602,17 +678,41 @@ fun HubSearchScreen(
                 }
 
                 SearchBrowseMode.SERVICES -> {
+                    val selectedServiceIdx = remember(activeProvider) {
+                        SEARCH_SERVICE_CHIPS.indexOfFirst { it == activeProvider }
+                    }
+                    val serviceAnchorIndex by remember(selectedServiceIdx, servicesRowState) {
+                        derivedStateOf {
+                            val visible = servicesRowState.layoutInfo.visibleItemsInfo
+                            when {
+                                selectedServiceIdx >= 0 && visible.any { it.index == selectedServiceIdx } -> selectedServiceIdx
+                                selectedServiceIdx == 0 && visible.isEmpty() -> 0
+                                else -> servicesRowState.firstVisibleItemIndex.coerceIn(0, SEARCH_SERVICE_CHIPS.lastIndex)
+                            }
+                        }
+                    }
                     LazyRow(
+                        state = servicesRowState,
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         contentPadding = PaddingValues(vertical = 2.dp),
                         modifier = Modifier.fillMaxWidth()
                     ) {
-                        itemsIndexed(SEARCH_SERVICE_CHIPS, key = { _, provider -> "service_${provider.name}" }) { _, provider ->
+                        itemsIndexed(
+                            SEARCH_SERVICE_CHIPS,
+                            key = { _, provider -> "service_${provider.name}" },
+                            contentType = { _, _ -> "search_service_chip" }
+                        ) { idx, provider ->
                             val isSelected = activeProvider == provider
                             SearchServiceChip(
                                 provider = provider,
                                 selected = isSelected,
+                                modifier = Modifier
+                                    .then(if (idx == serviceAnchorIndex) Modifier.focusRequester(activeChipRowFocus) else Modifier)
+                                    .focusProperties {
+                                        up = tier2UpTarget
+                                        down = if (hasFocusableResults) firstResultFocus else FocusRequester.Cancel
+                                    },
                                 onClick = {
                                     val effectiveType = if (selectedType == "tv") {
                                         "tv"
@@ -625,6 +725,7 @@ fun HubSearchScreen(
                                     selectedGenre = null
                                     activeVibe = null
                                     activeProvider = provider
+                                    coroutineScope.launch { gridState.scrollToItem(0) }
                                     triggerProviderBrowse(effectiveType, provider)
                                 }
                             )
@@ -633,13 +734,32 @@ fun HubSearchScreen(
                 }
 
                 SearchBrowseMode.VIBES -> {
+                    val vibeEntries = TmdbClient.DiscoveryVibe.entries
+                    val selectedVibeIdx = remember(activeVibe) {
+                        vibeEntries.indexOfFirst { it == activeVibe }
+                    }
+                    val vibeAnchorIndex by remember(selectedVibeIdx, vibesRowState) {
+                        derivedStateOf {
+                            val visible = vibesRowState.layoutInfo.visibleItemsInfo
+                            when {
+                                selectedVibeIdx >= 0 && visible.any { it.index == selectedVibeIdx } -> selectedVibeIdx
+                                selectedVibeIdx == 0 && visible.isEmpty() -> 0
+                                else -> vibesRowState.firstVisibleItemIndex.coerceIn(0, vibeEntries.lastIndex)
+                            }
+                        }
+                    }
                     LazyRow(
+                        state = vibesRowState,
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         contentPadding = PaddingValues(vertical = 2.dp),
                         modifier = Modifier.fillMaxWidth()
                     ) {
-                        itemsIndexed(TmdbClient.DiscoveryVibe.entries, key = { _, vibe -> "vibe_${vibe.name}" }) { _, vibe ->
+                        itemsIndexed(
+                            vibeEntries,
+                            key = { _, vibe -> "vibe_${vibe.name}" },
+                            contentType = { _, _ -> "search_vibe_chip" }
+                        ) { idx, vibe ->
                             val isSelected = activeVibe == vibe
                             HubGlassPill(
                                 label = vibe.label,
@@ -647,6 +767,12 @@ fun HubSearchScreen(
                                 selected = isSelected,
                                 horizontalPadding = 14.dp,
                                 verticalPadding = 7.dp,
+                                modifier = Modifier
+                                    .then(if (idx == vibeAnchorIndex) Modifier.focusRequester(activeChipRowFocus) else Modifier)
+                                    .focusProperties {
+                                        up = tier2UpTarget
+                                        down = if (hasFocusableResults) firstResultFocus else FocusRequester.Cancel
+                                    },
                                 onClick = {
                                     val effectiveType = if (selectedType == "tv") {
                                         "tv"
@@ -659,6 +785,7 @@ fun HubSearchScreen(
                                     selectedGenre = null
                                     activeProvider = null
                                     activeVibe = vibe
+                                    coroutineScope.launch { gridState.scrollToItem(0) }
                                     onBrowseByVibe?.invoke(effectiveType, vibe)
                                 }
                             )
@@ -725,6 +852,11 @@ fun HubSearchScreen(
                             horizontalContentPadDp = sidePad * 2
                         )
                         val cardHeight = cardWidth * 1.45f
+                        val firstResultAnchorIndex by remember(displayedResults.size, gridState) {
+                            derivedStateOf {
+                                gridState.firstVisibleItemIndex.coerceIn(0, (displayedResults.size - 1).coerceAtLeast(0))
+                            }
+                        }
 
                         LazyVerticalGrid(
                             state = gridState,
@@ -752,7 +884,15 @@ fun HubSearchScreen(
                                     badge = if (item.isTv) "TV" else "MOVIE",
                                     width = cardWidth,
                                     height = cardHeight,
-                                    modifier = if (idx == 0) Modifier.focusRequester(firstResultFocus) else Modifier,
+                                    modifier = Modifier
+                                        .then(if (idx == firstResultAnchorIndex) Modifier.focusRequester(firstResultFocus) else Modifier)
+                                        .then(
+                                            if (idx < columns) {
+                                                Modifier.focusProperties { up = activeChipRowFocus }
+                                            } else {
+                                                Modifier
+                                            }
+                                        ),
                                     onFocused = {
                                         focusedResultMeta = item
                                         prefetchBackdrop(context, displayedResults.getOrNull(idx + 1)?.backdropUrl("w1280"))
@@ -1214,6 +1354,9 @@ private fun SearchFocusedCinemaStrip(
 private fun SearchBrowseModeToggle(
     selectedMode: SearchBrowseMode,
     onSelectMode: (SearchBrowseMode) -> Unit,
+    upFocus: FocusRequester,
+    downFocus: FocusRequester,
+    focusRequester: FocusRequester? = null,
     modifier: Modifier = Modifier
 ) {
     val palette = hubThemePalette(LocalHubThemeMode.current)
@@ -1246,6 +1389,17 @@ private fun SearchBrowseModeToggle(
             }
             Box(
                 modifier = Modifier
+                    .then(
+                        if (focusRequester != null && isSelected) {
+                            Modifier.focusRequester(focusRequester)
+                        } else {
+                            Modifier
+                        }
+                    )
+                    .focusProperties {
+                        up = upFocus
+                        down = downFocus
+                    }
                     .clip(RoundedCornerShape(999.dp))
                     .background(bg)
                     .then(

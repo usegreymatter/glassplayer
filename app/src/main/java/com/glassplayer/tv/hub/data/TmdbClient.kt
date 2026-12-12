@@ -10,8 +10,17 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.io.IOException
 import java.net.URLEncoder
+import java.text.Normalizer
+import java.time.LocalDate
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
+
+data class PersonFilmographyResult(
+    val personId: Int,
+    val personName: String,
+    val knownForDepartment: String,
+    val credits: List<MediaItemMeta>
+)
 
 /**
  * TMDB v3 REST client backed by the shared [HubHttpClient] (HTTP/2 + transparent gzip + disk cache),
@@ -22,7 +31,8 @@ class TmdbClient(
     private val apiKeyProvider: () -> String?,
     private val baseUrl: String = BASE_URL,
     httpClient: OkHttpClient? = null,
-    cinemetaBaseUrl: String = CinemetaFallback.DEFAULT_BASE_URL
+    cinemetaBaseUrl: String = CinemetaFallback.DEFAULT_BASE_URL,
+    private val todayProvider: () -> LocalDate = { LocalDate.now() }
 ) {
     constructor(keyStore: SecureKeyStore) : this({ keyStore.getTmdbApiKey() })
 
@@ -72,12 +82,14 @@ class TmdbClient(
             "movie", "tv", "all" -> mediaType.lowercase()
             else -> "all"
         }
+        val today = todayProvider()
         if (!hasApiKey()) {
-            return@withContext if (safeType == "all") {
+            val raw = if (safeType == "all") {
                 cinemeta.trending("movie").take(15) + cinemeta.trending("tv").take(15)
             } else {
                 cinemeta.trending(safeType)
             }
+            return@withContext raw.filter { isReleasedYet(null, today = today, year = it.year) }
         }
         val safeWindow = if (timeWindow.equals("day", ignoreCase = true)) "day" else "week"
         val params = linkedMapOf("page" to page.coerceAtLeast(1).toString())
@@ -88,7 +100,9 @@ class TmdbClient(
         parseResultsArray(
             json.optJSONArray("results"),
             defaultMediaType = if (safeType == "all") null else safeType,
-            excludeAdult = kidsMode
+            excludeAdult = kidsMode,
+            excludeUnreleased = true,
+            today = today
         )
     }
 
@@ -98,8 +112,10 @@ class TmdbClient(
         kidsMode: Boolean = false
     ): List<MediaItemMeta> = withContext(Dispatchers.IO) {
         val safeType = if (mediaType.equals("tv", ignoreCase = true)) "tv" else "movie"
+        val today = todayProvider()
         if (!hasApiKey()) {
             return@withContext cinemeta.trending(safeType)
+                .filter { isReleasedYet(null, today = today, year = it.year) }
         }
         val safePage = page.coerceAtLeast(1)
         if (kidsMode && safeType == "movie") {
@@ -108,13 +124,16 @@ class TmdbClient(
                 "include_adult" to "false",
                 "certification_country" to "US",
                 "certification.lte" to "PG-13",
+                "release_date.lte" to today.toString(),
                 "page" to safePage.toString()
             )
             val json = getJson("/discover/movie", params)
             return@withContext parseResultsArray(
                 json.optJSONArray("results"),
                 defaultMediaType = "movie",
-                excludeAdult = true
+                excludeAdult = true,
+                excludeUnreleased = true,
+                today = today
             )
         }
         val params = linkedMapOf("page" to safePage.toString())
@@ -125,7 +144,9 @@ class TmdbClient(
         parseResultsArray(
             json.optJSONArray("results"),
             defaultMediaType = safeType,
-            excludeAdult = kidsMode
+            excludeAdult = kidsMode,
+            excludeUnreleased = true,
+            today = today
         )
     }
 
@@ -147,8 +168,19 @@ class TmdbClient(
         synchronized(logoCache) {
             logoCache["movie:$tmdbId"] = LogoCacheEntry(meta.logoPath)
         }
-        val rawRecs = parseResultsArray(json.optJSONObject("recommendations")?.optJSONArray("results"), "movie")
-        val rawSimilar = parseResultsArray(json.optJSONObject("similar")?.optJSONArray("results"), "movie")
+        val today = todayProvider()
+        val rawRecs = parseResultsArray(
+            json.optJSONObject("recommendations")?.optJSONArray("results"),
+            defaultMediaType = "movie",
+            excludeUnreleased = true,
+            today = today
+        )
+        val rawSimilar = parseResultsArray(
+            json.optJSONObject("similar")?.optJSONArray("results"),
+            defaultMediaType = "movie",
+            excludeUnreleased = true,
+            today = today
+        )
         val rankedRecs = rankSimilarTitles(
             source = meta,
             recommendations = rawRecs,
@@ -192,8 +224,19 @@ class TmdbClient(
         synchronized(logoCache) {
             logoCache["tv:$tmdbId"] = LogoCacheEntry(meta.logoPath)
         }
-        val rawRecs = parseResultsArray(json.optJSONObject("recommendations")?.optJSONArray("results"), "tv")
-        val rawSimilar = parseResultsArray(json.optJSONObject("similar")?.optJSONArray("results"), "tv")
+        val today = todayProvider()
+        val rawRecs = parseResultsArray(
+            json.optJSONObject("recommendations")?.optJSONArray("results"),
+            defaultMediaType = "tv",
+            excludeUnreleased = true,
+            today = today
+        )
+        val rawSimilar = parseResultsArray(
+            json.optJSONObject("similar")?.optJSONArray("results"),
+            defaultMediaType = "tv",
+            excludeUnreleased = true,
+            today = today
+        )
         val rankedRecs = rankSimilarTitles(
             source = meta,
             recommendations = rawRecs,
@@ -404,6 +447,145 @@ class TmdbClient(
         parseMultiSearchResults(json.optJSONArray("results"), excludeAdult = kidsMode)
     }
 
+    suspend fun searchPersonFilmography(
+        query: String,
+        kidsMode: Boolean = false,
+        limit: Int = 40
+    ): PersonFilmographyResult? = withContext(Dispatchers.IO) {
+        if (!hasApiKey() || limit <= 0) return@withContext null
+        val cleanPersonQuery = extractPersonQuery(query)
+        if (cleanPersonQuery.length < 2) return@withContext null
+
+        try {
+            val searchJson = getJson(
+                "/search/person",
+                linkedMapOf(
+                    "query" to cleanPersonQuery,
+                    "include_adult" to "false",
+                    "page" to "1"
+                )
+            )
+            val resultsArr = searchJson.optJSONArray("results") ?: return@withContext null
+            val normQuery = normalizePersonName(cleanPersonQuery)
+
+            var exactMatch: JSONObject? = null
+            var firstStrongMatch: JSONObject? = null
+            val maxCandidates = minOf(resultsArr.length(), 8)
+            for (i in 0 until maxCandidates) {
+                val personObj = resultsArr.optJSONObject(i) ?: continue
+                if (kidsMode && personObj.optBoolean("adult", false)) continue
+                val id = personObj.optInt("id", -1)
+                val name = personObj.optString("name", "").trim()
+                if (id <= 0 || name.isEmpty()) continue
+                if (!isStrongPersonNameMatch(cleanPersonQuery, name)) continue
+
+                if (normalizePersonName(name) == normQuery) {
+                    exactMatch = personObj
+                    break
+                }
+                if (firstStrongMatch == null) {
+                    firstStrongMatch = personObj
+                }
+            }
+
+            val chosen = exactMatch ?: firstStrongMatch ?: return@withContext null
+            val personId = chosen.optInt("id", -1)
+            val personName = chosen.optString("name", "").trim()
+            if (personId <= 0 || personName.isEmpty()) return@withContext null
+            val knownForDepartment = chosen.optString("known_for_department", "Acting")
+                .trim()
+                .ifEmpty { "Acting" }
+
+            val creditsJson = getJson("/person/$personId/combined_credits")
+            val today = todayProvider()
+            val directorIntent = isDirectorQuery(query)
+            val includeDirectorCrew = directorIntent || knownForDepartment.equals("Directing", ignoreCase = true)
+
+            data class RankedCredit(
+                val meta: MediaItemMeta,
+                val popularity: Double,
+                val voteCount: Int
+            )
+
+            val filteredMap = LinkedHashMap<String, RankedCredit>()
+            val fallbackAllMap = LinkedHashMap<String, RankedCredit>()
+
+            fun absorbArray(arr: JSONArray?, requireDirector: Boolean) {
+                if (arr == null) return
+                for (i in 0 until arr.length()) {
+                    val obj = arr.optJSONObject(i) ?: continue
+                    if (kidsMode && obj.optBoolean("adult", false)) continue
+                    if (requireDirector && !obj.optString("job").equals("Director", ignoreCase = true)) {
+                        continue
+                    }
+                    val mediaType = obj.optString("media_type").lowercase()
+                    if (mediaType != "movie" && mediaType != "tv") continue
+                    val rawDate = if (mediaType == "tv") {
+                        obj.optString("first_air_date")
+                    } else {
+                        obj.optString("release_date")
+                    }
+                    if (!isReleasedYet(rawDate, today = today)) continue
+                    val meta = parseSingleMediaResult(obj, mediaType) ?: continue
+                    if (meta.tmdbId <= 0) continue
+
+                    val key = "${meta.mediaType}:${meta.tmdbId}"
+                    val popularity = obj.optDouble("popularity", 0.0).let { if (it.isNaN()) 0.0 else it }
+                    val voteCount = obj.optInt("vote_count", 0)
+                    val ranked = RankedCredit(meta, popularity, voteCount)
+
+                    fun putIfBetter(target: LinkedHashMap<String, RankedCredit>) {
+                        val existing = target[key]
+                        if (existing == null ||
+                            ranked.popularity > existing.popularity ||
+                            (ranked.popularity == existing.popularity && ranked.voteCount > existing.voteCount)
+                        ) {
+                            target[key] = ranked
+                        }
+                    }
+
+                    putIfBetter(fallbackAllMap)
+                    if (requireDirector || !isSelfOrTalkShowCredit(obj, mediaType)) {
+                        putIfBetter(filteredMap)
+                    }
+                }
+            }
+
+            if (directorIntent) {
+                absorbArray(creditsJson.optJSONArray("crew"), requireDirector = true)
+                if (filteredMap.isEmpty() && fallbackAllMap.isEmpty()) {
+                    absorbArray(creditsJson.optJSONArray("cast"), requireDirector = false)
+                }
+            } else {
+                absorbArray(creditsJson.optJSONArray("cast"), requireDirector = false)
+                if (includeDirectorCrew) {
+                    absorbArray(creditsJson.optJSONArray("crew"), requireDirector = true)
+                }
+            }
+
+            val chosenPool = if (filteredMap.isNotEmpty()) filteredMap.values else fallbackAllMap.values
+            val credits = chosenPool
+                .sortedWith(
+                    compareByDescending<RankedCredit> { it.popularity }
+                        .thenByDescending { it.meta.rating }
+                        .thenByDescending { it.voteCount }
+                )
+                .take(limit)
+                .map { it.meta }
+
+            PersonFilmographyResult(
+                personId = personId,
+                personName = personName,
+                knownForDepartment = knownForDepartment,
+                credits = credits
+            )
+        } catch (ce: CancellationException) {
+            throw ce
+        } catch (_: Throwable) {
+            null
+        }
+    }
+
     suspend fun discoverByProvider(
         provider: StreamingProvider,
         mediaType: String = "movie",
@@ -421,8 +603,10 @@ class TmdbClient(
         kidsMode: Boolean = false
     ): List<MediaItemMeta> = withContext(Dispatchers.IO) {
         val safeType = if (mediaType.equals("tv", ignoreCase = true)) "tv" else "movie"
+        val today = todayProvider()
         if (!hasApiKey()) {
             return@withContext cinemeta.trending(safeType)
+                .filter { isReleasedYet(null, today = today, year = it.year) }
         }
         val resolvedGenres = resolveGenresParam(withGenres, genreId, genreName, safeType)
         val params = linkedMapOf(
@@ -443,19 +627,24 @@ class TmdbClient(
             params["with_original_language"] = it
         }
 
+        val todayIso = today.toString()
         if (safeType == "movie") {
             minYear?.let { params["primary_release_date.gte"] = "$it-01-01" }
             maxYear?.let { params["primary_release_date.lte"] = "$it-12-31" }
+            params["release_date.lte"] = todayIso
         } else {
             minYear?.let { params["first_air_date.gte"] = "$it-01-01" }
-            maxYear?.let { params["first_air_date.lte"] = "$it-12-31" }
+            val maxAirDate = maxYear?.let { "$it-12-31" }
+            params["first_air_date.lte"] = if (maxAirDate != null && maxAirDate < todayIso) maxAirDate else todayIso
         }
 
         val json = getJson("/discover/$safeType", params)
         val items = parseResultsArray(
             json.optJSONArray("results"),
             defaultMediaType = safeType,
-            excludeAdult = kidsMode
+            excludeAdult = kidsMode,
+            excludeUnreleased = true,
+            today = today
         )
         if (provider != StreamingProvider.ALL) {
             items.map { item ->
@@ -473,8 +662,10 @@ class TmdbClient(
         kidsMode: Boolean = false
     ): List<MediaItemMeta> = withContext(Dispatchers.IO) {
         val safeType = if (mediaType.equals("tv", ignoreCase = true)) "tv" else "movie"
+        val today = todayProvider()
         if (!hasApiKey()) {
             val items = cinemeta.trending(safeType)
+                .filter { isReleasedYet(null, today = today, year = it.year) }
             val targetGenre = GENRE_ID_TO_NAME[genreId]
             if (targetGenre != null) {
                 val keywords = buildList {
@@ -501,15 +692,22 @@ class TmdbClient(
             "include_adult" to "false",
             "page" to page.coerceAtLeast(1).toString()
         )
-        if (kidsMode && safeType == "movie") {
-            params["certification_country"] = "US"
-            params["certification.lte"] = "PG-13"
+        if (safeType == "movie") {
+            params["release_date.lte"] = today.toString()
+            if (kidsMode) {
+                params["certification_country"] = "US"
+                params["certification.lte"] = "PG-13"
+            }
+        } else {
+            params["first_air_date.lte"] = today.toString()
         }
         val json = getJson("/discover/$safeType", params)
         parseResultsArray(
             json.optJSONArray("results"),
             defaultMediaType = safeType,
-            excludeAdult = kidsMode
+            excludeAdult = kidsMode,
+            excludeUnreleased = true,
+            today = today
         )
     }
 
@@ -522,6 +720,7 @@ class TmdbClient(
     ): List<MediaItemMeta> = withContext(Dispatchers.IO) {
         val safeType = if (mediaType.equals("tv", ignoreCase = true)) "tv" else "movie"
         if (tmdbId <= 0) return@withContext emptyList()
+        val today = todayProvider()
         val effectiveSource = sourceMeta ?: MediaItemMeta(
             tmdbId = tmdbId,
             mediaType = safeType,
@@ -529,6 +728,7 @@ class TmdbClient(
         )
         if (!hasApiKey()) {
             val trending = cinemeta.trending(safeType)
+                .filter { isReleasedYet(null, today = today, year = it.year) }
             return@withContext rankSimilarTitles(
                 source = effectiveSource,
                 recommendations = trending,
@@ -539,7 +739,13 @@ class TmdbClient(
         val params = linkedMapOf("page" to safePage.toString())
         val recs = runCatching {
             val json = getJson("/$safeType/$tmdbId/recommendations", params)
-            parseResultsArray(json.optJSONArray("results"), defaultMediaType = safeType, excludeAdult = kidsMode)
+            parseResultsArray(
+                json.optJSONArray("results"),
+                defaultMediaType = safeType,
+                excludeAdult = kidsMode,
+                excludeUnreleased = true,
+                today = today
+            )
         }.getOrDefault(emptyList())
 
         val rankedRecsOnly = rankSimilarTitles(
@@ -564,22 +770,39 @@ class TmdbClient(
                 if (genreIds.isNotEmpty()) {
                     p["with_genres"] = genreIds.joinToString(",")
                 }
-                if (kidsMode && safeType == "movie") {
-                    p["certification_country"] = "US"
-                    p["certification.lte"] = "PG-13"
+                if (safeType == "movie") {
+                    p["release_date.lte"] = today.toString()
+                    if (kidsMode) {
+                        p["certification_country"] = "US"
+                        p["certification.lte"] = "PG-13"
+                    }
+                } else {
+                    p["first_air_date.lte"] = today.toString()
                 }
                 return p
             }
 
             val primary = runCatching {
                 val json = getJson("/discover/$safeType", buildDiscoverParams(topGenreIds))
-                parseResultsArray(json.optJSONArray("results"), defaultMediaType = safeType, excludeAdult = kidsMode)
+                parseResultsArray(
+                    json.optJSONArray("results"),
+                    defaultMediaType = safeType,
+                    excludeAdult = kidsMode,
+                    excludeUnreleased = true,
+                    today = today
+                )
             }.getOrDefault(emptyList())
 
             if (primary.size < 5 && topGenreIds.size > 1) {
                 val broadened = runCatching {
                     val json = getJson("/discover/$safeType", buildDiscoverParams(listOf(topGenreIds.first())))
-                    parseResultsArray(json.optJSONArray("results"), defaultMediaType = safeType, excludeAdult = kidsMode)
+                    parseResultsArray(
+                        json.optJSONArray("results"),
+                        defaultMediaType = safeType,
+                        excludeAdult = kidsMode,
+                        excludeUnreleased = true,
+                        today = today
+                    )
                 }.getOrDefault(emptyList())
                 (primary + broadened).distinctBy { it.tmdbId }
             } else {
@@ -604,8 +827,10 @@ class TmdbClient(
         kidsMode: Boolean = false
     ): List<MediaItemMeta> = withContext(Dispatchers.IO) {
         val safeType = if (mediaType.equals("tv", ignoreCase = true)) "tv" else "movie"
+        val today = todayProvider()
         if (!hasApiKey()) {
             val fallback = cinemeta.trending(safeType)
+                .filter { isReleasedYet(null, today = today, year = it.year) }
             val filtered = fallback.filter { it.rating >= (vibe.minRating - 0.5) }
             return@withContext filtered.ifEmpty { fallback }
         }
@@ -618,6 +843,7 @@ class TmdbClient(
         )
         vibe.maxVotes?.let { params["vote_count.lte"] = it.toString() }
         if (safeType == "movie") {
+            params["release_date.lte"] = today.toString()
             vibe.maxRuntimeMin?.let { params["with_runtime.lte"] = it.toString() }
             vibe.movieGenres?.let { params["with_genres"] = it }
             if (kidsMode) {
@@ -625,13 +851,16 @@ class TmdbClient(
                 params["certification.lte"] = "PG-13"
             }
         } else {
+            params["first_air_date.lte"] = today.toString()
             vibe.tvGenres?.let { params["with_genres"] = it }
         }
         val json = getJson("/discover/$safeType", params)
         parseResultsArray(
             json.optJSONArray("results"),
             defaultMediaType = safeType,
-            excludeAdult = kidsMode
+            excludeAdult = kidsMode,
+            excludeUnreleased = true,
+            today = today
         )
     }
 
@@ -811,10 +1040,12 @@ class TmdbClient(
         return dedup.values.toList()
     }
 
-    private fun parseResultsArray(
+    internal fun parseResultsArray(
         arr: JSONArray?,
         defaultMediaType: String?,
-        excludeAdult: Boolean = false
+        excludeAdult: Boolean = false,
+        excludeUnreleased: Boolean = false,
+        today: LocalDate = todayProvider()
     ): List<MediaItemMeta> {
         if (arr == null) return emptyList()
         return buildList(arr.length()) {
@@ -823,6 +1054,14 @@ class TmdbClient(
                 if (excludeAdult && obj.optBoolean("adult", false)) continue
                 val mediaType = (defaultMediaType ?: obj.optString("media_type")).lowercase()
                 if (mediaType != "movie" && mediaType != "tv") continue
+                if (excludeUnreleased) {
+                    val rawDate = if (mediaType == "tv") {
+                        obj.optString("first_air_date")
+                    } else {
+                        obj.optString("release_date")
+                    }
+                    if (!isReleasedYet(rawDate, today = today)) continue
+                }
                 parseSingleMediaResult(obj, mediaType)?.let { add(it) }
             }
         }
@@ -1043,6 +1282,176 @@ class TmdbClient(
         private const val MAX_CACHE_ENTRIES = 128
         private const val MAX_LOGO_CACHE_ENTRIES = 128
         private const val MAX_RESPONSE_BYTES = 4L * 1024L * 1024L
+
+        private val PERSON_LEADING_SEARCH_VERB_REGEX = Regex(
+            """^(?:show me|find me|give me|search for|look up|find|search|list|all)\s+""",
+            RegexOption.IGNORE_CASE
+        )
+        private val PERSON_LEADING_INTENT_REGEX = Regex(
+            """^(?:(?:all\s+)?(?:(?:movies|films|shows|tv\s+shows|series|titles)\s+(?:with|starring|featuring|directed\s+by|acted\s+by|by|from))|(?:filmography\s+(?:of|for))|(?:directed\s+by|starring|featuring|acted\s+by))\s+""",
+            RegexOption.IGNORE_CASE
+        )
+        private val PERSON_TRAILING_INTENT_REGEX = Regex(
+            """(?:'s|\u2019s)?\s+(?:best\s+|top\s+|all\s+)?(?:movies\s+and\s+shows|movies\s*&\s*shows|tv\s+shows|movies|films|shows|series|filmography)[.?!,;:]*$""",
+            RegexOption.IGNORE_CASE
+        )
+        private val DIRECTOR_INTENT_REGEX = Regex(
+            """\b(?:directed\s+by|director|films\s+by|movies\s+by)\b""",
+            RegexOption.IGNORE_CASE
+        )
+        private val WHITESPACE_COLLAPSE_REGEX = Regex("""\s+""")
+        private val NON_ALNUM_REGEX = Regex("""[^a-z0-9\s]""")
+        private val DIACRITICS_REGEX = Regex("""\p{InCombiningDiacriticalMarks}+""")
+
+        private const val TMDB_GENRE_TALK = 10767
+        private const val TMDB_GENRE_NEWS = 10763
+
+        /**
+         * Strips actor/director intent prefixes and suffixes cleanly from a raw query
+         * (e.g. `"movies with Tom Cruise"` -> `"Tom Cruise"`, `"films starring Leonardo DiCaprio"` -> `"Leonardo DiCaprio"`,
+         * `"Tom Cruise movies"` -> `"Tom Cruise"`, `"shows with Cillian Murphy"` -> `"Cillian Murphy"`,
+         * `"directed by Christopher Nolan"` -> `"Christopher Nolan"`).
+         */
+        fun extractPersonQuery(raw: String): String {
+            var current = raw.trim()
+                .replace(Regex("""[?!,;:]+$"""), "")
+                .replace(WHITESPACE_COLLAPSE_REGEX, " ")
+                .trim()
+            if (current.isEmpty()) return ""
+
+            // Strip optional leading voice/search verbs ("show me ", "find me ", "all ", etc.)
+            // ONLY if followed by an actor/director phrase or already clean.
+            val withoutVerb = PERSON_LEADING_SEARCH_VERB_REGEX.replaceFirst(current, "").trim()
+            if (withoutVerb.isNotEmpty() &&
+                (PERSON_LEADING_INTENT_REGEX.containsMatchIn(withoutVerb) ||
+                    PERSON_TRAILING_INTENT_REGEX.containsMatchIn(withoutVerb))
+            ) {
+                current = withoutVerb
+            }
+
+            val afterLeading = PERSON_LEADING_INTENT_REGEX.replaceFirst(current, "").trim()
+            if (afterLeading.isNotEmpty()) {
+                current = afterLeading
+            }
+
+            val afterTrailing = PERSON_TRAILING_INTENT_REGEX.replaceFirst(current, "").trim()
+            if (afterTrailing.isNotEmpty()) {
+                current = afterTrailing
+            }
+
+            return current.trim().replace(Regex("""[?!,;:]+$"""), "").trim()
+        }
+
+        /**
+         * Returns `true` when [raw] explicitly contains actor or director filmography phrasing
+         * (e.g. `"movies with Tom Cruise"`, `"Tom Cruise movies"`, `"directed by Christopher Nolan"`).
+         */
+        fun hasPersonIntentPhrasing(raw: String): Boolean {
+            val trimmed = raw.trim().replace(WHITESPACE_COLLAPSE_REGEX, " ")
+            if (trimmed.isEmpty()) return false
+            val withoutVerb = PERSON_LEADING_SEARCH_VERB_REGEX.replaceFirst(trimmed, "").trim()
+            return PERSON_LEADING_INTENT_REGEX.containsMatchIn(trimmed) ||
+                PERSON_TRAILING_INTENT_REGEX.containsMatchIn(trimmed) ||
+                PERSON_LEADING_INTENT_REGEX.containsMatchIn(withoutVerb) ||
+                PERSON_TRAILING_INTENT_REGEX.containsMatchIn(withoutVerb)
+        }
+
+        /**
+         * Returns `true` when [raw] specifically asks for titles directed by a person.
+         */
+        fun isDirectorQuery(raw: String): Boolean = DIRECTOR_INTENT_REGEX.containsMatchIn(raw)
+
+        /**
+         * Returns `true` only when [candidateName] is a strong match for [query]:
+         * exact match, startsWith (length >= 3), or every query token appears in the person's name.
+         * Prevents normal movie titles like `"Interstellar"` or `"The Batman"` from accidentally
+         * matching an unrelated extra.
+         */
+        fun isStrongPersonNameMatch(query: String, candidateName: String): Boolean {
+            val normQuery = normalizePersonName(query)
+            val normCand = normalizePersonName(candidateName)
+            if (normQuery.length < 2 || normCand.isEmpty()) return false
+            if (normCand == normQuery) return true
+            if (normQuery.length >= 3 && normCand.startsWith(normQuery)) return true
+
+            val queryTokens = normQuery.split(' ').filter { it.isNotEmpty() }
+            val candTokens = normCand.split(' ').filter { it.isNotEmpty() }
+            if (queryTokens.isEmpty() || candTokens.isEmpty()) return false
+            return queryTokens.all { qt ->
+                candTokens.any { ct -> ct == qt || (qt.length >= 3 && ct.startsWith(qt)) }
+            }
+        }
+
+        internal fun normalizePersonName(raw: String): String {
+            val decomposed = Normalizer.normalize(raw.trim(), Normalizer.Form.NFD)
+            val withoutAccents = DIACRITICS_REGEX.replace(decomposed, "")
+            return NON_ALNUM_REGEX.replace(withoutAccents.lowercase(), " ")
+                .replace(WHITESPACE_COLLAPSE_REGEX, " ")
+                .trim()
+        }
+
+        internal fun isSelfOrTalkShowCredit(obj: JSONObject, mediaType: String): Boolean {
+            val genreIds = obj.optJSONArray("genre_ids")
+            if (genreIds != null) {
+                for (i in 0 until genreIds.length()) {
+                    val gid = genreIds.optInt(i, -1)
+                    if (gid == TMDB_GENRE_TALK || gid == TMDB_GENRE_NEWS) {
+                        return true
+                    }
+                }
+            }
+            val character = obj.optString("character", "").trim().lowercase()
+            if (character.isNotEmpty() && character != "null") {
+                if (character == "self" ||
+                    character == "himself" ||
+                    character == "herself" ||
+                    character == "themselves" ||
+                    character == "guest" ||
+                    character.startsWith("self ") ||
+                    character.startsWith("self-") ||
+                    character.startsWith("self(") ||
+                    character.startsWith("himself ") ||
+                    character.startsWith("himself-") ||
+                    character.startsWith("himself(") ||
+                    character.startsWith("herself ") ||
+                    character.startsWith("herself-") ||
+                    character.startsWith("herself(")
+                ) {
+                    return true
+                }
+            }
+            return false
+        }
+
+        /**
+         * Returns `true` if a title with the given TMDB ISO `release_date` / `first_air_date`
+         * (`YYYY-MM-DD`) has been released on or before [today].
+         *
+         * Unreleased future dates (e.g. *Avengers: Doomsday* `2026-12-18` before Dec 18, 2026)
+         * return `false`. If [releaseDate] is blank or unparseable, falls back to checking a
+         * 4-digit leading year or [year] against `today.year` (future year -> `false`,
+         * missing/past/current year -> `true`).
+         */
+        fun isReleasedYet(
+            releaseDate: String?,
+            today: LocalDate = LocalDate.now(),
+            year: Int? = null
+        ): Boolean {
+            val clean = releaseDate?.trim()?.takeIf {
+                it.isNotEmpty() && !it.equals("null", ignoreCase = true)
+            }
+            if (clean != null) {
+                val parsed = runCatching { LocalDate.parse(clean) }.getOrNull()
+                if (parsed != null) {
+                    return !parsed.isAfter(today)
+                }
+            }
+            val fallbackYear = clean?.take(4)?.toIntOrNull() ?: year
+            if (fallbackYear != null && fallbackYear > today.year) {
+                return false
+            }
+            return true
+        }
 
         fun selectBestLogoPath(logosArray: JSONArray?): String? {
             if (logosArray == null || logosArray.length() == 0) return null

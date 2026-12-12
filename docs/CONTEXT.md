@@ -32,16 +32,16 @@ app/src/main/java/com/glassplayer/tv/
 ├── PlayerRuntimeEffects.kt        # Auto-audio/subtitle track selection, Family Skip runner, launch overlay
 ├── PlayerEngine.kt                # Engine interface, PlayerUiState, EngineHandoff, SkipSegment
 ├── Media3Engine.kt                # Primary 4K HDR10/HDR10+ ExoPlayer engine (500ms start, 12s/6s RAM-safe back-buffer)
-├── MpvEngine.kt                   # Fallback libmpv engine (0.4s cache-pause-wait, 24MiB/16MiB back-buffer, MPVLib singleton)
+├── MpvEngine.kt                   # Fallback libmpv engine (0.4s cache-pause-wait, 24MiB/16MiB back-buffer, MPVLib singleton, recoverVideoSurface watchdog)
 ├── AudioSyncHelper.kt             # Audio route detection & 2-tap lip-sync calibration
 ├── DialogueBoostAudioProcessor.kt # Media3 PCM +6 dB dialogue boost
 ├── MkvProbe.kt                    # Ranged-HTTP EBML MKV chapter/title prober
 ├── MinimalGlassOverlay.kt         # Player HUD, scrubbing, touch gestures + touchscreen haptics, Soft-HDR subs, TV safe area
-├── PlayerSheets.kt                # Modular player sheets (Subtitles, Audio Sync, Sources, Chapters, Cast, Settings)
+├── PlayerSheets.kt                # VisionOS frosted player sheets + 1-click Quick Fix (Subtitles, Audio Sync, Sources, Chapters, Cast, Settings)
 ├── PlayerPrefs.kt                 # SharedPreferences for playback, subs, family skip, UI
-├── hub/data/                      # Network clients, stores, ranker, SharedFormatters, LAN server + LanConfigHtmlPages, updater
-├── hub/ui/                        # Compose TV/Mobile screens (800ms read-only CW warmup, One-Sheet-of-Glass transitions), Spatial Stage, HubTheme, modular HubViewModel
-└── hub/voice/                     # Local + OpenAI voice commands, VAD, SceneJumpResolver
+├── hub/data/                      # Network clients (unreleased filter, Smart Similar, Actor/Director filmography), stores, ranker, SharedFormatters, LAN server, updater
+├── hub/ui/                        # VisionOS Compose TV/Mobile screens (Spatial Stage default + infinite decks, 4-tier Search D-pad focus, frosted Settings), HubTheme, modular HubViewModel
+└── hub/voice/                     # Local + OpenAI voice commands, franchise-scene disambiguation, actor filmography routing, VAD, SceneJumpResolver
 app/src/test/java/com/glassplayer/tv/  # Pure-JVM JUnit 4 unit & red-team invariant tests
 ```
 

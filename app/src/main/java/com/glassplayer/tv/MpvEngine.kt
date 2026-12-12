@@ -40,7 +40,9 @@ class MpvEngine(
     private var hasLoadedFile = false
     @Volatile private var fileLoadedSuccessfully = false
     @Volatile private var currentSurface: Surface? = null
-    private var pendingSurfaceSize: Pair<Int, Int>? = null
+    @Volatile private var pendingSurface: Surface? = null
+    @Volatile private var pendingSurfaceSize: Pair<Int, Int>? = null
+    @Volatile private var pendingSeekSec: Double? = null
     @Volatile private var pendingAudioDelaySec: Double? = null
     private var lastPosUpdateMs: Long = 0L
     @Volatile private var detectedFrameRate: Float = 0f
@@ -104,24 +106,37 @@ class MpvEngine(
     override fun attachSurface(surface: Surface) {
         if (released) return
         currentSurface = surface
-        if (isInitialized) {
-            synchronized(mpvLock) {
-                if (released || !isInitialized) return
+        var shouldStartInit = false
+        synchronized(mpvLock) {
+            if (released) return
+            if (isInitialized) {
+                pendingSurface = null
                 MPVLib.attachSurface(surface)
-                MPVLib.setOptionString("vo", "gpu")
+                runCatching { MPVLib.setPropertyString("vo", "gpu") }
+                pendingSurfaceSize?.let { (w, h) ->
+                    runCatching { MPVLib.setPropertyString("android-surface-size", "${w}x$h") }
+                }
+            } else {
+                // Always store pendingSurface so initMpv() attaches it right after MPVLib.init()
+                pendingSurface = surface
+                if (!initStarted) {
+                    initStarted = true
+                    shouldStartInit = true
+                }
             }
+        }
+        if (isInitialized) {
             if (detectedFrameRate > 0f) {
                 applyCinemaFrameRate(detectedFrameRate)
             }
             return
         }
-        if (initStarted) return
-        initStarted = true
+        if (!shouldStartInit) return
         mainScope.launch {
             val (fontsDir, caBundle) = prepDeferred.await()
-            val activeSurface = currentSurface
-            if (released || activeSurface == null || !activeSurface.isValid) {
-                initStarted = false
+            val activeSurface = (pendingSurface ?: currentSurface)?.takeIf { it.isValid }
+            if (released || activeSurface == null) {
+                synchronized(mpvLock) { initStarted = false }
                 return@launch
             }
             initMpv(activeSurface, fontsDir, caBundle)
@@ -239,7 +254,13 @@ class MpvEngine(
                 }
 
                 MPVLib.init()
-                MPVLib.attachSurface(surface)
+                val targetSurface = (pendingSurface ?: currentSurface ?: surface).takeIf { it.isValid } ?: surface
+                pendingSurface = null
+                MPVLib.attachSurface(targetSurface)
+                runCatching { MPVLib.setPropertyString("vo", "gpu") }
+                pendingSurfaceSize?.let { (w, h) ->
+                    runCatching { MPVLib.setPropertyString("android-surface-size", "${w}x$h") }
+                }
                 MPVLib.addObserver(this)
 
                 listOf(
@@ -267,7 +288,6 @@ class MpvEngine(
 
                 isInitialized = true
 
-                pendingSurfaceSize?.let { (w, h) -> setProp("android-surface-size", "${w}x$h") }
                 applyAspect(_state.value.aspectMode)
 
                 if (request.url.isNotBlank() && !hasLoadedFile) {
@@ -306,20 +326,45 @@ class MpvEngine(
     override fun onSurfaceSizeChanged(width: Int, height: Int) {
         if (width <= 0 || height <= 0) return
         pendingSurfaceSize = width to height
-        if (!isInitialized) return
-        setProp("android-surface-size", "${width}x$height")
+        synchronized(mpvLock) {
+            if (released || !isInitialized) return
+            setProp("android-surface-size", "${width}x$height")
+        }
     }
 
     override fun detachSurface() {
         resetSurfaceFrameRate(currentSurface)
         lastAppliedFps = 0f
         currentSurface = null
-        if (!isInitialized) return
-        try {
-            MPVLib.setOptionString("vo", "null")
-            MPVLib.detachSurface()
-        } catch (e: Exception) {
-            Log.w(TAG, "detachSurface warning", e)
+        pendingSurface = null
+        synchronized(mpvLock) {
+            if (released || !isInitialized) return
+            try {
+                MPVLib.setPropertyString("vo", "null")
+                MPVLib.detachSurface()
+            } catch (e: Exception) {
+                Log.w(TAG, "detachSurface warning", e)
+            }
+        }
+    }
+
+    /**
+     * Silent black-screen watchdog recovery: tears down any wedged EGL window surface (`vo=null` +
+     * detach) and re-attaches the live Surface with `vo=gpu` + `android-surface-size`.
+     */
+    fun recoverVideoSurface(): Boolean {
+        val surface = currentSurface?.takeIf { it.isValid } ?: return false
+        return synchronized(mpvLock) {
+            if (released || !isInitialized) return@synchronized false
+            Log.w(TAG, "Black-screen watchdog: re-attaching surface and re-applying vo=gpu")
+            runCatching { MPVLib.setPropertyString("vo", "null") }
+            runCatching { MPVLib.detachSurface() }
+            runCatching { MPVLib.attachSurface(surface) }
+            runCatching { MPVLib.setPropertyString("vo", "gpu") }
+            pendingSurfaceSize?.let { (w, h) ->
+                runCatching { MPVLib.setPropertyString("android-surface-size", "${w}x$h") }
+            }
+            true
         }
     }
 
@@ -339,10 +384,17 @@ class MpvEngine(
     }
 
     override fun seekAbsolute(seconds: Double) {
-        if (!isInitialized) return
-        val durSec = _state.value.durationSec
-        val clamped = if (durSec > 0.0) seconds.coerceIn(0.0, durSec) else seconds.coerceAtLeast(0.0)
-        MPVLib.command(arrayOf("seek", clamped.toString(), "absolute+keyframes"))
+        val safeSec = seconds.coerceAtLeast(0.0)
+        synchronized(mpvLock) {
+            if (released) return
+            if (!isInitialized || !fileLoadedSuccessfully) {
+                pendingSeekSec = safeSec
+                return
+            }
+            val durSec = _state.value.durationSec
+            val clamped = if (durSec > 0.0) safeSec.coerceIn(0.0, durSec) else safeSec
+            MPVLib.command(arrayOf("seek", clamped.toString(), "absolute+keyframes"))
+        }
     }
 
     override fun selectAudioTrack(trackId: Int) {
@@ -740,6 +792,8 @@ class MpvEngine(
         resetSurfaceFrameRate(currentSurface)
         lastAppliedFps = 0f
         currentSurface = null
+        pendingSurface = null
+        pendingSeekSec = null
         synchronized(mpvLock) {
             if (!nativeCreated && !isInitialized) return
             isInitialized = false
@@ -762,15 +816,22 @@ class MpvEngine(
                 MPVLib.MPV_EVENT_FILE_LOADED -> {
                     fileLoadedSuccessfully = true
                     _state.update { it.copy(isBuffering = false, errorMessage = null) }
-                    // 1-shot resume safety net: if an HTTP/MKV container ignored the initial `start` option
-                    // and loaded near 00:00, force-seek back to the saved resume position immediately.
-                    val targetResumeMs = startHandoff.positionMs
-                    if (targetResumeMs > 15_000L) {
-                        val curSec = runCatching { MPVLib.getPropertyDouble("time-pos") ?: 0.0 }.getOrDefault(0.0)
-                        val durSec = runCatching { MPVLib.getPropertyDouble("duration") ?: 0.0 }.getOrDefault(0.0)
-                        val targetSec = targetResumeMs / 1000.0
-                        if (curSec < 5.0 && (durSec <= 0.0 || targetSec < durSec - 5.0)) {
-                            runCatching { MPVLib.command(arrayOf("seek", targetSec.toString(), "absolute")) }
+                    // Apply any seek queued while MPV was initializing (e.g. voice scene jump),
+                    // otherwise run the 1-shot resume safety net if the container ignored `start`.
+                    val queuedSeekSec = pendingSeekSec
+                    pendingSeekSec = null
+                    val durSec = runCatching { MPVLib.getPropertyDouble("duration") ?: 0.0 }.getOrDefault(0.0)
+                    if (queuedSeekSec != null) {
+                        val clamped = if (durSec > 0.0) queuedSeekSec.coerceIn(0.0, durSec) else queuedSeekSec.coerceAtLeast(0.0)
+                        runCatching { MPVLib.command(arrayOf("seek", clamped.toString(), "absolute+keyframes")) }
+                    } else {
+                        val targetResumeMs = startHandoff.positionMs
+                        if (targetResumeMs > 15_000L) {
+                            val curSec = runCatching { MPVLib.getPropertyDouble("time-pos") ?: 0.0 }.getOrDefault(0.0)
+                            val targetSec = targetResumeMs / 1000.0
+                            if (curSec < 5.0 && (durSec <= 0.0 || targetSec < durSec - 5.0)) {
+                                runCatching { MPVLib.command(arrayOf("seek", targetSec.toString(), "absolute")) }
+                            }
                         }
                     }
                     val subAddFlag = if (startHandoff.subtitlesOff) "cached" else "auto"

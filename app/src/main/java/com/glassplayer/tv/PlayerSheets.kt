@@ -26,9 +26,13 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.AutoFixHigh
 import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.GraphicEq
+import androidx.compose.material.icons.rounded.HighQuality
 import androidx.compose.material.icons.rounded.Person
+import androidx.compose.material.icons.rounded.SwapHoriz
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
@@ -38,7 +42,10 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -115,14 +122,27 @@ internal fun BoxScope.TapToSyncSubtitlesModal(
     ) {
         val cue = tapSyncCue
         if (cue != null) {
+            val modalShape = RoundedCornerShape(24.dp)
+            val modalBorder = Brush.verticalGradient(
+                listOf(
+                    accent.copy(alpha = 0.70f),
+                    Color.White.copy(alpha = 0.14f)
+                )
+            )
             Column(
                 modifier = Modifier
-                    .widthIn(max = 380.dp)
+                    .widthIn(max = 400.dp)
                     .fillMaxWidth(0.92f)
-                    .clip(RoundedCornerShape(20.dp))
-                    .background(Color(0xEB0E1016))
-                    .border(1.5.dp, accent.copy(alpha = 0.65f), RoundedCornerShape(20.dp))
-                    .padding(22.dp),
+                    .shadow(
+                        elevation = 24.dp,
+                        shape = modalShape,
+                        ambientColor = Color.Black.copy(alpha = 0.55f),
+                        spotColor = Color.Black.copy(alpha = 0.65f)
+                    )
+                    .clip(modalShape)
+                    .background(Color(0xE60D1119))
+                    .border(1.5.dp, modalBorder, modalShape)
+                    .padding(24.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 Text(
@@ -278,15 +298,28 @@ internal fun BoxScope.PlayerActiveSheetHost(
                 end = if (isCompactWidth) 12.dp else 52.dp
             )
     ) {
+        val sheetShape = RoundedCornerShape(24.dp)
+        val sheetSpecularBorder = Brush.verticalGradient(
+            listOf(
+                Color.White.copy(alpha = 0.24f),
+                Color.White.copy(alpha = 0.06f)
+            )
+        )
         Box(
             modifier = Modifier
-                .widthIn(max = 380.dp)
+                .widthIn(max = 400.dp)
                 .fillMaxWidth(0.92f)
-                .heightIn(max = 460.dp)
-                .clip(RoundedCornerShape(20.dp))
-                .background(Color(0xE80D0F14))
-                .border(1.dp, accent.copy(alpha = 0.34f), RoundedCornerShape(20.dp))
-                .padding(22.dp)
+                .heightIn(max = 480.dp)
+                .shadow(
+                    elevation = 24.dp,
+                    shape = sheetShape,
+                    ambientColor = Color.Black.copy(alpha = 0.55f),
+                    spotColor = Color.Black.copy(alpha = 0.65f)
+                )
+                .clip(sheetShape)
+                .background(Color(0xE60D1119))
+                .border(1.dp, sheetSpecularBorder, sheetShape)
+                .padding(24.dp)
         ) {
             when (activeSheet) {
                 ActiveSheet.SUBTITLES -> SubtitlesSheetContent(
@@ -380,7 +413,9 @@ internal fun BoxScope.PlayerActiveSheetHost(
                 )
                 ActiveSheet.SETTINGS -> PlayerSettingsSheetContent(
                     state = state,
+                    accent = accent,
                     sheetFocusIndex = sheetFocusIndex,
+                    availableSourcesCount = availableSources.size,
                     sleepTimerMode = sleepTimerMode,
                     sleepTimerRemainingMs = sleepTimerRemainingMs,
                     onSetSheetFocusIndex = onSetSheetFocusIndex,
@@ -388,6 +423,7 @@ internal fun BoxScope.PlayerActiveSheetHost(
                     onSetSleepTimer = onSetSleepTimer,
                     onCycleSetting = onCycleSetting,
                     onSubDelayChanged = onSubDelayChanged,
+                    onShowToast = onShowToast,
                     onBumpHud = onBumpHud
                 )
                 ActiveSheet.LANGUAGES -> LanguageFilterSheetContent(
@@ -430,7 +466,10 @@ private fun SubtitlesSheetContent(
     onBumpHud: () -> Unit
 ) {
     Column {
-        Text("Subtitles", color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
+        GlassSheetHeader(
+            title = "Subtitles",
+            subtitle = "Pick a language, adjust timing, or search online"
+        )
         Spacer(modifier = Modifier.height(14.dp))
         GlassSheetList(focusIndex = sheetFocusIndex) {
             item(key = "sub-off") {
@@ -520,17 +559,25 @@ private fun SubtitlesSheetContent(
             if (onTranslateSubtitlesAvailable) {
                 item(key = "sub-ai-translate") {
                     val rowFocused = sheetFocusIndex == subAiTranslateRowIdx
+                    val aiRowShape = RoundedCornerShape(14.dp)
+                    val aiRowBorder = if (rowFocused) {
+                        Modifier.border(1.5.dp, Color.White, aiRowShape)
+                    } else {
+                        Modifier.border(
+                            width = 1.dp,
+                            brush = Brush.verticalGradient(
+                                listOf(Color.White.copy(alpha = 0.14f), Color.White.copy(alpha = 0.04f))
+                            ),
+                            shape = aiRowShape
+                        )
+                    }
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .clip(RoundedCornerShape(12.dp))
-                            .background(if (rowFocused) Color(0x33FFFFFF) else Color(0x14FFFFFF))
-                            .border(
-                                width = if (rowFocused) 1.5.dp else 1.dp,
-                                color = if (rowFocused) Color.White else Color(0x22FFFFFF),
-                                shape = RoundedCornerShape(12.dp)
-                            )
-                            .padding(horizontal = 14.dp, vertical = 11.dp),
+                            .clip(aiRowShape)
+                            .background(if (rowFocused) Color(0x38FFFFFF) else Color(0x12FFFFFF))
+                            .then(aiRowBorder)
+                            .padding(horizontal = 14.dp, vertical = 12.dp),
                         verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         Row(
@@ -612,7 +659,10 @@ private fun OnlineSubtitlesSheetContent(
         onlineSubLangIndex.coerceIn(0, ONLINE_SUB_LANG_OPTIONS.lastIndex)
     ]
     Column {
-        Text("Online Subtitles", color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
+        GlassSheetHeader(
+            title = "Online Subtitles",
+            subtitle = "Download and apply subtitles without leaving playback"
+        )
         Spacer(modifier = Modifier.height(14.dp))
         GlassSheetList(focusIndex = sheetFocusIndex) {
             item(key = "online-sub-lang-filter") {
@@ -719,12 +769,10 @@ private fun AudioSyncSheetContent(
     onBumpHud: () -> Unit
 ) {
     Column {
-        Text("Audio & Sync", color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
-        Spacer(modifier = Modifier.height(6.dp))
-        Text(
-            text = "Sync: ${formatPlainAudioSync(state.audioDelaySec)}",
-            color = if (abs(state.audioDelaySec) > 0.005) Color(0xFF93C5FD) else Color.White.copy(alpha = 0.6f),
-            fontSize = 12.sp
+        GlassSheetHeader(
+            title = "Audio & Sync",
+            subtitle = "Sync: ${formatPlainAudioSync(state.audioDelaySec)}",
+            subtitleColor = if (abs(state.audioDelaySec) > 0.005) Color(0xFF93C5FD) else Color.White.copy(alpha = 0.62f)
         )
         if (audioOutputBadge.isNotBlank()) {
             Spacer(modifier = Modifier.height(8.dp))
@@ -775,15 +823,16 @@ private fun AudioSyncSheetContent(
                 val rowFocused = sheetFocusIndex == rowIdx
                 when (row) {
                     is AudioSheetRow.ActiveExternalBanner -> {
+                        val extBannerShape = RoundedCornerShape(14.dp)
                         Column(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .clip(RoundedCornerShape(12.dp))
+                                .clip(extBannerShape)
                                 .background(if (rowFocused) Color(0x3D4ADE80) else Color(0x2422C55E))
                                 .border(
                                     width = if (rowFocused) 1.5.dp else 1.dp,
                                     color = if (rowFocused) Color(0xFF86EFAC) else Color(0x664ADE80),
-                                    shape = RoundedCornerShape(12.dp)
+                                    shape = extBannerShape
                                 )
                                 .clickable {
                                     onSetSheetFocusIndex(rowIdx)
@@ -791,7 +840,7 @@ private fun AudioSyncSheetContent(
                                     onShowToast("Restored original audio")
                                     onBumpHud()
                                 }
-                                .padding(horizontal = 14.dp, vertical = 11.dp),
+                                .padding(horizontal = 14.dp, vertical = 12.dp),
                             verticalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
                             Text(
@@ -868,17 +917,25 @@ private fun AudioSyncSheetContent(
                         )
                     }
                     AudioSheetRow.QuickPresets -> {
+                        val presetRowShape = RoundedCornerShape(14.dp)
+                        val presetRowBorder = if (rowFocused) {
+                            Modifier.border(1.5.dp, Color.White, presetRowShape)
+                        } else {
+                            Modifier.border(
+                                width = 1.dp,
+                                brush = Brush.verticalGradient(
+                                    listOf(Color.White.copy(alpha = 0.14f), Color.White.copy(alpha = 0.04f))
+                                ),
+                                shape = presetRowShape
+                            )
+                        }
                         Column(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .clip(RoundedCornerShape(12.dp))
-                                .background(if (rowFocused) Color(0x33FFFFFF) else Color(0x14FFFFFF))
-                                .border(
-                                    width = if (rowFocused) 1.5.dp else 1.dp,
-                                    color = if (rowFocused) Color.White else Color(0x22FFFFFF),
-                                    shape = RoundedCornerShape(12.dp)
-                                )
-                                .padding(horizontal = 14.dp, vertical = 10.dp),
+                                .clip(presetRowShape)
+                                .background(if (rowFocused) Color(0x38FFFFFF) else Color(0x12FFFFFF))
+                                .then(presetRowBorder)
+                                .padding(horizontal = 14.dp, vertical = 12.dp),
                             verticalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
                             Text(
@@ -1034,7 +1091,10 @@ private fun SourcesSheetContent(
     onBumpHud: () -> Unit
 ) {
     Column {
-        Text("Switch Source", color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
+        GlassSheetHeader(
+            title = "Switch Source",
+            subtitle = "Pick a faster, sharper, or more reliable stream"
+        )
         Spacer(modifier = Modifier.height(14.dp))
         GlassSheetList(focusIndex = sheetFocusIndex) {
             itemsIndexed(
@@ -1077,16 +1137,13 @@ private fun ChaptersSheetContent(
     onBumpHud: () -> Unit
 ) {
     Column {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Text("Chapters", color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
-            if (state.chapters.isEmpty() && aiChapters.isNotEmpty()) {
-                GlassBadge(text = "AI")
-            }
-        }
+        GlassSheetHeader(
+            title = "Chapters",
+            subtitle = "Jump straight to any scene",
+            trailing = if (state.chapters.isEmpty() && aiChapters.isNotEmpty()) {
+                { GlassBadge(text = "AI") }
+            } else null
+        )
         Spacer(modifier = Modifier.height(14.dp))
         when {
             resolvedChapters.isNotEmpty() -> {
@@ -1164,14 +1221,11 @@ private fun CastSheetContent(
     val density = LocalDensity.current
     val avatarPx = with(density) { 44.dp.roundToPx().coerceAtLeast(1) }
     Column {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Text("Cast", color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
-            GlassBadge(text = "X-RAY")
-        }
+        GlassSheetHeader(
+            title = "Cast",
+            subtitle = "Actors featured in this title",
+            trailing = { GlassBadge(text = "X-RAY") }
+        )
         Spacer(modifier = Modifier.height(14.dp))
         GlassSheetList(focusIndex = sheetFocusIndex) {
             itemsIndexed(
@@ -1191,21 +1245,29 @@ private fun CastSheetContent(
                             .build()
                     }
                 }
+                val castRowShape = RoundedCornerShape(14.dp)
+                val castRowBorder = if (focused) {
+                    Modifier.border(1.5.dp, Color.White, castRowShape)
+                } else {
+                    Modifier.border(
+                        width = 1.dp,
+                        brush = Brush.verticalGradient(
+                            listOf(Color.White.copy(alpha = 0.14f), Color.White.copy(alpha = 0.04f))
+                        ),
+                        shape = castRowShape
+                    )
+                }
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .clip(RoundedCornerShape(12.dp))
-                        .background(if (focused) Color(0x33FFFFFF) else Color(0x14FFFFFF))
-                        .border(
-                            width = if (focused) 1.5.dp else 1.dp,
-                            color = if (focused) Color.White else Color(0x22FFFFFF),
-                            shape = RoundedCornerShape(12.dp)
-                        )
+                        .clip(castRowShape)
+                        .background(if (focused) Color(0x38FFFFFF) else Color(0x12FFFFFF))
+                        .then(castRowBorder)
                         .clickable {
                             onSetSheetFocusIndex(idx)
                             onBumpHud()
                         }
-                        .padding(horizontal = 12.dp, vertical = 10.dp),
+                        .padding(horizontal = 14.dp, vertical = 11.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
@@ -1261,7 +1323,9 @@ private fun CastSheetContent(
 @Composable
 private fun PlayerSettingsSheetContent(
     state: PlayerUiState,
+    accent: Color,
     sheetFocusIndex: Int,
+    availableSourcesCount: Int,
     sleepTimerMode: SleepTimerMode,
     sleepTimerRemainingMs: Long?,
     onSetSheetFocusIndex: (Int) -> Unit,
@@ -1269,12 +1333,108 @@ private fun PlayerSettingsSheetContent(
     onSetSleepTimer: ((SleepTimerMode) -> Unit)?,
     onCycleSetting: (PlayerSetting) -> Unit,
     onSubDelayChanged: ((Double) -> Unit)?,
+    onShowToast: (String) -> Unit,
     onBumpHud: () -> Unit
 ) {
+    val quickFixCardShape = RoundedCornerShape(16.dp)
+    val quickFixBorder = Brush.verticalGradient(
+        listOf(
+            accent.copy(alpha = 0.42f),
+            Color.White.copy(alpha = 0.08f)
+        )
+    )
     Column {
-        Text("Player Settings", color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
+        GlassSheetHeader(
+            title = "Player Settings",
+            subtitle = "Quick playback fixes, picture, audio & comfort controls"
+        )
         Spacer(modifier = Modifier.height(14.dp))
-        GlassSheetList(focusIndex = sheetFocusIndex) {
+        GlassSheetList(
+            focusIndex = if (sheetFocusIndex == 0) 0 else sheetFocusIndex + 2
+        ) {
+            item(key = "settings-quick-fix") {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(quickFixCardShape)
+                        .background(Color(0x1EFFFFFF))
+                        .border(1.dp, quickFixBorder, quickFixCardShape)
+                        .padding(14.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.AutoFixHigh,
+                            contentDescription = null,
+                            tint = accent,
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Column {
+                            Text(
+                                text = "Quick Fix",
+                                color = Color.White,
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                            Text(
+                                text = "If video or audio has issues, fix it in 1 click",
+                                color = Color.White.copy(alpha = 0.65f),
+                                fontSize = 11.sp
+                            )
+                        }
+                    }
+
+                    QuickFixActionRow(
+                        icon = Icons.Rounded.SwapHoriz,
+                        title = "Switch Video Engine",
+                        subtitle = "Fix black screen or stuttering · ${engineLabel(state.engineName)}",
+                        accent = accent,
+                        onClick = {
+                            onCycleSetting(PlayerSetting.ENGINE)
+                            onBumpHud()
+                        }
+                    )
+                    QuickFixActionRow(
+                        icon = Icons.Rounded.HighQuality,
+                        title = "Try Another Version",
+                        subtitle = "Switch to a faster or sharper stream",
+                        accent = accent,
+                        onClick = {
+                            if (availableSourcesCount > 0) {
+                                onSetSheetFocusIndex(0)
+                                onSetActiveSheet(ActiveSheet.SOURCES)
+                            } else {
+                                onShowToast("No alternate versions available for this stream")
+                            }
+                            onBumpHud()
+                        }
+                    )
+                    QuickFixActionRow(
+                        icon = Icons.Rounded.GraphicEq,
+                        title = "Fix Audio Delay",
+                        subtitle = "Line up voices with lips",
+                        accent = accent,
+                        onClick = {
+                            onSetSheetFocusIndex(0)
+                            onSetActiveSheet(ActiveSheet.AUDIO)
+                            onBumpHud()
+                        }
+                    )
+                }
+            }
+            item(key = "settings-all-header") {
+                Text(
+                    text = "ALL SETTINGS",
+                    color = Color.White.copy(alpha = 0.50f),
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    letterSpacing = 1.1.sp,
+                    modifier = Modifier.padding(top = 6.dp, start = 4.dp)
+                )
+            }
             itemsIndexed(
                 items = state.supportedSettings,
                 key = { _, setting -> "setting-${setting.name}" }
@@ -1359,7 +1519,10 @@ private fun LanguageFilterSheetContent(
     onBumpHud: () -> Unit
 ) {
     Column {
-        Text("Language Filter", color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
+        GlassSheetHeader(
+            title = "Language Filter",
+            subtitle = "Choose which audio and subtitle languages appear"
+        )
         Spacer(modifier = Modifier.height(14.dp))
         GlassSheetList(focusIndex = sheetFocusIndex) {
             item(key = "lang-all") {
@@ -1409,6 +1572,107 @@ internal fun GlassSheetList(focusIndex: Int, content: LazyListScope.() -> Unit) 
 }
 
 @Composable
+private fun GlassSheetHeader(
+    title: String,
+    subtitle: String? = null,
+    subtitleColor: Color = Color.White.copy(alpha = 0.62f),
+    trailing: (@Composable () -> Unit)? = null
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                text = title,
+                color = Color.White,
+                fontSize = 19.sp,
+                fontWeight = FontWeight.SemiBold,
+                letterSpacing = (-0.2).sp
+            )
+            trailing?.invoke()
+        }
+        if (!subtitle.isNullOrBlank()) {
+            Text(
+                text = subtitle,
+                color = subtitleColor,
+                fontSize = 12.sp,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+    }
+}
+
+@Composable
+private fun QuickFixActionRow(
+    icon: ImageVector,
+    title: String,
+    subtitle: String,
+    accent: Color,
+    onClick: () -> Unit
+) {
+    val rowShape = RoundedCornerShape(14.dp)
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(rowShape)
+            .background(Color(0x1CFFFFFF))
+            .border(
+                width = 1.dp,
+                brush = Brush.verticalGradient(
+                    listOf(Color.White.copy(alpha = 0.18f), Color.White.copy(alpha = 0.05f))
+                ),
+                shape = rowShape
+            )
+            .clickable(onClick = onClick)
+            .padding(horizontal = 12.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        Box(
+            modifier = Modifier
+                .size(30.dp)
+                .clip(RoundedCornerShape(9.dp))
+                .background(accent.copy(alpha = 0.18f))
+                .border(1.dp, accent.copy(alpha = 0.35f), RoundedCornerShape(9.dp)),
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                tint = Color.White,
+                modifier = Modifier.size(16.dp)
+            )
+        }
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = title,
+                color = Color.White,
+                fontSize = 13.sp,
+                fontWeight = FontWeight.SemiBold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            Text(
+                text = subtitle,
+                color = Color.White.copy(alpha = 0.68f),
+                fontSize = 11.sp,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+        Icon(
+            imageVector = Icons.Rounded.ChevronRight,
+            contentDescription = null,
+            tint = Color.White.copy(alpha = 0.55f),
+            modifier = Modifier.size(16.dp)
+        )
+    }
+}
+
+@Composable
 internal fun GlassSheetRow(
     title: String,
     subtitle: String,
@@ -1417,18 +1681,35 @@ internal fun GlassSheetRow(
     badges: List<String> = emptyList(),
     onClick: (() -> Unit)? = null
 ) {
+    val rowShape = RoundedCornerShape(14.dp)
+    val rowBorderModifier = if (focused) {
+        Modifier.border(1.5.dp, Color.White, rowShape)
+    } else {
+        Modifier.border(
+            width = 1.dp,
+            brush = Brush.verticalGradient(
+                listOf(
+                    Color.White.copy(alpha = if (selected) 0.24f else 0.14f),
+                    Color.White.copy(alpha = 0.04f)
+                )
+            ),
+            shape = rowShape
+        )
+    }
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(12.dp))
-            .background(if (focused) Color(0x33FFFFFF) else Color(0x14FFFFFF))
-            .border(
-                width = if (focused) 1.5.dp else 1.dp,
-                color = if (focused) Color.White else Color(0x22FFFFFF),
-                shape = RoundedCornerShape(12.dp)
+            .clip(rowShape)
+            .background(
+                when {
+                    focused -> Color(0x38FFFFFF)
+                    selected -> Color(0x20FFFFFF)
+                    else -> Color(0x12FFFFFF)
+                }
             )
+            .then(rowBorderModifier)
             .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
-            .padding(horizontal = 14.dp, vertical = 11.dp),
+            .padding(horizontal = 14.dp, vertical = 12.dp),
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically
     ) {

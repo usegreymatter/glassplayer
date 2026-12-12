@@ -25,14 +25,26 @@ import android.view.SurfaceView
 import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.graphics.ColorUtils
 import androidx.core.view.WindowCompat
@@ -138,7 +150,10 @@ class MainActivity : ComponentActivity() {
             return
         }
         pendingSourceSwitchHandoff = null
-        activeEngine?.release()
+        activeEngine?.let { old ->
+            old.detachSurface()
+            old.release()
+        }
         activeEngine = null
         renderIntent(intent)
     }
@@ -461,6 +476,7 @@ class MainActivity : ComponentActivity() {
         }
         var engineToast by remember { mutableStateOf<String?>(null) }
         var engineToastNonce by remember { mutableIntStateOf(0) }
+        var isEngineSwitching by remember(request) { mutableStateOf(false) }
         var sleepTimerMode by remember { mutableStateOf(SleepTimerMode.OFF) }
         var sleepTimerRemainingMs by remember { mutableStateOf<Long?>(null) }
         var sleepTimerTriggered by remember { mutableStateOf(false) }
@@ -475,11 +491,16 @@ class MainActivity : ComponentActivity() {
         }
         var isMergingExternalAudio by remember(request) { mutableStateOf(false) }
 
-        // Releases the running engine first (libmpv is a process singleton), then starts the other one
+        // Detaches the old engine's surface and releases it first (preventing MediaCodec/libmpv
+        // native Surface contention and MPVLib singleton races), then starts the target engine
         // at the same position with the same speed and track languages.
         fun switchEngine(kind: String, handoff: EngineHandoff, toast: String) {
             android.util.Log.i("GlassPlayerEngine", "Switching to $kind at ${handoff.positionMs} ms ($handoff)")
-            activeEngine?.release()
+            isEngineSwitching = true
+            activeEngine?.let { old ->
+                old.detachSurface()
+                old.release()
+            }
             activeEngine = null
             session = EngineSession(session.id + 1, kind, handoff)
             engineToast = toast
@@ -488,9 +509,13 @@ class MainActivity : ComponentActivity() {
 
         val engine: PlayerEngine = remember(session) {
             val s = session
-            // Release any prior engine BEFORE creating a new one so two MpvEngine instances never
-            // race on the process-wide MPVLib singleton during key(session) hot-swaps or next-episode.
-            activeEngine?.release()
+            // Detach surface & release any prior engine BEFORE creating a new one so MediaCodec
+            // never holds the native Surface while libmpv calls eglCreateWindowSurface, and two
+            // MpvEngine instances never race on the process-wide MPVLib singleton.
+            activeEngine?.let { old ->
+                old.detachSurface()
+                old.release()
+            }
             activeEngine = null
             when (s.kind) {
                 ENGINE_MPV -> MpvEngine(applicationContext, request, s.handoff)
@@ -523,6 +548,12 @@ class MainActivity : ComponentActivity() {
         }
 
         val uiState by engine.state.collectAsState()
+
+        LaunchedEffect(engine, uiState.videoWidth, uiState.errorMessage, uiState.hasEnded) {
+            if (isEngineSwitching && (uiState.videoWidth > 0 || !uiState.errorMessage.isNullOrBlank() || uiState.hasEnded)) {
+                isEngineSwitching = false
+            }
+        }
 
         LaunchedEffect(engine, uiState.audioTracks, uiState.isBuffering) {
             if (engine.engineName == ENGINE_MPV) {
@@ -980,11 +1011,12 @@ class MainActivity : ComponentActivity() {
             }
         }
 
-        // Apply scene jump seeks triggered by VoiceOverlay / SceneJumpResolver
+        // Apply scene jump seeks natively on the active engine (Media3 or MPV) without forcing an engine switch
         LaunchedEffect(pendingSceneSeekSec) {
             val sec = pendingSceneSeekSec ?: return@LaunchedEffect
-            engine.seekAbsolute(sec)
-            engine.setPaused(false)
+            val targetEngine = activeEngine ?: engine
+            targetEngine.seekAbsolute(sec)
+            targetEngine.setPaused(false)
             onConsumeSceneSeek()
         }
 
@@ -1062,6 +1094,38 @@ class MainActivity : ComponentActivity() {
             }
         }
 
+        // 6-second silent MPV black-screen watchdog: if MPV is actively playing (!isPaused)
+        // with videoWidth == 0 for 6s after start/switch, automatically re-apply vo=gpu and
+        // re-attach the live Surface so the viewer is never stuck on a black screen.
+        LaunchedEffect(engine, uiState.isPaused, uiState.videoWidth, uiState.errorMessage, uiState.hasEnded) {
+            val mpv = engine as? MpvEngine ?: return@LaunchedEffect
+            if (uiState.isPaused || uiState.videoWidth > 0 || !uiState.errorMessage.isNullOrBlank() || uiState.hasEnded) {
+                return@LaunchedEffect
+            }
+            delay(6_000L)
+            val after6s = mpv.state.value
+            if (!after6s.isPaused && after6s.videoWidth == 0 && after6s.errorMessage.isNullOrBlank() && !after6s.hasEnded) {
+                val recovered = mpv.recoverVideoSurface()
+                if (!recovered) {
+                    val liveView = surfaceView
+                    val liveSurface = liveView?.holder?.surface?.takeIf { it.isValid }
+                    if (liveSurface != null) {
+                        val w = liveView.width
+                        val h = liveView.height
+                        if (w > 0 && h > 0) mpv.onSurfaceSizeChanged(w, h)
+                        mpv.attachSurface(liveSurface)
+                    }
+                }
+                android.util.Log.w("GlassPlayerMPV", "6s black-screen watchdog triggered surface recovery (recovered=$recovered)")
+                delay(4_000L)
+                val after10s = mpv.state.value
+                if (!after10s.isPaused && after10s.videoWidth == 0 && after10s.errorMessage.isNullOrBlank() && !after10s.hasEnded) {
+                    engineToast = "Video output recovering — switch engine in Settings if screen stays black"
+                    engineToastNonce++
+                }
+            }
+        }
+
         BoxWithConstraints(
             modifier = Modifier
                 .fillMaxSize()
@@ -1076,13 +1140,17 @@ class MainActivity : ComponentActivity() {
                     ?.let { (w, h) -> Modifier.requiredSize(w.dp, h.dp) } ?: Modifier.fillMaxSize()
             } else Modifier.fillMaxSize()
 
-            key(engine) {
+            key(session.id, engine) {
                 AndroidView(
                     modifier = videoModifier,
                     factory = { ctx ->
                         SurfaceView(ctx).also { surfaceView = it }.apply {
                             holder.addCallback(object : SurfaceHolder.Callback {
                                 override fun surfaceCreated(holder: SurfaceHolder) {
+                                    val frame = holder.surfaceFrame
+                                    if (frame != null && frame.width() > 0 && frame.height() > 0) {
+                                        engine.onSurfaceSizeChanged(frame.width(), frame.height())
+                                    }
                                     engine.attachSurface(holder.surface)
                                 }
                                 override fun surfaceChanged(holder: SurfaceHolder, format: Int, width: Int, height: Int) {
@@ -1094,6 +1162,10 @@ class MainActivity : ComponentActivity() {
                                 }
                             })
                         }
+                    },
+                    onRelease = { view ->
+                        engine.detachSurface()
+                        if (surfaceView === view) surfaceView = null
                     }
                 )
             }
@@ -1119,12 +1191,64 @@ class MainActivity : ComponentActivity() {
                 }
             }
             TheatricalLaunchOverlay(
-                visible = uiState.isBuffering && uiState.videoWidth == 0 && uiState.errorMessage.isNullOrBlank(),
+                visible = !isEngineSwitching && uiState.isBuffering && uiState.videoWidth == 0 && uiState.errorMessage.isNullOrBlank(),
                 backdropUrl = hubSession?.meta?.backdropUrl("w780"),
                 title = launchTitle,
                 episodeSubtitle = launchEpisodeSubtitle,
                 modifier = Modifier.fillMaxSize()
             )
+
+            // Seamless cinema transition veil covering split-second Media3 <-> MPV surface swaps
+            // until the new engine renders its first video frame (videoWidth > 0).
+            AnimatedVisibility(
+                visible = isEngineSwitching && uiState.videoWidth == 0 && uiState.errorMessage.isNullOrBlank(),
+                enter = fadeIn(animationSpec = tween(220)),
+                exit = fadeOut(animationSpec = tween(220)),
+                modifier = Modifier.fillMaxSize()
+            ) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(
+                            Brush.radialGradient(
+                                colors = listOf(Color(0xE6101520), Color(0xF506080C))
+                            )
+                        ),
+                    contentAlignment = Alignment.Center
+                ) {
+                    val pillShape = RoundedCornerShape(999.dp)
+                    Row(
+                        modifier = Modifier
+                            .clip(pillShape)
+                            .background(Color(0xCC121722))
+                            .border(
+                                width = 1.dp,
+                                brush = Brush.verticalGradient(
+                                    colors = listOf(
+                                        Color.White.copy(alpha = 0.24f),
+                                        Color.White.copy(alpha = 0.06f)
+                                    )
+                                ),
+                                shape = pillShape
+                            )
+                            .padding(horizontal = 20.dp, vertical = 11.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(14.dp),
+                            strokeWidth = 1.8.dp,
+                            color = Color.White.copy(alpha = 0.88f)
+                        )
+                        Text(
+                            text = "Optimizing playback…",
+                            color = Color.White.copy(alpha = 0.92f),
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.Medium
+                        )
+                    }
+                }
+            }
 
             MinimalGlassOverlay(
                 state = uiState,
@@ -1451,7 +1575,10 @@ class MainActivity : ComponentActivity() {
     override fun onDestroy() {
         activeHubVoiceLauncher = null
         pendingSourceSwitchHandoff = null
-        activeEngine?.release()
+        activeEngine?.let { old ->
+            old.detachSurface()
+            old.release()
+        }
         activeEngine = null
         samplerThread.quitSafely()
         super.onDestroy()

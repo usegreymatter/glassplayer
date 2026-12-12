@@ -9,9 +9,9 @@
 | If your task touches… | Read first |
 |---|---|
 | System architecture, data flow, or parallel swarm ownership | [docs/CONTEXT.md](docs/CONTEXT.md) |
-| Media3 / MPV engines, `EngineHandoff`, PiP, 24Hz frame-rate, `MinimalGlassOverlay`, scrubbing, touch gestures, Family Skip runner, auto-subs, resume guards | [docs/icm/playback-and-hud.md](docs/icm/playback-and-hud.md) |
-| TMDB, Real-Debrid, `StreamRanker`, `SubtitleDownloadClient`, `IntroDbClient`, `FamilySkipEngine`, `WatchProgressStore`, `PlayerPrefs`, `SecureKeyStore`, `LanConfigServer` + `LanConfigHtmlPages`, `AppUpdateChecker` | [docs/icm/hub-and-data.md](docs/icm/hub-and-data.md) |
-| Compose TV/Mobile Hub UI, `HubViewModel` (core + `Playback`/`VoiceAndAi`/`SocialAndOps`), `HubTheme`, Spatial Stage, Search, Detail (`+ HubDetailSections`), Settings (`+ HubSettingsPlaybackPane`), 0-byte scroll, Daylight Paper, `<600dp` phone layout, D-pad focus | [docs/icm/ui-and-navigation.md](docs/icm/ui-and-navigation.md) |
+| Media3 / MPV engines, `EngineHandoff` + seamless switch veil, `PlayerSheets` Quick Fix, PiP, 24Hz frame-rate, `MinimalGlassOverlay`, scrubbing, touch gestures, Family Skip runner, auto-subs, resume guards | [docs/icm/playback-and-hud.md](docs/icm/playback-and-hud.md) |
+| TMDB (unreleased filter, Smart Similar, Actor/Director filmography, Vibes), Real-Debrid, `StreamRanker`, `SubtitleDownloadClient`, `IntroDbClient`, `FamilySkipEngine`, `WatchProgressStore`, `PlayerPrefs`, `SecureKeyStore`, `LanConfigServer` + `LanConfigHtmlPages`, `AppUpdateChecker` | [docs/icm/hub-and-data.md](docs/icm/hub-and-data.md) |
+| Compose TV/Mobile Hub UI, `HubViewModel` (core + `Playback`/`VoiceAndAi`/`SocialAndOps`), `HubTheme`, Spatial Stage (default + infinite decks), 4-tier Search focus, Detail (`+ HubDetailSections`), VisionOS Settings (`+ HubSettingsPlaybackPane`), Voice/Star key + franchise-scene disambiguation, 0-byte scroll, Daylight Paper, `<600dp` phone layout | [docs/icm/ui-and-navigation.md](docs/icm/ui-and-navigation.md) |
 | Clean-Shell policy, LAN QR auth/CSRF/Slowloris, APK signing/redirect/size checks, ZIP-slip guards, GitHub Actions CI & release runbook | [docs/icm/security-and-ci.md](docs/icm/security-and-ci.md) |
 
 ## Quick CodeGraph Commands

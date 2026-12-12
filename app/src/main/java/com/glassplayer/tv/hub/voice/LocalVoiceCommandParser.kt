@@ -28,6 +28,18 @@ object LocalVoiceCommandParser {
 
     private val WHITESPACE_REGEX = Regex("\\s+")
     private val TRAILING_PUNCT_REGEX = Regex("[.!?,;:]+$")
+    private val ACTOR_LEADING_PHRASE_REGEX = Regex(
+        """^(?:(?:all\s+)?(?:(?:movies|films|shows|tv\s+shows|series|titles)\s+(?:with|starring|featuring|directed\s+by|acted\s+by|by|from))|(?:filmography\s+(?:of|for))|(?:directed\s+by|starring|featuring|acted\s+by))\s+""",
+        RegexOption.IGNORE_CASE
+    )
+    private val ACTOR_TRAILING_PHRASE_REGEX = Regex(
+        """(?:'s|\u2019s)?\s+(?:best\s+|top\s+|all\s+)?(?:movies\s+and\s+shows|movies\s*&\s*shows|tv\s+shows|movies|films|shows|series|filmography)$""",
+        RegexOption.IGNORE_CASE
+    )
+    private val WHAT_MOVIES_IS_IN_REGEX = Regex(
+        """^what\s+(?:movies|films|shows|tv\s+shows|series)\s+(?:is|was|has|did)\s+(.+?)\s+(?:in|star\s+in|starred\s+in|direct|directed|make|made)$""",
+        RegexOption.IGNORE_CASE
+    )
 
     private val NUMBER_WORDS: Map<String, Int> = mapOf(
         "a" to 1,
@@ -131,7 +143,7 @@ object LocalVoiceCommandParser {
                 return LocalVoiceCommand.OpenSearch
         }
 
-        // 3. Free Tier 1 mode (no OpenAI key): play/watch -> PlayTitle, anything else -> SearchQuery
+        // 3. Free Tier 1 mode (no OpenAI key): play/watch -> PlayTitle (unless actor filmography query), anything else -> SearchQuery
         if (!hasOpenAiKey) {
             val playPrefix = when {
                 norm.startsWith("play ") -> 5
@@ -141,6 +153,10 @@ object LocalVoiceCommandParser {
             if (playPrefix > 0) {
                 val stripped = trimmedOriginal.drop(playPrefix).trim()
                 if (stripped.isNotEmpty()) {
+                    if (isActorFilmographyQuery(stripped)) {
+                        val cleaned = extractSearchQuery(stripped)
+                        return LocalVoiceCommand.SearchQuery(cleaned.ifEmpty { stripped })
+                    }
                     return LocalVoiceCommand.PlayTitle(stripped)
                 }
             }
@@ -153,9 +169,24 @@ object LocalVoiceCommandParser {
     }
 
     /**
-     * Strips trailing punctuation and common voice search/play prefixes ("play ", "watch ",
-     * "search for ", "search ", "find me ", "find ", "show me ", "look up ") so raw spoken
-     * transcripts always map cleanly to a movie or show search query.
+     * Returns `true` when [raw] uses explicit actor/director filmography phrasing
+     * (e.g. `"movies with Tom Cruise"`, `"films starring Cillian Murphy"`, `"Tom Cruise movies"`).
+     */
+    fun isActorFilmographyQuery(raw: String): Boolean {
+        val cleaned = raw.trim().replace(TRAILING_PUNCT_REGEX, "").replace(WHITESPACE_REGEX, " ").trim()
+        if (cleaned.isEmpty()) return false
+        return ACTOR_LEADING_PHRASE_REGEX.containsMatchIn(cleaned) ||
+            ACTOR_TRAILING_PHRASE_REGEX.containsMatchIn(cleaned) ||
+            WHAT_MOVIES_IS_IN_REGEX.matches(cleaned)
+    }
+
+    /**
+     * Strips trailing punctuation, common voice search/play prefixes ("play ", "watch ",
+     * "search for ", "search ", "find me ", "find ", "show me ", "give me ", "look up "),
+     * and actor/director filmography phrasing ("movies with Tom Cruise" -> "Tom Cruise",
+     * "films starring Cillian Murphy" -> "Cillian Murphy", "Tom Cruise movies" -> "Tom Cruise",
+     * "directed by Christopher Nolan" -> "Christopher Nolan") so raw spoken transcripts always
+     * map cleanly to a movie, show, or actor filmography search query.
      */
     fun extractSearchQuery(transcript: String): String {
         val trimmedOriginal = transcript.trim().replace(TRAILING_PUNCT_REGEX, "").trim()
@@ -167,16 +198,29 @@ object LocalVoiceCommandParser {
             norm.startsWith("find me ") -> 8
             norm.startsWith("find ") -> 5
             norm.startsWith("show me ") -> 8
+            norm.startsWith("give me ") -> 8
             norm.startsWith("look up ") -> 8
+            norm.startsWith("list ") -> 5
             norm.startsWith("play ") -> 5
             norm.startsWith("watch ") -> 6
             else -> 0
         }
-        return if (prefixLen > 0) {
+        val afterPrefix = if (prefixLen > 0) {
             trimmedOriginal.drop(prefixLen).trim().ifEmpty { trimmedOriginal }
         } else {
             trimmedOriginal
         }
+
+        val normalizedSpaces = afterPrefix.replace(WHITESPACE_REGEX, " ").trim()
+        WHAT_MOVIES_IS_IN_REGEX.matchEntire(normalizedSpaces)?.groupValues?.getOrNull(1)?.trim()
+            ?.takeIf { it.isNotEmpty() }
+            ?.let { return it }
+
+        val afterActorPrefix = ACTOR_LEADING_PHRASE_REGEX.replaceFirst(normalizedSpaces, "").trim()
+            .ifEmpty { normalizedSpaces }
+        val afterActorSuffix = ACTOR_TRAILING_PHRASE_REGEX.replaceFirst(afterActorPrefix, "").trim()
+            .ifEmpty { afterActorPrefix }
+        return afterActorSuffix
     }
 
     private fun parseSeekRelative(norm: String): LocalVoiceCommand.SeekRelative? {

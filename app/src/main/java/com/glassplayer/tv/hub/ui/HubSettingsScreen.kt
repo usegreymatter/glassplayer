@@ -20,10 +20,14 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.key.Key
@@ -174,9 +178,44 @@ fun HubSettingsScreen(
     }
 
     val creds = state.credentials
-    val palette = hubThemePalette(LocalHubThemeMode.current)
+    val themeMode = LocalHubThemeMode.current
+    val palette = hubThemePalette(themeMode)
     val canvasColor = palette.canvas
     val isCompact = LocalConfiguration.current.screenWidthDp < 600
+
+    val ambientGlowColor = when (themeMode) {
+        HubThemeMode.PURE_OLED -> Color(0xFF1E3A5F)
+        HubThemeMode.MINIMAL_GLASS -> Color(0xFF1E3A5F)
+        HubThemeMode.WARM_CINEMA -> Color(0xFF4A3219)
+        HubThemeMode.DAYLIGHT_PAPER -> Color(0xFF93C5FD)
+    }
+    val ambientGlowAlpha = when (themeMode) {
+        HubThemeMode.PURE_OLED -> 0.12f
+        HubThemeMode.MINIMAL_GLASS -> 0.24f
+        HubThemeMode.WARM_CINEMA -> 0.22f
+        HubThemeMode.DAYLIGHT_PAPER -> 0.14f
+    }
+    val glassContainerBorder = remember(palette.isLight) {
+        if (palette.isLight) {
+            Brush.verticalGradient(
+                listOf(Color.Black.copy(alpha = 0.13f), Color.Black.copy(alpha = 0.05f))
+            )
+        } else {
+            Brush.verticalGradient(
+                listOf(Color.White.copy(alpha = 0.24f), Color.White.copy(alpha = 0.06f))
+            )
+        }
+    }
+    val sidebarGlassFill = when {
+        palette.isLight -> Color(0xF5FFFFFF)
+        themeMode == HubThemeMode.PURE_OLED -> Color(0xE60B0E15)
+        else -> palette.surface.copy(alpha = 0.88f)
+    }
+    val detailPaneGlassFill = when {
+        palette.isLight -> Color(0xFAFFFFFF)
+        themeMode == HubThemeMode.PURE_OLED -> Color(0xE60D1119)
+        else -> palette.surface.copy(alpha = 0.90f)
+    }
 
     val activePaneContent: @Composable () -> Unit = {
         when (selectedCategory) {
@@ -262,6 +301,20 @@ fun HubSettingsScreen(
         modifier = Modifier
             .fillMaxSize()
             .background(canvasColor)
+            .drawBehind {
+                val radius = maxOf(size.width, size.height) * 0.72f
+                drawRect(
+                    brush = Brush.radialGradient(
+                        colors = listOf(
+                            ambientGlowColor.copy(alpha = ambientGlowAlpha),
+                            ambientGlowColor.copy(alpha = ambientGlowAlpha * 0.42f),
+                            Color.Transparent
+                        ),
+                        center = Offset(size.width * 0.22f, size.height * 0.18f),
+                        radius = radius.coerceAtLeast(1f)
+                    )
+                )
+            }
     ) {
         Column(
             modifier = Modifier
@@ -270,7 +323,7 @@ fun HubSettingsScreen(
                     horizontal = if (isCompact) 16.dp else 48.dp,
                     vertical = if (isCompact) 16.dp else 28.dp
                 ),
-            verticalArrangement = Arrangement.spacedBy(if (isCompact) 14.dp else 22.dp)
+            verticalArrangement = Arrangement.spacedBy(if (isCompact) 14.dp else 24.dp)
         ) {
             // Ultra-clean minimalist Header (uses physical TV Back; no Back pill clutter)
             if (isCompact) {
@@ -319,13 +372,20 @@ fun HubSettingsScreen(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
-                    Text(
-                        text = "Settings",
-                        color = palette.textPrimary,
-                        fontSize = 28.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        letterSpacing = (-0.3).sp
-                    )
+                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text(
+                            text = "Settings",
+                            color = palette.textPrimary,
+                            fontSize = 30.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            letterSpacing = (-0.4).sp
+                        )
+                        Text(
+                            text = "Picture, playback, household profiles & connected services",
+                            color = palette.textMuted,
+                            fontSize = 13.sp
+                        )
+                    }
 
                     Row(
                         horizontalArrangement = Arrangement.spacedBy(10.dp),
@@ -354,9 +414,14 @@ fun HubSettingsScreen(
             }
 
             if (isCompact) {
-                // Portrait Phone (<600dp): Horizontal category pills + full-width active pane below
+                // Portrait Phone (<600dp): Frosted glass horizontal category dock + full-width active pane below
                 LazyRow(
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(999.dp))
+                        .background(sidebarGlassFill)
+                        .border(1.dp, glassContainerBorder, RoundedCornerShape(999.dp)),
+                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
@@ -374,29 +439,48 @@ fun HubSettingsScreen(
                     }
                 }
 
+                val compactPaneShape = RoundedCornerShape(20.dp)
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
                         .weight(1f)
-                        .clip(RoundedCornerShape(18.dp))
-                        .background(palette.surface)
-                        .border(1.dp, palette.borderSubtle, RoundedCornerShape(18.dp))
+                        .shadow(
+                            elevation = if (palette.isLight) 8.dp else 16.dp,
+                            shape = compactPaneShape,
+                            ambientColor = Color.Black.copy(alpha = if (palette.isLight) 0.08f else 0.40f),
+                            spotColor = Color.Black.copy(alpha = if (palette.isLight) 0.12f else 0.50f)
+                        )
+                        .clip(compactPaneShape)
+                        .background(detailPaneGlassFill)
+                        .border(1.dp, glassContainerBorder, compactPaneShape)
                 ) {
                     activePaneContent()
                 }
             } else {
-                // 2-Column TV Settings Layout: Left Sidebar (240.dp) + Right Obsidian Glass Pane
+                // 2-Column TV Settings Layout: VisionOS Frosted Sidebar Capsule + Obsidian/Daylight Glass Detail Pane
+                val sidebarShape = RoundedCornerShape(22.dp)
+                val detailPaneShape = RoundedCornerShape(24.dp)
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
                         .weight(1f),
                     horizontalArrangement = Arrangement.spacedBy(24.dp)
                 ) {
-                    // Left Sidebar (4 focused category pills — zero endless scrolling)
+                    // Left Frosted Glass Sidebar Capsule (4 focused categories — zero endless scrolling)
                     Column(
                         modifier = Modifier
-                            .width(240.dp)
-                            .fillMaxHeight(),
+                            .width(268.dp)
+                            .fillMaxHeight()
+                            .shadow(
+                                elevation = if (palette.isLight) 10.dp else 20.dp,
+                                shape = sidebarShape,
+                                ambientColor = Color.Black.copy(alpha = if (palette.isLight) 0.08f else 0.45f),
+                                spotColor = Color.Black.copy(alpha = if (palette.isLight) 0.12f else 0.55f)
+                            )
+                            .clip(sidebarShape)
+                            .background(sidebarGlassFill)
+                            .border(1.dp, glassContainerBorder, sidebarShape)
+                            .padding(14.dp),
                         verticalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
                         SettingsCategory.entries.forEach { category ->
@@ -427,23 +511,43 @@ fun HubSettingsScreen(
 
                         Spacer(modifier = Modifier.weight(1f))
 
-                        // Subtle version watermark at bottom of sidebar
-                        Text(
-                            text = "GlassPlayer v$currentAppVersion",
-                            color = palette.textMuted,
-                            fontSize = 12.sp,
-                            modifier = Modifier.padding(start = 14.dp, bottom = 6.dp)
-                        )
+                        // Subtle version watermark at bottom of sidebar capsule
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 10.dp, vertical = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Text(
+                                text = "GlassPlayer",
+                                color = palette.textSecondary,
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Medium
+                            )
+                            Text(
+                                text = "v$currentAppVersion",
+                                color = palette.textMuted,
+                                fontSize = 12.sp,
+                                fontFamily = FontFamily.Monospace
+                            )
+                        }
                     }
 
-                    // Right Detail Pane
+                    // Right Frosted Glass Detail Pane
                     Box(
                         modifier = Modifier
                             .weight(1f)
                             .fillMaxHeight()
-                            .clip(RoundedCornerShape(22.dp))
-                            .background(palette.surface)
-                            .border(1.dp, palette.borderSubtle, RoundedCornerShape(22.dp))
+                            .shadow(
+                                elevation = if (palette.isLight) 10.dp else 20.dp,
+                                shape = detailPaneShape,
+                                ambientColor = Color.Black.copy(alpha = if (palette.isLight) 0.08f else 0.45f),
+                                spotColor = Color.Black.copy(alpha = if (palette.isLight) 0.12f else 0.55f)
+                            )
+                            .clip(detailPaneShape)
+                            .background(detailPaneGlassFill)
+                            .border(1.dp, glassContainerBorder, detailPaneShape)
                     ) {
                         activePaneContent()
                     }
@@ -497,49 +601,88 @@ private fun SidebarCategoryItem(
 ) {
     val palette = hubThemePalette(LocalHubThemeMode.current)
     var focused by remember { mutableStateOf(false) }
+    val itemShape = RoundedCornerShape(16.dp)
     val bg = when {
         focused -> palette.focusFill
-        selected -> palette.pillSelectedFill
-        else -> palette.pillFill
+        selected -> if (palette.isLight) Color(0xFFEBE9E2) else Color(0x28FFFFFF)
+        else -> Color.Transparent
     }
-    val borderColor = when {
-        focused -> palette.focusFill
-        selected -> palette.textPrimary.copy(alpha = 0.45f)
-        else -> palette.borderSubtle
+    val borderModifier = when {
+        focused -> Modifier.border(2.dp, palette.focusFill, itemShape)
+        selected -> Modifier.border(
+            width = 1.dp,
+            brush = if (palette.isLight) {
+                Brush.verticalGradient(listOf(Color.Black.copy(alpha = 0.16f), Color.Black.copy(alpha = 0.06f)))
+            } else {
+                Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.28f), Color.White.copy(alpha = 0.08f)))
+            },
+            shape = itemShape
+        )
+        else -> Modifier.border(1.dp, Color.Transparent, itemShape)
     }
     val contentColor = when {
         focused -> palette.focusText
         selected -> palette.textPrimary
         else -> palette.textSecondary
     }
-    val subtitleColor = if (focused) palette.focusText.copy(alpha = 0.78f) else palette.textMuted
+    val subtitleColor = when {
+        focused -> palette.focusText.copy(alpha = 0.78f)
+        selected -> palette.textSecondary
+        else -> palette.textMuted
+    }
+    val indicatorColor = when {
+        focused -> palette.focusText
+        selected -> if (palette.isLight) palette.textPrimary else palette.accent
+        else -> Color.Transparent
+    }
+    val iconContainerBg = when {
+        focused -> palette.focusText.copy(alpha = 0.14f)
+        selected -> if (palette.isLight) Color.Black.copy(alpha = 0.08f) else Color.White.copy(alpha = 0.14f)
+        else -> if (palette.isLight) Color.Black.copy(alpha = 0.05f) else Color.White.copy(alpha = 0.07f)
+    }
 
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(16.dp))
+            .clip(itemShape)
             .background(bg)
-            .border(if (focused) 2.dp else 1.dp, borderColor, RoundedCornerShape(16.dp))
+            .then(borderModifier)
             .onFocusChanged { state ->
                 focused = state.isFocused
                 if (state.isFocused) onFocused()
             }
             .clickable(onClick = onClick)
-            .padding(horizontal = 16.dp, vertical = 14.dp),
+            .padding(start = 10.dp, end = 14.dp, top = 12.dp, bottom = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(12.dp)
+        horizontalArrangement = Arrangement.spacedBy(10.dp)
     ) {
-        Icon(
-            imageVector = category.icon,
-            contentDescription = category.title,
-            tint = contentColor,
-            modifier = Modifier.size(22.dp)
+        // Crisp active category indicator pill
+        Box(
+            modifier = Modifier
+                .width(3.5.dp)
+                .height(24.dp)
+                .clip(RoundedCornerShape(999.dp))
+                .background(indicatorColor)
         )
-        Column(modifier = Modifier.weight(1f)) {
+        Box(
+            modifier = Modifier
+                .size(34.dp)
+                .clip(RoundedCornerShape(10.dp))
+                .background(iconContainerBg),
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(
+                imageVector = category.icon,
+                contentDescription = category.title,
+                tint = contentColor,
+                modifier = Modifier.size(19.dp)
+            )
+        }
+        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Text(
                 text = category.title,
                 color = contentColor,
-                fontSize = 15.sp,
+                fontSize = 14.sp,
                 fontWeight = if (focused || selected) FontWeight.SemiBold else FontWeight.Medium,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
@@ -660,13 +803,15 @@ private fun SetupQrPane(
                 }
             }
 
+            val cardFill = settingsCardFill(palette)
+            val cardBorder = settingsCardBorder(palette)
             if (isCompact) {
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
                         .clip(RoundedCornerShape(18.dp))
-                        .background(palette.pillFill)
-                        .border(1.dp, palette.borderSubtle, RoundedCornerShape(18.dp))
+                        .background(cardFill)
+                        .border(1.dp, cardBorder, RoundedCornerShape(18.dp))
                         .padding(16.dp),
                     verticalArrangement = Arrangement.spacedBy(16.dp),
                     horizontalAlignment = Alignment.CenterHorizontally
@@ -681,8 +826,8 @@ private fun SetupQrPane(
                     modifier = Modifier
                         .fillMaxWidth()
                         .clip(RoundedCornerShape(18.dp))
-                        .background(palette.pillFill)
-                        .border(1.dp, palette.borderSubtle, RoundedCornerShape(18.dp))
+                        .background(cardFill)
+                        .border(1.dp, cardBorder, RoundedCornerShape(18.dp))
                         .padding(22.dp),
                     horizontalArrangement = Arrangement.spacedBy(24.dp),
                     verticalAlignment = Alignment.CenterVertically
@@ -698,15 +843,16 @@ private fun SetupQrPane(
         item(key = "ready_status_banner") {
             val isReady = creds.hasRdAuth && creds.scraperBaseUrls.isNotEmpty()
             var bannerFocused by remember { mutableStateOf(false) }
+            val bannerShape = RoundedCornerShape(18.dp)
             val bannerBg = when {
                 bannerFocused -> palette.focusFill
                 isReady -> successColor.copy(alpha = 0.14f)
-                else -> palette.pillFill
+                else -> settingsCardFill(palette)
             }
-            val bannerBorderColor = when {
-                bannerFocused -> palette.focusFill
-                isReady -> successColor.copy(alpha = 0.45f)
-                else -> palette.borderSubtle
+            val bannerBorderModifier = when {
+                bannerFocused -> Modifier.border(2.dp, palette.focusFill, bannerShape)
+                isReady -> Modifier.border(1.dp, successColor.copy(alpha = 0.45f), bannerShape)
+                else -> Modifier.border(1.dp, settingsCardBorder(palette), bannerShape)
             }
             val bannerContentColor = when {
                 bannerFocused -> palette.focusText
@@ -716,18 +862,14 @@ private fun SetupQrPane(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clip(RoundedCornerShape(16.dp))
+                    .clip(bannerShape)
                     .background(bannerBg)
-                    .border(
-                        width = if (bannerFocused) 2.dp else 1.dp,
-                        color = bannerBorderColor,
-                        shape = RoundedCornerShape(16.dp)
-                    )
+                    .then(bannerBorderModifier)
                     .focusRequester(firstFocusRequester)
                     .focusProperties { left = leftSidebarFocus }
                     .onFocusChanged { bannerFocused = it.isFocused }
                     .clickable(onClick = if (isReady) onDone else onRefreshQr)
-                    .padding(horizontal = 18.dp, vertical = 14.dp),
+                    .padding(horizontal = 20.dp, vertical = 16.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(12.dp)
             ) {
@@ -812,13 +954,20 @@ private fun ProfilesPinPane(
             ) {
                 items(displayProfiles, key = { it.id }) { profile ->
                     val isActive = activeProfile?.id == profile.id
+                    val chipShape = RoundedCornerShape(16.dp)
+                    val chipBorderModifier = if (isActive) {
+                        Modifier.border(1.dp, successColor.copy(alpha = 0.42f), chipShape)
+                    } else {
+                        Modifier.border(1.dp, settingsCardBorder(palette), chipShape)
+                    }
                     Row(
                         modifier = Modifier
-                            .clip(RoundedCornerShape(12.dp))
+                            .clip(chipShape)
                             .background(
-                                if (isActive) successColor.copy(alpha = 0.10f) else Color.Transparent
+                                if (isActive) successColor.copy(alpha = 0.12f) else settingsCardFill(palette)
                             )
-                            .padding(horizontal = 10.dp, vertical = 8.dp),
+                            .then(chipBorderModifier)
+                            .padding(horizontal = 12.dp, vertical = 10.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
@@ -883,8 +1032,8 @@ private fun ProfilesPinPane(
                 modifier = Modifier
                     .fillMaxWidth()
                     .clip(RoundedCornerShape(18.dp))
-                    .background(palette.pillFill)
-                    .border(1.dp, palette.borderSubtle, RoundedCornerShape(18.dp))
+                    .background(settingsCardFill(palette))
+                    .border(1.dp, settingsCardBorder(palette), RoundedCornerShape(18.dp))
                     .padding(20.dp),
                 verticalArrangement = Arrangement.spacedBy(14.dp)
             ) {
@@ -1014,8 +1163,8 @@ private fun AccountsAddonsPane(
                 modifier = Modifier
                     .fillMaxWidth()
                     .clip(RoundedCornerShape(18.dp))
-                    .background(palette.pillFill)
-                    .border(1.dp, palette.borderSubtle, RoundedCornerShape(18.dp))
+                    .background(settingsCardFill(palette))
+                    .border(1.dp, settingsCardBorder(palette), RoundedCornerShape(18.dp))
                     .padding(20.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
@@ -1157,8 +1306,8 @@ private fun AccountsAddonsPane(
                 modifier = Modifier
                     .fillMaxWidth()
                     .clip(RoundedCornerShape(18.dp))
-                    .background(palette.pillFill)
-                    .border(1.dp, palette.borderSubtle, RoundedCornerShape(18.dp))
+                    .background(settingsCardFill(palette))
+                    .border(1.dp, settingsCardBorder(palette), RoundedCornerShape(18.dp))
                     .padding(20.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
@@ -1249,8 +1398,8 @@ private fun AccountsAddonsPane(
                 modifier = Modifier
                     .fillMaxWidth()
                     .clip(RoundedCornerShape(18.dp))
-                    .background(palette.pillFill)
-                    .border(1.dp, palette.borderSubtle, RoundedCornerShape(18.dp))
+                    .background(settingsCardFill(palette))
+                    .border(1.dp, settingsCardBorder(palette), RoundedCornerShape(18.dp))
                     .padding(20.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
@@ -1340,8 +1489,8 @@ private fun AccountsAddonsPane(
                 modifier = Modifier
                     .fillMaxWidth()
                     .clip(RoundedCornerShape(18.dp))
-                    .background(palette.pillFill)
-                    .border(1.dp, palette.borderSubtle, RoundedCornerShape(18.dp))
+                    .background(settingsCardFill(palette))
+                    .border(1.dp, settingsCardBorder(palette), RoundedCornerShape(18.dp))
                     .padding(20.dp),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
@@ -1389,8 +1538,8 @@ private fun AccountsAddonsPane(
                 modifier = Modifier
                     .fillMaxWidth()
                     .clip(RoundedCornerShape(18.dp))
-                    .background(palette.pillFill)
-                    .border(1.dp, palette.borderSubtle, RoundedCornerShape(18.dp))
+                    .background(settingsCardFill(palette))
+                    .border(1.dp, settingsCardBorder(palette), RoundedCornerShape(18.dp))
                     .padding(18.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
@@ -1431,6 +1580,20 @@ private fun AccountsAddonsPane(
     }
 }
 
+
+private fun settingsCardFill(palette: HubThemePalette): Color =
+    if (palette.isLight) Color(0xFFF6F5F0) else palette.pillFill
+
+private fun settingsCardBorder(palette: HubThemePalette): Brush =
+    if (palette.isLight) {
+        Brush.verticalGradient(
+            listOf(Color.Black.copy(alpha = 0.11f), Color.Black.copy(alpha = 0.05f))
+        )
+    } else {
+        Brush.verticalGradient(
+            listOf(Color.White.copy(alpha = 0.18f), Color.White.copy(alpha = 0.05f))
+        )
+    }
 
 @Composable
 private fun CompactStatusPill(label: String, active: Boolean) {
