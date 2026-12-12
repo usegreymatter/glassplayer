@@ -22,6 +22,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -255,6 +256,9 @@ fun MinimalGlassOverlay(
     val chaptersPillVisible = resolvedChapters.isNotEmpty() || onGenerateAiChapters != null
     val settingsSheetRows = remember(chaptersPillVisible, castMembers.isNotEmpty(), state.supportedSettings) {
         buildList {
+            add(SettingsSheetRow.QuickFixEngine)
+            add(SettingsSheetRow.QuickFixVersion)
+            add(SettingsSheetRow.QuickFixAudioDelay)
             if (chaptersPillVisible) add(SettingsSheetRow.Chapters)
             if (castMembers.isNotEmpty()) add(SettingsSheetRow.Cast)
             state.supportedSettings.forEach { add(SettingsSheetRow.Setting(it)) }
@@ -1431,6 +1435,22 @@ fun MinimalGlassOverlay(
                             }
                             activeSheet == ActiveSheet.SETTINGS -> {
                                 when (val row = settingsSheetRows.getOrNull(sheetFocusIndex)) {
+                                    SettingsSheetRow.QuickFixEngine -> {
+                                        onCycleSetting(PlayerSetting.ENGINE)
+                                        bumpHud()
+                                    }
+                                    SettingsSheetRow.QuickFixVersion -> {
+                                        if (availableSources.size > 1) {
+                                            openSourcesSheet()
+                                        } else {
+                                            seekToast = "No alternate versions available for this stream"
+                                            seekToastNonce++
+                                            bumpHud()
+                                        }
+                                    }
+                                    SettingsSheetRow.QuickFixAudioDelay -> {
+                                        openTrackSheet(ActiveSheet.AUDIO)
+                                    }
                                     SettingsSheetRow.Chapters -> {
                                         sheetFocusIndex = currentChapterIdx.coerceAtLeast(0)
                                         activeSheet = ActiveSheet.CHAPTERS
@@ -2021,8 +2041,15 @@ fun MinimalGlassOverlay(
                     )
                     Spacer(modifier = Modifier.height(if (isCompactWidth) 6.dp else 10.dp))
                     val fpsBadge = formatCinemaFrameRateBadge(state.videoFrameRate)
+                    val surroundBadge = when {
+                        state.audioBadge.contains("ATMOS", ignoreCase = true) -> "Dolby Atmos"
+                        state.audioBadge.contains("5.1") || state.audioBadge.contains("7.1") ||
+                            state.audioBadge.equals("TRUEHD", ignoreCase = true) ||
+                            state.audioBadge.equals("DD+", ignoreCase = true) ||
+                            state.audioBadge.equals("DTS", ignoreCase = true) -> "Surround"
+                        else -> ""
+                    }
                     val speedBadge = if (abs(state.playbackSpeed - 1.0) > 0.01) "${state.playbackSpeed}x" else ""
-                    val nightBadge = if (state.nightMode) "🌙 Night" else ""
                     val sleepBadge = when (sleepTimerMode) {
                         SleepTimerMode.OFF -> ""
                         SleepTimerMode.END_OF_EPISODE -> "🌙 End of Ep"
@@ -2039,12 +2066,10 @@ fun MinimalGlassOverlay(
                         listOf(
                             state.resolutionBadge,
                             state.hdrBadge,
+                            surroundBadge,
                             fpsBadge,
-                            state.audioBadge,
                             speedBadge,
-                            nightBadge,
-                            sleepBadge,
-                            state.engineName
+                            sleepBadge
                         )
                             .filter { it.isNotBlank() }
                             .forEach { badge ->
@@ -2594,6 +2619,23 @@ fun MinimalGlassOverlay(
             }
         }
 
+        // Touchscreen tap-outside scrim to dismiss any open sheet cleanly
+        if (isTouchscreenDevice && activeSheet != ActiveSheet.NONE) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(Color.Black.copy(alpha = 0.28f))
+                    .clickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null
+                    ) {
+                        audioTapSyncStage = AudioTapSyncStage.IDLE
+                        activeSheet = ActiveSheet.NONE
+                        bumpHud()
+                    }
+            )
+        }
+
         // Minimal Glass Floating Sheet (Subtitles / Audio / Sources / Chapters / Cast / Settings / Languages)
         PlayerActiveSheetHost(
             activeSheet = activeSheet,
@@ -2663,7 +2705,14 @@ fun MinimalGlassOverlay(
             onSetSleepTimer = onSetSleepTimer,
             onCycleSetting = onCycleSetting,
             onSubDelayChanged = onSubDelayChanged,
-            onToggleLanguage = onToggleLanguage
+            onToggleLanguage = onToggleLanguage,
+            isTouchscreen = isTouchscreenDevice,
+            onDismissSheet = {
+                audioTapSyncStage = AudioTapSyncStage.IDLE
+                activeSheet = ActiveSheet.NONE
+                bumpHud()
+            },
+            onAdjustSubDelay = { delta -> setSubDelayExact(state.subDelaySec + delta) }
         )
 
         // Floating Touch Precision Scrub Preview Pill (when horizontal dragging with HUD hidden)
@@ -2886,7 +2935,7 @@ private fun BoxScope.ComposeSubtitles(
     ) {
         Text(
             text = text,
-            style = base.copy(color = Color.Black.copy(alpha = 0.82f), drawStyle = Stroke(width = 5f, join = StrokeJoin.Round))
+            style = base.copy(color = Color(0xDD000000), drawStyle = Stroke(width = 5f, join = StrokeJoin.Round))
         )
         Text(
             text = text,

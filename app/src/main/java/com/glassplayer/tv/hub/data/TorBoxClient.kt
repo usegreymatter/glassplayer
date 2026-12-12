@@ -84,6 +84,10 @@ class TorBoxClient(
         for ((index, ranked) in candidates.withIndex()) {
             val stream = ranked.stream
             if (!stream.directUrl.isNullOrBlank() && stream.infoHash.isBlank()) {
+                if (StreamRanker.isExplicitlyUncachedProxy(stream)) {
+                    lastFailure = "TorBox skipped uncached proxy stream ${index + 1}."
+                    continue
+                }
                 return@withContext ResolvedStreamResult(
                     rankedStream = ranked,
                     unrestrictedLink = RdUnrestrictedLink(

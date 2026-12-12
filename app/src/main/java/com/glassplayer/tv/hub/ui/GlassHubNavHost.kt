@@ -798,6 +798,8 @@ private fun DetailRouteHost(
         onOpenPersonCredits = viewModel::openPersonCredits,
         onHideFromDiscovery = viewModel::hideFromDiscovery,
         onOpenSimilar = { sim -> viewModel.navigateTo(HubRoute.Detail(sim)) },
+        onRetryStreams = { viewModel.loadDetails(current.meta) },
+        onOpenSettings = { viewModel.navigateTo(HubRoute.Settings) },
         onPlayFocused = { focused ->
             val activeEp = if (detailState.meta?.isTv == true) detailState.selectedEpisode else null
             viewModel.onPlayButtonFocused(

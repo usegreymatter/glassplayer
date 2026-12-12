@@ -83,6 +83,10 @@ class PremiumizeClient(
         for ((index, ranked) in candidates.withIndex()) {
             val stream = ranked.stream
             if (!stream.directUrl.isNullOrBlank() && stream.infoHash.isBlank()) {
+                if (StreamRanker.isExplicitlyUncachedProxy(stream)) {
+                    lastFailure = "Premiumize skipped uncached proxy stream ${index + 1}."
+                    continue
+                }
                 return@withContext ResolvedStreamResult(
                     rankedStream = ranked,
                     unrestrictedLink = RdUnrestrictedLink(
@@ -257,10 +261,11 @@ class PremiumizeClient(
             )
             val parsed = parseTransfer(transfer)
             val folderId = transfer.optString("folder_id").takeIf { it.isNotBlank() && it != "null" }
-            val items = if (folderId != null) {
-                fetchFolderItemsBestEffort(apiKey, folderId)
-            } else {
-                emptyList()
+            val fileId = transfer.optString("file_id").takeIf { it.isNotBlank() && it != "null" }
+            val items = when {
+                folderId != null -> fetchFolderItemsBestEffort(apiKey, folderId)
+                fileId != null -> fetchSingleFileItemBestEffort(apiKey, fileId, parsed.filename)
+                else -> emptyList()
             }
             val videoItems = items.filter { isVideoPath(it.path) }.ifEmpty { items }
             val files = videoItems.mapIndexed { idx, item ->
@@ -294,6 +299,9 @@ class PremiumizeClient(
             val clean = link.trim()
             if (clean.isEmpty()) {
                 return@withContext Result.failure(IllegalArgumentException("Link is empty."))
+            }
+            if (clean.startsWith("https://", ignoreCase = true) || clean.startsWith("http://", ignoreCase = true)) {
+                return@withContext Result.success(clean)
             }
             val apiKey = requireApiKey()
             val json = executeJsonRequest(
@@ -369,17 +377,44 @@ class PremiumizeClient(
                 for (i in 0 until arr.length()) {
                     val obj = arr.optJSONObject(i) ?: continue
                     val link = obj.optString("link").trim()
-                    if (link.isEmpty()) continue
+                    val streamLink = obj.optString("stream_link").takeIf { it.isNotBlank() && it != "null" }
+                    val resolvedLink = link.ifBlank { streamLink.orEmpty() }
+                    if (resolvedLink.isEmpty()) continue
                     add(
                         DirectDlFileItem(
                             path = obj.optString("name"),
                             size = obj.optLong("size", 0L),
-                            link = link,
-                            streamLink = obj.optString("stream_link").takeIf { it.isNotBlank() && it != "null" }
+                            link = resolvedLink,
+                            streamLink = streamLink
                         )
                     )
                 }
             }
+        } catch (_: Throwable) {
+            emptyList()
+        }
+    }
+
+    private fun fetchSingleFileItemBestEffort(
+        apiKey: String,
+        fileId: String,
+        fallbackName: String
+    ): List<DirectDlFileItem> {
+        return try {
+            val url = "$cleanBaseUrl/item/details?apikey=${encodeParam(apiKey)}&id=${encodeParam(fileId)}"
+            val json = executeJsonRequest("GET", url)
+            val link = json.optString("link").trim()
+            val streamLink = json.optString("stream_link").takeIf { it.isNotBlank() && it != "null" }
+            val resolvedLink = link.ifBlank { streamLink.orEmpty() }
+            if (resolvedLink.isEmpty()) return emptyList()
+            listOf(
+                DirectDlFileItem(
+                    path = json.optString("name").ifBlank { fallbackName },
+                    size = json.optLong("size", 0L),
+                    link = resolvedLink,
+                    streamLink = streamLink
+                )
+            )
         } catch (_: Throwable) {
             emptyList()
         }

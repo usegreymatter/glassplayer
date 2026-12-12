@@ -71,6 +71,10 @@ class AllDebridClient(
         for ((index, ranked) in candidates.withIndex()) {
             val stream = ranked.stream
             if (!stream.directUrl.isNullOrBlank() && stream.infoHash.isBlank()) {
+                if (StreamRanker.isExplicitlyUncachedProxy(stream)) {
+                    lastFailure = "AllDebrid skipped uncached proxy stream ${index + 1}."
+                    continue
+                }
                 return@withContext ResolvedStreamResult(
                     rankedStream = ranked,
                     unrestrictedLink = RdUnrestrictedLink(
@@ -104,6 +108,13 @@ class AllDebridClient(
             try {
                 val uploaded = uploadMagnet(apiKey, RealDebridClient.magnetFromInfoHash(normalizedHash))
                 uploadedMagnetId = uploaded.id
+
+                if (!uploaded.ready) {
+                    lastFailure = "AllDebrid stream ${index + 1} not cached (ready=false)."
+                    deleteTorrent(uploaded.id)
+                    uploadedMagnetId = null
+                    continue
+                }
 
                 val statusObj = getMagnetStatusObject(apiKey, uploaded.id)
                 val statusCode = statusObj.optInt("statusCode", -1)

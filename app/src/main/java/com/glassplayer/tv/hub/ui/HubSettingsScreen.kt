@@ -12,6 +12,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
@@ -331,13 +332,19 @@ fun HubSettingsScreen(
                     modifier = Modifier.fillMaxWidth(),
                     verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    Text(
-                        text = "Settings",
-                        color = palette.textPrimary,
-                        fontSize = 24.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        letterSpacing = (-0.3).sp
-                    )
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        SettingsCompactGlassBackButton(onClick = onBack)
+                        Text(
+                            text = "Settings",
+                            color = palette.textPrimary,
+                            fontSize = 24.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            letterSpacing = (-0.3).sp
+                        )
+                    }
                     FlowRow(
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                         verticalArrangement = Arrangement.spacedBy(8.dp)
@@ -1661,4 +1668,54 @@ private fun CompactStatusPill(label: String, active: Boolean) {
         borderTint = if (active) successColor.copy(alpha = 0.45f) else palette.borderSubtle,
         textColor = if (active) successColor else palette.textMuted
     )
+}
+
+@Composable
+private fun SettingsCompactGlassBackButton(
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val palette = hubThemePalette(LocalHubThemeMode.current)
+    var focused by remember { mutableStateOf(false) }
+    val fill = when {
+        focused -> palette.focusFill
+        palette.isLight -> Color(0xD9FFFFFF)
+        else -> Color(0xB312151E)
+    }
+    val contentColor = if (focused) palette.focusText else palette.textPrimary
+    val specularBorder = if (palette.isLight) {
+        Brush.verticalGradient(listOf(Color.Black.copy(alpha = 0.14f), Color.Black.copy(alpha = 0.06f)))
+    } else {
+        Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.30f), Color.White.copy(alpha = 0.10f)))
+    }
+
+    Box(
+        modifier = modifier
+            .size(44.dp)
+            .shadow(
+                elevation = if (focused) 12.dp else 8.dp,
+                shape = CircleShape,
+                ambientColor = Color.Black.copy(alpha = if (palette.isLight) 0.12f else 0.38f),
+                spotColor = Color.Black.copy(alpha = if (palette.isLight) 0.16f else 0.46f)
+            )
+            .clip(CircleShape)
+            .background(fill)
+            .then(
+                if (focused) {
+                    Modifier.border(2.dp, palette.focusFill, CircleShape)
+                } else {
+                    Modifier.border(1.dp, specularBorder, CircleShape)
+                }
+            )
+            .onFocusChanged { focused = it.isFocused }
+            .clickable(onClick = onClick),
+        contentAlignment = Alignment.Center
+    ) {
+        Icon(
+            imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
+            contentDescription = "Back",
+            tint = contentColor,
+            modifier = Modifier.size(19.dp)
+        )
+    }
 }

@@ -106,7 +106,7 @@ object StreamRanker {
         "(?i)(?:\\[?(?:RD|AD|PM|TB|DL|EN)\\+\\]?|⚡|\\bcached\\b|\\binstant\\b)"
     )
     private val EXPLICIT_UNCACHED_PROXY_REGEX = Regex(
-        "(?i)(?:⏳|⬇\\uFE0F?|\\b(?:rd|ad|tb|pm)[\\s_-]+download\\b|\\buncached\\b|\\bnot[\\s_-]+cached\\b|\\bdownload[\\s_-]+to[\\s_-]+debrid\\b|\\[dl\\])"
+        "(?i)(?:⏳|⬇\\uFE0F?|📥|☁\\uFE0F?|❌|🔴|🔎|\\b(?:rd|ad|tb|pm)[\\s_-]+download\\b|\\buncached\\b|\\bnot[\\s_-]+cached\\b|\\bdownload[\\s_-]+to[\\s_-]+debrid\\b|\\[dl\\])"
     )
     private val EXPLICIT_CACHED_MARKER_REGEX = Regex(
         "(?i)(?:⚡|(?<![a-z0-9])(?:rd|ad|tb|pm)\\+|(?<!not[\\s_-])\\bcached\\b)"
@@ -127,10 +127,11 @@ object StreamRanker {
     }
 
     /**
-     * Returns `true` when a stream (e.g., an ElfHosted / MediaFusion / Torrentio debrid proxy)
-     * explicitly advertises uncached/download-on-demand status (`⏳`, `⬇️`, `RD download`,
-     * `uncached`, `not cached`, `download to debrid`, `[DL]`) AND does NOT contain an explicit
-     * cached marker (`⚡`, `RD+`, `AD+`, `TB+`, `PM+`, `cached`).
+     * Returns `true` when a stream (e.g., an ElfHosted / MediaFusion / Comet / StremThru /
+     * Debridio / Torrentio debrid proxy) explicitly advertises uncached/download-on-demand status
+     * (`⏳`, `⬇️`, `📥`, `☁️`, `❌`, `🔴`, `🔎`, `RD download`, `uncached`, `not cached`,
+     * `download to debrid`, `[DL]`) AND does NOT contain an explicit cached marker
+     * (`⚡`, `RD+`, `AD+`, `TB+`, `PM+`, `cached`).
      */
     fun isExplicitlyUncachedProxy(stream: ScraperStream): Boolean {
         val rawMeta = listOfNotNull(stream.title, stream.source, stream.filename, stream.bingeGroup)

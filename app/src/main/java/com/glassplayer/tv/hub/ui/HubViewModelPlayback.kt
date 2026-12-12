@@ -965,9 +965,10 @@ fun HubViewModel.switchPlaybackSource(
 
 /**
  * Automatically skips ElfHosted / debrid-proxy short placeholder clips (e.g. 10-second
- * "Not ready yet / caching" videos returned for a full-length movie) by switching to the next
- * untried ranked source, preferring instant/cached sources and capping at [MAX_PLACEHOLDER_AUTO_SKIPS]
- * skips per playback launch so it can never infinite-loop.
+ * "Not ready yet / caching" videos returned for a full-length movie or episode) by advancing
+ * through untried ranked sources (preferring instant/cached sources and skipping uncached proxies
+ * first) within the [MAX_PLACEHOLDER_AUTO_SKIPS] cap per playback launch so a resolution failure
+ * on one candidate never leaves the player stuck on the ended 10s clip.
  */
 internal fun HubViewModel.onSuspectedPlaceholderClipImpl(streamUrl: String, durationSec: Double) {
     val currentSession = (_currentRoute.value as? HubRoute.Player)?.session ?: return
@@ -976,25 +977,82 @@ internal fun HubViewModel.onSuspectedPlaceholderClipImpl(streamUrl: String, dura
 
     currentSession.activeSourceId?.let { triedPlaceholderSourceIds.add(it) }
 
-    val untriedRanked = currentSession.rankedCandidates.filter { candidate ->
-        val id = rankedSourceId(candidate)
-        id !in triedPlaceholderSourceIds && id != currentSession.activeSourceId
+    val untriedOrdered = currentSession.rankedCandidates
+        .filter { candidate ->
+            val id = rankedSourceId(candidate)
+            id !in triedPlaceholderSourceIds && id != currentSession.activeSourceId
+        }
+        .sortedBy { candidate ->
+            when {
+                isLikelyCachedOrDirect(candidate) && !StreamRanker.isExplicitlyUncachedProxy(candidate.stream) -> 0
+                !StreamRanker.isExplicitlyUncachedProxy(candidate.stream) -> 1
+                else -> 2
+            }
+        }
+    if (untriedOrdered.isEmpty()) return
+
+    val remainingBudget = (MAX_PLACEHOLDER_AUTO_SKIPS - placeholderAutoSkipCount).coerceAtLeast(0)
+    if (remainingBudget == 0) return
+
+    val candidatesToTry = untriedOrdered.take(remainingBudget)
+    val tvSupportsDv = effectiveDolbyVisionSupport()
+
+    resolveJob?.cancel()
+    resolveJob = scope.launch {
+        showToast("That version is still caching — trying next instant version…", 4_000L)
+        var lastError: Exception? = null
+        for (candidate in candidatesToTry) {
+            if (placeholderAutoSkipCount >= MAX_PLACEHOLDER_AUTO_SKIPS) break
+            val candidateId = rankedSourceId(candidate)
+            val candidateSwitchable = currentSession.availableSources.firstOrNull { it.id == candidateId }
+                ?: candidate.toSwitchableSource(tvSupportsDv)
+
+            placeholderAutoSkipCount += 1
+            triedPlaceholderSourceIds.add(candidateId)
+
+            try {
+                val localDirectUrl = candidate.stream.directUrl?.takeIf {
+                    candidate.stream.source == LOCAL_CACHE_SOURCE_LABEL && it.isNotBlank()
+                }
+                val resolved = if (localDirectUrl != null) {
+                    ResolvedStreamResult(
+                        rankedStream = candidate,
+                        unrestrictedLink = RdUnrestrictedLink(
+                            id = candidate.stream.infoHash,
+                            filename = currentSession.request.title,
+                            downloadUrl = localDirectUrl
+                        )
+                    )
+                } else {
+                    activeDebridProvider.resolveBestCachedStream(
+                        rankedStreams = listOf(candidate),
+                        season = currentSession.season,
+                        episode = currentSession.episode
+                    )
+                }
+                if (_currentRoute.value !is HubRoute.Player) return@launch
+                val liveHandoff = engineHandoffProvider?.invoke()
+                val updatedSession = currentSession.copy(
+                    request = currentSession.request.copy(
+                        url = resolved.unrestrictedLink.downloadUrl,
+                        mimeType = resolved.unrestrictedLink.mimeType
+                    ),
+                    startPosMs = currentSession.startPosMs.coerceAtLeast(0L),
+                    activeSourceId = candidateId,
+                    initialPlaybackSpeed = liveHandoff?.playbackSpeed ?: currentSession.initialPlaybackSpeed,
+                    initialSubDelaySec = liveHandoff?.subDelaySec ?: currentSession.initialSubDelaySec
+                )
+                navigateTo(HubRoute.Player(updatedSession))
+                showToast("Switched source (${candidateSwitchable.qualityBadge})")
+                return@launch
+            } catch (ce: CancellationException) {
+                throw ce
+            } catch (e: Exception) {
+                lastError = e
+            }
+        }
+        showToast(lastError?.message ?: "Could not switch to another cached source")
     }
-    if (untriedRanked.isEmpty()) return
-
-    val nextRanked = untriedRanked.firstOrNull { isLikelyCachedOrDirect(it) }
-        ?: untriedRanked.first()
-    val nextSourceId = rankedSourceId(nextRanked)
-    val nextSwitchable = currentSession.availableSources.firstOrNull { it.id == nextSourceId }
-        ?: nextRanked.toSwitchableSource(effectiveDolbyVisionSupport())
-
-    placeholderAutoSkipCount += 1
-    triedPlaceholderSourceIds.add(nextSourceId)
-    switchPlaybackSource(
-        source = nextSwitchable,
-        currentPositionMs = 0L,
-        statusToastOverride = "That version is still caching — trying next instant version…"
-    )
 }
 
 internal fun HubViewModel.resumeContinueWatchingImpl(entry: WatchProgressEntry) {

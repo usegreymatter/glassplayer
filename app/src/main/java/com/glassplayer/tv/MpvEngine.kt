@@ -203,9 +203,13 @@ class MpvEngine(
                 MPVLib.setOptionString("audio-buffer", "0.5")
                 MPVLib.setOptionString("audio-channels", "auto")
                 MPVLib.setOptionString("ad-lavc-threads", "2")
+                val initialSubLang = startHandoff.subLang
+                    ?: prefs.preferredSubtitleLanguage.takeUnless { it.equals("off", ignoreCase = true) }
                 MPVLib.setOptionString("alang", langPreference(startHandoff.audioLang, prefs.preferredLanguages, "und"))
-                MPVLib.setOptionString("slang", langPreference(startHandoff.subLang, prefs.preferredLanguages, null))
-                if (startHandoff.subtitlesOff) MPVLib.setOptionString("sid", "no")
+                MPVLib.setOptionString("slang", langPreference(initialSubLang, prefs.preferredLanguages, null))
+                if (shouldDisableSubtitlesOnInit(startHandoff, prefs.preferredSubtitleLanguage)) {
+                    MPVLib.setOptionString("sid", "no")
+                }
 
                 // Fast startup + RAM-scaled wire-efficient cache + silent Wi-Fi auto-reconnect
                 val backBufferSize = if (memoryBudget.isCompact) "16MiB" else "24MiB"
@@ -236,7 +240,7 @@ class MpvEngine(
                     if (_state.value.nightMode) NIGHT_MODE_SUB_COLOR_HEX else subColor(_state.value.subBrightness)
                 )
                 MPVLib.setOptionString("sub-border-size", "2.5")
-                MPVLib.setOptionString("sub-border-color", "#CC000000")
+                MPVLib.setOptionString("sub-border-color", "#DD000000")
                 MPVLib.setOptionString("sub-shadow-offset", "1")
                 MPVLib.setOptionString("sub-margin-y", "42")
 
@@ -699,7 +703,10 @@ class MpvEngine(
             "Roboto-Regular.ttf",
             "RobotoStatic-Regular.ttf",
             "NotoNaskhArabic-Regular.ttf",
+            "NotoNaskhArabic-VF.ttf",
+            "NotoNaskhArabicUI-Regular.ttf",
             "NotoSansArabic-Regular.ttf",
+            "NotoSansArabic-VF.ttf",
             "NotoSansArabicUI-Regular.ttf",
             "NotoSansCJK-Regular.ttc",
             "NotoSansHebrew-Regular.ttf",
@@ -838,7 +845,7 @@ class MpvEngine(
                             }
                         }
                     }
-                    val subAddFlag = if (startHandoff.subtitlesOff) "cached" else "auto"
+                    val subAddFlag = if (shouldDisableSubtitlesOnInit(startHandoff, prefs.preferredSubtitleLanguage)) "cached" else "auto"
                     request.externalSubtitles.filter { it.isNotBlank() }.forEach { subUrl ->
                         runCatching { MPVLib.command(arrayOf("sub-add", subUrl, subAddFlag)) }
                     }
@@ -1015,7 +1022,7 @@ class MpvEngine(
 
                 val langFilter = _state.value.preferredLanguages
                 val filteredAudio = filterTracksByLanguage(audio, langFilter)
-                val filteredSubs = filterTracksByLanguage(subs, langFilter)
+                val filteredSubs = filterTracksByLanguage(subs, langFilter, extraKeepLang = prefs.preferredSubtitleLanguage)
 
                 val chapCount = MPVLib.getPropertyInt("chapter-list/count") ?: 0
                 val chapters = mutableListOf<MediaChapter>()

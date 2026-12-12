@@ -6,6 +6,7 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
@@ -29,6 +30,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AutoFixHigh
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.ChevronRight
+import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.HighQuality
 import androidx.compose.material.icons.rounded.Person
@@ -46,6 +48,7 @@ import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -81,6 +84,9 @@ internal sealed interface AudioSheetRow {
 }
 
 internal sealed interface SettingsSheetRow {
+    data object QuickFixEngine : SettingsSheetRow
+    data object QuickFixVersion : SettingsSheetRow
+    data object QuickFixAudioDelay : SettingsSheetRow
     data object Chapters : SettingsSheetRow
     data object Cast : SettingsSheetRow
     data class Setting(val setting: PlayerSetting) : SettingsSheetRow
@@ -291,7 +297,13 @@ internal fun BoxScope.PlayerActiveSheetHost(
     onSetSleepTimer: ((SleepTimerMode) -> Unit)?,
     onCycleSetting: (PlayerSetting) -> Unit,
     onSubDelayChanged: ((Double) -> Unit)?,
-    onToggleLanguage: (String?) -> Unit
+    onToggleLanguage: (String?) -> Unit,
+    isTouchscreen: Boolean = false,
+    onDismissSheet: () -> Unit = {
+        onSetActiveSheet(ActiveSheet.NONE)
+        onBumpHud()
+    },
+    onAdjustSubDelay: ((Double) -> Unit)? = null
 ) {
     AnimatedVisibility(
         visible = activeSheet != ActiveSheet.NONE,
@@ -325,8 +337,10 @@ internal fun BoxScope.PlayerActiveSheetHost(
                 .clip(sheetShape)
                 .background(Color(0xE60D1119))
                 .border(1.dp, sheetSpecularBorder, sheetShape)
+                .pointerInput(Unit) { detectTapGestures { } }
                 .padding(24.dp)
         ) {
+            val closeSheetAction: (() -> Unit)? = if (isTouchscreen) onDismissSheet else null
             when (activeSheet) {
                 ActiveSheet.SUBTITLES -> SubtitlesSheetContent(
                     state = state,
@@ -339,6 +353,7 @@ internal fun BoxScope.PlayerActiveSheetHost(
                     onlineSubLangIndex = onlineSubLangIndex,
                     aiTranslateLangIndex = aiTranslateLangIndex,
                     isTranslatingSubtitles = isTranslatingSubtitles,
+                    isTouchscreen = isTouchscreen,
                     onRequestNextSrtCueAvailable = onRequestNextSrtCue != null,
                     onTranslateSubtitlesAvailable = onTranslateSubtitles != null,
                     onSetSheetFocusIndex = onSetSheetFocusIndex,
@@ -347,11 +362,13 @@ internal fun BoxScope.PlayerActiveSheetHost(
                     onClearLocalTempSub = onClearLocalTempSub,
                     onSelectSubtitle = onSelectSubtitle,
                     onTriggerOnlineSubSearch = onTriggerOnlineSubSearch,
+                    onAdjustSubDelay = onAdjustSubDelay,
                     onResetSubDelay = onResetSubDelay,
                     onStartTapToSync = onStartTapToSync,
                     onTriggerAiTranslate = onTriggerAiTranslate,
                     onShowToast = onShowToast,
-                    onBumpHud = onBumpHud
+                    onBumpHud = onBumpHud,
+                    onCloseSheet = closeSheetAction
                 )
                 ActiveSheet.ONLINE_SUBTITLES -> OnlineSubtitlesSheetContent(
                     sheetFocusIndex = sheetFocusIndex,
@@ -362,7 +379,8 @@ internal fun BoxScope.PlayerActiveSheetHost(
                     onSelectOnlineSubtitle = onSelectOnlineSubtitle,
                     onAddAndSelectExternalSubtitle = onAddAndSelectExternalSubtitle,
                     onSetActiveSheet = onSetActiveSheet,
-                    onBumpHud = onBumpHud
+                    onBumpHud = onBumpHud,
+                    onCloseSheet = closeSheetAction
                 )
                 ActiveSheet.AUDIO -> AudioSyncSheetContent(
                     state = state,
@@ -388,7 +406,8 @@ internal fun BoxScope.PlayerActiveSheetHost(
                     onToggleExternalAudioExpanded = onToggleExternalAudioExpanded,
                     onSelectExternalAudioId = onSelectExternalAudioId,
                     onShowToast = onShowToast,
-                    onBumpHud = onBumpHud
+                    onBumpHud = onBumpHud,
+                    onCloseSheet = closeSheetAction
                 )
                 ActiveSheet.SOURCES -> SourcesSheetContent(
                     sheetFocusIndex = sheetFocusIndex,
@@ -397,7 +416,8 @@ internal fun BoxScope.PlayerActiveSheetHost(
                     positionMs = positionMs,
                     onSwitchSource = onSwitchSource,
                     onSetActiveSheet = onSetActiveSheet,
-                    onBumpHud = onBumpHud
+                    onBumpHud = onBumpHud,
+                    onCloseSheet = closeSheetAction
                 )
                 ActiveSheet.CHAPTERS -> ChaptersSheetContent(
                     state = state,
@@ -409,13 +429,15 @@ internal fun BoxScope.PlayerActiveSheetHost(
                     onGenerateAiChapters = onGenerateAiChapters,
                     onSeekAbsolute = onSeekAbsolute,
                     onSetActiveSheet = onSetActiveSheet,
-                    onBumpHud = onBumpHud
+                    onBumpHud = onBumpHud,
+                    onCloseSheet = closeSheetAction
                 )
                 ActiveSheet.CAST -> CastSheetContent(
                     sheetFocusIndex = sheetFocusIndex,
                     castMembers = castMembers,
                     onSetSheetFocusIndex = onSetSheetFocusIndex,
-                    onBumpHud = onBumpHud
+                    onBumpHud = onBumpHud,
+                    onCloseSheet = closeSheetAction
                 )
                 ActiveSheet.SETTINGS -> PlayerSettingsSheetContent(
                     state = state,
@@ -434,14 +456,16 @@ internal fun BoxScope.PlayerActiveSheetHost(
                     onCycleSetting = onCycleSetting,
                     onSubDelayChanged = onSubDelayChanged,
                     onShowToast = onShowToast,
-                    onBumpHud = onBumpHud
+                    onBumpHud = onBumpHud,
+                    onCloseSheet = closeSheetAction
                 )
                 ActiveSheet.LANGUAGES -> LanguageFilterSheetContent(
                     state = state,
                     sheetFocusIndex = sheetFocusIndex,
                     onSetSheetFocusIndex = onSetSheetFocusIndex,
                     onToggleLanguage = onToggleLanguage,
-                    onBumpHud = onBumpHud
+                    onBumpHud = onBumpHud,
+                    onCloseSheet = closeSheetAction
                 )
                 ActiveSheet.NONE -> {}
             }
@@ -461,6 +485,7 @@ private fun SubtitlesSheetContent(
     onlineSubLangIndex: Int,
     aiTranslateLangIndex: Int,
     isTranslatingSubtitles: Boolean,
+    isTouchscreen: Boolean,
     onRequestNextSrtCueAvailable: Boolean,
     onTranslateSubtitlesAvailable: Boolean,
     onSetSheetFocusIndex: (Int) -> Unit,
@@ -469,16 +494,19 @@ private fun SubtitlesSheetContent(
     onClearLocalTempSub: () -> Unit,
     onSelectSubtitle: (Int?) -> Unit,
     onTriggerOnlineSubSearch: (String) -> Unit,
+    onAdjustSubDelay: ((Double) -> Unit)?,
     onResetSubDelay: () -> Unit,
     onStartTapToSync: () -> Unit,
     onTriggerAiTranslate: (String, String) -> Unit,
     onShowToast: (String) -> Unit,
-    onBumpHud: () -> Unit
+    onBumpHud: () -> Unit,
+    onCloseSheet: (() -> Unit)? = null
 ) {
     Column {
         GlassSheetHeader(
             title = "Subtitles",
-            subtitle = "Pick a language, adjust timing, or search online"
+            subtitle = "Pick a language, adjust timing, or search online",
+            onClose = onCloseSheet
         )
         Spacer(modifier = Modifier.height(14.dp))
         GlassSheetList(focusIndex = sheetFocusIndex) {
@@ -538,21 +566,127 @@ private fun SubtitlesSheetContent(
                 }
             }
             item(key = "sub-timing") {
+                val rowFocused = sheetFocusIndex == subTimingRowIdx
                 val hasOffset = abs(state.subDelaySec) > 0.005
-                GlassSheetRow(
-                    title = "Subtitle Timing · ${formatSubDelay(state.subDelaySec)}",
-                    subtitle = if (hasOffset) "◀ -0.25s   |   +0.25s ▶  ·  OK to reset" else "◀ -0.25s   |   +0.25s ▶",
-                    badges = if (hasOffset) listOf("RESET") else emptyList(),
-                    selected = false,
-                    focused = sheetFocusIndex == subTimingRowIdx,
-                    onClick = {
-                        if (hasOffset) {
-                            onResetSubDelay()
-                            onShowToast("Subtitle timing reset (0.0s)")
-                        }
-                        onBumpHud()
+                val timingRowShape = RoundedCornerShape(14.dp)
+                val timingRowBorder = if (rowFocused) {
+                    Modifier.border(1.5.dp, Color.White, timingRowShape)
+                } else {
+                    Modifier.border(
+                        width = 1.dp,
+                        brush = Brush.verticalGradient(
+                            listOf(Color.White.copy(alpha = 0.14f), Color.White.copy(alpha = 0.04f))
+                        ),
+                        shape = timingRowShape
+                    )
+                }
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(timingRowShape)
+                        .background(if (rowFocused) Color(0x38FFFFFF) else Color(0x12FFFFFF))
+                        .then(timingRowBorder)
+                        .padding(horizontal = 14.dp, vertical = 12.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text(
+                            text = "Subtitle Timing · ${formatSubDelay(state.subDelaySec)}",
+                            color = Color.White,
+                            fontSize = 14.sp,
+                            fontWeight = if (rowFocused) FontWeight.SemiBold else FontWeight.Medium,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Text(
+                            text = when {
+                                isTouchscreen -> "Tap to nudge subtitle sync"
+                                hasOffset -> "◀ -0.25s   |   +0.25s ▶  ·  OK to reset"
+                                else -> "◀ -0.25s   |   +0.25s ▶"
+                            },
+                            color = Color.White.copy(alpha = 0.62f),
+                            fontSize = 12.sp,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
                     }
-                )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .weight(1f)
+                                .clip(RoundedCornerShape(999.dp))
+                                .background(Color(0x26FFFFFF))
+                                .border(1.dp, Color(0x38FFFFFF), RoundedCornerShape(999.dp))
+                                .clickable {
+                                    onSetSheetFocusIndex(subTimingRowIdx)
+                                    onAdjustSubDelay?.invoke(-0.25)
+                                    onBumpHud()
+                                }
+                                .padding(vertical = 7.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                text = "-0.25s",
+                                color = Color.White,
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                maxLines = 1
+                            )
+                        }
+                        Box(
+                            modifier = Modifier
+                                .weight(1f)
+                                .clip(RoundedCornerShape(999.dp))
+                                .background(if (hasOffset) Color(0x33FFFFFF) else Color(0x18FFFFFF))
+                                .border(
+                                    width = 1.dp,
+                                    color = if (hasOffset) Color(0x55FFFFFF) else Color(0x26FFFFFF),
+                                    shape = RoundedCornerShape(999.dp)
+                                )
+                                .clickable(enabled = hasOffset) {
+                                    onSetSheetFocusIndex(subTimingRowIdx)
+                                    onResetSubDelay()
+                                    onShowToast("Subtitle timing reset (0.0s)")
+                                    onBumpHud()
+                                }
+                                .padding(vertical = 7.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                text = "Reset",
+                                color = if (hasOffset) Color.White else Color.White.copy(alpha = 0.45f),
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                maxLines = 1
+                            )
+                        }
+                        Box(
+                            modifier = Modifier
+                                .weight(1f)
+                                .clip(RoundedCornerShape(999.dp))
+                                .background(Color(0x26FFFFFF))
+                                .border(1.dp, Color(0x38FFFFFF), RoundedCornerShape(999.dp))
+                                .clickable {
+                                    onSetSheetFocusIndex(subTimingRowIdx)
+                                    onAdjustSubDelay?.invoke(+0.25)
+                                    onBumpHud()
+                                }
+                                .padding(vertical = 7.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                text = "+0.25s",
+                                color = Color.White,
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                maxLines = 1
+                            )
+                        }
+                    }
+                }
             }
             if (onRequestNextSrtCueAvailable) {
                 item(key = "sub-tap-sync") {
@@ -663,7 +797,8 @@ private fun OnlineSubtitlesSheetContent(
     onSelectOnlineSubtitle: ((OnlineSubtitleOption, (String, String, String?) -> Unit) -> Unit)?,
     onAddAndSelectExternalSubtitle: ((String, String, String?) -> Unit)?,
     onSetActiveSheet: (ActiveSheet) -> Unit,
-    onBumpHud: () -> Unit
+    onBumpHud: () -> Unit,
+    onCloseSheet: (() -> Unit)? = null
 ) {
     val (activeLangCode, activeLangLabel) = ONLINE_SUB_LANG_OPTIONS[
         onlineSubLangIndex.coerceIn(0, ONLINE_SUB_LANG_OPTIONS.lastIndex)
@@ -671,7 +806,8 @@ private fun OnlineSubtitlesSheetContent(
     Column {
         GlassSheetHeader(
             title = "Online Subtitles",
-            subtitle = "Download and apply subtitles without leaving playback"
+            subtitle = "Download and apply subtitles without leaving playback",
+            onClose = onCloseSheet
         )
         Spacer(modifier = Modifier.height(14.dp))
         GlassSheetList(focusIndex = sheetFocusIndex) {
@@ -776,13 +912,15 @@ private fun AudioSyncSheetContent(
     onToggleExternalAudioExpanded: () -> Unit,
     onSelectExternalAudioId: ((String) -> Unit)?,
     onShowToast: (String) -> Unit,
-    onBumpHud: () -> Unit
+    onBumpHud: () -> Unit,
+    onCloseSheet: (() -> Unit)? = null
 ) {
     Column {
         GlassSheetHeader(
             title = "Audio & Sync",
             subtitle = "Sync: ${formatPlainAudioSync(state.audioDelaySec)}",
-            subtitleColor = if (abs(state.audioDelaySec) > 0.005) Color(0xFF93C5FD) else Color.White.copy(alpha = 0.62f)
+            subtitleColor = if (abs(state.audioDelaySec) > 0.005) Color(0xFF93C5FD) else Color.White.copy(alpha = 0.62f),
+            onClose = onCloseSheet
         )
         if (audioOutputBadge.isNotBlank()) {
             Spacer(modifier = Modifier.height(8.dp))
@@ -1098,12 +1236,14 @@ private fun SourcesSheetContent(
     positionMs: Long,
     onSwitchSource: ((SwitchableSource, Long) -> Unit)?,
     onSetActiveSheet: (ActiveSheet) -> Unit,
-    onBumpHud: () -> Unit
+    onBumpHud: () -> Unit,
+    onCloseSheet: (() -> Unit)? = null
 ) {
     Column {
         GlassSheetHeader(
             title = "Switch Version",
-            subtitle = "Pick a faster, sharper, or more reliable stream"
+            subtitle = "Pick a faster, sharper, or more reliable stream",
+            onClose = onCloseSheet
         )
         Spacer(modifier = Modifier.height(14.dp))
         GlassSheetList(focusIndex = sheetFocusIndex) {
@@ -1144,7 +1284,8 @@ private fun ChaptersSheetContent(
     onGenerateAiChapters: (() -> Unit)?,
     onSeekAbsolute: (Double) -> Unit,
     onSetActiveSheet: (ActiveSheet) -> Unit,
-    onBumpHud: () -> Unit
+    onBumpHud: () -> Unit,
+    onCloseSheet: (() -> Unit)? = null
 ) {
     Column {
         GlassSheetHeader(
@@ -1152,7 +1293,8 @@ private fun ChaptersSheetContent(
             subtitle = "Jump straight to any scene",
             trailing = if (state.chapters.isEmpty() && aiChapters.isNotEmpty()) {
                 { GlassBadge(text = "AI") }
-            } else null
+            } else null,
+            onClose = onCloseSheet
         )
         Spacer(modifier = Modifier.height(14.dp))
         when {
@@ -1225,7 +1367,8 @@ private fun CastSheetContent(
     sheetFocusIndex: Int,
     castMembers: List<XRayCastMember>,
     onSetSheetFocusIndex: (Int) -> Unit,
-    onBumpHud: () -> Unit
+    onBumpHud: () -> Unit,
+    onCloseSheet: (() -> Unit)? = null
 ) {
     val context = LocalContext.current
     val density = LocalDensity.current
@@ -1234,7 +1377,8 @@ private fun CastSheetContent(
         GlassSheetHeader(
             title = "Cast",
             subtitle = "Actors featured in this title",
-            trailing = { GlassBadge(text = "X-RAY") }
+            trailing = { GlassBadge(text = "X-RAY") },
+            onClose = onCloseSheet
         )
         Spacer(modifier = Modifier.height(14.dp))
         GlassSheetList(focusIndex = sheetFocusIndex) {
@@ -1348,7 +1492,8 @@ private fun PlayerSettingsSheetContent(
     onCycleSetting: (PlayerSetting) -> Unit,
     onSubDelayChanged: ((Double) -> Unit)?,
     onShowToast: (String) -> Unit,
-    onBumpHud: () -> Unit
+    onBumpHud: () -> Unit,
+    onCloseSheet: (() -> Unit)? = null
 ) {
     val quickFixCardShape = RoundedCornerShape(16.dp)
     val quickFixBorder = Brush.verticalGradient(
@@ -1357,18 +1502,23 @@ private fun PlayerSettingsSheetContent(
             Color.White.copy(alpha = 0.08f)
         )
     )
-    val chaptersRowIdx = if (hasChapters) 0 else -1
-    val castRowIdx = if (castCount > 0) (if (hasChapters) 1 else 0) else -1
+    val quickFixEngineIdx = 0
+    val quickFixVersionIdx = 1
+    val quickFixAudioIdx = 2
+    val quickFixCount = 3
+    val chaptersRowIdx = if (hasChapters) quickFixCount else -1
+    val castRowIdx = if (castCount > 0) quickFixCount + (if (hasChapters) 1 else 0) else -1
     val shortcutsCount = (if (hasChapters) 1 else 0) + (if (castCount > 0) 1 else 0)
-    val listFocusIndex = when {
-        sheetFocusIndex == 0 -> 0
-        sheetFocusIndex < shortcutsCount -> sheetFocusIndex + 1
-        else -> sheetFocusIndex + 2
+    val listFocusIndex = if (sheetFocusIndex < quickFixCount) {
+        0
+    } else {
+        (sheetFocusIndex - quickFixCount) + 2
     }
     Column {
         GlassSheetHeader(
             title = "Player Settings",
-            subtitle = "Quick playback fixes, chapters, cast & comfort controls"
+            subtitle = "Quick playback fixes, chapters, cast & comfort controls",
+            onClose = onCloseSheet
         )
         Spacer(modifier = Modifier.height(14.dp))
         GlassSheetList(
@@ -1411,10 +1561,12 @@ private fun PlayerSettingsSheetContent(
 
                     QuickFixActionRow(
                         icon = Icons.Rounded.SwapHoriz,
-                        title = "Switch Video Engine",
+                        title = "Switch Video Mode",
                         subtitle = "Fix black screen or stuttering · ${engineLabel(state.engineName)}",
                         accent = accent,
+                        focused = sheetFocusIndex == quickFixEngineIdx,
                         onClick = {
+                            onSetSheetFocusIndex(quickFixEngineIdx)
                             onCycleSetting(PlayerSetting.ENGINE)
                             onBumpHud()
                         }
@@ -1424,8 +1576,10 @@ private fun PlayerSettingsSheetContent(
                         title = "Try Another Version",
                         subtitle = "Switch to a faster or sharper stream",
                         accent = accent,
+                        focused = sheetFocusIndex == quickFixVersionIdx,
                         onClick = {
-                            if (availableSourcesCount > 0) {
+                            onSetSheetFocusIndex(quickFixVersionIdx)
+                            if (availableSourcesCount > 1) {
                                 onSetSheetFocusIndex(0)
                                 onSetActiveSheet(ActiveSheet.SOURCES)
                             } else {
@@ -1439,6 +1593,7 @@ private fun PlayerSettingsSheetContent(
                         title = "Fix Audio Delay",
                         subtitle = "Line up voices with lips",
                         accent = accent,
+                        focused = sheetFocusIndex == quickFixAudioIdx,
                         onClick = {
                             onSetSheetFocusIndex(0)
                             onSetActiveSheet(ActiveSheet.AUDIO)
@@ -1498,7 +1653,7 @@ private fun PlayerSettingsSheetContent(
                 items = state.supportedSettings,
                 key = { _, setting -> "setting-${setting.name}" }
             ) { idx, setting ->
-                val rowIdx = shortcutsCount + idx
+                val rowIdx = quickFixCount + shortcutsCount + idx
                 val (value, on) = when (setting) {
                     PlayerSetting.NIGHT_MODE -> {
                         val dialogueBoostActive = state.supportedSettings.contains(PlayerSetting.DIALOGUE_BOOST) &&
@@ -1576,12 +1731,14 @@ private fun LanguageFilterSheetContent(
     sheetFocusIndex: Int,
     onSetSheetFocusIndex: (Int) -> Unit,
     onToggleLanguage: (String?) -> Unit,
-    onBumpHud: () -> Unit
+    onBumpHud: () -> Unit,
+    onCloseSheet: (() -> Unit)? = null
 ) {
     Column {
         GlassSheetHeader(
             title = "Language Filter",
-            subtitle = "Choose which audio and subtitle languages appear"
+            subtitle = "Choose which audio and subtitle languages appear",
+            onClose = onCloseSheet
         )
         Spacer(modifier = Modifier.height(14.dp))
         GlassSheetList(focusIndex = sheetFocusIndex) {
@@ -1636,7 +1793,8 @@ private fun GlassSheetHeader(
     title: String,
     subtitle: String? = null,
     subtitleColor: Color = Color.White.copy(alpha = 0.62f),
-    trailing: (@Composable () -> Unit)? = null
+    trailing: (@Composable () -> Unit)? = null,
+    onClose: (() -> Unit)? = null
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
         Row(
@@ -1649,9 +1807,37 @@ private fun GlassSheetHeader(
                 color = Color.White,
                 fontSize = 19.sp,
                 fontWeight = FontWeight.SemiBold,
-                letterSpacing = (-0.2).sp
+                letterSpacing = (-0.2).sp,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f)
             )
-            trailing?.invoke()
+            if (trailing != null || onClose != null) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    trailing?.invoke()
+                    if (onClose != null) {
+                        Box(
+                            modifier = Modifier
+                                .size(30.dp)
+                                .clip(CircleShape)
+                                .background(Color(0x24FFFFFF))
+                                .border(1.dp, Color(0x38FFFFFF), CircleShape)
+                                .clickable(onClick = onClose),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Close,
+                                contentDescription = "Close",
+                                tint = Color.White.copy(alpha = 0.9f),
+                                modifier = Modifier.size(16.dp)
+                            )
+                        }
+                    }
+                }
+            }
         }
         if (!subtitle.isNullOrBlank()) {
             Text(
@@ -1671,21 +1857,27 @@ private fun QuickFixActionRow(
     title: String,
     subtitle: String,
     accent: Color,
+    focused: Boolean = false,
     onClick: () -> Unit
 ) {
     val rowShape = RoundedCornerShape(14.dp)
+    val rowBorderModifier = if (focused) {
+        Modifier.border(1.5.dp, Color.White, rowShape)
+    } else {
+        Modifier.border(
+            width = 1.dp,
+            brush = Brush.verticalGradient(
+                listOf(Color.White.copy(alpha = 0.18f), Color.White.copy(alpha = 0.05f))
+            ),
+            shape = rowShape
+        )
+    }
     Row(
         modifier = Modifier
             .fillMaxWidth()
             .clip(rowShape)
-            .background(Color(0x1CFFFFFF))
-            .border(
-                width = 1.dp,
-                brush = Brush.verticalGradient(
-                    listOf(Color.White.copy(alpha = 0.18f), Color.White.copy(alpha = 0.05f))
-                ),
-                shape = rowShape
-            )
+            .background(if (focused) Color(0x38FFFFFF) else Color(0x1CFFFFFF))
+            .then(rowBorderModifier)
             .clickable(onClick = onClick)
             .padding(horizontal = 12.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -1695,8 +1887,12 @@ private fun QuickFixActionRow(
             modifier = Modifier
                 .size(30.dp)
                 .clip(RoundedCornerShape(9.dp))
-                .background(accent.copy(alpha = 0.18f))
-                .border(1.dp, accent.copy(alpha = 0.35f), RoundedCornerShape(9.dp)),
+                .background(accent.copy(alpha = if (focused) 0.30f else 0.18f))
+                .border(
+                    width = 1.dp,
+                    color = if (focused) Color.White.copy(alpha = 0.55f) else accent.copy(alpha = 0.35f),
+                    shape = RoundedCornerShape(9.dp)
+                ),
             contentAlignment = Alignment.Center
         ) {
             Icon(
@@ -1717,7 +1913,7 @@ private fun QuickFixActionRow(
             )
             Text(
                 text = subtitle,
-                color = Color.White.copy(alpha = 0.68f),
+                color = Color.White.copy(alpha = if (focused) 0.85f else 0.68f),
                 fontSize = 11.sp,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
@@ -1726,7 +1922,7 @@ private fun QuickFixActionRow(
         Icon(
             imageVector = Icons.Rounded.ChevronRight,
             contentDescription = null,
-            tint = Color.White.copy(alpha = 0.55f),
+            tint = Color.White.copy(alpha = if (focused) 0.95f else 0.55f),
             modifier = Modifier.size(16.dp)
         )
     }

@@ -409,8 +409,8 @@ class PlayerEngineTest {
         assertTrue(PlayerSetting.NIGHT_MODE in MPV_SETTINGS)
         assertTrue(PlayerSetting.SLEEP_TIMER in MEDIA3_SETTINGS)
         assertTrue(PlayerSetting.SLEEP_TIMER in MPV_SETTINGS)
-        assertEquals("#99D8D8D8", NIGHT_MODE_SUB_COLOR_HEX)
-        assertEquals(0x99D8D8D8.toInt(), NIGHT_MODE_SUB_COLOR_INT)
+        assertEquals("#EBECE5D8", NIGHT_MODE_SUB_COLOR_HEX)
+        assertEquals(0xEBECE5D8.toInt(), NIGHT_MODE_SUB_COLOR_INT)
     }
 
     @Test fun normalizeCinemaFrameRateSnapsStandardRatesAndRejectsInvalid() {

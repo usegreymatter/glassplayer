@@ -205,14 +205,17 @@ class Media3Engine(
     override val state: StateFlow<PlayerUiState> = _state.asStateFlow()
 
     private val trackSelector = DefaultTrackSelector(context).apply {
+        val initialSubLang = startHandoff.subLang
+            ?: prefs.preferredSubtitleLanguage.takeUnless { it.equals("off", ignoreCase = true) }
+        val disableSubsInitially = shouldDisableSubtitlesOnInit(startHandoff, prefs.preferredSubtitleLanguage)
         setParameters(
             buildUponParameters()
                 // English first so an English film never opens on its Russian dub; carried-over choice wins
                 .setPreferredAudioLanguages(*preferredLangs(startHandoff.audioLang, prefs.preferredLanguages))
-                .setPreferredTextLanguages(*preferredLangs(startHandoff.subLang, prefs.preferredLanguages))
+                .setPreferredTextLanguages(*preferredLangs(initialSubLang, prefs.preferredLanguages))
                 .setIgnoredTextSelectionFlags(C.SELECTION_FLAG_FORCED)
                 .setSelectUndeterminedTextLanguage(false)
-                .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, startHandoff.subtitlesOff)
+                .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, disableSubsInitially)
                 .apply { startHandoff.media3Overrides.forEach { addOverride(it) } }
         )
     }
@@ -689,7 +692,7 @@ class Media3Engine(
         }
         val filter = _state.value.preferredLanguages
         val filteredAudio = filterTracksByLanguage(audio, filter)
-        val filteredSubs = filterTracksByLanguage(subs, filter)
+        val filteredSubs = filterTracksByLanguage(subs, filter, extraKeepLang = prefs.preferredSubtitleLanguage)
         Log.i(TAG, "Tracks: audio=${filteredAudio.size}/${audio.size} subs=${filteredSubs.size}/${subs.size} selectedAudio=${audio.firstOrNull { it.selected }?.lang} selectedSub=${subs.firstOrNull { it.selected }?.lang ?: "off"}")
         _state.update { it.copy(audioTracks = filteredAudio, subtitleTracks = filteredSubs) }
     }

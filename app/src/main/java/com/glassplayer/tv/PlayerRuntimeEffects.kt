@@ -195,6 +195,11 @@ private val FORCED_OR_PARTIAL_SUBTITLE_TITLE_REGEX = Regex(
 internal fun isForcedOrPartialSubtitleTrack(track: MediaTrack): Boolean =
     track.forced || FORCED_OR_PARTIAL_SUBTITLE_TITLE_REGEX.containsMatchIn(track.title)
 
+internal fun shouldAutoDownloadSubtitles(
+    embeddedMatch: MediaTrack?,
+    autoDownloadSubtitles: Boolean
+): Boolean = autoDownloadSubtitles && (embeddedMatch == null || isForcedOrPartialSubtitleTrack(embeddedMatch))
+
 internal fun matchSubtitleTrackForLanguage(
     tracks: List<MediaTrack>,
     preferredLang: String
@@ -280,6 +285,7 @@ internal fun PlayerAutoTrackSelectionEffect(
     // Auto-Configured Subtitles (Arabic / English / User Preference)
     var autoEmbeddedSelected by remember(request) { mutableStateOf(false) }
     var autoDownloadAttempted by remember(request) { mutableStateOf(false) }
+    var autoSubsOffApplied by remember(request) { mutableStateOf(false) }
     val durationReady = uiState.durationSec > 0.0
     val hasSubtitleTracks = uiState.subtitleTracks.isNotEmpty()
     LaunchedEffect(
@@ -288,9 +294,18 @@ internal fun PlayerAutoTrackSelectionEffect(
         durationReady,
         preferredShowSubsOff
     ) {
-        if (preferredShowSubsOff) return@LaunchedEffect
         val prefLang = prefs.preferredSubtitleLanguage.trim().lowercase()
-        if (prefLang == "off" || prefLang.isBlank()) return@LaunchedEffect
+        if (preferredShowSubsOff || prefLang == "off") {
+            if (hasSubtitleTracks && !autoSubsOffApplied) {
+                autoSubsOffApplied = true
+                val currentEngine = activeEngineProvider() ?: engine
+                if (currentEngine.state.value.subtitleTracks.any { it.selected }) {
+                    currentEngine.selectSubtitleTrack(null)
+                }
+            }
+            return@LaunchedEffect
+        }
+        if (prefLang.isBlank()) return@LaunchedEffect
         if (!hasSubtitleTracks && !durationReady) return@LaunchedEffect
 
         delay(1_200L)
@@ -304,7 +319,9 @@ internal fun PlayerAutoTrackSelectionEffect(
                     currentEngine.selectSubtitleTrack(embeddedMatch.id)
                 }
             }
-            return@LaunchedEffect
+            if (!shouldAutoDownloadSubtitles(embeddedMatch, prefs.autoDownloadSubtitles)) {
+                return@LaunchedEffect
+            }
         }
 
         if (!durationReady || autoDownloadAttempted || !prefs.autoDownloadSubtitles) {
@@ -543,17 +560,19 @@ internal fun FamilySkipRuntimeEffect(
 
 /**
  * Detects ElfHosted / debrid "Not ready yet" placeholder clips (typically ~10s) returned when a
- * full-length movie stream is uncached and still downloading to the debrid server.
+ * movie or TV episode stream is uncached and still downloading to the debrid server.
  */
 internal fun isSuspectedDebridPlaceholderClip(
     isMovie: Boolean,
     expectedRuntimeMin: Int?,
     loadedDurationSec: Double,
     videoWidth: Int
-): Boolean = isMovie &&
-    (expectedRuntimeMin == null || expectedRuntimeMin >= 40) &&
-    videoWidth > 0 &&
-    loadedDurationSec in 3.0..59.0
+): Boolean {
+    val minExpectedRuntimeMin = if (isMovie) 40 else 15
+    return (expectedRuntimeMin == null || expectedRuntimeMin >= minExpectedRuntimeMin) &&
+        videoWidth > 0 &&
+        loadedDurationSec in 3.0..59.0
+}
 
 /**
  * Watches loaded playback metadata for a suspected debrid placeholder clip and notifies

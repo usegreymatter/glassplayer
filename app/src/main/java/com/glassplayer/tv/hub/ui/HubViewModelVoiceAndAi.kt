@@ -75,8 +75,8 @@ internal fun HubViewModel.createVoiceHubDelegate(): VoiceHubDelegate = object : 
     ): List<MediaItemMeta> = coroutineScope {
         val isKids = _activeProfile.value.isKids
         val torrentsDeferred = async(Dispatchers.IO) {
-            if (keyStore.getCredentials().hasRdAuth) {
-                runCatching { realDebridClient.getTorrents(limit = 200) }.getOrDefault(emptyList())
+            if (keyStore.getCredentials().hasAnyDebridAuth) {
+                runCatching { activeDebridProvider.getTorrents(limit = 200) }.getOrDefault(emptyList())
             } else {
                 emptyList()
             }

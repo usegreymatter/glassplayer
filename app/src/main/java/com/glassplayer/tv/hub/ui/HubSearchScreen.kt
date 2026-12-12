@@ -215,7 +215,9 @@ fun HubSearchScreen(
         }
     }
 
-    val hasFocusableResults = state.errorMessage.isNullOrBlank() && displayedResults.isNotEmpty()
+    val hasRecoveryActions = !state.errorMessage.isNullOrBlank() ||
+        (!state.isSearching && state.query.isNotBlank() && displayedResults.isEmpty())
+    val hasFocusableResults = (state.errorMessage.isNullOrBlank() && displayedResults.isNotEmpty()) || hasRecoveryActions
     val modeBarDownTarget = if (isCompact) browseModeFocus else activeChipRowFocus
     val tier2UpTarget = if (isCompact) browseModeFocus else modeBarFocus
 
@@ -799,15 +801,54 @@ fun HubSearchScreen(
             // Results / Status Area
             when {
                 !state.errorMessage.isNullOrBlank() -> {
-                    Box(
+                    Column(
                         modifier = Modifier
                             .fillMaxWidth()
                             .clip(RoundedCornerShape(18.dp))
                             .background(if (palette.isLight) Color(0x1FB91C1C) else Color(0xCC241216))
                             .border(1.dp, HubTokens.AccentDanger.copy(alpha = 0.6f), RoundedCornerShape(18.dp))
-                            .padding(20.dp)
+                            .padding(20.dp),
+                        verticalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
                         Text(text = state.errorMessage, color = palette.textPrimary, fontSize = 14.sp)
+                        HubGlassPill(
+                            label = "Retry",
+                            icon = Icons.Rounded.Refresh,
+                            horizontalPadding = 14.dp,
+                            verticalPadding = 8.dp,
+                            modifier = Modifier
+                                .focusRequester(firstResultFocus)
+                                .focusProperties { up = activeChipRowFocus },
+                            onClick = {
+                                val currentVibe = activeVibe
+                                val currentProvider = activeProvider
+                                val currentGenre = selectedGenre
+                                when {
+                                    state.query.isNotBlank() -> onSubmitSearch(state.query)
+                                    currentVibe != null && onBrowseByVibe != null -> {
+                                        onBrowseByVibe(if (selectedType == "tv") "tv" else "movie", currentVibe)
+                                    }
+                                    currentProvider != null -> {
+                                        triggerProviderBrowse(if (selectedType == "tv") "tv" else "movie", currentProvider)
+                                    }
+                                    currentGenre != null -> {
+                                        triggerGenreBrowse(if (selectedType == "tv") "tv" else "movie", currentGenre)
+                                    }
+                                    else -> {
+                                        val fallbackLabel = when (selectedType) {
+                                            "movie" -> "Trending Movies"
+                                            "tv" -> "Trending TV Shows"
+                                            else -> "Trending"
+                                        }
+                                        if (onBrowseByGenre != null) {
+                                            onBrowseByGenre(selectedType, 0, fallbackLabel)
+                                        } else {
+                                            onSelectQuickChip(fallbackLabel, null, selectedType)
+                                        }
+                                    }
+                                }
+                            }
+                        )
                     }
                 }
 
@@ -918,11 +959,50 @@ fun HubSearchScreen(
                         else -> "movies or TV shows"
                     }
                     Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                        Text(
-                            text = "No $emptyTarget matched \"${state.query}\".",
-                            color = palette.textMuted,
-                            fontSize = 15.sp
-                        )
+                        Column(
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(14.dp)
+                        ) {
+                            Text(
+                                text = "No $emptyTarget matched \"${state.query}\".",
+                                color = palette.textMuted,
+                                fontSize = 15.sp
+                            )
+                            Row(
+                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                if (selectedType != "all") {
+                                    HubGlassPill(
+                                        label = "Show All Types",
+                                        icon = Icons.Rounded.Apps,
+                                        horizontalPadding = 14.dp,
+                                        verticalPadding = 8.dp,
+                                        modifier = Modifier
+                                            .focusRequester(firstResultFocus)
+                                            .focusProperties { up = activeChipRowFocus },
+                                        onClick = { updateSelectedType("all") }
+                                    )
+                                }
+                                HubGlassPill(
+                                    label = "Clear",
+                                    icon = Icons.Rounded.Close,
+                                    horizontalPadding = 14.dp,
+                                    verticalPadding = 8.dp,
+                                    modifier = Modifier
+                                        .then(if (selectedType == "all") Modifier.focusRequester(firstResultFocus) else Modifier)
+                                        .focusProperties { up = activeChipRowFocus },
+                                    onClick = {
+                                        updateSelectedType("all")
+                                        selectedGenre = null
+                                        activeProvider = null
+                                        activeVibe = null
+                                        onClearQuery()
+                                        runCatching { searchFieldFocus.requestFocus() }
+                                    }
+                                )
+                            }
+                        }
                     }
                 }
 

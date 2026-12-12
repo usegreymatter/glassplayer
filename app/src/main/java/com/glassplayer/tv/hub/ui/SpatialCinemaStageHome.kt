@@ -438,7 +438,8 @@ internal fun BoxScope.SpatialCinemaStageHome(
                 SpatialDeckKind.MY_LIBRARY -> watchlist.isNotEmpty()
                 SpatialDeckKind.TRENDING_MOVIES -> state.trendingMovies.isNotEmpty()
                 SpatialDeckKind.TRENDING_SHOWS -> state.trendingShows.isNotEmpty()
-                else -> state.spatialDeckItems[resolvedActiveDeck.deckKey].orEmpty().isNotEmpty()
+                else -> state.spatialDeckItems[resolvedActiveDeck.deckKey].orEmpty().isNotEmpty() ||
+                    state.spatialDeckLoadingKey != resolvedActiveDeck.deckKey
             }
             val dockFill = if (palette.isLight) Color(0xCCFFFFFF) else Color(0x8C10141D)
             val dockBorder = if (palette.isLight) Color.Black.copy(alpha = 0.10f) else Color.White.copy(alpha = 0.16f)
@@ -742,6 +743,16 @@ internal fun BoxScope.SpatialCinemaStageHome(
                                             modifier = Modifier.size(24.dp)
                                         )
                                     }
+                                }
+                            } else if (items.isEmpty()) {
+                                item(key = "retry_$deckKey") {
+                                    SpatialDeckRetryCard(
+                                        deckLabel = resolvedActiveDeck.label,
+                                        modifier = Modifier
+                                            .focusRequester(firstCardFocus)
+                                            .focusProperties { up = activeDeckTabFocus },
+                                        onClick = { onLoadSpatialDeck?.invoke(deckKey, false) }
+                                    )
                                 }
                             } else {
                                 itemsIndexed(
@@ -1201,6 +1212,60 @@ private fun SpatialBrowseAllCard(
         Spacer(modifier = Modifier.height(10.dp))
         Text(
             text = if (isLoadingMore) "Loading…" else "View All",
+            color = fg,
+            fontSize = 14.sp,
+            fontWeight = FontWeight.SemiBold,
+            maxLines = 1
+        )
+        Spacer(modifier = Modifier.height(2.dp))
+        Text(
+            text = deckLabel,
+            color = fg.copy(alpha = 0.72f),
+            fontSize = 12.sp,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
+    }
+}
+
+@Composable
+private fun SpatialDeckRetryCard(
+    deckLabel: String,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit
+) {
+    val palette = hubThemePalette(LocalHubThemeMode.current)
+    var focused by remember { mutableStateOf(false) }
+    val bg = when {
+        focused -> palette.focusFill
+        palette.isLight -> Color(0xCCFFFFFF)
+        else -> Color(0x88141925)
+    }
+    val fg = if (focused) palette.focusText else palette.textPrimary
+    val border = if (focused) palette.focusFill else palette.borderSubtle
+
+    Column(
+        modifier = modifier
+            .width(136.dp)
+            .height(204.dp)
+            .clip(RoundedCornerShape(14.dp))
+            .background(bg)
+            .border(1.dp, border, RoundedCornerShape(14.dp))
+            .onFocusChanged { focused = it.isFocused }
+            .clickable(onClick = onClick)
+            .padding(14.dp),
+        verticalArrangement = Arrangement.Center,
+        horizontalAlignment = Alignment.CenterHorizontally
+    ) {
+        Icon(
+            imageVector = Icons.Rounded.Refresh,
+            contentDescription = "Retry",
+            tint = fg,
+            modifier = Modifier.size(28.dp)
+        )
+        Spacer(modifier = Modifier.height(10.dp))
+        Text(
+            text = "Retry",
             color = fg,
             fontSize = 14.sp,
             fontWeight = FontWeight.SemiBold,

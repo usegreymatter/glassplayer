@@ -415,16 +415,18 @@ internal fun HubViewModel.checkNewEpisodesAsync(
 
 fun HubViewModel.refreshCloudTorrents(silent: Boolean = false) {
     scope.launch {
-        val hasRd = withContext(Dispatchers.IO) { keyStore.getCredentials().hasRdAuth }
-        if (!hasRd) {
+        val hasDebrid = withContext(Dispatchers.IO) { keyStore.getCredentials().hasAnyDebridAuth }
+        if (!hasDebrid) {
             if (!silent) {
-                _cloudState.value = RdCloudUiState(errorMessage = "Real-Debrid is not connected. Link it in Settings.")
+                _cloudState.value = RdCloudUiState(
+                    errorMessage = "No debrid provider is connected. Link Real-Debrid, TorBox, AllDebrid, or Premiumize in Settings."
+                )
             }
             return@launch
         }
         if (!silent) _cloudState.update { it.copy(isLoading = true, errorMessage = null) }
         try {
-            val list = realDebridClient.getTorrents(limit = 50, forceRefresh = !silent)
+            val list = activeDebridProvider.getTorrents(limit = 50, forceRefresh = !silent)
             _cloudState.update { it.copy(torrents = list, isLoading = false, errorMessage = null) }
             val hasActiveDownloads = list.any { isTorrentInProgress(it.status) }
             if (hasActiveDownloads || trackedOrderingIds.isNotEmpty()) {
@@ -435,7 +437,7 @@ fun HubViewModel.refreshCloudTorrents(silent: Boolean = false) {
         } catch (e: Exception) {
             if (!silent) {
                 _cloudState.update {
-                    it.copy(isLoading = false, errorMessage = e.message ?: "Failed to load Real-Debrid cloud")
+                    it.copy(isLoading = false, errorMessage = e.message ?: "Failed to load debrid cloud")
                 }
             }
         }
@@ -460,9 +462,9 @@ internal fun HubViewModel.startCloudPollingIfNeeded() {
             }
             delay(pollIntervalMs)
             if (inPlayer && trackedOrderingIds.isEmpty()) continue
-            if (!withContext(Dispatchers.IO) { keyStore.getCredentials().hasRdAuth }) break
+            if (!withContext(Dispatchers.IO) { keyStore.getCredentials().hasAnyDebridAuth }) break
             val limit = if (onCloud) 50 else 20
-            val list = runCatching { realDebridClient.getTorrents(limit = limit, forceRefresh = true) }.getOrNull() ?: continue
+            val list = runCatching { activeDebridProvider.getTorrents(limit = limit, forceRefresh = true) }.getOrNull() ?: continue
             _cloudState.update { it.copy(torrents = list) }
 
             val completedNow = trackedOrderingIds.filter { id ->
@@ -496,7 +498,7 @@ internal fun HubViewModel.loadTorrentDetailsImpl(torrent: RdTorrent) {
                 isLoadingDetails = true
             )
         }
-        val result = realDebridClient.getTorrentDetails(torrent.id)
+        val result = activeDebridProvider.getTorrentDetails(torrent.id)
         result.onSuccess { details ->
             _cloudState.update {
                 it.copy(activeTorrentDetails = details, isLoadingDetails = false)
@@ -527,7 +529,7 @@ internal fun HubViewModel.playTorrentFileImpl(torrent: RdTorrent, file: RdTorren
                 details.links.size == 1 -> details.links.first()
                 else -> throw IllegalStateException("File is not downloadable yet (${details.status}).")
             }
-            val directUrl = realDebridClient.unrestrictDirectLink(hosterLink).getOrThrow()
+            val directUrl = activeDebridProvider.unrestrictDirectLink(hosterLink).getOrThrow()
             val displayName = file.path.substringAfterLast('/').ifBlank { torrent.filename }
             val session = HubPlaybackSession(
                 request = MediaRequest(
@@ -566,20 +568,32 @@ internal fun HubViewModel.playRdTorrentImpl(torrent: RdTorrent) {
     resolveJob = scope.launch {
         _cloudState.update { it.copy(resolvingTorrentId = torrent.id, errorMessage = null) }
         try {
-            val info = if (torrent.links.isNotEmpty()) torrent else realDebridClient.getTorrentInfo(torrent.id)
-            if (info.links.size > 1) {
-                _cloudState.update { it.copy(resolvingTorrentId = null) }
-                loadTorrentDetails(info)
-                return@launch
+            var title = torrent.filename
+            val firstLink = if (torrent.links.isNotEmpty()) {
+                torrent.links.first()
+            } else {
+                val details = activeDebridProvider.getTorrentDetails(torrent.id).getOrThrow()
+                if (details.links.size > 1) {
+                    _cloudState.update {
+                        it.copy(
+                            resolvingTorrentId = null,
+                            activeDetailsTorrent = torrent,
+                            activeTorrentDetails = details,
+                            isLoadingDetails = false
+                        )
+                    }
+                    return@launch
+                }
+                title = details.files.firstOrNull()?.path?.substringAfterLast('/')?.ifBlank { details.filename }
+                    ?: details.filename.ifBlank { torrent.filename }
+                details.links.firstOrNull()
+                    ?: throw IllegalStateException("Torrent has no downloadable links yet (${details.status}).")
             }
-            val firstLink = info.links.firstOrNull()
-                ?: throw IllegalStateException("Torrent has no downloadable links yet (${info.status}).")
-            val unrestricted = realDebridClient.unrestrictLink(firstLink)
+            val directUrl = activeDebridProvider.unrestrictDirectLink(firstLink).getOrThrow()
             val session = HubPlaybackSession(
                 request = MediaRequest(
-                    url = unrestricted.downloadUrl,
-                    title = unrestricted.filename.ifBlank { info.filename },
-                    mimeType = unrestricted.mimeType
+                    url = directUrl,
+                    title = title
                 )
             )
             _cloudState.update { it.copy(resolvingTorrentId = null) }
@@ -599,12 +613,12 @@ internal fun HubViewModel.playRdTorrentImpl(torrent: RdTorrent) {
 
 internal fun HubViewModel.deleteRdTorrentImpl(torrent: RdTorrent) {
     scope.launch {
-        realDebridClient.deleteTorrent(torrent.id)
+        activeDebridProvider.deleteTorrent(torrent.id)
         trackedOrderingIds.remove(torrent.id)
         _cloudState.update { state ->
             state.copy(torrents = state.torrents.filterNot { it.id == torrent.id })
         }
-        showToast("Deleted from Real-Debrid")
+        showToast("Deleted from Debrid Cloud")
     }
 }
 
@@ -653,7 +667,7 @@ internal suspend fun HubViewModel.handleRemotePlayFromPhone(rawQuery: String): R
 
     withContext(Dispatchers.Main.immediate) {
         showToast("Sent from phone: ${matchedMeta.title}", 4_000L)
-        if (!matchedMeta.isTv && creds.hasRdAuth && creds.scraperBaseUrls.isNotEmpty()) {
+        if (!matchedMeta.isTv && creds.hasAnyDebridAuth && creds.scraperBaseUrls.isNotEmpty()) {
             if (creds.alwaysChooseSource) {
                 navigateTo(HubRoute.Detail(matchedMeta, focusSourcesOnOpen = true))
             } else {
@@ -679,10 +693,10 @@ internal fun HubViewModel.startLanConfigServerImpl() {
         val server = LanConfigServer(
             keyStore = keyStore,
             onOrderMagnet = { magnet, titleHint ->
-                if (!keyStore.getCredentials().hasRdAuth) {
-                    Result.failure(IllegalStateException("Connect Real-Debrid on your TV first."))
+                if (!keyStore.getCredentials().hasAnyDebridAuth) {
+                    Result.failure(IllegalStateException("Connect a debrid provider on your TV first."))
                 } else {
-                    val ordered = realDebridClient.orderMagnet(magnet)
+                    val ordered = activeDebridProvider.orderMagnet(magnet)
                     ordered.map { torrent ->
                         val label = torrent.filename.ifBlank { titleHint ?: torrent.hash }
                         scope.launch {
@@ -690,7 +704,7 @@ internal fun HubViewModel.startLanConfigServerImpl() {
                                 showToast("Ready to Play: $label", 5_000L)
                             } else {
                                 trackedOrderingIds.add(torrent.id)
-                                showToast("Ordered to RD Cloud: $label")
+                                showToast("Ordered to Debrid Cloud: $label")
                                 startCloudPollingIfNeeded()
                             }
                             refreshCloudTorrents(silent = true)
@@ -924,7 +938,10 @@ internal fun HubViewModel.startRdDeviceAuthImpl() {
 internal fun HubViewModel.disconnectRdImpl() {
     rdPollJob?.cancel()
     cloudOrderPollJob?.cancel()
-    realDebridClient.clearAllCaches()
+    multiDebridRouter.clearAllCaches()
+    if (activeDebridProvider !== multiDebridRouter) {
+        activeDebridProvider.clearAllCaches()
+    }
     keyStore.clearRdAuth()
     refreshCredentials()
     _cloudState.value = RdCloudUiState()

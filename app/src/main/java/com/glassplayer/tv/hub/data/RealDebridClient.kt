@@ -507,7 +507,7 @@ class RealDebridClient(
 
         for ((index, ranked) in candidates.withIndex()) {
             val stream = ranked.stream
-            if (!stream.directUrl.isNullOrBlank()) {
+            if (!stream.directUrl.isNullOrBlank() && !StreamRanker.isExplicitlyUncachedProxy(stream)) {
                 return@withContext ResolvedStreamResult(
                     rankedStream = ranked,
                     unrestrictedLink = RdUnrestrictedLink(
@@ -518,7 +518,12 @@ class RealDebridClient(
                     torrentId = null
                 )
             }
-            if (stream.infoHash.isBlank()) continue
+            if (stream.infoHash.isBlank()) {
+                if (StreamRanker.isExplicitlyUncachedProxy(stream)) {
+                    lastFailure = "Stream ${index + 1} is an uncached proxy."
+                }
+                continue
+            }
 
             val streamCacheKey = "${stream.infoHash.lowercase()}:${stream.fileIdx ?: -1}:${season ?: -1}:${episode ?: -1}"
             val nowMs = System.currentTimeMillis()

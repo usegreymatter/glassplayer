@@ -5,20 +5,25 @@ import android.net.Uri
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
@@ -81,6 +86,8 @@ fun HubDetailScreen(
     onOpenPersonCredits: (CastMember) -> Unit = {},
     onHideFromDiscovery: (tmdbId: Int, mediaType: String) -> Unit = { _, _ -> },
     onOpenSimilar: (MediaItemMeta) -> Unit,
+    onRetryStreams: (() -> Unit)? = null,
+    onOpenSettings: (() -> Unit)? = null,
     onPlayFocused: ((Boolean) -> Unit)? = null
 ) {
     val meta = state.meta ?: return
@@ -121,6 +128,9 @@ fun HubDetailScreen(
         }
     }
 
+    val isCompact = LocalConfiguration.current.screenWidthDp < 600
+    val context = LocalContext.current
+
     LaunchedEffect(
         meta.tmdbId,
         showSources,
@@ -128,10 +138,11 @@ fun HubDetailScreen(
         state.isLoadingDetails,
         state.seasonEpisodes.isNotEmpty(),
         state.isLoadingStreams,
-        pendingSourceFocus
+        pendingSourceFocus,
+        isCompact
     ) {
         if (pendingSourceFocus && showSources) {
-            val sourcesHeaderIndex = if (meta.providers.isNotEmpty()) 2 else 1
+            val sourcesHeaderIndex = if (isCompact || meta.providers.isNotEmpty()) 2 else 1
             runCatching { detailListState.scrollToItem(index = sourcesHeaderIndex) }
             if (state.rankedStreams.isNotEmpty()) {
                 yield()
@@ -181,8 +192,6 @@ fun HubDetailScreen(
     val dangerColor = if (palette.isLight) Color(0xFFB91C1C) else HubTokens.AccentDanger
     val successColor = if (palette.isLight) Color(0xFF15803D) else HubTokens.AccentSuccess
     val warnColor = if (palette.isLight) Color(0xFFB45309) else HubTokens.AccentWarn
-    val isCompact = LocalConfiguration.current.screenWidthDp < 600
-    val context = LocalContext.current
     val backdropRequest = rememberOptimizedImageRequest(
         context = context,
         url = meta.backdropUrl("w1280"),
@@ -254,15 +263,29 @@ fun HubDetailScreen(
             ),
             verticalArrangement = Arrangement.spacedBy(22.dp)
         ) {
-            // Minimal provider label (physical TV remote Back replaces the noisy Back pill)
-            if (meta.providers.isNotEmpty()) {
+            // Compact phone circular frosted glass Back button (hidden on TV) + minimal provider label
+            if (isCompact || meta.providers.isNotEmpty()) {
                 item(key = "detail_top") {
-                    Text(
-                        text = "Available on ${meta.providers.take(3).joinToString(" · ") { it.displayName }}",
-                        color = palette.textMuted,
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.Medium
-                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        if (isCompact) {
+                            DetailCompactGlassBackButton(onClick = onBack)
+                        }
+                        if (meta.providers.isNotEmpty()) {
+                            Text(
+                                text = "Available on ${meta.providers.take(3).joinToString(" · ") { it.displayName }}",
+                                color = palette.textMuted,
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Medium,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f)
+                            )
+                        }
+                    }
                 }
             }
 
@@ -481,11 +504,22 @@ fun HubDetailScreen(
 
                         if (!state.errorMessage.isNullOrBlank()) {
                             Spacer(modifier = Modifier.height(10.dp))
-                            Text(
-                                text = state.errorMessage,
-                                color = dangerColor,
-                                fontSize = 13.sp
-                            )
+                            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                                Text(
+                                    text = state.errorMessage,
+                                    color = dangerColor,
+                                    fontSize = 13.sp
+                                )
+                                DetailStreamRecoveryPills(
+                                    hasConfiguredAddons = hasConfiguredAddons,
+                                    onRetryStreams = onRetryStreams,
+                                    onOpenSettings = onOpenSettings,
+                                    onPasteMagnetQr = {
+                                        onEnsureLanServer()
+                                        showOrderQrModal = true
+                                    }
+                                )
+                            }
                         }
                     }
                 }
@@ -567,15 +601,26 @@ fun HubDetailScreen(
             }
             if (state.rankedStreams.isEmpty() && !state.isLoadingStreams) {
                 item(key = "no_streams") {
-                    Text(
-                        text = if (!hasConfiguredAddons) {
-                            "No Addon Link configured yet. Open Settings → Quick Setup and scan the QR code from your phone."
-                        } else {
-                            "No streams returned by your Addon Link. Open More → \"Paste Magnet (QR)\" to send one from your phone."
-                        },
-                        color = palette.textMuted,
-                        fontSize = 14.sp
-                    )
+                    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                        Text(
+                            text = if (!hasConfiguredAddons) {
+                                "No Addon Link configured yet. Open Settings → Quick Setup and scan the QR code from your phone."
+                            } else {
+                                "No streams returned by your Addon Link. Retry or send a magnet link from your phone."
+                            },
+                            color = palette.textMuted,
+                            fontSize = 14.sp
+                        )
+                        DetailStreamRecoveryPills(
+                            hasConfiguredAddons = hasConfiguredAddons,
+                            onRetryStreams = onRetryStreams,
+                            onOpenSettings = onOpenSettings,
+                            onPasteMagnetQr = {
+                                onEnsureLanServer()
+                                showOrderQrModal = true
+                            }
+                        )
+                    }
                 }
             } else if (!showAllRawVersions) {
                 item(key = "plain_quality_cards") {
@@ -809,5 +854,95 @@ fun HubDetailScreen(
                 onDismiss = { showOrderQrModal = false }
             )
         }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun DetailStreamRecoveryPills(
+    hasConfiguredAddons: Boolean,
+    onRetryStreams: (() -> Unit)?,
+    onOpenSettings: (() -> Unit)?,
+    onPasteMagnetQr: () -> Unit
+) {
+    FlowRow(
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        if (hasConfiguredAddons && onRetryStreams != null) {
+            HubGlassPill(
+                label = "Retry Streams",
+                icon = Icons.Rounded.Refresh,
+                horizontalPadding = 14.dp,
+                verticalPadding = 8.dp,
+                onClick = onRetryStreams
+            )
+        }
+        if (!hasConfiguredAddons && onOpenSettings != null) {
+            HubGlassPill(
+                label = "Open Settings",
+                icon = Icons.Rounded.Settings,
+                horizontalPadding = 14.dp,
+                verticalPadding = 8.dp,
+                onClick = onOpenSettings
+            )
+        }
+        HubGlassPill(
+            label = "Paste Magnet (QR)",
+            icon = Icons.Rounded.QrCode2,
+            horizontalPadding = 14.dp,
+            verticalPadding = 8.dp,
+            onClick = onPasteMagnetQr
+        )
+    }
+}
+
+@Composable
+private fun DetailCompactGlassBackButton(
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val palette = hubThemePalette(LocalHubThemeMode.current)
+    var focused by remember { mutableStateOf(false) }
+    val fill = when {
+        focused -> palette.focusFill
+        palette.isLight -> Color(0xD9FFFFFF)
+        else -> Color(0xB312151E)
+    }
+    val contentColor = if (focused) palette.focusText else palette.textPrimary
+    val specularBorder = if (palette.isLight) {
+        Brush.verticalGradient(listOf(Color.Black.copy(alpha = 0.14f), Color.Black.copy(alpha = 0.06f)))
+    } else {
+        Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.30f), Color.White.copy(alpha = 0.10f)))
+    }
+
+    Box(
+        modifier = modifier
+            .size(44.dp)
+            .shadow(
+                elevation = if (focused) 12.dp else 8.dp,
+                shape = CircleShape,
+                ambientColor = Color.Black.copy(alpha = if (palette.isLight) 0.12f else 0.38f),
+                spotColor = Color.Black.copy(alpha = if (palette.isLight) 0.16f else 0.46f)
+            )
+            .clip(CircleShape)
+            .background(fill)
+            .then(
+                if (focused) {
+                    Modifier.border(2.dp, palette.focusFill, CircleShape)
+                } else {
+                    Modifier.border(1.dp, specularBorder, CircleShape)
+                }
+            )
+            .onFocusChanged { focused = it.isFocused }
+            .clickable(onClick = onClick),
+        contentAlignment = Alignment.Center
+    ) {
+        Icon(
+            imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
+            contentDescription = "Back",
+            tint = contentColor,
+            modifier = Modifier.size(19.dp)
+        )
     }
 }

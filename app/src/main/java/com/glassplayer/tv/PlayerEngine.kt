@@ -65,7 +65,7 @@ const val ENGINE_MEDIA3 = "MEDIA3"
 const val ENGINE_MPV = "MPV"
 val ENGINES = listOf(ENGINE_MEDIA3, ENGINE_MPV)
 
-fun engineLabel(name: String): String = if (name == ENGINE_MPV) "MPV · Compatibility" else "Media3 · 4K HDR"
+fun engineLabel(name: String): String = if (name == ENGINE_MPV) "Compatibility" else "Fast"
 
 /** One live-added external subtitle carried across engine handoffs. */
 data class ExternalSubtitleSpec(
@@ -267,8 +267,8 @@ class RebufferTracker(
     }
 }
 
-const val NIGHT_MODE_SUB_COLOR_HEX = "#99D8D8D8"
-const val NIGHT_MODE_SUB_COLOR_INT: Int = 0x99D8D8D8.toInt()
+const val NIGHT_MODE_SUB_COLOR_HEX = "#EBECE5D8"
+const val NIGHT_MODE_SUB_COLOR_INT: Int = 0xEBECE5D8.toInt()
 
 enum class SkipSegmentKind(val label: String) {
     INTRO("Skip Intro →"),
@@ -350,8 +350,8 @@ data class SubtitleImage(
 val SUB_SIZES = listOf("Small" to 36, "Medium" to 46, "Large" to 58)
 const val DEFAULT_SUB_SIZE = "Medium"
 
-/** Subtitle brightness label -> color. Soft HDR avoids blinding white on HDR panels. */
-val SUB_BRIGHTNESS = listOf("Soft HDR" to "#D6D6D6", "Bright" to "#FFFFFF", "Dim" to "#A6A6A6")
+/** Subtitle brightness label -> color. Soft HDR uses crisp Cinema White without HDR glare. */
+val SUB_BRIGHTNESS = listOf("Soft HDR" to "#F5FFFFFF", "Bright" to "#FFFFFFFF", "Dim" to "#D6D6D6")
 
 val ASPECT_MODES = listOf("Fit", "Fill", "16:9", "2.35:1")
 val HWDEC_MODES = listOf("mediacodec,mediacodec-copy", "mediacodec-copy", "no")
@@ -378,9 +378,9 @@ val PLAYBACK_SPEEDS = listOf(0.75, 1.0, 1.25, 1.5, 2.0)
 
 /** Rows of the Settings sheet, in display order. Each engine lists only the rows it truly applies. */
 enum class PlayerSetting(val label: String) {
-    NIGHT_MODE("Night Mode"),
+    NIGHT_MODE("Late-Night Audio"),
     SLEEP_TIMER("Sleep Timer (◀ / ▶)"),
-    ENGINE("Engine"),
+    ENGINE("Video Mode"),
     LANGUAGE_FILTER("Language Filter"),
     SUB_SIZE("Subtitle Size"),
     SUB_BRIGHTNESS("Subtitle Brightness"),
@@ -494,10 +494,36 @@ fun formatLanguageFilter(codes: Set<String>): String {
     }
 }
 
+/**
+ * True when an engine should start with subtitles disabled: either the incoming [handoff]
+ * explicitly turned subtitles off, or the user's [preferredSubtitleLanguage] is `"off"` and
+ * [handoff] did not explicitly carry an active subtitle choice.
+ */
+internal fun shouldDisableSubtitlesOnInit(
+    handoff: EngineHandoff,
+    preferredSubtitleLanguage: String
+): Boolean {
+    if (handoff.subtitlesOff) return true
+    if (!preferredSubtitleLanguage.trim().equals("off", ignoreCase = true)) return false
+    val handoffRequestedSub = !handoff.subLang.isNullOrBlank() ||
+        handoff.mpvSubtitleId != null ||
+        handoff.addedExternalSubtitles.any { it.selected } ||
+        handoff.media3Overrides.any { it.type == androidx.media3.common.C.TRACK_TYPE_TEXT }
+    return !handoffRequestedSub
+}
+
 /** Language Filter shared by both engines. Never returns an empty list when tracks exist. */
-fun filterTracksByLanguage(tracks: List<MediaTrack>, preferredLanguages: Set<String>): List<MediaTrack> {
+fun filterTracksByLanguage(
+    tracks: List<MediaTrack>,
+    preferredLanguages: Set<String>,
+    extraKeepLang: String? = null
+): List<MediaTrack> {
     if (preferredLanguages.isEmpty() || tracks.isEmpty()) return tracks
-    val allowed = languageAliases(preferredLanguages)
+    val extraCode = normalizedLang(extraKeepLang)
+        .takeUnless { it.isBlank() || it == "off" || it == "orig" || it == "und" }
+        ?.let { raw -> LANGUAGE_OPTIONS.firstOrNull { raw in it.aliases }?.code ?: raw }
+    val effectiveCodes = if (extraCode != null) preferredLanguages + extraCode else preferredLanguages
+    val allowed = languageAliases(effectiveCodes) + setOfNotNull(extraCode)
     val matched = tracks.filter { it.external || normalizedLang(it.lang) in allowed }
     // Safe fallback: a film with zero matching tracks shows everything instead of nothing
     return matched.ifEmpty { tracks }

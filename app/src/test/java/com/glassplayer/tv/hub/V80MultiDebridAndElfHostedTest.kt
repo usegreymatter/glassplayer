@@ -472,8 +472,8 @@ class V80MultiDebridAndElfHostedTest {
         assertFalse(isSuspectedDebridPlaceholderClip(isMovie = true, expectedRuntimeMin = 90, loadedDurationSec = 5400.0, videoWidth = 1920))
         // Short film / trailer (< 40 min expected runtime)
         assertFalse(isSuspectedDebridPlaceholderClip(isMovie = true, expectedRuntimeMin = 15, loadedDurationSec = 25.0, videoWidth = 1920))
-        // TV episode / short
-        assertFalse(isSuspectedDebridPlaceholderClip(isMovie = false, expectedRuntimeMin = 90, loadedDurationSec = 10.0, videoWidth = 1920))
+        // Short TV clip / mini-episode (< 15 min expected runtime)
+        assertFalse(isSuspectedDebridPlaceholderClip(isMovie = false, expectedRuntimeMin = 5, loadedDurationSec = 10.0, videoWidth = 1920))
         // Video not yet decoded / audio-only
         assertFalse(isSuspectedDebridPlaceholderClip(isMovie = true, expectedRuntimeMin = 90, loadedDurationSec = 10.0, videoWidth = 0))
     }
