@@ -4,7 +4,7 @@ import com.glassplayer.tv.ENGINE_MEDIA3
 import com.glassplayer.tv.ENGINE_MPV
 import com.glassplayer.tv.MediaTrack
 import com.glassplayer.tv.NIGHT_MODE_SUB_COLOR_HEX
-import com.glassplayer.tv.PlayerHandoff
+import com.glassplayer.tv.EngineHandoff
 import com.glassplayer.tv.PlayerSetting
 import com.glassplayer.tv.SUB_BRIGHTNESS
 import com.glassplayer.tv.engineLabel
@@ -289,9 +289,9 @@ class V81AuditHardeningTest {
         assertFalse(shouldAutoDownloadSubtitles(fullSub, autoDownloadSubtitles = true))
         assertFalse(shouldAutoDownloadSubtitles(null, autoDownloadSubtitles = false))
 
-        assertTrue(shouldDisableSubtitlesOnInit(PlayerHandoff(), "off"))
-        assertFalse(shouldDisableSubtitlesOnInit(PlayerHandoff(subLang = "ar"), "off"))
-        assertTrue(shouldDisableSubtitlesOnInit(PlayerHandoff(subtitlesOff = true), "en"))
+        assertTrue(shouldDisableSubtitlesOnInit(EngineHandoff(), "off"))
+        assertFalse(shouldDisableSubtitlesOnInit(EngineHandoff(subLang = "ar"), "off"))
+        assertTrue(shouldDisableSubtitlesOnInit(EngineHandoff(subtitlesOff = true), "en"))
 
         val arabicSub = MediaTrack(id = 3, type = "sub", title = "Arabic", lang = "ara", codec = "subrip", selected = false, forced = false)
         val filtered = filterTracksByLanguage(
