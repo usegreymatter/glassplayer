@@ -3,6 +3,7 @@ package com.glassplayer.tv
 import android.media.AudioManager
 import android.net.Uri
 import android.os.Build
+import android.os.SystemClock
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.core.tween
@@ -21,7 +22,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableDoubleStateOf
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -54,10 +57,121 @@ import com.glassplayer.tv.hub.ui.HubViewModel
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
+import okhttp3.Dns
+import okhttp3.OkHttpClient
+import java.io.ByteArrayOutputStream
 import java.io.File
+import java.io.InputStream
+import java.net.Inet4Address
+import java.net.Inet6Address
+import java.net.InetAddress
+import java.net.UnknownHostException
+import java.util.concurrent.TimeUnit
+
+internal const val FAMILY_SKIP_MAX_BODY_BYTES = 512 * 1024 // 512 KiB hard cap
+private const val FAMILY_SKIP_COOLDOWN_MS = 1_500L
+private const val FAMILY_SKIP_REWIND_CLEAR_SEC = 3.0
 
 internal val SUPPORTED_AUTO_SUB_LANGS = setOf("en", "ar", "es", "fr", "de", "tr", "hi")
-internal val SUPPORTED_AUTO_AUDIO_LANGS = setOf("en", "ar", "es", "fr")
+internal val SUPPORTED_AUTO_AUDIO_LANGS = setOf("en", "ar", "es", "fr", "de", "ja", "ko", "tr", "hi")
+
+internal fun isPrivateOrReservedInetAddress(addr: InetAddress): Boolean {
+    if (addr.isAnyLocalAddress ||
+        addr.isLoopbackAddress ||
+        addr.isLinkLocalAddress ||
+        addr.isSiteLocalAddress ||
+        addr.isMulticastAddress
+    ) {
+        return true
+    }
+    return when (addr) {
+        is Inet4Address -> isPrivateOrReservedIpv4Bytes(addr.address)
+        is Inet6Address -> {
+            val b = addr.address
+            if (b.size != 16) return true
+            val b0 = b[0].toInt() and 0xFF
+            val b1 = b[1].toInt() and 0xFF
+            // fc00::/7 Unique Local Address (ULA)
+            if ((b0 and 0xFE) == 0xFC) return true
+            // fe80::/10 Link-Local
+            if (b0 == 0xFE && (b1 and 0xC0) == 0x80) return true
+            // ::ffff:0:0/96 IPv4-mapped IPv6
+            val isIpv4Mapped = (0 until 10).all { b[it].toInt() == 0 } &&
+                (b[10].toInt() and 0xFF) == 0xFF &&
+                (b[11].toInt() and 0xFF) == 0xFF
+            if (isIpv4Mapped) {
+                return isPrivateOrReservedIpv4Bytes(byteArrayOf(b[12], b[13], b[14], b[15]))
+            }
+            // 64:ff9b::/96 NAT64 well-known prefix
+            val isNat64 = b0 == 0x00 && b1 == 0x64 &&
+                (b[2].toInt() and 0xFF) == 0xFF &&
+                (b[3].toInt() and 0xFF) == 0x9B &&
+                (4 until 12).all { b[it].toInt() == 0 }
+            if (isNat64) {
+                return isPrivateOrReservedIpv4Bytes(byteArrayOf(b[12], b[13], b[14], b[15]))
+            }
+            false
+        }
+        else -> true
+    }
+}
+
+private fun isPrivateOrReservedIpv4Bytes(b: ByteArray): Boolean {
+    if (b.size != 4) return true
+    val b0 = b[0].toInt() and 0xFF
+    val b1 = b[1].toInt() and 0xFF
+    val b2 = b[2].toInt() and 0xFF
+    return when {
+        b0 == 0 -> true // 0.0.0.0/8 unspecified
+        b0 == 10 -> true // 10.0.0.0/8 RFC1918
+        b0 == 100 && b1 in 64..127 -> true // 100.64.0.0/10 CGNAT / Tailscale
+        b0 == 127 -> true // 127.0.0.0/8 loopback
+        b0 == 169 && b1 == 254 -> true // 169.254.0.0/16 link-local / metadata
+        b0 == 172 && b1 in 16..31 -> true // 172.16.0.0/12 RFC1918
+        b0 == 192 && b1 == 168 -> true // 192.168.0.0/16 RFC1918
+        b0 == 192 && b1 == 0 && b2 == 0 -> true // 192.0.0.0/24 IETF protocol assignments
+        b0 == 192 && b1 == 0 && b2 == 2 -> true // 192.0.2.0/24 TEST-NET-1
+        b0 == 198 && b1 in 18..19 -> true // 198.18.0.0/15 benchmark
+        b0 == 198 && b1 == 51 && b2 == 100 -> true // 198.51.100.0/24 TEST-NET-2
+        b0 == 203 && b1 == 0 && b2 == 113 -> true // 203.0.113.0/24 TEST-NET-3
+        b0 >= 224 -> true // multicast & reserved
+        else -> false
+    }
+}
+
+internal fun readBoundedUtf8(
+    input: InputStream,
+    maxBytes: Int = FAMILY_SKIP_MAX_BODY_BYTES
+): String? {
+    val out = ByteArrayOutputStream()
+    val buf = ByteArray(8192)
+    var total = 0
+    while (true) {
+        val read = input.read(buf)
+        if (read < 0) break
+        total += read
+        if (total > maxBytes) return null
+        out.write(buf, 0, read)
+    }
+    return out.toString(Charsets.UTF_8.name())
+}
+
+private val familySkipDns = Dns { hostname ->
+    val resolved = Dns.SYSTEM.lookup(hostname)
+    if (resolved.isEmpty() || resolved.any { isPrivateOrReservedInetAddress(it) }) {
+        throw UnknownHostException("Blocked non-public address for family skip list host")
+    }
+    resolved
+}
+
+private val familySkipHttpClient: OkHttpClient by lazy {
+    HubHttpClient.newBuilder()
+        .followRedirects(false)
+        .followSslRedirects(false)
+        .callTimeout(10, TimeUnit.SECONDS)
+        .dns(familySkipDns)
+        .build()
+}
 
 internal fun canonicalPreferredSubtitleLang(rawLang: String?): String? {
     val code = LanguageCodes.normalize(rawLang)
@@ -254,9 +368,12 @@ internal fun FamilySkipRuntimeEffect(
                     ?.takeIf { it.isNotBlank() }
                     ?: return@runCatching emptyList()
                 val httpReq = okhttp3.Request.Builder().url(safeUrl).get().build()
-                val body = HubHttpClient.shared.newCall(httpReq).execute().use { resp ->
+                val body = familySkipHttpClient.newCall(httpReq).execute().use { resp ->
                     if (!resp.isSuccessful) return@runCatching emptyList()
-                    resp.body?.string().orEmpty()
+                    val contentLength = resp.body?.contentLength() ?: -1L
+                    if (contentLength > FAMILY_SKIP_MAX_BODY_BYTES) return@runCatching emptyList()
+                    val stream = resp.body?.byteStream() ?: return@runCatching emptyList()
+                    readBoundedUtf8(stream, FAMILY_SKIP_MAX_BODY_BYTES) ?: return@runCatching emptyList()
                 }
                 val trimmed = body.trimStart()
                 if (trimmed.startsWith("{") || trimmed.startsWith("[")) {
@@ -286,6 +403,9 @@ internal fun FamilySkipRuntimeEffect(
     var familyMutedByRunner by remember(engine) { mutableStateOf(false) }
     var savedStreamVolume by remember(engine) { mutableIntStateOf(-1) }
     var lastFamilyRangeKey by remember(engine) { mutableStateOf<String?>(null) }
+    var lastSkipRangeStartSec by remember(engine) { mutableDoubleStateOf(Double.NaN) }
+    var lastSkipTargetSec by remember(engine) { mutableDoubleStateOf(Double.NaN) }
+    var lastSkipAtMs by remember(engine) { mutableLongStateOf(0L) }
 
     fun restoreFamilyMuteIfNeeded() {
         if (familyMutedByRunner) {
@@ -314,8 +434,35 @@ internal fun FamilySkipRuntimeEffect(
     LaunchedEffect(uiState.positionSec, uiState.isPaused, familyRanges, enabledFamilyCategories) {
         if (familyRanges.isEmpty() || enabledFamilyCategories.isEmpty()) {
             restoreFamilyMuteIfNeeded()
+            lastFamilyRangeKey = null
+            lastSkipRangeStartSec = Double.NaN
+            lastSkipTargetSec = Double.NaN
             return@LaunchedEffect
         }
+        if (uiState.isPaused) {
+            restoreFamilyMuteIfNeeded()
+            return@LaunchedEffect
+        }
+
+        val nowMs = SystemClock.elapsedRealtime()
+        val inSkipCooldown = (nowMs - lastSkipAtMs) < FAMILY_SKIP_COOLDOWN_MS
+
+        // Clear lastFamilyRangeKey when user rewinds well before the skipped range or moves cleanly past it,
+        // while preserving cooldown + target-seek floor so keyframe snap-back never loops.
+        val lastKey = lastFamilyRangeKey
+        if (lastKey != null && lastKey.startsWith("skip:")) {
+            val rewoundWellBefore = !lastSkipRangeStartSec.isNaN() &&
+                uiState.positionSec < lastSkipRangeStartSec - FAMILY_SKIP_REWIND_CLEAR_SEC
+            val cleanlyPastTarget = !inSkipCooldown &&
+                !lastSkipTargetSec.isNaN() &&
+                uiState.positionSec >= lastSkipTargetSec + 1.0
+            if (rewoundWellBefore || cleanlyPastTarget) {
+                lastFamilyRangeKey = null
+                lastSkipRangeStartSec = Double.NaN
+                lastSkipTargetSec = Double.NaN
+            }
+        }
+
         val active = FamilySkipEngine.findActiveRange(
             positionSec = uiState.positionSec,
             ranges = familyRanges,
@@ -323,16 +470,27 @@ internal fun FamilySkipRuntimeEffect(
         )
         if (active == null) {
             restoreFamilyMuteIfNeeded()
+            if (lastFamilyRangeKey?.startsWith("warn:") == true) {
+                lastFamilyRangeKey = null
+            }
             return@LaunchedEffect
         }
         when (active.action) {
             SkipAction.SKIP -> {
                 restoreFamilyMuteIfNeeded()
                 val rangeKey = "skip:${active.startSec}:${active.endSec}:${active.category}"
-                if (!uiState.isPaused && lastFamilyRangeKey != rangeKey) {
+                if (lastFamilyRangeKey != rangeKey && !inSkipCooldown) {
+                    val maxTarget = if (uiState.durationSec > 0.0) uiState.durationSec else active.endSec + 0.5
+                    val rawTargetSec = (active.endSec + 0.5).coerceAtMost(maxTarget)
+                    val targetSec = if (!lastSkipTargetSec.isNaN() && uiState.positionSec >= lastSkipRangeStartSec) {
+                        maxOf(rawTargetSec, lastSkipTargetSec).coerceAtMost(maxTarget)
+                    } else {
+                        rawTargetSec
+                    }
                     lastFamilyRangeKey = rangeKey
-                    val maxTarget = if (uiState.durationSec > 0.0) uiState.durationSec else active.endSec + 0.25
-                    val targetSec = (active.endSec + 0.25).coerceAtMost(maxTarget)
+                    lastSkipRangeStartSec = active.startSec
+                    lastSkipTargetSec = targetSec
+                    lastSkipAtMs = nowMs
                     engine.seekAbsolute(targetSec)
                     val label = active.label.ifBlank {
                         active.category.name.lowercase().replaceFirstChar { it.uppercase() }
@@ -341,7 +499,7 @@ internal fun FamilySkipRuntimeEffect(
                 }
             }
             SkipAction.MUTE -> {
-                if (!uiState.isPaused && !familyMutedByRunner) {
+                if (!familyMutedByRunner) {
                     familyMutedByRunner = true
                     runCatching {
                         savedStreamVolume = audioManager.getStreamVolume(AudioManager.STREAM_MUSIC)
@@ -358,6 +516,7 @@ internal fun FamilySkipRuntimeEffect(
                 }
             }
             SkipAction.WARN -> {
+                restoreFamilyMuteIfNeeded()
                 val rangeKey = "warn:${active.startSec}:${active.endSec}"
                 if (lastFamilyRangeKey != rangeKey) {
                     lastFamilyRangeKey = rangeKey

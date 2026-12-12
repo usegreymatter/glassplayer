@@ -661,6 +661,7 @@ class Media3Engine(
         val normalized = normalizeCinemaFrameRate(rawFps) ?: return
         detectedFrameRate = normalized
         _state.update { it.copy(videoFrameRate = normalized) }
+        if (!prefs.autoFrameRateMatch) return
         val surface = attachedSurface
         if (surface != null && kotlin.math.abs(normalized - lastAppliedFrameRate) >= 0.005f) {
             lastAppliedFrameRate = normalized
@@ -672,7 +673,7 @@ class Media3Engine(
         if (released) return
         attachedSurface = surface
         player.setVideoSurface(surface)
-        if (detectedFrameRate > 0f) {
+        if (prefs.autoFrameRateMatch && detectedFrameRate > 0f) {
             lastAppliedFrameRate = detectedFrameRate
             applySurfaceFrameRate(surface, detectedFrameRate)
         }

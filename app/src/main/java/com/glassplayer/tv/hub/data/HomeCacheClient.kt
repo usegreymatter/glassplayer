@@ -1,17 +1,23 @@
 package com.glassplayer.tv.hub.data
 
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
+import okhttp3.Call
+import okhttp3.Callback
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
+import okhttp3.Response
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.IOException
 import java.net.URLEncoder
 import java.util.concurrent.TimeUnit
+import kotlin.coroutines.resume
 
 /**
  * Represents a preload/cache job tracked by the user's optional LAN Home Cache Server (NAS / Mac / PC).
@@ -39,6 +45,14 @@ class HomeCacheClient(
         .readTimeout(10, TimeUnit.SECONDS)
         .writeTimeout(10, TimeUnit.SECONDS)
         .callTimeout(CALL_TIMEOUT_SEC, TimeUnit.SECONDS)
+        .build()
+
+    private val lookupClient: OkHttpClient = client
+        .newBuilder()
+        .connectTimeout(LOOKUP_TIMEOUT_MS, TimeUnit.MILLISECONDS)
+        .readTimeout(LOOKUP_TIMEOUT_MS, TimeUnit.MILLISECONDS)
+        .writeTimeout(LOOKUP_TIMEOUT_MS, TimeUnit.MILLISECONDS)
+        .callTimeout(LOOKUP_TIMEOUT_MS, TimeUnit.MILLISECONDS)
         .build()
 
     suspend fun checkHealth(baseUrl: String): Boolean = withContext(Dispatchers.IO) {
@@ -116,6 +130,7 @@ class HomeCacheClient(
     /**
      * Queries `GET /api/jobs` and returns a playable LAN `stream_url` if a job matching [tmdbId]
      * is ready or actively downloading with >= 3% progress.
+     * Uses a cancellable async call with a fast 1.5s timeout so offline LAN servers never stall playback startup.
      */
     suspend fun findReadyStreamUrl(baseUrl: String, tmdbId: Int): String? = withContext(Dispatchers.IO) {
         val normalized = normalizeServerUrl(baseUrl)
@@ -126,37 +141,56 @@ class HomeCacheClient(
                 .get()
                 .header("Accept", "application/json")
                 .build()
-            client.newCall(request).execute().use { resp ->
-                if (!resp.isSuccessful) return@withContext null
-                val body = resp.peekBody(MAX_RESPONSE_BYTES).string().trim()
-                if (body.isEmpty()) return@withContext null
-                val jobsArray: JSONArray = when {
-                    body.startsWith("[") -> JSONArray(body)
-                    body.startsWith("{") -> JSONObject(body).optJSONArray("jobs") ?: return@withContext null
-                    else -> return@withContext null
-                }
-
-                var bestReady: HomeCacheJob? = null
-                for (i in 0 until jobsArray.length()) {
-                    val obj = jobsArray.optJSONObject(i) ?: continue
-                    val job = parseJob(obj, normalized)
-                    if (job.tmdbId != tmdbId) continue
-                    if (job.streamUrl.isBlank()) continue
-                    val statusLower = job.status.lowercase()
-                    val isReady = statusLower in READY_STATUSES
-                    val isDownloadingReady = statusLower in DOWNLOADING_STATUSES &&
-                        job.progress >= MIN_READY_PROGRESS_PERCENT
-                    if (!isReady && !isDownloadingReady) continue
-
-                    if (bestReady == null ||
-                        (isReady && bestReady.status.lowercase() !in READY_STATUSES) ||
-                        job.progress > bestReady.progress
-                    ) {
-                        bestReady = job
+            val call = lookupClient.newCall(request)
+            val body = suspendCancellableCoroutine<String?> { cont ->
+                cont.invokeOnCancellation { call.cancel() }
+                call.enqueue(object : Callback {
+                    override fun onFailure(call: Call, e: IOException) {
+                        if (cont.isActive) cont.resume(null)
                     }
-                }
-                bestReady?.streamUrl?.takeIf { it.isNotBlank() }
+
+                    override fun onResponse(call: Call, response: Response) {
+                        val text = try {
+                            response.use { resp ->
+                                if (!resp.isSuccessful) null
+                                else resp.peekBody(MAX_RESPONSE_BYTES).string().trim()
+                            }
+                        } catch (_: Throwable) {
+                            null
+                        }
+                        if (cont.isActive) cont.resume(text)
+                    }
+                })
+            }?.takeIf { it.isNotEmpty() } ?: return@withContext null
+
+            val jobsArray: JSONArray = when {
+                body.startsWith("[") -> JSONArray(body)
+                body.startsWith("{") -> JSONObject(body).optJSONArray("jobs") ?: return@withContext null
+                else -> return@withContext null
             }
+
+            var bestReady: HomeCacheJob? = null
+            for (i in 0 until jobsArray.length()) {
+                val obj = jobsArray.optJSONObject(i) ?: continue
+                val job = parseJob(obj, normalized)
+                if (job.tmdbId != tmdbId) continue
+                if (job.streamUrl.isBlank()) continue
+                val statusLower = job.status.lowercase()
+                val isReady = statusLower in READY_STATUSES
+                val isDownloadingReady = statusLower in DOWNLOADING_STATUSES &&
+                    job.progress >= MIN_READY_PROGRESS_PERCENT
+                if (!isReady && !isDownloadingReady) continue
+
+                if (bestReady == null ||
+                    (isReady && bestReady.status.lowercase() !in READY_STATUSES) ||
+                    job.progress > bestReady.progress
+                ) {
+                    bestReady = job
+                }
+            }
+            bestReady?.streamUrl?.takeIf { it.isNotBlank() }
+        } catch (ce: CancellationException) {
+            throw ce
         } catch (_: Throwable) {
             null
         }
@@ -214,6 +248,7 @@ class HomeCacheClient(
 
     companion object {
         private const val CALL_TIMEOUT_SEC = 10L
+        private const val LOOKUP_TIMEOUT_MS = 1_500L
         private const val MAX_RESPONSE_BYTES = 256L * 1024L // 256 KiB safety cap
         private const val MIN_READY_PROGRESS_PERCENT = 3.0
         private val JSON_MEDIA_TYPE = "application/json; charset=utf-8".toMediaType()

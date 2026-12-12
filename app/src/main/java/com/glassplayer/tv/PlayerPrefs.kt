@@ -84,7 +84,7 @@ class PlayerPrefs(context: Context) {
         get() = prefs.getBoolean(KEY_AUTO_DOWNLOAD_SUBTITLES, true)
         set(v) = prefs.edit().putBoolean(KEY_AUTO_DOWNLOAD_SUBTITLES, v).apply()
 
-    /** Preferred audio track language code ("orig", "en", "ar", "es", "fr"). */
+    /** Preferred audio track language code ("orig", "en", "ar", "es", "fr", "de", "ja", "ko", "tr", "hi"). */
     var preferredAudioLanguage: String
         get() = prefs.getString(KEY_PREFERRED_AUDIO_LANG, null)
             ?.lowercase()
@@ -200,7 +200,7 @@ class PlayerPrefs(context: Context) {
         const val MAX_PANIC_SKIP_SECONDS = 120
 
         val SUBTITLE_LANGUAGE_CODES: Set<String> = setOf("off", "en", "ar", "es", "fr", "de", "tr", "hi")
-        val AUDIO_LANGUAGE_CODES: Set<String> = setOf("orig", "en", "ar", "es", "fr")
+        val AUDIO_LANGUAGE_CODES: Set<String> = setOf("orig", "en", "ar", "es", "fr", "de", "ja", "ko", "tr", "hi")
         val TV_SAFE_AREA_OPTIONS: List<Int> = listOf(0, 16, 28)
     }
 }

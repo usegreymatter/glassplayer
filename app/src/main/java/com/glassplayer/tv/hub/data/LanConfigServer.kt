@@ -22,9 +22,11 @@ import java.net.URLDecoder
 import java.nio.charset.StandardCharsets
 import java.security.MessageDigest
 import java.security.SecureRandom
+import java.util.concurrent.ArrayBlockingQueue
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.ExecutorService
-import java.util.concurrent.Executors
+import java.util.concurrent.RejectedExecutionException
+import java.util.concurrent.ThreadPoolExecutor
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 
@@ -120,8 +122,16 @@ class LanConfigServer(
             }
         }
         val socket = boundSocket ?: throw (lastBindError ?: java.net.BindException("Unable to bind LAN server"))
-        val executor = Executors.newFixedThreadPool(MAX_CLIENT_THREADS) { runnable ->
+        val executor = ThreadPoolExecutor(
+            MAX_CLIENT_THREADS,
+            MAX_CLIENT_THREADS,
+            30L,
+            TimeUnit.SECONDS,
+            ArrayBlockingQueue(MAX_CLIENT_QUEUE_SIZE)
+        ) { runnable ->
             Thread(runnable, "GlassPlayer-LanClient").apply { isDaemon = true }
+        }.apply {
+            allowCoreThreadTimeOut(true)
         }
         serverSocket = socket
         clientExecutor = executor
@@ -137,6 +147,8 @@ class LanConfigServer(
                 }
                 try {
                     executor.execute { handleClient(client) }
+                } catch (_: RejectedExecutionException) {
+                    runCatching { client.close() }
                 } catch (_: Throwable) {
                     runCatching { client.close() }
                 }
@@ -943,6 +955,7 @@ class LanConfigServer(
         private const val MAX_LINE_BYTES = 8 * 1024
         private const val MAX_HEADERS = 64
         private const val MAX_CLIENT_THREADS = 8
+        private const val MAX_CLIENT_QUEUE_SIZE = 32
         private const val REQUEST_DEADLINE_MS = 5_000L
         private const val MAX_PICK_TITLES = 32
         private const val MAX_VOTERS_PER_TITLE = 16
@@ -1014,43 +1027,7 @@ class LanConfigServer(
                 if (host.contains('%')) return true
                 if (!host.all { it in '0'..'9' || it in 'a'..'f' || it == ':' || it == '.' }) return true
                 val addr = runCatching { InetAddress.getByName(host) }.getOrNull() ?: return true
-                if (addr.isAnyLocalAddress ||
-                    addr.isLoopbackAddress ||
-                    addr.isLinkLocalAddress ||
-                    addr.isSiteLocalAddress ||
-                    addr.isMulticastAddress
-                ) {
-                    return true
-                }
-                if (addr is Inet4Address) {
-                    return isPrivateOrReservedIpv4(addr.address)
-                }
-                if (addr is Inet6Address) {
-                    val b = addr.address
-                    if (b.size != 16) return true
-                    val b0 = b[0].toInt() and 0xFF
-                    val b1 = b[1].toInt() and 0xFF
-                    // fc00::/7 Unique Local Address (ULA)
-                    if ((b0 and 0xFE) == 0xFC) return true
-                    // fe80::/10 Link-Local
-                    if (b0 == 0xFE && (b1 and 0xC0) == 0x80) return true
-                    // ::ffff:0:0/96 IPv4-mapped IPv6
-                    val isIpv4Mapped = (0 until 10).all { b[it].toInt() == 0 } &&
-                        (b[10].toInt() and 0xFF) == 0xFF &&
-                        (b[11].toInt() and 0xFF) == 0xFF
-                    if (isIpv4Mapped) {
-                        return isPrivateOrReservedIpv4(byteArrayOf(b[12], b[13], b[14], b[15]))
-                    }
-                    // 64:ff9b::/96 NAT64 well-known prefix
-                    val isNat64 = b0 == 0x00 && b1 == 0x64 &&
-                        (b[2].toInt() and 0xFF) == 0xFF &&
-                        (b[3].toInt() and 0xFF) == 0x9B &&
-                        (4 until 12).all { b[it].toInt() == 0 }
-                    if (isNat64) {
-                        return isPrivateOrReservedIpv4(byteArrayOf(b[12], b[13], b[14], b[15]))
-                    }
-                }
-                return false
+                return isPrivateOrReservedAddress(addr)
             }
 
             val labels = host.split('.')
@@ -1081,6 +1058,52 @@ class LanConfigServer(
             val tld = labels.last()
             if (tld.length < 2 || tld.all { it in '0'..'9' }) return true
             return false
+        }
+
+        /**
+         * Returns `true` if [addr] is a loopback, link-local, site-local, multicast, unspecified,
+         * RFC1918, CGNAT, ULA, NAT64-to-private, or IPv4-mapped-private address.
+         * Shared by URL validation and DNS-resolution anti-SSRF guards.
+         */
+        fun isPrivateOrReservedAddress(addr: InetAddress): Boolean {
+            if (addr.isAnyLocalAddress ||
+                addr.isLoopbackAddress ||
+                addr.isLinkLocalAddress ||
+                addr.isSiteLocalAddress ||
+                addr.isMulticastAddress
+            ) {
+                return true
+            }
+            if (addr is Inet4Address) {
+                return isPrivateOrReservedIpv4(addr.address)
+            }
+            if (addr is Inet6Address) {
+                val b = addr.address
+                if (b.size != 16) return true
+                val b0 = b[0].toInt() and 0xFF
+                val b1 = b[1].toInt() and 0xFF
+                // fc00::/7 Unique Local Address (ULA)
+                if ((b0 and 0xFE) == 0xFC) return true
+                // fe80::/10 Link-Local
+                if (b0 == 0xFE && (b1 and 0xC0) == 0x80) return true
+                // ::ffff:0:0/96 IPv4-mapped IPv6
+                val isIpv4Mapped = (0 until 10).all { b[it].toInt() == 0 } &&
+                    (b[10].toInt() and 0xFF) == 0xFF &&
+                    (b[11].toInt() and 0xFF) == 0xFF
+                if (isIpv4Mapped) {
+                    return isPrivateOrReservedIpv4(byteArrayOf(b[12], b[13], b[14], b[15]))
+                }
+                // 64:ff9b::/96 NAT64 well-known prefix
+                val isNat64 = b0 == 0x00 && b1 == 0x64 &&
+                    (b[2].toInt() and 0xFF) == 0xFF &&
+                    (b[3].toInt() and 0xFF) == 0x9B &&
+                    (4 until 12).all { b[it].toInt() == 0 }
+                if (isNat64) {
+                    return isPrivateOrReservedIpv4(byteArrayOf(b[12], b[13], b[14], b[15]))
+                }
+                return false
+            }
+            return true
         }
 
         private fun isPrivateOrReservedIpv4(b: ByteArray): Boolean {

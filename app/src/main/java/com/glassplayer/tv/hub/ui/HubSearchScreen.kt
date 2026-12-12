@@ -123,13 +123,22 @@ fun HubSearchScreen(
     var fieldFocused by remember { mutableStateOf(false) }
     var focusResultsAfterSubmit by remember { mutableStateOf(false) }
     var selectedType by remember(initialType) { mutableStateOf(initialType) }
-    var selectedGenre by remember { mutableStateOf<SearchGenreChip?>(null) }
     val inferredProvider = remember(selectedProvider, state.activeChip) {
         selectedProvider?.takeIf { it != StreamingProvider.ALL }
             ?: SEARCH_SERVICE_CHIPS.firstOrNull { provider ->
                 state.activeChip?.startsWith(provider.displayName, ignoreCase = true) == true
             }
     }
+    val inferredGenre = remember(state.activeChip, inferredProvider) {
+        if (inferredProvider == null) {
+            SEARCH_GENRE_CHIPS.firstOrNull { genre ->
+                state.activeChip?.startsWith(genre.label, ignoreCase = true) == true
+            }
+        } else {
+            null
+        }
+    }
+    var selectedGenre by remember { mutableStateOf(inferredGenre) }
     var activeProvider by remember(selectedProvider) {
         mutableStateOf(inferredProvider)
     }
@@ -421,7 +430,13 @@ fun HubSearchScreen(
         val onSegmentSelect: (String) -> Unit = { nextType ->
             updateSelectedType(nextType)
             val currentProvider = activeProvider
-            val activeGenre = selectedGenre
+            val activeGenre = selectedGenre ?: if (currentProvider == null) {
+                SEARCH_GENRE_CHIPS.firstOrNull { genre ->
+                    state.activeChip?.startsWith(genre.label, ignoreCase = true) == true
+                }
+            } else {
+                null
+            }
             if (state.query.isNotBlank()) {
                 // Filter existing search results by selectedType
             } else if (nextType == "all") {
@@ -435,6 +450,7 @@ fun HubSearchScreen(
             } else if (currentProvider != null) {
                 triggerProviderBrowse(nextType, currentProvider)
             } else if (activeGenre != null) {
+                selectedGenre = activeGenre
                 triggerGenreBrowse(nextType, activeGenre)
             } else {
                 val trendingLabel = if (nextType == "tv") "Trending TV Shows" else "Trending Movies"

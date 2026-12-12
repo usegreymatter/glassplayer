@@ -229,9 +229,7 @@ internal fun PlaybackAppPane(
                                 onClick = {
                                     preferredSubLang = code
                                     playerPrefs.preferredSubtitleLanguage = code
-                                    if (code != "off") {
-                                        onSelectSubtitleLang(code)
-                                    }
+                                    onSelectSubtitleLang(code)
                                 },
                                 horizontalPadding = 14.dp,
                                 verticalPadding = 8.dp,
@@ -449,9 +447,7 @@ internal fun PlaybackAppPane(
                             label = "$name (${code.uppercase()})",
                             selected = creds.preferredAudioLang.equals(code, ignoreCase = true),
                             onClick = {
-                                if (code in PlayerPrefs.AUDIO_LANGUAGE_CODES) {
-                                    playerPrefs.preferredAudioLanguage = code
-                                }
+                                playerPrefs.preferredAudioLanguage = code
                                 onSelectAudioLang(code)
                             },
                             horizontalPadding = 14.dp,
@@ -605,7 +601,10 @@ internal fun PlaybackAppPane(
                 title = "Hide Low-Quality CAM Releases (${if (creds.hideCamStreams) "On" else "Off"})",
                 subtitle = "Automatically hides theater-recorded CAM / screener copies."
             ) {
-                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
                     HubGlassPill(
                         label = "Hide CAMs",
                         icon = Icons.Rounded.VisibilityOff,
@@ -630,7 +629,10 @@ internal fun PlaybackAppPane(
                 title = "Play Button (${if (creds.alwaysChooseSource) "Choose Version" else "Instant Best"})",
                 subtitle = "Instant Best starts the highest-quality 4K stream immediately. Choose Version shows the file list first."
             ) {
-                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
                     HubGlassPill(
                         label = "Instant Best",
                         icon = Icons.Rounded.PlayArrow,
@@ -739,7 +741,10 @@ internal fun PlaybackAppPane(
                     }
                 }
 
-                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
                     val hasInstall = availableUpdate != null && updateDownloadProgress == null
                     if (hasInstall) {
                         HubGlassPill(

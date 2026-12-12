@@ -241,9 +241,49 @@ object FamilySkipEngine {
     }
 
     /**
-     * Returns the first [FamilySkipRange] active at [positionSec] whose category is in
+     * Coalesces overlapping or near-adjacent [SkipAction.SKIP] ranges (within [adjacencyToleranceSec])
+     * so seeking past an active skip range always lands past the entire contiguous skip block
+     * without ping-pong re-triggering. Non-SKIP ranges (`MUTE`, `WARN`) are preserved as-is.
+     */
+    fun mergeOverlappingSkipRanges(
+        ranges: List<FamilySkipRange>,
+        adjacencyToleranceSec: Double = 0.5
+    ): List<FamilySkipRange> {
+        if (ranges.size <= 1) return ranges
+        val tolerance = adjacencyToleranceSec.coerceAtLeast(0.0)
+        val skipRanges = ranges.filter { it.action == SkipAction.SKIP }.sortedBy { it.startSec }
+        val otherRanges = ranges.filter { it.action != SkipAction.SKIP }
+
+        val mergedSkips = mutableListOf<FamilySkipRange>()
+        for (range in skipRanges) {
+            val prev = mergedSkips.lastOrNull()
+            if (prev != null && range.startSec <= prev.endSec + tolerance) {
+                val mergedLabel = prev.label.ifBlank { range.label }
+                mergedSkips[mergedSkips.lastIndex] = prev.copy(
+                    endSec = maxOf(prev.endSec, range.endSec),
+                    label = mergedLabel
+                )
+            } else {
+                mergedSkips += range
+            }
+        }
+        return (mergedSkips + otherRanges).sortedBy { it.startSec }
+    }
+
+    private fun actionPriority(action: SkipAction): Int = when (action) {
+        SkipAction.SKIP -> 0
+        SkipAction.MUTE -> 1
+        SkipAction.WARN -> 2
+    }
+
+    /**
+     * Returns the highest-priority [FamilySkipRange] active at [positionSec] whose category is in
      * [enabledCategories], using half-open `[startSec, endSec)` bounds so seeking to
      * `endSec` cleanly exits the range without re-triggering.
+     *
+     * Priority order: [SkipAction.SKIP] > [SkipAction.MUTE] > [SkipAction.WARN].
+     * Overlapping or near-adjacent enabled [SkipAction.SKIP] ranges are coalesced so jumping past
+     * a skip range always lands past the entire contiguous block.
      */
     fun findActiveRange(
         positionSec: Double,
@@ -251,11 +291,20 @@ object FamilySkipEngine {
         enabledCategories: Set<SkipCategory>
     ): FamilySkipRange? {
         if (!positionSec.isFinite() || enabledCategories.isEmpty() || ranges.isEmpty()) return null
-        return ranges.firstOrNull { range ->
-            range.category in enabledCategories &&
-                positionSec >= range.startSec &&
-                positionSec < range.endSec
+        val enabledRanges = ranges.filter { it.category in enabledCategories }
+        if (enabledRanges.isEmpty()) return null
+
+        val normalized = mergeOverlappingSkipRanges(enabledRanges)
+        var best: FamilySkipRange? = null
+        for (range in normalized) {
+            if (positionSec >= range.startSec && positionSec < range.endSec) {
+                if (best == null || actionPriority(range.action) < actionPriority(best.action)) {
+                    best = range
+                    if (best.action == SkipAction.SKIP) break
+                }
+            }
         }
+        return best
     }
 
     private fun hmsMsToSeconds(h: String, m: String, s: String, ms: String): Double {

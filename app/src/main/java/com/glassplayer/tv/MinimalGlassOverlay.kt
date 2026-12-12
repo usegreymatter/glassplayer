@@ -685,7 +685,10 @@ fun MinimalGlassOverlay(
             if (panicShouldRestoreMute) {
                 panicShouldRestoreMute = false
                 runCatching {
-                    audioManager?.adjustStreamVolume(AudioManager.STREAM_MUSIC, AudioManager.ADJUST_UNMUTE, 0)
+                    val am = audioManager
+                    if (am != null && am.isStreamMute(AudioManager.STREAM_MUSIC)) {
+                        am.adjustStreamVolume(AudioManager.STREAM_MUSIC, AudioManager.ADJUST_UNMUTE, 0)
+                    }
                 }
             }
         }
@@ -696,7 +699,10 @@ fun MinimalGlassOverlay(
             if (panicShouldRestoreMute) {
                 panicShouldRestoreMute = false
                 runCatching {
-                    audioManager?.adjustStreamVolume(AudioManager.STREAM_MUSIC, AudioManager.ADJUST_UNMUTE, 0)
+                    val am = audioManager
+                    if (am != null && am.isStreamMute(AudioManager.STREAM_MUSIC)) {
+                        am.adjustStreamVolume(AudioManager.STREAM_MUSIC, AudioManager.ADJUST_UNMUTE, 0)
+                    }
                 }
             }
             val prior = holdSpeedPriorSpeed
@@ -896,12 +902,14 @@ fun MinimalGlassOverlay(
         runCatching {
             val am = audioManager
             if (am != null) {
-                val alreadyMuted = am.isStreamMute(AudioManager.STREAM_MUSIC)
-                if (!alreadyMuted || panicShouldRestoreMute) {
-                    if (!alreadyMuted) {
-                        am.adjustStreamVolume(AudioManager.STREAM_MUSIC, AudioManager.ADJUST_MUTE, 0)
-                    }
+                val wasAlreadyMuted = am.isStreamMute(AudioManager.STREAM_MUSIC) ||
+                    am.getStreamVolume(AudioManager.STREAM_MUSIC) == 0
+                if (!wasAlreadyMuted) {
+                    am.adjustStreamVolume(AudioManager.STREAM_MUSIC, AudioManager.ADJUST_MUTE, 0)
                     panicShouldRestoreMute = true
+                    panicMuteNonce++
+                } else if (panicShouldRestoreMute) {
+                    // Extend the temporary mute window on consecutive Panic Skip presses
                     panicMuteNonce++
                 }
             }
@@ -1498,7 +1506,14 @@ fun MinimalGlassOverlay(
                         onDoubleTap = { offset ->
                             if (latestActiveSheet == ActiveSheet.NONE) {
                                 val delta = if (offset.x < size.width / 2f) -10.0 else 10.0
-                                onSeekRelative(delta)
+                                val dur = latestDurationSec
+                                if (dur > 0.0) {
+                                    val target = (latestPositionSec + delta)
+                                        .coerceIn(0.0, (dur - SCRUB_END_GUARD_SEC).coerceAtLeast(0.0))
+                                    seekAbsoluteWithTracking(target)
+                                } else {
+                                    seekRelativeWithTracking(delta)
+                                }
                                 seekToast = if (delta < 0) "−10s" else "+10s"
                                 seekToastNonce++
                                 bumpHud()
@@ -1521,7 +1536,12 @@ fun MinimalGlassOverlay(
                     val touchSlop = viewConfiguration.touchSlop
 
                     awaitEachGesture {
-                        val down = awaitFirstDown(requireUnconsumed = false)
+                        val down = awaitFirstDown(requireUnconsumed = true)
+                        if (down.isConsumed || latestActiveSheet != ActiveSheet.NONE || latestTapSyncCue != null) {
+                            pendingSingleTapJob?.cancel()
+                            pendingSingleTapJob = null
+                            return@awaitEachGesture
+                        }
                         val startPos = down.position
                         val startTimeMs = SystemClock.uptimeMillis()
                         val viewW = size.width.toFloat().coerceAtLeast(1f)
@@ -1539,6 +1559,7 @@ fun MinimalGlassOverlay(
                         var initialPinchDist = 0f
                         var pinchHandled = false
                         var movedBeyondSlop = false
+                        var childConsumed = false
 
                         val activity = context.findActivity()
 
@@ -1547,6 +1568,7 @@ fun MinimalGlassOverlay(
                                 val canHold2x = !sheetOpenAtStart &&
                                     mode == TouchGestureMode.UNDECIDED &&
                                     !movedBeyondSlop &&
+                                    initialPinchDist <= 0f &&
                                     latestOnSetPlaybackSpeed != null &&
                                     startPos.x >= viewW * 0.5f
 
@@ -1573,6 +1595,13 @@ fun MinimalGlassOverlay(
                                     isHoldSpeed2x = true
                                     latestOnSetPlaybackSpeed?.invoke(2.0)
                                     continue
+                                }
+
+                                if (mode == TouchGestureMode.UNDECIDED && event.changes.any { it.isConsumed }) {
+                                    childConsumed = true
+                                    pendingSingleTapJob?.cancel()
+                                    pendingSingleTapJob = null
+                                    break
                                 }
 
                                 val pressed = event.changes.filter { it.pressed }
@@ -1712,6 +1741,8 @@ fun MinimalGlassOverlay(
                             }
                         }
 
+                        if (childConsumed) return@awaitEachGesture
+
                         when (mode) {
                             TouchGestureMode.SCRUB -> {
                                 if (latestDurationSec > 0.0) {
@@ -1731,7 +1762,7 @@ fun MinimalGlassOverlay(
                                 touchIndicatorHideNonce++
                             }
                             TouchGestureMode.UNDECIDED -> {
-                                if (!movedBeyondSlop) {
+                                if (!movedBeyondSlop && latestActiveSheet == ActiveSheet.NONE && latestTapSyncCue == null) {
                                     val nowMs = SystemClock.uptimeMillis()
                                     val isDoubleTap = !sheetOpenAtStart &&
                                         (nowMs - lastTapTimeMs) <= doubleTapTimeoutMs &&
@@ -1744,7 +1775,14 @@ fun MinimalGlassOverlay(
                                         pendingSingleTapJob = null
                                         lastTapTimeMs = 0L
                                         val delta = if (startPos.x < viewW / 2f) -10.0 else 10.0
-                                        onSeekRelative(delta)
+                                        val dur = latestDurationSec
+                                        if (dur > 0.0) {
+                                            val target = (latestPositionSec + delta)
+                                                .coerceIn(0.0, (dur - SCRUB_END_GUARD_SEC).coerceAtLeast(0.0))
+                                            seekAbsoluteWithTracking(target)
+                                        } else {
+                                            seekRelativeWithTracking(delta)
+                                        }
                                         seekToast = if (delta < 0) "−10s" else "+10s"
                                         seekToastNonce++
                                         bumpHud()
@@ -1754,9 +1792,10 @@ fun MinimalGlassOverlay(
                                         pendingSingleTapJob?.cancel()
                                         pendingSingleTapJob = coroutineScope.launch {
                                             delay(doubleTapTimeoutMs)
-                                            if (latestActiveSheet != ActiveSheet.NONE) {
-                                                activeSheet = ActiveSheet.NONE
-                                            } else if (latestHudVisible) {
+                                            if (latestActiveSheet != ActiveSheet.NONE || latestTapSyncCue != null) {
+                                                return@launch
+                                            }
+                                            if (latestHudVisible) {
                                                 hudVisible = false
                                             } else {
                                                 bumpHud()
@@ -1773,7 +1812,7 @@ fun MinimalGlassOverlay(
     ) {
         // Media3 subtitles, drawn by Compose (MPV burns its own libass subtitles into the video surface)
         if (state.engineName == ENGINE_MEDIA3) {
-            ComposeSubtitles(state = state, liftForHud = hudVisible)
+            ComposeSubtitles(state = state, liftForHud = hudVisible, isCompactWidth = isCompactWidth)
         }
 
         // Outer HUD container with optional TV overscan safe-area inset
@@ -1924,17 +1963,21 @@ fun MinimalGlassOverlay(
                 Column(
                     modifier = Modifier
                         .align(Alignment.TopStart)
-                        .padding(start = 52.dp, top = 40.dp, end = 240.dp)
+                        .padding(
+                            start = if (isCompactWidth) 16.dp else 52.dp,
+                            top = if (isCompactWidth) 16.dp else 40.dp,
+                            end = if (isCompactWidth) 96.dp else 240.dp
+                        )
                 ) {
                     Text(
                         text = state.title,
                         color = Color.White,
-                        fontSize = 28.sp,
+                        fontSize = if (isCompactWidth) 20.sp else 28.sp,
                         fontWeight = FontWeight.SemiBold,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
-                    Spacer(modifier = Modifier.height(10.dp))
+                    Spacer(modifier = Modifier.height(if (isCompactWidth) 6.dp else 10.dp))
                     val fpsBadge = formatCinemaFrameRateBadge(state.videoFrameRate)
                     val speedBadge = if (abs(state.playbackSpeed - 1.0) > 0.01) "${state.playbackSpeed}x" else ""
                     val nightBadge = if (state.nightMode) "🌙 Night" else ""
@@ -1947,7 +1990,10 @@ fun MinimalGlassOverlay(
                             "🌙 ${mins}m"
                         }
                     }
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(
+                        modifier = Modifier.horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(if (isCompactWidth) 6.dp else 8.dp)
+                    ) {
                         listOf(
                             state.resolutionBadge,
                             state.hdrBadge,
@@ -1983,7 +2029,10 @@ fun MinimalGlassOverlay(
                     modifier = Modifier
                         .align(Alignment.BottomCenter)
                         .fillMaxWidth()
-                        .padding(horizontal = 52.dp, vertical = 38.dp)
+                        .padding(
+                            horizontal = if (isCompactWidth) 16.dp else 52.dp,
+                            vertical = if (isCompactWidth) 20.dp else 38.dp
+                        )
                 ) {
                     // Progress Timeline (shows live scrubPreviewSec while accelerating!)
                     val displayPos = scrubPreviewSec ?: state.positionSec
@@ -2037,7 +2086,7 @@ fun MinimalGlassOverlay(
                             text = formatTime(displayPos),
                             color = Color.White.copy(alpha = 0.92f),
                             style = TextStyle(
-                                fontSize = 14.sp,
+                                fontSize = if (isCompactWidth) 12.sp else 14.sp,
                                 fontFamily = FontFamily.Monospace,
                                 fontFeatureSettings = "tnum"
                             )
@@ -2049,7 +2098,7 @@ fun MinimalGlassOverlay(
                             } else "--:--",
                             color = Color.White.copy(alpha = 0.72f),
                             style = TextStyle(
-                                fontSize = 14.sp,
+                                fontSize = if (isCompactWidth) 12.sp else 14.sp,
                                 fontFamily = FontFamily.Monospace,
                                 fontFeatureSettings = "tnum"
                             )
@@ -2137,10 +2186,23 @@ fun MinimalGlassOverlay(
                     Spacer(modifier = Modifier.height(18.dp))
 
                     // Minimal Glass Control Pills
+                    val pillRowScrollState = rememberScrollState()
+                    val currentPills = visiblePills()
+                    LaunchedEffect(focusedPill, hudVisible, currentPills, pillRowScrollState.maxValue) {
+                        if (!hudVisible) return@LaunchedEffect
+                        val maxScroll = pillRowScrollState.maxValue
+                        if (maxScroll <= 0 || currentPills.size <= 1) return@LaunchedEffect
+                        val idx = currentPills.indexOf(focusedPill)
+                        if (idx < 0) return@LaunchedEffect
+                        val targetScroll = ((maxScroll.toFloat() * idx) / currentPills.lastIndex)
+                            .roundToInt()
+                            .coerceIn(0, maxScroll)
+                        pillRowScrollState.animateScrollTo(targetScroll)
+                    }
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .horizontalScroll(rememberScrollState()),
+                            .horizontalScroll(pillRowScrollState),
                         horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
@@ -2736,7 +2798,11 @@ fun MinimalGlassOverlay(
  * bright HDR highlights without the white-box look of Media3's default SubtitleView.
  */
 @Composable
-private fun BoxScope.ComposeSubtitles(state: PlayerUiState, liftForHud: Boolean) {
+private fun BoxScope.ComposeSubtitles(
+    state: PlayerUiState,
+    liftForHud: Boolean,
+    isCompactWidth: Boolean = false
+) {
     val bottomPad by androidx.compose.animation.core.animateDpAsState(
         if (liftForHud) 200.dp else 54.dp, animationSpec = tween(250), label = "subLift"
     )
@@ -2790,10 +2856,11 @@ private fun BoxScope.ComposeSubtitles(state: PlayerUiState, liftForHud: Boolean)
         textAlign = TextAlign.Center,
         textDirection = androidx.compose.ui.text.style.TextDirection.Content
     )
+    val horizontalPad = if (isCompactWidth) 20.dp else 96.dp
     Box(
         modifier = Modifier
             .align(Alignment.BottomCenter)
-            .padding(start = 96.dp, end = 96.dp, bottom = bottomPad),
+            .padding(start = horizontalPad, end = horizontalPad, bottom = bottomPad),
         contentAlignment = Alignment.Center
     ) {
         Text(

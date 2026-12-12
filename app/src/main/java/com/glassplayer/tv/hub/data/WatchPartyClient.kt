@@ -13,7 +13,10 @@ import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import org.json.JSONObject
 import java.io.BufferedReader
+import java.io.IOException
 import java.io.InputStreamReader
+import java.io.Reader
+import java.nio.charset.StandardCharsets
 import java.security.SecureRandom
 import java.util.UUID
 import java.util.concurrent.TimeUnit
@@ -90,9 +93,9 @@ class WatchPartyClient(
                         backoffMs = 1_500L
                         onConnectionChanged(true)
                         val body = resp.body ?: return@use
-                        BufferedReader(InputStreamReader(body.byteStream())).use { reader ->
+                        BufferedReader(InputStreamReader(body.byteStream(), StandardCharsets.UTF_8)).use { reader ->
                             while (isActive) {
-                                val line = reader.readLine() ?: break
+                                val line = readBoundedLine(reader, MAX_NDJSON_LINE_CHARS) ?: break
                                 val ev = parseNtfyStreamLine(line) ?: continue
                                 if (ev.senderId == clientId) continue
                                 onEvent(ev)
@@ -154,6 +157,7 @@ class WatchPartyClient(
         private const val TAG = "WatchPartyClient"
         const val DEFAULT_RELAY_BASE = "https://ntfy.sh"
         const val DRIFT_SEEK_THRESHOLD_SEC = 2.5
+        const val MAX_NDJSON_LINE_CHARS = 16 * 1024
         private const val ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
         private val random = SecureRandom()
 
@@ -203,6 +207,34 @@ class WatchPartyClient(
 
         fun shouldApplyRemoteSeek(localPosSec: Double, remotePosSec: Double): Boolean =
             remotePosSec >= 0.0 && abs(localPosSec - remotePosSec) >= DRIFT_SEEK_THRESHOLD_SEC
+
+        /**
+         * Reads a single `\n`-delimited NDJSON line from [reader], capped at [maxChars].
+         * Returns `null` on EOF, or throws [IOException] if a frame exceeds [maxChars]
+         * so the caller drops the stream and reconnects instead of risking OOM.
+         */
+        internal fun readBoundedLine(
+            reader: Reader,
+            maxChars: Int = MAX_NDJSON_LINE_CHARS
+        ): String? {
+            val sb = StringBuilder(256)
+            while (true) {
+                val ch = reader.read()
+                if (ch == -1) {
+                    return if (sb.isEmpty()) null else sb.toString()
+                }
+                if (ch == '\n'.code) {
+                    if (sb.isNotEmpty() && sb[sb.length - 1] == '\r') {
+                        sb.setLength(sb.length - 1)
+                    }
+                    return sb.toString()
+                }
+                if (sb.length >= maxChars) {
+                    throw IOException("WatchParty NDJSON line exceeded $maxChars chars")
+                }
+                sb.append(ch.toChar())
+            }
+        }
 
         fun parseNtfyStreamLine(line: String): WatchPartyEvent? = runCatching {
             if (line.isBlank()) return null

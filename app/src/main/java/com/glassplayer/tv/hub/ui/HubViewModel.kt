@@ -187,6 +187,8 @@ class HubViewModel(context: Context) {
     internal var voiceCaptureJob: Job? = null
     internal var resolveJob: Job? = null
     private var homeRefreshJob: Job? = null
+    private var traktSyncJob: Job? = null
+    private var continueWatchingRefreshJob: Job? = null
     private var heroLogoJob: Job? = null
     private var providerLoadJob: Job? = null
     private var providerMoreJob: Job? = null
@@ -203,7 +205,9 @@ class HubViewModel(context: Context) {
     private var collectionJob: Job? = null
     internal var radarCheckJob: Job? = null
     internal var newEpisodeCheckJob: Job? = null
+    internal var recapJob: Job? = null
     internal var explainEndingJob: Job? = null
+    internal var sceneJumpJob: Job? = null
     internal var rdAccountJob: Job? = null
     internal var addonHealthJob: Job? = null
     internal var updateCheckJob: Job? = null
@@ -246,7 +250,7 @@ class HubViewModel(context: Context) {
     internal var preferSystemSpeechRecognizer: Boolean = false
     @Volatile
     internal var lastCuratedInCloudKeys: Set<String> = emptySet()
-    private val profileGeneration = AtomicLong(0L)
+    internal val profileGeneration = AtomicLong(0L)
 
     internal val backStack = mutableListOf<HubRoute>(HubRoute.Home)
     internal val _currentRoute = MutableStateFlow<HubRoute>(HubRoute.Home)
@@ -419,6 +423,10 @@ class HubViewModel(context: Context) {
 
 
     private fun cancelPlayerBackgroundJobs() {
+        resolveJob?.cancel()
+        resolveJob = null
+        sceneJumpJob?.cancel()
+        sceneJumpJob = null
         introDbJob?.cancel()
         playerMetadataJob?.cancel()
         onlineSubtitlesJob?.cancel()
@@ -434,6 +442,8 @@ class HubViewModel(context: Context) {
     fun navigateTo(route: HubRoute) {
         if (backStack.lastOrNull() == route) return
         if (backStack.lastOrNull() is HubRoute.Detail && route !is HubRoute.Player && route !is HubRoute.Detail) {
+            recapJob?.cancel()
+            explainEndingJob?.cancel()
             cancelDetailWarmUp()
         }
         if (_currentRoute.value is HubRoute.Player && route !is HubRoute.Player) {
@@ -508,12 +518,27 @@ class HubViewModel(context: Context) {
     }
 
     private fun cancelProfileScopedJobs() {
+        homeRefreshJob?.cancel()
+        traktSyncJob?.cancel()
+        continueWatchingRefreshJob?.cancel()
+        heroLogoJob?.cancel()
         resolveJob?.cancel()
         providerLoadJob?.cancel()
+        providerMoreJob?.cancel()
+        posterGridMoreJob?.cancel()
         searchJob?.cancel()
-        radarCheckJob?.cancel()
+        detailJob?.cancel()
+        seasonJob?.cancel()
+        streamsJob?.cancel()
         episodeStreamJob?.cancel()
+        collectionJob?.cancel()
+        recapJob?.cancel()
+        explainEndingJob?.cancel()
+        radarCheckJob?.cancel()
+        newEpisodeCheckJob?.cancel()
         tasteDnaJob?.cancel()
+        preloadJob?.cancel()
+        rdAccountJob?.cancel()
         cancelDetailWarmUp()
     }
 
@@ -648,16 +673,17 @@ class HubViewModel(context: Context) {
 
     // --- Hidden / Not Interested Items ---
 
-    internal fun isMetaHidden(meta: MediaItemMeta, hidden: Set<String>): Boolean {
-        val key = "${meta.mediaType.lowercase()}_${meta.tmdbId}"
-        return key in hidden
-    }
+    internal fun isMetaHidden(meta: MediaItemMeta, hidden: Set<String>): Boolean =
+        HubViewModel.isMetaHidden(meta, hidden)
 
     fun hideFromDiscovery(tmdbId: Int, mediaType: String) {
+        val gen = profileGeneration.get()
         scope.launch(Dispatchers.IO) {
+            if (profileGeneration.get() != gen) return@launch
             watchProgressStore.hideItem(tmdbId, mediaType)
             val updatedHidden = watchProgressStore.getHiddenKeys()
             withContext(Dispatchers.Main.immediate) {
+                if (profileGeneration.get() != gen) return@withContext
                 _hiddenKeys.value = updatedHidden
                 _homeState.update { state ->
                     val filteredMovies = state.trendingMovies.filterNot { isMetaHidden(it, updatedHidden) }
@@ -691,6 +717,8 @@ class HubViewModel(context: Context) {
         }
         if (popped is HubRoute.Detail) {
             collectionJob?.cancel()
+            recapJob?.cancel()
+            explainEndingJob?.cancel()
             _collectionInfo.value = null
             cancelDetailWarmUp()
         }
@@ -831,17 +859,21 @@ class HubViewModel(context: Context) {
     // --- Home & Offline Cache ---
 
     fun refreshContinueWatchingAndCreds() {
-        scope.launch(Dispatchers.IO) {
+        val gen = profileGeneration.get()
+        continueWatchingRefreshJob?.cancel()
+        continueWatchingRefreshJob = scope.launch(Dispatchers.IO) {
             val creds = keyStore.getCredentials()
             val cw = watchProgressStore.getContinueWatching()
             val wl = watchProgressStore.getWatchlist()
             val radar = watchProgressStore.getRadarItems()
             val hidden = watchProgressStore.getHiddenKeys()
             val watched = computeWatchedKeys()
+            if (profileGeneration.get() != gen) return@launch
             if (cw.isNotEmpty()) {
                 WatchNextPublisher.syncAllContinueWatching(appContext, cw)
             }
             withContext(Dispatchers.Main.immediate) {
+                if (profileGeneration.get() != gen) return@withContext
                 _watchlist.value = wl
                 _radarItems.value = radar
                 _hiddenKeys.value = hidden
@@ -886,6 +918,7 @@ class HubViewModel(context: Context) {
     }
 
     fun refreshHome() {
+        val gen = profileGeneration.get()
         homeRefreshJob?.cancel()
         homeRefreshJob = scope.launch {
             // Hydrate credentials, Continue Watching, Watchlist, Quality Radar, and cached Home rails off Main thread
@@ -901,6 +934,7 @@ class HubViewModel(context: Context) {
                 } else null
                 Triple(creds to radar, (cw to wl) to cached, hidden to watched)
             }
+            if (profileGeneration.get() != gen) return@launch
             val (creds, radar) = hydrated.first
             val (cw, wl) = hydrated.second.first
             val cached = hydrated.second.second
@@ -932,11 +966,14 @@ class HubViewModel(context: Context) {
 
             // Pull Trakt playback progress in background when Trakt is connected.
             if (creds.hasTraktAuth) {
-                scope.launch(Dispatchers.IO) {
+                traktSyncJob?.cancel()
+                traktSyncJob = scope.launch(Dispatchers.IO) {
                     val pulled = runCatching { watchProgressStore.pullTraktPlaybackProgress(creds) }
                         .getOrDefault(emptyList())
+                    if (profileGeneration.get() != gen) return@launch
                     if (pulled.isNotEmpty()) {
                         pulled.forEach { entry ->
+                            if (profileGeneration.get() != gen) return@launch
                             val local = watchProgressStore.getEntry(
                                 entry.tmdbId, entry.mediaType, entry.season, entry.episode
                             )
@@ -944,8 +981,10 @@ class HubViewModel(context: Context) {
                                 watchProgressStore.upsertProgress(entry)
                             }
                         }
+                        if (profileGeneration.get() != gen) return@launch
                         val mergedCw = watchProgressStore.getContinueWatching()
                         withContext(Dispatchers.Main.immediate) {
+                            if (profileGeneration.get() != gen) return@withContext
                             _homeState.update { it.copy(continueWatching = mergedCw) }
                         }
                     }
@@ -958,6 +997,7 @@ class HubViewModel(context: Context) {
                 val showsDeferred = async(Dispatchers.IO) { tmdbClient.trending("tv", "week", kidsMode = isKids) }
                 val movies = moviesDeferred.await().filterNot { isMetaHidden(it, _hiddenKeys.value) }
                 val shows = showsDeferred.await().filterNot { isMetaHidden(it, _hiddenKeys.value) }
+                if (profileGeneration.get() != gen) return@launch
                 _homeState.update { state ->
                     state.copy(
                         trendingMovies = movies,
@@ -971,6 +1011,7 @@ class HubViewModel(context: Context) {
                 }
                 fetchHeroLogoIfNeeded(_homeState.value.heroMeta)
                 launch(Dispatchers.IO) {
+                    if (profileGeneration.get() != gen) return@launch
                     val snapshot = HomeCacheSnapshot(
                         trending = (movies.take(10) + shows.take(10)),
                         movies = movies,
@@ -991,6 +1032,7 @@ class HubViewModel(context: Context) {
             } catch (ce: CancellationException) {
                 throw ce
             } catch (e: Exception) {
+                if (profileGeneration.get() != gen) return@launch
                 val hasCachedContent = _homeState.value.trendingMovies.isNotEmpty() ||
                     _homeState.value.trendingShows.isNotEmpty()
                 _homeState.update {
@@ -1271,7 +1313,7 @@ class HubViewModel(context: Context) {
                 region = region,
                 page = nextPage,
                 kidsMode = _activeProfile.value.isKids
-            )
+            ).filterNot { isMetaHidden(it, _hiddenKeys.value) }
             updateCurrentPosterGrid { grid ->
                 if (grid.routeKey != current.routeKey) return@updateCurrentPosterGrid grid
                 val merged = (grid.items + more).distinctBy { "${it.mediaType}_${it.tmdbId}" }
@@ -1554,6 +1596,7 @@ class HubViewModel(context: Context) {
         streamsJob?.cancel()
         episodeStreamJob?.cancel()
         collectionJob?.cancel()
+        recapJob?.cancel()
         explainEndingJob?.cancel()
         cancelDetailWarmUp()
         _collectionInfo.value = null
@@ -1751,8 +1794,9 @@ class HubViewModel(context: Context) {
 
     fun setPreferredSubtitleLang(lang: String) {
         val clean = lang.trim().lowercase()
-        if (clean.length == 2 && clean.all { it in 'a'..'z' }) {
+        if (clean == "off" || (clean.length == 2 && clean.all { it in 'a'..'z' })) {
             updateCredentialsOptimistically { it.copy(preferredSubtitleLang = clean) }
+            if (clean == "off") warmedSubtitleCache.clear()
         }
         showToast("Subtitle language: ${lang.uppercase()}")
         scope.launch(Dispatchers.IO) {
@@ -1874,6 +1918,9 @@ class HubViewModel(context: Context) {
     fun close() {
         cloudOrderPollJob?.cancel()
         homeRefreshJob?.cancel()
+        traktSyncJob?.cancel()
+        continueWatchingRefreshJob?.cancel()
+        heroLogoJob?.cancel()
         translateSubtitlesJob?.cancel()
         aiChaptersJob?.cancel()
         autoRescueSubJob?.cancel()
@@ -1890,8 +1937,11 @@ class HubViewModel(context: Context) {
         introDbJob?.cancel()
         playerMetadataJob?.cancel()
         onlineSubtitlesJob?.cancel()
+        sceneJumpJob?.cancel()
         personCreditsJob?.cancel()
         collectionJob?.cancel()
+        recapJob?.cancel()
+        explainEndingJob?.cancel()
         radarCheckJob?.cancel()
         newEpisodeCheckJob?.cancel()
         rdAccountJob?.cancel()
@@ -1965,6 +2015,14 @@ class HubViewModel(context: Context) {
     fun broadcastWatchPartyPlayback(action: String, positionSec: Double = 0.0, title: String = "", tmdbId: Int = 0, mediaType: String = "movie") =
         broadcastWatchPartyPlaybackImpl(action, positionSec, title, tmdbId, mediaType)
     fun triggerSmartLights(event: String, title: String = "") = triggerSmartLightsImpl(event, title)
+
+    companion object {
+        internal fun isMetaHidden(meta: MediaItemMeta, hidden: Set<String>): Boolean {
+            if (hidden.isEmpty()) return false
+            val type = meta.mediaType.lowercase()
+            return "$type:${meta.tmdbId}" in hidden || "${type}_${meta.tmdbId}" in hidden
+        }
+    }
 }
 
 /**

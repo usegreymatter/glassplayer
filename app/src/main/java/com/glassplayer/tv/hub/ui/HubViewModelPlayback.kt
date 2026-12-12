@@ -86,7 +86,10 @@ internal fun HubViewModel.warmDetailReadOnly(meta: MediaItemMeta, season: Int?, 
         if (cached != null && nowMs - cached.first < WARMED_SUBTITLE_TTL_MS && cached.second.exists()) {
             return@launch
         }
-        val preferredLang = keyStore.getPreferredSubtitleLang()
+        val preferredLang = keyStore.getPreferredSubtitleLang().trim().lowercase()
+        if (preferredLang.isBlank() || preferredLang == "off") {
+            return@launch
+        }
         val downloaded = runCatching {
             subtitleClient.searchAndDownloadBestSubtitle(
                 imdbId = effectiveImdbId,
@@ -709,6 +712,8 @@ internal fun HubViewModel.autoRescueMissingSubtitlesImpl(
     preferredLang: String,
     onLoaded: (uri: String, label: String, lang: String?) -> Unit
 ) {
+    val cleanLang = preferredLang.trim().lowercase()
+    if (cleanLang.isBlank() || cleanLang == "off") return
     val session = (_currentRoute.value as? HubRoute.Player)?.session ?: return
     val title = session.meta?.title?.takeIf { it.isNotBlank() } ?: session.request.title
     if (title.isBlank()) return
@@ -1002,23 +1007,26 @@ fun HubViewModel.onPlaybackProgressTick(session: HubPlaybackSession, posMs: Long
                 prefetchedNextStreams[key] = ranked
             }
 
-            val subKey = warmMediaKey(resolvedMeta, next.seasonNumber, next.episodeNumber)
-            val existingSub = warmedSubtitleCache[subKey]
-            val nowMs = System.currentTimeMillis()
-            if (existingSub == null || nowMs - existingSub.first >= WARMED_SUBTITLE_TTL_MS || !existingSub.second.exists()) {
-                val subFile = runCatching {
-                    subtitleClient.searchAndDownloadBestSubtitle(
-                        imdbId = imdbId,
-                        tmdbId = resolvedMeta.tmdbId,
-                        title = resolvedMeta.title,
-                        mediaType = resolvedMeta.mediaType,
-                        season = next.seasonNumber,
-                        episode = next.episodeNumber,
-                        preferredLang = creds.preferredSubtitleLang
-                    )
-                }.getOrNull()
-                if (subFile != null && subFile.exists()) {
-                    warmedSubtitleCache[subKey] = System.currentTimeMillis() to subFile
+            val preferredSubLang = creds.preferredSubtitleLang.trim().lowercase()
+            if (preferredSubLang.isNotBlank() && preferredSubLang != "off") {
+                val subKey = warmMediaKey(resolvedMeta, next.seasonNumber, next.episodeNumber)
+                val existingSub = warmedSubtitleCache[subKey]
+                val nowMs = System.currentTimeMillis()
+                if (existingSub == null || nowMs - existingSub.first >= WARMED_SUBTITLE_TTL_MS || !existingSub.second.exists()) {
+                    val subFile = runCatching {
+                        subtitleClient.searchAndDownloadBestSubtitle(
+                            imdbId = imdbId,
+                            tmdbId = resolvedMeta.tmdbId,
+                            title = resolvedMeta.title,
+                            mediaType = resolvedMeta.mediaType,
+                            season = next.seasonNumber,
+                            episode = next.episodeNumber,
+                            preferredLang = preferredSubLang
+                        )
+                    }.getOrNull()
+                    if (subFile != null && subFile.exists()) {
+                        warmedSubtitleCache[subKey] = System.currentTimeMillis() to subFile
+                    }
                 }
             }
         } finally {
@@ -1194,7 +1202,8 @@ internal suspend fun HubViewModel.resolveAndLaunch(
         null
     } else {
         scope.async(Dispatchers.IO) {
-            val preferredLang = keyStore.getPreferredSubtitleLang()
+            val preferredLang = keyStore.getPreferredSubtitleLang().trim().lowercase()
+            if (preferredLang.isBlank() || preferredLang == "off") return@async null
             runCatching {
                 subtitleClient.searchAndDownloadBestSubtitle(
                     imdbId = meta.imdbId,
@@ -1450,7 +1459,9 @@ fun HubViewModel.recordPlaybackProgress(
         durationMs = durationMs,
         updatedAtMs = System.currentTimeMillis()
     )
+    val gen = profileGeneration.get()
     scope.launch(Dispatchers.IO) {
+        if (profileGeneration.get() != gen) return@launch
         watchProgressStore.upsertProgress(entry)
         if (entry.isCompleted || ended) {
             WatchNextPublisher.removeWatchNext(appContext, entry.tmdbId, entry.mediaType)
@@ -1461,10 +1472,11 @@ fun HubViewModel.recordPlaybackProgress(
         val watched = computeWatchedKeys()
         val creds = keyStore.getCredentials()
         withContext(Dispatchers.Main.immediate) {
+            if (profileGeneration.get() != gen) return@withContext
             _watchedKeys.value = watched
             _homeState.update { it.copy(continueWatching = cw, credentials = creds) }
         }
-        if (creds.hasTraktAuth) {
+        if (creds.hasTraktAuth && profileGeneration.get() == gen) {
             watchProgressStore.scrobbleToTrakt(
                 action = if (ended) "stop" else "pause",
                 entry = entry,

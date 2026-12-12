@@ -19,16 +19,23 @@ private const val NEW_EPISODE_CHECK_THROTTLE_MS = 30L * 60L * 1000L // 30 min co
 private const val MAX_NEW_EPISODE_CHECKS_PER_REFRESH = 6
 
 fun HubViewModel.refreshRdAccountStatus(forceRefresh: Boolean = false) {
+    val gen = profileGeneration.get()
     rdAccountJob?.cancel()
     rdAccountJob = scope.launch(Dispatchers.IO) {
         val hasRd = keyStore.getCredentials().hasRdAuth
+        if (profileGeneration.get() != gen) return@launch
         if (!hasRd) {
-            withContext(Dispatchers.Main.immediate) { _rdAccountInfo.value = null }
+            withContext(Dispatchers.Main.immediate) {
+                if (profileGeneration.get() == gen) _rdAccountInfo.value = null
+            }
             return@launch
         }
         val result = realDebridClient.getAccountStatus(forceRefresh = forceRefresh)
+        if (profileGeneration.get() != gen) return@launch
         result.onSuccess { info ->
-            withContext(Dispatchers.Main.immediate) { _rdAccountInfo.value = info }
+            withContext(Dispatchers.Main.immediate) {
+                if (profileGeneration.get() == gen) _rdAccountInfo.value = info
+            }
         }
     }
 }
@@ -252,21 +259,23 @@ internal fun HubViewModel.removeRadarItemImpl(tmdbId: Int, mediaType: String) {
 
 fun HubViewModel.checkQualityRadar() {
     if (radarCheckJob?.isActive == true) return
+    val gen = profileGeneration.get()
     radarCheckJob = scope.launch(Dispatchers.IO) {
         val creds = keyStore.getCredentials()
         val now = System.currentTimeMillis()
         val pending = watchProgressStore.getRadarItems().filter { item ->
             !item.isReady && (now - item.lastCheckedAt) >= RADAR_CHECK_THROTTLE_MS
         }
-        if (pending.isEmpty()) return@launch
+        if (pending.isEmpty() || profileGeneration.get() != gen) return@launch
 
         var anyChanged = false
         for (item in pending) {
-            if (!isActive) break
+            if (!isActive || profileGeneration.get() != gen) break
             val imdbId = item.imdbId?.takeIf { it.isNotBlank() } ?: run {
                 if (!creds.hasTmdbKey) null
                 else runCatching { tmdbClient.getImdbId(item.mediaType, item.tmdbId) }.getOrNull()
             }
+            if (profileGeneration.get() != gen) return@launch
             val checkedAt = System.currentTimeMillis()
             if (imdbId.isNullOrBlank()) {
                 watchProgressStore.updateRadarStatus(
@@ -298,6 +307,7 @@ fun HubViewModel.checkQualityRadar() {
                     )
                 }
             }.getOrDefault(emptyList())
+            if (profileGeneration.get() != gen) return@launch
 
             val foundBadge = StreamRanker.meetsTargetQuality(streams, item.targetQuality)
             val ready = foundBadge != null
@@ -312,14 +322,16 @@ fun HubViewModel.checkQualityRadar() {
             if (ready) {
                 val refreshed = watchProgressStore.getRadarItems()
                 withContext(Dispatchers.Main.immediate) {
+                    if (profileGeneration.get() != gen) return@withContext
                     _radarItems.value = refreshed
                     showToast("Now Available: ${item.title} ($foundBadge)", 5_000L)
                 }
             }
         }
-        if (anyChanged) {
+        if (anyChanged && profileGeneration.get() == gen) {
             val refreshed = watchProgressStore.getRadarItems()
             withContext(Dispatchers.Main.immediate) {
+                if (profileGeneration.get() != gen) return@withContext
                 _radarItems.value = refreshed
             }
         }
@@ -332,11 +344,13 @@ internal fun HubViewModel.checkNewEpisodesAsync(
     hasTmdbKey: Boolean
 ) {
     if (!hasTmdbKey) return
+    val gen = profileGeneration.get()
     newEpisodeCheckJob?.cancel()
     newEpisodeCheckJob = scope.launch(Dispatchers.IO) {
         val tvProgressByShow = LinkedHashMap<Int, Pair<Int, Int>>()
         // Include completed episodes from full watch history so finishing S2E5 still detects newly aired S2E6
         val allHistory = watchProgressStore.getAllEntries()
+        if (profileGeneration.get() != gen) return@launch
         (continueWatching + allHistory)
             .filter { it.mediaType.equals("tv", ignoreCase = true) && it.season != null && it.episode != null }
             .forEach { entry ->
@@ -360,7 +374,9 @@ internal fun HubViewModel.checkNewEpisodesAsync(
             .filter { it in tvProgressByShow }
             .take(MAX_NEW_EPISODE_CHECKS_PER_REFRESH)
         if (showsToCheck.isEmpty()) {
-            withContext(Dispatchers.Main.immediate) { _newEpisodeBadges.value = emptyMap() }
+            withContext(Dispatchers.Main.immediate) {
+                if (profileGeneration.get() == gen) _newEpisodeBadges.value = emptyMap()
+            }
             return@launch
         }
 
@@ -377,7 +393,7 @@ internal fun HubViewModel.checkNewEpisodesAsync(
 
         val badges = LinkedHashMap<Int, String>()
         for (tvId in showsToCheck) {
-            if (!isActive) break
+            if (!isActive || profileGeneration.get() != gen) break
             val lastWatched = tvProgressByShow[tvId] ?: continue
             val latest = runCatching { tmdbClient.getLatestAiredEpisode(tvId) }.getOrNull() ?: continue
             val (latestS, latestE) = latest
@@ -386,9 +402,11 @@ internal fun HubViewModel.checkNewEpisodesAsync(
                 badges[tvId] = "NEW S${latestS}E${latestE}"
             }
         }
+        if (profileGeneration.get() != gen) return@launch
         lastNewEpisodeCheckAtMs = now
         lastNewEpisodeCheckKey = checkKey
         withContext(Dispatchers.Main.immediate) {
+            if (profileGeneration.get() != gen) return@withContext
             _newEpisodeBadges.value = badges
         }
     }
@@ -499,7 +517,8 @@ internal fun HubViewModel.dismissTorrentDetailsImpl() {
 }
 
 internal fun HubViewModel.playTorrentFileImpl(torrent: RdTorrent, file: RdTorrentFile, details: RdTorrentDetails) {
-    scope.launch {
+    resolveJob?.cancel()
+    resolveJob = scope.launch {
         _cloudState.update { it.copy(resolvingTorrentId = torrent.id) }
         try {
             val linkIdx = file.linkIndex
@@ -525,6 +544,9 @@ internal fun HubViewModel.playTorrentFileImpl(torrent: RdTorrent, file: RdTorren
             }
             navigateTo(HubRoute.Player(session))
         } catch (ce: CancellationException) {
+            _cloudState.update { state ->
+                if (state.resolvingTorrentId == torrent.id) state.copy(resolvingTorrentId = null) else state
+            }
             throw ce
         } catch (e: Exception) {
             val msg = e.message ?: "Could not play selected file"
@@ -540,7 +562,8 @@ internal fun HubViewModel.playRdTorrentImpl(torrent: RdTorrent) {
         loadTorrentDetails(torrent)
         return
     }
-    scope.launch {
+    resolveJob?.cancel()
+    resolveJob = scope.launch {
         _cloudState.update { it.copy(resolvingTorrentId = torrent.id, errorMessage = null) }
         try {
             val info = if (torrent.links.isNotEmpty()) torrent else realDebridClient.getTorrentInfo(torrent.id)
@@ -562,6 +585,9 @@ internal fun HubViewModel.playRdTorrentImpl(torrent: RdTorrent) {
             _cloudState.update { it.copy(resolvingTorrentId = null) }
             navigateTo(HubRoute.Player(session))
         } catch (ce: CancellationException) {
+            _cloudState.update { state ->
+                if (state.resolvingTorrentId == torrent.id) state.copy(resolvingTorrentId = null) else state
+            }
             throw ce
         } catch (e: Exception) {
             val msg = e.message ?: "Could not play cloud torrent"

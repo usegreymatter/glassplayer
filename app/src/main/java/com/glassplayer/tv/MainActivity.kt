@@ -153,6 +153,19 @@ class MainActivity : ComponentActivity() {
         return targetPath == dataDirPath || targetPath.startsWith(dataDirPath + java.io.File.separator)
     }
 
+    private fun isAllowedExternalMediaUri(rawUri: String?): Boolean {
+        if (rawUri.isNullOrBlank()) return false
+        val parsed = runCatching { Uri.parse(rawUri.trim()) }.getOrNull() ?: return false
+        val scheme = parsed.scheme?.lowercase() ?: return false
+        if (scheme !in setOf("http", "https", "content", "file")) return false
+        if (scheme == "content") {
+            val ownFileProviderAuthority = "${packageName.lowercase()}.fileprovider"
+            if (parsed.authority?.lowercase() == ownFileProviderAuthority) return false
+        }
+        if (scheme == "file" && isBlockedInternalFileUri(rawUri)) return false
+        return true
+    }
+
     private fun renderIntent(intent: Intent?) {
         val isVoiceDeepLink = intent?.dataString?.startsWith("glassplayer://voice", ignoreCase = true) == true
         val deepLink = parseGlassDeepLink(intent?.dataString)
@@ -160,8 +173,10 @@ class MainActivity : ComponentActivity() {
             pendingDeepLinkState.value = deepLink
         }
         val rawMediaUrl = if (deepLink == null && !isVoiceDeepLink) intent?.data?.toString().orEmpty() else ""
-        val mediaUrl = if (isBlockedInternalFileUri(rawMediaUrl)) {
-            android.util.Log.w("GlassPlayerIntent", "Blocked internal file URI in ACTION_VIEW")
+        val mediaUrl = if (rawMediaUrl.isBlank()) {
+            ""
+        } else if (!isAllowedExternalMediaUri(rawMediaUrl)) {
+            android.util.Log.w("GlassPlayerIntent", "Blocked disallowed external URI in ACTION_VIEW")
             ""
         } else {
             rawMediaUrl
@@ -188,7 +203,7 @@ class MainActivity : ComponentActivity() {
         intent?.getParcelableArrayExtra("subs")?.forEach { item ->
             if (item is Uri) subs.add(item.toString())
         }
-        val safeSubs = subs.distinct().filterNot { isBlockedInternalFileUri(it) }
+        val safeSubs = subs.distinct().filter { isAllowedExternalMediaUri(it) }
         val mimeType = intent?.type
 
         val launchKey = Any()
@@ -999,10 +1014,7 @@ class MainActivity : ComponentActivity() {
             val surface = surfaceView?.holder?.surface ?: return@LaunchedEffect
             if (!surface.isValid) return@LaunchedEffect
             if (prefs.autoFrameRateMatch && detectedVideoFps > 0f) {
-                val matchedFps = normalizeCinemaFrameRate(detectedVideoFps) ?: detectedVideoFps
-                runCatching {
-                    surface.setFrameRate(matchedFps, Surface.FRAME_RATE_COMPATIBILITY_FIXED_SOURCE)
-                }
+                applySurfaceFrameRate(surface, detectedVideoFps)
             } else if (!prefs.autoFrameRateMatch) {
                 resetSurfaceFrameRate(surface)
             }
@@ -1118,6 +1130,7 @@ class MainActivity : ComponentActivity() {
                         ?.lang?.takeIf { it.isNotBlank() }
                     canonicalPreferredAudioLang(chosenAudioLang)?.let { canonical ->
                         prefs.preferredAudioLanguage = canonical
+                        activeHubViewModel?.setPreferredAudioLang(canonical)
                     }
                     val currentSub = uiState.subtitleTracks.firstOrNull { it.selected }
                     onUserTrackChoiceChanged?.invoke(
@@ -1139,6 +1152,7 @@ class MainActivity : ComponentActivity() {
                             ?.lang?.takeIf { it.isNotBlank() }
                         canonicalPreferredSubtitleLang(chosenSubLang)?.let { canonical ->
                             prefs.preferredSubtitleLanguage = canonical
+                            activeHubViewModel?.setPreferredSubtitleLang(canonical)
                         }
                         onUserTrackChoiceChanged?.invoke(currentAudioLang, chosenSubLang, false)
                     }
@@ -1277,6 +1291,7 @@ class MainActivity : ComponentActivity() {
                     resolveLocalSrtFile(uri)?.let { activeExternalSrtFile = it }
                     canonicalPreferredSubtitleLang(lang)?.let { canonical ->
                         prefs.preferredSubtitleLanguage = canonical
+                        activeHubViewModel?.setPreferredSubtitleLang(canonical)
                     }
                     engine.addAndSelectExternalSubtitle(uri, label, lang)
                     val currentAudioLang = uiState.audioTracks.firstOrNull { it.selected }

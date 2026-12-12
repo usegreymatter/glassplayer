@@ -287,11 +287,12 @@ internal fun HubViewModel.requestRecapImpl(
     episode: Int? = null,
     overview: String? = null
 ) {
+    recapJob?.cancel()
     if (!keyStore.getCredentials().hasOpenAiKey) {
         showToast("Add your OpenAI API key in Settings (LAN QR) for AI Recap")
         return
     }
-    scope.launch {
+    recapJob = scope.launch {
         _detailState.update {
             it.copy(isLoadingRecap = true, recapBullets = null, recapError = null)
         }
@@ -319,6 +320,8 @@ internal fun HubViewModel.requestRecapImpl(
 }
 
 internal fun HubViewModel.dismissRecapImpl() {
+    recapJob?.cancel()
+    recapJob = null
     _detailState.update { it.copy(isLoadingRecap = false, recapBullets = null, recapError = null) }
 }
 
@@ -420,6 +423,7 @@ internal fun HubViewModel.refreshTasteDnaAsync(creds: HubCredentials) {
     val profileId = _activeProfile.value.id
     if (lastTasteDnaProfileId == profileId && _tasteDnaItems.value.isNotEmpty()) return
     val isKids = _activeProfile.value.isKids
+    val gen = profileGeneration.get()
     tasteDnaJob?.cancel()
     tasteDnaJob = scope.launch(Dispatchers.IO) {
         val allEntries = watchProgressStore.getAllEntries()
@@ -472,10 +476,13 @@ internal fun HubViewModel.refreshTasteDnaAsync(creds: HubCredentials) {
             .filterNot { isMetaHidden(it, hidden) }
             .distinctBy { "${it.mediaType}:${it.tmdbId}" }
 
-        if (resolved.isNotEmpty() && isActive) {
-            lastTasteDnaProfileId = profileId
-            _tasteDnaTitle.value = dna.rowTitle
-            _tasteDnaItems.value = resolved
+        if (resolved.isNotEmpty() && isActive && profileGeneration.get() == gen) {
+            withContext(Dispatchers.Main.immediate) {
+                if (profileGeneration.get() != gen) return@withContext
+                lastTasteDnaProfileId = profileId
+                _tasteDnaTitle.value = dna.rowTitle
+                _tasteDnaItems.value = resolved
+            }
         }
     }
 }
@@ -877,7 +884,8 @@ internal fun HubViewModel.triggerPendingSceneJumpIfNeededImpl(
     val meta = session.meta ?: return
     activePlayerChapters = chapters
     activePlayerSrtPath = session.subtitleSrtFilePath
-    scope.launch {
+    sceneJumpJob?.cancel()
+    sceneJumpJob = scope.launch {
         val candidates = voiceDelegate.resolveSceneInActiveMovie(
             sceneQuery = query,
             activeMovie = ActiveMovieContext(

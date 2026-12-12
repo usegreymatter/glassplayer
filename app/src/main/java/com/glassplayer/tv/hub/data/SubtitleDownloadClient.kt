@@ -3,6 +3,7 @@ package com.glassplayer.tv.hub.data
 import android.content.Context
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -43,7 +44,8 @@ class SubtitleDownloadClient(
         .cache(null)
         .connectTimeout(CONNECT_TIMEOUT_MS.toLong(), TimeUnit.MILLISECONDS)
         .readTimeout(READ_TIMEOUT_MS.toLong(), TimeUnit.MILLISECONDS)
-        .followRedirects(true)
+        .followRedirects(false)
+        .followSslRedirects(false)
         .build()
 
     suspend fun searchSubDl(
@@ -88,8 +90,8 @@ class SubtitleDownloadClient(
         buildList(arr.length()) {
             for (i in 0 until arr.length()) {
                 val obj = arr.optJSONObject(i) ?: continue
-                val relUrl = obj.optString("url").takeIf { it.isNotBlank() } ?: continue
-                val fullUrl = if (relUrl.startsWith("http")) relUrl else "$subdlDlBaseUrl$relUrl"
+                val relUrl = obj.optString("url").trim().takeIf { it.isNotBlank() } ?: continue
+                val fullUrl = resolveSubDlDownloadUrl(relUrl) ?: continue
                 add(
                     SubtitleCandidate(
                         id = obj.optString("sd_id", "subdl_$i"),
@@ -115,7 +117,8 @@ class SubtitleDownloadClient(
         if (outFile.exists() && outFile.length() > 64) {
             return@withContext outFile
         }
-        val bytes = httpGetBytes(candidate.downloadUrl) ?: return@withContext null
+        if (!isAllowedSubDlUrl(candidate.downloadUrl)) return@withContext null
+        val bytes = httpGetBytes(candidate.downloadUrl, ::isAllowedSubDlUrl) ?: return@withContext null
         extractFirstSubtitleFromZip(bytes, outFile)
     }
 
@@ -367,7 +370,8 @@ class SubtitleDownloadClient(
             return@withContext outFile
         }
 
-        val res = httpGetBytesWithMeta(candidate.downloadUrl) ?: return@withContext null
+        if (!isAllowedSubDlUrl(candidate.downloadUrl)) return@withContext null
+        val res = httpGetBytesWithMeta(candidate.downloadUrl, ::isAllowedSubDlUrl) ?: return@withContext null
         val bytes = res.bytes
         extractFirstSubtitleFromZip(bytes, outFile) ?: run {
             // Fallback if server returned raw .srt/.vtt bytes instead of a zip archive;
@@ -434,19 +438,76 @@ class SubtitleDownloadClient(
 
     private data class HttpBytesResult(val bytes: ByteArray, val contentType: String?)
 
-    private fun httpGetBytes(url: String): ByteArray? = httpGetBytesWithMeta(url)?.bytes
-
-    private fun httpGetBytesWithMeta(url: String): HttpBytesResult? {
-        val request = Request.Builder()
-            .url(url)
-            .get()
-            .build()
-        return client.newCall(request).execute().use { resp ->
-            if (!resp.isSuccessful) return null
-            val contentType = resp.header("Content-Type")
-            val bytes = resp.body?.byteStream()?.use { readBounded(it, MAX_SUBTITLE_BYTES) } ?: return null
-            HttpBytesResult(bytes, contentType)
+    internal fun resolveSubDlDownloadUrl(rawUrl: String): String? {
+        val trimmed = rawUrl.trim()
+        if (trimmed.isEmpty()) return null
+        if (trimmed.any { it.isWhitespace() || it.isISOControl() }) return null
+        val candidateUrl = when {
+            trimmed.startsWith("https://", ignoreCase = true) ||
+                trimmed.startsWith("http://", ignoreCase = true) -> trimmed
+            trimmed.startsWith("/") && !trimmed.startsWith("//") ->
+                "${subdlDlBaseUrl.trimEnd('/')}$trimmed"
+            else -> return null
         }
+        return candidateUrl.takeIf { isAllowedSubDlUrl(it) }
+    }
+
+    internal fun isAllowedSubDlUrl(url: String): Boolean {
+        val parsed = url.toHttpUrlOrNull() ?: return false
+        if (parsed.username.isNotEmpty() || parsed.password.isNotEmpty()) return false
+        val baseParsed = subdlDlBaseUrl.toHttpUrlOrNull()
+        val host = parsed.host.lowercase()
+        if (subdlDlBaseUrl == SUBDL_DL_BASE || baseParsed == null) {
+            if (parsed.scheme != "https") return false
+            return host == "dl.subdl.com" || host == "subdl.com" || host.endsWith(".subdl.com")
+        }
+        if (parsed.scheme != baseParsed.scheme) return false
+        if (parsed.scheme != "https" && parsed.scheme != "http") return false
+        return host == baseParsed.host.lowercase() && parsed.port == baseParsed.port
+    }
+
+    private fun httpGetBytes(
+        url: String,
+        urlValidator: ((String) -> Boolean)? = null
+    ): ByteArray? = httpGetBytesWithMeta(url, urlValidator)?.bytes
+
+    private fun httpGetBytesWithMeta(
+        url: String,
+        urlValidator: ((String) -> Boolean)? = null
+    ): HttpBytesResult? {
+        var currentUrl = url.toHttpUrlOrNull() ?: return null
+        if (currentUrl.username.isNotEmpty() || currentUrl.password.isNotEmpty()) return null
+        if (urlValidator != null && !urlValidator(currentUrl.toString())) return null
+
+        for (hop in 0..MAX_REDIRECTS) {
+            val request = Request.Builder()
+                .url(currentUrl)
+                .get()
+                .build()
+            var nextUrl: okhttp3.HttpUrl? = null
+            client.newCall(request).execute().use { resp ->
+                if (resp.code in REDIRECT_CODES) {
+                    if (hop == MAX_REDIRECTS) return null
+                    val location = resp.header("Location")?.trim()?.takeIf { it.isNotEmpty() } ?: return null
+                    val resolved = currentUrl.resolve(location) ?: return null
+                    if (resolved.username.isNotEmpty() || resolved.password.isNotEmpty()) return null
+                    // Never allow HTTPS -> HTTP downgrade or unvalidated cross-host redirects
+                    if (currentUrl.scheme == "https" && resolved.scheme != "https") return null
+                    if (!resolved.host.equals(currentUrl.host, ignoreCase = true) || resolved.port != currentUrl.port) {
+                        return null
+                    }
+                    if (urlValidator != null && !urlValidator(resolved.toString())) return null
+                    nextUrl = resolved
+                    return@use
+                }
+                if (!resp.isSuccessful) return null
+                val contentType = resp.header("Content-Type")
+                val bytes = resp.body?.byteStream()?.use { readBounded(it, MAX_SUBTITLE_BYTES) } ?: return null
+                return HttpBytesResult(bytes, contentType)
+            }
+            currentUrl = nextUrl ?: return null
+        }
+        return null
     }
 
     companion object {
@@ -458,6 +519,8 @@ class SubtitleDownloadClient(
         private const val READ_TIMEOUT_MS = 15_000
         private const val MAX_SUBTITLE_BYTES = 5 * 1024 * 1024 // 5 MiB cap against zip-bombs / huge payloads
         private const val MAX_ZIP_ENTRIES = 64
+        private const val MAX_REDIRECTS = 3
+        private val REDIRECT_CODES = setOf(301, 302, 303, 307, 308)
 
         private fun isHtmlResponse(contentType: String?, bytes: ByteArray): Boolean {
             if (contentType != null && contentType.contains("text/html", ignoreCase = true)) {
@@ -497,6 +560,18 @@ class SubtitleDownloadClient(
             return out.toByteArray()
         }
 
+        private fun drainBounded(input: java.io.InputStream, maxBytes: Int): Int? {
+            val buf = ByteArray(8192)
+            var total = 0
+            while (true) {
+                val n = input.read(buf)
+                if (n < 0) break
+                total += n
+                if (total > maxBytes) return null
+            }
+            return total
+        }
+
         /**
          * Extracts the first `.srt` (or `.vtt`/`.ass` fallback) entry from a zip byte payload.
          * Guards against zip-slip by writing strictly to [destFile] and caps total entries and extracted size at 5 MiB.
@@ -533,6 +608,10 @@ class SubtitleDownloadClient(
                                 totalDecompressed += data.size
                                 if (totalDecompressed > MAX_SUBTITLE_BYTES) return null
                                 fallbackBytes = data
+                            } else {
+                                val skipped = drainBounded(zis, remaining) ?: return null
+                                totalDecompressed += skipped
+                                if (totalDecompressed > MAX_SUBTITLE_BYTES) return null
                             }
                         }
                         zis.closeEntry()

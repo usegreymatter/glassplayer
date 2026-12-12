@@ -918,10 +918,10 @@ internal object LanConfigHtmlPages {
         """.trimIndent()
     }
 
-    private fun statusLabel(secret: String?): String = when {
+    internal fun statusLabel(secret: String?): String = when {
         secret.isNullOrBlank() -> "Not set"
         secret.length <= 4 -> "Saved (••••)"
-        else -> "Saved (••••${secret.takeLast(4)})"
+        else -> "Saved (••••${escapeHtml(secret.takeLast(4))})"
     }
 
     private fun escapeHtml(raw: String): String =

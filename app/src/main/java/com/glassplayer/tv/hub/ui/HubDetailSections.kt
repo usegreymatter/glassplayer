@@ -846,7 +846,7 @@ internal fun AiRecapModal(
     }
 }
 
-@OptIn(ExperimentalComposeUiApi::class)
+@OptIn(ExperimentalComposeUiApi::class, ExperimentalLayoutApi::class)
 @Composable
 internal fun ExplainEndingModal(
     title: String,
@@ -932,9 +932,9 @@ internal fun ExplainEndingModal(
                     lineHeight = 20.sp
                 )
                 Spacer(modifier = Modifier.height(4.dp))
-                Row(
+                FlowRow(
                     horizontalArrangement = Arrangement.spacedBy(12.dp),
-                    verticalAlignment = Alignment.CenterVertically
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     HubGlassPill(
                         label = "Contains Spoilers — Reveal Ending Breakdown",
