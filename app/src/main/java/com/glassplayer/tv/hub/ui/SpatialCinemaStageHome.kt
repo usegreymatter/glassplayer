@@ -65,6 +65,7 @@ internal enum class SpatialDeckKind(
 ) {
     CONTINUE_WATCHING("Continue Watching", "continue_watching"),
     MY_LIBRARY("My Library", "my_library"),
+    FOR_YOU("For You", "for_you", isLazyRemote = true),
     TRENDING_MOVIES("Trending Movies", "trending_movies"),
     TRENDING_SHOWS("Trending Shows", "trending_shows"),
     GENRE_ACTION("Action", "genre_28", isLazyRemote = true),
@@ -131,6 +132,7 @@ internal fun BoxScope.SpatialCinemaStageHome(
     onResumeWatching: (WatchProgressEntry) -> Unit,
     onOpenQuickMenu: (MediaItemMeta) -> Unit,
     onWarmHomeItem: ((MediaItemMeta) -> Unit)? = null,
+    onSurpriseMe: (() -> Unit)? = null,
     onLoadMoreTrending: ((String) -> Unit)? = null,
     onLoadSpatialDeck: ((deckKey: String, loadMore: Boolean) -> Unit)? = null,
     onOpenSpatialDeckGrid: ((title: String, items: List<MediaItemMeta>, deckKey: String) -> Unit)? = null
@@ -149,6 +151,9 @@ internal fun BoxScope.SpatialCinemaStageHome(
         buildList {
             if (state.continueWatching.isNotEmpty()) add(SpatialDeckKind.CONTINUE_WATCHING)
             if (watchlist.isNotEmpty()) add(SpatialDeckKind.MY_LIBRARY)
+            if (state.trendingMovies.isNotEmpty() || state.trendingShows.isNotEmpty()) {
+                add(SpatialDeckKind.FOR_YOU)
+            }
             if (state.trendingMovies.isNotEmpty()) add(SpatialDeckKind.TRENDING_MOVIES)
             if (state.trendingShows.isNotEmpty()) add(SpatialDeckKind.TRENDING_SHOWS)
             if (state.trendingMovies.isNotEmpty() || state.trendingShows.isNotEmpty()) {
@@ -361,6 +366,7 @@ internal fun BoxScope.SpatialCinemaStageHome(
         searchFocusRequester = topNavFocus,
         onSearch = onNavigateSearch,
         onVoice = onVoiceClick,
+        onSurpriseMe = onSurpriseMe,
         onLibrary = onOpenLibrary,
         onSettings = onNavigateSettings,
         onProfiles = onNavigateProfiles,
@@ -848,6 +854,7 @@ private fun SpatialTopRightCapsule(
     searchFocusRequester: FocusRequester,
     onSearch: () -> Unit,
     onVoice: () -> Unit,
+    onSurpriseMe: (() -> Unit)? = null,
     onLibrary: () -> Unit,
     onSettings: () -> Unit,
     onProfiles: () -> Unit,
@@ -891,6 +898,13 @@ private fun SpatialTopRightCapsule(
             label = "Voice",
             onClick = onVoice
         )
+        if (onSurpriseMe != null) {
+            SpatialCapsuleIconButton(
+                icon = Icons.Rounded.Casino,
+                label = "Surprise",
+                onClick = onSurpriseMe
+            )
+        }
         SpatialCapsuleIconButton(
             icon = Icons.Rounded.VideoLibrary,
             label = "Library",

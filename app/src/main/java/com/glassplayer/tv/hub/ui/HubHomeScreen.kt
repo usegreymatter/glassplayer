@@ -106,7 +106,8 @@ fun HubHomeScreen(
     onWarmHomeItem: ((MediaItemMeta) -> Unit)? = null,
     onLoadMoreTrending: ((String) -> Unit)? = null,
     onLoadSpatialDeck: ((deckKey: String, loadMore: Boolean) -> Unit)? = null,
-    onOpenSpatialDeckGrid: ((title: String, items: List<MediaItemMeta>, deckKey: String) -> Unit)? = null
+    onOpenSpatialDeckGrid: ((title: String, items: List<MediaItemMeta>, deckKey: String) -> Unit)? = null,
+    onMoreLikeThis: ((MediaItemMeta) -> Unit)? = null
 ) {
     val themeMode = LocalHubThemeMode.current
     val homeLayout = LocalHubHomeLayout.current
@@ -299,6 +300,7 @@ fun HubHomeScreen(
                 onResumeWatching = onResumeWatching,
                 onOpenQuickMenu = openQuickMenu,
                 onWarmHomeItem = onWarmHomeItem,
+                onSurpriseMe = onSurpriseMe,
                 onLoadMoreTrending = onLoadMoreTrending,
                 onLoadSpatialDeck = onLoadSpatialDeck,
                 onOpenSpatialDeckGrid = onOpenSpatialDeckGrid
@@ -987,6 +989,12 @@ fun HubHomeScreen(
                 onOpenDetails = {
                     onOpenDetails(activeMeta)
                     quickMenuItem = null
+                },
+                onMoreLikeThis = onMoreLikeThis?.let { handler ->
+                    {
+                        handler(activeMeta)
+                        quickMenuItem = null
+                    }
                 },
                 onDismiss = { quickMenuItem = null }
             )

@@ -49,11 +49,13 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.glassplayer.tv.hub.data.MediaItemMeta
 import com.glassplayer.tv.hub.data.StreamingProvider
+import com.glassplayer.tv.hub.data.TmdbClient
 import java.util.Locale
 
 private enum class SearchBrowseMode(val label: String) {
     GENRES("Genres"),
-    SERVICES("Services")
+    SERVICES("Services"),
+    VIBES("Vibes")
 }
 
 private val SEARCH_SERVICE_CHIPS: List<StreamingProvider> =
@@ -110,6 +112,7 @@ fun HubSearchScreen(
     onBrowseByGenre: ((mediaType: String, genreId: Int, genreLabel: String) -> Unit)? = null,
     selectedProvider: StreamingProvider? = null,
     onBrowseByProvider: ((mediaType: String, provider: StreamingProvider) -> Unit)? = null,
+    onBrowseByVibe: ((mediaType: String, vibe: TmdbClient.DiscoveryVibe) -> Unit)? = null,
     activeBrowseHeading: String? = null,
     initialType: String = "all",
     onTypeChanged: ((String) -> Unit)? = null
@@ -142,9 +145,23 @@ fun HubSearchScreen(
     var activeProvider by remember(selectedProvider) {
         mutableStateOf(inferredProvider)
     }
+    val inferredVibe = remember(state.activeChip, inferredProvider, inferredGenre) {
+        if (inferredProvider == null && inferredGenre == null) {
+            TmdbClient.DiscoveryVibe.entries.firstOrNull { vibe ->
+                state.activeChip?.startsWith(vibe.label, ignoreCase = true) == true
+            }
+        } else {
+            null
+        }
+    }
+    var activeVibe by remember { mutableStateOf(inferredVibe) }
     var browseMode by remember {
         mutableStateOf(
-            if (inferredProvider != null) SearchBrowseMode.SERVICES else SearchBrowseMode.GENRES
+            when {
+                inferredProvider != null -> SearchBrowseMode.SERVICES
+                inferredVibe != null -> SearchBrowseMode.VIBES
+                else -> SearchBrowseMode.GENRES
+            }
         )
     }
 
@@ -430,7 +447,8 @@ fun HubSearchScreen(
         val onSegmentSelect: (String) -> Unit = { nextType ->
             updateSelectedType(nextType)
             val currentProvider = activeProvider
-            val activeGenre = selectedGenre ?: if (currentProvider == null) {
+            val currentVibe = activeVibe
+            val activeGenre = selectedGenre ?: if (currentProvider == null && currentVibe == null) {
                 SEARCH_GENRE_CHIPS.firstOrNull { genre ->
                     state.activeChip?.startsWith(genre.label, ignoreCase = true) == true
                 }
@@ -442,11 +460,14 @@ fun HubSearchScreen(
             } else if (nextType == "all") {
                 selectedGenre = null
                 activeProvider = null
+                activeVibe = null
                 if (onBrowseByGenre != null) {
                     onBrowseByGenre("all", 0, "Trending")
                 } else {
                     onSelectQuickChip("Trending", null, "all")
                 }
+            } else if (currentVibe != null && onBrowseByVibe != null) {
+                onBrowseByVibe(nextType, currentVibe)
             } else if (currentProvider != null) {
                 triggerProviderBrowse(nextType, currentProvider)
             } else if (activeGenre != null) {
@@ -523,62 +544,102 @@ fun HubSearchScreen(
 
         Spacer(modifier = Modifier.height(8.dp))
 
-        // Tier 2: Horizontal Genre Chips or Streaming Service Chips
-        if (browseMode == SearchBrowseMode.GENRES) {
-            LazyRow(
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                contentPadding = PaddingValues(vertical = 2.dp),
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                itemsIndexed(SEARCH_GENRE_CHIPS, key = { _, genre -> "genre_${genre.label}" }) { _, genre ->
-                    val isSelected = selectedGenre?.label == genre.label ||
-                        (activeProvider == null && state.activeChip?.startsWith(genre.label, ignoreCase = true) == true)
-                    HubGlassPill(
-                        label = genre.label,
-                        selected = isSelected,
-                        horizontalPadding = 14.dp,
-                        verticalPadding = 7.dp,
-                        onClick = {
-                            val effectiveType = if (selectedType == "all") {
-                                updateSelectedType("movie")
-                                "movie"
-                            } else {
-                                selectedType
+        // Tier 2: Horizontal Genre Chips, Streaming Service Chips, or Mood Vibe Chips
+        when (browseMode) {
+            SearchBrowseMode.GENRES -> {
+                LazyRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    contentPadding = PaddingValues(vertical = 2.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    itemsIndexed(SEARCH_GENRE_CHIPS, key = { _, genre -> "genre_${genre.label}" }) { _, genre ->
+                        val isSelected = selectedGenre?.label == genre.label ||
+                            (activeProvider == null && activeVibe == null && state.activeChip?.startsWith(genre.label, ignoreCase = true) == true)
+                        HubGlassPill(
+                            label = genre.label,
+                            selected = isSelected,
+                            horizontalPadding = 14.dp,
+                            verticalPadding = 7.dp,
+                            onClick = {
+                                val effectiveType = if (selectedType == "all") {
+                                    updateSelectedType("movie")
+                                    "movie"
+                                } else {
+                                    selectedType
+                                }
+                                activeProvider = null
+                                activeVibe = null
+                                selectedGenre = genre
+                                triggerGenreBrowse(effectiveType, genre)
                             }
-                            activeProvider = null
-                            selectedGenre = genre
-                            triggerGenreBrowse(effectiveType, genre)
-                        }
-                    )
+                        )
+                    }
                 }
             }
-        } else {
-            LazyRow(
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                contentPadding = PaddingValues(vertical = 2.dp),
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                itemsIndexed(SEARCH_SERVICE_CHIPS, key = { _, provider -> "service_${provider.name}" }) { _, provider ->
-                    val isSelected = activeProvider == provider
-                    SearchServiceChip(
-                        provider = provider,
-                        selected = isSelected,
-                        onClick = {
-                            val effectiveType = if (selectedType == "tv") {
-                                "tv"
-                            } else {
-                                if (selectedType == "all") {
-                                    updateSelectedType("movie")
+
+            SearchBrowseMode.SERVICES -> {
+                LazyRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    contentPadding = PaddingValues(vertical = 2.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    itemsIndexed(SEARCH_SERVICE_CHIPS, key = { _, provider -> "service_${provider.name}" }) { _, provider ->
+                        val isSelected = activeProvider == provider
+                        SearchServiceChip(
+                            provider = provider,
+                            selected = isSelected,
+                            onClick = {
+                                val effectiveType = if (selectedType == "tv") {
+                                    "tv"
+                                } else {
+                                    if (selectedType == "all") {
+                                        updateSelectedType("movie")
+                                    }
+                                    "movie"
                                 }
-                                "movie"
+                                selectedGenre = null
+                                activeVibe = null
+                                activeProvider = provider
+                                triggerProviderBrowse(effectiveType, provider)
                             }
-                            selectedGenre = null
-                            activeProvider = provider
-                            triggerProviderBrowse(effectiveType, provider)
-                        }
-                    )
+                        )
+                    }
+                }
+            }
+
+            SearchBrowseMode.VIBES -> {
+                LazyRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    contentPadding = PaddingValues(vertical = 2.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    itemsIndexed(TmdbClient.DiscoveryVibe.entries, key = { _, vibe -> "vibe_${vibe.name}" }) { _, vibe ->
+                        val isSelected = activeVibe == vibe
+                        HubGlassPill(
+                            label = vibe.label,
+                            icon = Icons.Rounded.AutoAwesome,
+                            selected = isSelected,
+                            horizontalPadding = 14.dp,
+                            verticalPadding = 7.dp,
+                            onClick = {
+                                val effectiveType = if (selectedType == "tv") {
+                                    "tv"
+                                } else {
+                                    if (selectedType == "all") {
+                                        updateSelectedType("movie")
+                                    }
+                                    "movie"
+                                }
+                                selectedGenre = null
+                                activeProvider = null
+                                activeVibe = vibe
+                                onBrowseByVibe?.invoke(effectiveType, vibe)
+                            }
+                        )
+                    }
                 }
             }
         }

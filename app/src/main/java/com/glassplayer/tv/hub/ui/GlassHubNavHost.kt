@@ -464,7 +464,8 @@ private fun HomeRouteHost(
         },
         onLoadMoreTrending = viewModel::loadMoreTrending,
         onLoadSpatialDeck = viewModel::loadSpatialDeck,
-        onOpenSpatialDeckGrid = viewModel::openSpatialDeckGrid
+        onOpenSpatialDeckGrid = viewModel::openSpatialDeckGrid,
+        onMoreLikeThis = viewModel::openMoreLikeThis
     )
 }
 
@@ -542,6 +543,7 @@ private fun SearchRouteHost(
         onVoiceClick = onLaunchVoice,
         onBrowseByGenre = viewModel::browseByGenre,
         onBrowseByProvider = viewModel::browseByProviderInSearch,
+        onBrowseByVibe = viewModel::browseByVibeInSearch,
         activeBrowseHeading = activeBrowseHeading
     )
 }

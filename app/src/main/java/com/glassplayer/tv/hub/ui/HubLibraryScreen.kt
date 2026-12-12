@@ -456,7 +456,8 @@ internal fun PosterQuickMenuModal(
     onRemoveContinueWatching: (() -> Unit)? = null,
     onMarkWatched: () -> Unit,
     onDismiss: () -> Unit,
-    onOpenDetails: (() -> Unit)? = null
+    onOpenDetails: (() -> Unit)? = null,
+    onMoreLikeThis: (() -> Unit)? = null
 ) {
     val palette = hubThemePalette(LocalHubThemeMode.current)
     val isCompact = LocalConfiguration.current.screenWidthDp < 600
@@ -553,6 +554,18 @@ internal fun PosterQuickMenuModal(
                     onClick = {
                         onDismiss()
                         onOpenDetails()
+                    }
+                )
+            }
+
+            if (onMoreLikeThis != null) {
+                QuickMenuActionRow(
+                    label = "More Like This",
+                    icon = Icons.Rounded.AutoAwesome,
+                    accentColor = palette.textPrimary,
+                    onClick = {
+                        onDismiss()
+                        onMoreLikeThis()
                     }
                 )
             }

@@ -501,6 +501,123 @@ class TmdbClient(
         )
     }
 
+    suspend fun recommendations(
+        mediaType: String,
+        tmdbId: Int,
+        page: Int = 1,
+        kidsMode: Boolean = false
+    ): List<MediaItemMeta> = withContext(Dispatchers.IO) {
+        val safeType = if (mediaType.equals("tv", ignoreCase = true)) "tv" else "movie"
+        if (tmdbId <= 0) return@withContext emptyList()
+        if (!hasApiKey()) {
+            return@withContext cinemeta.trending(safeType).filter { it.tmdbId != tmdbId }
+        }
+        val params = linkedMapOf("page" to page.coerceAtLeast(1).toString())
+        val recs = runCatching {
+            val json = getJson("/$safeType/$tmdbId/recommendations", params)
+            parseResultsArray(json.optJSONArray("results"), defaultMediaType = safeType, excludeAdult = kidsMode)
+        }.getOrDefault(emptyList())
+        if (recs.isNotEmpty()) return@withContext recs
+        runCatching {
+            val simJson = getJson("/$safeType/$tmdbId/similar", params)
+            parseResultsArray(simJson.optJSONArray("results"), defaultMediaType = safeType, excludeAdult = kidsMode)
+        }.getOrDefault(emptyList())
+    }
+
+    suspend fun discoverByVibe(
+        vibe: DiscoveryVibe,
+        mediaType: String = "movie",
+        page: Int = 1,
+        kidsMode: Boolean = false
+    ): List<MediaItemMeta> = withContext(Dispatchers.IO) {
+        val safeType = if (mediaType.equals("tv", ignoreCase = true)) "tv" else "movie"
+        if (!hasApiKey()) {
+            val fallback = cinemeta.trending(safeType)
+            val filtered = fallback.filter { it.rating >= (vibe.minRating - 0.5) }
+            return@withContext filtered.ifEmpty { fallback }
+        }
+        val params = linkedMapOf(
+            "sort_by" to vibe.sortBy,
+            "include_adult" to "false",
+            "page" to page.coerceAtLeast(1).toString(),
+            "vote_average.gte" to vibe.minRating.toString(),
+            "vote_count.gte" to vibe.minVotes.toString()
+        )
+        vibe.maxVotes?.let { params["vote_count.lte"] = it.toString() }
+        if (safeType == "movie") {
+            vibe.maxRuntimeMin?.let { params["with_runtime.lte"] = it.toString() }
+            vibe.movieGenres?.let { params["with_genres"] = it }
+            if (kidsMode) {
+                params["certification_country"] = "US"
+                params["certification.lte"] = "PG-13"
+            }
+        } else {
+            vibe.tvGenres?.let { params["with_genres"] = it }
+        }
+        val json = getJson("/discover/$safeType", params)
+        parseResultsArray(
+            json.optJSONArray("results"),
+            defaultMediaType = safeType,
+            excludeAdult = kidsMode
+        )
+    }
+
+    enum class DiscoveryVibe(
+        val label: String,
+        val minRating: Double,
+        val minVotes: Int,
+        val maxVotes: Int? = null,
+        val maxRuntimeMin: Int? = null,
+        val movieGenres: String? = null,
+        val tvGenres: String? = null,
+        val sortBy: String = "vote_average.desc"
+    ) {
+        HIDDEN_GEMS(
+            label = "Hidden Gems",
+            minRating = 7.6,
+            minVotes = 300,
+            maxVotes = 4_000,
+            sortBy = "vote_average.desc"
+        ),
+        QUICK_WATCH(
+            label = "Under 95 Mins",
+            minRating = 6.8,
+            minVotes = 250,
+            maxRuntimeMin = 95,
+            sortBy = "popularity.desc"
+        ),
+        CRITICS_8_PLUS(
+            label = "Rated 8.0+",
+            minRating = 8.0,
+            minVotes = 1_500,
+            sortBy = "vote_average.desc"
+        ),
+        MIND_BENDING(
+            label = "Mind-Bending",
+            minRating = 7.3,
+            minVotes = 400,
+            movieGenres = "878,9648,53",
+            tvGenres = "10765,9648",
+            sortBy = "vote_average.desc"
+        ),
+        FEEL_GOOD(
+            label = "Feel-Good",
+            minRating = 7.2,
+            minVotes = 300,
+            movieGenres = "35,10751",
+            tvGenres = "35,10751",
+            sortBy = "popularity.desc"
+        ),
+        EDGE_OF_SEAT(
+            label = "Edge of Your Seat",
+            minRating = 7.1,
+            minVotes = 400,
+            movieGenres = "53,28,80",
+            tvGenres = "80,10759,9648",
+            sortBy = "popularity.desc"
+        )
+    }
+
     suspend fun findByImdbId(imdbId: String): MediaItemMeta? = withContext(Dispatchers.IO) {
         val clean = imdbId.trim()
         if (clean.isEmpty() || !hasApiKey()) return@withContext null

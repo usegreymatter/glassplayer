@@ -903,10 +903,16 @@ class HubViewModel(context: Context) {
     fun pickSurprise() {
         val state = _homeState.value
         val hidden = _hiddenKeys.value
-        val watchedIds = state.continueWatching.mapTo(HashSet()) { it.tmdbId }
-        val basePool = (state.trendingMovies + state.providerPicks.filter { it.isMovie })
+        val watchedKeys = _watchedKeys.value
+        val inProgressIds = state.continueWatching.mapTo(HashSet()) { it.tmdbId }
+        val forYouItems = state.spatialDeckItems["for_you"].orEmpty()
+        val extraDeckItems = state.spatialDeckItems
+            .filterKeys { it != "for_you" }
+            .values
+            .flatten()
+        val basePool = (forYouItems + state.trendingMovies + state.providerPicks.filter { it.isMovie } + extraDeckItems)
             .filterNot { isMetaHidden(it, hidden) }
-            .distinctBy { it.tmdbId }
+            .distinctBy { "${it.mediaType}_${it.tmdbId}" }
             .ifEmpty { state.trendingShows.filterNot { isMetaHidden(it, hidden) }.distinctBy { it.tmdbId } }
 
         if (basePool.isEmpty()) {
@@ -914,13 +920,17 @@ class HubViewModel(context: Context) {
             return
         }
 
-        val unwatched = basePool.filterNot { it.tmdbId in watchedIds }.ifEmpty { basePool }
+        val unwatched = basePool.filterNot { item ->
+            item.tmdbId in inProgressIds ||
+                "${item.mediaType.lowercase()}_${item.tmdbId}" in watchedKeys ||
+                "${item.mediaType.lowercase()}:${item.tmdbId}" in watchedKeys
+        }.ifEmpty { basePool }
         var candidates = unwatched.filterNot { it.tmdbId in shownSurpriseIds }
         if (candidates.isEmpty()) {
             shownSurpriseIds.clear()
             candidates = unwatched
         }
-        val highRated = candidates.filter { it.rating >= 6.8 }
+        val highRated = candidates.filter { it.rating >= 7.0 }
         val pool = highRated.ifEmpty { candidates }
         val pick = pool.randomOrNull() ?: return
         shownSurpriseIds.add(pick.tmdbId)
@@ -1366,6 +1376,38 @@ class HubViewModel(context: Context) {
             try {
                 val region = withContext(Dispatchers.IO) { keyStore.getWatchRegion() }
                 val fetched: List<MediaItemMeta> = when {
+                    deckKey == "for_you" -> {
+                        val watchedKeys = _watchedKeys.value
+                        val inProgressIds = stateSnapshotForYouSeeds(home)
+                        val seedPairs: List<Pair<String, Int>> = buildList {
+                            home.continueWatching.take(2).forEach { add(it.mediaType to it.tmdbId) }
+                            _watchlist.value.take(2).forEach { add(it.mediaType to it.tmdbId) }
+                        }.distinct().take(3)
+                        val recs = if (seedPairs.isNotEmpty() && !loadMore) {
+                            seedPairs.flatMap { (type, id) ->
+                                tmdbClient.recommendations(type, id, page = 1, kidsMode = isKids)
+                            }
+                        } else {
+                            emptyList()
+                        }
+                        val freshRecs = recs.filterNot { item ->
+                            item.tmdbId in inProgressIds ||
+                                "${item.mediaType.lowercase()}_${item.tmdbId}" in watchedKeys ||
+                                "${item.mediaType.lowercase()}:${item.tmdbId}" in watchedKeys
+                        }
+                        freshRecs.ifEmpty {
+                            tmdbClient.discoverByVibe(
+                                vibe = TmdbClient.DiscoveryVibe.CRITICS_8_PLUS,
+                                mediaType = "movie",
+                                page = nextPage,
+                                kidsMode = isKids
+                            ).filterNot { item ->
+                                item.tmdbId in inProgressIds ||
+                                    "${item.mediaType.lowercase()}_${item.tmdbId}" in watchedKeys ||
+                                    "${item.mediaType.lowercase()}:${item.tmdbId}" in watchedKeys
+                            }
+                        }
+                    }
                     deckKey.startsWith("genre_") -> {
                         val genreId = deckKey.removePrefix("genre_").toIntOrNull() ?: return@launch
                         tmdbClient.discoverByGenre(
@@ -1405,6 +1447,84 @@ class HubViewModel(context: Context) {
             } catch (_: Throwable) {
                 _homeState.update {
                     it.copy(spatialDeckLoadingKey = if (it.spatialDeckLoadingKey == deckKey) null else it.spatialDeckLoadingKey)
+                }
+            }
+        }
+    }
+
+    private fun stateSnapshotForYouSeeds(home: HubHomeUiState): Set<Int> =
+        home.continueWatching.mapTo(HashSet()) { it.tmdbId }
+
+    fun openMoreLikeThis(meta: MediaItemMeta) {
+        if (meta.tmdbId <= 0) return
+        val gen = profileGeneration.get()
+        val isKids = _activeProfile.value.isKids
+        scope.launch {
+            showToast("Finding titles like ${meta.title}…")
+            val recs = try {
+                tmdbClient.recommendations(
+                    mediaType = meta.mediaType,
+                    tmdbId = meta.tmdbId,
+                    page = 1,
+                    kidsMode = isKids
+                ).filterNot { isMetaHidden(it, _hiddenKeys.value) || it.tmdbId == meta.tmdbId }
+            } catch (ce: CancellationException) {
+                throw ce
+            } catch (_: Throwable) {
+                emptyList()
+            }
+            if (profileGeneration.get() != gen) return@launch
+            if (recs.isEmpty()) {
+                showToast("No similar titles found for ${meta.title}")
+                return@launch
+            }
+            navigateTo(
+                HubRoute.PosterGrid(
+                    title = "More Like ${meta.title}",
+                    subtitle = "Press OK for details",
+                    items = recs,
+                    routeKey = "more_like_${meta.mediaType}_${meta.tmdbId}",
+                    page = 1,
+                    hasMore = false
+                )
+            )
+        }
+    }
+
+    fun browseByVibeInSearch(mediaType: String, vibe: TmdbClient.DiscoveryVibe) {
+        searchJob?.cancel()
+        val safeType = if (mediaType == "tv") "tv" else "movie"
+        val heading = "${vibe.label} · ${if (safeType == "tv") "TV Shows" else "Movies"}"
+        _activeBrowseHeading.value = heading
+        _searchState.update {
+            it.copy(
+                isSearching = true,
+                query = "",
+                activeChip = heading,
+                selectedType = safeType,
+                errorMessage = null
+            )
+        }
+        val gen = profileGeneration.get()
+        val isKids = _activeProfile.value.isKids
+        searchJob = scope.launch {
+            try {
+                val results = tmdbClient.discoverByVibe(
+                    vibe = vibe,
+                    mediaType = safeType,
+                    page = 1,
+                    kidsMode = isKids
+                ).filterNot { isMetaHidden(it, _hiddenKeys.value) }
+                if (profileGeneration.get() != gen) return@launch
+                _searchState.update { it.copy(results = results, isSearching = false) }
+            } catch (ce: CancellationException) {
+                throw ce
+            } catch (t: Throwable) {
+                _searchState.update {
+                    it.copy(
+                        isSearching = false,
+                        errorMessage = t.message ?: "Failed to load ${vibe.label}"
+                    )
                 }
             }
         }
@@ -1800,7 +1920,12 @@ class HubViewModel(context: Context) {
                 } else {
                     result.meta
                 }
-                val resolvedResult = if (resolvedMeta === result.meta) result else result.copy(meta = resolvedMeta)
+                val hiddenKeys = _hiddenKeys.value
+                val resolvedResult = result.copy(
+                    meta = resolvedMeta,
+                    recommendations = result.recommendations.filterNot { isMetaHidden(it, hiddenKeys) },
+                    similar = result.similar.filterNot { isMetaHidden(it, hiddenKeys) }
+                )
                 _detailState.update {
                     it.copy(
                         meta = resolvedMeta,
