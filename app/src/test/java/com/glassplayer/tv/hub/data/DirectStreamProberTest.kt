@@ -106,7 +106,7 @@ class DirectStreamProberTest {
         )
         assertTrue(StreamRanker.isExplicitlyUncachedProxy(uncachedStream))
         val ranked = StreamRanker.scoreStream(uncachedStream)
-        val (primary, _) = formatStreamCardLabels(ranked, tvSupportsDv = false)
+        val (primary, _) = formatStreamHeadline(ranked, tvSupportsDv = false)
         assertTrue("Expected 'Caching' label, got: $primary", primary.contains("Caching"))
         assertFalse("Should not show 'Instant' for uncached proxy: $primary", primary.contains("Instant"))
     }
