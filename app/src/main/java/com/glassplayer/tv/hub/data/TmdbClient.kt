@@ -147,8 +147,14 @@ class TmdbClient(
         synchronized(logoCache) {
             logoCache["movie:$tmdbId"] = LogoCacheEntry(meta.logoPath)
         }
-        val recs = parseResultsArray(json.optJSONObject("recommendations")?.optJSONArray("results"), "movie")
-        val similar = parseResultsArray(json.optJSONObject("similar")?.optJSONArray("results"), "movie")
+        val rawRecs = parseResultsArray(json.optJSONObject("recommendations")?.optJSONArray("results"), "movie")
+        val rawSimilar = parseResultsArray(json.optJSONObject("similar")?.optJSONArray("results"), "movie")
+        val rankedRecs = rankSimilarTitles(
+            source = meta,
+            recommendations = rawRecs,
+            fallbackPool = rawSimilar,
+            limit = maxOf(18, rawRecs.size)
+        )
         val creditsObj = json.optJSONObject("credits")
         val cast = parseCast(creditsObj?.optJSONArray("cast"))
         val director = parseDirector(json, creditsObj, mediaType = "movie")
@@ -158,8 +164,8 @@ class TmdbClient(
         val collectionName = collObj?.optString("name")?.trim()?.takeIf { it.isNotEmpty() && it != "null" }
         MediaDetailsResult(
             meta = meta,
-            recommendations = recs,
-            similar = similar,
+            recommendations = rankedRecs,
+            similar = emptyList(),
             director = director,
             cast = cast,
             trailerYoutubeKey = trailerKey,
@@ -186,8 +192,14 @@ class TmdbClient(
         synchronized(logoCache) {
             logoCache["tv:$tmdbId"] = LogoCacheEntry(meta.logoPath)
         }
-        val recs = parseResultsArray(json.optJSONObject("recommendations")?.optJSONArray("results"), "tv")
-        val similar = parseResultsArray(json.optJSONObject("similar")?.optJSONArray("results"), "tv")
+        val rawRecs = parseResultsArray(json.optJSONObject("recommendations")?.optJSONArray("results"), "tv")
+        val rawSimilar = parseResultsArray(json.optJSONObject("similar")?.optJSONArray("results"), "tv")
+        val rankedRecs = rankSimilarTitles(
+            source = meta,
+            recommendations = rawRecs,
+            fallbackPool = rawSimilar,
+            limit = maxOf(18, rawRecs.size)
+        )
         val seasons = parseSeasons(json.optJSONArray("seasons"))
         val creditsObj = json.optJSONObject("credits")
         val cast = parseCast(creditsObj?.optJSONArray("cast"))
@@ -207,8 +219,8 @@ class TmdbClient(
         }
         MediaDetailsResult(
             meta = meta,
-            recommendations = recs,
-            similar = similar,
+            recommendations = rankedRecs,
+            similar = emptyList(),
             seasons = seasons,
             numberOfSeasons = json.optInt("number_of_seasons", seasons.size),
             director = director,
@@ -505,23 +517,84 @@ class TmdbClient(
         mediaType: String,
         tmdbId: Int,
         page: Int = 1,
-        kidsMode: Boolean = false
+        kidsMode: Boolean = false,
+        sourceMeta: MediaItemMeta? = null
     ): List<MediaItemMeta> = withContext(Dispatchers.IO) {
         val safeType = if (mediaType.equals("tv", ignoreCase = true)) "tv" else "movie"
         if (tmdbId <= 0) return@withContext emptyList()
+        val effectiveSource = sourceMeta ?: MediaItemMeta(
+            tmdbId = tmdbId,
+            mediaType = safeType,
+            title = ""
+        )
         if (!hasApiKey()) {
-            return@withContext cinemeta.trending(safeType).filter { it.tmdbId != tmdbId }
+            val trending = cinemeta.trending(safeType)
+            return@withContext rankSimilarTitles(
+                source = effectiveSource,
+                recommendations = trending,
+                limit = 18
+            )
         }
-        val params = linkedMapOf("page" to page.coerceAtLeast(1).toString())
+        val safePage = page.coerceAtLeast(1)
+        val params = linkedMapOf("page" to safePage.toString())
         val recs = runCatching {
             val json = getJson("/$safeType/$tmdbId/recommendations", params)
             parseResultsArray(json.optJSONArray("results"), defaultMediaType = safeType, excludeAdult = kidsMode)
         }.getOrDefault(emptyList())
-        if (recs.isNotEmpty()) return@withContext recs
-        runCatching {
-            val simJson = getJson("/$safeType/$tmdbId/similar", params)
-            parseResultsArray(simJson.optJSONArray("results"), defaultMediaType = safeType, excludeAdult = kidsMode)
-        }.getOrDefault(emptyList())
+
+        val rankedRecsOnly = rankSimilarTitles(
+            source = effectiveSource,
+            recommendations = recs,
+            limit = 18
+        )
+        val topGenreIds = effectiveSource.genres
+            .mapNotNull { genreIdForName(it, safeType) }
+            .distinct()
+            .take(2)
+
+        val discoverFallback = if (rankedRecsOnly.size < 10 || topGenreIds.isNotEmpty()) {
+            fun buildDiscoverParams(genreIds: List<Int>): LinkedHashMap<String, String> {
+                val p = linkedMapOf(
+                    "sort_by" to "popularity.desc",
+                    "include_adult" to "false",
+                    "page" to safePage.toString(),
+                    "vote_average.gte" to "6.6",
+                    "vote_count.gte" to "250"
+                )
+                if (genreIds.isNotEmpty()) {
+                    p["with_genres"] = genreIds.joinToString(",")
+                }
+                if (kidsMode && safeType == "movie") {
+                    p["certification_country"] = "US"
+                    p["certification.lte"] = "PG-13"
+                }
+                return p
+            }
+
+            val primary = runCatching {
+                val json = getJson("/discover/$safeType", buildDiscoverParams(topGenreIds))
+                parseResultsArray(json.optJSONArray("results"), defaultMediaType = safeType, excludeAdult = kidsMode)
+            }.getOrDefault(emptyList())
+
+            if (primary.size < 5 && topGenreIds.size > 1) {
+                val broadened = runCatching {
+                    val json = getJson("/discover/$safeType", buildDiscoverParams(listOf(topGenreIds.first())))
+                    parseResultsArray(json.optJSONArray("results"), defaultMediaType = safeType, excludeAdult = kidsMode)
+                }.getOrDefault(emptyList())
+                (primary + broadened).distinctBy { it.tmdbId }
+            } else {
+                primary
+            }
+        } else {
+            emptyList()
+        }
+
+        rankSimilarTitles(
+            source = effectiveSource,
+            recommendations = recs,
+            fallbackPool = discoverFallback,
+            limit = 18
+        )
     }
 
     suspend fun discoverByVibe(
@@ -1029,6 +1102,125 @@ class TmdbClient(
                 }
             }
             return bestPath
+        }
+
+        fun rankSimilarTitles(
+            source: MediaItemMeta,
+            recommendations: List<MediaItemMeta>,
+            fallbackPool: List<MediaItemMeta> = emptyList(),
+            directorMatches: List<MediaItemMeta> = emptyList(),
+            limit: Int = 18
+        ): List<MediaItemMeta> {
+            if (limit <= 0) return emptyList()
+
+            val sourceType = source.mediaType.trim().lowercase()
+            val sourceGenres = normalizeGenreTokens(source.genres)
+            val sourceIsLowRated = source.rating > 0.0 && source.rating < 6.0
+
+            val recIndexById = HashMap<Int, Int>(recommendations.size)
+            recommendations.forEachIndexed { idx, item ->
+                if (item.tmdbId > 0) recIndexById.putIfAbsent(item.tmdbId, idx)
+            }
+            val directorIds = directorMatches.mapTo(HashSet()) { it.tmdbId }
+
+            val candidates = LinkedHashMap<Int, MediaItemMeta>()
+            fun absorb(items: List<MediaItemMeta>) {
+                for (item in items) {
+                    if (item.tmdbId <= 0 || item.tmdbId == source.tmdbId) continue
+                    if (!item.mediaType.trim().equals(sourceType, ignoreCase = true)) continue
+                    if (!sourceIsLowRated && item.rating in 0.1..5.8) continue
+                    val existing = candidates[item.tmdbId]
+                    if (existing == null) {
+                        candidates[item.tmdbId] = item
+                    } else if (existing.genres.isEmpty() && item.genres.isNotEmpty()) {
+                        candidates[item.tmdbId] = existing.copy(
+                            genres = item.genres,
+                            year = existing.year ?: item.year,
+                            rating = if (existing.rating > 0.0) existing.rating else item.rating
+                        )
+                    }
+                }
+            }
+
+            absorb(recommendations)
+            absorb(directorMatches)
+            absorb(fallbackPool)
+
+            class ScoredCandidate(
+                val meta: MediaItemMeta,
+                val score: Double,
+                val recIndex: Int,
+                val insertionOrder: Int
+            )
+
+            val scored = ArrayList<ScoredCandidate>(candidates.size)
+            var order = 0
+            for (cand in candidates.values) {
+                var score = 0.0
+
+                val recIdx = recIndexById[cand.tmdbId]
+                if (recIdx != null) {
+                    score += 50.0 + (20 - recIdx).coerceAtLeast(0).toDouble()
+                }
+
+                val candGenres = normalizeGenreTokens(cand.genres)
+                if (sourceGenres.isNotEmpty() && candGenres.isNotEmpty()) {
+                    val sharedCount = sourceGenres.count { it in candGenres }
+                    if (sharedCount > 0) {
+                        score += sharedCount * 25.0
+                    } else {
+                        score -= 40.0
+                    }
+                }
+
+                if (cand.tmdbId in directorIds) {
+                    score += 35.0
+                }
+
+                if (source.year != null && cand.year != null && kotlin.math.abs(source.year - cand.year) <= 12) {
+                    score += 8.0
+                }
+
+                if (cand.rating > 0.0) {
+                    score += cand.rating * 3.0
+                }
+
+                scored.add(
+                    ScoredCandidate(
+                        meta = cand,
+                        score = score,
+                        recIndex = recIdx ?: Int.MAX_VALUE,
+                        insertionOrder = order++
+                    )
+                )
+            }
+
+            return scored
+                .sortedWith(
+                    compareByDescending<ScoredCandidate> { it.score }
+                        .thenByDescending { it.meta.rating }
+                        .thenBy { it.recIndex }
+                        .thenBy { it.insertionOrder }
+                )
+                .take(limit)
+                .map { it.meta }
+        }
+
+        private fun normalizeGenreTokens(genres: List<String>): Set<String> {
+            if (genres.isEmpty()) return emptySet()
+            val tokens = HashSet<String>(genres.size * 2)
+            for (raw in genres) {
+                for (part in raw.split('&', '/', ',')) {
+                    val clean = part.trim().lowercase()
+                    if (clean.isEmpty()) continue
+                    val canonical = when {
+                        clean == "science fiction" || clean == "scifi" || clean == "sci fi" || clean == "sci-fi" -> "sci-fi"
+                        else -> clean
+                    }
+                    tokens.add(canonical)
+                }
+            }
+            return tokens
         }
 
         val GENRE_ID_TO_NAME: Map<Int, String> = mapOf(

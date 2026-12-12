@@ -1395,13 +1395,47 @@ class HubViewModel(context: Context) {
                     deckKey == "for_you" -> {
                         val watchedKeys = _watchedKeys.value
                         val inProgressIds = stateSnapshotForYouSeeds(home)
-                        val seedPairs: List<Pair<String, Int>> = buildList {
-                            home.continueWatching.take(2).forEach { add(it.mediaType to it.tmdbId) }
-                            _watchlist.value.take(2).forEach { add(it.mediaType to it.tmdbId) }
-                        }.distinct().take(3)
-                        val recs = if (seedPairs.isNotEmpty() && !loadMore) {
-                            seedPairs.flatMap { (type, id) ->
-                                tmdbClient.recommendations(type, id, page = 1, kidsMode = isKids)
+                        val catalogByKey: Map<String, MediaItemMeta> = buildMap {
+                            home.trendingMovies.forEach { put("${it.mediaType.lowercase()}:${it.tmdbId}", it) }
+                            home.trendingShows.forEach { put("${it.mediaType.lowercase()}:${it.tmdbId}", it) }
+                            home.providerPicks.forEach { put("${it.mediaType.lowercase()}:${it.tmdbId}", it) }
+                        }
+                        val seedMetas: List<MediaItemMeta> = buildList {
+                            home.continueWatching.take(2).forEach { cw ->
+                                val key = "${cw.mediaType.lowercase()}:${cw.tmdbId}"
+                                add(
+                                    catalogByKey[key] ?: MediaItemMeta(
+                                        tmdbId = cw.tmdbId,
+                                        imdbId = cw.imdbId,
+                                        mediaType = cw.mediaType,
+                                        title = cw.title,
+                                        posterPath = cw.posterPath,
+                                        backdropPath = cw.backdropPath
+                                    )
+                                )
+                            }
+                            _watchlist.value.take(2).forEach { wl ->
+                                val key = "${wl.mediaType.lowercase()}:${wl.tmdbId}"
+                                add(
+                                    catalogByKey[key] ?: MediaItemMeta(
+                                        tmdbId = wl.tmdbId,
+                                        mediaType = wl.mediaType,
+                                        title = wl.title,
+                                        year = wl.year?.toIntOrNull(),
+                                        posterPath = wl.posterPath
+                                    )
+                                )
+                            }
+                        }.distinctBy { "${it.mediaType.lowercase()}:${it.tmdbId}" }.take(3)
+                        val recs = if (seedMetas.isNotEmpty() && !loadMore) {
+                            seedMetas.flatMap { seed ->
+                                tmdbClient.recommendations(
+                                    mediaType = seed.mediaType,
+                                    tmdbId = seed.tmdbId,
+                                    page = 1,
+                                    kidsMode = isKids,
+                                    sourceMeta = seed
+                                )
                             }
                         } else {
                             emptyList()
@@ -1482,7 +1516,8 @@ class HubViewModel(context: Context) {
                     mediaType = meta.mediaType,
                     tmdbId = meta.tmdbId,
                     page = 1,
-                    kidsMode = isKids
+                    kidsMode = isKids,
+                    sourceMeta = meta
                 ).filterNot { isMetaHidden(it, _hiddenKeys.value) || it.tmdbId == meta.tmdbId }
             } catch (ce: CancellationException) {
                 throw ce

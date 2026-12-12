@@ -206,9 +206,45 @@ class VoiceSessionController(
             throw ce
         } catch (e: Throwable) {
             if (generation.get() != myGen) return _state.value
-            val err = VoiceSessionState.Error(e.message ?: "Voice intent parsing failed")
-            _state.value = err
-            return err
+            // Graceful local fallback when OpenAI intent parsing fails (e.g. invalid key, rate limit,
+            // or network outage): try local disambiguation or direct TMDB title lookup before failing.
+            val fallbackState = try {
+                if (snapshotCandidates.isNotEmpty()) {
+                    handleDisambiguateChoice(
+                        VoiceIntent.DisambiguateChoice(index = null, refinement = cleanTranscript),
+                        cleanTranscript,
+                        now
+                    )
+                } else {
+                    val fallbackQuery = LocalVoiceCommandParser.extractSearchQuery(cleanTranscript)
+                    if (fallbackQuery.isNotEmpty()) {
+                        val candidateState = handlePlayTitle(
+                            VoiceIntent.PlayTitle(query = fallbackQuery),
+                            now,
+                            myGen
+                        )
+                        if (candidateState is VoiceSessionState.ResolvedPlay ||
+                            candidateState is VoiceSessionState.Disambiguating
+                        ) {
+                            candidateState
+                        } else {
+                            null
+                        }
+                    } else {
+                        null
+                    }
+                }
+            } catch (ce: CancellationException) {
+                throw ce
+            } catch (_: Throwable) {
+                null
+            }
+            val resolved = fallbackState ?: VoiceSessionState.Error(e.message ?: "Voice intent parsing failed")
+            synchronized(stateLock) {
+                if (generation.get() != myGen) return _state.value
+                _state.value = resolved
+            }
+            return resolved
         }
 
         if (generation.get() != myGen) return _state.value

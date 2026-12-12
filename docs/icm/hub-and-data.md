@@ -17,7 +17,7 @@ Covers `app/src/main/java/com/glassplayer/tv/hub/data/*` and `app/src/main/java/
 
 | Class | Key Responsibilities & Contracts |
 |---|---|
-| `TmdbClient.kt` + `CinemetaFallback.kt` | TMDB v3 discovery, search, transparent logos (`w300`), compact backdrops (`w780`), cast/X-Ray, Kids Mode filtering, and Cinemeta fallback. |
+| `TmdbClient.kt` + `CinemetaFallback.kt` | TMDB v3 discovery, search, transparent logos (`w300`), backdrops (`w780`/`w1280`), cast/X-Ray, Kids Mode filtering, Cinemeta fallback, and the pure deterministic **Smart Similar** ranking engine (`TmdbClient.rankSimilarTitles`: excludes self & opposite `mediaType`, drops low-rated noise, boosts collaborative `/recommendations`, shared normalized genres, director matches, era proximity, and rating while penalizing zero-genre-overlap mismatches; replaces raw `/similar` fallback with targeted genre `/discover`). |
 | `RealDebridClient.kt` + `DebridProvider.kt` | Direct API key + OAuth2 Device Flow, mutex-guarded token refresh, 429 backoff, transparent backup-key failover (401/403/429/5xx), expiry tracking, magnet/unrestrict, and cloud library management. |
 | `StreamScraperClient.kt` | Metadata-only Stremio-protocol addon queries (`/stream/movie/{imdbId}.json`, `/stream/series/{imdbId}:{s}:{e}.json`), 5-min LRU cache, single-flight dedup (`ConcurrentHashMap<String, CompletableDeferred>`), and parallel `/manifest.json` health probes. **Zero hardcoded URLs.** |
 | `StreamRanker.kt` + `ReleaseFilenameParser.kt` | Display-aware HDR ranking (Samsung HDR10+ vs. DV vs. SDR), CAM/TS filtering, preferred audio language boost, BDMV & foreign-dub-only exclusion. |

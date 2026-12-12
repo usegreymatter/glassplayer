@@ -7,6 +7,10 @@ import android.content.Intent
 import android.content.SharedPreferences
 import android.content.pm.PackageManager
 import android.speech.RecognizerIntent
+import android.speech.SpeechRecognizer
+import android.view.KeyEvent
+import android.view.View
+import android.view.inputmethod.InputMethodManager
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -31,15 +35,18 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
-import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.nativeKeyCode
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
 import com.glassplayer.tv.hub.data.DisplayCapabilities
 import com.glassplayer.tv.hub.data.HdrMode
 import com.glassplayer.tv.EngineHandoff
@@ -53,17 +60,102 @@ import com.glassplayer.tv.hub.data.MediaItemMeta
 import com.glassplayer.tv.hub.data.WatchlistItem
 import com.glassplayer.tv.hub.data.matchMediaItemsInCloud
 import com.glassplayer.tv.hub.voice.ActiveMovieContext
+import com.glassplayer.tv.hub.voice.LocalVoiceCommandParser
 import com.glassplayer.tv.hub.voice.VoiceSessionState
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 
 /**
- * Pure-Kotlin helper identifying TV remote buttons that invoke GlassPlayer Voice AI:
- * Search, Google TV Streamer Star (`★` / Bookmark), Menu, Info, and Guide.
+ * Returns true if [keyCode] is a dedicated TV remote voice/assistant key that never
+ * collides with text-field typing (`KEYCODE_VOICE_ASSIST`, `KEYCODE_ASSIST`, `KEYCODE_BOOKMARK`).
  */
-fun isVoiceShortcutKey(key: Key): Boolean = when (key) {
-    Key.Search, Key.Bookmark, Key.Menu, Key.Info, Key.Guide -> true
+fun isDedicatedVoiceHardwareKeyCode(keyCode: Int): Boolean = when (keyCode) {
+    KeyEvent.KEYCODE_VOICE_ASSIST,
+    KeyEvent.KEYCODE_ASSIST,
+    KeyEvent.KEYCODE_BOOKMARK -> true
     else -> false
+}
+
+/**
+ * Pure-Kotlin helper identifying TV remote buttons that invoke GlassPlayer Voice AI:
+ * Star (`KEYCODE_STAR` / Google TV Streamer `KEYCODE_BOOKMARK`), Voice Assist
+ * (`KEYCODE_VOICE_ASSIST`, `KEYCODE_ASSIST`), Search (`KEYCODE_SEARCH`), Menu, Info, and Guide.
+ */
+fun isVoiceShortcutKeyCode(keyCode: Int): Boolean = when (keyCode) {
+    KeyEvent.KEYCODE_SEARCH,
+    KeyEvent.KEYCODE_STAR,
+    KeyEvent.KEYCODE_VOICE_ASSIST,
+    KeyEvent.KEYCODE_ASSIST,
+    KeyEvent.KEYCODE_BOOKMARK,
+    KeyEvent.KEYCODE_MENU,
+    KeyEvent.KEYCODE_INFO,
+    KeyEvent.KEYCODE_GUIDE -> true
+    else -> false
+}
+
+fun isVoiceShortcutKey(key: Key): Boolean = isVoiceShortcutKeyCode(key.nativeKeyCode)
+
+/**
+ * Determines whether a hardware key press should invoke Voice, ensuring keys that can
+ * occur while typing in a text field (e.g. `KEYCODE_STAR` or `KEYCODE_SEARCH`) are never
+ * hijacked when text input is active.
+ */
+fun shouldHandleVoiceShortcutKey(
+    keyCode: Int,
+    isTextInputActive: Boolean
+): Boolean {
+    if (!isVoiceShortcutKeyCode(keyCode)) return false
+    if (isDedicatedVoiceHardwareKeyCode(keyCode)) return true
+    return !isTextInputActive
+}
+
+private fun isTextInputActiveForRoute(
+    route: HubRoute,
+    context: Context,
+    view: View
+): Boolean {
+    if (route != HubRoute.Search && route != HubRoute.Profiles) return false
+    val imeVisible = ViewCompat.getRootWindowInsets(view)
+        ?.isVisible(WindowInsetsCompat.Type.ime()) == true
+    if (imeVisible) return true
+    val imm = context.getSystemService(Context.INPUT_METHOD_SERVICE) as? InputMethodManager
+    if (imm?.isAcceptingText == true) return true
+    return route == HubRoute.Search
+}
+
+private fun routeSpokenTranscript(
+    viewModel: HubViewModel,
+    transcript: String,
+    activeMovie: ActiveMovieContext?,
+    chapters: List<MediaChapter>
+) {
+    val clean = transcript.trim()
+    if (clean.isEmpty()) {
+        viewModel.dismissVoice()
+        return
+    }
+    val hasOpenAiKey = viewModel.settingsState.value.credentials.hasOpenAiKey
+    if (!hasOpenAiKey) {
+        val isInPlayer = viewModel.currentRoute.value is HubRoute.Player
+        val cmd = LocalVoiceCommandParser.parse(
+            transcript = clean,
+            isInPlayer = isInPlayer,
+            hasOpenAiKey = false
+        )
+        if (cmd == null) {
+            val query = LocalVoiceCommandParser.extractSearchQuery(clean).ifEmpty { clean }
+            viewModel.dismissVoice()
+            viewModel.navigateTo(HubRoute.Search)
+            viewModel.submitSearch(query)
+            viewModel.showToast("Searching \"$query\"")
+            return
+        }
+    }
+    viewModel.handleFallbackSpeechTranscript(
+        transcript = clean,
+        activeMovie = activeMovie,
+        chapters = chapters
+    )
 }
 
 /**
@@ -110,6 +202,9 @@ fun GlassHubNavHost(
     viewModel: HubViewModel,
     initialDeepLink: Pair<String, Int>? = null,
     onConsumeDeepLink: () -> Unit = {},
+    initialVoiceLaunch: Boolean = false,
+    onConsumeVoiceLaunch: () -> Unit = {},
+    onRegisterVoiceLauncher: ((() -> Unit)?) -> Unit = {},
     renderPlayer: @Composable (
         session: HubPlaybackSession,
         voiceOverlayVisible: Boolean,
@@ -132,6 +227,7 @@ fun GlassHubNavHost(
     ) -> Unit
 ) {
     val context = LocalContext.current
+    val view = LocalView.current
     // Only root-level navigation & theme/layout flows are collected here.
     // All per-route and high-frequency flows (voiceAmplitude, voiceState, toastMessage,
     // updateDownloadProgress, etc.) are isolated into leaf/route host composables below
@@ -152,6 +248,70 @@ fun GlassHubNavHost(
 
     var pendingVoiceContext by remember { mutableStateOf<Pair<ActiveMovieContext?, List<MediaChapter>>?>(null) }
 
+    val speechFallbackLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.StartActivityForResult()
+    ) { result ->
+        val pending = pendingVoiceContext
+        pendingVoiceContext = null
+        if (result.resultCode == Activity.RESULT_OK) {
+            val matches = result.data?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)
+            val transcript = matches?.firstOrNull()?.trim().orEmpty()
+            if (transcript.isNotBlank()) {
+                routeSpokenTranscript(
+                    viewModel = viewModel,
+                    transcript = transcript,
+                    activeMovie = pending?.first,
+                    chapters = pending?.second.orEmpty()
+                )
+            } else {
+                viewModel.dismissVoice()
+            }
+        } else {
+            viewModel.dismissVoice()
+        }
+    }
+
+    var requestMicPermissionForVoice: ((ActiveMovieContext?, List<MediaChapter>) -> Unit)? = null
+
+    fun launchSystemSpeechRecognizer(
+        activeMovie: ActiveMovieContext? = null,
+        chapters: List<MediaChapter> = emptyList(),
+        allowHeadlessFallback: Boolean = true
+    ) {
+        pendingVoiceContext = activeMovie to chapters
+        val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+            putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+            putExtra(RecognizerIntent.EXTRA_PROMPT, "Say a movie, show, or command...")
+            putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1)
+            putExtra(RecognizerIntent.EXTRA_CALLING_PACKAGE, context.packageName)
+        }
+        val launched = runCatching {
+            speechFallbackLauncher.launch(intent)
+            true
+        }.getOrDefault(false)
+        if (!launched) {
+            val activeSession = (viewModel.currentRoute.value as? HubRoute.Player)?.session
+            val micGranted = ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) ==
+                PackageManager.PERMISSION_GRANTED
+            if (allowHeadlessFallback && SpeechRecognizer.isRecognitionAvailable(context)) {
+                if (micGranted) {
+                    pendingVoiceContext = null
+                    viewModel.startVoiceCapture(
+                        activeMovie = activeMovie,
+                        chapters = chapters,
+                        srtPath = activeSession?.subtitleSrtFilePath
+                    )
+                } else {
+                    requestMicPermissionForVoice?.invoke(activeMovie, chapters)
+                }
+            } else {
+                pendingVoiceContext = null
+                viewModel.dismissVoice()
+                viewModel.showToast("Voice recognition unavailable on this device")
+            }
+        }
+    }
+
     val micPermissionLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestPermission()
     ) { granted ->
@@ -165,12 +325,35 @@ fun GlassHubNavHost(
                 srtPath = activeSession?.subtitleSrtFilePath
             )
         } else {
-            viewModel.showToast("Microphone permission is needed for Voice AI")
+            // Even when RECORD_AUDIO is denied, Google TV / Android's ACTION_RECOGNIZE_SPEECH
+            // activity owns the remote mic and does not require RECORD_AUDIO in the calling app.
+            launchSystemSpeechRecognizer(
+                activeMovie = pending?.first,
+                chapters = pending?.second.orEmpty(),
+                allowHeadlessFallback = false
+            )
         }
+    }
+
+    requestMicPermissionForVoice = { activeMovie, chapters ->
+        pendingVoiceContext = activeMovie to chapters
+        micPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
     }
 
     fun launchVoice(activeMovie: ActiveMovieContext? = null, chapters: List<MediaChapter> = emptyList()) {
         val activeSession = (viewModel.currentRoute.value as? HubRoute.Player)?.session
+        val hasOpenAiKey = viewModel.settingsState.value.credentials.hasOpenAiKey
+        if (!hasOpenAiKey) {
+            // Without an OpenAI key, trigger the Google TV / Android system speech recognizer
+            // directly (never blocked by RECORD_AUDIO or BLE headless SpeechRecognizer quirks)
+            // and route the transcript through LocalVoiceCommandParser -> Play / Search.
+            launchSystemSpeechRecognizer(
+                activeMovie = activeMovie,
+                chapters = chapters,
+                allowHeadlessFallback = true
+            )
+            return
+        }
         val granted = ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) ==
             PackageManager.PERMISSION_GRANTED
         if (granted) {
@@ -182,6 +365,19 @@ fun GlassHubNavHost(
         } else {
             pendingVoiceContext = activeMovie to chapters
             micPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
+        }
+    }
+
+    val latestLaunchVoice by rememberUpdatedState(newValue = { launchVoice() })
+    DisposableEffect(onRegisterVoiceLauncher) {
+        onRegisterVoiceLauncher { latestLaunchVoice() }
+        onDispose { onRegisterVoiceLauncher(null) }
+    }
+
+    LaunchedEffect(initialVoiceLaunch) {
+        if (initialVoiceLaunch) {
+            onConsumeVoiceLaunch()
+            latestLaunchVoice()
         }
     }
 
@@ -269,7 +465,10 @@ fun GlassHubNavHost(
                     route !is HubRoute.Player &&
                     keyEvent.type == KeyEventType.KeyDown &&
                     keyEvent.nativeKeyEvent.repeatCount == 0 &&
-                    isVoiceShortcutKey(keyEvent.key)
+                    shouldHandleVoiceShortcutKey(
+                        keyCode = keyEvent.nativeKeyEvent.keyCode,
+                        isTextInputActive = isTextInputActiveForRoute(route, context, view)
+                    )
                 ) {
                     launchVoice()
                     return@onPreviewKeyEvent true
@@ -379,7 +578,12 @@ fun GlassHubNavHost(
         }
 
         // Isolated leaf host for VoiceOverlay, voiceAmplitude (60Hz), voiceState, and speech fallback
-        VoiceOverlayHost(viewModel = viewModel)
+        VoiceOverlayHost(
+            viewModel = viewModel,
+            onLaunchSystemSpeech = {
+                launchSystemSpeechRecognizer(allowHeadlessFallback = false)
+            }
+        )
 
         // Isolated leaf host for Top-Center Glass Toast
         ToastOverlayHost(
@@ -817,38 +1021,18 @@ private fun PlayerRouteHost(
  * so 30-60Hz waveform ticks never recompose [GlassHubNavHost] or any active screen.
  */
 @Composable
-private fun VoiceOverlayHost(viewModel: HubViewModel) {
+private fun VoiceOverlayHost(
+    viewModel: HubViewModel,
+    onLaunchSystemSpeech: () -> Unit
+) {
     val voiceState by viewModel.voiceState.collectAsState()
     val voiceAmplitude by viewModel.voiceAmplitude.collectAsState()
     val speechFallbackNonce by viewModel.speechFallbackNonce.collectAsState()
-
-    val speechFallbackLauncher = rememberLauncherForActivityResult(
-        ActivityResultContracts.StartActivityForResult()
-    ) { result ->
-        if (result.resultCode == Activity.RESULT_OK) {
-            val matches = result.data?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)
-            val transcript = matches?.firstOrNull().orEmpty()
-            if (transcript.isNotBlank()) {
-                viewModel.handleFallbackSpeechTranscript(transcript)
-            } else {
-                viewModel.dismissVoice()
-            }
-        } else {
-            viewModel.dismissVoice()
-        }
-    }
+    val latestOnLaunchSystemSpeech by rememberUpdatedState(onLaunchSystemSpeech)
 
     LaunchedEffect(speechFallbackNonce) {
         if (speechFallbackNonce > 0) {
-            val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
-                putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
-                putExtra(RecognizerIntent.EXTRA_PROMPT, "Ask GlassPlayer...")
-            }
-            runCatching { speechFallbackLauncher.launch(intent) }
-                .onFailure {
-                    viewModel.showToast("Voice recognition unavailable on this device")
-                    viewModel.dismissVoice()
-                }
+            latestOnLaunchSystemSpeech()
         }
     }
 

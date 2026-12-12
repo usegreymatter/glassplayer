@@ -144,22 +144,39 @@ object LocalVoiceCommandParser {
                     return LocalVoiceCommand.PlayTitle(stripped)
                 }
             }
-            val searchPrefix = when {
-                norm.startsWith("search for ") -> 11
-                norm.startsWith("search ") -> 7
-                norm.startsWith("find ") -> 5
-                else -> 0
-            }
-            val cleaned = if (searchPrefix > 0) {
-                trimmedOriginal.drop(searchPrefix).trim().ifEmpty { trimmedOriginal }
-            } else {
-                trimmedOriginal
-            }
-            return LocalVoiceCommand.SearchQuery(cleaned)
+            val cleaned = extractSearchQuery(trimmedOriginal)
+            return LocalVoiceCommand.SearchQuery(cleaned.ifEmpty { trimmedOriginal })
         }
 
         // 4. OpenAI key is configured and not an instant local command -> hand off to Smart AI pipeline
         return null
+    }
+
+    /**
+     * Strips trailing punctuation and common voice search/play prefixes ("play ", "watch ",
+     * "search for ", "search ", "find me ", "find ", "show me ", "look up ") so raw spoken
+     * transcripts always map cleanly to a movie or show search query.
+     */
+    fun extractSearchQuery(transcript: String): String {
+        val trimmedOriginal = transcript.trim().replace(TRAILING_PUNCT_REGEX, "").trim()
+        if (trimmedOriginal.isEmpty()) return ""
+        val norm = trimmedOriginal.lowercase().replace(WHITESPACE_REGEX, " ")
+        val prefixLen = when {
+            norm.startsWith("search for ") -> 11
+            norm.startsWith("search ") -> 7
+            norm.startsWith("find me ") -> 8
+            norm.startsWith("find ") -> 5
+            norm.startsWith("show me ") -> 8
+            norm.startsWith("look up ") -> 8
+            norm.startsWith("play ") -> 5
+            norm.startsWith("watch ") -> 6
+            else -> 0
+        }
+        return if (prefixLen > 0) {
+            trimmedOriginal.drop(prefixLen).trim().ifEmpty { trimmedOriginal }
+        } else {
+            trimmedOriginal
+        }
     }
 
     private fun parseSeekRelative(norm: String): LocalVoiceCommand.SeekRelative? {

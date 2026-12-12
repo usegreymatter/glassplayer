@@ -17,6 +17,7 @@ import android.os.Bundle
 import android.os.Handler
 import android.os.HandlerThread
 import android.util.Rational
+import android.view.KeyEvent
 import android.view.PixelCopy
 import android.view.Surface
 import android.view.SurfaceHolder
@@ -45,9 +46,12 @@ import com.glassplayer.tv.hub.data.StreamRanker
 import java.io.File
 import com.glassplayer.tv.hub.ui.GlassHubNavHost
 import com.glassplayer.tv.hub.ui.HubPlaybackSession
+import com.glassplayer.tv.hub.ui.HubRoute
 import com.glassplayer.tv.hub.ui.HubViewModel
+import com.glassplayer.tv.hub.ui.shouldHandleVoiceShortcutKey
 import com.glassplayer.tv.hub.voice.ActiveMovieContext
 import com.glassplayer.tv.hub.voice.MediaKind
+import com.glassplayer.tv.hub.voice.VoiceSessionState
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
@@ -61,9 +65,11 @@ class MainActivity : ComponentActivity() {
 
     private var activeEngine: PlayerEngine? = null
     private var activeHubViewModel: HubViewModel? = null
+    private var activeHubVoiceLauncher: (() -> Unit)? = null
     private var activeHubProgressFlush: (() -> Unit)? = null
     private var pendingSourceSwitchHandoff: Pair<String, EngineHandoff>? = null
     private val pendingDeepLinkState = mutableStateOf<Pair<String, Int>?>(null)
+    private val pendingVoiceLaunchState = mutableStateOf(false)
     private var isInPipMode by mutableStateOf(false)
     private val prefs by lazy { PlayerPrefs(this) }
 
@@ -117,7 +123,13 @@ class MainActivity : ComponentActivity() {
         super.onNewIntent(intent)
         setIntent(intent)
         if (intent.dataString?.startsWith("glassplayer://voice", ignoreCase = true) == true) {
-            activeHubViewModel?.prepareAndLaunchSystemVoice()
+            val launcher = activeHubVoiceLauncher
+            if (launcher != null) {
+                launcher.invoke()
+            } else {
+                pendingVoiceLaunchState.value = true
+                activeHubViewModel?.prepareAndLaunchSystemVoice()
+            }
             return
         }
         val deepLink = parseGlassDeepLink(intent.dataString)
@@ -168,6 +180,9 @@ class MainActivity : ComponentActivity() {
 
     private fun renderIntent(intent: Intent?) {
         val isVoiceDeepLink = intent?.dataString?.startsWith("glassplayer://voice", ignoreCase = true) == true
+        if (isVoiceDeepLink) {
+            pendingVoiceLaunchState.value = true
+        }
         val deepLink = parseGlassDeepLink(intent?.dataString)
         if (deepLink != null) {
             pendingDeepLinkState.value = deepLink
@@ -283,6 +298,7 @@ class MainActivity : ComponentActivity() {
                 } else {
                     // TV Launcher Mode — Minimal Glass TV Hub
                     val initialDeepLink by remember { pendingDeepLinkState }
+                    val initialVoiceLaunch by remember { pendingVoiceLaunchState }
                     LaunchedEffect(initialDeepLink) {
                         if (initialDeepLink != null) {
                             android.util.Log.i("GlassPlayerDeepLink", "Pending Watch Next deep link: $initialDeepLink")
@@ -300,6 +316,9 @@ class MainActivity : ComponentActivity() {
                         viewModel = hubViewModel,
                         initialDeepLink = initialDeepLink,
                         onConsumeDeepLink = { pendingDeepLinkState.value = null },
+                        initialVoiceLaunch = initialVoiceLaunch,
+                        onConsumeVoiceLaunch = { pendingVoiceLaunchState.value = false },
+                        onRegisterVoiceLauncher = { launcher -> activeHubVoiceLauncher = launcher },
                         renderPlayer = { session, voiceOverlayVisible, pendingSceneSeekSec, externalSkipSegments, onlineSubtitles, isSearchingOnlineSubtitles, onConsumeSceneSeek, onVoiceFromPlayer, onProgressSnapshot, onSwitchSource, onPlayNextEpisode, onSearchOnlineSubtitles, onSelectOnlineSubtitle, onUserTrackChoiceChanged, onEngineHandoffProvider, onSubDelayChanged, superpowers, onExitPlayer ->
                             PlayerScreen(
                                 request = session.request,
@@ -1386,7 +1405,51 @@ class MainActivity : ComponentActivity() {
         activeHubProgressFlush?.invoke()
     }
 
+    override fun onKeyDown(keyCode: Int, event: KeyEvent?): Boolean {
+        val vm = activeHubViewModel
+        if (vm != null && event != null && event.repeatCount == 0) {
+            val route = vm.currentRoute.value
+            val isVoiceIdle = vm.voiceState.value == VoiceSessionState.Idle
+            val isTextInputRoute = route == HubRoute.Search || route == HubRoute.Profiles
+            if (isVoiceIdle &&
+                route !is HubRoute.Player &&
+                shouldHandleVoiceShortcutKey(keyCode, isTextInputActive = isTextInputRoute)
+            ) {
+                val launcher = activeHubVoiceLauncher
+                if (launcher != null) {
+                    launcher.invoke()
+                } else {
+                    vm.prepareAndLaunchSystemVoice()
+                }
+                return true
+            }
+        }
+        return super.onKeyDown(keyCode, event)
+    }
+
+    override fun onSearchRequested(): Boolean {
+        val vm = activeHubViewModel
+        if (vm != null) {
+            val route = vm.currentRoute.value
+            if (vm.voiceState.value == VoiceSessionState.Idle &&
+                route !is HubRoute.Player &&
+                route != HubRoute.Search &&
+                route != HubRoute.Profiles
+            ) {
+                val launcher = activeHubVoiceLauncher
+                if (launcher != null) {
+                    launcher.invoke()
+                } else {
+                    vm.prepareAndLaunchSystemVoice()
+                }
+                return true
+            }
+        }
+        return super.onSearchRequested()
+    }
+
     override fun onDestroy() {
+        activeHubVoiceLauncher = null
         pendingSourceSwitchHandoff = null
         activeEngine?.release()
         activeEngine = null

@@ -1,7 +1,14 @@
 package com.glassplayer.tv.hub.ui
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.Crossfade
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandHorizontally
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkHorizontally
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -28,9 +35,13 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.graphicsLayer
@@ -39,14 +50,20 @@ import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import coil3.compose.AsyncImage
 import com.glassplayer.tv.hub.data.MediaItemMeta
 import com.glassplayer.tv.hub.data.StreamingProvider
 import com.glassplayer.tv.hub.data.TmdbClient
@@ -94,9 +111,10 @@ private val SEARCH_GENRE_CHIPS = listOf(
 )
 
 /**
- * Minimal Glass TV Search screen — works with or without an OpenAI key.
- * Provides an on-screen TV search field, Voice Search shortcut, 2-tier type & genre filters,
- * and an adaptive TMDB poster grid.
+ * VisionOS / Apple TV+ luxury cinema Search screen — works with or without an OpenAI key.
+ * Pairs a living w1280 backdrop + movie-matched ambient glow with a floating frosted glass
+ * Search Capsule (manual typing), dedicated glowing Voice Mic Orb, minimalist filter dock,
+ * focused cinema quick-info strip, and an adaptive w500 ARGB_8888 poster grid.
  */
 @Composable
 fun HubSearchScreen(
@@ -118,6 +136,7 @@ fun HubSearchScreen(
     onTypeChanged: ((String) -> Unit)? = null
 ) {
     val palette = hubThemePalette(LocalHubThemeMode.current)
+    val context = LocalContext.current
     val isCompact = LocalConfiguration.current.screenWidthDp < 600
     val keyboardController = LocalSoftwareKeyboardController.current
     val searchFieldFocus = remember { FocusRequester() }
@@ -180,6 +199,25 @@ fun HubSearchScreen(
         }
     }
 
+    var focusedResultMeta by remember { mutableStateOf<MediaItemMeta?>(null) }
+    val activePreviewMeta = remember(focusedResultMeta, displayedResults) {
+        val current = focusedResultMeta
+        if (current != null && displayedResults.any { it.tmdbId == current.tmdbId && it.mediaType == current.mediaType }) {
+            current
+        } else {
+            displayedResults.firstOrNull()
+        }
+    }
+
+    val targetGlowColor = remember(activePreviewMeta?.tmdbId, activePreviewMeta?.genres, activePreviewMeta?.title) {
+        resolveMovieAmbientGlow(activePreviewMeta)
+    }
+    val ambientGlowColor by animateColorAsState(
+        targetValue = targetGlowColor,
+        animationSpec = tween(420),
+        label = "search_ambient_glow"
+    )
+
     fun triggerGenreBrowse(mediaType: String, genre: SearchGenreChip) {
         val browseType = if (mediaType == "tv") "tv" else "movie"
         val genreId = genre.genreIdFor(browseType)
@@ -228,545 +266,946 @@ fun HubSearchScreen(
         }
     }
 
-    Column(
+    Box(
         modifier = Modifier
             .fillMaxSize()
             .background(palette.canvas)
-            .padding(
-                horizontal = if (isCompact) 16.dp else 44.dp,
-                vertical = if (isCompact) 14.dp else 24.dp
-            )
     ) {
-        // Top Header + Search Bar + Voice Shortcut
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(if (isCompact) 8.dp else 14.dp)
+        // 1. Living Cinema w1280 Backdrop + Movie-Matched Ambient Glow + Theme-Anchored Glass Scrim
+        SearchCinemaBackdropLayer(
+            meta = activePreviewMeta,
+            ambientGlowColor = ambientGlowColor,
+            canvasColor = palette.canvas,
+            isLight = palette.isLight
+        )
+
+        // 2. Foreground Search UI
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(
+                    horizontal = if (isCompact) 16.dp else 44.dp,
+                    vertical = if (isCompact) 14.dp else 24.dp
+                )
         ) {
-            if (isCompact) {
-                var backFocused by remember { mutableStateOf(false) }
-                Box(
-                    modifier = Modifier
-                        .size(44.dp)
-                        .clip(RoundedCornerShape(999.dp))
-                        .background(if (backFocused) palette.focusFill else palette.pillFill)
-                        .border(
-                            width = if (backFocused) 2.dp else 1.dp,
-                            color = if (backFocused) palette.focusFill else palette.borderSubtle,
-                            shape = RoundedCornerShape(999.dp)
-                        )
-                        .onFocusChanged { backFocused = it.isFocused }
-                        .clickable(onClick = onBack),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Icon(
-                        imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
-                        contentDescription = "Back",
-                        tint = if (backFocused) palette.focusText else palette.textPrimary,
-                        modifier = Modifier.size(20.dp)
-                    )
-                }
-            } else {
-                HubGlassPill(
-                    label = "Back",
-                    icon = Icons.AutoMirrored.Rounded.ArrowBack,
+            // Floating VisionOS Glass Header: Back + Search Capsule (Manual Typing) + Dedicated Voice Mic Orb
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(if (isCompact) 10.dp else 14.dp)
+            ) {
+                SearchGlassBackButton(
+                    isCompact = isCompact,
                     onClick = onBack
                 )
-            }
 
-            val showClear = state.query.isNotEmpty() || state.activeChip != null || !activeBrowseHeading.isNullOrBlank() || selectedGenre != null || activeProvider != null
-            var clearFocused by remember { mutableStateOf(false) }
+                val showClear = state.query.isNotEmpty() ||
+                    state.activeChip != null ||
+                    !activeBrowseHeading.isNullOrBlank() ||
+                    selectedGenre != null ||
+                    activeProvider != null ||
+                    activeVibe != null
+                var clearFocused by remember { mutableStateOf(false) }
 
-            Row(
-                modifier = Modifier
-                    .weight(1f)
-                    .height(if (isCompact) 44.dp else 48.dp)
-                    .clip(RoundedCornerShape(999.dp))
-                    .background(if (fieldFocused) palette.pillSelectedFill else palette.surface)
-                    .border(
-                        width = if (fieldFocused) 2.dp else 1.dp,
-                        color = if (fieldFocused) palette.focusFill else palette.borderSubtle,
-                        shape = RoundedCornerShape(999.dp)
-                    )
-                    .padding(horizontal = if (isCompact) 14.dp else 18.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                Icon(
-                    imageVector = Icons.Rounded.Search,
-                    contentDescription = "Search",
-                    tint = palette.textPrimary,
-                    modifier = Modifier.size(20.dp)
-                )
-                Box(modifier = Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
-                    if (state.query.isEmpty()) {
-                        Text(
-                            text = if (isCompact) "Search movies & TV..." else "Search movies, TV shows, actors...",
-                            color = palette.textMuted,
-                            fontSize = if (isCompact) 14.sp else 15.sp,
-                            maxLines = 1
-                        )
-                    }
-                    BasicTextField(
-                        value = state.query,
-                        onValueChange = { updated ->
-                            if (updated.isNotBlank()) {
-                                selectedGenre = null
-                                activeProvider = null
-                            }
-                            onQueryChange(updated)
-                        },
-                        singleLine = true,
-                        textStyle = TextStyle(
-                            color = palette.textPrimary,
-                            fontSize = 15.sp,
-                            fontWeight = FontWeight.Medium
-                        ),
-                        cursorBrush = SolidColor(palette.textPrimary),
-                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                        keyboardActions = KeyboardActions(onSearch = { submitAndFocusResults() }),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .focusRequester(searchFieldFocus)
-                            .onFocusChanged { fieldFocused = it.isFocused }
-                            .onPreviewKeyEvent { keyEvent ->
-                                if (keyEvent.type == KeyEventType.KeyDown) {
-                                    when (keyEvent.key) {
-                                        Key.DirectionCenter -> {
-                                            keyboardController?.show()
-                                            true
-                                        }
-                                        Key.Enter, Key.NumPadEnter -> {
-                                            if (state.query.isNotBlank()) {
-                                                submitAndFocusResults()
-                                            } else {
-                                                keyboardController?.show()
-                                            }
-                                            true
-                                        }
-                                        Key.DirectionDown -> {
-                                            runCatching { firstChipFocus.requestFocus() }
-                                            true
-                                        }
-                                        else -> false
-                                    }
-                                } else {
-                                    false
-                                }
-                            }
-                    )
+                val capsuleFill = when {
+                    fieldFocused && palette.isLight -> Color(0xF5FFFFFF)
+                    fieldFocused -> Color(0xDC1B2232)
+                    palette.isLight -> Color(0xE6FFFFFF)
+                    else -> Color(0xBD121620)
                 }
-                if (state.isSearching) {
-                    CircularProgressIndicator(
-                        color = palette.textPrimary,
-                        strokeWidth = 2.dp,
-                        modifier = Modifier.size(16.dp)
+                val capsuleUnfocusedBorder = if (palette.isLight) {
+                    Brush.verticalGradient(
+                        listOf(Color.Black.copy(alpha = 0.16f), Color.Black.copy(alpha = 0.06f))
                     )
-                }
-                if (showClear) {
-                    Box(
-                        modifier = Modifier
-                            .size(28.dp)
-                            .clip(RoundedCornerShape(999.dp))
-                            .background(if (clearFocused) palette.focusFill else palette.pillFill)
-                            .border(
-                                width = if (clearFocused) 1.5.dp else 1.dp,
-                                color = if (clearFocused) palette.focusFill else palette.borderSubtle,
-                                shape = RoundedCornerShape(999.dp)
-                            )
-                            .onFocusChanged { clearFocused = it.isFocused }
-                            .clickable {
-                                updateSelectedType("all")
-                                selectedGenre = null
-                                activeProvider = null
-                                onClearQuery()
-                            },
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.Close,
-                            contentDescription = "Clear",
-                            tint = if (clearFocused) palette.focusText else palette.textSecondary,
-                            modifier = Modifier.size(15.dp)
-                        )
-                    }
-                }
-            }
-
-            if (onVoiceClick != null) {
-                if (isCompact) {
-                    var voiceFocused by remember { mutableStateOf(false) }
-                    Box(
-                        modifier = Modifier
-                            .size(44.dp)
-                            .clip(RoundedCornerShape(999.dp))
-                            .background(if (voiceFocused) palette.focusFill else palette.pillFill)
-                            .border(
-                                width = if (voiceFocused) 2.dp else 1.dp,
-                                color = if (voiceFocused) palette.focusFill else palette.textPrimary.copy(alpha = 0.55f),
-                                shape = RoundedCornerShape(999.dp)
-                            )
-                            .onFocusChanged { voiceFocused = it.isFocused }
-                            .clickable(onClick = onVoiceClick),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.Mic,
-                            contentDescription = "Voice",
-                            tint = if (voiceFocused) palette.focusText else palette.textPrimary,
-                            modifier = Modifier.size(20.dp)
-                        )
-                    }
                 } else {
-                    HubGlassPill(
-                        label = "Voice",
-                        icon = Icons.Rounded.Mic,
-                        accentBorder = palette.textPrimary.copy(alpha = 0.55f),
+                    Brush.verticalGradient(
+                        listOf(Color.White.copy(alpha = 0.32f), Color.White.copy(alpha = 0.10f))
+                    )
+                }
+
+                Row(
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(if (isCompact) 44.dp else 48.dp)
+                        .shadow(
+                            elevation = if (fieldFocused) 14.dp else 10.dp,
+                            shape = RoundedCornerShape(999.dp),
+                            ambientColor = Color.Black.copy(alpha = if (palette.isLight) 0.14f else 0.42f),
+                            spotColor = Color.Black.copy(alpha = if (palette.isLight) 0.18f else 0.52f)
+                        )
+                        .clip(RoundedCornerShape(999.dp))
+                        .background(capsuleFill)
+                        .then(
+                            if (fieldFocused) {
+                                Modifier.border(2.dp, palette.focusFill, RoundedCornerShape(999.dp))
+                            } else {
+                                Modifier.border(1.dp, capsuleUnfocusedBorder, RoundedCornerShape(999.dp))
+                            }
+                        )
+                        .padding(horizontal = if (isCompact) 14.dp else 20.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Search,
+                        contentDescription = "Search",
+                        tint = if (fieldFocused) palette.textPrimary else palette.textSecondary,
+                        modifier = Modifier.size(20.dp)
+                    )
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxHeight(),
+                        contentAlignment = Alignment.CenterStart
+                    ) {
+                        if (state.query.isEmpty()) {
+                            Text(
+                                text = if (isCompact) "Search movies & TV..." else "Search movies, TV shows, actors...",
+                                color = palette.textMuted,
+                                fontSize = if (isCompact) 14.sp else 15.sp,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                        BasicTextField(
+                            value = state.query,
+                            onValueChange = { updated ->
+                                if (updated.isNotBlank()) {
+                                    selectedGenre = null
+                                    activeProvider = null
+                                    activeVibe = null
+                                }
+                                onQueryChange(updated)
+                            },
+                            singleLine = true,
+                            textStyle = TextStyle(
+                                color = palette.textPrimary,
+                                fontSize = if (isCompact) 14.sp else 15.sp,
+                                fontWeight = FontWeight.Medium
+                            ),
+                            cursorBrush = SolidColor(palette.textPrimary),
+                            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                            keyboardActions = KeyboardActions(onSearch = { submitAndFocusResults() }),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .focusRequester(searchFieldFocus)
+                                .onFocusChanged { fieldFocused = it.isFocused }
+                                .onPreviewKeyEvent { keyEvent ->
+                                    if (keyEvent.type == KeyEventType.KeyDown) {
+                                        when (keyEvent.key) {
+                                            Key.DirectionCenter -> {
+                                                keyboardController?.show()
+                                                true
+                                            }
+                                            Key.Enter, Key.NumPadEnter -> {
+                                                if (state.query.isNotBlank()) {
+                                                    submitAndFocusResults()
+                                                } else {
+                                                    keyboardController?.show()
+                                                }
+                                                true
+                                            }
+                                            Key.DirectionDown -> {
+                                                runCatching { firstChipFocus.requestFocus() }
+                                                true
+                                            }
+                                            else -> false
+                                        }
+                                    } else {
+                                        false
+                                    }
+                                }
+                        )
+                    }
+                    if (state.isSearching) {
+                        CircularProgressIndicator(
+                            color = palette.textPrimary,
+                            strokeWidth = 2.dp,
+                            modifier = Modifier.size(16.dp)
+                        )
+                    }
+                    if (showClear) {
+                        Box(
+                            modifier = Modifier
+                                .size(28.dp)
+                                .clip(RoundedCornerShape(999.dp))
+                                .background(if (clearFocused) palette.focusFill else palette.pillFill)
+                                .border(
+                                    width = if (clearFocused) 1.5.dp else 1.dp,
+                                    color = if (clearFocused) palette.focusFill else palette.borderSubtle,
+                                    shape = RoundedCornerShape(999.dp)
+                                )
+                                .onFocusChanged { clearFocused = it.isFocused }
+                                .clickable {
+                                    updateSelectedType("all")
+                                    selectedGenre = null
+                                    activeProvider = null
+                                    activeVibe = null
+                                    onClearQuery()
+                                },
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Close,
+                                contentDescription = "Clear",
+                                tint = if (clearFocused) palette.focusText else palette.textSecondary,
+                                modifier = Modifier.size(15.dp)
+                            )
+                        }
+                    }
+                }
+
+                if (onVoiceClick != null) {
+                    SearchVoiceMicOrb(
+                        isCompact = isCompact,
+                        ambientGlowColor = ambientGlowColor,
                         onClick = onVoiceClick
                     )
                 }
             }
-        }
 
-        if (!isCompact) {
-            Text(
-                text = if (onVoiceClick != null) {
-                    "Press OK to type · or click Voice"
+            Spacer(modifier = Modifier.height(if (isCompact) 12.dp else 14.dp))
+
+            // Minimalist Frosted Filter Dock: Tier 1 (All | Movies | TV Shows + Genres | Services | Vibes)
+            val onSegmentSelect: (String) -> Unit = { nextType ->
+                updateSelectedType(nextType)
+                val currentProvider = activeProvider
+                val currentVibe = activeVibe
+                val activeGenre = selectedGenre ?: if (currentProvider == null && currentVibe == null) {
+                    SEARCH_GENRE_CHIPS.firstOrNull { genre ->
+                        state.activeChip?.startsWith(genre.label, ignoreCase = true) == true
+                    }
                 } else {
-                    "Press OK to type · or pick a filter below"
-                },
-                color = palette.textMuted,
-                fontSize = 12.sp,
-                modifier = Modifier.padding(top = 6.dp)
-            )
-        }
-
-        Spacer(modifier = Modifier.height(10.dp))
-
-        // Tier 1: Pinned Unified Media Type Segment Control + Genres/Services Toggle + Live Result Count
-        val onSegmentSelect: (String) -> Unit = { nextType ->
-            updateSelectedType(nextType)
-            val currentProvider = activeProvider
-            val currentVibe = activeVibe
-            val activeGenre = selectedGenre ?: if (currentProvider == null && currentVibe == null) {
-                SEARCH_GENRE_CHIPS.firstOrNull { genre ->
-                    state.activeChip?.startsWith(genre.label, ignoreCase = true) == true
+                    null
                 }
-            } else {
-                null
-            }
-            if (state.query.isNotBlank()) {
-                // Filter existing search results by selectedType
-            } else if (nextType == "all") {
-                selectedGenre = null
-                activeProvider = null
-                activeVibe = null
-                if (onBrowseByGenre != null) {
-                    onBrowseByGenre("all", 0, "Trending")
+                if (state.query.isNotBlank()) {
+                    // Filter existing search results by selectedType
+                } else if (nextType == "all") {
+                    selectedGenre = null
+                    activeProvider = null
+                    activeVibe = null
+                    if (onBrowseByGenre != null) {
+                        onBrowseByGenre("all", 0, "Trending")
+                    } else {
+                        onSelectQuickChip("Trending", null, "all")
+                    }
+                } else if (currentVibe != null && onBrowseByVibe != null) {
+                    onBrowseByVibe(nextType, currentVibe)
+                } else if (currentProvider != null) {
+                    triggerProviderBrowse(nextType, currentProvider)
+                } else if (activeGenre != null) {
+                    selectedGenre = activeGenre
+                    triggerGenreBrowse(nextType, activeGenre)
                 } else {
-                    onSelectQuickChip("Trending", null, "all")
-                }
-            } else if (currentVibe != null && onBrowseByVibe != null) {
-                onBrowseByVibe(nextType, currentVibe)
-            } else if (currentProvider != null) {
-                triggerProviderBrowse(nextType, currentProvider)
-            } else if (activeGenre != null) {
-                selectedGenre = activeGenre
-                triggerGenreBrowse(nextType, activeGenre)
-            } else {
-                val trendingLabel = if (nextType == "tv") "Trending TV Shows" else "Trending Movies"
-                if (onBrowseByGenre != null) {
-                    onBrowseByGenre(nextType, 0, trendingLabel)
-                } else {
-                    onSelectQuickChip(trendingLabel, null, nextType)
+                    val trendingLabel = if (nextType == "tv") "Trending TV Shows" else "Trending Movies"
+                    if (onBrowseByGenre != null) {
+                        onBrowseByGenre(nextType, 0, trendingLabel)
+                    } else {
+                        onSelectQuickChip(trendingLabel, null, nextType)
+                    }
                 }
             }
-        }
 
-        if (isCompact) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
-                HubMediaSegmentControl(
-                    selectedType = selectedType,
-                    onSelectType = onSegmentSelect,
-                    modifier = Modifier.focusRequester(firstChipFocus)
-                )
-                if (displayedResults.isNotEmpty()) {
-                    Text(
-                        text = "${displayedResults.size} ${if (displayedResults.size == 1) "title" else "titles"}",
-                        color = palette.textMuted,
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.Medium,
-                        maxLines = 1
-                    )
-                }
-            }
-            Spacer(modifier = Modifier.height(6.dp))
-            SearchBrowseModeToggle(
-                selectedMode = browseMode,
-                onSelectMode = { browseMode = it }
-            )
-        } else {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
+            if (isCompact) {
                 Row(
+                    modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    horizontalArrangement = Arrangement.SpaceBetween
                 ) {
                     HubMediaSegmentControl(
                         selectedType = selectedType,
                         onSelectType = onSegmentSelect,
                         modifier = Modifier.focusRequester(firstChipFocus)
                     )
-                    SearchBrowseModeToggle(
-                        selectedMode = browseMode,
-                        onSelectMode = { browseMode = it }
-                    )
-                }
-
-                if (displayedResults.isNotEmpty()) {
-                    Text(
-                        text = "${displayedResults.size} ${if (displayedResults.size == 1) "title" else "titles"}",
-                        color = palette.textMuted,
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.Medium,
-                        maxLines = 1
-                    )
-                }
-            }
-        }
-
-        Spacer(modifier = Modifier.height(8.dp))
-
-        // Tier 2: Horizontal Genre Chips, Streaming Service Chips, or Mood Vibe Chips
-        when (browseMode) {
-            SearchBrowseMode.GENRES -> {
-                LazyRow(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    contentPadding = PaddingValues(vertical = 2.dp),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    itemsIndexed(SEARCH_GENRE_CHIPS, key = { _, genre -> "genre_${genre.label}" }) { _, genre ->
-                        val isSelected = selectedGenre?.label == genre.label ||
-                            (activeProvider == null && activeVibe == null && state.activeChip?.startsWith(genre.label, ignoreCase = true) == true)
-                        HubGlassPill(
-                            label = genre.label,
-                            selected = isSelected,
-                            horizontalPadding = 14.dp,
-                            verticalPadding = 7.dp,
-                            onClick = {
-                                val effectiveType = if (selectedType == "all") {
-                                    updateSelectedType("movie")
-                                    "movie"
-                                } else {
-                                    selectedType
-                                }
-                                activeProvider = null
-                                activeVibe = null
-                                selectedGenre = genre
-                                triggerGenreBrowse(effectiveType, genre)
-                            }
+                    if (displayedResults.isNotEmpty()) {
+                        Text(
+                            text = "${displayedResults.size} ${if (displayedResults.size == 1) "title" else "titles"}",
+                            color = palette.textMuted,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Medium,
+                            maxLines = 1
                         )
                     }
                 }
-            }
-
-            SearchBrowseMode.SERVICES -> {
-                LazyRow(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    contentPadding = PaddingValues(vertical = 2.dp),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    itemsIndexed(SEARCH_SERVICE_CHIPS, key = { _, provider -> "service_${provider.name}" }) { _, provider ->
-                        val isSelected = activeProvider == provider
-                        SearchServiceChip(
-                            provider = provider,
-                            selected = isSelected,
-                            onClick = {
-                                val effectiveType = if (selectedType == "tv") {
-                                    "tv"
-                                } else {
-                                    if (selectedType == "all") {
-                                        updateSelectedType("movie")
-                                    }
-                                    "movie"
-                                }
-                                selectedGenre = null
-                                activeVibe = null
-                                activeProvider = provider
-                                triggerProviderBrowse(effectiveType, provider)
-                            }
-                        )
-                    }
-                }
-            }
-
-            SearchBrowseMode.VIBES -> {
-                LazyRow(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    contentPadding = PaddingValues(vertical = 2.dp),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    itemsIndexed(TmdbClient.DiscoveryVibe.entries, key = { _, vibe -> "vibe_${vibe.name}" }) { _, vibe ->
-                        val isSelected = activeVibe == vibe
-                        HubGlassPill(
-                            label = vibe.label,
-                            icon = Icons.Rounded.AutoAwesome,
-                            selected = isSelected,
-                            horizontalPadding = 14.dp,
-                            verticalPadding = 7.dp,
-                            onClick = {
-                                val effectiveType = if (selectedType == "tv") {
-                                    "tv"
-                                } else {
-                                    if (selectedType == "all") {
-                                        updateSelectedType("movie")
-                                    }
-                                    "movie"
-                                }
-                                selectedGenre = null
-                                activeProvider = null
-                                activeVibe = vibe
-                                onBrowseByVibe?.invoke(effectiveType, vibe)
-                            }
-                        )
-                    }
-                }
-            }
-        }
-
-        Spacer(modifier = Modifier.height(12.dp))
-
-        // Results / Status Area
-        when {
-            !state.errorMessage.isNullOrBlank() -> {
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(16.dp))
-                        .background(if (palette.isLight) Color(0x1FB91C1C) else Color(0xCC241216))
-                        .border(1.dp, HubTokens.AccentDanger.copy(alpha = 0.6f), RoundedCornerShape(16.dp))
-                        .padding(20.dp)
-                ) {
-                    Text(text = state.errorMessage, color = palette.textPrimary, fontSize = 14.sp)
-                }
-            }
-
-            displayedResults.isNotEmpty() -> {
-                val heading = when {
-                    !activeBrowseHeading.isNullOrBlank() -> "$activeBrowseHeading · ${displayedResults.size} titles"
-                    state.query.isNotBlank() -> {
-                        val typeSuffix = when (selectedType) {
-                            "movie" -> " (Movies)"
-                            "tv" -> " (TV Shows)"
-                            else -> ""
-                        }
-                        "${displayedResults.size} results for \"${state.query}\"$typeSuffix"
-                    }
-                    !state.activeChip.isNullOrBlank() -> "${state.activeChip} · ${displayedResults.size} titles"
-                    else -> "${displayedResults.size} titles"
-                }
-                Text(
-                    text = heading,
-                    color = palette.textSecondary,
-                    fontSize = 13.sp,
-                    fontWeight = FontWeight.Medium,
-                    modifier = Modifier.padding(bottom = 12.dp)
+                Spacer(modifier = Modifier.height(8.dp))
+                SearchBrowseModeToggle(
+                    selectedMode = browseMode,
+                    onSelectMode = { browseMode = it }
                 )
-                BoxWithConstraints(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .weight(1f)
+            } else {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
                 ) {
-                    val columns = adaptiveGridColumns(maxWidth.value.toInt())
-                    val spacing = if (isCompact) 10.dp else 16.dp
-                    val sidePad = if (isCompact) 4.dp else 8.dp
-                    val cardWidth = adaptiveGridCardWidth(
-                        availableWidthDp = maxWidth,
-                        columns = columns,
-                        gapDp = spacing,
-                        horizontalContentPadDp = sidePad * 2
-                    )
-                    val cardHeight = cardWidth * 1.45f
-
-                    LazyVerticalGrid(
-                        state = gridState,
-                        columns = GridCells.Fixed(columns),
-                        modifier = Modifier.fillMaxSize(),
-                        horizontalArrangement = Arrangement.spacedBy(spacing),
-                        verticalArrangement = Arrangement.spacedBy(if (isCompact) 14.dp else 20.dp),
-                        contentPadding = PaddingValues(start = sidePad, end = sidePad, top = 10.dp, bottom = 32.dp)
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
-                        itemsIndexed(displayedResults, key = { _, it -> "${it.mediaType}_${it.tmdbId}" }) { idx, item ->
-                            val sub = listOfNotNull(
-                                item.year?.toString(),
-                                if (item.rating > 0.1) String.format(Locale.US, "★ %.1f", item.rating) else null
-                            ).joinToString(" · ")
-                            HubPosterCard(
-                                title = item.title,
-                                subtitle = sub,
-                                posterUrl = item.posterUrl("w500"),
-                                badge = if (item.isTv) "TV" else "MOVIE",
-                                width = cardWidth,
-                                height = cardHeight,
-                                modifier = if (idx == 0) Modifier.focusRequester(firstResultFocus) else Modifier,
-                                onClick = { onOpenDetails(item) }
+                        HubMediaSegmentControl(
+                            selectedType = selectedType,
+                            onSelectType = onSegmentSelect,
+                            modifier = Modifier.focusRequester(firstChipFocus)
+                        )
+                        SearchBrowseModeToggle(
+                            selectedMode = browseMode,
+                            onSelectMode = { browseMode = it }
+                        )
+                    }
+
+                    if (displayedResults.isNotEmpty()) {
+                        Text(
+                            text = "${displayedResults.size} ${if (displayedResults.size == 1) "title" else "titles"}",
+                            color = palette.textMuted,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Medium,
+                            maxLines = 1
+                        )
+                    }
+                }
+            }
+
+            Spacer(modifier = Modifier.height(10.dp))
+
+            // Minimalist Frosted Filter Dock: Tier 2 (Genre / Streaming Service / Mood Vibe Chips)
+            when (browseMode) {
+                SearchBrowseMode.GENRES -> {
+                    LazyRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        contentPadding = PaddingValues(vertical = 2.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        itemsIndexed(SEARCH_GENRE_CHIPS, key = { _, genre -> "genre_${genre.label}" }) { _, genre ->
+                            val isSelected = selectedGenre?.label == genre.label ||
+                                (activeProvider == null && activeVibe == null && state.activeChip?.startsWith(genre.label, ignoreCase = true) == true)
+                            HubGlassPill(
+                                label = genre.label,
+                                selected = isSelected,
+                                horizontalPadding = 14.dp,
+                                verticalPadding = 7.dp,
+                                onClick = {
+                                    val effectiveType = if (selectedType == "all") {
+                                        updateSelectedType("movie")
+                                        "movie"
+                                    } else {
+                                        selectedType
+                                    }
+                                    activeProvider = null
+                                    activeVibe = null
+                                    selectedGenre = genre
+                                    triggerGenreBrowse(effectiveType, genre)
+                                }
+                            )
+                        }
+                    }
+                }
+
+                SearchBrowseMode.SERVICES -> {
+                    LazyRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        contentPadding = PaddingValues(vertical = 2.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        itemsIndexed(SEARCH_SERVICE_CHIPS, key = { _, provider -> "service_${provider.name}" }) { _, provider ->
+                            val isSelected = activeProvider == provider
+                            SearchServiceChip(
+                                provider = provider,
+                                selected = isSelected,
+                                onClick = {
+                                    val effectiveType = if (selectedType == "tv") {
+                                        "tv"
+                                    } else {
+                                        if (selectedType == "all") {
+                                            updateSelectedType("movie")
+                                        }
+                                        "movie"
+                                    }
+                                    selectedGenre = null
+                                    activeVibe = null
+                                    activeProvider = provider
+                                    triggerProviderBrowse(effectiveType, provider)
+                                }
+                            )
+                        }
+                    }
+                }
+
+                SearchBrowseMode.VIBES -> {
+                    LazyRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        contentPadding = PaddingValues(vertical = 2.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        itemsIndexed(TmdbClient.DiscoveryVibe.entries, key = { _, vibe -> "vibe_${vibe.name}" }) { _, vibe ->
+                            val isSelected = activeVibe == vibe
+                            HubGlassPill(
+                                label = vibe.label,
+                                icon = Icons.Rounded.AutoAwesome,
+                                selected = isSelected,
+                                horizontalPadding = 14.dp,
+                                verticalPadding = 7.dp,
+                                onClick = {
+                                    val effectiveType = if (selectedType == "tv") {
+                                        "tv"
+                                    } else {
+                                        if (selectedType == "all") {
+                                            updateSelectedType("movie")
+                                        }
+                                        "movie"
+                                    }
+                                    selectedGenre = null
+                                    activeProvider = null
+                                    activeVibe = vibe
+                                    onBrowseByVibe?.invoke(effectiveType, vibe)
+                                }
                             )
                         }
                     }
                 }
             }
 
-            state.isSearching -> {
-                Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                    CircularProgressIndicator(color = palette.textPrimary, strokeWidth = 2.5.dp)
-                }
-            }
+            Spacer(modifier = Modifier.height(12.dp))
 
-            state.query.isNotBlank() -> {
-                val emptyTarget = when (selectedType) {
-                    "movie" -> "movies"
-                    "tv" -> "TV shows"
-                    else -> "movies or TV shows"
-                }
-                Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                    Text(
-                        text = "No $emptyTarget matched \"${state.query}\".",
-                        color = palette.textMuted,
-                        fontSize = 15.sp
-                    )
-                }
-            }
-
-            else -> {
-                Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                    Column(
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.spacedBy(8.dp)
+            // Results / Status Area
+            when {
+                !state.errorMessage.isNullOrBlank() -> {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(18.dp))
+                            .background(if (palette.isLight) Color(0x1FB91C1C) else Color(0xCC241216))
+                            .border(1.dp, HubTokens.AccentDanger.copy(alpha = 0.6f), RoundedCornerShape(18.dp))
+                            .padding(20.dp)
                     ) {
-                        Icon(
-                            imageVector = Icons.Rounded.Search,
-                            contentDescription = null,
-                            tint = palette.textMuted,
-                            modifier = Modifier.size(36.dp)
+                        Text(text = state.errorMessage, color = palette.textPrimary, fontSize = 14.sp)
+                    }
+                }
+
+                displayedResults.isNotEmpty() -> {
+                    val heading = when {
+                        !activeBrowseHeading.isNullOrBlank() -> "$activeBrowseHeading · ${displayedResults.size} titles"
+                        state.query.isNotBlank() -> {
+                            val typeSuffix = when (selectedType) {
+                                "movie" -> " (Movies)"
+                                "tv" -> " (TV Shows)"
+                                else -> ""
+                            }
+                            "${displayedResults.size} results for \"${state.query}\"$typeSuffix"
+                        }
+                        !state.activeChip.isNullOrBlank() -> "${state.activeChip} · ${displayedResults.size} titles"
+                        else -> "${displayedResults.size} titles"
+                    }
+
+                    // Quiet 1-Line Cinema Preview Strip for the Currently Focused Poster
+                    SearchFocusedCinemaStrip(
+                        meta = activePreviewMeta,
+                        heading = heading,
+                        ambientGlowColor = ambientGlowColor,
+                        isCompact = isCompact,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(bottom = 10.dp)
+                    )
+
+                    BoxWithConstraints(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .weight(1f)
+                    ) {
+                        val columns = adaptiveGridColumns(maxWidth.value.toInt())
+                        val spacing = if (isCompact) 10.dp else 16.dp
+                        val sidePad = if (isCompact) 4.dp else 8.dp
+                        val cardWidth = adaptiveGridCardWidth(
+                            availableWidthDp = maxWidth,
+                            columns = columns,
+                            gapDp = spacing,
+                            horizontalContentPadDp = sidePad * 2
                         )
+                        val cardHeight = cardWidth * 1.45f
+
+                        LazyVerticalGrid(
+                            state = gridState,
+                            columns = GridCells.Fixed(columns),
+                            modifier = Modifier.fillMaxSize(),
+                            horizontalArrangement = Arrangement.spacedBy(spacing),
+                            verticalArrangement = Arrangement.spacedBy(if (isCompact) 14.dp else 20.dp),
+                            contentPadding = PaddingValues(start = sidePad, end = sidePad, top = 8.dp, bottom = 32.dp)
+                        ) {
+                            itemsIndexed(
+                                displayedResults,
+                                key = { _, it -> "${it.mediaType}_${it.tmdbId}" },
+                                contentType = { _, _ -> "search_poster" }
+                            ) { idx, item ->
+                                val sub = remember(item.year, item.rating) {
+                                    listOfNotNull(
+                                        item.year?.toString(),
+                                        if (item.rating > 0.1) String.format(Locale.US, "★ %.1f", item.rating) else null
+                                    ).joinToString(" · ")
+                                }
+                                HubPosterCard(
+                                    title = item.title,
+                                    subtitle = sub,
+                                    posterUrl = item.posterUrl("w500"),
+                                    badge = if (item.isTv) "TV" else "MOVIE",
+                                    width = cardWidth,
+                                    height = cardHeight,
+                                    modifier = if (idx == 0) Modifier.focusRequester(firstResultFocus) else Modifier,
+                                    onFocused = {
+                                        focusedResultMeta = item
+                                        prefetchBackdrop(context, displayedResults.getOrNull(idx + 1)?.backdropUrl("w1280"))
+                                        prefetchBackdrop(context, displayedResults.getOrNull(idx - 1)?.backdropUrl("w1280"))
+                                    },
+                                    onClick = { onOpenDetails(item) }
+                                )
+                            }
+                        }
+                    }
+                }
+
+                state.isSearching -> {
+                    Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                        CircularProgressIndicator(color = palette.textPrimary, strokeWidth = 2.5.dp)
+                    }
+                }
+
+                state.query.isNotBlank() -> {
+                    val emptyTarget = when (selectedType) {
+                        "movie" -> "movies"
+                        "tv" -> "TV shows"
+                        else -> "movies or TV shows"
+                    }
+                    Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                         Text(
-                            text = "Type a title above or browse by genre or streaming service.",
-                            color = palette.textSecondary,
+                            text = "No $emptyTarget matched \"${state.query}\".",
+                            color = palette.textMuted,
                             fontSize = 15.sp
                         )
                     }
                 }
+
+                else -> {
+                    val emptyCardFill = if (palette.isLight) Color(0xCCFFFFFF) else Color(0x80121620)
+                    val emptyCardBorder = if (palette.isLight) Color.Black.copy(alpha = 0.08f) else Color.White.copy(alpha = 0.14f)
+                    Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                        Column(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(22.dp))
+                                .background(emptyCardFill)
+                                .border(1.dp, emptyCardBorder, RoundedCornerShape(22.dp))
+                                .padding(horizontal = 28.dp, vertical = 22.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Search,
+                                contentDescription = null,
+                                tint = palette.textMuted,
+                                modifier = Modifier.size(34.dp)
+                            )
+                            Text(
+                                text = "Type a title above or browse by genre, service, or vibe.",
+                                color = palette.textSecondary,
+                                fontSize = 15.sp
+                            )
+                        }
+                    }
+                }
             }
+        }
+    }
+}
+
+@Composable
+private fun BoxScope.SearchCinemaBackdropLayer(
+    meta: MediaItemMeta?,
+    ambientGlowColor: Color,
+    canvasColor: Color,
+    isLight: Boolean
+) {
+    val backdropUrl = meta?.backdropUrl("w1280")
+    val context = LocalContext.current
+
+    // Subtle full-bleed living w1280 ARGB_8888 backdrop with 220ms crossfade
+    Crossfade(
+        targetState = backdropUrl,
+        animationSpec = tween(220),
+        label = "search_cinema_backdrop",
+        modifier = Modifier.fillMaxSize()
+    ) { url ->
+        val backdropRequest = rememberOptimizedImageRequest(
+            context = context,
+            url = url,
+            widthDp = 960.dp,
+            heightDp = 540.dp,
+            highQuality = true,
+            crossfadeMs = 0
+        )
+        if (backdropRequest != null) {
+            AsyncImage(
+                model = backdropRequest,
+                contentDescription = meta?.title,
+                contentScale = ContentScale.Crop,
+                alignment = Alignment.TopCenter,
+                modifier = Modifier
+                    .fillMaxSize()
+                    .graphicsLayer {
+                        alpha = if (isLight) 0.24f else 0.44f
+                    }
+            )
+        }
+    }
+
+    // Movie-matched ambient radial glow (0ms GPU gradient, zero Modifier.blur())
+    val glowAlpha = if (isLight) 0.12f else 0.24f
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .drawBehind {
+                val radius = maxOf(size.width, size.height) * 0.75f
+                drawRect(
+                    brush = Brush.radialGradient(
+                        colors = listOf(
+                            ambientGlowColor.copy(alpha = glowAlpha),
+                            ambientGlowColor.copy(alpha = glowAlpha * 0.42f),
+                            Color.Transparent
+                        ),
+                        center = Offset(size.width * 0.35f, size.height * 0.18f),
+                        radius = radius.coerceAtLeast(1f)
+                    )
+                )
+            }
+    )
+
+    // Theme-anchored vertical glass scrim preserving Daylight Paper & Pure OLED contrast
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(
+                Brush.verticalGradient(
+                    0.0f to canvasColor.copy(alpha = if (isLight) 0.60f else 0.50f),
+                    0.26f to canvasColor.copy(alpha = if (isLight) 0.74f else 0.64f),
+                    0.56f to canvasColor.copy(alpha = if (isLight) 0.88f else 0.80f),
+                    1.0f to canvasColor.copy(alpha = 0.96f)
+                )
+            )
+    )
+
+    // Subtle horizontal edge vignette anchored to palette.canvas
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(
+                Brush.horizontalGradient(
+                    0.0f to canvasColor.copy(alpha = if (isLight) 0.45f else 0.48f),
+                    0.18f to Color.Transparent,
+                    0.82f to Color.Transparent,
+                    1.0f to canvasColor.copy(alpha = if (isLight) 0.45f else 0.48f)
+                )
+            )
+    )
+}
+
+@Composable
+private fun SearchGlassBackButton(
+    isCompact: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val palette = hubThemePalette(LocalHubThemeMode.current)
+    var focused by remember { mutableStateOf(false) }
+    val scale by animateFloatAsState(
+        targetValue = if (focused) 1.04f else 1.0f,
+        animationSpec = tween(100),
+        label = "search_back_focus_scale"
+    )
+    val fill = when {
+        focused -> palette.focusFill
+        palette.isLight -> Color(0xD9FFFFFF)
+        else -> Color(0xB312151E)
+    }
+    val contentColor = if (focused) palette.focusText else palette.textPrimary
+    val specularBorder = if (palette.isLight) {
+        Brush.verticalGradient(listOf(Color.Black.copy(alpha = 0.14f), Color.Black.copy(alpha = 0.06f)))
+    } else {
+        Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.30f), Color.White.copy(alpha = 0.10f)))
+    }
+
+    Row(
+        modifier = modifier
+            .height(if (isCompact) 44.dp else 48.dp)
+            .then(if (isCompact) Modifier.width(44.dp) else Modifier)
+            .graphicsLayer {
+                scaleX = scale
+                scaleY = scale
+            }
+            .shadow(
+                elevation = if (focused) 12.dp else 8.dp,
+                shape = RoundedCornerShape(999.dp),
+                ambientColor = Color.Black.copy(alpha = if (palette.isLight) 0.12f else 0.38f),
+                spotColor = Color.Black.copy(alpha = if (palette.isLight) 0.16f else 0.46f)
+            )
+            .clip(RoundedCornerShape(999.dp))
+            .background(fill)
+            .then(
+                if (focused) {
+                    Modifier.border(2.dp, palette.focusFill, RoundedCornerShape(999.dp))
+                } else {
+                    Modifier.border(1.dp, specularBorder, RoundedCornerShape(999.dp))
+                }
+            )
+            .onFocusChanged { focused = it.isFocused }
+            .clickable(onClick = onClick)
+            .padding(horizontal = if (isCompact) 0.dp else 16.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.Center
+    ) {
+        Icon(
+            imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
+            contentDescription = "Back",
+            tint = contentColor,
+            modifier = Modifier.size(19.dp)
+        )
+        if (!isCompact) {
+            Spacer(modifier = Modifier.width(6.dp))
+            Text(
+                text = "Back",
+                color = contentColor,
+                fontSize = 14.sp,
+                fontWeight = if (focused) FontWeight.SemiBold else FontWeight.Medium,
+                maxLines = 1
+            )
+        }
+    }
+}
+
+@Composable
+private fun SearchVoiceMicOrb(
+    isCompact: Boolean,
+    ambientGlowColor: Color,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val palette = hubThemePalette(LocalHubThemeMode.current)
+    var focused by remember { mutableStateOf(false) }
+    val scale by animateFloatAsState(
+        targetValue = if (focused) 1.05f else 1.0f,
+        animationSpec = tween(110),
+        label = "voice_orb_focus_scale"
+    )
+    val orbSize = if (isCompact) 44.dp else 48.dp
+    val orbFill = when {
+        focused -> palette.focusFill
+        palette.isLight -> Color(0xE6FFFFFF)
+        else -> Color(0xC4161D2C)
+    }
+    val contentColor = if (focused) palette.focusText else palette.textPrimary
+    val unfocusedBorder = if (palette.isLight) {
+        Brush.verticalGradient(
+            listOf(
+                palette.accent.copy(alpha = 0.55f),
+                Color.Black.copy(alpha = 0.12f)
+            )
+        )
+    } else {
+        Brush.verticalGradient(
+            listOf(
+                Color.White.copy(alpha = 0.48f),
+                palette.accent.copy(alpha = 0.28f)
+            )
+        )
+    }
+
+    Row(
+        modifier = modifier
+            .height(orbSize)
+            .defaultMinSize(minWidth = orbSize)
+            .graphicsLayer {
+                scaleX = scale
+                scaleY = scale
+            }
+            .shadow(
+                elevation = if (focused) 16.dp else 10.dp,
+                shape = RoundedCornerShape(999.dp),
+                ambientColor = if (palette.isLight) Color.Black.copy(alpha = 0.14f) else ambientGlowColor.copy(alpha = 0.65f),
+                spotColor = if (palette.isLight) Color.Black.copy(alpha = 0.18f) else Color.White.copy(alpha = 0.28f)
+            )
+            .clip(RoundedCornerShape(999.dp))
+            .background(orbFill)
+            .then(
+                if (!focused) {
+                    Modifier.drawBehind {
+                        drawCircle(
+                            brush = Brush.radialGradient(
+                                colors = listOf(
+                                    palette.accent.copy(alpha = if (palette.isLight) 0.12f else 0.18f),
+                                    Color.Transparent
+                                ),
+                                center = Offset(size.width * 0.5f, size.height * 0.5f),
+                                radius = (maxOf(size.width, size.height) * 0.65f).coerceAtLeast(1f)
+                            )
+                        )
+                    }
+                } else {
+                    Modifier
+                }
+            )
+            .then(
+                if (focused) {
+                    Modifier.border(2.dp, palette.focusFill, RoundedCornerShape(999.dp))
+                } else {
+                    Modifier.border(1.2.dp, unfocusedBorder, RoundedCornerShape(999.dp))
+                }
+            )
+            .onFocusChanged { focused = it.isFocused }
+            .clickable(onClick = onClick)
+            .padding(horizontal = if (focused) 15.dp else 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.Center
+    ) {
+        Icon(
+            imageVector = Icons.Rounded.Mic,
+            contentDescription = "Voice Search",
+            tint = contentColor,
+            modifier = Modifier.size(20.dp)
+        )
+        AnimatedVisibility(
+            visible = focused,
+            enter = fadeIn(tween(140)) + expandHorizontally(tween(160)),
+            exit = fadeOut(tween(100)) + shrinkHorizontally(tween(140))
+        ) {
+            Text(
+                text = "Speak",
+                color = contentColor,
+                fontSize = 14.sp,
+                fontWeight = FontWeight.SemiBold,
+                maxLines = 1,
+                modifier = Modifier.padding(start = 7.dp)
+            )
+        }
+    }
+}
+
+@Composable
+private fun SearchFocusedCinemaStrip(
+    meta: MediaItemMeta?,
+    heading: String,
+    ambientGlowColor: Color,
+    isCompact: Boolean,
+    modifier: Modifier = Modifier
+) {
+    val palette = hubThemePalette(LocalHubThemeMode.current)
+    val stripFill = if (palette.isLight) Color(0xCCFFFFFF) else Color(0x8C10141D)
+    val stripBorder = if (palette.isLight) Color.Black.copy(alpha = 0.09f) else Color.White.copy(alpha = 0.14f)
+
+    val previewText = remember(meta, palette.textPrimary, palette.textSecondary, palette.textMuted) {
+        if (meta == null) {
+            null
+        } else {
+            val details = buildList {
+                meta.year?.let { add(it.toString()) }
+                if (meta.rating > 0.1) add(String.format(Locale.US, "★ %.1f", meta.rating))
+                val primaryGenre = meta.genres.firstOrNull() ?: if (meta.isTv) "TV Series" else "Movie"
+                add(primaryGenre)
+            }.joinToString(" · ")
+
+            buildAnnotatedString {
+                withStyle(SpanStyle(color = palette.textPrimary, fontWeight = FontWeight.SemiBold)) {
+                    append(meta.title)
+                }
+                if (details.isNotBlank()) {
+                    withStyle(SpanStyle(color = palette.textMuted, fontWeight = FontWeight.Normal)) {
+                        append("  ·  ")
+                    }
+                    withStyle(SpanStyle(color = palette.textSecondary, fontWeight = FontWeight.Medium)) {
+                        append(details)
+                    }
+                }
+            }
+        }
+    }
+
+    if (isCompact) {
+        Column(
+            modifier = modifier,
+            verticalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            Text(
+                text = heading,
+                color = palette.textMuted,
+                fontSize = 12.sp,
+                fontWeight = FontWeight.Medium,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            if (previewText != null) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(stripFill)
+                        .border(1.dp, stripBorder, RoundedCornerShape(12.dp))
+                        .padding(horizontal = 12.dp, vertical = 7.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(6.dp)
+                            .clip(CircleShape)
+                            .background(if (palette.isLight) palette.accent else ambientGlowColor.copy(alpha = 0.95f))
+                    )
+                    Text(
+                        text = previewText,
+                        fontSize = 13.sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+            }
+        }
+    } else {
+        Row(
+            modifier = modifier
+                .clip(RoundedCornerShape(999.dp))
+                .background(stripFill)
+                .border(1.dp, stripBorder, RoundedCornerShape(999.dp))
+                .padding(horizontal = 16.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Row(
+                modifier = Modifier.weight(1f),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(7.dp)
+                        .clip(CircleShape)
+                        .background(if (palette.isLight) palette.accent else palette.textPrimary.copy(alpha = 0.78f))
+                )
+                if (previewText != null) {
+                    Text(
+                        text = previewText,
+                        fontSize = 14.sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
+            Spacer(modifier = Modifier.width(16.dp))
+            Text(
+                text = heading,
+                color = palette.textMuted,
+                fontSize = 12.sp,
+                fontWeight = FontWeight.Medium,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
         }
     }
 }
@@ -778,14 +1217,16 @@ private fun SearchBrowseModeToggle(
     modifier: Modifier = Modifier
 ) {
     val palette = hubThemePalette(LocalHubThemeMode.current)
+    val dockFill = if (palette.isLight) Color(0xCCFFFFFF) else Color(0x8C10141D)
+    val dockBorder = if (palette.isLight) Color.Black.copy(alpha = 0.10f) else Color.White.copy(alpha = 0.16f)
     val selectedFill = if (palette.isLight) palette.pillSelectedFill else Color.White.copy(alpha = 0.18f)
     val selectedBorder = if (palette.isLight) Color.Black.copy(alpha = 0.14f) else Color.White.copy(alpha = 0.30f)
 
     Row(
         modifier = modifier
             .clip(RoundedCornerShape(999.dp))
-            .background(palette.surface.copy(alpha = 0.78f))
-            .border(1.dp, palette.borderSubtle, RoundedCornerShape(999.dp))
+            .background(dockFill)
+            .border(1.dp, dockBorder, RoundedCornerShape(999.dp))
             .padding(3.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(2.dp)
