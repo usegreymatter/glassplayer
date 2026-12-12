@@ -135,7 +135,8 @@ internal fun BoxScope.SpatialCinemaStageHome(
     onSurpriseMe: (() -> Unit)? = null,
     onLoadMoreTrending: ((String) -> Unit)? = null,
     onLoadSpatialDeck: ((deckKey: String, loadMore: Boolean) -> Unit)? = null,
-    onOpenSpatialDeckGrid: ((title: String, items: List<MediaItemMeta>, deckKey: String) -> Unit)? = null
+    onOpenSpatialDeckGrid: ((title: String, items: List<MediaItemMeta>, deckKey: String) -> Unit)? = null,
+    onSpatialNavStateChanged: ((deckKey: String, carouselIndex: Int) -> Unit)? = null
 ) {
     val palette = hubThemePalette(LocalHubThemeMode.current)
     val canvasColor = palette.canvas
@@ -173,12 +174,24 @@ internal fun BoxScope.SpatialCinemaStageHome(
         }
     }
 
-    var activeDeck by remember { mutableStateOf(availableDecks.firstOrNull() ?: SpatialDeckKind.TRENDING_MOVIES) }
+    var activeDeck by remember {
+        mutableStateOf(
+            availableDecks.firstOrNull { it.deckKey == state.spatialActiveDeckKey }
+                ?: availableDecks.firstOrNull()
+                ?: SpatialDeckKind.TRENDING_MOVIES
+        )
+    }
     val resolvedActiveDeck = availableDecks.firstOrNull { it == activeDeck } ?: availableDecks.firstOrNull()
 
     val activeDeckIndex = resolvedActiveDeck?.let { availableDecks.indexOf(it) }?.coerceAtLeast(0) ?: 0
-    val dockListState = rememberLazyListState()
-    val carouselState = rememberLazyListState()
+    val dockListState = rememberLazyListState(initialFirstVisibleItemIndex = (activeDeckIndex - 1).coerceAtLeast(0))
+    val initialSavedIndex = if (resolvedActiveDeck?.deckKey == state.spatialActiveDeckKey) {
+        state.spatialCarouselIndex.coerceAtLeast(0)
+    } else {
+        0
+    }
+    val carouselState = rememberLazyListState(initialFirstVisibleItemIndex = initialSavedIndex)
+    var targetFocusIndex by remember { mutableIntStateOf(initialSavedIndex) }
     val firstCardFocus = remember { FocusRequester() }
     var focusCarouselNonce by remember { mutableIntStateOf(0) }
     var focusedContinueWatchingMeta by remember { mutableStateOf<MediaItemMeta?>(null) }
@@ -282,6 +295,8 @@ internal fun BoxScope.SpatialCinemaStageHome(
             return
         }
         activeDeck = nextDeck
+        targetFocusIndex = 0
+        onSpatialNavStateChanged?.invoke(nextDeck.deckKey, 0)
         if (nextDeck != SpatialDeckKind.CONTINUE_WATCHING) {
             focusedContinueWatchingMeta = null
         }
@@ -440,6 +455,11 @@ internal fun BoxScope.SpatialCinemaStageHome(
                         SpatialDeckTab(
                             label = deck.label,
                             selected = deck == resolvedActiveDeck,
+                            onFocused = {
+                                if (deck != resolvedActiveDeck) {
+                                    switchDeck(deck, moveFocusToCarousel = false)
+                                }
+                            },
                             onClick = { switchDeck(deck, moveFocusToCarousel = true) }
                         )
                     }
@@ -473,16 +493,7 @@ internal fun BoxScope.SpatialCinemaStageHome(
                                     false
                                 }
                             }
-                            Key.DirectionUp -> {
-                                val prevDeck = availableDecks.getOrNull(activeDeckIndex - 1)
-                                if (prevDeck != null) {
-                                    switchDeck(prevDeck, moveFocusToCarousel = true)
-                                    true
-                                } else {
-                                    // At deck 0, let Up move naturally to the Deck Tabs / Top-Right Capsule
-                                    false
-                                }
-                            }
+                            // Up always moves naturally up to the Deck Tabs Dock (and one more Up reaches the Top-Right Capsule!)
                             else -> false
                         }
                     },
@@ -532,6 +543,7 @@ internal fun BoxScope.SpatialCinemaStageHome(
                                         backdropPath = entry.backdropPath
                                     )
                                 }
+                                val focusIdx = targetFocusIndex.coerceIn(0, (state.continueWatching.size - 1).coerceAtLeast(0))
                                 HubPosterCard(
                                     title = entry.title,
                                     subtitle = sub,
@@ -543,7 +555,7 @@ internal fun BoxScope.SpatialCinemaStageHome(
                                     progressFraction = entry.progressPercent / 100f,
                                     width = 236.dp,
                                     height = 133.dp,
-                                    modifier = (if (index == 0) Modifier.focusRequester(firstCardFocus) else Modifier)
+                                    modifier = (if (index == focusIdx) Modifier.focusRequester(firstCardFocus) else Modifier)
                                         .onFocusChanged { focusState ->
                                             if (!focusState.isFocused &&
                                                 focusedContinueWatchingMeta?.tmdbId == entryMeta.tmdbId &&
@@ -552,9 +564,14 @@ internal fun BoxScope.SpatialCinemaStageHome(
                                                 focusedContinueWatchingMeta = null
                                             }
                                         },
-                                    onClick = { onResumeWatching(entry) },
+                                    onClick = {
+                                        onSpatialNavStateChanged?.invoke(SpatialDeckKind.CONTINUE_WATCHING.deckKey, index)
+                                        onResumeWatching(entry)
+                                    },
                                     onLongClick = { onOpenQuickMenu(entryMeta) },
                                     onFocused = {
+                                        targetFocusIndex = index
+                                        onSpatialNavStateChanged?.invoke(SpatialDeckKind.CONTINUE_WATCHING.deckKey, index)
                                         focusedContinueWatchingMeta = entryMeta
                                         onFocusHero(entryMeta)
                                         prefetchBackdrop(
@@ -596,6 +613,7 @@ internal fun BoxScope.SpatialCinemaStageHome(
                                 val newEpBadge = if (item.mediaType.equals("tv", true)) {
                                     newEpisodeBadges[item.tmdbId]
                                 } else null
+                                val focusIdx = targetFocusIndex.coerceIn(0, (watchlist.size - 1).coerceAtLeast(0))
                                 HubPosterCard(
                                     title = item.title,
                                     subtitle = item.year.orEmpty(),
@@ -606,10 +624,15 @@ internal fun BoxScope.SpatialCinemaStageHome(
                                     badgeTextColor = if (newEpBadge != null) HubTokens.AccentWarn else Color.White,
                                     width = 136.dp,
                                     height = 204.dp,
-                                    modifier = if (index == 0) Modifier.focusRequester(firstCardFocus) else Modifier,
-                                    onClick = { onOpenDetails(resolvedMeta) },
+                                    modifier = if (index == focusIdx) Modifier.focusRequester(firstCardFocus) else Modifier,
+                                    onClick = {
+                                        onSpatialNavStateChanged?.invoke(SpatialDeckKind.MY_LIBRARY.deckKey, index)
+                                        onOpenDetails(resolvedMeta)
+                                    },
                                     onLongClick = { onOpenQuickMenu(resolvedMeta) },
                                     onFocused = {
+                                        targetFocusIndex = index
+                                        onSpatialNavStateChanged?.invoke(SpatialDeckKind.MY_LIBRARY.deckKey, index)
                                         onFocusHero(resolvedMeta)
                                         val nextWl = watchlist.getOrNull(index + 1)
                                         val prevWl = watchlist.getOrNull(index - 1)
@@ -637,6 +660,7 @@ internal fun BoxScope.SpatialCinemaStageHome(
                                         if (item.rating > 0.1) String.format(Locale.US, "★ %.1f", item.rating) else null
                                     ).joinToString(" · ")
                                 }
+                                val focusIdx = targetFocusIndex.coerceIn(0, (items.size - 1).coerceAtLeast(0))
                                 HubPosterCard(
                                     title = item.title,
                                     subtitle = sub,
@@ -644,10 +668,15 @@ internal fun BoxScope.SpatialCinemaStageHome(
                                     badge = if (item.isTv) "TV" else null,
                                     width = 136.dp,
                                     height = 204.dp,
-                                    modifier = if (index == 0) Modifier.focusRequester(firstCardFocus) else Modifier,
-                                    onClick = { onOpenDetails(item) },
+                                    modifier = if (index == focusIdx) Modifier.focusRequester(firstCardFocus) else Modifier,
+                                    onClick = {
+                                        onSpatialNavStateChanged?.invoke(resolvedActiveDeck.deckKey, index)
+                                        onOpenDetails(item)
+                                    },
                                     onLongClick = { onOpenQuickMenu(item) },
                                     onFocused = {
+                                        targetFocusIndex = index
+                                        onSpatialNavStateChanged?.invoke(resolvedActiveDeck.deckKey, index)
                                         onFocusHero(item)
                                         prefetchBackdrop(context, items.getOrNull(index + 1)?.backdropUrl("w1280"))
                                         prefetchBackdrop(context, items.getOrNull(index - 1)?.backdropUrl("w1280"))
@@ -704,6 +733,7 @@ internal fun BoxScope.SpatialCinemaStageHome(
                                             if (item.rating > 0.1) String.format(Locale.US, "★ %.1f", item.rating) else null
                                         ).joinToString(" · ")
                                     }
+                                    val focusIdx = targetFocusIndex.coerceIn(0, (items.size - 1).coerceAtLeast(0))
                                     HubPosterCard(
                                         title = item.title,
                                         subtitle = sub,
@@ -711,10 +741,15 @@ internal fun BoxScope.SpatialCinemaStageHome(
                                         badge = if (item.isTv) "TV" else null,
                                         width = 136.dp,
                                         height = 204.dp,
-                                        modifier = if (index == 0) Modifier.focusRequester(firstCardFocus) else Modifier,
-                                        onClick = { onOpenDetails(item) },
+                                        modifier = if (index == focusIdx) Modifier.focusRequester(firstCardFocus) else Modifier,
+                                        onClick = {
+                                            onSpatialNavStateChanged?.invoke(deckKey, index)
+                                            onOpenDetails(item)
+                                        },
                                         onLongClick = { onOpenQuickMenu(item) },
                                         onFocused = {
+                                            targetFocusIndex = index
+                                            onSpatialNavStateChanged?.invoke(deckKey, index)
                                             onFocusHero(item)
                                             prefetchBackdrop(context, items.getOrNull(index + 1)?.backdropUrl("w1280"))
                                             prefetchBackdrop(context, items.getOrNull(index - 1)?.backdropUrl("w1280"))
@@ -1034,6 +1069,7 @@ private fun SpatialHeroInfo(
 private fun SpatialDeckTab(
     label: String,
     selected: Boolean,
+    onFocused: () -> Unit = {},
     onClick: () -> Unit
 ) {
     val palette = hubThemePalette(LocalHubThemeMode.current)
@@ -1051,7 +1087,10 @@ private fun SpatialDeckTab(
         modifier = Modifier
             .clip(RoundedCornerShape(999.dp))
             .background(bgColor)
-            .onFocusChanged { focused = it.isFocused }
+            .onFocusChanged {
+                focused = it.isFocused
+                if (it.isFocused) onFocused()
+            }
             .clickable(onClick = onClick)
             .padding(horizontal = if (focused) 12.dp else 4.dp, vertical = 5.dp),
         horizontalAlignment = Alignment.CenterHorizontally

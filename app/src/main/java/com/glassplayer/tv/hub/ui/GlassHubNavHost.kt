@@ -465,7 +465,8 @@ private fun HomeRouteHost(
         onLoadMoreTrending = viewModel::loadMoreTrending,
         onLoadSpatialDeck = viewModel::loadSpatialDeck,
         onOpenSpatialDeckGrid = viewModel::openSpatialDeckGrid,
-        onMoreLikeThis = viewModel::openMoreLikeThis
+        onMoreLikeThis = viewModel::openMoreLikeThis,
+        onSpatialNavStateChanged = viewModel::setSpatialNavigationState
     )
 }
 

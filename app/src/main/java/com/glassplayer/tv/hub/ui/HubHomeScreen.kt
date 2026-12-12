@@ -107,7 +107,8 @@ fun HubHomeScreen(
     onLoadMoreTrending: ((String) -> Unit)? = null,
     onLoadSpatialDeck: ((deckKey: String, loadMore: Boolean) -> Unit)? = null,
     onOpenSpatialDeckGrid: ((title: String, items: List<MediaItemMeta>, deckKey: String) -> Unit)? = null,
-    onMoreLikeThis: ((MediaItemMeta) -> Unit)? = null
+    onMoreLikeThis: ((MediaItemMeta) -> Unit)? = null,
+    onSpatialNavStateChanged: ((deckKey: String, carouselIndex: Int) -> Unit)? = null
 ) {
     val themeMode = LocalHubThemeMode.current
     val homeLayout = LocalHubHomeLayout.current
@@ -303,7 +304,8 @@ fun HubHomeScreen(
                 onSurpriseMe = onSurpriseMe,
                 onLoadMoreTrending = onLoadMoreTrending,
                 onLoadSpatialDeck = onLoadSpatialDeck,
-                onOpenSpatialDeckGrid = onOpenSpatialDeckGrid
+                onOpenSpatialDeckGrid = onOpenSpatialDeckGrid,
+                onSpatialNavStateChanged = onSpatialNavStateChanged
             )
         } else {
         // Isolated Hero Backdrop & Scrims (state.heroMeta changes never recompose the LazyColumn)

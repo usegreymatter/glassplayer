@@ -87,6 +87,8 @@ data class HubHomeUiState(
     val spatialDeckPages: Map<String, Int> = emptyMap(),
     val spatialDeckHasMore: Map<String, Boolean> = emptyMap(),
     val spatialDeckLoadingKey: String? = null,
+    val spatialActiveDeckKey: String? = null,
+    val spatialCarouselIndex: Int = 0,
     val selectedProvider: StreamingProvider = StreamingProvider.ALL,
     val providerMediaType: String = "all",
     val providerPicks: List<MediaItemMeta> = emptyList(),
@@ -1281,6 +1283,20 @@ class HubViewModel(context: Context) {
                     providerPage = nextPage,
                     providerHasMore = more.size >= 15,
                     isLoadingMoreProvider = false
+                )
+            }
+        }
+    }
+
+    fun setSpatialNavigationState(deckKey: String, carouselIndex: Int) {
+        val safeIdx = carouselIndex.coerceAtLeast(0)
+        _homeState.update { state ->
+            if (state.spatialActiveDeckKey == deckKey && state.spatialCarouselIndex == safeIdx) {
+                state
+            } else {
+                state.copy(
+                    spatialActiveDeckKey = deckKey,
+                    spatialCarouselIndex = safeIdx
                 )
             }
         }
