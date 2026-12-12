@@ -152,7 +152,7 @@ class V79VoiceMpvUnreleasedTest {
         )
         assertEquals(
             674,
-            (gateDecision as VoiceSessionController.GateDecision.AutoPlay).candidate.tmdbId
+            (gateDecision as VoiceSessionController.GateDecision.AutoPlay).winner.tmdbId
         )
     }
 
@@ -182,7 +182,7 @@ class V79VoiceMpvUnreleasedTest {
         val parsedPlayActor = LocalVoiceCommandParser.parse(
             transcript = "play movies with Tom Cruise",
             hasOpenAiKey = false,
-            inPlayer = false
+            isInPlayer = false
         )
         assertEquals(LocalVoiceCommand.SearchQuery("Tom Cruise"), parsedPlayActor)
     }
