@@ -2,6 +2,7 @@ package com.glassplayer.tv.hub.voice
 
 import com.glassplayer.tv.MediaChapter
 import com.glassplayer.tv.hub.data.HubHttpClient
+import com.glassplayer.tv.hub.data.TimeFormat
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.IOException
@@ -1567,12 +1568,7 @@ class OpenAiVoiceClient(
             }
         }
 
-        internal fun formatTimestamp(seconds: Double): String {
-            val total = seconds.toLong().coerceAtLeast(0L)
-            val h = total / 3600
-            val m = (total % 3600) / 60
-            val s = total % 60
-            return if (h > 0) String.format("%d:%02d:%02d", h, m, s) else String.format("%02d:%02d", m, s)
-        }
+        internal fun formatTimestamp(seconds: Double): String =
+            TimeFormat.formatPlaybackTimestamp(seconds)
     }
 }

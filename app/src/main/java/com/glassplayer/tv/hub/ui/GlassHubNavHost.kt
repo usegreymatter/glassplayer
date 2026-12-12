@@ -50,6 +50,8 @@ import com.glassplayer.tv.hub.data.WatchlistItem
 import com.glassplayer.tv.hub.data.matchMediaItemsInCloud
 import com.glassplayer.tv.hub.voice.ActiveMovieContext
 import com.glassplayer.tv.hub.voice.VoiceSessionState
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 
 /**
  * Pure-Kotlin helper identifying TV remote buttons that invoke GlassPlayer Voice AI:
@@ -109,47 +111,12 @@ fun GlassHubNavHost(
     ) -> Unit
 ) {
     val context = LocalContext.current
+    // Only root-level navigation & theme/layout flows are collected here.
+    // All per-route and high-frequency flows (voiceAmplitude, voiceState, toastMessage,
+    // updateDownloadProgress, etc.) are isolated into leaf/route host composables below
+    // so fast ticks never trigger root or Home recomposition storms.
     val route by viewModel.currentRoute.collectAsState()
-    val homeState by viewModel.homeState.collectAsState()
-    val watchlist by viewModel.watchlist.collectAsState()
-    val watchedKeys by viewModel.watchedKeys.collectAsState()
-    val radarItems by viewModel.radarItems.collectAsState()
-    val collectionInfo by viewModel.collectionInfo.collectAsState()
-    val newEpisodeBadges by viewModel.newEpisodeBadges.collectAsState()
-    val surprisePick by viewModel.surprisePick.collectAsState()
-    val profiles by viewModel.profiles.collectAsState()
-    val activeProfile by viewModel.activeProfile.collectAsState()
-    val rdAccountInfo by viewModel.rdAccountInfo.collectAsState()
-    val addonHealth by viewModel.addonHealth.collectAsState()
-    val isCheckingAddons by viewModel.isCheckingAddons.collectAsState()
-    val availableUpdate by viewModel.availableUpdate.collectAsState()
-    val updateDismissed by viewModel.updateDismissed.collectAsState()
-    val isCheckingUpdate by viewModel.isCheckingUpdate.collectAsState()
-    val updateDownloadProgress by viewModel.updateDownloadProgress.collectAsState()
-    val openAiKeyTestStatus by viewModel.openAiKeyTestStatus.collectAsState()
-    val isTestingOpenAiKey by viewModel.isTestingOpenAiKey.collectAsState()
-    val measuredWifiMbps by viewModel.measuredWifiMbps.collectAsState()
-    val isTestingWifiSpeed by viewModel.isTestingWifiSpeed.collectAsState()
-    val searchState by viewModel.searchState.collectAsState()
-    val activeBrowseHeading by viewModel.activeBrowseHeading.collectAsState()
-    val detailState by viewModel.detailState.collectAsState()
-    val cloudState by viewModel.cloudState.collectAsState()
     val settingsState by viewModel.settingsState.collectAsState()
-    val watchPartyState by viewModel.watchPartyState.collectAsState()
-    val voiceState by viewModel.voiceState.collectAsState()
-    val voiceAmplitude by viewModel.voiceAmplitude.collectAsState()
-    val speechFallbackNonce by viewModel.speechFallbackNonce.collectAsState()
-    val toastMessage by viewModel.toastMessage.collectAsState()
-    val pendingSceneSeekSec by viewModel.pendingSceneSeekSec.collectAsState()
-    val externalSkipSegments by viewModel.externalSkipSegments.collectAsState()
-    val onlineSubtitles by viewModel.onlineSubtitles.collectAsState()
-    val isSearchingOnlineSubtitles by viewModel.isSearchingOnlineSubtitles.collectAsState()
-    val whatDidTheySayNonce by viewModel.whatDidTheySayNonce.collectAsState()
-    val isTranslatingSubtitles by viewModel.isTranslatingSubtitles.collectAsState()
-    val aiChapters by viewModel.aiChapters.collectAsState()
-    val isGeneratingAiChapters by viewModel.isGeneratingAiChapters.collectAsState()
-    val tasteDnaTitle by viewModel.tasteDnaTitle.collectAsState()
-    val tasteDnaItems by viewModel.tasteDnaItems.collectAsState()
 
     LaunchedEffect(initialDeepLink) {
         val link = initialDeepLink ?: return@LaunchedEffect
@@ -170,7 +137,7 @@ fun GlassHubNavHost(
         val pending = pendingVoiceContext
         pendingVoiceContext = null
         if (granted) {
-            val activeSession = (route as? HubRoute.Player)?.session
+            val activeSession = (viewModel.currentRoute.value as? HubRoute.Player)?.session
             viewModel.startVoiceCapture(
                 activeMovie = pending?.first,
                 chapters = pending?.second.orEmpty(),
@@ -181,38 +148,8 @@ fun GlassHubNavHost(
         }
     }
 
-    val speechFallbackLauncher = rememberLauncherForActivityResult(
-        ActivityResultContracts.StartActivityForResult()
-    ) { result ->
-        if (result.resultCode == Activity.RESULT_OK) {
-            val matches = result.data?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)
-            val transcript = matches?.firstOrNull().orEmpty()
-            if (transcript.isNotBlank()) {
-                viewModel.handleFallbackSpeechTranscript(transcript)
-            } else {
-                viewModel.dismissVoice()
-            }
-        } else {
-            viewModel.dismissVoice()
-        }
-    }
-
-    LaunchedEffect(speechFallbackNonce) {
-        if (speechFallbackNonce > 0) {
-            val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
-                putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
-                putExtra(RecognizerIntent.EXTRA_PROMPT, "Ask GlassPlayer...")
-            }
-            runCatching { speechFallbackLauncher.launch(intent) }
-                .onFailure {
-                    viewModel.showToast("Voice recognition unavailable on this device")
-                    viewModel.dismissVoice()
-                }
-        }
-    }
-
     fun launchVoice(activeMovie: ActiveMovieContext? = null, chapters: List<MediaChapter> = emptyList()) {
-        val activeSession = (route as? HubRoute.Player)?.session
+        val activeSession = (viewModel.currentRoute.value as? HubRoute.Player)?.session
         val granted = ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) ==
             PackageManager.PERMISSION_GRANTED
         if (granted) {
@@ -227,10 +164,9 @@ fun GlassHubNavHost(
         }
     }
 
-    val voiceOverlayVisible = voiceState != VoiceSessionState.Idle
-
-    // Pop Hub navigation stack on non-Player screens when VoiceOverlay is closed
-    BackHandler(enabled = !voiceOverlayVisible && route != HubRoute.Home && route !is HubRoute.Player) {
+    // Pop Hub navigation stack on non-Player screens; VoiceOverlayHost's BackHandler is
+    // composed after all screens so Back always dismisses VoiceOverlay first when visible.
+    BackHandler(enabled = route != HubRoute.Home && route !is HubRoute.Player) {
         viewModel.navigateBack()
     }
 
@@ -271,33 +207,6 @@ fun GlassHubNavHost(
         }
     }
 
-    val libraryWatchlist = remember(watchlist) {
-        watchlist.map { item ->
-            MediaItemMeta(
-                tmdbId = item.tmdbId,
-                mediaType = item.mediaType,
-                title = item.title,
-                year = item.year?.toIntOrNull(),
-                posterPath = item.posterPath
-            )
-        }
-    }
-    val libraryContinueWatching = remember(homeState.continueWatching) {
-        homeState.continueWatching.map { entry ->
-            MediaItemMeta(
-                tmdbId = entry.tmdbId,
-                imdbId = entry.imdbId,
-                mediaType = entry.mediaType,
-                title = entry.title,
-                posterPath = entry.posterPath,
-                backdropPath = entry.backdropPath
-            )
-        }
-    }
-    val libraryInCloudKeys = remember(libraryWatchlist, libraryContinueWatching, cloudState.torrents) {
-        matchMediaItemsInCloud(libraryWatchlist + libraryContinueWatching, cloudState.torrents)
-    }
-
     fun toggleWatchlistMeta(meta: MediaItemMeta) {
         viewModel.toggleWatchlist(
             WatchlistItem(
@@ -335,7 +244,7 @@ fun GlassHubNavHost(
                 }
             )
             .onPreviewKeyEvent { keyEvent ->
-                if (!voiceOverlayVisible &&
+                if (viewModel.voiceState.value == VoiceSessionState.Idle &&
                     route !is HubRoute.Player &&
                     keyEvent.type == KeyEventType.KeyDown &&
                     keyEvent.nativeKeyEvent.repeatCount == 0 &&
@@ -349,127 +258,36 @@ fun GlassHubNavHost(
     ) {
         when (val current = route) {
             HubRoute.Home -> {
-                HubHomeScreen(
-                    state = homeState,
-                    watchlist = watchlist,
-                    radarItems = radarItems,
-                    newEpisodeBadges = newEpisodeBadges,
-                    surprisePick = surprisePick,
-                    activeProfile = activeProfile,
-                    rdAccountInfo = rdAccountInfo,
-                    availableUpdate = availableUpdate,
-                    updateDismissed = updateDismissed,
-                    updateDownloadProgress = updateDownloadProgress,
-                    tasteDnaTitle = tasteDnaTitle,
-                    tasteDnaItems = tasteDnaItems,
-                    listState = homeListState,
-                    onNavigateSearch = { viewModel.navigateTo(HubRoute.Search) },
-                    onNavigateCloud = { viewModel.navigateTo(HubRoute.Cloud) },
-                    onNavigateSettings = { viewModel.navigateTo(HubRoute.Settings) },
-                    onNavigateProfiles = { viewModel.navigateTo(HubRoute.Profiles) },
-                    onOpenLibrary = { viewModel.navigateTo(HubRoute.Library) },
-                    onDismissUpdateBanner = viewModel::dismissUpdateBanner,
-                    onInstallUpdate = { viewModel.downloadAndInstallUpdate(context) },
-                    onVoiceClick = { launchVoice() },
-                    onSurpriseMe = viewModel::pickSurprise,
-                    onDismissSurprise = viewModel::dismissSurprisePick,
-                    onRemoveRadarItem = viewModel::removeRadarItem,
-                    onHeroDebouncedFocus = viewModel::updateHeroSpotlight,
-                    onSelectProvider = viewModel::selectProvider,
-                    onSelectProviderMediaType = viewModel::setProviderMediaType,
-                    onOpenProviderGrid = viewModel::openProviderGrid,
-                    onLoadMoreProviderPicks = viewModel::loadMoreProviderPicks,
-                    onSmartPlay = { meta -> viewModel.smartPlay(meta) },
-                    onOpenDetails = { meta -> viewModel.navigateTo(HubRoute.Detail(meta)) },
-                    onResumeWatching = viewModel::resumeContinueWatching,
-                    onDismissContinueWatching = { entry ->
-                        viewModel.removeContinueWatching(entry.tmdbId, entry.mediaType)
-                    },
-                    onToggleWatchlist = { toggleWatchlistMeta(it) },
-                    onRemoveContinueWatching = viewModel::removeFromContinueWatching,
-                    onMarkWatched = viewModel::markAsWatched,
-                    onRefresh = viewModel::refreshHome
+                HomeRouteHost(
+                    viewModel = viewModel,
+                    context = context,
+                    homeListState = homeListState,
+                    onLaunchVoice = { launchVoice() },
+                    onToggleWatchlistMeta = ::toggleWatchlistMeta
                 )
             }
 
             HubRoute.Library -> {
-                HubLibraryScreen(
-                    watchlist = libraryWatchlist,
-                    continueWatching = libraryContinueWatching,
-                    inCloudKeys = libraryInCloudKeys,
-                    watchedKeys = watchedKeys,
-                    onOpenItem = { meta -> viewModel.navigateTo(HubRoute.Detail(meta)) },
-                    onPlayItem = { meta -> viewModel.smartPlay(meta) },
-                    onToggleWatchlist = { toggleWatchlistMeta(it) },
-                    onRemoveContinueWatching = viewModel::removeFromContinueWatching,
-                    onMarkWatched = viewModel::markAsWatched,
-                    onBack = { viewModel.navigateBack() }
+                LibraryRouteHost(
+                    viewModel = viewModel,
+                    onToggleWatchlistMeta = ::toggleWatchlistMeta
                 )
             }
 
             HubRoute.Search -> {
-                HubSearchScreen(
-                    state = searchState,
-                    gridState = searchGridState,
-                    initialType = searchState.selectedType,
-                    onTypeChanged = viewModel::setSearchMediaType,
-                    onBack = { viewModel.navigateBack() },
-                    onQueryChange = viewModel::searchManual,
-                    onSubmitSearch = viewModel::submitSearch,
-                    onClearQuery = viewModel::clearSearch,
-                    onSelectQuickChip = viewModel::searchQuickChip,
-                    onOpenDetails = { meta -> viewModel.navigateTo(HubRoute.Detail(meta)) },
-                    onVoiceClick = { launchVoice() },
-                    onBrowseByGenre = viewModel::browseByGenre,
-                    onBrowseByProvider = viewModel::browseByProviderInSearch,
-                    activeBrowseHeading = activeBrowseHeading
+                SearchRouteHost(
+                    viewModel = viewModel,
+                    searchGridState = searchGridState,
+                    onLaunchVoice = { launchVoice() }
                 )
             }
 
             is HubRoute.Detail -> {
-                HubDetailScreen(
-                    state = detailState,
-                    lanServerUrl = settingsState.lanServerUrl,
-                    lanServerError = settingsState.lanServerError,
-                    tvSupportsDolbyVision = DisplayCapabilities.resolveDolbyVisionSupport(
-                        HdrMode.fromKey(settingsState.credentials.hdrMode),
-                        detectedHdrMode
-                    ),
-                    hasOpenAiKey = settingsState.credentials.hasOpenAiKey,
-                    hasConfiguredAddons = settingsState.credentials.scraperBaseUrls.isNotEmpty(),
-                    hasHomeCacheServer = settingsState.credentials.homeCacheServerUrl.isNotBlank(),
-                    measuredWifiMbps = measuredWifiMbps,
-                    focusSourcesOnOpen = current.focusSourcesOnOpen,
-                    collectionInfo = collectionInfo,
-                    onBack = { viewModel.navigateBack() },
-                    onSmartPlay = { meta, s, e, epTitle -> viewModel.smartPlay(meta, s, e, epTitle) },
-                    onCancelSmartPlay = viewModel::cancelSmartPlay,
-                    onPlayStream = { meta, ranked, s, e, epTitle ->
-                        viewModel.playManualStream(meta, ranked, s, e, epTitle)
-                    },
-                    onOrderUncachedStream = viewModel::orderUncachedStream,
-                    onPreloadToHomeServer = { viewModel.preloadBestToHomeServer(current.meta) },
-                    onToggleWatchlist = viewModel::toggleWatchlist,
-                    onToggleRadar = viewModel::toggleQualityRadar,
-                    onRequestRecap = viewModel::requestRecap,
-                    onDismissRecap = viewModel::dismissRecap,
-                    onRequestExplainEnding = viewModel::requestExplainEnding,
-                    onDismissExplainEnding = viewModel::dismissExplainEnding,
-                    onEnsureLanServer = viewModel::startLanConfigServer,
-                    onSelectSeason = viewModel::selectSeason,
-                    onSelectEpisode = viewModel::selectEpisode,
-                    onOpenPersonCredits = viewModel::openPersonCredits,
-                    onHideFromDiscovery = viewModel::hideFromDiscovery,
-                    onOpenSimilar = { sim -> viewModel.navigateTo(HubRoute.Detail(sim)) },
-                    onPlayFocused = { focused ->
-                        val activeEp = if (detailState.meta?.isTv == true) detailState.selectedEpisode else null
-                        viewModel.onPlayButtonFocused(
-                            focused,
-                            detailState.meta ?: current.meta,
-                            activeEp?.seasonNumber,
-                            activeEp?.episodeNumber
-                        )
-                    }
+                DetailRouteHost(
+                    viewModel = viewModel,
+                    current = current,
+                    settingsState = settingsState,
+                    detectedHdrMode = detectedHdrMode
                 )
             }
 
@@ -492,182 +310,541 @@ fun GlassHubNavHost(
             }
 
             HubRoute.Cloud -> {
-                RdCloudScreen(
-                    state = cloudState,
-                    lanServerUrl = settingsState.lanServerUrl,
-                    lanServerError = settingsState.lanServerError,
-                    onBack = { viewModel.navigateBack() },
-                    onRefresh = { viewModel.refreshCloudTorrents(silent = false) },
-                    onEnsureLanServer = viewModel::startLanConfigServer,
-                    onPlayTorrent = viewModel::playRdTorrent,
-                    onOpenTorrentFiles = viewModel::loadTorrentDetails,
-                    onPlayTorrentFile = viewModel::playTorrentFile,
-                    onDismissTorrentDetails = viewModel::dismissTorrentDetails,
-                    onDeleteTorrent = viewModel::deleteRdTorrent
+                CloudRouteHost(
+                    viewModel = viewModel,
+                    settingsState = settingsState
                 )
             }
 
             HubRoute.Settings -> {
-                HubSettingsScreen(
-                    state = settingsState,
-                    profiles = profiles,
-                    activeProfile = activeProfile,
-                    rdAccountInfo = rdAccountInfo,
-                    addonHealth = addonHealth,
-                    isCheckingAddons = isCheckingAddons,
-                    currentAppVersion = viewModel.currentAppVersion,
-                    availableUpdate = availableUpdate,
-                    isCheckingUpdate = isCheckingUpdate,
-                    updateDownloadProgress = updateDownloadProgress,
-                    openAiKeyTestStatus = openAiKeyTestStatus,
-                    isTestingOpenAiKey = isTestingOpenAiKey,
-                    measuredWifiMbps = measuredWifiMbps,
-                    isTestingWifiSpeed = isTestingWifiSpeed,
-                    onTestWifiSpeed = viewModel::testWifiSpeed,
-                    onBack = { viewModel.navigateBack() },
-                    onStartLanServer = viewModel::startLanConfigServer,
-                    onStopLanServer = viewModel::stopLanConfigServer,
-                    onTestOpenAiKey = viewModel::testOpenAiKey,
-                    onStartRdAuth = viewModel::startRdDeviceAuth,
-                    onDisconnectRd = viewModel::disconnectRd,
-                    onStartTraktAuth = viewModel::startTraktDeviceAuth,
-                    onDisconnectTrakt = viewModel::disconnectTrakt,
-                    onSelectRegion = viewModel::setWatchRegion,
-                    onSelectSubtitleLang = viewModel::setPreferredSubtitleLang,
-                    onSelectAudioLang = viewModel::setPreferredAudioLang,
-                    onSelectDolbyVision = viewModel::setTvSupportsDolbyVision,
-                    onSelectHideCamStreams = viewModel::setHideCamStreams,
-                    onSelectAlwaysChooseSource = viewModel::setAlwaysChooseSource,
-                    onOpenCloud = { viewModel.navigateTo(HubRoute.Cloud) },
-                    onSelectThemeMode = viewModel::setThemeMode,
-                    onSelectHomeLayout = viewModel::setHomeLayout,
-                    onSelectAmbientScreensaver = viewModel::setAmbientScreensaverEnabled,
-                    onSelectAutoDayNightTheme = viewModel::setAutoDayNightTheme,
-                    onSelectHdrMode = viewModel::setHdrMode,
-                    detectedHdrLabel = detectedHdrMode.label,
-                    onSelectCinemaClarity = viewModel::setCinemaClarity,
-                    watchPartyRoomCode = watchPartyState.roomCode,
-                    onToggleWatchParty = {
-                        if (watchPartyState.isActive) viewModel.leaveWatchParty() else viewModel.hostWatchParty()
-                    },
-                    onOpenProfilePicker = { viewModel.navigateTo(HubRoute.Profiles) },
-                    onCreateProfile = { name, colorHex, isKids ->
-                        viewModel.createProfile(name, colorHex, isKids)
-                    },
-                    onToggleActiveKidsMode = { viewModel.toggleProfileKidsMode(activeProfile.id) },
-                    onSetActiveProfilePin = { pin -> viewModel.setProfilePin(activeProfile.id, pin) },
-                    onDeleteActiveProfile = { viewModel.deleteProfile(activeProfile.id) },
-                    onRecheckAddons = viewModel::checkAddonsHealth,
-                    onCheckForUpdate = { viewModel.checkForAppUpdate(forceRefresh = true) },
-                    onInstallUpdate = { viewModel.downloadAndInstallUpdate(context) }
+                SettingsRouteHost(
+                    viewModel = viewModel,
+                    context = context,
+                    settingsState = settingsState,
+                    detectedHdrMode = detectedHdrMode
                 )
             }
 
             HubRoute.Profiles -> {
-                HubProfileScreen(
-                    profiles = profiles,
-                    activeProfile = activeProfile,
-                    onSelectProfile = viewModel::switchProfile,
-                    onCreateProfile = { name, colorHex, isKids ->
-                        val created = viewModel.createProfile(name, colorHex, isKids)
-                        viewModel.switchProfile(created.id, null)
-                    },
-                    onClose = { viewModel.dismissProfilePickerOnLaunch() }
-                )
+                ProfilesRouteHost(viewModel = viewModel)
             }
 
             is HubRoute.Player -> {
-                key(current.session.request.url, current.session.activeSourceId) {
-                    renderPlayer(
-                        current.session,
-                        voiceOverlayVisible,
-                        pendingSceneSeekSec,
-                        externalSkipSegments,
-                        onlineSubtitles,
-                        isSearchingOnlineSubtitles,
-                        viewModel::consumePendingSceneSeek,
-                        { activeMovie, chapters -> launchVoice(activeMovie, chapters) },
-                        { posMs, durMs, ended ->
-                            viewModel.recordPlaybackProgress(current.session, posMs, durMs, ended)
-                            viewModel.onPlaybackProgressTick(current.session, posMs, durMs)
-                        },
-                        { source, posMs ->
-                            viewModel.switchPlaybackSource(source, posMs)
-                        },
-                        { exitOnFailure -> viewModel.playNextEpisode(current.session, exitOnFailure) },
-                        { viewModel.searchOnlineSubtitlesForActiveSession() },
-                        viewModel::downloadOnlineSubtitle,
-                        { audioLang, subLang, subsOff ->
-                            current.session.meta?.tmdbId?.let { tmdbId ->
-                                viewModel.saveShowTrackPreference(tmdbId, audioLang, subLang, subsOff)
-                            }
-                        },
-                        viewModel::setEngineHandoffProvider,
-                        { delaySec -> viewModel.saveSubtitleDelay(current.session, delaySec) },
-                        PlayerSuperpowersBindings(
-                            whatDidTheySayNonce = whatDidTheySayNonce,
-                            onRequestNextSrtCue = viewModel::findNextSrtCueForActiveSession,
-                            isTranslatingSubtitles = isTranslatingSubtitles,
-                            onTranslateSubtitles = viewModel::translateSubtitlesForActiveSession,
-                            aiChapters = aiChapters,
-                            isGeneratingAiChapters = isGeneratingAiChapters,
-                            onGenerateAiChapters = viewModel::generateAiChaptersForActiveSession,
-                            onAutoRescueMissingSubtitles = viewModel::autoRescueMissingSubtitles,
-                            preferredSubtitleLang = settingsState.credentials.preferredSubtitleLang,
-                            onLivePlayerBridgeChanged = viewModel::setLivePlayerBridge,
-                            onSearchOnlineSubtitlesForLang = { langCode ->
-                                viewModel.searchOnlineSubtitlesForActiveSession(langCode)
-                            },
-                            onUpNextVisible = {
-                                viewModel.warmUpNextEpisodeStream(current.session)
-                            }
-                        ),
-                        { viewModel.navigateBack() }
-                    )
-                }
-            }
-        }
-
-        // VoiceOverlay BackHandler composed AFTER PlayerScreen so Back always dismisses VoiceOverlay first
-        BackHandler(enabled = voiceOverlayVisible) {
-            viewModel.dismissVoice()
-        }
-
-        // Global Minimal Glass Voice Overlay (Listening, Disambiguation Strip, Recap & Scene Matches)
-        VoiceOverlay(
-            voiceState = voiceState,
-            amplitude = voiceAmplitude,
-            onStopListening = viewModel::stopVoiceCapture,
-            onRetryVoice = { viewModel.retryVoiceCapture() },
-            onDismiss = viewModel::dismissVoice,
-            onSelectCandidate = viewModel::selectDisambiguationCandidate,
-            onSelectScene = viewModel::selectSceneCandidate
-        )
-
-        // Subtle Top-Center Glass Toast
-        AnimatedVisibility(
-            visible = !toastMessage.isNullOrBlank(),
-            enter = fadeIn(),
-            exit = fadeOut(),
-            modifier = Modifier
-                .align(Alignment.TopCenter)
-                .padding(top = 26.dp)
-        ) {
-            Box(
-                modifier = Modifier
-                    .clip(RoundedCornerShape(999.dp))
-                    .background(HubTokens.GlassFillFocused)
-                    .border(1.dp, Color(0x77FFFFFF), RoundedCornerShape(999.dp))
-                    .padding(horizontal = 22.dp, vertical = 10.dp)
-            ) {
-                Text(
-                    text = toastMessage.orEmpty(),
-                    color = Color.White,
-                    fontSize = 14.sp,
-                    fontWeight = FontWeight.Medium
+                PlayerRouteHost(
+                    viewModel = viewModel,
+                    current = current,
+                    preferredSubtitleLang = settingsState.credentials.preferredSubtitleLang,
+                    onLaunchVoice = ::launchVoice,
+                    renderPlayer = renderPlayer
                 )
             }
         }
+
+        // Isolated leaf host for VoiceOverlay, voiceAmplitude (60Hz), voiceState, and speech fallback
+        VoiceOverlayHost(viewModel = viewModel)
+
+        // Isolated leaf host for Top-Center Glass Toast
+        ToastOverlayHost(
+            viewModel = viewModel,
+            modifier = Modifier
+                .align(Alignment.TopCenter)
+                .padding(top = 26.dp)
+        )
     }
+    }
+}
+
+@Composable
+private fun HomeRouteHost(
+    viewModel: HubViewModel,
+    context: Context,
+    homeListState: androidx.compose.foundation.lazy.LazyListState,
+    onLaunchVoice: () -> Unit,
+    onToggleWatchlistMeta: (MediaItemMeta) -> Unit
+) {
+    val homeState by viewModel.homeState.collectAsState()
+    val watchlist by viewModel.watchlist.collectAsState()
+    val radarItems by viewModel.radarItems.collectAsState()
+    val newEpisodeBadges by viewModel.newEpisodeBadges.collectAsState()
+    val surprisePick by viewModel.surprisePick.collectAsState()
+    val activeProfile by viewModel.activeProfile.collectAsState()
+    val rdAccountInfo by viewModel.rdAccountInfo.collectAsState()
+    val availableUpdate by viewModel.availableUpdate.collectAsState()
+    val updateDismissed by viewModel.updateDismissed.collectAsState()
+    val tasteDnaTitle by viewModel.tasteDnaTitle.collectAsState()
+    val tasteDnaItems by viewModel.tasteDnaItems.collectAsState()
+
+    HubHomeScreen(
+        state = homeState,
+        watchlist = watchlist,
+        radarItems = radarItems,
+        newEpisodeBadges = newEpisodeBadges,
+        surprisePick = surprisePick,
+        activeProfile = activeProfile,
+        rdAccountInfo = rdAccountInfo,
+        availableUpdate = availableUpdate,
+        updateDismissed = updateDismissed,
+        updateDownloadProgressFlow = viewModel.updateDownloadProgress,
+        tasteDnaTitle = tasteDnaTitle,
+        tasteDnaItems = tasteDnaItems,
+        listState = homeListState,
+        onNavigateSearch = { viewModel.navigateTo(HubRoute.Search) },
+        onNavigateCloud = { viewModel.navigateTo(HubRoute.Cloud) },
+        onNavigateSettings = { viewModel.navigateTo(HubRoute.Settings) },
+        onNavigateProfiles = { viewModel.navigateTo(HubRoute.Profiles) },
+        onOpenLibrary = { viewModel.navigateTo(HubRoute.Library) },
+        onDismissUpdateBanner = viewModel::dismissUpdateBanner,
+        onInstallUpdate = { viewModel.downloadAndInstallUpdate(context) },
+        onVoiceClick = onLaunchVoice,
+        onSurpriseMe = viewModel::pickSurprise,
+        onDismissSurprise = viewModel::dismissSurprisePick,
+        onRemoveRadarItem = viewModel::removeRadarItem,
+        onHeroDebouncedFocus = viewModel::updateHeroSpotlight,
+        onSelectProvider = viewModel::selectProvider,
+        onSelectProviderMediaType = viewModel::setProviderMediaType,
+        onOpenProviderGrid = viewModel::openProviderGrid,
+        onLoadMoreProviderPicks = viewModel::loadMoreProviderPicks,
+        onSmartPlay = { meta -> viewModel.smartPlay(meta) },
+        onOpenDetails = { meta -> viewModel.navigateTo(HubRoute.Detail(meta)) },
+        onResumeWatching = viewModel::resumeContinueWatching,
+        onDismissContinueWatching = { entry ->
+            viewModel.removeContinueWatching(entry.tmdbId, entry.mediaType)
+        },
+        onToggleWatchlist = onToggleWatchlistMeta,
+        onRemoveContinueWatching = viewModel::removeFromContinueWatching,
+        onMarkWatched = viewModel::markAsWatched,
+        onRefresh = viewModel::refreshHome
+    )
+}
+
+@Composable
+private fun LibraryRouteHost(
+    viewModel: HubViewModel,
+    onToggleWatchlistMeta: (MediaItemMeta) -> Unit
+) {
+    val homeState by viewModel.homeState.collectAsState()
+    val watchlist by viewModel.watchlist.collectAsState()
+    val watchedKeys by viewModel.watchedKeys.collectAsState()
+    val cloudState by viewModel.cloudState.collectAsState()
+
+    val libraryWatchlist = remember(watchlist) {
+        watchlist.map { item ->
+            MediaItemMeta(
+                tmdbId = item.tmdbId,
+                mediaType = item.mediaType,
+                title = item.title,
+                year = item.year?.toIntOrNull(),
+                posterPath = item.posterPath
+            )
+        }
+    }
+    val libraryContinueWatching = remember(homeState.continueWatching) {
+        homeState.continueWatching.map { entry ->
+            MediaItemMeta(
+                tmdbId = entry.tmdbId,
+                imdbId = entry.imdbId,
+                mediaType = entry.mediaType,
+                title = entry.title,
+                posterPath = entry.posterPath,
+                backdropPath = entry.backdropPath
+            )
+        }
+    }
+    val libraryInCloudKeys = remember(libraryWatchlist, libraryContinueWatching, cloudState.torrents) {
+        matchMediaItemsInCloud(libraryWatchlist + libraryContinueWatching, cloudState.torrents)
+    }
+
+    HubLibraryScreen(
+        watchlist = libraryWatchlist,
+        continueWatching = libraryContinueWatching,
+        inCloudKeys = libraryInCloudKeys,
+        watchedKeys = watchedKeys,
+        onOpenItem = { meta -> viewModel.navigateTo(HubRoute.Detail(meta)) },
+        onPlayItem = { meta -> viewModel.smartPlay(meta) },
+        onToggleWatchlist = onToggleWatchlistMeta,
+        onRemoveContinueWatching = viewModel::removeFromContinueWatching,
+        onMarkWatched = viewModel::markAsWatched,
+        onBack = { viewModel.navigateBack() }
+    )
+}
+
+@Composable
+private fun SearchRouteHost(
+    viewModel: HubViewModel,
+    searchGridState: androidx.compose.foundation.lazy.grid.LazyGridState,
+    onLaunchVoice: () -> Unit
+) {
+    val searchState by viewModel.searchState.collectAsState()
+    val activeBrowseHeading by viewModel.activeBrowseHeading.collectAsState()
+
+    HubSearchScreen(
+        state = searchState,
+        gridState = searchGridState,
+        initialType = searchState.selectedType,
+        onTypeChanged = viewModel::setSearchMediaType,
+        onBack = { viewModel.navigateBack() },
+        onQueryChange = viewModel::searchManual,
+        onSubmitSearch = viewModel::submitSearch,
+        onClearQuery = viewModel::clearSearch,
+        onSelectQuickChip = viewModel::searchQuickChip,
+        onOpenDetails = { meta -> viewModel.navigateTo(HubRoute.Detail(meta)) },
+        onVoiceClick = onLaunchVoice,
+        onBrowseByGenre = viewModel::browseByGenre,
+        onBrowseByProvider = viewModel::browseByProviderInSearch,
+        activeBrowseHeading = activeBrowseHeading
+    )
+}
+
+@Composable
+private fun DetailRouteHost(
+    viewModel: HubViewModel,
+    current: HubRoute.Detail,
+    settingsState: HubSettingsUiState,
+    detectedHdrMode: HdrMode
+) {
+    val detailState by viewModel.detailState.collectAsState()
+    val measuredWifiMbps by viewModel.measuredWifiMbps.collectAsState()
+    val collectionInfo by viewModel.collectionInfo.collectAsState()
+
+    HubDetailScreen(
+        state = detailState,
+        lanServerUrl = settingsState.lanServerUrl,
+        lanServerError = settingsState.lanServerError,
+        tvSupportsDolbyVision = DisplayCapabilities.resolveDolbyVisionSupport(
+            HdrMode.fromKey(settingsState.credentials.hdrMode),
+            detectedHdrMode
+        ),
+        hasOpenAiKey = settingsState.credentials.hasOpenAiKey,
+        hasConfiguredAddons = settingsState.credentials.scraperBaseUrls.isNotEmpty(),
+        hasHomeCacheServer = settingsState.credentials.homeCacheServerUrl.isNotBlank(),
+        measuredWifiMbps = measuredWifiMbps,
+        focusSourcesOnOpen = current.focusSourcesOnOpen,
+        collectionInfo = collectionInfo,
+        onBack = { viewModel.navigateBack() },
+        onSmartPlay = { meta, s, e, epTitle -> viewModel.smartPlay(meta, s, e, epTitle) },
+        onCancelSmartPlay = viewModel::cancelSmartPlay,
+        onPlayStream = { meta, ranked, s, e, epTitle ->
+            viewModel.playManualStream(meta, ranked, s, e, epTitle)
+        },
+        onOrderUncachedStream = viewModel::orderUncachedStream,
+        onPreloadToHomeServer = { viewModel.preloadBestToHomeServer(current.meta) },
+        onToggleWatchlist = viewModel::toggleWatchlist,
+        onToggleRadar = viewModel::toggleQualityRadar,
+        onRequestRecap = viewModel::requestRecap,
+        onDismissRecap = viewModel::dismissRecap,
+        onRequestExplainEnding = viewModel::requestExplainEnding,
+        onDismissExplainEnding = viewModel::dismissExplainEnding,
+        onEnsureLanServer = viewModel::startLanConfigServer,
+        onSelectSeason = viewModel::selectSeason,
+        onSelectEpisode = viewModel::selectEpisode,
+        onOpenPersonCredits = viewModel::openPersonCredits,
+        onHideFromDiscovery = viewModel::hideFromDiscovery,
+        onOpenSimilar = { sim -> viewModel.navigateTo(HubRoute.Detail(sim)) },
+        onPlayFocused = { focused ->
+            val activeEp = if (detailState.meta?.isTv == true) detailState.selectedEpisode else null
+            viewModel.onPlayButtonFocused(
+                focused,
+                detailState.meta ?: current.meta,
+                activeEp?.seasonNumber,
+                activeEp?.episodeNumber
+            )
+        }
+    )
+}
+
+@Composable
+private fun CloudRouteHost(
+    viewModel: HubViewModel,
+    settingsState: HubSettingsUiState
+) {
+    val cloudState by viewModel.cloudState.collectAsState()
+
+    RdCloudScreen(
+        state = cloudState,
+        lanServerUrl = settingsState.lanServerUrl,
+        lanServerError = settingsState.lanServerError,
+        onBack = { viewModel.navigateBack() },
+        onRefresh = { viewModel.refreshCloudTorrents(silent = false) },
+        onEnsureLanServer = viewModel::startLanConfigServer,
+        onPlayTorrent = viewModel::playRdTorrent,
+        onOpenTorrentFiles = viewModel::loadTorrentDetails,
+        onPlayTorrentFile = viewModel::playTorrentFile,
+        onDismissTorrentDetails = viewModel::dismissTorrentDetails,
+        onDeleteTorrent = viewModel::deleteRdTorrent
+    )
+}
+
+@Composable
+private fun SettingsRouteHost(
+    viewModel: HubViewModel,
+    context: Context,
+    settingsState: HubSettingsUiState,
+    detectedHdrMode: HdrMode
+) {
+    val profiles by viewModel.profiles.collectAsState()
+    val activeProfile by viewModel.activeProfile.collectAsState()
+    val rdAccountInfo by viewModel.rdAccountInfo.collectAsState()
+    val addonHealth by viewModel.addonHealth.collectAsState()
+    val isCheckingAddons by viewModel.isCheckingAddons.collectAsState()
+    val availableUpdate by viewModel.availableUpdate.collectAsState()
+    val isCheckingUpdate by viewModel.isCheckingUpdate.collectAsState()
+    val updateDownloadProgress by viewModel.updateDownloadProgress.collectAsState()
+    val openAiKeyTestStatus by viewModel.openAiKeyTestStatus.collectAsState()
+    val isTestingOpenAiKey by viewModel.isTestingOpenAiKey.collectAsState()
+    val measuredWifiMbps by viewModel.measuredWifiMbps.collectAsState()
+    val isTestingWifiSpeed by viewModel.isTestingWifiSpeed.collectAsState()
+    val watchPartyState by viewModel.watchPartyState.collectAsState()
+
+    HubSettingsScreen(
+        state = settingsState,
+        profiles = profiles,
+        activeProfile = activeProfile,
+        rdAccountInfo = rdAccountInfo,
+        addonHealth = addonHealth,
+        isCheckingAddons = isCheckingAddons,
+        currentAppVersion = viewModel.currentAppVersion,
+        availableUpdate = availableUpdate,
+        isCheckingUpdate = isCheckingUpdate,
+        updateDownloadProgress = updateDownloadProgress,
+        openAiKeyTestStatus = openAiKeyTestStatus,
+        isTestingOpenAiKey = isTestingOpenAiKey,
+        measuredWifiMbps = measuredWifiMbps,
+        isTestingWifiSpeed = isTestingWifiSpeed,
+        onTestWifiSpeed = viewModel::testWifiSpeed,
+        onBack = { viewModel.navigateBack() },
+        onStartLanServer = viewModel::startLanConfigServer,
+        onStopLanServer = viewModel::stopLanConfigServer,
+        onTestOpenAiKey = viewModel::testOpenAiKey,
+        onStartRdAuth = viewModel::startRdDeviceAuth,
+        onDisconnectRd = viewModel::disconnectRd,
+        onStartTraktAuth = viewModel::startTraktDeviceAuth,
+        onDisconnectTrakt = viewModel::disconnectTrakt,
+        onSelectRegion = viewModel::setWatchRegion,
+        onSelectSubtitleLang = viewModel::setPreferredSubtitleLang,
+        onSelectAudioLang = viewModel::setPreferredAudioLang,
+        onSelectDolbyVision = viewModel::setTvSupportsDolbyVision,
+        onSelectHideCamStreams = viewModel::setHideCamStreams,
+        onSelectAlwaysChooseSource = viewModel::setAlwaysChooseSource,
+        onOpenCloud = { viewModel.navigateTo(HubRoute.Cloud) },
+        onSelectThemeMode = viewModel::setThemeMode,
+        onSelectHomeLayout = viewModel::setHomeLayout,
+        onSelectAmbientScreensaver = viewModel::setAmbientScreensaverEnabled,
+        onSelectAutoDayNightTheme = viewModel::setAutoDayNightTheme,
+        onSelectHdrMode = viewModel::setHdrMode,
+        detectedHdrLabel = detectedHdrMode.label,
+        onSelectCinemaClarity = viewModel::setCinemaClarity,
+        watchPartyRoomCode = watchPartyState.roomCode,
+        onToggleWatchParty = {
+            if (watchPartyState.isActive) viewModel.leaveWatchParty() else viewModel.hostWatchParty()
+        },
+        onOpenProfilePicker = { viewModel.navigateTo(HubRoute.Profiles) },
+        onCreateProfile = { name, colorHex, isKids ->
+            viewModel.createProfile(name, colorHex, isKids)
+        },
+        onToggleActiveKidsMode = { viewModel.toggleProfileKidsMode(activeProfile.id) },
+        onSetActiveProfilePin = { pin -> viewModel.setProfilePin(activeProfile.id, pin) },
+        onDeleteActiveProfile = { viewModel.deleteProfile(activeProfile.id) },
+        onRecheckAddons = viewModel::checkAddonsHealth,
+        onCheckForUpdate = { viewModel.checkForAppUpdate(forceRefresh = true) },
+        onInstallUpdate = { viewModel.downloadAndInstallUpdate(context) }
+    )
+}
+
+@Composable
+private fun ProfilesRouteHost(viewModel: HubViewModel) {
+    val profiles by viewModel.profiles.collectAsState()
+    val activeProfile by viewModel.activeProfile.collectAsState()
+
+    HubProfileScreen(
+        profiles = profiles,
+        activeProfile = activeProfile,
+        onSelectProfile = viewModel::switchProfile,
+        onCreateProfile = { name, colorHex, isKids ->
+            val created = viewModel.createProfile(name, colorHex, isKids)
+            viewModel.switchProfile(created.id, null)
+        },
+        onClose = { viewModel.dismissProfilePickerOnLaunch() }
+    )
+}
+
+@Composable
+private fun PlayerRouteHost(
+    viewModel: HubViewModel,
+    current: HubRoute.Player,
+    preferredSubtitleLang: String,
+    onLaunchVoice: (ActiveMovieContext?, List<MediaChapter>) -> Unit,
+    renderPlayer: @Composable (
+        session: HubPlaybackSession,
+        voiceOverlayVisible: Boolean,
+        pendingSceneSeekSec: Double?,
+        externalSkipSegments: List<SkippableSegment>,
+        onlineSubtitles: List<OnlineSubtitleOption>,
+        isSearchingOnlineSubtitles: Boolean,
+        onConsumeSceneSeek: () -> Unit,
+        onVoiceFromPlayer: (ActiveMovieContext?, List<MediaChapter>) -> Unit,
+        onProgressSnapshot: (positionMs: Long, durationMs: Long, ended: Boolean) -> Unit,
+        onSwitchSource: (SwitchableSource, Long) -> Unit,
+        onPlayNextEpisode: (exitOnFailure: Boolean) -> Unit,
+        onSearchOnlineSubtitles: () -> Unit,
+        onSelectOnlineSubtitle: (OnlineSubtitleOption, onLoaded: (uri: String, label: String, lang: String?) -> Unit) -> Unit,
+        onUserTrackChoiceChanged: (audioLang: String?, subLang: String?, subsOff: Boolean) -> Unit,
+        onEngineHandoffProvider: ((() -> EngineHandoff)?) -> Unit,
+        onSubDelayChanged: (Double) -> Unit,
+        superpowers: PlayerSuperpowersBindings,
+        onExitPlayer: () -> Unit
+    ) -> Unit
+) {
+    val voiceOverlayVisible by remember(viewModel) {
+        viewModel.voiceState
+            .map { it != VoiceSessionState.Idle }
+            .distinctUntilChanged()
+    }.collectAsState(initial = viewModel.voiceState.value != VoiceSessionState.Idle)
+    val pendingSceneSeekSec by viewModel.pendingSceneSeekSec.collectAsState()
+    val externalSkipSegments by viewModel.externalSkipSegments.collectAsState()
+    val onlineSubtitles by viewModel.onlineSubtitles.collectAsState()
+    val isSearchingOnlineSubtitles by viewModel.isSearchingOnlineSubtitles.collectAsState()
+    val whatDidTheySayNonce by viewModel.whatDidTheySayNonce.collectAsState()
+    val isTranslatingSubtitles by viewModel.isTranslatingSubtitles.collectAsState()
+    val aiChapters by viewModel.aiChapters.collectAsState()
+    val isGeneratingAiChapters by viewModel.isGeneratingAiChapters.collectAsState()
+
+    key(current.session.request.url, current.session.activeSourceId) {
+        renderPlayer(
+            current.session,
+            voiceOverlayVisible,
+            pendingSceneSeekSec,
+            externalSkipSegments,
+            onlineSubtitles,
+            isSearchingOnlineSubtitles,
+            viewModel::consumePendingSceneSeek,
+            { activeMovie, chapters -> onLaunchVoice(activeMovie, chapters) },
+            { posMs, durMs, ended ->
+                viewModel.recordPlaybackProgress(current.session, posMs, durMs, ended)
+                viewModel.onPlaybackProgressTick(current.session, posMs, durMs)
+            },
+            { source, posMs ->
+                viewModel.switchPlaybackSource(source, posMs)
+            },
+            { exitOnFailure -> viewModel.playNextEpisode(current.session, exitOnFailure) },
+            { viewModel.searchOnlineSubtitlesForActiveSession() },
+            viewModel::downloadOnlineSubtitle,
+            { audioLang, subLang, subsOff ->
+                current.session.meta?.tmdbId?.let { tmdbId ->
+                    viewModel.saveShowTrackPreference(tmdbId, audioLang, subLang, subsOff)
+                }
+            },
+            viewModel::setEngineHandoffProvider,
+            { delaySec -> viewModel.saveSubtitleDelay(current.session, delaySec) },
+            PlayerSuperpowersBindings(
+                whatDidTheySayNonce = whatDidTheySayNonce,
+                onRequestNextSrtCue = viewModel::findNextSrtCueForActiveSession,
+                isTranslatingSubtitles = isTranslatingSubtitles,
+                onTranslateSubtitles = viewModel::translateSubtitlesForActiveSession,
+                aiChapters = aiChapters,
+                isGeneratingAiChapters = isGeneratingAiChapters,
+                onGenerateAiChapters = viewModel::generateAiChaptersForActiveSession,
+                onAutoRescueMissingSubtitles = viewModel::autoRescueMissingSubtitles,
+                preferredSubtitleLang = preferredSubtitleLang,
+                onLivePlayerBridgeChanged = viewModel::setLivePlayerBridge,
+                onSearchOnlineSubtitlesForLang = { langCode ->
+                    viewModel.searchOnlineSubtitlesForActiveSession(langCode)
+                },
+                onUpNextVisible = {
+                    viewModel.warmUpNextEpisodeStream(current.session)
+                }
+            ),
+            { viewModel.navigateBack() }
+        )
+    }
+}
+
+/**
+ * Isolated leaf composable for high-frequency voice state & mic amplitude updates
+ * so 30-60Hz waveform ticks never recompose [GlassHubNavHost] or any active screen.
+ */
+@Composable
+private fun VoiceOverlayHost(viewModel: HubViewModel) {
+    val voiceState by viewModel.voiceState.collectAsState()
+    val voiceAmplitude by viewModel.voiceAmplitude.collectAsState()
+    val speechFallbackNonce by viewModel.speechFallbackNonce.collectAsState()
+
+    val speechFallbackLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.StartActivityForResult()
+    ) { result ->
+        if (result.resultCode == Activity.RESULT_OK) {
+            val matches = result.data?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)
+            val transcript = matches?.firstOrNull().orEmpty()
+            if (transcript.isNotBlank()) {
+                viewModel.handleFallbackSpeechTranscript(transcript)
+            } else {
+                viewModel.dismissVoice()
+            }
+        } else {
+            viewModel.dismissVoice()
+        }
+    }
+
+    LaunchedEffect(speechFallbackNonce) {
+        if (speechFallbackNonce > 0) {
+            val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+                putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+                putExtra(RecognizerIntent.EXTRA_PROMPT, "Ask GlassPlayer...")
+            }
+            runCatching { speechFallbackLauncher.launch(intent) }
+                .onFailure {
+                    viewModel.showToast("Voice recognition unavailable on this device")
+                    viewModel.dismissVoice()
+                }
+        }
+    }
+
+    // VoiceOverlay BackHandler composed AFTER PlayerScreen so Back always dismisses VoiceOverlay first
+    BackHandler(enabled = voiceState != VoiceSessionState.Idle) {
+        viewModel.dismissVoice()
+    }
+
+    // Global Minimal Glass Voice Overlay (Listening, Disambiguation Strip, Recap & Scene Matches)
+    VoiceOverlay(
+        voiceState = voiceState,
+        amplitude = voiceAmplitude,
+        onStopListening = viewModel::stopVoiceCapture,
+        onRetryVoice = { viewModel.retryVoiceCapture() },
+        onDismiss = viewModel::dismissVoice,
+        onSelectCandidate = viewModel::selectDisambiguationCandidate,
+        onSelectScene = viewModel::selectSceneCandidate
+    )
+}
+
+/**
+ * Isolated leaf composable for transient glass toast messages so toast show/hide
+ * never recomposes [GlassHubNavHost] or any active screen.
+ */
+@Composable
+private fun ToastOverlayHost(
+    viewModel: HubViewModel,
+    modifier: Modifier = Modifier
+) {
+    val toastMessage by viewModel.toastMessage.collectAsState()
+
+    AnimatedVisibility(
+        visible = !toastMessage.isNullOrBlank(),
+        enter = fadeIn(),
+        exit = fadeOut(),
+        modifier = modifier
+    ) {
+        Box(
+            modifier = Modifier
+                .clip(RoundedCornerShape(999.dp))
+                .background(HubTokens.GlassFillFocused)
+                .border(1.dp, Color(0x77FFFFFF), RoundedCornerShape(999.dp))
+                .padding(horizontal = 22.dp, vertical = 10.dp)
+        ) {
+            Text(
+                text = toastMessage.orEmpty(),
+                color = Color.White,
+                fontSize = 14.sp,
+                fontWeight = FontWeight.Medium
+            )
+        }
     }
 }

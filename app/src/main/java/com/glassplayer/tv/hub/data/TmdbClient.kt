@@ -342,17 +342,6 @@ class TmdbClient(
             .map { it.meta }
     }
 
-    suspend fun getTvShowSeasonCount(
-        tvTmdbId: Int,
-        watchRegion: String = "US"
-    ): Int = withContext(Dispatchers.IO) {
-        if (tvTmdbId <= 0 || !hasApiKey()) return@withContext 0
-        runCatching {
-            // Lightweight base /tv/{id} (~4 KB) instead of full tvDetails() (~250 KB)
-            getJson("/tv/$tvTmdbId").optInt("number_of_seasons", 0).coerceAtLeast(0)
-        }.getOrDefault(0)
-    }
-
     suspend fun seasonEpisodes(
         tvTmdbId: Int,
         seasonNumber: Int

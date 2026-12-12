@@ -894,15 +894,6 @@ class HubViewModel(context: Context) {
         return true
     }
 
-    fun setProfileRdKey(profileId: String, key: String?) {
-        keyStore.setProfileRdApiKey(profileId, key)
-        realDebridClient.clearAllCaches()
-        _profiles.value = profileStore.getProfiles()
-        _activeProfile.value = profileStore.getActiveProfile()
-        refreshCredentials()
-        showToast(if (key.isNullOrBlank()) "Using Household Real-Debrid key" else "Saved personal Real-Debrid key")
-    }
-
     fun deleteProfile(profileId: String, currentPin: String? = null): Boolean {
         val target = profileStore.getProfiles().firstOrNull { it.id == profileId }
         if (target != null && target.hasPin && (target.isKids || currentPin != null)) {
@@ -2711,7 +2702,9 @@ class HubViewModel(context: Context) {
         onFailure: (() -> Unit)? = null
     ) {
         val creds = keyStore.getCredentials()
-        if (!creds.hasRdAuth) {
+        val homeCacheBaseUrl = HomeCacheClient.normalizeServerUrl(creds.homeCacheServerUrl)
+        val checkLocalCache = homeCacheBaseUrl.isNotEmpty() && !meta.isTv && meta.tmdbId > 0
+        if (!creds.hasRdAuth && !checkLocalCache) {
             showToast("Connect Real-Debrid in Settings to stream")
             navigateTo(HubRoute.Settings)
             return
@@ -2736,12 +2729,73 @@ class HubViewModel(context: Context) {
             _detailState.update {
                 it.copy(
                     isResolvingStream = true,
-                    resolvingStatus = "Finding best $hdrLabel stream...",
+                    resolvingStatus = if (checkLocalCache) "Checking Local Cache..." else "Finding best $hdrLabel stream...",
                     errorMessage = null
                 )
             }
-            showToast("Finding best $hdrLabel stream for ${meta.title}...")
+            if (!checkLocalCache) {
+                showToast("Finding best $hdrLabel stream for ${meta.title}...")
+            }
             try {
+                if (checkLocalCache) {
+                    val cachedStreamUrl = try {
+                        withTimeoutOrNull(HOME_CACHE_LOOKUP_TIMEOUT_MS) {
+                            homeCacheClient.findReadyStreamUrl(homeCacheBaseUrl, meta.tmdbId)
+                        }
+                    } catch (ce: CancellationException) {
+                        throw ce
+                    } catch (_: Throwable) {
+                        null
+                    }
+                    if (!cachedStreamUrl.isNullOrBlank()) {
+                        val localStream = ScraperStream(
+                            infoHash = "local-cache-${meta.tmdbId}",
+                            title = "$LOCAL_CACHE_SOURCE_LABEL · ${meta.title}",
+                            source = LOCAL_CACHE_SOURCE_LABEL,
+                            directUrl = cachedStreamUrl
+                        )
+                        val localRanked = RankedStream(
+                            stream = localStream,
+                            score = Int.MAX_VALUE,
+                            badges = listOf(LOCAL_CACHE_SOURCE_LABEL)
+                        )
+                        val localResolved = ResolvedStreamResult(
+                            rankedStream = localRanked,
+                            unrestrictedLink = RdUnrestrictedLink(
+                                id = "local-cache-${meta.tmdbId}",
+                                filename = meta.title,
+                                downloadUrl = cachedStreamUrl
+                            )
+                        )
+                        val existingRanked = _detailState.value
+                            .takeIf { it.meta?.tmdbId == meta.tmdbId }
+                            ?.rankedStreams
+                            .orEmpty()
+                        showToast("Playing from $LOCAL_CACHE_SOURCE_LABEL")
+                        resolveAndLaunch(
+                            meta = meta,
+                            candidates = listOf(localRanked),
+                            allRankedForSwitching = listOf(localRanked) + existingRanked,
+                            season = null,
+                            episode = null,
+                            episodeTitle = null,
+                            pendingSceneQuery = pendingSceneQuery,
+                            preResolvedStream = localResolved
+                        )
+                        return@launch
+                    }
+                    if (!creds.hasRdAuth) {
+                        _detailState.update { it.copy(isResolvingStream = false, resolvingStatus = null) }
+                        showToast("Connect Real-Debrid in Settings to stream")
+                        navigateTo(HubRoute.Settings)
+                        return@launch
+                    }
+                    _detailState.update {
+                        it.copy(resolvingStatus = "Finding best $hdrLabel stream...")
+                    }
+                    showToast("Finding best $hdrLabel stream for ${meta.title}...")
+                }
+
                 val resolvedMeta = ensureImdbId(meta)
                 val imdbId = resolvedMeta.imdbId
                     ?: throw IllegalStateException("No IMDb ID found for ${resolvedMeta.title}")
@@ -3376,11 +3430,25 @@ class HubViewModel(context: Context) {
         resolveJob = scope.launch {
             showToast("Switching to ${source.qualityBadge} ${source.label.take(28)}...")
             try {
-                val resolved = realDebridClient.resolveBestCachedStream(
-                    rankedStreams = listOf(targetRanked),
-                    season = currentSession.season,
-                    episode = currentSession.episode
-                )
+                val localDirectUrl = targetRanked.stream.directUrl?.takeIf {
+                    targetRanked.stream.source == LOCAL_CACHE_SOURCE_LABEL && it.isNotBlank()
+                }
+                val resolved = if (localDirectUrl != null) {
+                    ResolvedStreamResult(
+                        rankedStream = targetRanked,
+                        unrestrictedLink = RdUnrestrictedLink(
+                            id = targetRanked.stream.infoHash,
+                            filename = currentSession.request.title,
+                            downloadUrl = localDirectUrl
+                        )
+                    )
+                } else {
+                    realDebridClient.resolveBestCachedStream(
+                        rankedStreams = listOf(targetRanked),
+                        season = currentSession.season,
+                        episode = currentSession.episode
+                    )
+                }
                 // Read live playback state AFTER stream resolution completes so position/speed/subDelay never jump backward
                 val liveHandoff = engineHandoffProvider?.invoke()
                 val livePositionMs = (liveHandoff?.positionMs ?: currentPositionMs).coerceAtLeast(0L)
@@ -5361,6 +5429,15 @@ class HubViewModel(context: Context) {
 
     private fun RankedStream.toSwitchableSource(tvSupportsDv: Boolean): SwitchableSource {
         val s = stream
+        if (s.source == LOCAL_CACHE_SOURCE_LABEL) {
+            return SwitchableSource(
+                id = rankedSourceId(this),
+                label = LOCAL_CACHE_SOURCE_LABEL,
+                qualityBadge = "LAN",
+                sizeBadge = "",
+                audioBadge = ""
+            )
+        }
         val (headline, secondary) = StreamRanker.formatStreamHeadline(this, tvSupportsDv)
         val quality = listOfNotNull(
             s.resolution?.uppercase(),
@@ -5466,6 +5543,8 @@ class HubViewModel(context: Context) {
         private const val WARMED_SUBTITLE_TTL_MS = 5L * 60L * 1000L // 5 minutes
         private const val WARMED_STREAM_TTL_MS = 4L * 60L * 1000L // 4 minutes
         private const val PLAY_FOCUS_DWELL_MS = 800L
+        private const val HOME_CACHE_LOOKUP_TIMEOUT_MS = 1_500L
+        private const val LOCAL_CACHE_SOURCE_LABEL = "Local Cache"
     }
 }
 

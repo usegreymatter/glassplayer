@@ -59,6 +59,7 @@ import com.glassplayer.tv.hub.data.WatchProgressEntry
 import com.glassplayer.tv.hub.data.WatchlistItem
 import com.glassplayer.tv.hub.data.tmdbImageUrl
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
 import java.util.Locale
 
@@ -74,6 +75,7 @@ fun HubHomeScreen(
     availableUpdate: AppUpdateInfo? = null,
     updateDismissed: Boolean = false,
     updateDownloadProgress: Int? = null,
+    updateDownloadProgressFlow: StateFlow<Int?>? = null,
     tasteDnaTitle: String? = null,
     tasteDnaItems: List<MediaItemMeta> = emptyList(),
     listState: LazyListState = rememberLazyListState(),
@@ -132,11 +134,15 @@ fun HubHomeScreen(
     var lastInteractionMs by remember { mutableLongStateOf(System.currentTimeMillis()) }
     var screensaverActive by remember { mutableStateOf(false) }
 
-    val screensaverItems = remember(watchlist, state.trendingMovies, state.trendingShows) {
-        val wlMeta = watchlist.mapNotNull { w ->
-            state.trendingMovies.firstOrNull { it.tmdbId == w.tmdbId }
-                ?: state.trendingShows.firstOrNull { it.tmdbId == w.tmdbId }
+    val trendingById = remember(state.trendingMovies, state.trendingShows) {
+        buildMap<Int, MediaItemMeta>(state.trendingMovies.size + state.trendingShows.size) {
+            state.trendingMovies.forEach { putIfAbsent(it.tmdbId, it) }
+            state.trendingShows.forEach { putIfAbsent(it.tmdbId, it) }
         }
+    }
+
+    val screensaverItems = remember(watchlist, state.trendingMovies, state.trendingShows, trendingById) {
+        val wlMeta = watchlist.mapNotNull { w -> trendingById[w.tmdbId] }
         (wlMeta + state.trendingMovies + state.trendingShows)
             .filter { !it.backdropPath.isNullOrBlank() }
             .distinctBy { it.tmdbId }
@@ -264,6 +270,7 @@ fun HubHomeScreen(
                 availableUpdate = availableUpdate,
                 updateDismissed = updateDismissed,
                 updateDownloadProgress = updateDownloadProgress,
+                updateDownloadProgressFlow = updateDownloadProgressFlow,
                 hasUsedLongPress = hasUsedLongPress,
                 topNavFocus = topNavFocus,
                 onNavigateSearch = onNavigateSearch,
@@ -334,30 +341,14 @@ fun HubHomeScreen(
                                 fontWeight = FontWeight.SemiBold
                             )
                         }
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            val isDownloading = updateDownloadProgress != null
-                            HubGlassPill(
-                                label = if (isDownloading) {
-                                    "Downloading ${updateDownloadProgress}%"
-                                } else {
-                                    "Update Now"
-                                },
-                                icon = Icons.Rounded.Download,
-                                accentBorder = successColor.copy(alpha = 0.7f),
-                                onClick = {
-                                    if (!isDownloading) {
-                                        onInstallUpdate?.invoke() ?: onNavigateSettings()
-                                    }
-                                }
-                            )
-                            if (!isDownloading) {
-                                HubGlassPill(
-                                    label = "Dismiss",
-                                    icon = Icons.Rounded.Close,
-                                    onClick = onDismissUpdateBanner
-                                )
-                            }
-                        }
+                        HomeUpdateBannerActions(
+                            updateDownloadProgress = updateDownloadProgress,
+                            updateDownloadProgressFlow = updateDownloadProgressFlow,
+                            successColor = successColor,
+                            onInstallUpdate = onInstallUpdate,
+                            onNavigateSettings = onNavigateSettings,
+                            onDismissUpdateBanner = onDismissUpdateBanner
+                        )
                     }
                 }
             }
@@ -668,14 +659,8 @@ fun HubHomeScreen(
                                     pendingHero = meta
                                     val nextWl = filteredWatchlist.getOrNull(index + 1)
                                     val prevWl = filteredWatchlist.getOrNull(index - 1)
-                                    val nextBackdrop = nextWl?.let { w ->
-                                        state.trendingMovies.firstOrNull { it.tmdbId == w.tmdbId }?.backdropUrl("w780")
-                                            ?: state.trendingShows.firstOrNull { it.tmdbId == w.tmdbId }?.backdropUrl("w780")
-                                    }
-                                    val prevBackdrop = prevWl?.let { w ->
-                                        state.trendingMovies.firstOrNull { it.tmdbId == w.tmdbId }?.backdropUrl("w780")
-                                            ?: state.trendingShows.firstOrNull { it.tmdbId == w.tmdbId }?.backdropUrl("w780")
-                                    }
+                                    val nextBackdrop = nextWl?.let { w -> trendingById[w.tmdbId]?.backdropUrl("w780") }
+                                    val prevBackdrop = prevWl?.let { w -> trendingById[w.tmdbId]?.backdropUrl("w780") }
                                     prefetchBackdrop(context, nextBackdrop)
                                     prefetchBackdrop(context, prevBackdrop)
                                 }
@@ -1810,6 +1795,50 @@ private fun MediaPosterRail(
                     )
                 }
             }
+        }
+    }
+}
+
+/**
+ * Isolated leaf composable for APK download progress in the Home update banner so
+ * download progress ticks never recompose [HubHomeScreen] or its [LazyColumn].
+ */
+@Composable
+private fun HomeUpdateBannerActions(
+    updateDownloadProgress: Int?,
+    updateDownloadProgressFlow: StateFlow<Int?>?,
+    successColor: Color,
+    onInstallUpdate: (() -> Unit)?,
+    onNavigateSettings: () -> Unit,
+    onDismissUpdateBanner: () -> Unit
+) {
+    val progress = if (updateDownloadProgressFlow != null) {
+        updateDownloadProgressFlow.collectAsState().value
+    } else {
+        updateDownloadProgress
+    }
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        val isDownloading = progress != null
+        HubGlassPill(
+            label = if (isDownloading) {
+                "Downloading ${progress}%"
+            } else {
+                "Update Now"
+            },
+            icon = Icons.Rounded.Download,
+            accentBorder = successColor.copy(alpha = 0.7f),
+            onClick = {
+                if (!isDownloading) {
+                    onInstallUpdate?.invoke() ?: onNavigateSettings()
+                }
+            }
+        )
+        if (!isDownloading) {
+            HubGlassPill(
+                label = "Dismiss",
+                icon = Icons.Rounded.Close,
+                onClick = onDismissUpdateBanner
+            )
         }
     }
 }

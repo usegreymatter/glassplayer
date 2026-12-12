@@ -138,10 +138,6 @@ class PlayerPrefs(context: Context) {
         prefs.edit().putInt(audioDelayKey(outputKey), clamped).apply()
     }
 
-    fun clearAudioDelayForOutput(outputKey: String) {
-        prefs.edit().remove(audioDelayKey(outputKey)).apply()
-    }
-
     private fun audioDelayKey(outputKey: String): String =
         "$KEY_AUDIO_DELAY_PREFIX${outputKey.trim()}"
 

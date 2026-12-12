@@ -179,10 +179,6 @@ fun hubThemePalette(mode: HubThemeMode): HubThemePalette = when (mode) {
     )
 }
 
-fun hubCanvasColor(mode: HubThemeMode): Color = hubThemePalette(mode).canvas
-
-fun hubSurfaceColor(mode: HubThemeMode): Color = hubThemePalette(mode).surface
-
 fun resolveEffectiveThemeMode(
     selected: HubThemeMode,
     autoDayNight: Boolean,

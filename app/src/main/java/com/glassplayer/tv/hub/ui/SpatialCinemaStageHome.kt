@@ -54,6 +54,7 @@ import com.glassplayer.tv.hub.data.WatchProgressEntry
 import com.glassplayer.tv.hub.data.WatchlistItem
 import com.glassplayer.tv.hub.data.tmdbImageUrl
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
 import java.util.Locale
 
@@ -99,6 +100,7 @@ internal fun BoxScope.SpatialCinemaStageHome(
     availableUpdate: AppUpdateInfo?,
     updateDismissed: Boolean,
     updateDownloadProgress: Int?,
+    updateDownloadProgressFlow: StateFlow<Int?>? = null,
     hasUsedLongPress: Boolean,
     topNavFocus: FocusRequester,
     onNavigateSearch: () -> Unit,
@@ -140,6 +142,13 @@ internal fun BoxScope.SpatialCinemaStageHome(
     val firstCardFocus = remember { FocusRequester() }
     var focusCarouselNonce by remember { mutableIntStateOf(0) }
 
+    val trendingById = remember(state.trendingMovies, state.trendingShows) {
+        buildMap<Int, MediaItemMeta>(state.trendingMovies.size + state.trendingShows.size) {
+            state.trendingMovies.forEach { putIfAbsent(it.tmdbId, it) }
+            state.trendingShows.forEach { putIfAbsent(it.tmdbId, it) }
+        }
+    }
+
     // Resolve the first item of any deck so switching decks immediately previews its backdrop
     fun firstMetaForDeck(deck: SpatialDeckKind?): MediaItemMeta? = when (deck) {
         null -> null
@@ -154,8 +163,7 @@ internal fun BoxScope.SpatialCinemaStageHome(
             )
         }
         SpatialDeckKind.MY_LIBRARY -> watchlist.firstOrNull()?.let { item ->
-            state.trendingMovies.firstOrNull { it.tmdbId == item.tmdbId }
-                ?: state.trendingShows.firstOrNull { it.tmdbId == item.tmdbId }
+            trendingById[item.tmdbId]
                 ?: MediaItemMeta(
                     tmdbId = item.tmdbId,
                     mediaType = item.mediaType,
@@ -254,22 +262,13 @@ internal fun BoxScope.SpatialCinemaStageHome(
                 )
             }
             if (showUpdateBanner) {
-                val isDownloading = updateDownloadProgress != null
-                HubGlassPill(
-                    label = if (isDownloading) {
-                        "Updating ${updateDownloadProgress}%"
-                    } else {
-                        "Update v${availableUpdate!!.versionName}"
-                    },
-                    icon = Icons.Rounded.SystemUpdate,
-                    accentBorder = successColor.copy(alpha = 0.7f),
-                    horizontalPadding = 14.dp,
-                    verticalPadding = 8.dp,
-                    onClick = {
-                        if (!isDownloading) {
-                            onInstallUpdate?.invoke() ?: onNavigateSettings()
-                        }
-                    }
+                SpatialUpdateProgressPill(
+                    versionName = availableUpdate!!.versionName,
+                    updateDownloadProgress = updateDownloadProgress,
+                    updateDownloadProgressFlow = updateDownloadProgressFlow,
+                    successColor = successColor,
+                    onInstallUpdate = onInstallUpdate,
+                    onNavigateSettings = onNavigateSettings
                 )
             }
             if (state.hasNetworkError && isEmptyCatalog) {
@@ -485,11 +484,9 @@ internal fun BoxScope.SpatialCinemaStageHome(
                                     item.title,
                                     item.year,
                                     item.posterPath,
-                                    state.trendingMovies,
-                                    state.trendingShows
+                                    trendingById
                                 ) {
-                                    state.trendingMovies.firstOrNull { it.tmdbId == item.tmdbId }
-                                        ?: state.trendingShows.firstOrNull { it.tmdbId == item.tmdbId }
+                                    trendingById[item.tmdbId]
                                         ?: MediaItemMeta(
                                             tmdbId = item.tmdbId,
                                             mediaType = item.mediaType,
@@ -518,14 +515,8 @@ internal fun BoxScope.SpatialCinemaStageHome(
                                         onFocusHero(resolvedMeta)
                                         val nextWl = watchlist.getOrNull(index + 1)
                                         val prevWl = watchlist.getOrNull(index - 1)
-                                        val nextBackdrop = nextWl?.let { w ->
-                                            state.trendingMovies.firstOrNull { it.tmdbId == w.tmdbId }?.backdropUrl("w780")
-                                                ?: state.trendingShows.firstOrNull { it.tmdbId == w.tmdbId }?.backdropUrl("w780")
-                                        }
-                                        val prevBackdrop = prevWl?.let { w ->
-                                            state.trendingMovies.firstOrNull { it.tmdbId == w.tmdbId }?.backdropUrl("w780")
-                                                ?: state.trendingShows.firstOrNull { it.tmdbId == w.tmdbId }?.backdropUrl("w780")
-                                        }
+                                        val nextBackdrop = nextWl?.let { w -> trendingById[w.tmdbId]?.backdropUrl("w780") }
+                                        val prevBackdrop = prevWl?.let { w -> trendingById[w.tmdbId]?.backdropUrl("w780") }
                                         prefetchBackdrop(context, nextBackdrop)
                                         prefetchBackdrop(context, prevBackdrop)
                                     }
@@ -898,4 +889,41 @@ private fun SpatialDeckTab(
             )
         }
     }
+}
+
+/**
+ * Isolated leaf composable for APK download progress in the Spatial Stage update pill so
+ * download progress ticks never recompose [SpatialCinemaStageHome].
+ */
+@Composable
+private fun SpatialUpdateProgressPill(
+    versionName: String,
+    updateDownloadProgress: Int?,
+    updateDownloadProgressFlow: StateFlow<Int?>?,
+    successColor: Color,
+    onInstallUpdate: (() -> Unit)?,
+    onNavigateSettings: () -> Unit
+) {
+    val progress = if (updateDownloadProgressFlow != null) {
+        updateDownloadProgressFlow.collectAsState().value
+    } else {
+        updateDownloadProgress
+    }
+    val isDownloading = progress != null
+    HubGlassPill(
+        label = if (isDownloading) {
+            "Updating ${progress}%"
+        } else {
+            "Update v$versionName"
+        },
+        icon = Icons.Rounded.SystemUpdate,
+        accentBorder = successColor.copy(alpha = 0.7f),
+        horizontalPadding = 14.dp,
+        verticalPadding = 8.dp,
+        onClick = {
+            if (!isDownloading) {
+                onInstallUpdate?.invoke() ?: onNavigateSettings()
+            }
+        }
+    )
 }

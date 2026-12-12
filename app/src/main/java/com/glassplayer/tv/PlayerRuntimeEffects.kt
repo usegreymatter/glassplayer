@@ -46,6 +46,7 @@ import com.glassplayer.tv.hub.data.FamilySkipEngine
 import com.glassplayer.tv.hub.data.FamilySkipRange
 import com.glassplayer.tv.hub.data.HubHttpClient
 import com.glassplayer.tv.hub.data.LanConfigServer
+import com.glassplayer.tv.hub.data.LanguageCodes
 import com.glassplayer.tv.hub.data.SkipAction
 import com.glassplayer.tv.hub.data.SkipCategory
 import com.glassplayer.tv.hub.ui.HubPlaybackSession
@@ -59,16 +60,14 @@ internal val SUPPORTED_AUTO_SUB_LANGS = setOf("en", "ar", "es", "fr", "de", "tr"
 internal val SUPPORTED_AUTO_AUDIO_LANGS = setOf("en", "ar", "es", "fr")
 
 internal fun canonicalPreferredSubtitleLang(rawLang: String?): String? {
-    val norm = normalizedLang(rawLang)
-    if (norm.isBlank()) return null
-    val code = LANGUAGE_OPTIONS.firstOrNull { norm in it.aliases }?.code ?: norm
+    val code = LanguageCodes.normalize(rawLang)
+    if (code.isBlank()) return null
     return code.takeIf { it in SUPPORTED_AUTO_SUB_LANGS }
 }
 
 internal fun canonicalPreferredAudioLang(rawLang: String?): String? {
-    val norm = normalizedLang(rawLang)
-    if (norm.isBlank() || norm == "orig") return null
-    val code = LANGUAGE_OPTIONS.firstOrNull { norm in it.aliases }?.code ?: norm
+    val code = LanguageCodes.normalize(rawLang)
+    if (code.isBlank() || code == "orig") return null
     return code.takeIf { it in SUPPORTED_AUTO_AUDIO_LANGS }
 }
 
@@ -76,24 +75,20 @@ internal fun matchSubtitleTrackForLanguage(
     tracks: List<MediaTrack>,
     preferredLang: String
 ): MediaTrack? {
-    val norm = normalizedLang(preferredLang)
-    if (norm.isBlank() || norm == "off" || tracks.isEmpty()) return null
-    val canonical = LANGUAGE_OPTIONS.firstOrNull { norm in it.aliases }?.code ?: norm
-    val aliases = languageAliases(setOf(canonical)) + canonical + norm
-    return tracks.firstOrNull { !it.forced && normalizedLang(it.lang) in aliases }
-        ?: tracks.firstOrNull { normalizedLang(it.lang) in aliases }
+    val canonical = LanguageCodes.normalize(preferredLang)
+    if (canonical.isBlank() || canonical == "off" || tracks.isEmpty()) return null
+    return tracks.firstOrNull { !it.forced && LanguageCodes.matches(it.lang, it.title, canonical) }
+        ?: tracks.firstOrNull { LanguageCodes.matches(it.lang, it.title, canonical) }
 }
 
 internal fun matchAudioTrackForLanguage(
     tracks: List<MediaTrack>,
     preferredLang: String
 ): MediaTrack? {
-    val norm = normalizedLang(preferredLang)
-    if (norm.isBlank() || norm == "orig" || tracks.isEmpty()) return null
-    val canonical = LANGUAGE_OPTIONS.firstOrNull { norm in it.aliases }?.code ?: norm
-    val aliases = languageAliases(setOf(canonical)) + canonical + norm
-    return tracks.firstOrNull { !it.external && normalizedLang(it.lang) in aliases }
-        ?: tracks.firstOrNull { normalizedLang(it.lang) in aliases }
+    val canonical = LanguageCodes.normalize(preferredLang)
+    if (canonical.isBlank() || canonical == "orig" || tracks.isEmpty()) return null
+    return tracks.firstOrNull { !it.external && LanguageCodes.matches(it.lang, it.title, canonical) }
+        ?: tracks.firstOrNull { LanguageCodes.matches(it.lang, it.title, canonical) }
 }
 
 internal fun resolveLocalSrtFile(rawUriOrPath: String?): File? {

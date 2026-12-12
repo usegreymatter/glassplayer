@@ -38,7 +38,7 @@ app/src/main/java/com/glassplayer/tv/
 ├── MinimalGlassOverlay.kt         # Player HUD, scrubbing, touch gestures, Soft-HDR subs, TV safe area
 ├── PlayerSheets.kt                # Modular player sheets (Subtitles, Audio Sync, Sources, Chapters, Cast, Settings)
 ├── PlayerPrefs.kt                 # SharedPreferences for playback, subs, family skip, UI
-├── hub/data/                      # Network clients, stores, ranker, LAN server, updater
+├── hub/data/                      # Network clients, stores, ranker, SharedFormatters, LAN server, updater
 ├── hub/ui/                        # Compose TV/Mobile screens, Spatial Stage, HubTheme, VM
 └── hub/voice/                     # Local + OpenAI voice commands, VAD, SceneJumpResolver
 app/src/test/java/com/glassplayer/tv/  # Pure-JVM JUnit 4 unit & red-team invariant tests

@@ -411,11 +411,11 @@ object StreamRanker {
         val text = "${stream.title} ${stream.filename.orEmpty()}"
         if (CYRILLIC_REGEX.containsMatchIn(text)) return true
         if (RUSSIAN_TRACKER_REGEX.containsMatchIn(text) && !MULTI_DUAL_REGEX.containsMatchIn(text)) return true
-        val langs = stream.languages.map { it.lowercase() }
+        val langs = stream.languages.map { LanguageCodes.normalize(it) }
         if (langs.isEmpty()) return false
-        if (langs.first() == "ru" || langs.first() == "rus") return true
+        if (langs.first() == "ru") return true
         // Russian listed without English
-        if (("ru" in langs || "rus" in langs) && "en" !in langs && "eng" !in langs) return true
+        if ("ru" in langs && "en" !in langs) return true
         return false
     }
 
@@ -452,22 +452,8 @@ object StreamRanker {
         return out
     }
 
-    private fun normalizeLangCode(raw: String): String = when (raw.trim().lowercase()) {
-        "eng", "english" -> "en"
-        "rus", "russian" -> "ru"
-        "ita", "italian" -> "it"
-        "fre", "fra", "french" -> "fr"
-        "ger", "deu", "german" -> "de"
-        "spa", "spanish" -> "es"
-        "hin", "hindi" -> "hi"
-        "por", "portuguese" -> "pt"
-        "pol", "polish" -> "pl"
-        "tur", "turkish" -> "tr"
-        "ara", "arabic" -> "ar"
-        "jpn", "japanese" -> "ja"
-        "kor", "korean" -> "ko"
-        else -> raw.trim().lowercase().take(2)
-    }
+    private fun normalizeLangCode(raw: String): String =
+        LanguageCodes.normalize(raw).take(2)
 
     fun formatStreamHeadline(ranked: RankedStream, tvSupportsDv: Boolean): Pair<String, String> =
         com.glassplayer.tv.hub.data.formatStreamHeadline(ranked, tvSupportsDv)

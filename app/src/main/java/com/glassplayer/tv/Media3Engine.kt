@@ -26,6 +26,7 @@ import androidx.media3.common.text.CueGroup
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.DefaultDataSource
 import androidx.media3.datasource.okhttp.OkHttpDataSource
+import com.glassplayer.tv.hub.data.HubHttpClient
 import okhttp3.OkHttpClient
 import java.util.concurrent.TimeUnit
 import androidx.media3.exoplayer.DecoderReuseEvaluation
@@ -94,7 +95,8 @@ class Media3Engine(
         }
 
         private val streamOkHttpClient: OkHttpClient by lazy {
-            OkHttpClient.Builder()
+            HubHttpClient.newBuilder()
+                .cache(null)
                 .connectTimeout(20, TimeUnit.SECONDS)
                 .readTimeout(30, TimeUnit.SECONDS)
                 .followRedirects(true)

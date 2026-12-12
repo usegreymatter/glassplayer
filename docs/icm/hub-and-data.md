@@ -6,7 +6,8 @@ Covers `app/src/main/java/com/glassplayer/tv/hub/data/*` and `app/src/main/java/
 
 ## 1. Shared Networking & Caching Rules
 
-- **`HubHttpClient.kt`:** Single process-wide OkHttp HTTP/2 + transparent gzip connection pool. Every Hub client (`TmdbClient`, `RealDebridClient`, `StreamScraperClient`, `SubtitleDownloadClient`, `AppUpdateChecker`, `WatchPartyClient`, `SmartHomeWebhook`) MUST derive from `HubHttpClient.shared.newBuilder()` rather than creating standalone connection pools.
+- **`HubHttpClient.kt`:** Single process-wide OkHttp HTTP/2 + transparent gzip connection pool. Every Hub client (`TmdbClient`, `RealDebridClient`, `StreamScraperClient`, `SubtitleDownloadClient`, `AppUpdateChecker`, `WatchPartyClient`, `SmartHomeWebhook`) and `Media3Engine.streamOkHttpClient` MUST derive from `HubHttpClient.newBuilder()` rather than creating standalone connection pools.
+- **`SharedFormatters.kt`:** Consolidated pure-Kotlin utilities (`LanguageCodes.normalize` / `LanguageCodes.matches` for ISO-639-1/2 & BCP-47 track/ranker matching, and `TimeFormat.formatPlaybackTimestamp` for `H:MM:SS` / `MM:SS` formatting) shared across `PlayerRuntimeEffects`, `StreamRanker`, `SceneJumpResolver`, and `OpenAiVoiceClient`.
 - **`DisplayCapabilities.kt`:** Detects `Dolby Vision` / `HDR10+` / `HDR10` / `HLG` / `SDR` via `Display.HdrCapabilities` and computes RAM-tiered memory budgets (`mpvDemuxerMiB`, Coil/Media3 budgets) to protect 2 GB TV sticks while unlocking 4 GB+ boxes.
 - **Pure-JVM Testability:** Data clients and persistence stores accept injectable `OkHttpClient` / `File` / lambdas so every critical invariant runs in CI without Android framework stubs.
 

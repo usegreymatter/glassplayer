@@ -1,6 +1,7 @@
 package com.glassplayer.tv.hub.voice
 
 import com.glassplayer.tv.MediaChapter
+import com.glassplayer.tv.hub.data.TimeFormat
 import java.io.File
 import java.nio.charset.StandardCharsets
 import kotlin.math.abs
@@ -677,11 +678,7 @@ class SceneJumpResolver(
             return match.startSec to match.text
         }
 
-        private fun formatBlockTime(totalSec: Int): String {
-            val h = totalSec / 3600
-            val m = (totalSec % 3600) / 60
-            val s = totalSec % 60
-            return if (h > 0) String.format("%d:%02d:%02d", h, m, s) else String.format("%02d:%02d", m, s)
-        }
+        private fun formatBlockTime(totalSec: Int): String =
+            TimeFormat.formatPlaybackTimestamp(totalSec)
     }
 }

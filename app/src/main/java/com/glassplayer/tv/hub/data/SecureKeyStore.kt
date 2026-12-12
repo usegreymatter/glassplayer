@@ -251,13 +251,6 @@ class SecureKeyStore(context: Context) : CredentialStore {
     }
 
     @Synchronized
-    fun saveTraktClientCreds(clientId: String, clientSecret: String) {
-        putEncrypted(KEY_TRAKT_CLIENT_ID, clientId.trim())
-        putEncrypted(KEY_TRAKT_CLIENT_SECRET, clientSecret.trim())
-        cachedCredentials = null
-    }
-
-    @Synchronized
     fun saveTraktTokens(accessToken: String, refreshToken: String, expiresInSec: Long) {
         putEncrypted(KEY_TRAKT_ACCESS_TOKEN, accessToken.trim())
         putEncrypted(KEY_TRAKT_REFRESH_TOKEN, refreshToken.trim())
@@ -352,15 +345,11 @@ class SecureKeyStore(context: Context) : CredentialStore {
         }
     }
 
-    fun getTvSupportsDolbyVision(): Boolean = getCredentials().tvSupportsDolbyVision
-
     @Synchronized
     fun setTvSupportsDolbyVision(supported: Boolean) {
         prefs.edit().putBoolean(KEY_TV_SUPPORTS_DV, supported).apply()
         cachedCredentials = null
     }
-
-    fun getHideCamStreams(): Boolean = getCredentials().hideCamStreams
 
     @Synchronized
     fun setHideCamStreams(hide: Boolean) {
