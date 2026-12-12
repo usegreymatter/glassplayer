@@ -483,9 +483,9 @@ class V80MultiDebridAndElfHostedTest {
     @Test
     fun autoSubtitles_prefersFullDialogueOverForcedOrForeignParts() {
         val embeddedTracks = listOf(
-            MediaTrack(id = 1, lang = "fre", title = "French", selected = false, forced = false),
-            MediaTrack(id = 2, lang = "eng", title = "Forced", selected = false, forced = false),
-            MediaTrack(id = 3, lang = "eng", title = "English", selected = false, forced = false)
+            MediaTrack(id = 1, type = "sub", title = "French", lang = "fre", codec = "subrip", selected = false, forced = false),
+            MediaTrack(id = 2, type = "sub", title = "Forced", lang = "eng", codec = "subrip", selected = false, forced = false),
+            MediaTrack(id = 3, type = "sub", title = "English", lang = "eng", codec = "subrip", selected = false, forced = false)
         )
         val picked = matchSubtitleTrackForLanguage(embeddedTracks, "en")
         assertNotNull(picked)
@@ -493,7 +493,7 @@ class V80MultiDebridAndElfHostedTest {
 
         // Falls back to forced track only when no full track exists
         val onlyForced = listOf(
-            MediaTrack(id = 2, lang = "eng", title = "Forced", selected = false, forced = true)
+            MediaTrack(id = 2, type = "sub", title = "Forced", lang = "eng", codec = "subrip", selected = false, forced = true)
         )
         assertEquals(2, matchSubtitleTrackForLanguage(onlyForced, "en")?.id)
 

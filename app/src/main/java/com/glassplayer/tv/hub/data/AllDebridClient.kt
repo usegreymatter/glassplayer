@@ -307,7 +307,7 @@ class AllDebridClient(
             val msg = entryErr.optString("message", "AllDebrid rejected magnet upload.")
             throw DebridException(400, false, msg)
         }
-        val id = if (first.has("id") && !first.isNull("id")) first.opt("id").toString().trim() else ""
+        val id = if (first.has("id") && !first.isNull("id")) first.opt("id")?.toString().orEmpty().trim() else ""
         if (id.isEmpty()) {
             throw DebridException(502, false, "AllDebrid magnet/upload did not return a magnet id.")
         }
@@ -418,7 +418,7 @@ class AllDebridClient(
     }
 
     private fun parseMagnetToTorrent(obj: JSONObject): RdTorrent {
-        val id = if (obj.has("id") && !obj.isNull("id")) obj.opt("id").toString() else ""
+        val id = if (obj.has("id") && !obj.isNull("id")) obj.opt("id")?.toString().orEmpty() else ""
         val statusCode = obj.optInt("statusCode", -1)
         val linkItems = parseMagnetLinks(obj.optJSONArray("links"))
         val size = obj.optLong("size", 0L)

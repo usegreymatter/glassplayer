@@ -355,8 +355,8 @@ class TorBoxClient(
         val data = json.optJSONObject("data")
             ?: throw DebridException(502, false, "TorBox createtorrent returned no data.")
         val torrentId = when {
-            data.has("torrent_id") && !data.isNull("torrent_id") -> data.opt("torrent_id").toString()
-            data.has("id") && !data.isNull("id") -> data.opt("id").toString()
+            data.has("torrent_id") && !data.isNull("torrent_id") -> data.opt("torrent_id")?.toString().orEmpty()
+            data.has("id") && !data.isNull("id") -> data.opt("id")?.toString().orEmpty()
             else -> ""
         }.trim()
         if (torrentId.isEmpty()) {
@@ -440,7 +440,7 @@ class TorBoxClient(
     }
 
     private fun parseTorrent(obj: JSONObject): RdTorrent {
-        val id = if (obj.has("id") && !obj.isNull("id")) obj.opt("id").toString() else ""
+        val id = if (obj.has("id") && !obj.isNull("id")) obj.opt("id")?.toString().orEmpty() else ""
         val files = parseTorBoxFiles(obj.optJSONArray("files")).map {
             RdTorrentFile(id = it.id, path = it.path, bytes = it.bytes, selected = true)
         }
@@ -472,7 +472,7 @@ class TorBoxClient(
             var found: JSONObject? = null
             for (i in 0 until data.length()) {
                 val obj = data.optJSONObject(i) ?: continue
-                val id = if (obj.has("id") && !obj.isNull("id")) obj.opt("id").toString() else ""
+                val id = if (obj.has("id") && !obj.isNull("id")) obj.opt("id")?.toString().orEmpty() else ""
                 if (id == torrentId) {
                     found = obj
                     break
