@@ -411,7 +411,7 @@ fun HubDetailScreen(
                                 onClick = {
                                     val nextShow = !showSources
                                     showSources = nextShow
-                                    if (!nextShow) showAllRawVersions = false
+                                    showAllRawVersions = nextShow
                                     pendingSourceFocus = nextShow
                                 }
                             )
@@ -617,7 +617,7 @@ fun HubDetailScreen(
             } else {
                 val sortedVersions = sortVersionsInstantFirst(state.rankedStreams)
                 itemsIndexed(
-                    sortedVersions.take(15),
+                    sortedVersions.take(25),
                     key = { idx, it -> "${idx}_${it.stream.infoHash}_${it.stream.directUrl?.hashCode() ?: 0}_${it.stream.fileIdx}" }
                 ) { idx, ranked ->
                     StreamRowCard(
