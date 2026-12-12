@@ -127,6 +127,10 @@ private const val SCRUB_END_GUARD_SEC = 3.0
 private const val UP_NEXT_TRIGGER_REMAINING_SEC = 15.0
 private const val UP_NEXT_COUNTDOWN_SECONDS = 10
 private val CREDITS_CHAPTER_REGEX = Regex("\\b(end\\s+)?(credits|outro)\\b", RegexOption.IGNORE_CASE)
+private val POST_CREDITS_SCENE_REGEX = Regex("\\b(post|mid|after)[-\\s]?credits\\b", RegexOption.IGNORE_CASE)
+
+private fun isPureCreditsChapterTitle(title: String): Boolean =
+    CREDITS_CHAPTER_REGEX.containsMatchIn(title) && !POST_CREDITS_SCENE_REGEX.containsMatchIn(title)
 
 internal fun findCreditsChapterStartSec(
     chapters: List<MediaChapter>,
@@ -138,9 +142,9 @@ internal fun findCreditsChapterStartSec(
     for (i in sorted.indices) {
         val ch = sorted[i]
         if (ch.timeSec < minStartSec) continue
-        if (!CREDITS_CHAPTER_REGEX.containsMatchIn(ch.title)) continue
+        if (!isPureCreditsChapterTitle(ch.title)) continue
         val hasLaterNonCredits = sorted.drop(i + 1).any { later ->
-            !CREDITS_CHAPTER_REGEX.containsMatchIn(later.title)
+            !isPureCreditsChapterTitle(later.title)
         }
         if (!hasLaterNonCredits) return ch.timeSec
     }
