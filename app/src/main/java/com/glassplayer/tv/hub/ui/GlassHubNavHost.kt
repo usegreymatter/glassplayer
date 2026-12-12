@@ -461,7 +461,10 @@ private fun HomeRouteHost(
                 season = cwEntry?.season,
                 episode = cwEntry?.episode
             )
-        }
+        },
+        onLoadMoreTrending = viewModel::loadMoreTrending,
+        onLoadSpatialDeck = viewModel::loadSpatialDeck,
+        onOpenSpatialDeckGrid = viewModel::openSpatialDeckGrid
     )
 }
 

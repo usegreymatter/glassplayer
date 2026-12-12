@@ -77,6 +77,16 @@ data class HubHomeUiState(
     val continueWatching: List<WatchProgressEntry> = emptyList(),
     val trendingMovies: List<MediaItemMeta> = emptyList(),
     val trendingShows: List<MediaItemMeta> = emptyList(),
+    val trendingMoviesPage: Int = 1,
+    val trendingMoviesHasMore: Boolean = true,
+    val isLoadingMoreTrendingMovies: Boolean = false,
+    val trendingShowsPage: Int = 1,
+    val trendingShowsHasMore: Boolean = true,
+    val isLoadingMoreTrendingShows: Boolean = false,
+    val spatialDeckItems: Map<String, List<MediaItemMeta>> = emptyMap(),
+    val spatialDeckPages: Map<String, Int> = emptyMap(),
+    val spatialDeckHasMore: Map<String, Boolean> = emptyMap(),
+    val spatialDeckLoadingKey: String? = null,
     val selectedProvider: StreamingProvider = StreamingProvider.ALL,
     val providerMediaType: String = "all",
     val providerPicks: List<MediaItemMeta> = emptyList(),
@@ -219,6 +229,8 @@ class HubViewModel(context: Context) {
     internal var autoRescueSubJob: Job? = null
     internal var tasteDnaJob: Job? = null
     internal var preloadJob: Job? = null
+    internal var trendingMoreJob: Job? = null
+    internal var spatialDeckJob: Job? = null
     internal var warmDetailReadOnlyJob: Job? = null
     internal var playFocusDwellJob: Job? = null
     internal val warmedSubtitleCache = ConcurrentHashMap<String, Pair<Long, File>>()
@@ -538,6 +550,8 @@ class HubViewModel(context: Context) {
         newEpisodeCheckJob?.cancel()
         tasteDnaJob?.cancel()
         preloadJob?.cancel()
+        trendingMoreJob?.cancel()
+        spatialDeckJob?.cancel()
         rdAccountJob?.cancel()
         cancelDetailWarmUp()
     }
@@ -1258,6 +1272,140 @@ class HubViewModel(context: Context) {
                     providerHasMore = more.size >= 15,
                     isLoadingMoreProvider = false
                 )
+            }
+        }
+    }
+
+    fun openSpatialDeckGrid(title: String, items: List<MediaItemMeta>, deckKey: String) {
+        val provider = when {
+            deckKey.startsWith("provider_") -> runCatching {
+                StreamingProvider.valueOf(deckKey.removePrefix("provider_"))
+            }.getOrNull()
+            else -> null
+        }
+        val currentPage = _homeState.value.spatialDeckPages[deckKey] ?: 1
+        navigateTo(
+            HubRoute.PosterGrid(
+                title = title,
+                subtitle = "Press OK for details",
+                items = items,
+                providerFilter = provider,
+                providerMediaType = "all",
+                routeKey = "spatial_$deckKey",
+                page = currentPage,
+                hasMore = provider != null && items.size >= 15
+            )
+        )
+    }
+
+    fun loadMoreTrending(mediaType: String) {
+        val isTv = mediaType.equals("tv", ignoreCase = true)
+        val home = _homeState.value
+        val alreadyLoading = if (isTv) home.isLoadingMoreTrendingShows else home.isLoadingMoreTrendingMovies
+        val hasMore = if (isTv) home.trendingShowsHasMore else home.trendingMoviesHasMore
+        val nextPage = (if (isTv) home.trendingShowsPage else home.trendingMoviesPage) + 1
+        if (alreadyLoading || !hasMore || nextPage > 10) return
+        if (trendingMoreJob?.isActive == true) return
+        val gen = profileGeneration.get()
+        val isKids = _activeProfile.value.isKids
+        trendingMoreJob = scope.launch {
+            _homeState.update {
+                if (isTv) it.copy(isLoadingMoreTrendingShows = true) else it.copy(isLoadingMoreTrendingMovies = true)
+            }
+            try {
+                val more = tmdbClient.trending(
+                    mediaType = if (isTv) "tv" else "movie",
+                    timeWindow = "week",
+                    page = nextPage,
+                    kidsMode = isKids
+                ).filterNot { isMetaHidden(it, _hiddenKeys.value) }
+                if (profileGeneration.get() != gen) return@launch
+                _homeState.update { state ->
+                    if (isTv) {
+                        val merged = (state.trendingShows + more).distinctBy { it.tmdbId }
+                        state.copy(
+                            trendingShows = merged,
+                            trendingShowsPage = nextPage,
+                            trendingShowsHasMore = more.size >= 15 && nextPage < 10,
+                            isLoadingMoreTrendingShows = false
+                        )
+                    } else {
+                        val merged = (state.trendingMovies + more).distinctBy { it.tmdbId }
+                        state.copy(
+                            trendingMovies = merged,
+                            trendingMoviesPage = nextPage,
+                            trendingMoviesHasMore = more.size >= 15 && nextPage < 10,
+                            isLoadingMoreTrendingMovies = false
+                        )
+                    }
+                }
+            } catch (ce: CancellationException) {
+                throw ce
+            } catch (_: Throwable) {
+                _homeState.update {
+                    if (isTv) it.copy(isLoadingMoreTrendingShows = false) else it.copy(isLoadingMoreTrendingMovies = false)
+                }
+            }
+        }
+    }
+
+    fun loadSpatialDeck(deckKey: String, loadMore: Boolean = false) {
+        val home = _homeState.value
+        val existing = home.spatialDeckItems[deckKey].orEmpty()
+        if (!loadMore && existing.isNotEmpty()) return
+        if (home.spatialDeckLoadingKey == deckKey) return
+        val currentPage = home.spatialDeckPages[deckKey] ?: 0
+        val hasMore = home.spatialDeckHasMore[deckKey] ?: true
+        if (loadMore && (!hasMore || currentPage >= 10)) return
+        val nextPage = if (loadMore) (currentPage + 1).coerceAtLeast(2) else 1
+        val gen = profileGeneration.get()
+        val isKids = _activeProfile.value.isKids
+        spatialDeckJob?.cancel()
+        spatialDeckJob = scope.launch {
+            _homeState.update { it.copy(spatialDeckLoadingKey = deckKey) }
+            try {
+                val region = withContext(Dispatchers.IO) { keyStore.getWatchRegion() }
+                val fetched: List<MediaItemMeta> = when {
+                    deckKey.startsWith("genre_") -> {
+                        val genreId = deckKey.removePrefix("genre_").toIntOrNull() ?: return@launch
+                        tmdbClient.discoverByGenre(
+                            mediaType = "movie",
+                            genreId = genreId,
+                            page = nextPage,
+                            kidsMode = isKids
+                        )
+                    }
+                    deckKey.startsWith("provider_") -> {
+                        val provider = runCatching {
+                            StreamingProvider.valueOf(deckKey.removePrefix("provider_"))
+                        }.getOrNull() ?: return@launch
+                        fetchProviderPage(
+                            provider = provider,
+                            mediaType = "all",
+                            region = region,
+                            page = nextPage,
+                            kidsMode = isKids
+                        )
+                    }
+                    else -> emptyList()
+                }.filterNot { isMetaHidden(it, _hiddenKeys.value) }
+                if (profileGeneration.get() != gen) return@launch
+                _homeState.update { state ->
+                    val prior = if (loadMore) state.spatialDeckItems[deckKey].orEmpty() else emptyList()
+                    val merged = (prior + fetched).distinctBy { "${it.mediaType}_${it.tmdbId}" }
+                    state.copy(
+                        spatialDeckItems = state.spatialDeckItems + (deckKey to merged),
+                        spatialDeckPages = state.spatialDeckPages + (deckKey to nextPage),
+                        spatialDeckHasMore = state.spatialDeckHasMore + (deckKey to (fetched.size >= 15 && nextPage < 10)),
+                        spatialDeckLoadingKey = if (state.spatialDeckLoadingKey == deckKey) null else state.spatialDeckLoadingKey
+                    )
+                }
+            } catch (ce: CancellationException) {
+                throw ce
+            } catch (_: Throwable) {
+                _homeState.update {
+                    it.copy(spatialDeckLoadingKey = if (it.spatialDeckLoadingKey == deckKey) null else it.spatialDeckLoadingKey)
+                }
             }
         }
     }
