@@ -13,6 +13,7 @@ import com.glassplayer.tv.LivePlayerBridge
 import com.glassplayer.tv.MediaChapter
 import com.glassplayer.tv.MediaRequest
 import com.glassplayer.tv.OnlineSubtitleOption
+import com.glassplayer.tv.PlayerPrefs
 import com.glassplayer.tv.SkipSegmentKind
 import com.glassplayer.tv.SkippableSegment
 import com.glassplayer.tv.SwitchableSource
@@ -28,8 +29,11 @@ import kotlinx.coroutines.flow.update
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
+import java.net.HttpURLConnection
+import java.net.URL
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicLong
+import kotlin.math.roundToInt
 
 data class HubPlaybackSession(
     val request: MediaRequest,
@@ -106,7 +110,8 @@ data class HubSearchUiState(
     val results: List<MediaItemMeta> = emptyList(),
     val isSearching: Boolean = false,
     val activeChip: String? = null,
-    val errorMessage: String? = null
+    val errorMessage: String? = null,
+    val selectedType: String = "all"
 )
 
 data class HubDetailUiState(
@@ -164,6 +169,7 @@ class HubViewModel(context: Context) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
 
     val keyStore = SecureKeyStore(appContext)
+    private val playerPrefs = PlayerPrefs(appContext)
     val profileStore = ProfileStore(appContext, keyStore)
     val updateChecker = AppUpdateChecker()
     val tmdbClient = TmdbClient(keyStore)
@@ -216,6 +222,7 @@ class HubViewModel(context: Context) {
     private var updateCheckJob: Job? = null
     private var updateDownloadJob: Job? = null
     private var openAiKeyTestJob: Job? = null
+    private var wifiSpeedTestJob: Job? = null
     private var translateSubtitlesJob: Job? = null
     private var aiChaptersJob: Job? = null
     private var autoRescueSubJob: Job? = null
@@ -365,6 +372,12 @@ class HubViewModel(context: Context) {
 
     private val _isTestingOpenAiKey = MutableStateFlow(false)
     val isTestingOpenAiKey: StateFlow<Boolean> = _isTestingOpenAiKey.asStateFlow()
+
+    private val _measuredWifiMbps = MutableStateFlow(playerPrefs.measuredWifiMbps)
+    val measuredWifiMbps: StateFlow<Int> = _measuredWifiMbps.asStateFlow()
+
+    private val _isTestingWifiSpeed = MutableStateFlow(false)
+    val isTestingWifiSpeed: StateFlow<Boolean> = _isTestingWifiSpeed.asStateFlow()
 
     private val _hiddenKeys = MutableStateFlow<Set<String>>(emptySet())
     val hiddenKeys: StateFlow<Set<String>> = _hiddenKeys.asStateFlow()
@@ -1004,6 +1017,62 @@ class HubViewModel(context: Context) {
                 val detail = err.message?.takeIf { it.isNotBlank() } ?: "OpenAI key verification failed."
                 _openAiKeyTestStatus.value = detail
                 showToast(detail, durationMs = 4_500L)
+            }
+        }
+    }
+
+    fun testWifiSpeed() {
+        if (_isTestingWifiSpeed.value || wifiSpeedTestJob?.isActive == true) return
+        wifiSpeedTestJob = scope.launch {
+            _isTestingWifiSpeed.value = true
+            val result = withContext(Dispatchers.IO) {
+                runCatching {
+                    val conn = (URL("https://speed.cloudflare.com/__down?bytes=2000000").openConnection() as HttpURLConnection).apply {
+                        requestMethod = "GET"
+                        connectTimeout = 5_000
+                        readTimeout = 5_000
+                        useCaches = false
+                        setRequestProperty("Cache-Control", "no-cache")
+                    }
+                    try {
+                        val code = conn.responseCode
+                        if (code !in 200..299) {
+                            throw IllegalStateException("Speed test returned HTTP $code")
+                        }
+                        val maxBytes = 2 * 1024 * 1024
+                        val buffer = ByteArray(16 * 1024)
+                        var totalBytes = 0L
+                        val startNs = System.nanoTime()
+                        conn.inputStream.use { input ->
+                            while (totalBytes < maxBytes) {
+                                val remaining = (maxBytes - totalBytes).toInt().coerceAtMost(buffer.size)
+                                val read = input.read(buffer, 0, remaining)
+                                if (read <= 0) break
+                                totalBytes += read
+                            }
+                        }
+                        val elapsedSec = ((System.nanoTime() - startNs) / 1_000_000_000.0).coerceAtLeast(0.01)
+                        if (totalBytes < 16_384L) {
+                            throw IllegalStateException("Speed test sample too small")
+                        }
+                        ((totalBytes * 8.0) / (elapsedSec * 1_000_000.0)).roundToInt().coerceIn(1, 5000)
+                    } finally {
+                        conn.disconnect()
+                    }
+                }.onFailure { if (it is CancellationException) throw it }
+            }
+            _isTestingWifiSpeed.value = false
+            result.onSuccess { mbps ->
+                playerPrefs.measuredWifiMbps = mbps
+                _measuredWifiMbps.value = mbps
+                val tier = when {
+                    mbps >= 60 -> "Ready for 4K Cinema"
+                    mbps >= 20 -> "Best on Balanced 4K"
+                    else -> "Best on Fast HD"
+                }
+                showToast("Wi-Fi: $mbps Mbps · $tier")
+            }.onFailure {
+                showToast("Wi-Fi speed test failed — check internet connection")
             }
         }
     }
@@ -2062,10 +2131,19 @@ class HubViewModel(context: Context) {
         }
     }
 
+    fun setSearchMediaType(type: String) {
+        val normalized = when (type.lowercase()) {
+            "movie" -> "movie"
+            "tv" -> "tv"
+            else -> "all"
+        }
+        _searchState.update { it.copy(selectedType = normalized) }
+    }
+
     fun clearSearch() {
         searchJob?.cancel()
         _activeBrowseHeading.value = null
-        _searchState.value = HubSearchUiState()
+        _searchState.update { HubSearchUiState(selectedType = it.selectedType) }
     }
 
     // --- Detail, Streams, AI Recap & Order Uncached ---

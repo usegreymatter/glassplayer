@@ -58,6 +58,11 @@ class PlayerPrefs(context: Context) {
         get() = prefs.getBoolean(KEY_AUTO_RESTORE_AUDIO_SYNC, true)
         set(v) = prefs.edit().putBoolean(KEY_AUTO_RESTORE_AUDIO_SYNC, v).apply()
 
+    /** Last measured Wi-Fi download throughput in Mbps (0 = not yet tested). */
+    var measuredWifiMbps: Int
+        get() = prefs.getInt(KEY_MEASURED_WIFI_MBPS, 0).coerceIn(0, 10_000)
+        set(v) = prefs.edit().putInt(KEY_MEASURED_WIFI_MBPS, v.coerceIn(0, 10_000)).apply()
+
     fun getAudioDelayForOutput(outputKey: String): Int =
         prefs.getInt(audioDelayKey(outputKey), 0)
             .coerceIn(AudioSyncHelper.MIN_DELAY_MS, AudioSyncHelper.MAX_DELAY_MS)
@@ -114,5 +119,6 @@ class PlayerPrefs(context: Context) {
         private const val KEY_LEGACY_LANG_FILTER = "languageFilter"
         private const val KEY_AUTO_RESTORE_AUDIO_SYNC = "autoRestoreAudioSync"
         private const val KEY_AUDIO_DELAY_PREFIX = "audioDelayMs_"
+        private const val KEY_MEASURED_WIFI_MBPS = "measuredWifiMbps"
     }
 }

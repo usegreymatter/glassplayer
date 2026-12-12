@@ -1,5 +1,7 @@
 package com.glassplayer.tv.hub.ui
 
+import android.content.Intent
+import android.net.Uri
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -31,6 +33,8 @@ import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -78,7 +82,7 @@ private enum class SettingsCategory(
     ACCOUNTS_ADDONS("Services & Addons", "Real-Debrid, Trakt & sources", Icons.Rounded.CloudQueue)
 }
 
-@OptIn(ExperimentalComposeUiApi::class)
+@OptIn(ExperimentalComposeUiApi::class, ExperimentalLayoutApi::class)
 @Composable
 fun HubSettingsScreen(
     state: HubSettingsUiState,
@@ -93,6 +97,9 @@ fun HubSettingsScreen(
     updateDownloadProgress: Int? = null,
     openAiKeyTestStatus: String? = null,
     isTestingOpenAiKey: Boolean = false,
+    measuredWifiMbps: Int = 0,
+    isTestingWifiSpeed: Boolean = false,
+    onTestWifiSpeed: (() -> Unit)? = null,
     onBack: () -> Unit,
     onStartLanServer: () -> Unit,
     onStopLanServer: () -> Unit,
@@ -188,6 +195,87 @@ fun HubSettingsScreen(
     val creds = state.credentials
     val palette = hubThemePalette(LocalHubThemeMode.current)
     val canvasColor = palette.canvas
+    val isCompact = LocalConfiguration.current.screenWidthDp < 600
+
+    val activePaneContent: @Composable () -> Unit = {
+        when (selectedCategory) {
+            SettingsCategory.SETUP_QR -> SetupQrPane(
+                state = state,
+                creds = creds,
+                isCompact = isCompact,
+                firstFocusRequester = setupFirstFocus,
+                leftSidebarFocus = activeSidebarFocus,
+                onDone = onBack,
+                onRefreshQr = onStartLanServer
+            )
+
+            SettingsCategory.PROFILES_PIN -> ProfilesPinPane(
+                profiles = profiles,
+                activeProfile = activeProfile,
+                isCompact = isCompact,
+                addProfileFocus = addProfilePillFocus,
+                pinPillFocus = pinPillFocus,
+                leftSidebarFocus = activeSidebarFocus,
+                onOpenCreateProfile = { showCreateProfileModal = true },
+                onOpenProfilePicker = onOpenProfilePicker,
+                onOpenSetPin = { showSetPinModal = true },
+                onRemovePin = { onSetActiveProfilePin(null) },
+                onToggleActiveKidsMode = onToggleActiveKidsMode,
+                onDeleteActiveProfile = onDeleteActiveProfile
+            )
+
+            SettingsCategory.ACCOUNTS_ADDONS -> AccountsAddonsPane(
+                state = state,
+                creds = creds,
+                rdAccountInfo = rdAccountInfo,
+                addonHealth = addonHealth,
+                isCheckingAddons = isCheckingAddons,
+                openAiKeyTestStatus = openAiKeyTestStatus,
+                isTestingOpenAiKey = isTestingOpenAiKey,
+                isCompact = isCompact,
+                firstFocusRequester = accountsFirstFocus,
+                leftSidebarFocus = activeSidebarFocus,
+                onStartRdAuth = onStartRdAuth,
+                onDisconnectRd = onDisconnectRd,
+                onOpenCloud = onOpenCloud,
+                onStartTraktAuth = onStartTraktAuth,
+                onDisconnectTrakt = onDisconnectTrakt,
+                onRecheckAddons = onRecheckAddons,
+                onTestOpenAiKey = onTestOpenAiKey
+            )
+
+            SettingsCategory.PLAYBACK_APP -> PlaybackAppPane(
+                creds = creds,
+                currentAppVersion = currentAppVersion,
+                availableUpdate = availableUpdate,
+                isCheckingUpdate = isCheckingUpdate,
+                updateDownloadProgress = updateDownloadProgress,
+                measuredWifiMbps = measuredWifiMbps,
+                isTestingWifiSpeed = isTestingWifiSpeed,
+                onTestWifiSpeed = onTestWifiSpeed,
+                isCompact = isCompact,
+                firstFocusRequester = playbackFirstFocus,
+                leftSidebarFocus = activeSidebarFocus,
+                onSelectDolbyVision = onSelectDolbyVision,
+                onSelectSubtitleLang = onSelectSubtitleLang,
+                onSelectAudioLang = onSelectAudioLang,
+                onSelectHideCamStreams = onSelectHideCamStreams,
+                onSelectAlwaysChooseSource = onSelectAlwaysChooseSource,
+                onSelectThemeMode = onSelectThemeMode,
+                onSelectHomeLayout = onSelectHomeLayout,
+                onSelectAmbientScreensaver = onSelectAmbientScreensaver,
+                onSelectAutoDayNightTheme = onSelectAutoDayNightTheme,
+                onSelectHdrMode = onSelectHdrMode,
+                detectedHdrLabel = detectedHdrLabel,
+                onSelectCinemaClarity = onSelectCinemaClarity,
+                watchPartyRoomCode = watchPartyRoomCode,
+                onToggleWatchParty = onToggleWatchParty,
+                onSelectRegion = onSelectRegion,
+                onCheckForUpdate = onCheckForUpdate,
+                onInstallUpdate = onInstallUpdate
+            )
+        }
+    }
 
     Box(
         modifier = Modifier
@@ -197,178 +285,186 @@ fun HubSettingsScreen(
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(horizontal = 48.dp, vertical = 28.dp),
-            verticalArrangement = Arrangement.spacedBy(22.dp)
+                .padding(
+                    horizontal = if (isCompact) 16.dp else 48.dp,
+                    vertical = if (isCompact) 16.dp else 28.dp
+                ),
+            verticalArrangement = Arrangement.spacedBy(if (isCompact) 14.dp else 22.dp)
         ) {
             // Ultra-clean minimalist Header (uses physical TV Back; no Back pill clutter)
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
-                Text(
-                    text = "Settings",
-                    color = palette.textPrimary,
-                    fontSize = 28.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    letterSpacing = (-0.3).sp
-                )
-
-                Row(
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                    verticalAlignment = Alignment.CenterVertically
+            if (isCompact) {
+                Column(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    val activeWp = watchPartyRoomCode?.takeIf { it.isNotBlank() }
-                    HubGlassPill(
-                        label = if (activeWp != null) "Watch Party · $activeWp" else "Watch Party",
-                        icon = if (activeWp != null) Icons.Rounded.Close else Icons.Rounded.Groups,
-                        selected = activeWp != null,
-                        borderless = activeWp == null,
-                        onClick = onToggleWatchParty
+                    Text(
+                        text = "Settings",
+                        color = palette.textPrimary,
+                        fontSize = 24.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        letterSpacing = (-0.3).sp
                     )
-                    HubGlassPill(
-                        label = "Phone Setup & Movie Night",
-                        icon = Icons.Rounded.QrCode2,
-                        borderless = true,
-                        onClick = {
-                            onStartLanServer()
-                            showOrderQrModal = true
-                        },
-                        modifier = Modifier.focusRequester(orderQrPillFocus)
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        val activeWp = watchPartyRoomCode?.takeIf { it.isNotBlank() }
+                        HubGlassPill(
+                            label = if (activeWp != null) "Watch Party · $activeWp" else "Watch Party",
+                            icon = if (activeWp != null) Icons.Rounded.Close else Icons.Rounded.Groups,
+                            selected = activeWp != null,
+                            borderless = activeWp == null,
+                            horizontalPadding = 12.dp,
+                            verticalPadding = 8.dp,
+                            onClick = onToggleWatchParty
+                        )
+                        HubGlassPill(
+                            label = "Phone Setup & Movie Night",
+                            icon = Icons.Rounded.QrCode2,
+                            borderless = true,
+                            horizontalPadding = 12.dp,
+                            verticalPadding = 8.dp,
+                            onClick = {
+                                onStartLanServer()
+                                showOrderQrModal = true
+                            },
+                            modifier = Modifier.focusRequester(orderQrPillFocus)
+                        )
+                    }
+                }
+            } else {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Text(
+                        text = "Settings",
+                        color = palette.textPrimary,
+                        fontSize = 28.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        letterSpacing = (-0.3).sp
                     )
+
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        val activeWp = watchPartyRoomCode?.takeIf { it.isNotBlank() }
+                        HubGlassPill(
+                            label = if (activeWp != null) "Watch Party · $activeWp" else "Watch Party",
+                            icon = if (activeWp != null) Icons.Rounded.Close else Icons.Rounded.Groups,
+                            selected = activeWp != null,
+                            borderless = activeWp == null,
+                            onClick = onToggleWatchParty
+                        )
+                        HubGlassPill(
+                            label = "Phone Setup & Movie Night",
+                            icon = Icons.Rounded.QrCode2,
+                            borderless = true,
+                            onClick = {
+                                onStartLanServer()
+                                showOrderQrModal = true
+                            },
+                            modifier = Modifier.focusRequester(orderQrPillFocus)
+                        )
+                    }
                 }
             }
 
-            // 2-Column TV Settings Layout: Left Sidebar (240.dp) + Right Obsidian Glass Pane
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .weight(1f),
-                horizontalArrangement = Arrangement.spacedBy(24.dp)
-            ) {
-                // Left Sidebar (4 focused category pills — zero endless scrolling)
-                Column(
-                    modifier = Modifier
-                        .width(240.dp)
-                        .fillMaxHeight(),
-                    verticalArrangement = Arrangement.spacedBy(10.dp)
+            if (isCompact) {
+                // Portrait Phone (<600dp): Horizontal category pills + full-width active pane below
+                LazyRow(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    SettingsCategory.entries.forEach { category ->
-                        key(category.name) {
-                            SidebarCategoryItem(
-                                category = category,
-                                selected = selectedCategory == category,
-                                modifier = Modifier
-                                    .focusRequester(sidebarRequesters.getValue(category))
-                                    .onPreviewKeyEvent { keyEvent ->
-                                        if (category == SettingsCategory.SETUP_QR &&
-                                            selectedCategory == category &&
-                                            keyEvent.type == KeyEventType.KeyDown &&
-                                            keyEvent.key == Key.DirectionRight
-                                        ) {
-                                            runCatching { setupFirstFocus.requestFocus() }.isSuccess
-                                        } else {
-                                            false
-                                        }
-                                    },
-                                onFocused = { selectedCategory = category },
-                                onClick = {
-                                    selectedCategory = category
-                                    runCatching { activeRightPaneFocus.requestFocus() }
-                                }
-                            )
-                        }
+                    items(SettingsCategory.entries, key = { it.name }) { category ->
+                        HubGlassPill(
+                            label = category.title,
+                            icon = category.icon,
+                            selected = selectedCategory == category,
+                            primary = selectedCategory == category,
+                            horizontalPadding = 14.dp,
+                            verticalPadding = 8.dp,
+                            onClick = { selectedCategory = category },
+                            modifier = Modifier.focusRequester(sidebarRequesters.getValue(category))
+                        )
                     }
-
-                    Spacer(modifier = Modifier.weight(1f))
-
-                    // Subtle version watermark at bottom of sidebar
-                    Text(
-                        text = "GlassPlayer v$currentAppVersion",
-                        color = palette.textMuted,
-                        fontSize = 12.sp,
-                        modifier = Modifier.padding(start = 14.dp, bottom = 6.dp)
-                    )
                 }
 
-                // Right Detail Pane
                 Box(
                     modifier = Modifier
+                        .fillMaxWidth()
                         .weight(1f)
-                        .fillMaxHeight()
-                        .clip(RoundedCornerShape(22.dp))
+                        .clip(RoundedCornerShape(18.dp))
                         .background(palette.surface)
-                        .border(1.dp, palette.borderSubtle, RoundedCornerShape(22.dp))
+                        .border(1.dp, palette.borderSubtle, RoundedCornerShape(18.dp))
                 ) {
-                    when (selectedCategory) {
-                        SettingsCategory.SETUP_QR -> SetupQrPane(
-                            state = state,
-                            creds = creds,
-                            firstFocusRequester = setupFirstFocus,
-                            leftSidebarFocus = activeSidebarFocus,
-                            onDone = onBack,
-                            onRefreshQr = onStartLanServer
-                        )
+                    activePaneContent()
+                }
+            } else {
+                // 2-Column TV Settings Layout: Left Sidebar (240.dp) + Right Obsidian Glass Pane
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .weight(1f),
+                    horizontalArrangement = Arrangement.spacedBy(24.dp)
+                ) {
+                    // Left Sidebar (4 focused category pills — zero endless scrolling)
+                    Column(
+                        modifier = Modifier
+                            .width(240.dp)
+                            .fillMaxHeight(),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        SettingsCategory.entries.forEach { category ->
+                            key(category.name) {
+                                SidebarCategoryItem(
+                                    category = category,
+                                    selected = selectedCategory == category,
+                                    modifier = Modifier
+                                        .focusRequester(sidebarRequesters.getValue(category))
+                                        .onPreviewKeyEvent { keyEvent ->
+                                            if (selectedCategory == category &&
+                                                keyEvent.type == KeyEventType.KeyDown &&
+                                                keyEvent.key == Key.DirectionRight
+                                            ) {
+                                                runCatching { activeRightPaneFocus.requestFocus() }.isSuccess
+                                            } else {
+                                                false
+                                            }
+                                        },
+                                    onFocused = { selectedCategory = category },
+                                    onClick = {
+                                        selectedCategory = category
+                                        runCatching { activeRightPaneFocus.requestFocus() }
+                                    }
+                                )
+                            }
+                        }
 
-                        SettingsCategory.PROFILES_PIN -> ProfilesPinPane(
-                            profiles = profiles,
-                            activeProfile = activeProfile,
-                            addProfileFocus = addProfilePillFocus,
-                            pinPillFocus = pinPillFocus,
-                            leftSidebarFocus = activeSidebarFocus,
-                            onOpenCreateProfile = { showCreateProfileModal = true },
-                            onOpenProfilePicker = onOpenProfilePicker,
-                            onOpenSetPin = { showSetPinModal = true },
-                            onRemovePin = { onSetActiveProfilePin(null) },
-                            onToggleActiveKidsMode = onToggleActiveKidsMode,
-                            onDeleteActiveProfile = onDeleteActiveProfile
-                        )
+                        Spacer(modifier = Modifier.weight(1f))
 
-                        SettingsCategory.ACCOUNTS_ADDONS -> AccountsAddonsPane(
-                            state = state,
-                            creds = creds,
-                            rdAccountInfo = rdAccountInfo,
-                            addonHealth = addonHealth,
-                            isCheckingAddons = isCheckingAddons,
-                            openAiKeyTestStatus = openAiKeyTestStatus,
-                            isTestingOpenAiKey = isTestingOpenAiKey,
-                            firstFocusRequester = accountsFirstFocus,
-                            leftSidebarFocus = activeSidebarFocus,
-                            onStartRdAuth = onStartRdAuth,
-                            onDisconnectRd = onDisconnectRd,
-                            onOpenCloud = onOpenCloud,
-                            onStartTraktAuth = onStartTraktAuth,
-                            onDisconnectTrakt = onDisconnectTrakt,
-                            onRecheckAddons = onRecheckAddons,
-                            onTestOpenAiKey = onTestOpenAiKey
+                        // Subtle version watermark at bottom of sidebar
+                        Text(
+                            text = "GlassPlayer v$currentAppVersion",
+                            color = palette.textMuted,
+                            fontSize = 12.sp,
+                            modifier = Modifier.padding(start = 14.dp, bottom = 6.dp)
                         )
+                    }
 
-                        SettingsCategory.PLAYBACK_APP -> PlaybackAppPane(
-                            creds = creds,
-                            currentAppVersion = currentAppVersion,
-                            availableUpdate = availableUpdate,
-                            isCheckingUpdate = isCheckingUpdate,
-                            updateDownloadProgress = updateDownloadProgress,
-                            firstFocusRequester = playbackFirstFocus,
-                            leftSidebarFocus = activeSidebarFocus,
-                            onSelectDolbyVision = onSelectDolbyVision,
-                            onSelectSubtitleLang = onSelectSubtitleLang,
-                            onSelectAudioLang = onSelectAudioLang,
-                            onSelectHideCamStreams = onSelectHideCamStreams,
-                            onSelectAlwaysChooseSource = onSelectAlwaysChooseSource,
-                            onSelectThemeMode = onSelectThemeMode,
-                            onSelectHomeLayout = onSelectHomeLayout,
-                            onSelectAmbientScreensaver = onSelectAmbientScreensaver,
-                            onSelectAutoDayNightTheme = onSelectAutoDayNightTheme,
-                            onSelectHdrMode = onSelectHdrMode,
-                            detectedHdrLabel = detectedHdrLabel,
-                            onSelectCinemaClarity = onSelectCinemaClarity,
-                            watchPartyRoomCode = watchPartyRoomCode,
-                            onToggleWatchParty = onToggleWatchParty,
-                            onSelectRegion = onSelectRegion,
-                            onCheckForUpdate = onCheckForUpdate,
-                            onInstallUpdate = onInstallUpdate
-                        )
+                    // Right Detail Pane
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxHeight()
+                            .clip(RoundedCornerShape(22.dp))
+                            .background(palette.surface)
+                            .border(1.dp, palette.borderSubtle, RoundedCornerShape(22.dp))
+                    ) {
+                        activePaneContent()
                     }
                 }
             }
@@ -483,19 +579,22 @@ private fun SidebarCategoryItem(
 private fun SetupQrPane(
     state: HubSettingsUiState,
     creds: HubCredentials,
+    isCompact: Boolean = false,
     firstFocusRequester: FocusRequester,
     leftSidebarFocus: FocusRequester,
     onDone: () -> Unit,
     onRefreshQr: () -> Unit
 ) {
     val palette = hubThemePalette(LocalHubThemeMode.current)
+    val context = LocalContext.current
     val successColor = if (palette.isLight) Color(0xFF15803D) else HubTokens.AccentSuccess
     val dangerColor = if (palette.isLight) Color(0xFFB91C1C) else HubTokens.AccentDanger
+    val lanUrl = state.lanServerUrl?.takeIf { it.isNotBlank() }
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(28.dp),
-        verticalArrangement = Arrangement.spacedBy(22.dp)
+        contentPadding = PaddingValues(if (isCompact) 16.dp else 28.dp),
+        verticalArrangement = Arrangement.spacedBy(if (isCompact) 16.dp else 22.dp)
     ) {
         item(key = "setup_header") {
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -514,22 +613,9 @@ private fun SetupQrPane(
         }
 
         item(key = "setup_qr_row") {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(18.dp))
-                    .background(palette.pillFill)
-                    .border(1.dp, palette.borderSubtle, RoundedCornerShape(18.dp))
-                    .padding(22.dp),
-                horizontalArrangement = Arrangement.spacedBy(24.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                if (!state.lanServerUrl.isNullOrBlank()) {
-                    QrCodeCard(content = state.lanServerUrl, size = 160.dp)
-                }
-
+            val qrInfoContent: @Composable (Modifier) -> Unit = { colMod ->
                 Column(
-                    modifier = Modifier.weight(1f),
+                    modifier = colMod,
                     verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
                     Text(
@@ -539,7 +625,7 @@ private fun SetupQrPane(
                         fontWeight = FontWeight.Medium
                     )
                     Text(
-                        text = state.lanServerUrl
+                        text = lanUrl
                             ?: state.lanServerError
                             ?: "Starting phone setup...",
                         color = if (state.lanServerError != null) dangerColor else successColor,
@@ -547,6 +633,23 @@ private fun SetupQrPane(
                         fontFamily = FontFamily.Monospace,
                         fontWeight = FontWeight.SemiBold
                     )
+
+                    if (lanUrl != null) {
+                        HubGlassPill(
+                            label = "Open Setup in Browser",
+                            icon = Icons.Rounded.OpenInBrowser,
+                            primary = true,
+                            onClick = {
+                                runCatching {
+                                    val intent = Intent(Intent.ACTION_VIEW, Uri.parse(lanUrl)).apply {
+                                        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                                    }
+                                    context.startActivity(intent)
+                                }
+                            },
+                            modifier = Modifier.focusProperties { left = leftSidebarFocus }
+                        )
+                    }
 
                     FlowRow(
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -573,6 +676,40 @@ private fun SetupQrPane(
                         fontSize = 11.sp,
                         lineHeight = 15.sp
                     )
+                }
+            }
+
+            if (isCompact) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(18.dp))
+                        .background(palette.pillFill)
+                        .border(1.dp, palette.borderSubtle, RoundedCornerShape(18.dp))
+                        .padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(16.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally
+                ) {
+                    if (lanUrl != null) {
+                        QrCodeCard(content = lanUrl, size = 148.dp)
+                    }
+                    qrInfoContent(Modifier.fillMaxWidth())
+                }
+            } else {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(18.dp))
+                        .background(palette.pillFill)
+                        .border(1.dp, palette.borderSubtle, RoundedCornerShape(18.dp))
+                        .padding(22.dp),
+                    horizontalArrangement = Arrangement.spacedBy(24.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    if (lanUrl != null) {
+                        QrCodeCard(content = lanUrl, size = 160.dp)
+                    }
+                    qrInfoContent(Modifier.weight(1f))
                 }
             }
         }
@@ -641,11 +778,12 @@ private fun SetupQrPane(
     }
 }
 
-@OptIn(ExperimentalComposeUiApi::class)
+@OptIn(ExperimentalComposeUiApi::class, ExperimentalLayoutApi::class)
 @Composable
 private fun ProfilesPinPane(
     profiles: List<UserProfile>,
     activeProfile: UserProfile?,
+    isCompact: Boolean = false,
     addProfileFocus: FocusRequester,
     pinPillFocus: FocusRequester,
     leftSidebarFocus: FocusRequester,
@@ -659,14 +797,15 @@ private fun ProfilesPinPane(
     val palette = hubThemePalette(LocalHubThemeMode.current)
     val successColor = if (palette.isLight) Color(0xFF15803D) else HubTokens.AccentSuccess
     val warnColor = if (palette.isLight) Color(0xFFB45309) else HubTokens.AccentWarn
+    val dangerColor = if (palette.isLight) Color(0xFFB91C1C) else HubTokens.AccentDanger
     val displayProfiles = remember(profiles, activeProfile) {
         if (profiles.isNotEmpty()) profiles else listOfNotNull(activeProfile)
     }
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(28.dp),
-        verticalArrangement = Arrangement.spacedBy(20.dp)
+        contentPadding = PaddingValues(if (isCompact) 16.dp else 28.dp),
+        verticalArrangement = Arrangement.spacedBy(if (isCompact) 16.dp else 20.dp)
     ) {
         item(key = "profiles_header") {
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -776,7 +915,10 @@ private fun ProfilesPinPane(
                 )
 
                 // Row 1: Add & Switch
-                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
                     HubGlassPill(
                         label = "+ Add Profile",
                         icon = Icons.Rounded.Add,
@@ -795,7 +937,10 @@ private fun ProfilesPinPane(
 
                 // Row 2: PIN Controls
                 if (activeProfile != null) {
-                    Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
                         HubGlassPill(
                             label = if (activeProfile.hasPin) "Change 4-Digit PIN" else "Set 4-Digit PIN",
                             icon = Icons.Rounded.Lock,
@@ -808,19 +953,22 @@ private fun ProfilesPinPane(
                             HubGlassPill(
                                 label = "Remove PIN",
                                 icon = Icons.Rounded.LockOpen,
-                                accentBorder = HubTokens.AccentWarn.copy(alpha = 0.65f),
+                                accentBorder = warnColor.copy(alpha = 0.65f),
                                 onClick = onRemovePin
                             )
                         }
                     }
 
                     // Row 3: Kids Mode & Delete Profile
-                    Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
                         HubGlassPill(
                             label = if (activeProfile.isKids) "Kids Mode: On" else "Kids Mode: Off",
                             icon = Icons.Rounded.ChildCare,
                             selected = activeProfile.isKids,
-                            accentBorder = if (activeProfile.isKids) HubTokens.AccentSuccess.copy(alpha = 0.75f) else null,
+                            accentBorder = if (activeProfile.isKids) successColor.copy(alpha = 0.75f) else null,
                             onClick = onToggleActiveKidsMode,
                             modifier = Modifier.focusProperties { left = leftSidebarFocus }
                         )
@@ -828,7 +976,7 @@ private fun ProfilesPinPane(
                             HubGlassPill(
                                 label = "Delete Profile",
                                 icon = Icons.Rounded.DeleteOutline,
-                                accentBorder = HubTokens.AccentDanger.copy(alpha = 0.55f),
+                                accentBorder = dangerColor.copy(alpha = 0.55f),
                                 onClick = onDeleteActiveProfile
                             )
                         }
@@ -839,7 +987,7 @@ private fun ProfilesPinPane(
     }
 }
 
-@OptIn(ExperimentalComposeUiApi::class)
+@OptIn(ExperimentalComposeUiApi::class, ExperimentalLayoutApi::class)
 @Composable
 private fun AccountsAddonsPane(
     state: HubSettingsUiState,
@@ -849,6 +997,7 @@ private fun AccountsAddonsPane(
     isCheckingAddons: Boolean,
     openAiKeyTestStatus: String? = null,
     isTestingOpenAiKey: Boolean = false,
+    isCompact: Boolean = false,
     firstFocusRequester: FocusRequester,
     leftSidebarFocus: FocusRequester,
     onStartRdAuth: () -> Unit,
@@ -866,8 +1015,8 @@ private fun AccountsAddonsPane(
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(28.dp),
-        verticalArrangement = Arrangement.spacedBy(18.dp)
+        contentPadding = PaddingValues(if (isCompact) 16.dp else 28.dp),
+        verticalArrangement = Arrangement.spacedBy(if (isCompact) 14.dp else 18.dp)
     ) {
         item(key = "accounts_header") {
             Text(
@@ -981,7 +1130,10 @@ private fun AccountsAddonsPane(
                     lineHeight = 16.sp
                 )
 
-                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
                     if (creds.hasRdAuth) {
                         HubGlassPill(
                             label = "Open RD Cloud Library",
@@ -995,7 +1147,7 @@ private fun AccountsAddonsPane(
                         HubGlassPill(
                             label = "Disconnect",
                             icon = Icons.Rounded.LinkOff,
-                            accentBorder = HubTokens.AccentDanger.copy(alpha = 0.5f),
+                            accentBorder = dangerColor.copy(alpha = 0.55f),
                             onClick = onDisconnectRd
                         )
                     } else {
@@ -1094,7 +1246,7 @@ private fun AccountsAddonsPane(
                         HubGlassPill(
                             label = "Disconnect",
                             icon = Icons.Rounded.LinkOff,
-                            accentBorder = HubTokens.AccentDanger.copy(alpha = 0.5f),
+                            accentBorder = dangerColor.copy(alpha = 0.55f),
                             onClick = onDisconnectTrakt,
                             modifier = Modifier.focusProperties { left = leftSidebarFocus }
                         )
@@ -1306,6 +1458,10 @@ private fun PlaybackAppPane(
     availableUpdate: AppUpdateInfo?,
     isCheckingUpdate: Boolean,
     updateDownloadProgress: Int?,
+    measuredWifiMbps: Int = 0,
+    isTestingWifiSpeed: Boolean = false,
+    onTestWifiSpeed: (() -> Unit)? = null,
+    isCompact: Boolean = false,
     firstFocusRequester: FocusRequester,
     leftSidebarFocus: FocusRequester,
     onSelectDolbyVision: (Boolean) -> Unit,
@@ -1332,8 +1488,8 @@ private fun PlaybackAppPane(
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(28.dp),
-        verticalArrangement = Arrangement.spacedBy(18.dp)
+        contentPadding = PaddingValues(if (isCompact) 16.dp else 28.dp),
+        verticalArrangement = Arrangement.spacedBy(if (isCompact) 14.dp else 18.dp)
     ) {
         item(key = "playback_header") {
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -1471,6 +1627,30 @@ private fun PlaybackAppPane(
             }
         }
 
+        // 1-Click Wi-Fi Speed Check (for plain-English quality card recommendations)
+        if (onTestWifiSpeed != null) {
+            item(key = "wifi_speed_check") {
+                SettingsRowSection(
+                    title = if (measuredWifiMbps > 0) "Wi-Fi: $measuredWifiMbps Mbps" else "Wi-Fi Speed Check",
+                    subtitle = "Measures your download speed so GlassPlayer can mark which 4K or HD version streams smoothly on this Wi-Fi."
+                ) {
+                    val wifiLabel = when {
+                        isTestingWifiSpeed -> "Testing..."
+                        measuredWifiMbps > 0 -> "Wi-Fi: $measuredWifiMbps Mbps"
+                        else -> "Test My Wi-Fi"
+                    }
+                    HubGlassPill(
+                        label = wifiLabel,
+                        icon = Icons.Rounded.Wifi,
+                        selected = measuredWifiMbps > 0 && !isTestingWifiSpeed,
+                        accentBorder = if (measuredWifiMbps > 0 && !isTestingWifiSpeed) successColor.copy(alpha = 0.7f) else null,
+                        onClick = { if (!isTestingWifiSpeed) onTestWifiSpeed() },
+                        modifier = Modifier.focusProperties { left = leftSidebarFocus }
+                    )
+                }
+            }
+        }
+
         // Collapsible More Options (keeps Look & Playback clean with 5 everyday rows)
         item(key = "more_playback_options_toggle") {
             HubGlassPill(
@@ -1590,7 +1770,7 @@ private fun PlaybackAppPane(
                         label = "Hide CAMs",
                         icon = Icons.Rounded.VisibilityOff,
                         selected = creds.hideCamStreams,
-                        accentBorder = if (creds.hideCamStreams) HubTokens.AccentSuccess.copy(alpha = 0.7f) else null,
+                        accentBorder = if (creds.hideCamStreams) successColor.copy(alpha = 0.7f) else null,
                         onClick = { onSelectHideCamStreams(true) },
                         modifier = Modifier.focusProperties { left = leftSidebarFocus }
                     )
@@ -1615,7 +1795,7 @@ private fun PlaybackAppPane(
                         label = "Instant Best",
                         icon = Icons.Rounded.PlayArrow,
                         selected = !creds.alwaysChooseSource,
-                        accentBorder = if (!creds.alwaysChooseSource) HubTokens.AccentSuccess.copy(alpha = 0.7f) else null,
+                        accentBorder = if (!creds.alwaysChooseSource) successColor.copy(alpha = 0.7f) else null,
                         onClick = { onSelectAlwaysChooseSource(false) },
                         modifier = Modifier.focusProperties { left = leftSidebarFocus }
                     )
@@ -1623,7 +1803,7 @@ private fun PlaybackAppPane(
                         label = "Choose Version",
                         icon = Icons.Rounded.HighQuality,
                         selected = creds.alwaysChooseSource,
-                        accentBorder = if (creds.alwaysChooseSource) HubTokens.AccentSuccess.copy(alpha = 0.7f) else null,
+                        accentBorder = if (creds.alwaysChooseSource) successColor.copy(alpha = 0.7f) else null,
                         onClick = { onSelectAlwaysChooseSource(true) }
                     )
                 }

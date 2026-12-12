@@ -48,6 +48,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.key.*
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.TextStyle
@@ -71,7 +72,7 @@ import kotlin.math.abs
 
 enum class ActiveSheet { NONE, SUBTITLES, ONLINE_SUBTITLES, AUDIO, SOURCES, CHAPTERS, CAST, SETTINGS, LANGUAGES }
 
-private enum class HudPill { PLAY, SUBTITLES, AUDIO, SOURCES, CHAPTERS, CAST, SETTINGS }
+private enum class HudPill { PLAY, NEXT_EPISODE, SUBTITLES, AUDIO, SOURCES, CHAPTERS, CAST, SETTINGS }
 
 private enum class AudioTapSyncStage { IDLE, WAITING_FOR_LIPS, WAITING_FOR_SOUND }
 
@@ -290,6 +291,7 @@ fun MinimalGlassOverlay(
 
     val effectiveNextLabel = nextEpisodeLabel
     val effectivePlayNext = onPlayNextEpisode
+    val nextEpPillVisible = !effectiveNextLabel.isNullOrBlank() && effectivePlayNext != null
     var upNextCancelled by remember(effectiveNextLabel) { mutableStateOf(false) }
     var upNextTriggered by remember(effectiveNextLabel) { mutableStateOf(false) }
     var upNextCountdownSec by remember(effectiveNextLabel) { mutableIntStateOf(UP_NEXT_COUNTDOWN_SECONDS) }
@@ -455,6 +457,12 @@ fun MinimalGlassOverlay(
     LaunchedEffect(chaptersPillVisible) {
         if (!chaptersPillVisible && focusedPill == HudPill.CHAPTERS) {
             focusedPill = HudPill.SETTINGS
+        }
+    }
+
+    LaunchedEffect(nextEpPillVisible) {
+        if (!nextEpPillVisible && focusedPill == HudPill.NEXT_EPISODE) {
+            focusedPill = HudPill.PLAY
         }
     }
 
@@ -700,6 +708,7 @@ fun MinimalGlassOverlay(
     }
 
     val context = LocalContext.current
+    val isCompactWidth = LocalConfiguration.current.screenWidthDp < 600
     val use24h = remember(context) { android.text.format.DateFormat.is24HourFormat(context) }
 
     fun bumpHud() {
@@ -728,6 +737,7 @@ fun MinimalGlassOverlay(
 
     fun visiblePills(): List<HudPill> = buildList {
         add(HudPill.PLAY)
+        if (nextEpPillVisible) add(HudPill.NEXT_EPISODE)
         add(HudPill.SUBTITLES)
         add(HudPill.AUDIO)
         if (availableSources.size > 1) add(HudPill.SOURCES)
@@ -1148,6 +1158,12 @@ fun MinimalGlassOverlay(
                             else -> {
                                 when (focusedPill) {
                                     HudPill.PLAY -> onTogglePlayPause()
+                                    HudPill.NEXT_EPISODE -> {
+                                        if (nextEpPillVisible) {
+                                            upNextTriggered = true
+                                            effectivePlayNext?.invoke()
+                                        }
+                                    }
                                     HudPill.SUBTITLES -> openTrackSheet(ActiveSheet.SUBTITLES)
                                     HudPill.AUDIO -> openTrackSheet(ActiveSheet.AUDIO)
                                     HudPill.SOURCES -> openSourcesSheet()
@@ -1426,10 +1442,24 @@ fun MinimalGlassOverlay(
                                     .padding(horizontal = 12.dp, vertical = 6.dp),
                                 horizontalAlignment = Alignment.CenterHorizontally
                             ) {
-                                Text(formatTime(preview), color = Color.White, fontSize = 16.sp,
-                                    fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Bold)
-                                Text(formatDelta(preview - scrubBaseSec), color = Color.White.copy(alpha = 0.72f),
-                                    fontSize = 12.sp)
+                                Text(
+                                    text = formatTime(preview),
+                                    color = Color.White,
+                                    style = TextStyle(
+                                        fontSize = 16.sp,
+                                        fontFamily = FontFamily.Monospace,
+                                        fontWeight = FontWeight.Bold,
+                                        fontFeatureSettings = "tnum"
+                                    )
+                                )
+                                Text(
+                                    text = formatDelta(preview - scrubBaseSec),
+                                    color = Color.White.copy(alpha = 0.72f),
+                                    style = TextStyle(
+                                        fontSize = 12.sp,
+                                        fontFeatureSettings = "tnum"
+                                    )
+                                )
                                 if (!chapter.isNullOrBlank()) {
                                     Text(chapter, color = Color.White, fontSize = 12.sp,
                                         maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -1444,8 +1474,11 @@ fun MinimalGlassOverlay(
                         Text(
                             text = formatTime(displayPos),
                             color = Color.White.copy(alpha = 0.92f),
-                            fontSize = 14.sp,
-                            fontFamily = FontFamily.Monospace
+                            style = TextStyle(
+                                fontSize = 14.sp,
+                                fontFamily = FontFamily.Monospace,
+                                fontFeatureSettings = "tnum"
+                            )
                         )
                         val remainingSec = (state.durationSec - displayPos).coerceAtLeast(0.0)
                         Text(
@@ -1453,36 +1486,59 @@ fun MinimalGlassOverlay(
                                 "-${formatTime(remainingSec)} · Ends ${formatEndsAt(remainingSec / state.playbackSpeed.coerceAtLeast(0.1), use24h)}"
                             } else "--:--",
                             color = Color.White.copy(alpha = 0.72f),
-                            fontSize = 14.sp,
-                            fontFamily = FontFamily.Monospace
+                            style = TextStyle(
+                                fontSize = 14.sp,
+                                fontFamily = FontFamily.Monospace,
+                                fontFeatureSettings = "tnum"
+                            )
                         )
                     }
 
                     Spacer(modifier = Modifier.height(10.dp))
 
+                    val bufferedProgress = if (state.durationSec > 0.0 && state.bufferedAheadSec > 0.0) {
+                        ((state.positionSec + state.bufferedAheadSec) / state.durationSec).toFloat().coerceIn(0f, 1f)
+                    } else 0f
+
                     Box(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .height(22.dp),
+                            .height(26.dp),
                         contentAlignment = Alignment.Center
                     ) {
-                        Canvas(modifier = Modifier.fillMaxWidth().height(16.dp)) {
+                        Canvas(modifier = Modifier.fillMaxWidth().height(24.dp)) {
                             val cy = size.height / 2f
                             val trackH = if (focusOnTimeline) 6.dp.toPx() else 4.dp.toPx()
+                            val dotRadius = if (focusOnTimeline) 8.dp.toPx() else 5.5.dp.toPx()
+                            val trackStart = dotRadius
+                            val trackEnd = (size.width - dotRadius).coerceAtLeast(trackStart)
+                            val trackSpan = (trackEnd - trackStart).coerceAtLeast(0f)
 
-                            // Background frosted track
+                            // Layer 1: Subtle frosted base track
                             drawLine(
-                                color = Color.White.copy(alpha = 0.24f),
-                                start = Offset(0f, cy),
-                                end = Offset(size.width, cy),
+                                color = Color.White.copy(alpha = 0.20f),
+                                start = Offset(trackStart, cy),
+                                end = Offset(trackEnd, cy),
                                 strokeWidth = trackH,
                                 cap = StrokeCap.Round
                             )
 
+                            // Layer 2: Translucent read-ahead buffered segment
+                            if (bufferedProgress > progress && trackSpan > 0f) {
+                                val bufferedX = trackStart + trackSpan * bufferedProgress
+                                drawLine(
+                                    color = Color.White.copy(alpha = 0.42f),
+                                    start = Offset(trackStart, cy),
+                                    end = Offset(bufferedX, cy),
+                                    strokeWidth = trackH,
+                                    cap = StrokeCap.Round
+                                )
+                            }
+
                             // Chapter ticks
-                            if (state.durationSec > 0.0) {
+                            if (state.durationSec > 0.0 && trackSpan > 0f) {
                                 resolvedChapterPositions.forEach { chap ->
-                                    val x = ((chap / state.durationSec).toFloat().coerceIn(0f, 1f)) * size.width
+                                    val x = trackStart + ((chap / state.durationSec).toFloat().coerceIn(0f, 1f)) * trackSpan
                                     drawLine(
                                         color = Color.White.copy(alpha = 0.45f),
                                         start = Offset(x, cy - 5.dp.toPx()),
@@ -1492,18 +1548,17 @@ fun MinimalGlassOverlay(
                                 }
                             }
 
-                            // Active white progress
-                            val activeX = size.width * progress
+                            // Layer 3: Crisp pure-white active progress track + smooth focus dot
+                            val activeX = trackStart + trackSpan * progress
                             drawLine(
                                 color = Color.White,
-                                start = Offset(0f, cy),
+                                start = Offset(trackStart, cy),
                                 end = Offset(activeX, cy),
                                 strokeWidth = trackH,
                                 cap = StrokeCap.Round
                             )
 
                             // Soft halo + crisp white scrub dot
-                            val dotRadius = if (focusOnTimeline) 8.dp.toPx() else 5.5.dp.toPx()
                             drawCircle(
                                 color = accent.copy(alpha = if (focusOnTimeline) 0.45f else 0.28f),
                                 radius = dotRadius * 1.9f,
@@ -1534,6 +1589,18 @@ fun MinimalGlassOverlay(
                             focused = !focusOnTimeline && activeSheet == ActiveSheet.NONE && focusedPill == HudPill.PLAY,
                             onClick = { onTogglePlayPause(); bumpHud() }
                         )
+                        if (nextEpPillVisible) {
+                            GlassControlPill(
+                                icon = Icons.Rounded.SkipNext,
+                                label = "Next Ep",
+                                accent = accent,
+                                focused = !focusOnTimeline && activeSheet == ActiveSheet.NONE && focusedPill == HudPill.NEXT_EPISODE,
+                                onClick = {
+                                    upNextTriggered = true
+                                    effectivePlayNext?.invoke()
+                                }
+                            )
+                        }
                         GlassControlPill(
                             icon = Icons.Rounded.Subtitles,
                             label = "Subs",
@@ -1700,12 +1767,17 @@ fun MinimalGlassOverlay(
             enter = fadeIn(tween(180)),
             exit = fadeOut(tween(200)),
             modifier = Modifier
-                .align(Alignment.BottomEnd)
-                .padding(end = 52.dp, bottom = 68.dp)
+                .align(if (isCompactWidth) Alignment.BottomCenter else Alignment.BottomEnd)
+                .padding(
+                    start = if (isCompactWidth) 12.dp else 0.dp,
+                    end = if (isCompactWidth) 12.dp else 52.dp,
+                    bottom = if (isCompactWidth) 28.dp else 68.dp
+                )
         ) {
             Column(
                 modifier = Modifier
-                    .width(370.dp)
+                    .widthIn(max = 380.dp)
+                    .fillMaxWidth(0.92f)
                     .clip(RoundedCornerShape(20.dp))
                     .background(Color(0xEB0E1016))
                     .border(1.dp, accent.copy(alpha = 0.45f), RoundedCornerShape(20.dp))
@@ -1727,8 +1799,11 @@ fun MinimalGlassOverlay(
                     Text(
                         text = "Starting in ${upNextCountdownSec}s",
                         color = Color.White.copy(alpha = 0.72f),
-                        fontSize = 12.sp,
-                        fontFamily = FontFamily.Monospace
+                        style = TextStyle(
+                            fontSize = 12.sp,
+                            fontFamily = FontFamily.Monospace,
+                            fontFeatureSettings = "tnum"
+                        )
                     )
                 }
                 Text(
@@ -1822,13 +1897,14 @@ fun MinimalGlassOverlay(
             exit = fadeOut(),
             modifier = Modifier
                 .align(Alignment.BottomCenter)
-                .padding(bottom = 110.dp)
+                .padding(horizontal = 12.dp, bottom = if (isCompactWidth) 48.dp else 110.dp)
         ) {
             val cue = tapSyncCue
             if (cue != null) {
                 Column(
                     modifier = Modifier
-                        .width(480.dp)
+                        .widthIn(max = 380.dp)
+                        .fillMaxWidth(0.92f)
                         .clip(RoundedCornerShape(20.dp))
                         .background(Color(0xEB0E1016))
                         .border(1.5.dp, accent.copy(alpha = 0.65f), RoundedCornerShape(20.dp))
@@ -1927,12 +2003,16 @@ fun MinimalGlassOverlay(
             enter = fadeIn(),
             exit = fadeOut(),
             modifier = Modifier
-                .align(Alignment.CenterEnd)
-                .padding(end = 52.dp)
+                .align(if (isCompactWidth) Alignment.Center else Alignment.CenterEnd)
+                .padding(
+                    start = if (isCompactWidth) 12.dp else 0.dp,
+                    end = if (isCompactWidth) 12.dp else 52.dp
+                )
         ) {
             Box(
                 modifier = Modifier
-                    .width(380.dp)
+                    .widthIn(max = 380.dp)
+                    .fillMaxWidth(0.92f)
                     .heightIn(max = 460.dp)
                     .clip(RoundedCornerShape(20.dp))
                     .background(Color(0xE80D0F14))

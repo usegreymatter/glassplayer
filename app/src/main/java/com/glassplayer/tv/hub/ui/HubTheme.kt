@@ -26,18 +26,26 @@ import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.composed
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.key.*
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInParent
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontFamily
@@ -187,10 +195,47 @@ fun resolveEffectiveThemeMode(
     }
 }
 
+data class HubLayoutMetrics(
+    val isCompactPhone: Boolean,
+    val horizontalPadding: Dp,
+    val gridGap: Dp
+)
+
+@Composable
+fun rememberHubLayoutMetrics(): HubLayoutMetrics {
+    val screenWidthDp = LocalConfiguration.current.screenWidthDp
+    return remember(screenWidthDp) {
+        if (screenWidthDp < 600) {
+            HubLayoutMetrics(
+                isCompactPhone = true,
+                horizontalPadding = 16.dp,
+                gridGap = 12.dp
+            )
+        } else {
+            HubLayoutMetrics(
+                isCompactPhone = false,
+                horizontalPadding = 44.dp,
+                gridGap = 18.dp
+            )
+        }
+    }
+}
+
 fun adaptiveGridColumns(widthDp: Int): Int = when {
     widthDp < 600 -> 3
     widthDp < 900 -> 4
     else -> 5
+}
+
+fun adaptiveGridCardWidth(
+    availableWidthDp: Dp,
+    columns: Int,
+    gapDp: Dp,
+    horizontalContentPadDp: Dp = 16.dp
+): Dp {
+    val safeColumns = columns.coerceAtLeast(1)
+    return ((availableWidthDp - horizontalContentPadDp - gapDp * (safeColumns - 1)) / safeColumns)
+        .coerceIn(84.dp, 180.dp)
 }
 
 /**
@@ -314,6 +359,122 @@ fun HubGlassPill(
             maxLines = 1,
             overflow = TextOverflow.Ellipsis
         )
+    }
+}
+
+@Composable
+fun HubMediaSegmentControl(
+    selectedType: String, // "all", "movie", "tv"
+    onSelectType: (String) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val palette = hubThemePalette(LocalHubThemeMode.current)
+    val segments = remember {
+        listOf(
+            "All" to "all",
+            "Movies" to "movie",
+            "TV Shows" to "tv"
+        )
+    }
+    val selectedIndex = when (selectedType.lowercase()) {
+        "movie" -> 1
+        "tv" -> 2
+        else -> 0
+    }
+    val segmentLefts = remember { mutableStateListOf(0f, 0f, 0f) }
+    val segmentWidths = remember { mutableStateListOf(0f, 0f, 0f) }
+
+    val indicatorX by animateFloatAsState(
+        targetValue = segmentLefts[selectedIndex],
+        animationSpec = spring(
+            dampingRatio = Spring.DampingRatioNoBouncy,
+            stiffness = Spring.StiffnessMedium
+        ),
+        label = "segment_indicator_x"
+    )
+    val indicatorW by animateFloatAsState(
+        targetValue = segmentWidths[selectedIndex],
+        animationSpec = spring(
+            dampingRatio = Spring.DampingRatioNoBouncy,
+            stiffness = Spring.StiffnessMedium
+        ),
+        label = "segment_indicator_w"
+    )
+
+    val indicatorFill = if (palette.isLight) {
+        palette.pillSelectedFill
+    } else {
+        Color.White.copy(alpha = 0.18f)
+    }
+    val indicatorStroke = if (palette.isLight) {
+        Color.Black.copy(alpha = 0.12f)
+    } else {
+        Color.White.copy(alpha = 0.30f)
+    }
+
+    Box(
+        modifier = modifier
+            .clip(RoundedCornerShape(999.dp))
+            .background(palette.surface.copy(alpha = 0.78f))
+            .border(1.dp, palette.borderSubtle, RoundedCornerShape(999.dp))
+            .padding(3.dp)
+    ) {
+        Row(
+            modifier = Modifier.drawBehind {
+                if (indicatorW > 0f && size.height > 0f) {
+                    val radius = CornerRadius(size.height / 2f, size.height / 2f)
+                    drawRoundRect(
+                        color = indicatorFill,
+                        topLeft = Offset(indicatorX, 0f),
+                        size = Size(indicatorW, size.height),
+                        cornerRadius = radius
+                    )
+                    drawRoundRect(
+                        color = indicatorStroke,
+                        topLeft = Offset(indicatorX, 0f),
+                        size = Size(indicatorW, size.height),
+                        cornerRadius = radius,
+                        style = Stroke(width = 1.dp.toPx())
+                    )
+                }
+            },
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(2.dp)
+        ) {
+            segments.forEachIndexed { index, (label, typeKey) ->
+                val isSelected = index == selectedIndex
+                var isFocused by remember { mutableStateOf(false) }
+                val textColor = when {
+                    isFocused -> palette.focusText
+                    isSelected -> palette.textPrimary
+                    else -> palette.textMuted
+                }
+                Box(
+                    modifier = Modifier
+                        .onGloballyPositioned { coords ->
+                            val x = coords.positionInParent().x
+                            val w = coords.size.width.toFloat()
+                            if (segmentLefts[index] != x) segmentLefts[index] = x
+                            if (segmentWidths[index] != w) segmentWidths[index] = w
+                        }
+                        .clip(RoundedCornerShape(999.dp))
+                        .background(if (isFocused) palette.focusFill else Color.Transparent)
+                        .onFocusChanged { isFocused = it.isFocused }
+                        .clickable { onSelectType(typeKey) }
+                        .padding(horizontal = 12.dp, vertical = 6.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = label,
+                        color = textColor,
+                        fontSize = 13.sp,
+                        fontWeight = if (isSelected || isFocused) FontWeight.SemiBold else FontWeight.Medium,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
+        }
     }
 }
 
@@ -561,7 +722,22 @@ fun HubPosterCard(
         label = "poster_subtitle_alpha"
     )
     val context = LocalContext.current
+    val density = LocalDensity.current
     val imageRequest = rememberOptimizedImageRequest(context, posterUrl, width, height)
+    val focusRimBrush = remember(palette.focusFill, width, height, density) {
+        val maxDimPx = with(density) { maxOf(width, height).toPx().coerceAtLeast(1f) }
+        // 28° diagonal specular catchlight (cos 28° ≈ 0.883, sin 28° ≈ 0.469)
+        Brush.linearGradient(
+            colors = listOf(
+                palette.focusFill.copy(alpha = 0.95f),
+                palette.focusFill.copy(alpha = 0.62f),
+                palette.focusFill.copy(alpha = 0.35f),
+                palette.focusFill.copy(alpha = 0.72f)
+            ),
+            start = Offset.Zero,
+            end = Offset(maxDimPx * 0.883f, maxDimPx * 0.469f)
+        )
+    }
 
     Column(
         modifier = modifier
@@ -584,10 +760,20 @@ fun HubPosterCard(
                 }
                 .clip(RoundedCornerShape(14.dp))
                 .background(palette.surface)
-                .border(
-                    width = if (focused) 2.dp else 1.dp,
-                    color = if (focused) Color.White.copy(alpha = 0.92f) else palette.borderSubtle,
-                    shape = RoundedCornerShape(14.dp)
+                .then(
+                    if (focused) {
+                        Modifier.border(
+                            width = 2.dp,
+                            brush = focusRimBrush,
+                            shape = RoundedCornerShape(14.dp)
+                        )
+                    } else {
+                        Modifier.border(
+                            width = 1.dp,
+                            color = palette.borderSubtle,
+                            shape = RoundedCornerShape(14.dp)
+                        )
+                    }
                 )
         ) {
             if (imageRequest != null) {
@@ -636,9 +822,9 @@ fun HubPosterCard(
                         .background(
                             Brush.horizontalGradient(
                                 0.0f to Color.Transparent,
-                                0.2f to Color.White.copy(alpha = 0.65f),
-                                0.5f to Color.White.copy(alpha = 0.92f),
-                                0.8f to Color.White.copy(alpha = 0.65f),
+                                0.2f to palette.focusFill.copy(alpha = 0.65f),
+                                0.5f to palette.focusFill.copy(alpha = 0.92f),
+                                0.8f to palette.focusFill.copy(alpha = 0.65f),
                                 1.0f to Color.Transparent
                             )
                         )
@@ -650,7 +836,7 @@ fun HubPosterCard(
                         .align(Alignment.TopCenter)
                         .background(
                             Brush.verticalGradient(
-                                listOf(Color.White.copy(alpha = 0.16f), Color.Transparent)
+                                listOf(palette.focusFill.copy(alpha = 0.14f), Color.Transparent)
                             )
                         )
                 )

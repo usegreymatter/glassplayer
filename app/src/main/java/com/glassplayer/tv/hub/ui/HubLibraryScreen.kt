@@ -40,6 +40,7 @@ import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -47,13 +48,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.glassplayer.tv.hub.data.MediaItemMeta
 import java.util.Locale
-
-private enum class LibraryFilter(val label: String) {
-    ALL("All"),
-    CONTINUE_WATCHING("Continue"),
-    MOVIES("Movies"),
-    TV_SHOWS("TV Shows")
-}
 
 private enum class LibrarySort(val label: String) {
     RECENT("Recent"),
@@ -68,9 +62,10 @@ private fun MediaItemMeta.libraryKey(): String = "${mediaType.lowercase()}:$tmdb
 
 /**
  * Dedicated ultra-minimalist Apple TV+ / Infuse style Library screen.
- * Displays saved Watchlist and Continue Watching titles with clean filter pills,
- * a 5-column poster grid, In-Cloud badges, and long-press quick actions.
+ * Displays saved Watchlist and Continue Watching titles with unified media type switcher,
+ * independent Continue Watching toggle, adaptive poster grid, In-Cloud badges, and long-press quick actions.
  */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun HubLibraryScreen(
     watchlist: List<MediaItemMeta>,
@@ -87,8 +82,10 @@ fun HubLibraryScreen(
     val themeMode = LocalHubThemeMode.current
     val palette = hubThemePalette(themeMode)
     val canvasColor = palette.canvas
+    val isCompact = LocalConfiguration.current.screenWidthDp < 600
 
-    var selectedFilter by remember { mutableStateOf(LibraryFilter.ALL) }
+    var selectedMediaType by remember { mutableStateOf("all") }
+    var continueOnly by remember { mutableStateOf(false) }
     var selectedSort by remember { mutableStateOf(LibrarySort.RECENT) }
     var hideWatched by remember { mutableStateOf(false) }
     var quickMenuItem by remember { mutableStateOf<MediaItemMeta?>(null) }
@@ -110,12 +107,12 @@ fun HubLibraryScreen(
         continueWatching.forEach { merged.putIfAbsent(it.libraryKey(), it) }
         merged.values.toList()
     }
-    val categoryFilteredItems = remember(selectedFilter, allItems, continueWatching) {
-        when (selectedFilter) {
-            LibraryFilter.ALL -> allItems
-            LibraryFilter.MOVIES -> allItems.filter { it.isMovie }
-            LibraryFilter.TV_SHOWS -> allItems.filter { it.isTv }
-            LibraryFilter.CONTINUE_WATCHING -> continueWatching
+    val categoryFilteredItems = remember(selectedMediaType, continueOnly, allItems, continueWatching) {
+        val base = if (continueOnly) continueWatching else allItems
+        when (selectedMediaType) {
+            "movie" -> base.filter { it.isMovie }
+            "tv" -> base.filter { it.isTv }
+            else -> base
         }
     }
     val displayedItems = remember(categoryFilteredItems, selectedSort, hideWatched, watchedKeys) {
@@ -140,7 +137,7 @@ fun HubLibraryScreen(
         }
     }
 
-    LaunchedEffect(selectedFilter, selectedSort, hideWatched) {
+    LaunchedEffect(selectedMediaType, continueOnly, selectedSort, hideWatched) {
         gridState.scrollToItem(0)
     }
 
@@ -167,67 +164,150 @@ fun HubLibraryScreen(
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(horizontal = 44.dp, vertical = 26.dp)
+                .padding(
+                    horizontal = if (isCompact) 16.dp else 44.dp,
+                    vertical = if (isCompact) 16.dp else 26.dp
+                )
         ) {
-            // Clean minimalist header: Library title + count | borderless filter tabs + 1-click Sort
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+            // Row 1: Library title + count on left | Sort + Hide Watched on right
+            if (isCompact) {
+                Column(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    Text(
-                        text = "Library",
-                        color = palette.textPrimary,
-                        fontSize = 26.sp,
-                        fontWeight = FontWeight.Bold,
-                        maxLines = 1
-                    )
-                    Text(
-                        text = "${displayedItems.size} · Hold OK for options",
-                        color = palette.textMuted,
-                        fontSize = 13.sp,
-                        fontWeight = FontWeight.Medium
-                    )
-                }
-
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    LibraryFilter.entries.forEachIndexed { idx, filter ->
-                        HubGlassPill(
-                            label = filter.label,
-                            selected = selectedFilter == filter,
-                            borderless = true,
-                            onClick = { selectedFilter = filter },
-                            horizontalPadding = 14.dp,
-                            verticalPadding = 8.dp,
-                            modifier = if (idx == 0) Modifier.focusRequester(firstFilterFocus) else Modifier
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Text(
+                            text = "Library",
+                            color = palette.textPrimary,
+                            fontSize = 24.sp,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1
+                        )
+                        Text(
+                            text = "${displayedItems.size}",
+                            color = palette.textMuted,
+                            fontSize = 14.sp,
+                            fontWeight = FontWeight.Medium
                         )
                     }
-                    HubGlassPill(
-                        label = "Sort: ${selectedSort.label}",
-                        borderless = true,
-                        onClick = { selectedSort = selectedSort.next() },
-                        horizontalPadding = 14.dp,
-                        verticalPadding = 8.dp
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        HubGlassPill(
+                            label = "Sort: ${selectedSort.label}",
+                            borderless = true,
+                            onClick = { selectedSort = selectedSort.next() },
+                            horizontalPadding = 12.dp,
+                            verticalPadding = 7.dp
+                        )
+                        HubGlassPill(
+                            label = "Hide Watched",
+                            selected = hideWatched,
+                            borderless = true,
+                            onClick = { hideWatched = !hideWatched },
+                            horizontalPadding = 12.dp,
+                            verticalPadding = 7.dp
+                        )
+                    }
+                }
+            } else {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        Text(
+                            text = "Library",
+                            color = palette.textPrimary,
+                            fontSize = 26.sp,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1
+                        )
+                        Text(
+                            text = "${displayedItems.size} · Hold OK for options",
+                            color = palette.textMuted,
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.Medium
+                        )
+                    }
+
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        HubGlassPill(
+                            label = "Sort: ${selectedSort.label}",
+                            borderless = true,
+                            onClick = { selectedSort = selectedSort.next() },
+                            horizontalPadding = 14.dp,
+                            verticalPadding = 8.dp
+                        )
+                        HubGlassPill(
+                            label = "Hide Watched",
+                            selected = hideWatched,
+                            borderless = true,
+                            onClick = { hideWatched = !hideWatched },
+                            horizontalPadding = 14.dp,
+                            verticalPadding = 8.dp
+                        )
+                    }
+                }
+            }
+
+            Spacer(modifier = Modifier.height(12.dp))
+
+            // Row 2: Unified Media Type Segment Control on left + independent Continue Watching toggle on right
+            if (isCompact) {
+                FlowRow(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    HubMediaSegmentControl(
+                        selectedType = selectedMediaType,
+                        onSelectType = { selectedMediaType = it },
+                        modifier = Modifier.focusRequester(firstFilterFocus)
                     )
                     HubGlassPill(
-                        label = "Hide Watched",
-                        selected = hideWatched,
-                        borderless = true,
-                        onClick = { hideWatched = !hideWatched },
+                        label = "Continue Watching",
+                        icon = Icons.Rounded.PlayArrow,
+                        selected = continueOnly,
+                        onClick = { continueOnly = !continueOnly },
+                        horizontalPadding = 12.dp,
+                        verticalPadding = 7.dp
+                    )
+                }
+            } else {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    HubMediaSegmentControl(
+                        selectedType = selectedMediaType,
+                        onSelectType = { selectedMediaType = it },
+                        modifier = Modifier.focusRequester(firstFilterFocus)
+                    )
+                    HubGlassPill(
+                        label = "Continue Watching",
+                        icon = Icons.Rounded.PlayArrow,
+                        selected = continueOnly,
+                        onClick = { continueOnly = !continueOnly },
                         horizontalPadding = 14.dp,
                         verticalPadding = 8.dp
                     )
                 }
             }
 
-            Spacer(modifier = Modifier.height(22.dp))
+            Spacer(modifier = Modifier.height(if (isCompact) 14.dp else 18.dp))
 
             if (displayedItems.isEmpty()) {
                 Box(
@@ -251,14 +331,18 @@ fun HubLibraryScreen(
                             text = when {
                                 hideWatched && categoryFilteredItems.isNotEmpty() ->
                                     "All items in this view are marked watched. Toggle Hide Watched to show them."
-                                allItems.isEmpty() || selectedFilter == LibraryFilter.ALL ->
-                                    "Your Library is empty. Press + Library on any movie or hold OK on a poster to save it here."
-                                selectedFilter == LibraryFilter.MOVIES ->
-                                    "No movies in your Library yet."
-                                selectedFilter == LibraryFilter.TV_SHOWS ->
-                                    "No TV shows in your Library yet."
-                                else ->
+                                continueOnly && selectedMediaType == "movie" ->
+                                    "No movies in Continue Watching right now."
+                                continueOnly && selectedMediaType == "tv" ->
+                                    "No TV shows in Continue Watching right now."
+                                continueOnly ->
                                     "Nothing in Continue Watching right now."
+                                allItems.isEmpty() || selectedMediaType == "all" ->
+                                    "Your Library is empty. Press + Library on any movie or hold OK on a poster to save it here."
+                                selectedMediaType == "movie" ->
+                                    "No movies in your Library yet."
+                                else ->
+                                    "No TV shows in your Library yet."
                             },
                             color = palette.textSecondary,
                             fontSize = 15.sp,
@@ -274,8 +358,14 @@ fun HubLibraryScreen(
                         .weight(1f)
                 ) {
                     val columns = adaptiveGridColumns(maxWidth.value.toInt())
-                    val spacing = 18.dp
-                    val cardWidth = ((maxWidth - 16.dp - spacing * (columns - 1)) / columns).coerceIn(96.dp, 180.dp)
+                    val spacing = if (isCompact) 10.dp else 18.dp
+                    val sidePad = if (isCompact) 4.dp else 8.dp
+                    val cardWidth = adaptiveGridCardWidth(
+                        availableWidthDp = maxWidth,
+                        columns = columns,
+                        gapDp = spacing,
+                        horizontalContentPadDp = sidePad * 2
+                    )
                     val cardHeight = cardWidth * 1.45f
 
                     LazyVerticalGrid(
@@ -283,8 +373,8 @@ fun HubLibraryScreen(
                         columns = GridCells.Fixed(columns),
                         modifier = Modifier.fillMaxSize(),
                         horizontalArrangement = Arrangement.spacedBy(spacing),
-                        verticalArrangement = Arrangement.spacedBy(22.dp),
-                        contentPadding = PaddingValues(start = 8.dp, end = 8.dp, top = 10.dp, bottom = 32.dp)
+                        verticalArrangement = Arrangement.spacedBy(if (isCompact) 14.dp else 22.dp),
+                        contentPadding = PaddingValues(start = sidePad, end = sidePad, top = 10.dp, bottom = 32.dp)
                     ) {
                         itemsIndexed(
                             items = displayedItems,
@@ -369,6 +459,7 @@ internal fun PosterQuickMenuModal(
     onOpenDetails: (() -> Unit)? = null
 ) {
     val palette = hubThemePalette(LocalHubThemeMode.current)
+    val isCompact = LocalConfiguration.current.screenWidthDp < 600
     val successColor = if (palette.isLight) Color(0xFF15803D) else HubTokens.AccentSuccess
     val warnColor = if (palette.isLight) Color(0xFFB45309) else HubTokens.AccentWarn
     val playFocus = remember { FocusRequester() }
@@ -412,12 +503,12 @@ internal fun PosterQuickMenuModal(
             }
             .focusProperties { exit = { FocusRequester.Cancel } }
             .focusGroup()
-            .padding(48.dp),
+            .padding(if (isCompact) 16.dp else 48.dp),
         contentAlignment = Alignment.Center
     ) {
         Column(
             modifier = Modifier
-                .widthIn(min = 340.dp, max = 420.dp)
+                .widthIn(min = if (isCompact) 280.dp else 340.dp, max = 420.dp)
                 .clip(RoundedCornerShape(22.dp))
                 .background(palette.surface.copy(alpha = 0.96f))
                 .border(1.2.dp, palette.borderSubtle, RoundedCornerShape(22.dp))

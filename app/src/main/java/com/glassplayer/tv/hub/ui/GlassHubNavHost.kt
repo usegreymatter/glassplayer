@@ -125,6 +125,8 @@ fun GlassHubNavHost(
     val updateDownloadProgress by viewModel.updateDownloadProgress.collectAsState()
     val openAiKeyTestStatus by viewModel.openAiKeyTestStatus.collectAsState()
     val isTestingOpenAiKey by viewModel.isTestingOpenAiKey.collectAsState()
+    val measuredWifiMbps by viewModel.measuredWifiMbps.collectAsState()
+    val isTestingWifiSpeed by viewModel.isTestingWifiSpeed.collectAsState()
     val searchState by viewModel.searchState.collectAsState()
     val activeBrowseHeading by viewModel.activeBrowseHeading.collectAsState()
     val detailState by viewModel.detailState.collectAsState()
@@ -371,6 +373,8 @@ fun GlassHubNavHost(
                 HubSearchScreen(
                     state = searchState,
                     gridState = searchGridState,
+                    initialType = searchState.selectedType,
+                    onTypeChanged = viewModel::setSearchMediaType,
                     onBack = { viewModel.navigateBack() },
                     onQueryChange = viewModel::searchManual,
                     onSubmitSearch = viewModel::submitSearch,
@@ -395,6 +399,7 @@ fun GlassHubNavHost(
                     hasOpenAiKey = settingsState.credentials.hasOpenAiKey,
                     hasConfiguredAddons = settingsState.credentials.scraperBaseUrls.isNotEmpty(),
                     hasHomeCacheServer = settingsState.credentials.homeCacheServerUrl.isNotBlank(),
+                    measuredWifiMbps = measuredWifiMbps,
                     focusSourcesOnOpen = current.focusSourcesOnOpen,
                     collectionInfo = collectionInfo,
                     onBack = { viewModel.navigateBack() },
@@ -477,6 +482,9 @@ fun GlassHubNavHost(
                     updateDownloadProgress = updateDownloadProgress,
                     openAiKeyTestStatus = openAiKeyTestStatus,
                     isTestingOpenAiKey = isTestingOpenAiKey,
+                    measuredWifiMbps = measuredWifiMbps,
+                    isTestingWifiSpeed = isTestingWifiSpeed,
+                    onTestWifiSpeed = viewModel::testWifiSpeed,
                     onBack = { viewModel.navigateBack() },
                     onStartLanServer = viewModel::startLanConfigServer,
                     onStopLanServer = viewModel::stopLanConfigServer,

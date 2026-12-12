@@ -33,6 +33,7 @@ import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -94,6 +95,7 @@ fun HubProfileScreen(
     }
 
     val palette = hubThemePalette(LocalHubThemeMode.current)
+    val isCompact = LocalConfiguration.current.screenWidthDp < 600
 
     Box(
         modifier = Modifier
@@ -103,7 +105,10 @@ fun HubProfileScreen(
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(horizontal = 56.dp, vertical = 44.dp),
+                .padding(
+                    horizontal = if (isCompact) 16.dp else 56.dp,
+                    vertical = if (isCompact) 24.dp else 44.dp
+                ),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.Center
         ) {
@@ -117,15 +122,16 @@ fun HubProfileScreen(
             Spacer(modifier = Modifier.height(10.dp))
             Text(
                 text = "Who's Watching?",
-                color = Color.White,
-                fontSize = 36.sp,
+                color = palette.textPrimary,
+                fontSize = if (isCompact) 28.sp else 36.sp,
                 fontWeight = FontWeight.Bold
             )
             Spacer(modifier = Modifier.height(8.dp))
             Text(
                 text = "Each profile keeps its own Continue Watching, My List, Quality Radar & Kids filter.",
-                color = HubTokens.TextSecondary,
-                fontSize = 14.sp
+                color = palette.textSecondary,
+                fontSize = 14.sp,
+                textAlign = TextAlign.Center
             )
 
             Spacer(modifier = Modifier.height(42.dp))
@@ -209,6 +215,9 @@ private fun ProfileAvatarTile(
     modifier: Modifier = Modifier,
     onClick: () -> Unit
 ) {
+    val palette = hubThemePalette(LocalHubThemeMode.current)
+    val successColor = if (palette.isLight) Color(0xFF15803D) else HubTokens.AccentSuccess
+    val warnColor = if (palette.isLight) Color(0xFFB45309) else HubTokens.AccentWarn
     var focused by remember { mutableStateOf(false) }
     val avatarColor = remember(profile.avatarColorHex) { Color(profile.avatarColorHex) }
     val initial = remember(profile.name) {
@@ -227,15 +236,15 @@ private fun ProfileAvatarTile(
                 .size(124.dp)
                 .clip(CircleShape)
                 .background(
-                    if (focused) avatarColor.copy(alpha = 0.92f)
-                    else avatarColor.copy(alpha = 0.65f)
+                    if (focused) avatarColor.copy(alpha = 0.96f)
+                    else avatarColor.copy(alpha = if (palette.isLight) 0.85f else 0.65f)
                 )
                 .border(
                     width = if (focused) 3.5.dp else if (isActive) 2.dp else 1.dp,
                     color = when {
-                        focused -> Color.White
-                        isActive -> HubTokens.AccentSuccess
-                        else -> HubTokens.GlassBorder
+                        focused -> palette.focusFill
+                        isActive -> successColor
+                        else -> palette.borderSubtle
                     },
                     shape = CircleShape
                 ),
@@ -255,14 +264,14 @@ private fun ProfileAvatarTile(
                         .padding(8.dp)
                         .size(28.dp)
                         .clip(CircleShape)
-                        .background(Color(0xE6111318))
-                        .border(1.dp, Color(0x88FFFFFF), CircleShape),
+                        .background(palette.surface)
+                        .border(1.dp, palette.borderSubtle, CircleShape),
                     contentAlignment = Alignment.Center
                 ) {
                     Icon(
                         imageVector = Icons.Rounded.Lock,
                         contentDescription = "PIN Protected",
-                        tint = HubTokens.AccentWarn,
+                        tint = warnColor,
                         modifier = Modifier.size(15.dp)
                     )
                 }
@@ -273,7 +282,7 @@ private fun ProfileAvatarTile(
 
         Text(
             text = profile.name,
-            color = if (focused) Color.White else HubTokens.TextSecondary,
+            color = if (focused || isActive) palette.textPrimary else palette.textSecondary,
             fontSize = 16.sp,
             fontWeight = if (focused || isActive) FontWeight.SemiBold else FontWeight.Medium,
             maxLines = 1,
@@ -290,17 +299,17 @@ private fun ProfileAvatarTile(
             if (profile.isKids) {
                 HubBadge(
                     text = "KIDS",
-                    tint = Color(0x407CE8A8),
-                    borderTint = Color(0x997CE8A8),
-                    textColor = HubTokens.AccentSuccess
+                    tint = successColor.copy(alpha = 0.16f),
+                    borderTint = successColor.copy(alpha = 0.45f),
+                    textColor = successColor
                 )
             }
             if (isActive) {
                 HubBadge(
                     text = "ACTIVE",
-                    tint = Color(0x33FFFFFF),
-                    borderTint = Color(0x77FFFFFF),
-                    textColor = Color.White
+                    tint = palette.pillSelectedFill,
+                    borderTint = palette.borderSubtle,
+                    textColor = palette.textPrimary
                 )
             }
         }
@@ -312,6 +321,7 @@ private fun AddProfileTile(
     modifier: Modifier = Modifier,
     onClick: () -> Unit
 ) {
+    val palette = hubThemePalette(LocalHubThemeMode.current)
     var focused by remember { mutableStateOf(false) }
     Column(
         modifier = modifier
@@ -324,10 +334,10 @@ private fun AddProfileTile(
             modifier = Modifier
                 .size(124.dp)
                 .clip(CircleShape)
-                .background(if (focused) HubTokens.GlassFillFocused else HubTokens.GlassFill)
+                .background(if (focused) palette.focusFill else palette.pillFill)
                 .border(
                     width = if (focused) 3.dp else 1.5.dp,
-                    color = if (focused) Color.White else HubTokens.GlassBorder,
+                    color = if (focused) palette.focusFill else palette.borderSubtle,
                     shape = CircleShape
                 ),
             contentAlignment = Alignment.Center
@@ -335,14 +345,14 @@ private fun AddProfileTile(
             Icon(
                 imageVector = Icons.Rounded.Add,
                 contentDescription = "Add Profile",
-                tint = Color.White,
+                tint = if (focused) palette.focusText else palette.textPrimary,
                 modifier = Modifier.size(44.dp)
             )
         }
         Spacer(modifier = Modifier.height(12.dp))
         Text(
             text = "Add Profile",
-            color = if (focused) Color.White else HubTokens.TextSecondary,
+            color = if (focused) palette.textPrimary else palette.textSecondary,
             fontSize = 16.sp,
             fontWeight = if (focused) FontWeight.SemiBold else FontWeight.Medium,
             maxLines = 1
@@ -354,7 +364,7 @@ private fun AddProfileTile(
  * TV-remote-friendly 4-digit PIN Modal used both for unlocking a profile and setting a new PIN.
  * Enforces strict focus trapping while mounted.
  */
-@OptIn(ExperimentalComposeUiApi::class)
+@OptIn(ExperimentalComposeUiApi::class, ExperimentalLayoutApi::class)
 @Composable
 fun PinEntryModal(
     title: String,
@@ -363,6 +373,10 @@ fun PinEntryModal(
     onSubmitPin: (String) -> Unit,
     onDismiss: () -> Unit
 ) {
+    val palette = hubThemePalette(LocalHubThemeMode.current)
+    val warnColor = if (palette.isLight) Color(0xFFB45309) else HubTokens.AccentWarn
+    val dangerColor = if (palette.isLight) Color(0xFFB91C1C) else HubTokens.AccentDanger
+    val isCompact = LocalConfiguration.current.screenWidthDp < 600
     var digits by remember { mutableStateOf("") }
     var localError by remember(errorMessage) { mutableStateOf(errorMessage) }
     val firstDigitFocus = remember { FocusRequester() }
@@ -389,35 +403,35 @@ fun PinEntryModal(
             .background(Color.Black.copy(alpha = 0.78f))
             .focusProperties { exit = { FocusRequester.Cancel } }
             .focusGroup()
-            .padding(40.dp),
+            .padding(if (isCompact) 16.dp else 40.dp),
         contentAlignment = Alignment.Center
     ) {
         Column(
             modifier = Modifier
-                .widthIn(min = 480.dp, max = 640.dp)
+                .widthIn(min = if (isCompact) 280.dp else 480.dp, max = 640.dp)
                 .clip(RoundedCornerShape(22.dp))
-                .background(Color(0xF510141E))
-                .border(1.5.dp, Color(0x88FFFFFF), RoundedCornerShape(22.dp))
-                .padding(28.dp),
+                .background(palette.surface.copy(alpha = 0.96f))
+                .border(1.5.dp, palette.borderSubtle, RoundedCornerShape(22.dp))
+                .padding(if (isCompact) 20.dp else 28.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
             Icon(
                 imageVector = Icons.Rounded.Lock,
                 contentDescription = null,
-                tint = HubTokens.AccentWarn,
+                tint = warnColor,
                 modifier = Modifier.size(30.dp)
             )
             Text(
                 text = title,
-                color = Color.White,
+                color = palette.textPrimary,
                 fontSize = 22.sp,
                 fontWeight = FontWeight.Bold,
                 textAlign = TextAlign.Center
             )
             Text(
                 text = subtitle,
-                color = HubTokens.TextSecondary,
+                color = palette.textSecondary,
                 fontSize = 13.sp,
                 textAlign = TextAlign.Center
             )
@@ -434,8 +448,8 @@ fun PinEntryModal(
                         modifier = Modifier
                             .size(18.dp)
                             .clip(CircleShape)
-                            .background(if (filled) Color.White else Color.Transparent)
-                            .border(2.dp, if (filled) Color.White else HubTokens.GlassBorder, CircleShape)
+                            .background(if (filled) palette.textPrimary else Color.Transparent)
+                            .border(2.dp, if (filled) palette.textPrimary else palette.borderSubtle, CircleShape)
                     )
                 }
             }
@@ -443,16 +457,16 @@ fun PinEntryModal(
             if (!localError.isNullOrBlank()) {
                 Text(
                     text = localError.orEmpty(),
-                    color = HubTokens.AccentDanger,
+                    color = dangerColor,
                     fontSize = 13.sp,
                     fontWeight = FontWeight.Medium
                 )
             }
 
-            // 0-9 D-pad friendly horizontal row
-            Row(
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalAlignment = Alignment.CenterVertically
+            // 0-9 D-pad friendly row (wraps cleanly on compact portrait phones)
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 for (n in 0..9) {
                     val digitStr = n.toString()
@@ -491,15 +505,16 @@ private fun PinDigitKey(
     modifier: Modifier = Modifier,
     onClick: () -> Unit
 ) {
+    val palette = hubThemePalette(LocalHubThemeMode.current)
     var focused by remember { mutableStateOf(false) }
     Box(
         modifier = modifier
             .size(46.dp)
             .clip(RoundedCornerShape(12.dp))
-            .background(if (focused) HubTokens.GlassFillFocused else HubTokens.GlassFill)
+            .background(if (focused) palette.focusFill else palette.pillFill)
             .border(
                 width = if (focused) 2.dp else 1.dp,
-                color = if (focused) Color.White else HubTokens.GlassBorder,
+                color = if (focused) palette.focusFill else palette.borderSubtle,
                 shape = RoundedCornerShape(12.dp)
             )
             .onFocusChanged { focused = it.isFocused }
@@ -508,7 +523,7 @@ private fun PinDigitKey(
     ) {
         Text(
             text = label,
-            color = Color.White,
+            color = if (focused) palette.focusText else palette.textPrimary,
             fontSize = 18.sp,
             fontWeight = FontWeight.SemiBold
         )
@@ -521,6 +536,9 @@ fun CreateProfileModal(
     onCreate: (name: String, avatarColorHex: Long, isKids: Boolean) -> Unit,
     onDismiss: () -> Unit
 ) {
+    val palette = hubThemePalette(LocalHubThemeMode.current)
+    val successColor = if (palette.isLight) Color(0xFF15803D) else HubTokens.AccentSuccess
+    val isCompact = LocalConfiguration.current.screenWidthDp < 600
     var name by remember { mutableStateOf("") }
     var selectedColor by remember { mutableStateOf(PROFILE_AVATAR_COLORS.first()) }
     var isKids by remember { mutableStateOf(false) }
@@ -547,21 +565,21 @@ fun CreateProfileModal(
             .background(Color.Black.copy(alpha = 0.78f))
             .focusProperties { exit = { FocusRequester.Cancel } }
             .focusGroup()
-            .padding(40.dp),
+            .padding(if (isCompact) 16.dp else 40.dp),
         contentAlignment = Alignment.Center
     ) {
         Column(
             modifier = Modifier
-                .widthIn(min = 520.dp, max = 680.dp)
+                .widthIn(min = if (isCompact) 280.dp else 520.dp, max = 680.dp)
                 .clip(RoundedCornerShape(22.dp))
-                .background(Color(0xF510141E))
-                .border(1.5.dp, Color(0x88FFFFFF), RoundedCornerShape(22.dp))
-                .padding(28.dp),
+                .background(palette.surface.copy(alpha = 0.96f))
+                .border(1.5.dp, palette.borderSubtle, RoundedCornerShape(22.dp))
+                .padding(if (isCompact) 20.dp else 28.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
             Text(
                 text = "Create Profile",
-                color = Color.White,
+                color = palette.textPrimary,
                 fontSize = 24.sp,
                 fontWeight = FontWeight.Bold
             )
@@ -571,10 +589,10 @@ fun CreateProfileModal(
                 modifier = Modifier
                     .fillMaxWidth()
                     .clip(RoundedCornerShape(12.dp))
-                    .background(if (nameBoxFocused) HubTokens.GlassFillFocused else HubTokens.BgSurface)
+                    .background(if (nameBoxFocused) palette.pillSelectedFill else palette.pillFill)
                     .border(
                         width = if (nameBoxFocused) 2.dp else 1.dp,
-                        color = if (nameBoxFocused) HubTokens.GlassBorderFocused else HubTokens.GlassBorder,
+                        color = if (nameBoxFocused) palette.focusFill else palette.borderSubtle,
                         shape = RoundedCornerShape(12.dp)
                     )
                     .onFocusChanged { nameContainerFocused = it.isFocused }
@@ -594,7 +612,7 @@ fun CreateProfileModal(
                 if (name.isEmpty()) {
                     Text(
                         text = "Press OK to type name or pick a quick preset below...",
-                        color = HubTokens.TextMuted,
+                        color = palette.textMuted,
                         fontSize = 15.sp
                     )
                 }
@@ -602,8 +620,8 @@ fun CreateProfileModal(
                     value = name,
                     onValueChange = { if (it.length <= 20) name = it },
                     singleLine = true,
-                    textStyle = TextStyle(color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.Medium),
-                    cursorBrush = SolidColor(Color.White),
+                    textStyle = TextStyle(color = palette.textPrimary, fontSize = 16.sp, fontWeight = FontWeight.Medium),
+                    cursorBrush = SolidColor(palette.textPrimary),
                     keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
                     keyboardActions = KeyboardActions(onDone = { keyboardController?.hide() }),
                     modifier = Modifier
@@ -648,7 +666,7 @@ fun CreateProfileModal(
             ) {
                 Text(
                     text = "Avatar Color",
-                    color = HubTokens.TextSecondary,
+                    color = palette.textSecondary,
                     fontSize = 13.sp,
                     fontWeight = FontWeight.Medium
                 )
@@ -662,7 +680,7 @@ fun CreateProfileModal(
                             .background(Color(hex))
                             .border(
                                 width = if (focused || selected) 3.dp else 1.dp,
-                                color = if (focused) Color.White else if (selected) Color(0xDDFFFFFF) else Color(0x44FFFFFF),
+                                color = if (focused) palette.focusFill else if (selected) palette.textPrimary else palette.borderSubtle,
                                 shape = CircleShape
                             )
                             .onFocusChanged { focused = it.isFocused }
@@ -680,7 +698,7 @@ fun CreateProfileModal(
                     label = if (isKids) "Kids Mode: ON (PG-13 & Family)" else "Kids Mode: OFF",
                     icon = Icons.Rounded.ChildCare,
                     selected = isKids,
-                    accentBorder = if (isKids) HubTokens.AccentSuccess.copy(alpha = 0.8f) else null,
+                    accentBorder = if (isKids) successColor.copy(alpha = 0.8f) else null,
                     onClick = { isKids = !isKids }
                 )
             }
@@ -695,7 +713,7 @@ fun CreateProfileModal(
                     label = "Create Profile",
                     icon = Icons.Rounded.Check,
                     selected = true,
-                    accentBorder = HubTokens.AccentSuccess.copy(alpha = 0.8f),
+                    accentBorder = successColor.copy(alpha = 0.8f),
                     onClick = {
                         val finalName = name.trim().ifEmpty { if (isKids) "Kids" else "Profile" }
                         onCreate(finalName, selectedColor, isKids)

@@ -39,6 +39,7 @@ import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -69,6 +70,131 @@ private fun isLikelyCachedOrDirect(ranked: RankedStream): Boolean {
     return STREAM_CACHED_INSTANT_REGEX.containsMatchIn("${s.title} ${s.source}")
 }
 
+private data class PlainQualityPick(
+    val tierLabel: String,
+    val summary: String,
+    val ranked: RankedStream,
+    val estimatedMbps: Int?,
+    val wifiAdvice: String?,
+    val isWifiWarning: Boolean
+)
+
+private fun streamIdentityKey(ranked: RankedStream): String {
+    val s = ranked.stream
+    return "${s.infoHash.lowercase(Locale.US)}|${s.directUrl.orEmpty()}|${s.fileIdx ?: -1}|${s.title}"
+}
+
+private fun plainAudioPhrase(ranked: RankedStream): String? {
+    val text = listOfNotNull(ranked.stream.audioTag, ranked.stream.title, ranked.stream.filename)
+        .joinToString(" ")
+    return when {
+        text.contains("Atmos", ignoreCase = true) ||
+            text.contains("TrueHD", ignoreCase = true) ||
+            text.contains("DTS-HD", ignoreCase = true) ||
+            text.contains("DTS:X", ignoreCase = true) -> "Cinema Sound"
+        text.contains("DDP", ignoreCase = true) ||
+            text.contains("DD+", ignoreCase = true) ||
+            text.contains("EAC3", ignoreCase = true) ||
+            text.contains("DTS", ignoreCase = true) ||
+            text.contains("5.1") ||
+            text.contains("7.1") -> "Surround Sound"
+        else -> null
+    }
+}
+
+private fun plainResolutionPhrase(ranked: RankedStream): String = when (ranked.stream.resolution?.lowercase(Locale.US)) {
+    "2160p", "4k" -> "Ultra-Sharp 4K"
+    "1080p" -> "Crisp 1080p HD"
+    "720p" -> "Clean 720p HD"
+    else -> "Standard HD"
+}
+
+private fun buildPlainQualityPicks(
+    rankedStreams: List<RankedStream>,
+    measuredWifiMbps: Int
+): List<PlainQualityPick> {
+    if (rankedStreams.isEmpty()) return emptyList()
+    val cleanStreams = rankedStreams.filterNot { it.isCam }.ifEmpty { rankedStreams }
+    val gb16 = 16L * 1024L * 1024L * 1024L
+    val gb5 = 5L * 1024L * 1024L * 1024L
+
+    val rawPicks = mutableListOf<Triple<String, String, RankedStream>>()
+    val usedKeys = HashSet<String>()
+
+    // 1. Best Picture: highest-scoring stream
+    val best = cleanStreams.first()
+    usedKeys += streamIdentityKey(best)
+    val bestRes = plainResolutionPhrase(best)
+    val bestAudio = plainAudioPhrase(best)
+    val bestSummary = listOfNotNull(bestRes, bestAudio).joinToString(" · ")
+    rawPicks += Triple("Best Picture", bestSummary, best)
+
+    // 2. Balanced: mid-size 4K / high-1080p stream (<= 16 GB), distinct from Best Picture
+    val balancedCandidates = cleanStreams.filter { candidate ->
+        streamIdentityKey(candidate) !in usedKeys &&
+            candidate.stream.sizeBytes?.let { it in 1L..gb16 } == true
+    }
+    val balanced = balancedCandidates.firstOrNull {
+        it.stream.resolution.equals("2160p", ignoreCase = true) ||
+            it.stream.resolution.equals("4k", ignoreCase = true)
+    } ?: balancedCandidates.firstOrNull {
+        it.stream.resolution.equals("1080p", ignoreCase = true)
+    } ?: balancedCandidates.firstOrNull()
+
+    if (balanced != null) {
+        usedKeys += streamIdentityKey(balanced)
+        val is4k = balanced.stream.resolution.equals("2160p", ignoreCase = true) ||
+            balanced.stream.resolution.equals("4k", ignoreCase = true)
+        val balancedSummary = if (is4k) "Sharp 4K · Smooth Streaming" else "Crisp HD · Smooth Streaming"
+        rawPicks += Triple("Balanced", balancedSummary, balanced)
+    }
+
+    // 3. Fastest Load: lightest clean HD/1080p stream (<= 5 GB), distinct from above
+    val fastCandidates = cleanStreams.filter { candidate ->
+        streamIdentityKey(candidate) !in usedKeys &&
+            candidate.stream.sizeBytes?.let { it in 1L..gb5 } == true
+    }
+    val fastest = fastCandidates
+        .filter {
+            val r = it.stream.resolution?.lowercase(Locale.US)
+            r == "1080p" || r == "720p"
+        }
+        .minByOrNull { it.stream.sizeBytes ?: Long.MAX_VALUE }
+        ?: fastCandidates.minByOrNull { it.stream.sizeBytes ?: Long.MAX_VALUE }
+
+    if (fastest != null) {
+        usedKeys += streamIdentityKey(fastest)
+        rawPicks += Triple("Fastest Load", "Crisp HD · Works on Any Wi-Fi", fastest)
+    }
+
+    val safeThresholdMbps = if (measuredWifiMbps > 0) (measuredWifiMbps * 0.7).toInt().coerceAtLeast(1) else 0
+    var recommendedAssigned = false
+
+    return rawPicks.map { (tier, summary, ranked) ->
+        val estMbps = ranked.stream.sizeBytes
+            ?.takeIf { it > 0L }
+            ?.let { ((it * 8L) / (7200L * 1_000_000L)).toInt().coerceAtLeast(1) }
+        val exceedsWifi = measuredWifiMbps > 0 && estMbps != null && estMbps > safeThresholdMbps
+        val advice = when {
+            measuredWifiMbps <= 0 -> null
+            exceedsWifi -> "May buffer on this Wi-Fi"
+            !recommendedAssigned -> {
+                recommendedAssigned = true
+                "Best for your Wi-Fi"
+            }
+            else -> null
+        }
+        PlainQualityPick(
+            tierLabel = tier,
+            summary = summary,
+            ranked = ranked,
+            estimatedMbps = estMbps,
+            wifiAdvice = advice,
+            isWifiWarning = exceedsWifi
+        )
+    }
+}
+
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun HubDetailScreen(
@@ -81,6 +207,7 @@ fun HubDetailScreen(
     focusSourcesOnOpen: Boolean = false,
     collectionInfo: CollectionInfo? = null,
     hasHomeCacheServer: Boolean = false,
+    measuredWifiMbps: Int = 0,
     onPreloadToHomeServer: (() -> Unit)? = null,
     onBack: () -> Unit,
     onSmartPlay: (MediaItemMeta, Int?, Int?, String?) -> Unit,
@@ -115,6 +242,9 @@ fun HubDetailScreen(
     }
     var showSources by remember(meta.tmdbId, focusSourcesOnOpen) {
         mutableStateOf(focusSourcesOnOpen)
+    }
+    var showAllRawVersions by remember(meta.tmdbId, focusSourcesOnOpen) {
+        mutableStateOf(false)
     }
 
     LaunchedEffect(meta.tmdbId) {
@@ -193,6 +323,10 @@ fun HubDetailScreen(
 
     val palette = hubThemePalette(LocalHubThemeMode.current)
     val canvasColor = palette.canvas
+    val dangerColor = if (palette.isLight) Color(0xFFB91C1C) else HubTokens.AccentDanger
+    val successColor = if (palette.isLight) Color(0xFF15803D) else HubTokens.AccentSuccess
+    val warnColor = if (palette.isLight) Color(0xFFB45309) else HubTokens.AccentWarn
+    val isCompact = LocalConfiguration.current.screenWidthDp < 600
     val context = LocalContext.current
     val backdropRequest = rememberOptimizedImageRequest(
         context = context,
@@ -259,7 +393,10 @@ fun HubDetailScreen(
         LazyColumn(
             state = detailListState,
             modifier = Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(horizontal = 48.dp, vertical = 28.dp),
+            contentPadding = PaddingValues(
+                horizontal = if (isCompact) 16.dp else 48.dp,
+                vertical = if (isCompact) 18.dp else 28.dp
+            ),
             verticalArrangement = Arrangement.spacedBy(22.dp)
         ) {
             // Minimal provider label (physical TV remote Back replaces the noisy Back pill)
@@ -274,20 +411,16 @@ fun HubDetailScreen(
                 }
             }
 
-            // Hero Header: Poster + Metadata + Actions
+            // Hero Header: Poster + Metadata + Actions (stacks vertically on portrait phones <600dp)
             item(key = "detail_hero") {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(28.dp),
-                    verticalAlignment = Alignment.Top
-                ) {
+                val heroPoster: @Composable () -> Unit = {
                     Box(
                         modifier = Modifier
-                            .width(172.dp)
-                            .height(256.dp)
+                            .width(if (isCompact) 136.dp else 172.dp)
+                            .height(if (isCompact) 202.dp else 256.dp)
                             .clip(RoundedCornerShape(16.dp))
-                            .background(HubTokens.GlassCard)
-                            .border(1.dp, HubTokens.GlassBorder, RoundedCornerShape(16.dp))
+                            .background(palette.surface)
+                            .border(1.dp, palette.borderSubtle, RoundedCornerShape(16.dp))
                     ) {
                         if (detailPosterRequest != null) {
                             AsyncImage(
@@ -298,15 +431,17 @@ fun HubDetailScreen(
                             )
                         }
                     }
+                }
 
-                    Column(modifier = Modifier.weight(1f)) {
+                val heroMetaAndActions: @Composable (Modifier) -> Unit = { colModifier ->
+                    Column(modifier = colModifier) {
                         HubTitleLogoOrText(
                             title = meta.title,
                             logoUrl = if (meta.logoPath != null) meta.logoUrl("w300") else null,
-                            maxWidth = 380.dp,
-                            maxHeight = 82.dp,
-                            fallbackFontSize = 34.sp,
-                            fallbackLineHeight = 38.sp
+                            maxWidth = if (isCompact) 280.dp else 380.dp,
+                            maxHeight = if (isCompact) 66.dp else 82.dp,
+                            fallbackFontSize = if (isCompact) 26.sp else 34.sp,
+                            fallbackLineHeight = if (isCompact) 30.sp else 38.sp
                         )
                         val metaLine = remember(meta.year, meta.rating, meta.runtimeMin, meta.genres) {
                             buildList {
@@ -324,7 +459,7 @@ fun HubDetailScreen(
                                 color = palette.textMuted,
                                 fontSize = 14.sp,
                                 fontWeight = FontWeight.Medium,
-                                maxLines = 1,
+                                maxLines = if (isCompact) 2 else 1,
                                 overflow = TextOverflow.Ellipsis
                             )
                         }
@@ -343,7 +478,7 @@ fun HubDetailScreen(
 
                         Spacer(modifier = Modifier.height(18.dp))
 
-                        // Clean minimalist Hero Action Bar (wrapping safely on 1080p TV / 960dp)
+                        // Clean minimalist Hero Action Bar (wrapping safely on 1080p TV / 960dp / phones)
                         FlowRow(
                             horizontalArrangement = Arrangement.spacedBy(10.dp),
                             verticalArrangement = Arrangement.spacedBy(10.dp)
@@ -353,7 +488,7 @@ fun HubDetailScreen(
                                     label = "Cancel",
                                     icon = Icons.Rounded.Close,
                                     selected = true,
-                                    accentBorder = HubTokens.AccentDanger.copy(alpha = 0.85f),
+                                    accentBorder = dangerColor.copy(alpha = 0.85f),
                                     onClick = onCancelSmartPlay,
                                     modifier = Modifier.focusRequester(playFocus)
                                 )
@@ -388,6 +523,7 @@ fun HubDetailScreen(
                                 onClick = {
                                     val nextShow = !showSources
                                     showSources = nextShow
+                                    if (!nextShow) showAllRawVersions = false
                                     pendingSourceFocus = nextShow
                                 }
                             )
@@ -443,13 +579,13 @@ fun HubDetailScreen(
                                 horizontalArrangement = Arrangement.spacedBy(10.dp)
                             ) {
                                 CircularProgressIndicator(
-                                    color = Color.White,
+                                    color = palette.textPrimary,
                                     strokeWidth = 2.dp,
                                     modifier = Modifier.size(16.dp)
                                 )
                                 Text(
                                     text = "${state.resolvingStatus} (Press Back to cancel)",
-                                    color = HubTokens.TextSecondary,
+                                    color = palette.textSecondary,
                                     fontSize = 13.sp
                                 )
                             }
@@ -459,15 +595,34 @@ fun HubDetailScreen(
                             Spacer(modifier = Modifier.height(10.dp))
                             Text(
                                 text = state.errorMessage,
-                                color = HubTokens.AccentDanger,
+                                color = dangerColor,
                                 fontSize = 13.sp
                             )
                         }
                     }
                 }
+
+                if (isCompact) {
+                    Column(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalArrangement = Arrangement.spacedBy(16.dp)
+                    ) {
+                        heroPoster()
+                        heroMetaAndActions(Modifier.fillMaxWidth())
+                    }
+                } else {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(28.dp),
+                        verticalAlignment = Alignment.Top
+                    ) {
+                        heroPoster()
+                        heroMetaAndActions(Modifier.weight(1f))
+                    }
+                }
             }
 
-            // Available Versions (hidden by default for clean Netflix/Apple TV+ look; open via More -> Choose Version or Always Choose Version)
+            // Available Versions: Plain-English Horizontal Quality Cards by default + toggle to full power-user list
             if (showSources || !hasConfiguredAddons) {
             item(key = "stream_picker_header") {
                 Row(
@@ -494,20 +649,31 @@ fun HubDetailScreen(
                         }
                         if (state.isLoadingStreams) {
                             CircularProgressIndicator(
-                                color = Color.White,
+                                color = palette.textPrimary,
                                 strokeWidth = 2.dp,
                                 modifier = Modifier.size(16.dp)
                             )
                         }
                     }
-                    if (state.rankedStreams.isNotEmpty()) {
-                        Text(
-                            text = "SIZE",
-                            color = HubTokens.TextMuted,
-                            fontSize = 11.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            modifier = Modifier.padding(end = 18.dp)
-                        )
+                    if (state.rankedStreams.isNotEmpty() && showAllRawVersions) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
+                            HubGlassPill(
+                                label = "← Simple Picks",
+                                horizontalPadding = 12.dp,
+                                verticalPadding = 6.dp,
+                                onClick = { showAllRawVersions = false }
+                            )
+                            Text(
+                                text = "SIZE",
+                                color = palette.textMuted,
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                modifier = Modifier.padding(end = 18.dp)
+                            )
+                        }
                     }
                 }
             }
@@ -519,9 +685,46 @@ fun HubDetailScreen(
                         } else {
                             "No streams returned by your Addon Link. Open More → \"Paste Magnet (QR)\" to send one from your phone."
                         },
-                        color = HubTokens.TextMuted,
+                        color = palette.textMuted,
                         fontSize = 14.sp
                     )
+                }
+            } else if (!showAllRawVersions) {
+                item(key = "plain_quality_cards") {
+                    val qualityPicks = remember(state.rankedStreams, measuredWifiMbps) {
+                        buildPlainQualityPicks(state.rankedStreams, measuredWifiMbps)
+                    }
+                    LazyRow(
+                        horizontalArrangement = Arrangement.spacedBy(14.dp),
+                        contentPadding = PaddingValues(vertical = 4.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        itemsIndexed(
+                            qualityPicks,
+                            key = { idx, pick -> "pick_${idx}_${pick.tierLabel}" }
+                        ) { idx, pick ->
+                            PlainQualityPickCard(
+                                pick = pick,
+                                isBestPick = idx == 0,
+                                modifier = if (idx == 0) Modifier.focusRequester(firstStreamFocus) else Modifier,
+                                onClick = {
+                                    onPlayStream(
+                                        meta,
+                                        pick.ranked,
+                                        activeEpisode?.seasonNumber,
+                                        activeEpisode?.episodeNumber,
+                                        activeEpisode?.title
+                                    )
+                                }
+                            )
+                        }
+                        item(key = "all_versions_card") {
+                            AllVersionsToggleCard(
+                                totalCount = state.rankedStreams.size,
+                                onClick = { showAllRawVersions = true }
+                            )
+                        }
+                    }
                 }
             } else {
                 itemsIndexed(
@@ -558,7 +761,7 @@ fun HubDetailScreen(
                     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                         Text(
                             text = "Seasons & Episodes",
-                            color = Color.White,
+                            color = palette.textPrimary,
                             fontSize = 18.sp,
                             fontWeight = FontWeight.SemiBold
                         )
@@ -602,14 +805,15 @@ fun HubDetailScreen(
                         ) {
                             Text(
                                 text = "Part of ${collectionInfo.name}",
-                                color = Color.White,
+                                color = palette.textPrimary,
                                 fontSize = 18.sp,
                                 fontWeight = FontWeight.SemiBold
                             )
                             HubBadge(
                                 text = "${collectionInfo.parts.size} Films",
-                                tint = Color(0x28FFFFFF),
-                                textColor = HubTokens.TextSecondary
+                                tint = palette.pillSelectedFill,
+                                borderTint = palette.borderSubtle,
+                                textColor = palette.textSecondary
                             )
                         }
                         LazyRow(
@@ -651,15 +855,16 @@ fun HubDetailScreen(
                         ) {
                             Text(
                                 text = "Cast & Crew",
-                                color = Color.White,
+                                color = palette.textPrimary,
                                 fontSize = 18.sp,
                                 fontWeight = FontWeight.SemiBold
                             )
                             if (directorName != null) {
                                 HubBadge(
                                     text = "Directed by $directorName",
-                                    tint = Color(0x28FFFFFF),
-                                    textColor = HubTokens.TextSecondary
+                                    tint = palette.pillSelectedFill,
+                                    borderTint = palette.borderSubtle,
+                                    textColor = palette.textSecondary
                                 )
                             }
                         }
@@ -686,7 +891,7 @@ fun HubDetailScreen(
                     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                         Text(
                             text = "Similar Titles",
-                            color = Color.White,
+                            color = palette.textPrimary,
                             fontSize = 18.sp,
                             fontWeight = FontWeight.SemiBold
                         )
@@ -820,6 +1025,154 @@ fun HubDetailScreen(
     }
 }
 
+@Composable
+private fun PlainQualityPickCard(
+    pick: PlainQualityPick,
+    isBestPick: Boolean,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit
+) {
+    val palette = hubThemePalette(LocalHubThemeMode.current)
+    val successColor = if (palette.isLight) Color(0xFF15803D) else HubTokens.AccentSuccess
+    val warnColor = if (palette.isLight) Color(0xFFB45309) else HubTokens.AccentWarn
+    var focused by remember { mutableStateOf(false) }
+
+    val sizeStr = remember(pick.ranked.stream.sizeBytes) {
+        formatFileSize(pick.ranked.stream.sizeBytes)
+    }
+    val bg = when {
+        focused -> palette.focusFill
+        isBestPick -> successColor.copy(alpha = if (palette.isLight) 0.12f else 0.14f)
+        else -> palette.surface.copy(alpha = 0.92f)
+    }
+    val borderColor = when {
+        focused -> palette.focusFill
+        isBestPick -> successColor.copy(alpha = 0.55f)
+        else -> palette.borderSubtle
+    }
+    val primaryText = if (focused) palette.focusText else palette.textPrimary
+    val secondaryText = if (focused) palette.focusText.copy(alpha = 0.82f) else palette.textSecondary
+    val mutedText = if (focused) palette.focusText.copy(alpha = 0.72f) else palette.textMuted
+
+    Column(
+        modifier = modifier
+            .width(236.dp)
+            .clip(RoundedCornerShape(16.dp))
+            .background(bg)
+            .border(if (focused) 2.dp else 1.dp, borderColor, RoundedCornerShape(16.dp))
+            .onFocusChanged { focused = it.isFocused }
+            .clickable(onClick = onClick)
+            .padding(horizontal = 16.dp, vertical = 14.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Text(
+                text = pick.tierLabel,
+                color = primaryText,
+                fontSize = 15.sp,
+                fontWeight = FontWeight.Bold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f, fill = false)
+            )
+            if (sizeStr.isNotBlank()) {
+                Text(
+                    text = sizeStr,
+                    color = mutedText,
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1
+                )
+            }
+        }
+
+        Text(
+            text = pick.summary,
+            color = secondaryText,
+            fontSize = 13.sp,
+            fontWeight = FontWeight.Medium,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
+
+        val advice = pick.wifiAdvice
+        if (advice != null) {
+            val pillColor = if (pick.isWifiWarning) warnColor else successColor
+            HubBadge(
+                text = advice,
+                tint = if (focused) palette.focusText.copy(alpha = 0.14f) else pillColor.copy(alpha = 0.16f),
+                borderTint = if (focused) palette.focusText.copy(alpha = 0.35f) else pillColor.copy(alpha = 0.45f),
+                textColor = if (focused) palette.focusText else pillColor
+            )
+        } else {
+            val metaHint = listOfNotNull(
+                pick.ranked.stream.hdrTag?.takeIf { it.isNotBlank() },
+                pick.ranked.stream.audioTag?.takeIf { it.isNotBlank() }
+            ).joinToString(" · ")
+            if (metaHint.isNotBlank()) {
+                Text(
+                    text = metaHint,
+                    color = mutedText,
+                    fontSize = 11.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun AllVersionsToggleCard(
+    totalCount: Int,
+    onClick: () -> Unit
+) {
+    val palette = hubThemePalette(LocalHubThemeMode.current)
+    var focused by remember { mutableStateOf(false) }
+    val bg = if (focused) palette.focusFill else palette.pillFill
+    val borderColor = if (focused) palette.focusFill else palette.borderSubtle
+    val primaryText = if (focused) palette.focusText else palette.textPrimary
+    val mutedText = if (focused) palette.focusText.copy(alpha = 0.75f) else palette.textMuted
+
+    Column(
+        modifier = Modifier
+            .width(196.dp)
+            .clip(RoundedCornerShape(16.dp))
+            .background(bg)
+            .border(if (focused) 2.dp else 1.dp, borderColor, RoundedCornerShape(16.dp))
+            .onFocusChanged { focused = it.isFocused }
+            .clickable(onClick = onClick)
+            .padding(horizontal = 16.dp, vertical = 14.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        Icon(
+            imageVector = Icons.Rounded.Tune,
+            contentDescription = null,
+            tint = primaryText,
+            modifier = Modifier.size(20.dp)
+        )
+        Text(
+            text = "All $totalCount Versions →",
+            color = primaryText,
+            fontSize = 14.sp,
+            fontWeight = FontWeight.SemiBold,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
+        Text(
+            text = "Full technical list & sizes",
+            color = mutedText,
+            fontSize = 11.sp,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
+    }
+}
+
 @OptIn(ExperimentalComposeUiApi::class)
 @Composable
 private fun MoreActionsModal(
@@ -839,6 +1192,10 @@ private fun MoreActionsModal(
     onHideFromDiscovery: () -> Unit,
     onDismiss: () -> Unit
 ) {
+    val palette = hubThemePalette(LocalHubThemeMode.current)
+    val successColor = if (palette.isLight) Color(0xFF15803D) else HubTokens.AccentSuccess
+    val warnColor = if (palette.isLight) Color(0xFFB45309) else HubTokens.AccentWarn
+    val isCompact = LocalConfiguration.current.screenWidthDp < 600
     val firstItemFocus = remember { FocusRequester() }
     LaunchedEffect(Unit) { runCatching { firstItemFocus.requestFocus() } }
     BackHandler(onBack = onDismiss)
@@ -849,15 +1206,15 @@ private fun MoreActionsModal(
             .background(Color.Black.copy(alpha = 0.72f))
             .focusProperties { exit = { FocusRequester.Cancel } }
             .focusGroup()
-            .padding(48.dp),
+            .padding(if (isCompact) 16.dp else 48.dp),
         contentAlignment = Alignment.Center
     ) {
         Column(
             modifier = Modifier
-                .widthIn(min = 380.dp, max = 460.dp)
+                .widthIn(min = if (isCompact) 280.dp else 380.dp, max = 460.dp)
                 .clip(RoundedCornerShape(22.dp))
-                .background(Color(0xF210141E))
-                .border(1.5.dp, Color(0x88FFFFFF), RoundedCornerShape(22.dp))
+                .background(palette.surface.copy(alpha = 0.96f))
+                .border(1.5.dp, palette.borderSubtle, RoundedCornerShape(22.dp))
                 .padding(24.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
@@ -868,19 +1225,19 @@ private fun MoreActionsModal(
                 Icon(
                     imageVector = Icons.Rounded.MoreHoriz,
                     contentDescription = null,
-                    tint = Color.White,
+                    tint = palette.textPrimary,
                     modifier = Modifier.size(22.dp)
                 )
                 Column {
                     Text(
                         text = "More Actions",
-                        color = Color.White,
+                        color = palette.textPrimary,
                         fontSize = 18.sp,
                         fontWeight = FontWeight.Bold
                     )
                     Text(
                         text = title,
-                        color = HubTokens.TextSecondary,
+                        color = palette.textSecondary,
                         fontSize = 12.sp,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
@@ -895,7 +1252,7 @@ private fun MoreActionsModal(
                     label = "Catch Me Up",
                     subtitle = "Spoiler-free AI recap",
                     icon = Icons.Rounded.AutoAwesome,
-                    iconTint = HubTokens.AccentWarn,
+                    iconTint = warnColor,
                     onClick = onCatchMeUp,
                     modifier = Modifier.focusRequester(firstItemFocus)
                 )
@@ -903,7 +1260,7 @@ private fun MoreActionsModal(
                     label = "Explain Ending",
                     subtitle = "Spoiler-gated plot breakdown",
                     icon = Icons.Rounded.Psychology,
-                    iconTint = HubTokens.AccentWarn,
+                    iconTint = warnColor,
                     onClick = onExplainEnding
                 )
             }
@@ -921,8 +1278,8 @@ private fun MoreActionsModal(
                     label = "Preload to Home Server",
                     subtitle = "Cache best stream on your LAN server",
                     icon = Icons.Rounded.DownloadForOffline,
-                    iconTint = HubTokens.AccentSuccess,
-                    accentBorder = HubTokens.AccentSuccess.copy(alpha = 0.55f),
+                    iconTint = successColor,
+                    accentBorder = successColor.copy(alpha = 0.55f),
                     onClick = onPreloadToHomeServer
                 )
             }
@@ -932,11 +1289,11 @@ private fun MoreActionsModal(
                     label = if (isOnRadar) "Watching 4K ✓" else "Watch for 4K",
                     subtitle = if (isOnRadar) "Monitoring for a 4K release" else "Alert when a 4K release appears",
                     icon = if (isOnRadar) Icons.Rounded.Check else Icons.Rounded.Radar,
-                    iconTint = if (isOnRadar) HubTokens.AccentSuccess else HubTokens.AccentWarn,
+                    iconTint = if (isOnRadar) successColor else warnColor,
                     accentBorder = if (isOnRadar) {
-                        HubTokens.AccentSuccess.copy(alpha = 0.65f)
+                        successColor.copy(alpha = 0.65f)
                     } else {
-                        HubTokens.AccentWarn.copy(alpha = 0.55f)
+                        warnColor.copy(alpha = 0.55f)
                     },
                     onClick = onToggleRadar
                 )
@@ -947,8 +1304,8 @@ private fun MoreActionsModal(
                     label = if (isOrderingStream) "Queueing..." else "Queue Best to RD",
                     subtitle = "Send top source to Real-Debrid",
                     icon = Icons.Rounded.CloudDownload,
-                    iconTint = HubTokens.AccentWarn,
-                    accentBorder = HubTokens.AccentWarn.copy(alpha = 0.55f),
+                    iconTint = warnColor,
+                    accentBorder = warnColor.copy(alpha = 0.55f),
                     onClick = onQueueBestToRd
                 )
             }
@@ -957,7 +1314,7 @@ private fun MoreActionsModal(
                 label = "Hide from Discovery",
                 subtitle = "Remove from home & recommendations",
                 icon = Icons.Rounded.VisibilityOff,
-                iconTint = HubTokens.TextSecondary,
+                iconTint = palette.textSecondary,
                 onClick = onHideFromDiscovery
             )
 
@@ -975,24 +1332,26 @@ private fun MoreActionRow(
     label: String,
     subtitle: String,
     icon: ImageVector,
-    iconTint: Color = Color.White,
+    iconTint: Color = Color.Unspecified,
     accentBorder: Color? = null,
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val palette = hubThemePalette(LocalHubThemeMode.current)
+    val resolvedIconTint = if (iconTint != Color.Unspecified) iconTint else palette.textPrimary
     var focused by remember { mutableStateOf(false) }
 
     Row(
         modifier = modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(14.dp))
-            .background(if (focused) HubTokens.GlassFillFocused else HubTokens.GlassFill)
+            .background(if (focused) palette.focusFill else palette.pillFill)
             .border(
                 width = if (focused) 2.dp else 1.dp,
                 color = when {
-                    focused -> HubTokens.GlassBorderFocused
+                    focused -> palette.focusFill
                     accentBorder != null -> accentBorder
-                    else -> HubTokens.GlassBorder
+                    else -> palette.borderSubtle
                 },
                 shape = RoundedCornerShape(14.dp)
             )
@@ -1005,13 +1364,13 @@ private fun MoreActionRow(
         Icon(
             imageVector = icon,
             contentDescription = null,
-            tint = if (focused) Color.White else iconTint,
+            tint = if (focused) palette.focusText else resolvedIconTint,
             modifier = Modifier.size(20.dp)
         )
         Column(modifier = Modifier.weight(1f)) {
             Text(
                 text = label,
-                color = Color.White,
+                color = if (focused) palette.focusText else palette.textPrimary,
                 fontSize = 14.sp,
                 fontWeight = if (focused) FontWeight.SemiBold else FontWeight.Medium,
                 maxLines = 1,
@@ -1019,7 +1378,7 @@ private fun MoreActionRow(
             )
             Text(
                 text = subtitle,
-                color = HubTokens.TextMuted,
+                color = if (focused) palette.focusText.copy(alpha = 0.78f) else palette.textMuted,
                 fontSize = 11.sp,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
@@ -1039,6 +1398,11 @@ private fun AiRecapModal(
     errorMessage: String?,
     onDismiss: () -> Unit
 ) {
+    val palette = hubThemePalette(LocalHubThemeMode.current)
+    val successColor = if (palette.isLight) Color(0xFF15803D) else HubTokens.AccentSuccess
+    val warnColor = if (palette.isLight) Color(0xFFB45309) else HubTokens.AccentWarn
+    val dangerColor = if (palette.isLight) Color(0xFFB91C1C) else HubTokens.AccentDanger
+    val isCompact = LocalConfiguration.current.screenWidthDp < 600
     val closeFocus = remember { FocusRequester() }
     LaunchedEffect(Unit) { runCatching { closeFocus.requestFocus() } }
     BackHandler(onBack = onDismiss)
@@ -1055,15 +1419,15 @@ private fun AiRecapModal(
             .background(Color.Black.copy(alpha = 0.72f))
             .focusProperties { exit = { FocusRequester.Cancel } }
             .focusGroup()
-            .padding(48.dp),
+            .padding(if (isCompact) 16.dp else 48.dp),
         contentAlignment = Alignment.Center
     ) {
         Column(
             modifier = Modifier
                 .widthIn(max = 680.dp)
                 .clip(RoundedCornerShape(22.dp))
-                .background(Color(0xF210141E))
-                .border(1.5.dp, Color(0x88FFFFFF), RoundedCornerShape(22.dp))
+                .background(palette.surface.copy(alpha = 0.96f))
+                .border(1.5.dp, palette.borderSubtle, RoundedCornerShape(22.dp))
                 .padding(28.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
@@ -1074,13 +1438,13 @@ private fun AiRecapModal(
                 Icon(
                     imageVector = Icons.Rounded.AutoAwesome,
                     contentDescription = null,
-                    tint = HubTokens.AccentWarn,
+                    tint = warnColor,
                     modifier = Modifier.size(22.dp)
                 )
                 Column {
                     Text(
                         text = "Catch Me Up · $title",
-                        color = Color.White,
+                        color = palette.textPrimary,
                         fontSize = 20.sp,
                         fontWeight = FontWeight.Bold,
                         maxLines = 1,
@@ -1088,7 +1452,7 @@ private fun AiRecapModal(
                     )
                     Text(
                         text = subtitle,
-                        color = HubTokens.TextSecondary,
+                        color = palette.textSecondary,
                         fontSize = 13.sp
                     )
                 }
@@ -1102,13 +1466,13 @@ private fun AiRecapModal(
                         modifier = Modifier.padding(vertical = 12.dp)
                     ) {
                         CircularProgressIndicator(
-                            color = Color.White,
+                            color = palette.textPrimary,
                             strokeWidth = 2.dp,
                             modifier = Modifier.size(20.dp)
                         )
                         Text(
                             text = "Generating spoiler-free recap...",
-                            color = HubTokens.TextSecondary,
+                            color = palette.textSecondary,
                             fontSize = 14.sp
                         )
                     }
@@ -1117,7 +1481,7 @@ private fun AiRecapModal(
                 !errorMessage.isNullOrBlank() -> {
                     Text(
                         text = errorMessage,
-                        color = HubTokens.AccentDanger,
+                        color = dangerColor,
                         fontSize = 14.sp
                     )
                 }
@@ -1131,12 +1495,13 @@ private fun AiRecapModal(
                             ) {
                                 HubBadge(
                                     text = "${idx + 1}",
-                                    tint = Color(0x337CE8A8),
-                                    textColor = HubTokens.AccentSuccess
+                                    tint = successColor.copy(alpha = 0.16f),
+                                    borderTint = successColor.copy(alpha = 0.45f),
+                                    textColor = successColor
                                 )
                                 Text(
                                     text = bullet,
-                                    color = Color.White,
+                                    color = palette.textPrimary,
                                     fontSize = 14.sp,
                                     lineHeight = 20.sp,
                                     modifier = Modifier.weight(1f)
@@ -1171,6 +1536,10 @@ private fun ExplainEndingModal(
     onConfirmSpoilers: () -> Unit,
     onDismiss: () -> Unit
 ) {
+    val palette = hubThemePalette(LocalHubThemeMode.current)
+    val warnColor = if (palette.isLight) Color(0xFFB45309) else HubTokens.AccentWarn
+    val dangerColor = if (palette.isLight) Color(0xFFB91C1C) else HubTokens.AccentDanger
+    val isCompact = LocalConfiguration.current.screenWidthDp < 600
     val primaryFocus = remember { FocusRequester() }
     LaunchedEffect(spoilerConfirmed) {
         runCatching { primaryFocus.requestFocus() }
@@ -1189,17 +1558,17 @@ private fun ExplainEndingModal(
             .background(Color.Black.copy(alpha = 0.76f))
             .focusProperties { exit = { FocusRequester.Cancel } }
             .focusGroup()
-            .padding(48.dp),
+            .padding(if (isCompact) 16.dp else 48.dp),
         contentAlignment = Alignment.Center
     ) {
         Column(
             modifier = Modifier
                 .widthIn(max = 680.dp)
                 .clip(RoundedCornerShape(22.dp))
-                .background(Color(0xF210141E))
+                .background(palette.surface.copy(alpha = 0.96f))
                 .border(
                     width = 1.5.dp,
-                    color = if (spoilerConfirmed) Color(0x88FFFFFF) else HubTokens.AccentWarn.copy(alpha = 0.75f),
+                    color = if (spoilerConfirmed) palette.borderSubtle else warnColor.copy(alpha = 0.75f),
                     shape = RoundedCornerShape(22.dp)
                 )
                 .padding(28.dp),
@@ -1212,13 +1581,13 @@ private fun ExplainEndingModal(
                 Icon(
                     imageVector = if (spoilerConfirmed) Icons.Rounded.Psychology else Icons.Rounded.Warning,
                     contentDescription = null,
-                    tint = HubTokens.AccentWarn,
+                    tint = warnColor,
                     modifier = Modifier.size(22.dp)
                 )
                 Column {
                     Text(
                         text = "Explain Ending · $title",
-                        color = Color.White,
+                        color = palette.textPrimary,
                         fontSize = 20.sp,
                         fontWeight = FontWeight.Bold,
                         maxLines = 1,
@@ -1226,7 +1595,7 @@ private fun ExplainEndingModal(
                     )
                     Text(
                         text = subtitle,
-                        color = HubTokens.TextSecondary,
+                        color = palette.textSecondary,
                         fontSize = 13.sp
                     )
                 }
@@ -1235,7 +1604,7 @@ private fun ExplainEndingModal(
             if (!spoilerConfirmed) {
                 Text(
                     text = "Spoiler Warning: This AI breakdown reveals the ending, key twists, and thematic meaning of $title.",
-                    color = HubTokens.AccentWarn,
+                    color = warnColor,
                     fontSize = 14.sp,
                     lineHeight = 20.sp
                 )
@@ -1248,7 +1617,7 @@ private fun ExplainEndingModal(
                         label = "Contains Spoilers — Reveal Ending Breakdown",
                         icon = Icons.Rounded.Visibility,
                         selected = true,
-                        accentBorder = HubTokens.AccentWarn.copy(alpha = 0.85f),
+                        accentBorder = warnColor.copy(alpha = 0.85f),
                         onClick = onConfirmSpoilers,
                         modifier = Modifier.focusRequester(primaryFocus)
                     )
@@ -1267,13 +1636,13 @@ private fun ExplainEndingModal(
                             modifier = Modifier.padding(vertical = 12.dp)
                         ) {
                             CircularProgressIndicator(
-                                color = Color.White,
+                                color = palette.textPrimary,
                                 strokeWidth = 2.dp,
                                 modifier = Modifier.size(20.dp)
                             )
                             Text(
                                 text = "Analyzing ending...",
-                                color = HubTokens.TextSecondary,
+                                color = palette.textSecondary,
                                 fontSize = 14.sp
                             )
                         }
@@ -1282,7 +1651,7 @@ private fun ExplainEndingModal(
                     !errorMessage.isNullOrBlank() -> {
                         Text(
                             text = errorMessage,
-                            color = HubTokens.AccentDanger,
+                            color = dangerColor,
                             fontSize = 14.sp
                         )
                     }
@@ -1296,13 +1665,13 @@ private fun ExplainEndingModal(
                                 ) {
                                     HubBadge(
                                         text = "${idx + 1}",
-                                        tint = Color(0x33FFCF7D),
-                                        borderTint = Color(0x66FFCF7D),
-                                        textColor = HubTokens.AccentWarn
+                                        tint = warnColor.copy(alpha = 0.16f),
+                                        borderTint = warnColor.copy(alpha = 0.45f),
+                                        textColor = warnColor
                                     )
                                     Text(
                                         text = bullet,
-                                        color = Color.White,
+                                        color = palette.textPrimary,
                                         fontSize = 14.sp,
                                         lineHeight = 20.sp,
                                         modifier = Modifier.weight(1f)
@@ -1330,6 +1699,7 @@ private fun CastMemberCard(
     person: CastMember,
     onClick: () -> Unit
 ) {
+    val palette = hubThemePalette(LocalHubThemeMode.current)
     var focused by remember { mutableStateOf(false) }
     val context = LocalContext.current
     val avatarRequest = rememberOptimizedImageRequest(
@@ -1343,10 +1713,10 @@ private fun CastMemberCard(
         modifier = Modifier
             .width(112.dp)
             .clip(RoundedCornerShape(14.dp))
-            .background(if (focused) HubTokens.GlassFillFocused else Color.Transparent)
+            .background(if (focused) palette.pillSelectedFill else Color.Transparent)
             .border(
                 width = if (focused) 2.dp else 0.dp,
-                color = if (focused) HubTokens.GlassBorderFocused else Color.Transparent,
+                color = if (focused) palette.focusFill else Color.Transparent,
                 shape = RoundedCornerShape(14.dp)
             )
             .onFocusChanged { focused = it.isFocused }
@@ -1359,10 +1729,10 @@ private fun CastMemberCard(
             modifier = Modifier
                 .size(86.dp)
                 .clip(CircleShape)
-                .background(HubTokens.GlassCard)
+                .background(palette.surface)
                 .border(
                     width = if (focused) 2.dp else 1.dp,
-                    color = if (focused) Color.White else HubTokens.GlassBorder,
+                    color = if (focused) palette.focusFill else palette.borderSubtle,
                     shape = CircleShape
                 ),
             contentAlignment = Alignment.Center
@@ -1378,14 +1748,14 @@ private fun CastMemberCard(
                 Icon(
                     imageVector = Icons.Rounded.Person,
                     contentDescription = person.name,
-                    tint = HubTokens.TextMuted,
+                    tint = palette.textMuted,
                     modifier = Modifier.size(34.dp)
                 )
             }
         }
         Text(
             text = person.name,
-            color = if (focused) Color.White else HubTokens.TextPrimary,
+            color = palette.textPrimary,
             fontSize = 13.sp,
             fontWeight = if (focused) FontWeight.SemiBold else FontWeight.Medium,
             maxLines = 1,
@@ -1396,7 +1766,7 @@ private fun CastMemberCard(
         if (role != null) {
             Text(
                 text = role,
-                color = HubTokens.TextMuted,
+                color = palette.textMuted,
                 fontSize = 11.sp,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
@@ -1417,6 +1787,10 @@ private fun StreamRowCard(
     onOrder: (() -> Unit)?
 ) {
     val palette = hubThemePalette(LocalHubThemeMode.current)
+    val successColor = if (palette.isLight) Color(0xFF15803D) else HubTokens.AccentSuccess
+    val warnColor = if (palette.isLight) Color(0xFFB45309) else HubTokens.AccentWarn
+    val dangerColor = if (palette.isLight) Color(0xFFB91C1C) else HubTokens.AccentDanger
+    val infoColor = if (palette.isLight) Color(0xFF0369A1) else Color(0xFF7DD3FC)
     var focused by remember { mutableStateOf(false) }
     val s = ranked.stream
     val isDvOnly = s.hdrTag.equals("DV", ignoreCase = true)
@@ -1471,30 +1845,31 @@ private fun StreamRowCard(
                 if (isBestMatch && !ranked.isCam) {
                     HubBadge(
                         text = "#1 Best",
-                        tint = Color(0x387CE8A8),
-                        borderTint = Color(0x887CE8A8),
-                        textColor = HubTokens.AccentSuccess
+                        tint = successColor.copy(alpha = 0.18f),
+                        borderTint = successColor.copy(alpha = 0.55f),
+                        textColor = successColor
                     )
                 } else if (!ranked.isCam) {
                     HubBadge(
                         text = "#$rankIndex",
-                        tint = Color(0x20FFFFFF),
-                        textColor = HubTokens.TextSecondary
+                        tint = palette.pillSelectedFill,
+                        borderTint = palette.borderSubtle,
+                        textColor = palette.textSecondary
                     )
                 }
                 if (ranked.isCam) {
                     HubBadge(
                         text = "⚠ CAM",
-                        tint = Color(0x44FF5A5A),
-                        borderTint = HubTokens.AccentDanger.copy(alpha = 0.85f),
-                        textColor = HubTokens.AccentDanger
+                        tint = dangerColor.copy(alpha = 0.18f),
+                        borderTint = dangerColor.copy(alpha = 0.65f),
+                        textColor = dangerColor
                     )
                 }
                 Text(
                     text = headline,
                     color = when {
-                        ranked.isCam -> HubTokens.AccentDanger
-                        isDvOnly && !tvSupportsDolbyVision -> HubTokens.AccentWarn
+                        ranked.isCam -> dangerColor
+                        isDvOnly && !tvSupportsDolbyVision -> warnColor
                         else -> palette.textPrimary
                     },
                     fontSize = 15.sp,
@@ -1506,23 +1881,26 @@ private fun StreamRowCard(
                 if (isRemux) {
                     HubBadge(
                         text = "REMUX",
-                        tint = Color(0x287DD3FC),
-                        textColor = Color(0xFF7DD3FC)
+                        tint = infoColor.copy(alpha = 0.16f),
+                        borderTint = infoColor.copy(alpha = 0.45f),
+                        textColor = infoColor
                     )
                 }
                 if (isUpscale) {
                     HubBadge(
                         text = "AI Upscale",
-                        tint = Color(0x33FBBF24),
-                        textColor = HubTokens.AccentWarn
+                        tint = warnColor.copy(alpha = 0.18f),
+                        borderTint = warnColor.copy(alpha = 0.45f),
+                        textColor = warnColor
                     )
                 }
                 s.audioTag?.takeIf { it.isNotBlank() }?.let { HubBadge(text = it) }
                 if (isDvOnly && !tvSupportsDolbyVision) {
                     HubBadge(
                         text = "DV Only",
-                        tint = Color(0x33FF7B7B),
-                        textColor = HubTokens.AccentDanger
+                        tint = dangerColor.copy(alpha = 0.18f),
+                        borderTint = dangerColor.copy(alpha = 0.45f),
+                        textColor = dangerColor
                     )
                 }
             }
@@ -1587,6 +1965,7 @@ private fun EpisodeCard(
     onClick: () -> Unit,
     onFocused: () -> Unit
 ) {
+    val palette = hubThemePalette(LocalHubThemeMode.current)
     var focused by remember { mutableStateOf(false) }
     val isWatched = progress?.isCompleted == true
     val fraction = progress?.takeIf { !it.isCompleted && it.progressPercent > 2f }?.let { it.progressPercent / 100f }
@@ -1595,10 +1974,14 @@ private fun EpisodeCard(
         modifier = Modifier
             .width(236.dp)
             .clip(RoundedCornerShape(14.dp))
-            .background(if (focused) HubTokens.GlassFillFocused else HubTokens.GlassFill)
+            .background(if (focused) palette.pillSelectedFill else palette.surface)
             .border(
                 width = if (focused) 2.dp else 1.dp,
-                color = if (focused) HubTokens.GlassBorderFocused else if (selected) Color(0x88FFFFFF) else HubTokens.GlassBorder,
+                color = when {
+                    focused -> palette.focusFill
+                    selected -> palette.textPrimary.copy(alpha = 0.55f)
+                    else -> palette.borderSubtle
+                },
                 shape = RoundedCornerShape(14.dp)
             )
             .onFocusChanged {
@@ -1611,7 +1994,7 @@ private fun EpisodeCard(
             modifier = Modifier
                 .fillMaxWidth()
                 .height(118.dp)
-                .background(HubTokens.BgSurface)
+                .background(palette.canvas)
         ) {
             val stillRequest = rememberOptimizedImageRequest(
                 context = LocalContext.current,
@@ -1634,7 +2017,9 @@ private fun EpisodeCard(
             ) {
                 HubBadge(
                     text = "E${episode.episodeNumber}",
-                    tint = Color(0xCC0D1017)
+                    tint = Color(0xCC0D1017),
+                    borderTint = Color(0x66FFFFFF),
+                    textColor = Color.White
                 )
             }
             if (isWatched) {
@@ -1674,7 +2059,7 @@ private fun EpisodeCard(
         Column(modifier = Modifier.padding(12.dp)) {
             Text(
                 text = episode.title,
-                color = Color.White,
+                color = palette.textPrimary,
                 fontSize = 13.sp,
                 fontWeight = FontWeight.SemiBold,
                 maxLines = 1,
@@ -1684,7 +2069,7 @@ private fun EpisodeCard(
                 Spacer(modifier = Modifier.height(4.dp))
                 Text(
                     text = episode.overview,
-                    color = HubTokens.TextMuted,
+                    color = palette.textMuted,
                     fontSize = 11.sp,
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis

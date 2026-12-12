@@ -105,8 +105,16 @@ fun HubHomeScreen(
     val homeLayout = LocalHubHomeLayout.current
     val palette = hubThemePalette(themeMode)
     val canvasColor = palette.canvas
+    val successColor = if (palette.isLight) Color(0xFF15803D) else HubTokens.AccentSuccess
+    val warnColor = if (palette.isLight) Color(0xFFB45309) else HubTokens.AccentWarn
+    val dangerColor = if (palette.isLight) Color(0xFFB91C1C) else HubTokens.AccentDanger
     val isLeftRail = homeLayout == HubHomeLayout.LEFT_RAIL
-    val horizontalInset = if (isLeftRail) 32.dp else 48.dp
+    val layoutMetrics = rememberHubLayoutMetrics()
+    val horizontalInset = when {
+        layoutMetrics.isCompactPhone -> layoutMetrics.horizontalPadding
+        isLeftRail -> 32.dp
+        else -> 48.dp
+    }
     var pendingHero by remember { mutableStateOf<MediaItemMeta?>(null) }
     var quickMenuItem by remember { mutableStateOf<MediaItemMeta?>(null) }
     var lastInteractionMs by remember { mutableLongStateOf(System.currentTimeMillis()) }
@@ -130,7 +138,18 @@ fun HubHomeScreen(
         delay(120_000L) // 2 minutes idle -> 4K Ambient Cinema Screensaver
         screensaverActive = true
     }
-    val readyRadarItems = remember(radarItems) { radarItems.filter { it.isReady } }
+    val readyRadarItems = remember(radarItems, state.providerMediaType) {
+        radarItems.filter { it.isReady && matchesMediaFilter(it.mediaType, state.providerMediaType) }
+    }
+    val filteredContinueWatching = remember(state.continueWatching, state.providerMediaType) {
+        state.continueWatching.filter { matchesMediaFilter(it.mediaType, state.providerMediaType) }
+    }
+    val filteredWatchlist = remember(watchlist, state.providerMediaType) {
+        watchlist.filter { matchesMediaFilter(it.mediaType, state.providerMediaType) }
+    }
+    val filteredTasteDna = remember(tasteDnaItems, state.providerMediaType) {
+        tasteDnaItems.filter { matchesMediaFilter(it.mediaType, state.providerMediaType) }
+    }
     var focusedRadarItem by remember(readyRadarItems) {
         mutableStateOf(readyRadarItems.firstOrNull())
     }
@@ -161,6 +180,28 @@ fun HubHomeScreen(
         }
     }
 
+    // Restore focus cleanly to Top Nav when PosterQuickMenuModal dismisses
+    var hadQuickMenu by remember { mutableStateOf(false) }
+    LaunchedEffect(quickMenuItem != null) {
+        if (quickMenuItem != null) {
+            hadQuickMenu = true
+        } else if (hadQuickMenu) {
+            hadQuickMenu = false
+            runCatching { topNavFocus.requestFocus() }
+        }
+    }
+
+    // Restore focus cleanly to Top Nav when AmbientScreensaverOverlay dismisses
+    var hadScreensaver by remember { mutableStateOf(false) }
+    LaunchedEffect(screensaverActive) {
+        if (screensaverActive) {
+            hadScreensaver = true
+        } else if (hadScreensaver) {
+            hadScreensaver = false
+            runCatching { topNavFocus.requestFocus() }
+        }
+    }
+
     // 130ms debounced Hero Spotlight on focus change
     LaunchedEffect(pendingHero) {
         val target = pendingHero ?: return@LaunchedEffect
@@ -168,13 +209,12 @@ fun HubHomeScreen(
         onHeroDebouncedFocus(target)
     }
 
-    // Only auto-focus top element on fresh Home entry at scroll position 0 (preserves scroll/focus on Back from Detail)
+    // Restore D-pad focus on Home entry (both at top and when returning to a scrolled Home screen)
     LaunchedEffect(Unit) {
-        if (listState.firstVisibleItemIndex == 0 && listState.firstVisibleItemScrollOffset == 0) {
-            val needsSetupNow = !state.credentials.hasRdAuth || state.credentials.scraperBaseUrls.isEmpty()
-            runCatching {
-                if (needsSetupNow) initialFocus.requestFocus() else topNavFocus.requestFocus()
-            }
+        val atTop = listState.firstVisibleItemIndex == 0 && listState.firstVisibleItemScrollOffset == 0
+        val needsSetupNow = !state.credentials.hasRdAuth || state.credentials.scraperBaseUrls.isEmpty()
+        runCatching {
+            if (atTop && needsSetupNow) initialFocus.requestFocus() else topNavFocus.requestFocus()
         }
     }
 
@@ -199,6 +239,7 @@ fun HubHomeScreen(
         // Isolated Hero Backdrop & Scrims (state.heroMeta changes never recompose the LazyColumn)
         HeroBackdropLayer(
             state = state,
+            listState = listState,
             canvasColor = canvasColor
         )
 
@@ -233,8 +274,8 @@ fun HubHomeScreen(
                             .fillMaxWidth()
                             .padding(horizontal = horizontalInset, vertical = 4.dp)
                             .clip(RoundedCornerShape(14.dp))
-                            .background(Color(0xCC111D2B))
-                            .border(1.dp, HubTokens.AccentSuccess.copy(alpha = 0.55f), RoundedCornerShape(14.dp))
+                            .background(if (palette.isLight) Color(0xECF0FDF4) else Color(0xCC111D2B))
+                            .border(1.dp, successColor.copy(alpha = 0.55f), RoundedCornerShape(14.dp))
                             .padding(horizontal = 18.dp, vertical = 10.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.SpaceBetween
@@ -246,12 +287,12 @@ fun HubHomeScreen(
                             Icon(
                                 imageVector = Icons.Rounded.SystemUpdate,
                                 contentDescription = null,
-                                tint = HubTokens.AccentSuccess,
+                                tint = successColor,
                                 modifier = Modifier.size(18.dp)
                             )
                             Text(
                                 text = "Update Available: v${availableUpdate!!.versionName}",
-                                color = Color.White,
+                                color = palette.textPrimary,
                                 fontSize = 13.sp,
                                 fontWeight = FontWeight.SemiBold
                             )
@@ -265,7 +306,7 @@ fun HubHomeScreen(
                                     "Update Now"
                                 },
                                 icon = Icons.Rounded.Download,
-                                accentBorder = HubTokens.AccentSuccess.copy(alpha = 0.7f),
+                                accentBorder = successColor.copy(alpha = 0.7f),
                                 onClick = {
                                     if (!isDownloading) {
                                         onInstallUpdate?.invoke() ?: onNavigateSettings()
@@ -296,8 +337,8 @@ fun HubHomeScreen(
                             .fillMaxWidth()
                             .padding(horizontal = horizontalInset, vertical = 4.dp)
                             .clip(RoundedCornerShape(14.dp))
-                            .background(Color(0xCC261D0D))
-                            .border(1.dp, HubTokens.AccentWarn.copy(alpha = 0.7f), RoundedCornerShape(14.dp))
+                            .background(if (palette.isLight) Color(0xECFFFBEB) else Color(0xCC261D0D))
+                            .border(1.dp, warnColor.copy(alpha = 0.7f), RoundedCornerShape(14.dp))
                             .padding(horizontal = 18.dp, vertical = 10.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.SpaceBetween
@@ -310,12 +351,12 @@ fun HubHomeScreen(
                             Icon(
                                 imageVector = Icons.Rounded.Warning,
                                 contentDescription = null,
-                                tint = HubTokens.AccentWarn,
+                                tint = warnColor,
                                 modifier = Modifier.size(18.dp)
                             )
                             Text(
                                 text = warningText,
-                                color = HubTokens.AccentWarn,
+                                color = warnColor,
                                 fontSize = 13.sp,
                                 fontWeight = FontWeight.Medium
                             )
@@ -324,7 +365,7 @@ fun HubHomeScreen(
                         HubGlassPill(
                             label = "Settings",
                             icon = Icons.Rounded.Settings,
-                            accentBorder = HubTokens.AccentWarn.copy(alpha = 0.7f),
+                            accentBorder = warnColor.copy(alpha = 0.7f),
                             onClick = onNavigateSettings
                         )
                     }
@@ -348,16 +389,22 @@ fun HubHomeScreen(
             // 4. Error / Offline Banner with clean Retry pill when network failed
             if (!state.errorMessage.isNullOrBlank() || (state.hasNetworkError && isEmptyCatalog)) {
                 item(key = "home_error") {
+                    val bannerBg = when {
+                        palette.isLight && state.isOfflineCache -> Color(0xECFFFBEB)
+                        palette.isLight -> Color(0xECFEF2F2)
+                        state.isOfflineCache -> Color(0xCC181E2B)
+                        else -> Color(0xCC241216)
+                    }
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
                             .padding(horizontal = horizontalInset, vertical = 8.dp)
                             .clip(RoundedCornerShape(14.dp))
-                            .background(if (state.isOfflineCache) Color(0xCC181E2B) else Color(0xCC241216))
+                            .background(bannerBg)
                             .border(
                                 1.dp,
-                                if (state.isOfflineCache) HubTokens.AccentWarn.copy(alpha = 0.55f)
-                                else HubTokens.AccentDanger.copy(alpha = 0.6f),
+                                if (state.isOfflineCache) warnColor.copy(alpha = 0.55f)
+                                else dangerColor.copy(alpha = 0.6f),
                                 RoundedCornerShape(14.dp)
                             )
                             .padding(horizontal = 18.dp, vertical = 12.dp),
@@ -366,7 +413,7 @@ fun HubHomeScreen(
                     ) {
                         Text(
                             text = state.errorMessage ?: "Unable to reach TMDB. Check your connection.",
-                            color = Color.White,
+                            color = palette.textPrimary,
                             fontSize = 13.sp,
                             modifier = Modifier.weight(1f)
                         )
@@ -400,27 +447,27 @@ fun HubHomeScreen(
                             Icon(
                                 imageVector = Icons.Rounded.Radar,
                                 contentDescription = null,
-                                tint = HubTokens.AccentSuccess,
+                                tint = successColor,
                                 modifier = Modifier.size(20.dp)
                             )
                             Text(
                                 text = "Quality Radar · Now Available!",
-                                color = Color.White,
+                                color = palette.textPrimary,
                                 fontSize = 18.sp,
                                 fontWeight = FontWeight.SemiBold
                             )
                             HubBadge(
                                 text = "${readyRadarItems.size} READY",
-                                tint = Color(0x337CE8A8),
-                                borderTint = Color(0x777CE8A8),
-                                textColor = HubTokens.AccentSuccess
+                                tint = successColor.copy(alpha = 0.16f),
+                                borderTint = successColor.copy(alpha = 0.45f),
+                                textColor = successColor
                             )
                         }
                         focusedRadarItem?.let { activeRadar ->
                             HubGlassPill(
                                 label = "Clear Radar",
                                 icon = Icons.Rounded.Close,
-                                accentBorder = HubTokens.AccentDanger.copy(alpha = 0.45f),
+                                accentBorder = dangerColor.copy(alpha = 0.45f),
                                 onClick = { onRemoveRadarItem(activeRadar.tmdbId, activeRadar.mediaType) }
                             )
                         }
@@ -466,7 +513,7 @@ fun HubHomeScreen(
             }
 
             // 5. Continue Watching Rail (with progress bars + TV remote long-press Quick Menu)
-            if (state.continueWatching.isNotEmpty()) {
+            if (filteredContinueWatching.isNotEmpty()) {
                 item(key = "continue_watching") {
                     RailSectionHeader(
                         title = "Continue Watching",
@@ -477,7 +524,7 @@ fun HubHomeScreen(
                         horizontalArrangement = Arrangement.spacedBy(18.dp)
                     ) {
                         itemsIndexed(
-                            state.continueWatching,
+                            filteredContinueWatching,
                             key = { _, it -> it.storageKey },
                             contentType = { _, _ -> "poster" }
                         ) { index, entry ->
@@ -524,11 +571,11 @@ fun HubHomeScreen(
                                     }
                                     prefetchBackdrop(
                                         context,
-                                        tmdbImageUrl(state.continueWatching.getOrNull(index + 1)?.backdropPath, "w780")
+                                        tmdbImageUrl(filteredContinueWatching.getOrNull(index + 1)?.backdropPath, "w780")
                                     )
                                     prefetchBackdrop(
                                         context,
-                                        tmdbImageUrl(state.continueWatching.getOrNull(index - 1)?.backdropPath, "w780")
+                                        tmdbImageUrl(filteredContinueWatching.getOrNull(index - 1)?.backdropPath, "w780")
                                     )
                                 }
                             )
@@ -539,18 +586,18 @@ fun HubHomeScreen(
             }
 
             // 6. My Library Rail when non-empty (zero-dig access right below Continue Watching)
-            if (watchlist.isNotEmpty()) {
+            if (filteredWatchlist.isNotEmpty()) {
                 item(key = "my_list") {
                     RailSectionHeader(
                         title = "My Library",
-                        trailing = "${watchlist.size} saved · Hold OK to remove"
+                        trailing = "${filteredWatchlist.size} saved · Hold OK to remove"
                     )
                     LazyRow(
                         contentPadding = PaddingValues(horizontal = horizontalInset, vertical = 10.dp),
                         horizontalArrangement = Arrangement.spacedBy(18.dp)
                     ) {
                         itemsIndexed(
-                            watchlist,
+                            filteredWatchlist,
                             key = { _, it -> "${it.mediaType}_${it.tmdbId}" },
                             contentType = { _, _ -> "poster" }
                         ) { index, item ->
@@ -578,8 +625,8 @@ fun HubHomeScreen(
                                 onLongClick = { quickMenuItem = meta },
                                 onFocused = {
                                     pendingHero = meta
-                                    val nextWl = watchlist.getOrNull(index + 1)
-                                    val prevWl = watchlist.getOrNull(index - 1)
+                                    val nextWl = filteredWatchlist.getOrNull(index + 1)
+                                    val prevWl = filteredWatchlist.getOrNull(index - 1)
                                     val nextBackdrop = nextWl?.let { w ->
                                         state.trendingMovies.firstOrNull { it.tmdbId == w.tmdbId }?.backdropUrl("w780")
                                             ?: state.trendingShows.firstOrNull { it.tmdbId == w.tmdbId }?.backdropUrl("w780")
@@ -599,7 +646,7 @@ fun HubHomeScreen(
             }
 
             // 7b. Private "Taste DNA" Recommendations ("For You Tonight")
-            if (tasteDnaItems.isNotEmpty()) {
+            if (filteredTasteDna.isNotEmpty()) {
                 item(key = "taste_dna_rail") {
                     val dnaHeading = tasteDnaTitle?.takeIf { it.isNotBlank() }?.let {
                         "For You Tonight · $it"
@@ -609,7 +656,7 @@ fun HubHomeScreen(
                         trailing = "Taste DNA"
                     )
                     MediaPosterRail(
-                        items = tasteDnaItems,
+                        items = filteredTasteDna,
                         onItemClick = onOpenDetails,
                         onItemFocused = { pendingHero = it },
                         onItemLongClick = { quickMenuItem = it }
@@ -623,17 +670,17 @@ fun HubHomeScreen(
                 item(key = "trending_movies") {
                     RailSectionHeader(
                         title = "Trending Movies",
-                        trailing = if (state.continueWatching.isEmpty() && watchlist.isEmpty()) "Hold OK on any title for options" else null
+                        trailing = if (filteredContinueWatching.isEmpty() && filteredWatchlist.isEmpty()) "Hold OK on any title for options" else null
                     )
                     MediaPosterRail(
                         items = state.trendingMovies,
                         onItemClick = onOpenDetails,
                         onItemFocused = {
                             pendingHero = it
-                            if (state.continueWatching.isEmpty() &&
-                                watchlist.isEmpty() &&
+                            if (filteredContinueWatching.isEmpty() &&
+                                filteredWatchlist.isEmpty() &&
                                 readyRadarItems.isEmpty() &&
-                                tasteDnaItems.isEmpty() &&
+                                filteredTasteDna.isEmpty() &&
                                 (listState.firstVisibleItemIndex > 0 || listState.firstVisibleItemScrollOffset > 0)
                             ) {
                                 coroutineScope.launch { listState.animateScrollToItem(0) }
@@ -654,10 +701,10 @@ fun HubHomeScreen(
                         onItemClick = onOpenDetails,
                         onItemFocused = {
                             pendingHero = it
-                            if (state.continueWatching.isEmpty() &&
-                                watchlist.isEmpty() &&
+                            if (filteredContinueWatching.isEmpty() &&
+                                filteredWatchlist.isEmpty() &&
                                 readyRadarItems.isEmpty() &&
-                                tasteDnaItems.isEmpty() &&
+                                filteredTasteDna.isEmpty() &&
                                 (!showMoviesRail || state.trendingMovies.isEmpty()) &&
                                 (listState.firstVisibleItemIndex > 0 || listState.firstVisibleItemScrollOffset > 0)
                             ) {
@@ -747,6 +794,14 @@ fun HubHomeScreen(
                                 coroutineScope.launch { listState.animateScrollToItem(0) }
                             },
                             modifier = Modifier.focusRequester(topNavFocus)
+                        )
+                        HubMediaSegmentControl(
+                            selectedType = state.providerMediaType,
+                            onSelectType = { nextType ->
+                                pendingHero = null
+                                onSelectProviderMediaType(nextType)
+                                coroutineScope.launch { listState.animateScrollToItem(0) }
+                            }
                         )
                         HubGlassPill(
                             label = "Library",
@@ -904,6 +959,8 @@ private fun SurprisePickModal(
     onDetails: () -> Unit,
     onClose: () -> Unit
 ) {
+    val palette = hubThemePalette(LocalHubThemeMode.current)
+    val warnColor = if (palette.isLight) Color(0xFFB45309) else HubTokens.AccentWarn
     val playNowFocus = remember { FocusRequester() }
     LaunchedEffect(pick.tmdbId) {
         runCatching { playNowFocus.requestFocus() }
@@ -932,14 +989,14 @@ private fun SurprisePickModal(
             modifier = Modifier
                 .widthIn(max = 680.dp)
                 .clip(RoundedCornerShape(22.dp))
-                .background(Color(0xF210141E))
-                .border(1.5.dp, Color(0x88FFFFFF), RoundedCornerShape(22.dp))
+                .background(palette.surface)
+                .border(1.5.dp, palette.borderSubtle, RoundedCornerShape(22.dp))
         ) {
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(220.dp)
-                    .background(HubTokens.BgSurface)
+                    .background(palette.canvas)
             ) {
                 if (backdropRequest != null) {
                     AsyncImage(
@@ -954,9 +1011,9 @@ private fun SurprisePickModal(
                         .fillMaxSize()
                         .background(
                             Brush.verticalGradient(
-                                0.0f to Color.Black.copy(alpha = 0.35f),
+                                0.0f to palette.surface.copy(alpha = 0.25f),
                                 0.55f to Color.Transparent,
-                                1.0f to Color(0xF210141E)
+                                1.0f to palette.surface
                             )
                         )
                 )
@@ -967,9 +1024,9 @@ private fun SurprisePickModal(
                 ) {
                     HubBadge(
                         text = "SURPRISE PICK",
-                        tint = Color(0xD91F2414),
-                        borderTint = HubTokens.AccentWarn.copy(alpha = 0.8f),
-                        textColor = HubTokens.AccentWarn
+                        tint = if (palette.isLight) Color(0xE6FFFBEB) else Color(0xD91F2414),
+                        borderTint = warnColor.copy(alpha = 0.8f),
+                        textColor = warnColor
                     )
                 }
             }
@@ -980,7 +1037,7 @@ private fun SurprisePickModal(
             ) {
                 Text(
                     text = pick.title,
-                    color = Color.White,
+                    color = palette.textPrimary,
                     fontSize = 26.sp,
                     fontWeight = FontWeight.Bold,
                     maxLines = 2,
@@ -995,9 +1052,9 @@ private fun SurprisePickModal(
                     if (pick.rating > 0.1) {
                         HubBadge(
                             text = String.format(Locale.US, "★ %.1f", pick.rating),
-                            tint = Color(0x33FFCF7D),
-                            borderTint = Color(0x66FFCF7D),
-                            textColor = HubTokens.AccentWarn
+                            tint = warnColor.copy(alpha = 0.16f),
+                            borderTint = warnColor.copy(alpha = 0.45f),
+                            textColor = warnColor
                         )
                     }
                     HubBadge(text = if (pick.isTv) "TV SERIES" else "MOVIE")
@@ -1007,7 +1064,7 @@ private fun SurprisePickModal(
                 if (pick.overview.isNotBlank()) {
                     Text(
                         text = pick.overview,
-                        color = HubTokens.TextSecondary,
+                        color = palette.textSecondary,
                         fontSize = 14.sp,
                         lineHeight = 20.sp,
                         maxLines = 2,
@@ -1024,7 +1081,7 @@ private fun SurprisePickModal(
                         label = "Play Now",
                         icon = Icons.Rounded.PlayArrow,
                         selected = true,
-                        accentBorder = Color(0xDDFFFFFF),
+                        accentBorder = palette.focusFill.copy(alpha = 0.85f),
                         onClick = onPlayNow,
                         modifier = Modifier.focusRequester(playNowFocus)
                     )
@@ -1079,38 +1136,31 @@ private fun HomeLeftIconRail(
             .fillMaxHeight()
             .onFocusChanged { state -> railExpanded = state.hasFocus }
     ) {
-        if (railExpanded) {
-            Box(
-                modifier = Modifier
-                    .width(268.dp)
-                    .fillMaxHeight()
-                    .background(
+        Box(
+            modifier = Modifier
+                .width(if (railExpanded) 268.dp else 96.dp)
+                .fillMaxHeight()
+                .background(
+                    if (railExpanded) {
                         Brush.horizontalGradient(
                             0f to canvasColor.copy(alpha = 0.96f),
                             0.68f to canvasColor.copy(alpha = 0.88f),
                             1f to Color.Transparent
                         )
-                    )
-            )
-        }
+                    } else {
+                        Brush.horizontalGradient(
+                            0f to canvasColor.copy(alpha = 0.88f),
+                            0.52f to canvasColor.copy(alpha = 0.64f),
+                            0.80f to canvasColor.copy(alpha = 0.24f),
+                            1f to Color.Transparent
+                        )
+                    }
+                )
+        )
         Column(
             modifier = Modifier
                 .width(railWidth)
                 .fillMaxHeight()
-                .then(
-                    if (!railExpanded) {
-                        Modifier.background(
-                            Brush.horizontalGradient(
-                                listOf(
-                                    canvasColor.copy(alpha = 0.80f),
-                                    canvasColor.copy(alpha = 0.74f)
-                                )
-                            )
-                        )
-                    } else {
-                        Modifier
-                    }
-                )
                 .padding(horizontal = 10.dp, vertical = 22.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
             horizontalAlignment = if (railExpanded) Alignment.Start else Alignment.CenterHorizontally
@@ -1232,15 +1282,19 @@ private fun HomeRailNavItem(
     }
 }
 
-private fun resolveHeroMeta(state: HubHomeUiState): MediaItemMeta? = when {
-    state.providerMediaType == "tv" ->
+private fun matchesMediaFilter(mediaType: String, filter: String): Boolean = when (filter.lowercase()) {
+    "movie" -> !mediaType.equals("tv", ignoreCase = true)
+    "tv" -> mediaType.equals("tv", ignoreCase = true)
+    else -> true
+}
+
+private fun resolveHeroMeta(state: HubHomeUiState): MediaItemMeta? = when (state.providerMediaType.lowercase()) {
+    "tv" ->
         state.heroMeta?.takeIf { it.isTv }
             ?: state.trendingShows.firstOrNull()
-            ?: state.trendingMovies.firstOrNull()
-    state.providerMediaType == "movie" ->
+    "movie" ->
         state.heroMeta?.takeIf { !it.isTv }
             ?: state.trendingMovies.firstOrNull()
-            ?: state.trendingShows.firstOrNull()
     else ->
         state.heroMeta
             ?: state.trendingMovies.firstOrNull()
@@ -1250,13 +1304,14 @@ private fun resolveHeroMeta(state: HubHomeUiState): MediaItemMeta? = when {
 @Composable
 private fun BoxScope.HeroBackdropLayer(
     state: HubHomeUiState,
+    listState: LazyListState,
     canvasColor: Color
 ) {
     val hero = resolveHeroMeta(state)
     val heroBackdropUrl = hero?.backdropUrl("w780")
     val context = LocalContext.current
 
-    // Full-bleed Hero Backdrop (top ~60% with TopCenter framing so heads are never cropped)
+    // Full-bleed Hero Backdrop (top ~60% with TopCenter framing + draw-phase scroll parallax)
     Crossfade(
         targetState = heroBackdropUrl,
         animationSpec = tween(200),
@@ -1265,6 +1320,14 @@ private fun BoxScope.HeroBackdropLayer(
             .fillMaxWidth()
             .fillMaxHeight(0.60f)
             .align(Alignment.TopEnd)
+            .graphicsLayer {
+                val offset = if (listState.firstVisibleItemIndex == 0) {
+                    listState.firstVisibleItemScrollOffset.toFloat()
+                } else {
+                    250f
+                }
+                translationY = -(offset * 0.28f).coerceAtMost(70f)
+            }
     ) { backdropUrl ->
         val backdropRequest = rememberOptimizedImageRequest(
             context = context,
@@ -1285,7 +1348,7 @@ private fun BoxScope.HeroBackdropLayer(
         }
     }
     if (hero != null && heroBackdropUrl != null) {
-        // Left-to-right scrim for title legibility
+        // Left-to-right 5-stop cubic vignette anchored to palette.canvas for title legibility
         Box(
             modifier = Modifier
                 .fillMaxWidth()
@@ -1293,13 +1356,31 @@ private fun BoxScope.HeroBackdropLayer(
                 .align(Alignment.TopCenter)
                 .background(
                     Brush.horizontalGradient(
-                        0.0f to canvasColor.copy(alpha = 0.94f),
-                        0.45f to canvasColor.copy(alpha = 0.68f),
-                        1.0f to Color.Transparent
+                        0.0f to canvasColor.copy(alpha = 1.0f),
+                        0.22f to canvasColor.copy(alpha = 0.76f),
+                        0.48f to canvasColor.copy(alpha = 0.38f),
+                        0.74f to canvasColor.copy(alpha = 0.12f),
+                        1.0f to canvasColor.copy(alpha = 0.0f)
                     )
                 )
         )
-        // Bottom-up scrim blending hero into the poster rails
+        // Top 5-stop cubic scrim anchored to palette.canvas (clean in both OLED and Daylight Paper)
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(104.dp)
+                .align(Alignment.TopCenter)
+                .background(
+                    Brush.verticalGradient(
+                        0.0f to canvasColor.copy(alpha = 1.0f),
+                        0.22f to canvasColor.copy(alpha = 0.76f),
+                        0.48f to canvasColor.copy(alpha = 0.38f),
+                        0.76f to canvasColor.copy(alpha = 0.12f),
+                        1.0f to canvasColor.copy(alpha = 0.0f)
+                    )
+                )
+        )
+        // Bottom-up 5-stop cubic scrim blending hero seamlessly into the poster rails
         Box(
             modifier = Modifier
                 .fillMaxWidth()
@@ -1307,10 +1388,11 @@ private fun BoxScope.HeroBackdropLayer(
                 .align(Alignment.TopCenter)
                 .background(
                     Brush.verticalGradient(
-                        0.0f to Color.Black.copy(alpha = 0.45f),
-                        0.55f to Color.Transparent,
-                        0.85f to canvasColor.copy(alpha = 0.88f),
-                        1.0f to canvasColor
+                        0.0f to canvasColor.copy(alpha = 0.0f),
+                        0.36f to canvasColor.copy(alpha = 0.12f),
+                        0.60f to canvasColor.copy(alpha = 0.38f),
+                        0.82f to canvasColor.copy(alpha = 0.76f),
+                        1.0f to canvasColor.copy(alpha = 1.0f)
                     )
                 )
         )
@@ -1352,11 +1434,12 @@ private fun PinnedHeroOverlay(
         if (hero != null) {
             HeroSpotlightSection(meta = hero)
         } else if (state.isLoadingHome) {
+            val palette = hubThemePalette(LocalHubThemeMode.current)
             Box(
                 modifier = Modifier.fillMaxSize(),
                 contentAlignment = Alignment.Center
             ) {
-                CircularProgressIndicator(color = Color.White, strokeWidth = 2.5.dp)
+                CircularProgressIndicator(color = palette.textPrimary, strokeWidth = 2.5.dp)
             }
         }
     }
@@ -1424,16 +1507,25 @@ private fun SetupOnboardingCard(
     onOpenSettings: () -> Unit,
     ctaFocusRequester: FocusRequester
 ) {
+    val palette = hubThemePalette(LocalHubThemeMode.current)
+    val successColor = if (palette.isLight) Color(0xFF15803D) else HubTokens.AccentSuccess
+    val warnColor = if (palette.isLight) Color(0xFFB45309) else HubTokens.AccentWarn
     val isLeftRail = LocalHubHomeLayout.current == HubHomeLayout.LEFT_RAIL
-    val horizontalInset = if (isLeftRail) 32.dp else 48.dp
+    val layoutMetrics = rememberHubLayoutMetrics()
+    val horizontalInset = when {
+        layoutMetrics.isCompactPhone -> layoutMetrics.horizontalPadding
+        isLeftRail -> 32.dp
+        else -> 48.dp
+    }
     val completedCount = (if (hasRd) 1 else 0) + (if (hasAddon) 1 else 0)
+    val badgeAccent = if (completedCount >= 1) successColor else warnColor
     Column(
         modifier = Modifier
             .padding(horizontal = horizontalInset, vertical = 14.dp)
-            .fillMaxWidth(0.78f)
+            .fillMaxWidth(if (layoutMetrics.isCompactPhone) 1f else 0.78f)
             .clip(RoundedCornerShape(22.dp))
-            .background(HubTokens.GlassFill)
-            .border(1.dp, HubTokens.GlassBorder, RoundedCornerShape(22.dp))
+            .background(if (palette.isLight) palette.surface.copy(alpha = 0.94f) else HubTokens.GlassFill)
+            .border(1.dp, palette.borderSubtle, RoundedCornerShape(22.dp))
             .padding(24.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
@@ -1445,21 +1537,21 @@ private fun SetupOnboardingCard(
             Column(modifier = Modifier.weight(1f)) {
                 Text(
                     text = "Quick TV Setup",
-                    color = Color.White,
+                    color = palette.textPrimary,
                     fontSize = 24.sp,
                     fontWeight = FontWeight.SemiBold
                 )
                 Text(
                     text = "Posters & search work out of the box. Scan one QR code from your phone to start playing.",
-                    color = HubTokens.TextSecondary,
+                    color = palette.textSecondary,
                     fontSize = 13.sp
                 )
             }
             HubBadge(
                 text = "$completedCount/2 complete",
-                tint = if (completedCount >= 1) Color(0x337CE8A8) else Color(0x33FFCF7D),
-                borderTint = if (completedCount >= 1) Color(0x667CE8A8) else Color(0x66FFCF7D),
-                textColor = if (completedCount >= 1) HubTokens.AccentSuccess else HubTokens.AccentWarn
+                tint = badgeAccent.copy(alpha = 0.16f),
+                borderTint = badgeAccent.copy(alpha = 0.45f),
+                textColor = badgeAccent
             )
         }
 
@@ -1489,7 +1581,7 @@ private fun SetupOnboardingCard(
 
         Text(
             text = "GlassPlayer is a clean media player and does not host or provide content. Users are solely responsible for the cloud accounts and third-party addons they connect.",
-            color = HubTokens.TextMuted,
+            color = palette.textMuted,
             fontSize = 11.sp,
             lineHeight = 16.sp,
             maxLines = 2
@@ -1505,6 +1597,9 @@ private fun SetupStepRow(
     completed: Boolean,
     optional: Boolean = false
 ) {
+    val palette = hubThemePalette(LocalHubThemeMode.current)
+    val successColor = if (palette.isLight) Color(0xFF15803D) else HubTokens.AccentSuccess
+    val warnColor = if (palette.isLight) Color(0xFFB45309) else HubTokens.AccentWarn
     Row(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp)
@@ -1515,17 +1610,17 @@ private fun SetupStepRow(
                 .clip(RoundedCornerShape(999.dp))
                 .background(
                     when {
-                        completed -> Color(0x337CE8A8)
-                        optional -> Color(0x22FFFFFF)
-                        else -> Color(0x33FFCF7D)
+                        completed -> successColor.copy(alpha = 0.16f)
+                        optional -> palette.pillSelectedFill
+                        else -> warnColor.copy(alpha = 0.16f)
                     }
                 )
                 .border(
                     1.dp,
                     when {
-                        completed -> HubTokens.AccentSuccess.copy(alpha = 0.7f)
-                        optional -> HubTokens.GlassBorder
-                        else -> HubTokens.AccentWarn.copy(alpha = 0.7f)
+                        completed -> successColor.copy(alpha = 0.7f)
+                        optional -> palette.borderSubtle
+                        else -> warnColor.copy(alpha = 0.7f)
                     },
                     RoundedCornerShape(999.dp)
                 ),
@@ -1535,13 +1630,13 @@ private fun SetupStepRow(
                 Icon(
                     imageVector = Icons.Rounded.Check,
                     contentDescription = "Done",
-                    tint = HubTokens.AccentSuccess,
+                    tint = successColor,
                     modifier = Modifier.size(16.dp)
                 )
             } else {
                 Text(
                     text = stepNumber.toString(),
-                    color = if (optional) HubTokens.TextSecondary else HubTokens.AccentWarn,
+                    color = if (optional) palette.textSecondary else warnColor,
                     fontSize = 12.sp,
                     fontWeight = FontWeight.Bold
                 )
@@ -1550,13 +1645,13 @@ private fun SetupStepRow(
         Column {
             Text(
                 text = title,
-                color = if (completed) HubTokens.AccentSuccess else Color.White,
+                color = if (completed) successColor else palette.textPrimary,
                 fontSize = 14.sp,
                 fontWeight = FontWeight.SemiBold
             )
             Text(
                 text = detail,
-                color = HubTokens.TextMuted,
+                color = palette.textMuted,
                 fontSize = 12.sp
             )
         }
@@ -1567,10 +1662,16 @@ private fun SetupStepRow(
 private fun RailSectionHeader(title: String, trailing: String? = null) {
     val palette = hubThemePalette(LocalHubThemeMode.current)
     val isLeftRail = LocalHubHomeLayout.current == HubHomeLayout.LEFT_RAIL
+    val layoutMetrics = rememberHubLayoutMetrics()
+    val horizontalInset = when {
+        layoutMetrics.isCompactPhone -> layoutMetrics.horizontalPadding
+        isLeftRail -> 32.dp
+        else -> 48.dp
+    }
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = if (isLeftRail) 32.dp else 48.dp, vertical = 8.dp),
+            .padding(horizontal = horizontalInset, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.SpaceBetween
     ) {
@@ -1611,11 +1712,18 @@ private fun MediaPosterRail(
     }
 
     val context = LocalContext.current
+    val palette = hubThemePalette(LocalHubThemeMode.current)
     val isLeftRail = LocalHubHomeLayout.current == HubHomeLayout.LEFT_RAIL
+    val layoutMetrics = rememberHubLayoutMetrics()
+    val horizontalInset = when {
+        layoutMetrics.isCompactPhone -> layoutMetrics.horizontalPadding
+        isLeftRail -> 32.dp
+        else -> 48.dp
+    }
     LazyRow(
         state = rowState,
-        contentPadding = PaddingValues(horizontal = if (isLeftRail) 32.dp else 48.dp, vertical = 10.dp),
-        horizontalArrangement = Arrangement.spacedBy(18.dp),
+        contentPadding = PaddingValues(horizontal = horizontalInset, vertical = 10.dp),
+        horizontalArrangement = Arrangement.spacedBy(layoutMetrics.gridGap),
         verticalAlignment = Alignment.Top
     ) {
         itemsIndexed(
@@ -1652,7 +1760,7 @@ private fun MediaPosterRail(
                     contentAlignment = Alignment.Center
                 ) {
                     CircularProgressIndicator(
-                        color = HubTokens.TextSecondary,
+                        color = palette.textSecondary,
                         strokeWidth = 2.dp,
                         modifier = Modifier.size(22.dp)
                     )
