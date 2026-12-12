@@ -55,6 +55,12 @@ internal fun isLikelyCachedOrDirect(ranked: RankedStream): Boolean {
     return STREAM_CACHED_INSTANT_REGEX.containsMatchIn("${s.title} ${s.source}")
 }
 
+internal fun sortVersionsInstantFirst(rankedStreams: List<RankedStream>): List<RankedStream> {
+    if (rankedStreams.size <= 1) return rankedStreams
+    val (instant, needsDownload) = rankedStreams.partition { isLikelyCachedOrDirect(it) }
+    return instant + needsDownload
+}
+
 internal data class PlainQualityPick(
     val tierLabel: String,
     val summary: String,
@@ -99,7 +105,9 @@ internal fun buildPlainQualityPicks(
     measuredWifiMbps: Int
 ): List<PlainQualityPick> {
     if (rankedStreams.isEmpty()) return emptyList()
-    val cleanStreams = rankedStreams.filterNot { it.isCam }.ifEmpty { rankedStreams }
+    val cleanStreams = sortVersionsInstantFirst(
+        rankedStreams.filterNot { it.isCam }.ifEmpty { rankedStreams }
+    )
     val gb16 = 16L * 1024L * 1024L * 1024L
     val gb5 = 5L * 1024L * 1024L * 1024L
 
@@ -487,7 +495,7 @@ internal fun AllVersionsToggleCard(
             overflow = TextOverflow.Ellipsis
         )
         Text(
-            text = "Full technical list & sizes",
+            text = "Instant first · full list & sizes",
             color = mutedText,
             fontSize = 11.sp,
             maxLines = 1,
@@ -1099,6 +1107,7 @@ private fun CastMemberCard(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun StreamRowCard(
     rankIndex: Int = 1,
@@ -1117,6 +1126,7 @@ internal fun StreamRowCard(
     var focused by remember { mutableStateOf(false) }
     val s = ranked.stream
     val isDvOnly = s.hdrTag.equals("DV", ignoreCase = true)
+    val isInstant = remember(ranked) { isLikelyCachedOrDirect(ranked) }
     val headline = remember(ranked, tvSupportsDolbyVision, isBestMatch) {
         val raw = StreamRanker.formatStreamHeadline(ranked, tvSupportsDolbyVision).first
         if (!isBestMatch) raw.replace(" · Top Pick", "") else raw
@@ -1159,7 +1169,7 @@ internal fun StreamRowCard(
                 .then(if (playFocusRequester != null) Modifier.focusRequester(playFocusRequester) else Modifier)
                 .onFocusChanged { focused = it.isFocused }
                 .clickable(onClick = onPlay),
-            verticalArrangement = Arrangement.spacedBy(5.dp)
+            verticalArrangement = Arrangement.spacedBy(6.dp)
         ) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
@@ -1201,6 +1211,26 @@ internal fun StreamRowCard(
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f, fill = false)
                 )
+            }
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                if (isInstant) {
+                    HubBadge(
+                        text = "Instant",
+                        tint = successColor.copy(alpha = 0.16f),
+                        borderTint = successColor.copy(alpha = 0.50f),
+                        textColor = successColor
+                    )
+                } else {
+                    HubBadge(
+                        text = "Needs Download",
+                        tint = warnColor.copy(alpha = 0.16f),
+                        borderTint = warnColor.copy(alpha = 0.50f),
+                        textColor = warnColor
+                    )
+                }
                 if (isRemux) {
                     HubBadge(
                         text = "REMUX",
@@ -1234,7 +1264,7 @@ internal fun StreamRowCard(
                 lineHeight = 16.sp,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.height(16.dp)
+                modifier = Modifier.heightIn(min = 16.dp)
             )
         }
         Spacer(modifier = Modifier.width(16.dp))

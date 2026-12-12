@@ -12,6 +12,7 @@ import java.io.IOException
 import java.net.URLEncoder
 import java.text.Normalizer
 import java.time.LocalDate
+import java.time.temporal.ChronoUnit
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
 
@@ -1075,8 +1076,9 @@ class TmdbClient(
         }
         if (title.isBlank()) return null
 
-        val dateStr = if (mediaType == "tv") obj.optString("first_air_date") else obj.optString("release_date")
-        val year = dateStr.take(4).toIntOrNull()
+        val rawDate = if (mediaType == "tv") obj.optString("first_air_date") else obj.optString("release_date")
+        val releaseDate = rawDate.trim().takeIf { it.isNotBlank() && !it.equals("null", ignoreCase = true) }
+        val year = releaseDate?.take(4)?.toIntOrNull()
         val genreIds = obj.optJSONArray("genre_ids")
         val genres = buildList {
             if (genreIds != null) {
@@ -1096,7 +1098,8 @@ class TmdbClient(
             runtimeMin = null,
             posterPath = obj.optString("poster_path").takeIf { it.isNotBlank() && it != "null" },
             backdropPath = obj.optString("backdrop_path").takeIf { it.isNotBlank() && it != "null" },
-            genres = genres
+            genres = genres,
+            releaseDate = releaseDate
         )
     }
 
@@ -1106,8 +1109,9 @@ class TmdbClient(
         } else {
             obj.optString("title").ifBlank { obj.optString("original_title") }
         }
-        val dateStr = if (mediaType == "tv") obj.optString("first_air_date") else obj.optString("release_date")
-        val year = dateStr.take(4).toIntOrNull()
+        val rawDate = if (mediaType == "tv") obj.optString("first_air_date") else obj.optString("release_date")
+        val releaseDate = rawDate.trim().takeIf { it.isNotBlank() && !it.equals("null", ignoreCase = true) }
+        val year = releaseDate?.take(4)?.toIntOrNull()
 
         val externalIds = obj.optJSONObject("external_ids")
         val imdbId = (externalIds?.optString("imdb_id") ?: obj.optString("imdb_id"))
@@ -1146,7 +1150,8 @@ class TmdbClient(
             backdropPath = obj.optString("backdrop_path").takeIf { it.isNotBlank() && it != "null" },
             genres = genres,
             providers = providers,
-            logoPath = logoPath
+            logoPath = logoPath,
+            releaseDate = releaseDate
         )
     }
 
@@ -1451,6 +1456,26 @@ class TmdbClient(
                 return false
             }
             return true
+        }
+
+        private const val IN_THEATERS_WINDOW_DAYS = 35L
+
+        /**
+         * Returns `true` when a movie has a valid ISO `release_date` (`YYYY-MM-DD`) on or before [today]
+         * and within the last 35 days — the typical theatrical-only window before 4K/1080p digital releases.
+         * Always returns `false` for TV shows or blank/unparseable/future dates.
+         */
+        fun isLikelyInTheatersOnly(
+            releaseDate: String?,
+            isTv: Boolean,
+            today: LocalDate = LocalDate.now()
+        ): Boolean {
+            if (isTv) return false
+            val clean = releaseDate?.trim()?.takeIf {
+                it.isNotEmpty() && !it.equals("null", ignoreCase = true)
+            } ?: return false
+            val parsed = runCatching { LocalDate.parse(clean) }.getOrNull() ?: return false
+            return !parsed.isAfter(today) && ChronoUnit.DAYS.between(parsed, today) <= IN_THEATERS_WINDOW_DAYS
         }
 
         fun selectBestLogoPath(logosArray: JSONArray?): String? {

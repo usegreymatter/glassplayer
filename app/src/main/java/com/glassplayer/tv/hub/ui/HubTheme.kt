@@ -64,6 +64,7 @@ import coil3.request.allowRgb565
 import coil3.request.crossfade
 import coil3.size.Precision
 import coil3.size.Scale
+import com.glassplayer.tv.hub.data.DisplayCapabilities
 import com.google.zxing.BarcodeFormat
 import com.google.zxing.EncodeHintType
 import com.google.zxing.qrcode.QRCodeWriter
@@ -511,7 +512,10 @@ fun HubBadge(
  * Builds a crystal-clear Coil 3 ImageRequest pinned to exact target pixel dimensions.
  * Uses Precision.EXACT + full 32-bit ARGB_8888 color (no RGB_565 banding or half-res inSampleSize=2
  * blur on 4K TVs), decoding full-screen w1280 backdrops at 1280x720 (matching [prefetchBackdrop])
- * and posters at 1.5x supersampled density (capped at 500x750) so focused cards stay razor-sharp.
+ * and posters at 1.5x supersampled density (capped at 500x750) on standard/high-RAM devices.
+ * On compact 1.5–2 GB TV sticks ([com.glassplayer.tv.hub.data.DeviceMemoryBudget.isCompact]), caps
+ * backdrops at 960x540 and posters at 360x540 (still ARGB_8888, matching [prefetchBackdrop] cache
+ * keys) to stay crisp without Coil memory-cache thrashing.
  */
 @Composable
 fun rememberOptimizedImageRequest(
@@ -523,20 +527,23 @@ fun rememberOptimizedImageRequest(
     crossfadeMs: Int = 120
 ): ImageRequest? {
     val density = LocalDensity.current
+    val isCompactRam = remember(context) { DisplayCapabilities.currentMemoryBudget(context).isCompact }
     val rawWidthPx = with(density) { widthDp.roundToPx().coerceAtLeast(1) }
     val rawHeightPx = with(density) { heightDp.roundToPx().coerceAtLeast(1) }
     val isBackdrop = url?.contains("/w1280/") == true ||
         url?.contains("/w780/") == true ||
         (highQuality && rawWidthPx >= rawHeightPx)
+    val maxPosterWidth = if (isCompactRam) 360 else 500
+    val maxPosterHeight = if (isCompactRam) 540 else 750
     val widthPx = if (isBackdrop) {
-        1280
+        if (isCompactRam) 960 else 1280
     } else {
-        (rawWidthPx * 3 / 2).coerceIn(rawWidthPx, 500)
+        (rawWidthPx * 3 / 2).coerceIn(1, maxPosterWidth)
     }
     val heightPx = if (isBackdrop) {
-        720
+        if (isCompactRam) 540 else 720
     } else {
-        (rawHeightPx * 3 / 2).coerceIn(rawHeightPx, 750)
+        (rawHeightPx * 3 / 2).coerceIn(1, maxPosterHeight)
     }
     return remember(context, url, widthPx, heightPx, crossfadeMs) {
         url?.takeIf { it.isNotBlank() }?.let { validUrl ->
@@ -555,14 +562,18 @@ fun rememberOptimizedImageRequest(
 }
 
 /**
- * Prefetches a w1280 backdrop into Coil's memory/disk cache at the exact 1280x720 ARGB_8888 decode
- * geometry used by Hero/Card views so stepping left/right on Home hits memory cache at 0 ms.
+ * Prefetches a w1280 backdrop into Coil's memory/disk cache at the exact ARGB_8888 decode
+ * geometry used by Hero/Card views (1280x720 on standard/high-RAM devices, 960x540 on compact
+ * sticks) so stepping left/right on Home hits memory cache at 0 ms.
  */
 fun prefetchBackdrop(context: Context, backdropUrl: String?) {
     val validUrl = backdropUrl?.takeIf { it.isNotBlank() } ?: return
+    val isCompactRam = DisplayCapabilities.currentMemoryBudget(context).isCompact
+    val targetWidth = if (isCompactRam) 960 else 1280
+    val targetHeight = if (isCompactRam) 540 else 720
     val request = ImageRequest.Builder(context)
         .data(validUrl)
-        .size(1280, 720)
+        .size(targetWidth, targetHeight)
         .precision(Precision.EXACT)
         .scale(Scale.FILL)
         .allowRgb565(false)

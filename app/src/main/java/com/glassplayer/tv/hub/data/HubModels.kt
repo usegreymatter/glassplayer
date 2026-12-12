@@ -52,7 +52,8 @@ data class MediaItemMeta(
     val backdropPath: String? = null,
     val genres: List<String> = emptyList(),
     val providers: List<StreamingProvider> = emptyList(),
-    val logoPath: String? = null
+    val logoPath: String? = null,
+    val releaseDate: String? = null
 ) {
     val isMovie: Boolean get() = mediaType.equals("movie", ignoreCase = true)
     val isTv: Boolean get() = mediaType.equals("tv", ignoreCase = true)

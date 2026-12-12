@@ -30,7 +30,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.FormatListBulleted
 import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
@@ -78,7 +77,7 @@ import kotlin.math.roundToInt
 
 enum class ActiveSheet { NONE, SUBTITLES, ONLINE_SUBTITLES, AUDIO, SOURCES, CHAPTERS, CAST, SETTINGS, LANGUAGES }
 
-private enum class HudPill { PLAY, REPLAY_10S, FAMILY_SKIP, NEXT_EPISODE, SUBTITLES, AUDIO, SOURCES, CHAPTERS, CAST, TOUCH_LOCK, SETTINGS }
+private enum class HudPill { PLAY, FAMILY_SKIP, NEXT_EPISODE, SUBTITLES, AUDIO, SOURCES, TOUCH_LOCK, SETTINGS }
 
 private enum class TouchGestureMode { UNDECIDED, BRIGHTNESS, VOLUME, SCRUB, SPEED_2X, PINCH }
 
@@ -254,6 +253,13 @@ fun MinimalGlassOverlay(
         if (state.chapterPositions.isNotEmpty()) state.chapterPositions else resolvedChapters.map { it.timeSec }
     }
     val chaptersPillVisible = resolvedChapters.isNotEmpty() || onGenerateAiChapters != null
+    val settingsSheetRows = remember(chaptersPillVisible, castMembers.isNotEmpty(), state.supportedSettings) {
+        buildList {
+            if (chaptersPillVisible) add(SettingsSheetRow.Chapters)
+            if (castMembers.isNotEmpty()) add(SettingsSheetRow.Cast)
+            state.supportedSettings.forEach { add(SettingsSheetRow.Setting(it)) }
+        }
+    }
 
     val hasOnlineSubSearch = onSearchOnlineSubtitles != null || onSearchOnlineSubtitlesForLang != null
     val subTrackCount = state.subtitleTracks.size
@@ -435,8 +441,8 @@ fun MinimalGlassOverlay(
     }
 
     LaunchedEffect(chaptersPillVisible) {
-        if (!chaptersPillVisible && focusedPill == HudPill.CHAPTERS) {
-            focusedPill = HudPill.SETTINGS
+        if (!chaptersPillVisible && activeSheet == ActiveSheet.CHAPTERS) {
+            activeSheet = ActiveSheet.NONE
         }
     }
 
@@ -454,9 +460,8 @@ fun MinimalGlassOverlay(
     }
 
     LaunchedEffect(castMembers.isNotEmpty()) {
-        if (castMembers.isEmpty()) {
-            if (focusedPill == HudPill.CAST) focusedPill = HudPill.SETTINGS
-            if (activeSheet == ActiveSheet.CAST) activeSheet = ActiveSheet.NONE
+        if (castMembers.isEmpty() && activeSheet == ActiveSheet.CAST) {
+            activeSheet = ActiveSheet.NONE
         }
     }
 
@@ -584,7 +589,19 @@ fun MinimalGlassOverlay(
             activeSheet == ActiveSheet.LANGUAGES -> {
                 // Back from the language picker returns to Settings, focused on its Language Filter row
                 activeSheet = ActiveSheet.SETTINGS
-                sheetFocusIndex = state.supportedSettings.indexOf(PlayerSetting.LANGUAGE_FILTER).coerceAtLeast(0)
+                sheetFocusIndex = settingsSheetRows.indexOfFirst {
+                    it is SettingsSheetRow.Setting && it.setting == PlayerSetting.LANGUAGE_FILTER
+                }.coerceAtLeast(0)
+                interactionNonce++
+            }
+            activeSheet == ActiveSheet.CHAPTERS -> {
+                activeSheet = ActiveSheet.SETTINGS
+                sheetFocusIndex = settingsSheetRows.indexOfFirst { it is SettingsSheetRow.Chapters }.coerceAtLeast(0)
+                interactionNonce++
+            }
+            activeSheet == ActiveSheet.CAST -> {
+                activeSheet = ActiveSheet.SETTINGS
+                sheetFocusIndex = settingsSheetRows.indexOfFirst { it is SettingsSheetRow.Cast }.coerceAtLeast(0)
                 interactionNonce++
             }
             activeSheet == ActiveSheet.AUDIO && audioTapSyncStage != AudioTapSyncStage.IDLE -> {
@@ -629,6 +646,15 @@ fun MinimalGlassOverlay(
     }
 
     val context = LocalContext.current
+    val familySkipPillVisible = remember(context, hudVisible) {
+        val prefs = PlayerPrefs(context)
+        prefs.familyAutoSkipExplicit || prefs.familyMuteProfanity
+    }
+    LaunchedEffect(familySkipPillVisible) {
+        if (!familySkipPillVisible && focusedPill == HudPill.FAMILY_SKIP) {
+            focusedPill = HudPill.PLAY
+        }
+    }
     val isCompactWidth = LocalConfiguration.current.screenWidthDp < 600
     val use24h = remember(context) { android.text.format.DateFormat.is24HourFormat(context) }
     val isTv = remember(context) {
@@ -975,14 +1001,11 @@ fun MinimalGlassOverlay(
 
     fun visiblePills(): List<HudPill> = buildList {
         add(HudPill.PLAY)
-        add(HudPill.REPLAY_10S)
-        add(HudPill.FAMILY_SKIP)
+        if (familySkipPillVisible) add(HudPill.FAMILY_SKIP)
         if (nextEpPillVisible) add(HudPill.NEXT_EPISODE)
         add(HudPill.SUBTITLES)
         add(HudPill.AUDIO)
         if (availableSources.size > 1) add(HudPill.SOURCES)
-        if (chaptersPillVisible) add(HudPill.CHAPTERS)
-        if (castMembers.isNotEmpty()) add(HudPill.CAST)
         if (isTouchscreenDevice) add(HudPill.TOUCH_LOCK)
         add(HudPill.SETTINGS)
     }
@@ -990,10 +1013,11 @@ fun MinimalGlassOverlay(
     // Settings rows differ per engine; keep focus valid when a live engine switch shortens the list.
     // Resolved at key-event time from the live focus index: a value captured during composition goes
     // stale when D-pad presses arrive faster than recomposition (Down x6 + OK would act on the old row).
-    fun focusedSetting(): PlayerSetting? = state.supportedSettings.getOrNull(sheetFocusIndex)
-    LaunchedEffect(state.supportedSettings) {
+    fun focusedSetting(): PlayerSetting? =
+        (settingsSheetRows.getOrNull(sheetFocusIndex) as? SettingsSheetRow.Setting)?.setting
+    LaunchedEffect(settingsSheetRows.size) {
         if (activeSheet == ActiveSheet.SETTINGS) {
-            sheetFocusIndex = sheetFocusIndex.coerceIn(0, state.supportedSettings.lastIndex.coerceAtLeast(0))
+            sheetFocusIndex = sheetFocusIndex.coerceIn(0, settingsSheetRows.lastIndex.coerceAtLeast(0))
         }
     }
 
@@ -1250,7 +1274,7 @@ fun MinimalGlassOverlay(
                                     ActiveSheet.SOURCES -> (availableSources.size - 1).coerceAtLeast(0)
                                     ActiveSheet.CHAPTERS -> (resolvedChapters.size - 1).coerceAtLeast(0)
                                     ActiveSheet.CAST -> (castMembers.size - 1).coerceAtLeast(0)
-                                    ActiveSheet.SETTINGS -> state.supportedSettings.lastIndex.coerceAtLeast(0)
+                                    ActiveSheet.SETTINGS -> settingsSheetRows.lastIndex.coerceAtLeast(0)
                                     ActiveSheet.LANGUAGES -> LANGUAGE_OPTIONS.size // row 0 is All Languages
                                     ActiveSheet.NONE -> 0
                                 }
@@ -1406,20 +1430,34 @@ fun MinimalGlassOverlay(
                                 true
                             }
                             activeSheet == ActiveSheet.SETTINGS -> {
-                                val setting = focusedSetting()
-                                when (setting) {
-                                    PlayerSetting.LANGUAGE_FILTER -> {
+                                when (val row = settingsSheetRows.getOrNull(sheetFocusIndex)) {
+                                    SettingsSheetRow.Chapters -> {
+                                        sheetFocusIndex = currentChapterIdx.coerceAtLeast(0)
+                                        activeSheet = ActiveSheet.CHAPTERS
+                                        bumpHud()
+                                    }
+                                    SettingsSheetRow.Cast -> {
                                         sheetFocusIndex = 0
-                                        activeSheet = ActiveSheet.LANGUAGES
+                                        activeSheet = ActiveSheet.CAST
+                                        bumpHud()
                                     }
-                                    PlayerSetting.SLEEP_TIMER -> {
-                                        onSetSleepTimer?.invoke(sleepTimerMode.next())
+                                    is SettingsSheetRow.Setting -> {
+                                        when (row.setting) {
+                                            PlayerSetting.LANGUAGE_FILTER -> {
+                                                sheetFocusIndex = 0
+                                                activeSheet = ActiveSheet.LANGUAGES
+                                            }
+                                            PlayerSetting.SLEEP_TIMER -> {
+                                                onSetSleepTimer?.invoke(sleepTimerMode.next())
+                                            }
+                                            PlayerSetting.SUB_DELAY -> {
+                                                onCycleSetting(PlayerSetting.SUB_DELAY)
+                                                onSubDelayChanged?.invoke(0.0)
+                                            }
+                                            else -> onCycleSetting(row.setting)
+                                        }
                                     }
-                                    PlayerSetting.SUB_DELAY -> {
-                                        onCycleSetting(PlayerSetting.SUB_DELAY)
-                                        onSubDelayChanged?.invoke(0.0)
-                                    }
-                                    else -> setting?.let(onCycleSetting)
+                                    null -> Unit
                                 }
                                 true
                             }
@@ -1459,7 +1497,6 @@ fun MinimalGlassOverlay(
                             else -> {
                                 when (focusedPill) {
                                     HudPill.PLAY -> onTogglePlayPause()
-                                    HudPill.REPLAY_10S -> triggerReplayWhatDidTheySay()
                                     HudPill.FAMILY_SKIP -> triggerFamilyPanicSkip()
                                     HudPill.NEXT_EPISODE -> {
                                         if (nextEpPillVisible) {
@@ -1470,18 +1507,6 @@ fun MinimalGlassOverlay(
                                     HudPill.SUBTITLES -> openTrackSheet(ActiveSheet.SUBTITLES)
                                     HudPill.AUDIO -> openTrackSheet(ActiveSheet.AUDIO)
                                     HudPill.SOURCES -> openSourcesSheet()
-                                    HudPill.CHAPTERS -> {
-                                        if (chaptersPillVisible) {
-                                            sheetFocusIndex = currentChapterIdx.coerceAtLeast(0)
-                                            activeSheet = ActiveSheet.CHAPTERS
-                                        }
-                                    }
-                                    HudPill.CAST -> {
-                                        if (castMembers.isNotEmpty()) {
-                                            sheetFocusIndex = 0
-                                            activeSheet = ActiveSheet.CAST
-                                        }
-                                    }
                                     HudPill.TOUCH_LOCK -> {
                                         isTouchLocked = true
                                         hudVisible = false
@@ -2230,20 +2255,15 @@ fun MinimalGlassOverlay(
                             focused = !focusOnTimeline && activeSheet == ActiveSheet.NONE && focusedPill == HudPill.PLAY,
                             onClick = { onTogglePlayPause(); bumpHud() }
                         )
-                        GlassControlPill(
-                            icon = Icons.Rounded.Replay10,
-                            label = "Replay 10s",
-                            accent = accent,
-                            focused = !focusOnTimeline && activeSheet == ActiveSheet.NONE && focusedPill == HudPill.REPLAY_10S,
-                            onClick = { triggerReplayWhatDidTheySay() }
-                        )
-                        GlassControlPill(
-                            icon = Icons.Rounded.FastForward,
-                            label = "Family Skip",
-                            accent = accent,
-                            focused = !focusOnTimeline && activeSheet == ActiveSheet.NONE && focusedPill == HudPill.FAMILY_SKIP,
-                            onClick = { triggerFamilyPanicSkip() }
-                        )
+                        if (familySkipPillVisible) {
+                            GlassControlPill(
+                                icon = Icons.Rounded.FastForward,
+                                label = "Family Skip",
+                                accent = accent,
+                                focused = !focusOnTimeline && activeSheet == ActiveSheet.NONE && focusedPill == HudPill.FAMILY_SKIP,
+                                onClick = { triggerFamilyPanicSkip() }
+                            )
+                        }
                         if (nextEpPillVisible) {
                             GlassControlPill(
                                 icon = Icons.Rounded.SkipNext,
@@ -2258,7 +2278,7 @@ fun MinimalGlassOverlay(
                         }
                         GlassControlPill(
                             icon = Icons.Rounded.Subtitles,
-                            label = "Subs",
+                            label = "Subtitles",
                             accent = accent,
                             focused = !focusOnTimeline && activeSheet == ActiveSheet.NONE && focusedPill == HudPill.SUBTITLES,
                             onClick = { openTrackSheet(ActiveSheet.SUBTITLES) }
@@ -2273,28 +2293,10 @@ fun MinimalGlassOverlay(
                         if (availableSources.size > 1) {
                             GlassControlPill(
                                 icon = Icons.Rounded.SwapHoriz,
-                                label = "Sources",
+                                label = "Versions",
                                 accent = accent,
                                 focused = !focusOnTimeline && activeSheet == ActiveSheet.NONE && focusedPill == HudPill.SOURCES,
                                 onClick = { openSourcesSheet() }
-                            )
-                        }
-                        if (chaptersPillVisible) {
-                            GlassControlPill(
-                                icon = Icons.AutoMirrored.Rounded.FormatListBulleted,
-                                label = "Chapters",
-                                accent = accent,
-                                focused = !focusOnTimeline && activeSheet == ActiveSheet.NONE && focusedPill == HudPill.CHAPTERS,
-                                onClick = { sheetFocusIndex = currentChapterIdx.coerceAtLeast(0); activeSheet = ActiveSheet.CHAPTERS; bumpHud() }
-                            )
-                        }
-                        if (castMembers.isNotEmpty()) {
-                            GlassControlPill(
-                                icon = Icons.Rounded.People,
-                                label = "Cast",
-                                accent = accent,
-                                focused = !focusOnTimeline && activeSheet == ActiveSheet.NONE && focusedPill == HudPill.CAST,
-                                onClick = { sheetFocusIndex = 0; activeSheet = ActiveSheet.CAST; bumpHud() }
                             )
                         }
                         if (isTouchscreenDevice) {

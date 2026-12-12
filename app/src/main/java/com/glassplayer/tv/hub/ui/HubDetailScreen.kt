@@ -44,6 +44,7 @@ import com.glassplayer.tv.hub.data.MediaItemMeta
 import com.glassplayer.tv.hub.data.RadarTargetQuality
 import com.glassplayer.tv.hub.data.RankedStream
 import com.glassplayer.tv.hub.data.StreamRanker
+import com.glassplayer.tv.hub.data.TmdbClient
 import com.glassplayer.tv.hub.data.TvEpisodeMeta
 import com.glassplayer.tv.hub.data.WatchlistItem
 import kotlinx.coroutines.yield
@@ -306,16 +307,49 @@ fun HubDetailScreen(
                                 meta.genres.take(3).takeIf { it.isNotEmpty() }?.let { add(it.joinToString(", ")) }
                             }.joinToString("  ·  ")
                         }
-                        if (metaLine.isNotBlank()) {
+                        val isInTheaters = remember(meta.releaseDate, meta.isTv) {
+                            TmdbClient.isLikelyInTheatersOnly(meta.releaseDate, meta.isTv)
+                        }
+                        if (metaLine.isNotBlank() || isInTheaters) {
                             Spacer(modifier = Modifier.height(10.dp))
-                            Text(
-                                text = metaLine,
-                                color = palette.textMuted,
-                                fontSize = 14.sp,
-                                fontWeight = FontWeight.Medium,
-                                maxLines = if (isCompact) 2 else 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
+                            FlowRow(
+                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                verticalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                if (metaLine.isNotBlank()) {
+                                    Text(
+                                        text = metaLine,
+                                        color = palette.textMuted,
+                                        fontSize = 14.sp,
+                                        fontWeight = FontWeight.Medium,
+                                        maxLines = if (isCompact) 2 else 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.align(Alignment.CenterVertically)
+                                    )
+                                }
+                                if (isInTheaters) {
+                                    Box(
+                                        modifier = Modifier
+                                            .align(Alignment.CenterVertically)
+                                            .clip(RoundedCornerShape(999.dp))
+                                            .background(warnColor.copy(alpha = if (palette.isLight) 0.14f else 0.16f))
+                                            .border(
+                                                width = 1.dp,
+                                                color = warnColor.copy(alpha = if (palette.isLight) 0.42f else 0.45f),
+                                                shape = RoundedCornerShape(999.dp)
+                                            )
+                                            .padding(horizontal = 10.dp, vertical = 3.dp)
+                                    ) {
+                                        Text(
+                                            text = "In Theaters",
+                                            color = warnColor,
+                                            fontSize = 12.sp,
+                                            fontWeight = FontWeight.SemiBold,
+                                            maxLines = 1
+                                        )
+                                    }
+                                }
+                            }
                         }
 
                         if (meta.overview.isNotBlank()) {
@@ -581,8 +615,9 @@ fun HubDetailScreen(
                     }
                 }
             } else {
+                val sortedVersions = sortVersionsInstantFirst(state.rankedStreams)
                 itemsIndexed(
-                    state.rankedStreams.take(15),
+                    sortedVersions.take(15),
                     key = { idx, it -> "${idx}_${it.stream.infoHash}_${it.stream.directUrl?.hashCode() ?: 0}_${it.stream.fileIdx}" }
                 ) { idx, ranked ->
                     StreamRowCard(

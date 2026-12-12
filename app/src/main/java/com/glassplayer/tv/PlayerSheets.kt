@@ -80,6 +80,12 @@ internal sealed interface AudioSheetRow {
     data class ExternalAudioCandidate(val id: String, val label: String, val idx: Int) : AudioSheetRow
 }
 
+internal sealed interface SettingsSheetRow {
+    data object Chapters : SettingsSheetRow
+    data object Cast : SettingsSheetRow
+    data class Setting(val setting: PlayerSetting) : SettingsSheetRow
+}
+
 internal val AI_TRANSLATE_LANGS = listOf(
     "ar" to "Arabic",
     "en" to "English",
@@ -416,6 +422,10 @@ internal fun BoxScope.PlayerActiveSheetHost(
                     accent = accent,
                     sheetFocusIndex = sheetFocusIndex,
                     availableSourcesCount = availableSources.size,
+                    hasChapters = resolvedChapters.isNotEmpty() || onGenerateAiChapters != null,
+                    chapterCount = resolvedChapters.size,
+                    currentChapterIdx = currentChapterIdx,
+                    castCount = castMembers.size,
                     sleepTimerMode = sleepTimerMode,
                     sleepTimerRemainingMs = sleepTimerRemainingMs,
                     onSetSheetFocusIndex = onSetSheetFocusIndex,
@@ -1092,7 +1102,7 @@ private fun SourcesSheetContent(
 ) {
     Column {
         GlassSheetHeader(
-            title = "Switch Source",
+            title = "Switch Version",
             subtitle = "Pick a faster, sharper, or more reliable stream"
         )
         Spacer(modifier = Modifier.height(14.dp))
@@ -1326,6 +1336,10 @@ private fun PlayerSettingsSheetContent(
     accent: Color,
     sheetFocusIndex: Int,
     availableSourcesCount: Int,
+    hasChapters: Boolean,
+    chapterCount: Int,
+    currentChapterIdx: Int,
+    castCount: Int,
     sleepTimerMode: SleepTimerMode,
     sleepTimerRemainingMs: Long?,
     onSetSheetFocusIndex: (Int) -> Unit,
@@ -1343,14 +1357,22 @@ private fun PlayerSettingsSheetContent(
             Color.White.copy(alpha = 0.08f)
         )
     )
+    val chaptersRowIdx = if (hasChapters) 0 else -1
+    val castRowIdx = if (castCount > 0) (if (hasChapters) 1 else 0) else -1
+    val shortcutsCount = (if (hasChapters) 1 else 0) + (if (castCount > 0) 1 else 0)
+    val listFocusIndex = when {
+        sheetFocusIndex == 0 -> 0
+        sheetFocusIndex < shortcutsCount -> sheetFocusIndex + 1
+        else -> sheetFocusIndex + 2
+    }
     Column {
         GlassSheetHeader(
             title = "Player Settings",
-            subtitle = "Quick playback fixes, picture, audio & comfort controls"
+            subtitle = "Quick playback fixes, chapters, cast & comfort controls"
         )
         Spacer(modifier = Modifier.height(14.dp))
         GlassSheetList(
-            focusIndex = if (sheetFocusIndex == 0) 0 else sheetFocusIndex + 2
+            focusIndex = listFocusIndex
         ) {
             item(key = "settings-quick-fix") {
                 Column(
@@ -1425,6 +1447,43 @@ private fun PlayerSettingsSheetContent(
                     )
                 }
             }
+            if (hasChapters) {
+                item(key = "settings-chapters") {
+                    val chapterSubtitle = if (chapterCount > 0) {
+                        "$chapterCount chapter${if (chapterCount == 1) "" else "s"} · Jump to any scene"
+                    } else {
+                        "Auto-detect key scenes with AI"
+                    }
+                    GlassSheetRow(
+                        title = "Chapters",
+                        subtitle = chapterSubtitle,
+                        badges = if (chapterCount > 0) listOf("$chapterCount") else listOf("AI"),
+                        selected = false,
+                        focused = sheetFocusIndex == chaptersRowIdx,
+                        onClick = {
+                            onSetSheetFocusIndex(currentChapterIdx.coerceAtLeast(0))
+                            onSetActiveSheet(ActiveSheet.CHAPTERS)
+                            onBumpHud()
+                        }
+                    )
+                }
+            }
+            if (castCount > 0) {
+                item(key = "settings-cast") {
+                    GlassSheetRow(
+                        title = "Cast & Info",
+                        subtitle = "$castCount actor${if (castCount == 1) "" else "s"} in this title",
+                        badges = listOf("X-RAY"),
+                        selected = false,
+                        focused = sheetFocusIndex == castRowIdx,
+                        onClick = {
+                            onSetSheetFocusIndex(0)
+                            onSetActiveSheet(ActiveSheet.CAST)
+                            onBumpHud()
+                        }
+                    )
+                }
+            }
             item(key = "settings-all-header") {
                 Text(
                     text = "ALL SETTINGS",
@@ -1439,6 +1498,7 @@ private fun PlayerSettingsSheetContent(
                 items = state.supportedSettings,
                 key = { _, setting -> "setting-${setting.name}" }
             ) { idx, setting ->
+                val rowIdx = shortcutsCount + idx
                 val (value, on) = when (setting) {
                     PlayerSetting.NIGHT_MODE -> {
                         val dialogueBoostActive = state.supportedSettings.contains(PlayerSetting.DIALOGUE_BOOST) &&
@@ -1485,9 +1545,9 @@ private fun PlayerSettingsSheetContent(
                     title = setting.label,
                     subtitle = value,
                     selected = on,
-                    focused = sheetFocusIndex == idx,
+                    focused = sheetFocusIndex == rowIdx,
                     onClick = {
-                        onSetSheetFocusIndex(idx)
+                        onSetSheetFocusIndex(rowIdx)
                         when (setting) {
                             PlayerSetting.LANGUAGE_FILTER -> {
                                 onSetSheetFocusIndex(0)

@@ -36,12 +36,12 @@ app/src/main/java/com/glassplayer/tv/
 ├── AudioSyncHelper.kt             # Audio route detection & 2-tap lip-sync calibration
 ├── DialogueBoostAudioProcessor.kt # Media3 PCM +6 dB dialogue boost
 ├── MkvProbe.kt                    # Ranged-HTTP EBML MKV chapter/title prober
-├── MinimalGlassOverlay.kt         # Player HUD, scrubbing, touch gestures + touchscreen haptics, Soft-HDR subs, TV safe area
-├── PlayerSheets.kt                # VisionOS frosted player sheets + 1-click Quick Fix (Subtitles, Audio Sync, Sources, Chapters, Cast, Settings)
+├── MinimalGlassOverlay.kt         # 5-pill Apple TV+ Player HUD (Pause/Subtitles/Audio/Versions/Settings), scrubbing, touch gestures + haptics, Soft-HDR subs, TV safe area
+├── PlayerSheets.kt                # VisionOS frosted player sheets + 1-click Quick Fix + Chapters/Cast inside Settings (Subtitles, Audio Sync, Versions, Chapters, Cast, Settings)
 ├── PlayerPrefs.kt                 # SharedPreferences for playback, subs, family skip, UI
-├── hub/data/                      # Network clients (unreleased filter, Smart Similar, Actor/Director filmography), stores, ranker, SharedFormatters, LAN server, updater
-├── hub/ui/                        # VisionOS Compose TV/Mobile screens (Spatial Stage default + infinite decks, 4-tier Search D-pad focus, frosted Settings), HubTheme, modular HubViewModel
-└── hub/voice/                     # Local + OpenAI voice commands, franchise-scene disambiguation, actor filmography routing, VAD, SceneJumpResolver
+├── hub/data/                      # Network clients (unreleased filter, In-Theaters awareness, Smart Similar, Actor/Director filmography), stores, ranker, SharedFormatters, LAN server, updater
+├── hub/ui/                        # Unified VisionOS Compose TV/Mobile screens (Spatial Stage 3-tier D-pad focus + infinite decks, VisionOS Search/Grid/Library/Profile/Settings, Instant-first Versions, RAM-aware HubTheme), modular HubViewModel
+└── hub/voice/                     # Local + OpenAI voice commands, franchise-scene disambiguation, actor filmography routing, VAD, SceneJumpResolver + Auto-SRT pre-fetch
 app/src/test/java/com/glassplayer/tv/  # Pure-JVM JUnit 4 unit & red-team invariant tests
 ```
 

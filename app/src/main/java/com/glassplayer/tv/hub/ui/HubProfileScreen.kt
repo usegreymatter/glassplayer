@@ -1,6 +1,9 @@
 package com.glassplayer.tv.hub.ui
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -8,11 +11,13 @@ import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.Icon
@@ -22,12 +27,17 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
@@ -94,17 +104,48 @@ fun HubProfileScreen(
         }
     }
 
-    val palette = hubThemePalette(LocalHubThemeMode.current)
+    val themeMode = LocalHubThemeMode.current
+    val palette = hubThemePalette(themeMode)
     val isCompact = LocalConfiguration.current.screenWidthDp < 600
+
+    var focusedGlowTarget by remember(activeProfile.id, activeProfile.avatarColorHex) {
+        mutableStateOf(Color(activeProfile.avatarColorHex))
+    }
+    val ambientGlowColor by animateColorAsState(
+        targetValue = focusedGlowTarget,
+        animationSpec = tween(380),
+        label = "profile_ambient_glow"
+    )
+    val ambientGlowAlpha = when (themeMode) {
+        HubThemeMode.PURE_OLED -> 0.12f
+        HubThemeMode.MINIMAL_GLASS -> 0.22f
+        HubThemeMode.WARM_CINEMA -> 0.20f
+        HubThemeMode.DAYLIGHT_PAPER -> 0.13f
+    }
 
     Box(
         modifier = Modifier
             .fillMaxSize()
             .background(palette.canvas)
+            .drawBehind {
+                val radius = maxOf(size.width, size.height) * 0.72f
+                drawRect(
+                    brush = Brush.radialGradient(
+                        colors = listOf(
+                            ambientGlowColor.copy(alpha = ambientGlowAlpha),
+                            ambientGlowColor.copy(alpha = ambientGlowAlpha * 0.38f),
+                            Color.Transparent
+                        ),
+                        center = Offset(size.width * 0.5f, size.height * 0.34f),
+                        radius = radius.coerceAtLeast(1f)
+                    )
+                )
+            }
     ) {
         Column(
             modifier = Modifier
                 .fillMaxSize()
+                .then(if (isCompact) Modifier.verticalScroll(rememberScrollState()) else Modifier)
                 .padding(
                     horizontal = if (isCompact) 16.dp else 56.dp,
                     vertical = if (isCompact) 24.dp else 44.dp
@@ -113,40 +154,52 @@ fun HubProfileScreen(
             verticalArrangement = Arrangement.Center
         ) {
             Text(
-                text = "GlassPlayer",
+                text = "GLASSPLAYER",
                 color = palette.textMuted,
-                fontSize = 15.sp,
+                fontSize = if (isCompact) 12.sp else 13.sp,
                 fontWeight = FontWeight.SemiBold,
-                letterSpacing = 1.4.sp
+                letterSpacing = 2.0.sp
             )
-            Spacer(modifier = Modifier.height(10.dp))
+            Spacer(modifier = Modifier.height(8.dp))
             Text(
                 text = "Who's Watching?",
                 color = palette.textPrimary,
-                fontSize = if (isCompact) 28.sp else 36.sp,
-                fontWeight = FontWeight.Bold
+                fontSize = if (isCompact) 28.sp else 38.sp,
+                fontWeight = FontWeight.Bold,
+                textAlign = TextAlign.Center
             )
             Spacer(modifier = Modifier.height(8.dp))
             Text(
                 text = "Each profile keeps its own Continue Watching, My List, Quality Radar & Kids filter.",
                 color = palette.textSecondary,
-                fontSize = 14.sp,
-                textAlign = TextAlign.Center
+                fontSize = if (isCompact) 13.sp else 14.sp,
+                lineHeight = 20.sp,
+                textAlign = TextAlign.Center,
+                modifier = Modifier.widthIn(max = 560.dp)
             )
 
-            Spacer(modifier = Modifier.height(42.dp))
+            Spacer(modifier = Modifier.height(if (isCompact) 28.dp else 40.dp))
 
             LazyRow(
-                horizontalArrangement = Arrangement.spacedBy(26.dp, Alignment.CenterHorizontally),
-                verticalAlignment = Alignment.Top,
-                contentPadding = PaddingValues(horizontal = 24.dp)
+                horizontalArrangement = Arrangement.spacedBy(if (isCompact) 14.dp else 22.dp, Alignment.CenterHorizontally),
+                verticalAlignment = Alignment.CenterVertically,
+                contentPadding = PaddingValues(
+                    horizontal = if (isCompact) 8.dp else 24.dp,
+                    vertical = 12.dp
+                )
             ) {
-                items(profiles, key = { it.id }) { profile ->
+                items(
+                    items = profiles,
+                    key = { it.id },
+                    contentType = { "profile_card" }
+                ) { profile ->
                     val isFirst = profiles.firstOrNull()?.id == profile.id
                     ProfileAvatarTile(
                         profile = profile,
                         isActive = profile.id == activeProfile.id,
+                        isCompact = isCompact,
                         modifier = if (isFirst) Modifier.focusRequester(firstProfileFocus) else Modifier,
+                        onFocused = { focusedGlowTarget = Color(profile.avatarColorHex) },
                         onClick = {
                             if (profile.hasPin) {
                                 pinError = null
@@ -158,15 +211,17 @@ fun HubProfileScreen(
                     )
                 }
 
-                item(key = "add_profile_tile") {
+                item(key = "add_profile_tile", contentType = "add_profile_card") {
                     AddProfileTile(
+                        isCompact = isCompact,
                         modifier = Modifier.focusRequester(addProfileFocus),
+                        onFocused = { focusedGlowTarget = palette.accent },
                         onClick = { showCreateModal = true }
                     )
                 }
             }
 
-            Spacer(modifier = Modifier.height(40.dp))
+            Spacer(modifier = Modifier.height(if (isCompact) 28.dp else 38.dp))
 
             HubGlassPill(
                 label = "Continue as ${activeProfile.name}",
@@ -212,39 +267,105 @@ fun HubProfileScreen(
 private fun ProfileAvatarTile(
     profile: UserProfile,
     isActive: Boolean,
+    isCompact: Boolean = false,
     modifier: Modifier = Modifier,
+    onFocused: () -> Unit = {},
     onClick: () -> Unit
 ) {
-    val palette = hubThemePalette(LocalHubThemeMode.current)
+    val themeMode = LocalHubThemeMode.current
+    val palette = hubThemePalette(themeMode)
     val successColor = if (palette.isLight) Color(0xFF15803D) else HubTokens.AccentSuccess
     val warnColor = if (palette.isLight) Color(0xFFB45309) else HubTokens.AccentWarn
     var focused by remember { mutableStateOf(false) }
+    val scale by animateFloatAsState(
+        targetValue = if (focused) 1.04f else 1.0f,
+        animationSpec = tween(110),
+        label = "profile_card_scale"
+    )
     val avatarColor = remember(profile.avatarColorHex) { Color(profile.avatarColorHex) }
     val initial = remember(profile.name) {
         profile.name.trim().firstOrNull()?.uppercaseChar()?.toString() ?: "G"
     }
 
+    val cardShape = RoundedCornerShape(24.dp)
+    val cardFill = when {
+        palette.isLight && focused -> Color(0xFCFFFFFF)
+        palette.isLight -> Color(0xE8FFFFFF)
+        themeMode == HubThemeMode.PURE_OLED && focused -> Color(0xEB151822)
+        themeMode == HubThemeMode.PURE_OLED -> Color(0xCC0D1017)
+        focused -> palette.surface.copy(alpha = 0.94f)
+        else -> Color(0xBD121620)
+    }
+    val specularBorder = remember(palette.isLight, isActive, successColor) {
+        when {
+            isActive -> Brush.verticalGradient(
+                listOf(successColor.copy(alpha = 0.72f), successColor.copy(alpha = 0.22f))
+            )
+            palette.isLight -> Brush.verticalGradient(
+                listOf(Color.Black.copy(alpha = 0.15f), Color.Black.copy(alpha = 0.05f))
+            )
+            else -> Brush.verticalGradient(
+                listOf(Color.White.copy(alpha = 0.30f), Color.White.copy(alpha = 0.07f))
+            )
+        }
+    }
+    val cardWidth = if (isCompact) 142.dp else 176.dp
+    val avatarSize = if (isCompact) 82.dp else 104.dp
+
     Column(
         modifier = modifier
-            .width(146.dp)
-            .onFocusChanged { focused = it.isFocused }
-            .clickable(onClick = onClick),
+            .width(cardWidth)
+            .graphicsLayer {
+                scaleX = scale
+                scaleY = scale
+            }
+            .shadow(
+                elevation = if (focused) 18.dp else 10.dp,
+                shape = cardShape,
+                ambientColor = if (palette.isLight) Color.Black.copy(alpha = 0.14f) else avatarColor.copy(alpha = if (focused) 0.48f else 0.22f),
+                spotColor = Color.Black.copy(alpha = if (palette.isLight) 0.16f else 0.50f)
+            )
+            .clip(cardShape)
+            .background(cardFill)
+            .then(
+                if (focused) {
+                    Modifier.border(2.dp, palette.focusFill, cardShape)
+                } else {
+                    Modifier.border(1.2.dp, specularBorder, cardShape)
+                }
+            )
+            .onFocusChanged { state ->
+                focused = state.isFocused
+                if (state.isFocused) onFocused()
+            }
+            .clickable(onClick = onClick)
+            .padding(horizontal = if (isCompact) 12.dp else 16.dp, vertical = if (isCompact) 16.dp else 20.dp),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
         Box(
             modifier = Modifier
-                .size(124.dp)
+                .size(avatarSize)
+                .shadow(
+                    elevation = if (focused) 12.dp else 6.dp,
+                    shape = CircleShape,
+                    ambientColor = avatarColor.copy(alpha = 0.50f),
+                    spotColor = Color.Black.copy(alpha = 0.35f)
+                )
                 .clip(CircleShape)
                 .background(
-                    if (focused) avatarColor.copy(alpha = 0.96f)
-                    else avatarColor.copy(alpha = if (palette.isLight) 0.85f else 0.65f)
+                    Brush.verticalGradient(
+                        listOf(
+                            avatarColor.copy(alpha = if (focused) 1.0f else if (palette.isLight) 0.92f else 0.84f),
+                            avatarColor.copy(alpha = if (focused) 0.82f else if (palette.isLight) 0.78f else 0.60f)
+                        )
+                    )
                 )
                 .border(
-                    width = if (focused) 3.5.dp else if (isActive) 2.dp else 1.dp,
+                    width = if (focused) 2.5.dp else if (isActive) 2.dp else 1.dp,
                     color = when {
-                        focused -> palette.focusFill
+                        focused -> Color.White.copy(alpha = 0.90f)
                         isActive -> successColor
-                        else -> palette.borderSubtle
+                        else -> Color.White.copy(alpha = 0.32f)
                     },
                     shape = CircleShape
                 ),
@@ -253,7 +374,7 @@ private fun ProfileAvatarTile(
             Text(
                 text = initial,
                 color = Color.White,
-                fontSize = 46.sp,
+                fontSize = if (isCompact) 34.sp else 42.sp,
                 fontWeight = FontWeight.Bold
             )
 
@@ -261,8 +382,8 @@ private fun ProfileAvatarTile(
                 Box(
                     modifier = Modifier
                         .align(Alignment.BottomEnd)
-                        .padding(8.dp)
-                        .size(28.dp)
+                        .padding(if (isCompact) 4.dp else 6.dp)
+                        .size(if (isCompact) 24.dp else 28.dp)
                         .clip(CircleShape)
                         .background(palette.surface)
                         .border(1.dp, palette.borderSubtle, CircleShape),
@@ -272,27 +393,28 @@ private fun ProfileAvatarTile(
                         imageVector = Icons.Rounded.Lock,
                         contentDescription = "PIN Protected",
                         tint = warnColor,
-                        modifier = Modifier.size(15.dp)
+                        modifier = Modifier.size(if (isCompact) 13.dp else 15.dp)
                     )
                 }
             }
         }
 
-        Spacer(modifier = Modifier.height(12.dp))
+        Spacer(modifier = Modifier.height(14.dp))
 
         Text(
             text = profile.name,
             color = if (focused || isActive) palette.textPrimary else palette.textSecondary,
-            fontSize = 16.sp,
+            fontSize = if (isCompact) 15.sp else 16.sp,
             fontWeight = if (focused || isActive) FontWeight.SemiBold else FontWeight.Medium,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
             textAlign = TextAlign.Center
         )
 
-        Spacer(modifier = Modifier.height(6.dp))
+        Spacer(modifier = Modifier.height(8.dp))
 
         Row(
+            modifier = Modifier.heightIn(min = 22.dp),
             horizontalArrangement = Arrangement.spacedBy(6.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
@@ -318,25 +440,75 @@ private fun ProfileAvatarTile(
 
 @Composable
 private fun AddProfileTile(
+    isCompact: Boolean = false,
     modifier: Modifier = Modifier,
+    onFocused: () -> Unit = {},
     onClick: () -> Unit
 ) {
-    val palette = hubThemePalette(LocalHubThemeMode.current)
+    val themeMode = LocalHubThemeMode.current
+    val palette = hubThemePalette(themeMode)
     var focused by remember { mutableStateOf(false) }
+    val scale by animateFloatAsState(
+        targetValue = if (focused) 1.04f else 1.0f,
+        animationSpec = tween(110),
+        label = "add_profile_card_scale"
+    )
+    val cardShape = RoundedCornerShape(24.dp)
+    val cardFill = when {
+        palette.isLight && focused -> Color(0xFCFFFFFF)
+        palette.isLight -> Color(0xDEFFFFFF)
+        themeMode == HubThemeMode.PURE_OLED && focused -> Color(0xEB151822)
+        themeMode == HubThemeMode.PURE_OLED -> Color(0xBD0D1017)
+        focused -> palette.surface.copy(alpha = 0.94f)
+        else -> Color(0xB3121620)
+    }
+    val specularBorder = remember(palette.isLight) {
+        if (palette.isLight) {
+            Brush.verticalGradient(listOf(Color.Black.copy(alpha = 0.15f), Color.Black.copy(alpha = 0.05f)))
+        } else {
+            Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.28f), Color.White.copy(alpha = 0.07f)))
+        }
+    }
+    val cardWidth = if (isCompact) 142.dp else 176.dp
+    val avatarSize = if (isCompact) 82.dp else 104.dp
+
     Column(
         modifier = modifier
-            .width(146.dp)
-            .onFocusChanged { focused = it.isFocused }
-            .clickable(onClick = onClick),
+            .width(cardWidth)
+            .graphicsLayer {
+                scaleX = scale
+                scaleY = scale
+            }
+            .shadow(
+                elevation = if (focused) 16.dp else 10.dp,
+                shape = cardShape,
+                ambientColor = Color.Black.copy(alpha = if (palette.isLight) 0.12f else 0.40f),
+                spotColor = Color.Black.copy(alpha = if (palette.isLight) 0.16f else 0.48f)
+            )
+            .clip(cardShape)
+            .background(cardFill)
+            .then(
+                if (focused) {
+                    Modifier.border(2.dp, palette.focusFill, cardShape)
+                } else {
+                    Modifier.border(1.2.dp, specularBorder, cardShape)
+                }
+            )
+            .onFocusChanged { state ->
+                focused = state.isFocused
+                if (state.isFocused) onFocused()
+            }
+            .clickable(onClick = onClick)
+            .padding(horizontal = if (isCompact) 12.dp else 16.dp, vertical = if (isCompact) 16.dp else 20.dp),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
         Box(
             modifier = Modifier
-                .size(124.dp)
+                .size(avatarSize)
                 .clip(CircleShape)
                 .background(if (focused) palette.focusFill else palette.pillFill)
                 .border(
-                    width = if (focused) 3.dp else 1.5.dp,
+                    width = if (focused) 2.5.dp else 1.2.dp,
                     color = if (focused) palette.focusFill else palette.borderSubtle,
                     shape = CircleShape
                 ),
@@ -346,17 +518,20 @@ private fun AddProfileTile(
                 imageVector = Icons.Rounded.Add,
                 contentDescription = "Add Profile",
                 tint = if (focused) palette.focusText else palette.textPrimary,
-                modifier = Modifier.size(44.dp)
+                modifier = Modifier.size(if (isCompact) 34.dp else 40.dp)
             )
         }
-        Spacer(modifier = Modifier.height(12.dp))
+        Spacer(modifier = Modifier.height(14.dp))
         Text(
             text = "Add Profile",
             color = if (focused) palette.textPrimary else palette.textSecondary,
-            fontSize = 16.sp,
+            fontSize = if (isCompact) 15.sp else 16.sp,
             fontWeight = if (focused) FontWeight.SemiBold else FontWeight.Medium,
-            maxLines = 1
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
         )
+        Spacer(modifier = Modifier.height(8.dp))
+        Spacer(modifier = Modifier.height(22.dp))
     }
 }
 
@@ -397,10 +572,17 @@ fun PinEntryModal(
         }
     }
 
+    val modalBorder = remember(palette.isLight) {
+        if (palette.isLight) {
+            Brush.verticalGradient(listOf(Color.Black.copy(alpha = 0.16f), Color.Black.copy(alpha = 0.06f)))
+        } else {
+            Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.30f), Color.White.copy(alpha = 0.08f)))
+        }
+    }
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(Color.Black.copy(alpha = 0.78f))
+            .background(Color.Black.copy(alpha = if (palette.isLight) 0.46f else 0.76f))
             .focusProperties { exit = { FocusRequester.Cancel } }
             .focusGroup()
             .padding(if (isCompact) 16.dp else 40.dp),
@@ -409,9 +591,15 @@ fun PinEntryModal(
         Column(
             modifier = Modifier
                 .widthIn(min = if (isCompact) 280.dp else 480.dp, max = 640.dp)
-                .clip(RoundedCornerShape(22.dp))
+                .shadow(
+                    elevation = 20.dp,
+                    shape = RoundedCornerShape(24.dp),
+                    ambientColor = Color.Black.copy(alpha = if (palette.isLight) 0.18f else 0.55f),
+                    spotColor = Color.Black.copy(alpha = if (palette.isLight) 0.22f else 0.65f)
+                )
+                .clip(RoundedCornerShape(24.dp))
                 .background(palette.surface.copy(alpha = 0.96f))
-                .border(1.5.dp, palette.borderSubtle, RoundedCornerShape(22.dp))
+                .border(1.2.dp, modalBorder, RoundedCornerShape(24.dp))
                 .padding(if (isCompact) 20.dp else 28.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(16.dp)
@@ -559,10 +747,17 @@ fun CreateProfileModal(
     }
     BackHandler(onBack = onDismiss)
 
+    val createModalBorder = remember(palette.isLight) {
+        if (palette.isLight) {
+            Brush.verticalGradient(listOf(Color.Black.copy(alpha = 0.16f), Color.Black.copy(alpha = 0.06f)))
+        } else {
+            Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.30f), Color.White.copy(alpha = 0.08f)))
+        }
+    }
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(Color.Black.copy(alpha = 0.78f))
+            .background(Color.Black.copy(alpha = if (palette.isLight) 0.46f else 0.76f))
             .focusProperties { exit = { FocusRequester.Cancel } }
             .focusGroup()
             .padding(if (isCompact) 16.dp else 40.dp),
@@ -571,9 +766,16 @@ fun CreateProfileModal(
         Column(
             modifier = Modifier
                 .widthIn(min = if (isCompact) 280.dp else 520.dp, max = 680.dp)
-                .clip(RoundedCornerShape(22.dp))
+                .shadow(
+                    elevation = 20.dp,
+                    shape = RoundedCornerShape(24.dp),
+                    ambientColor = Color.Black.copy(alpha = if (palette.isLight) 0.18f else 0.55f),
+                    spotColor = Color.Black.copy(alpha = if (palette.isLight) 0.22f else 0.65f)
+                )
+                .clip(RoundedCornerShape(24.dp))
                 .background(palette.surface.copy(alpha = 0.96f))
-                .border(1.5.dp, palette.borderSubtle, RoundedCornerShape(22.dp))
+                .border(1.2.dp, createModalBorder, RoundedCornerShape(24.dp))
+                .then(if (isCompact) Modifier.verticalScroll(rememberScrollState()) else Modifier)
                 .padding(if (isCompact) 20.dp else 28.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {

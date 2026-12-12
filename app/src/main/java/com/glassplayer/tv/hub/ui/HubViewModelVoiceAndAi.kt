@@ -886,6 +886,20 @@ internal fun HubViewModel.triggerPendingSceneJumpIfNeededImpl(
     activePlayerSrtPath = session.subtitleSrtFilePath
     sceneJumpJob?.cancel()
     sceneJumpJob = scope.launch {
+        if (activePlayerSrtPath.isNullOrBlank() && SceneJumpResolver.filterNamedChapters(chapters).isEmpty()) {
+            val fetched = try {
+                withTimeoutOrNull(4_500L) {
+                    autoFetchPreferredSubtitle(session, "en")
+                }
+            } catch (ce: CancellationException) {
+                throw ce
+            } catch (_: Throwable) {
+                null
+            }
+            if (fetched != null && fetched.exists() && fetched.length() > 0L) {
+                activePlayerSrtPath = fetched.absolutePath
+            }
+        }
         val candidates = voiceDelegate.resolveSceneInActiveMovie(
             sceneQuery = query,
             activeMovie = ActiveMovieContext(

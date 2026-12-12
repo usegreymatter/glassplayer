@@ -23,11 +23,13 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.Offset
@@ -107,6 +109,7 @@ internal fun resolveMovieAmbientGlow(meta: MediaItemMeta?): Color {
     }
 }
 
+@OptIn(ExperimentalComposeUiApi::class)
 @Composable
 internal fun BoxScope.SpatialCinemaStageHome(
     state: HubHomeUiState,
@@ -192,6 +195,7 @@ internal fun BoxScope.SpatialCinemaStageHome(
     }
     val carouselState = rememberLazyListState(initialFirstVisibleItemIndex = initialSavedIndex)
     var targetFocusIndex by remember { mutableIntStateOf(initialSavedIndex) }
+    val activeDeckTabFocus = remember { FocusRequester() }
     val firstCardFocus = remember { FocusRequester() }
     var focusCarouselNonce by remember { mutableIntStateOf(0) }
     var focusedContinueWatchingMeta by remember { mutableStateOf<MediaItemMeta?>(null) }
@@ -379,6 +383,7 @@ internal fun BoxScope.SpatialCinemaStageHome(
         profileLabel = profileLabel,
         isKidsProfile = activeProfile?.isKids == true,
         searchFocusRequester = topNavFocus,
+        downFocusRequester = if (availableDecks.isNotEmpty()) activeDeckTabFocus else FocusRequester.Default,
         onSearch = onNavigateSearch,
         onVoice = onVoiceClick,
         onSurpriseMe = onSurpriseMe,
@@ -428,6 +433,13 @@ internal fun BoxScope.SpatialCinemaStageHome(
 
         // Visible Deck Tabs directly above the single bottom carousel
         if (availableDecks.isNotEmpty() && resolvedActiveDeck != null) {
+            val hasCarouselCards = when (resolvedActiveDeck) {
+                SpatialDeckKind.CONTINUE_WATCHING -> state.continueWatching.isNotEmpty()
+                SpatialDeckKind.MY_LIBRARY -> watchlist.isNotEmpty()
+                SpatialDeckKind.TRENDING_MOVIES -> state.trendingMovies.isNotEmpty()
+                SpatialDeckKind.TRENDING_SHOWS -> state.trendingShows.isNotEmpty()
+                else -> state.spatialDeckItems[resolvedActiveDeck.deckKey].orEmpty().isNotEmpty()
+            }
             val dockFill = if (palette.isLight) Color(0xCCFFFFFF) else Color(0x8C10141D)
             val dockBorder = if (palette.isLight) Color.Black.copy(alpha = 0.10f) else Color.White.copy(alpha = 0.16f)
             Row(
@@ -455,6 +467,12 @@ internal fun BoxScope.SpatialCinemaStageHome(
                         SpatialDeckTab(
                             label = deck.label,
                             selected = deck == resolvedActiveDeck,
+                            modifier = Modifier
+                                .then(if (deck == resolvedActiveDeck) Modifier.focusRequester(activeDeckTabFocus) else Modifier)
+                                .focusProperties {
+                                    up = topNavFocus
+                                    down = if (hasCarouselCards) firstCardFocus else FocusRequester.Cancel
+                                },
                             onFocused = {
                                 if (deck != resolvedActiveDeck) {
                                     switchDeck(deck, moveFocusToCarousel = false)
@@ -556,6 +574,7 @@ internal fun BoxScope.SpatialCinemaStageHome(
                                     width = 236.dp,
                                     height = 133.dp,
                                     modifier = (if (index == focusIdx) Modifier.focusRequester(firstCardFocus) else Modifier)
+                                        .focusProperties { up = activeDeckTabFocus }
                                         .onFocusChanged { focusState ->
                                             if (!focusState.isFocused &&
                                                 focusedContinueWatchingMeta?.tmdbId == entryMeta.tmdbId &&
@@ -624,7 +643,8 @@ internal fun BoxScope.SpatialCinemaStageHome(
                                     badgeTextColor = if (newEpBadge != null) HubTokens.AccentWarn else Color.White,
                                     width = 136.dp,
                                     height = 204.dp,
-                                    modifier = if (index == focusIdx) Modifier.focusRequester(firstCardFocus) else Modifier,
+                                    modifier = (if (index == focusIdx) Modifier.focusRequester(firstCardFocus) else Modifier)
+                                        .focusProperties { up = activeDeckTabFocus },
                                     onClick = {
                                         onSpatialNavStateChanged?.invoke(SpatialDeckKind.MY_LIBRARY.deckKey, index)
                                         onOpenDetails(resolvedMeta)
@@ -668,7 +688,8 @@ internal fun BoxScope.SpatialCinemaStageHome(
                                     badge = if (item.isTv) "TV" else null,
                                     width = 136.dp,
                                     height = 204.dp,
-                                    modifier = if (index == focusIdx) Modifier.focusRequester(firstCardFocus) else Modifier,
+                                    modifier = (if (index == focusIdx) Modifier.focusRequester(firstCardFocus) else Modifier)
+                                        .focusProperties { up = activeDeckTabFocus },
                                     onClick = {
                                         onSpatialNavStateChanged?.invoke(resolvedActiveDeck.deckKey, index)
                                         onOpenDetails(item)
@@ -691,6 +712,7 @@ internal fun BoxScope.SpatialCinemaStageHome(
                                     SpatialBrowseAllCard(
                                         deckLabel = resolvedActiveDeck.label,
                                         isLoadingMore = isLoadingMore,
+                                        modifier = Modifier.focusProperties { up = activeDeckTabFocus },
                                         onClick = {
                                             onOpenSpatialDeckGrid(resolvedActiveDeck.label, items, resolvedActiveDeck.deckKey)
                                         }
@@ -741,7 +763,8 @@ internal fun BoxScope.SpatialCinemaStageHome(
                                         badge = if (item.isTv) "TV" else null,
                                         width = 136.dp,
                                         height = 204.dp,
-                                        modifier = if (index == focusIdx) Modifier.focusRequester(firstCardFocus) else Modifier,
+                                        modifier = (if (index == focusIdx) Modifier.focusRequester(firstCardFocus) else Modifier)
+                                            .focusProperties { up = activeDeckTabFocus },
                                         onClick = {
                                             onSpatialNavStateChanged?.invoke(deckKey, index)
                                             onOpenDetails(item)
@@ -764,6 +787,7 @@ internal fun BoxScope.SpatialCinemaStageHome(
                                         SpatialBrowseAllCard(
                                             deckLabel = resolvedActiveDeck.label,
                                             isLoadingMore = isLoadingDeck,
+                                            modifier = Modifier.focusProperties { up = activeDeckTabFocus },
                                             onClick = {
                                                 onOpenSpatialDeckGrid(resolvedActiveDeck.label, items, deckKey)
                                             }
@@ -887,6 +911,7 @@ private fun SpatialTopRightCapsule(
     profileLabel: String,
     isKidsProfile: Boolean,
     searchFocusRequester: FocusRequester,
+    downFocusRequester: FocusRequester = FocusRequester.Default,
     onSearch: () -> Unit,
     onVoice: () -> Unit,
     onSurpriseMe: (() -> Unit)? = null,
@@ -906,6 +931,7 @@ private fun SpatialTopRightCapsule(
             listOf(Color.White.copy(alpha = 0.30f), Color.White.copy(alpha = 0.10f))
         )
     }
+    val downModifier = Modifier.focusProperties { down = downFocusRequester }
 
     Row(
         modifier = modifier
@@ -926,29 +952,35 @@ private fun SpatialTopRightCapsule(
             icon = Icons.Rounded.Search,
             label = "Search",
             onClick = onSearch,
-            modifier = Modifier.focusRequester(searchFocusRequester)
+            modifier = Modifier
+                .focusRequester(searchFocusRequester)
+                .then(downModifier)
         )
         SpatialCapsuleIconButton(
             icon = Icons.Rounded.Mic,
             label = "Voice",
-            onClick = onVoice
+            onClick = onVoice,
+            modifier = downModifier
         )
         if (onSurpriseMe != null) {
             SpatialCapsuleIconButton(
                 icon = Icons.Rounded.Casino,
                 label = "Surprise",
-                onClick = onSurpriseMe
+                onClick = onSurpriseMe,
+                modifier = downModifier
             )
         }
         SpatialCapsuleIconButton(
             icon = Icons.Rounded.VideoLibrary,
             label = "Library",
-            onClick = onLibrary
+            onClick = onLibrary,
+            modifier = downModifier
         )
         SpatialCapsuleIconButton(
             icon = Icons.Rounded.Settings,
             label = "Settings",
-            onClick = onSettings
+            onClick = onSettings,
+            modifier = downModifier
         )
         Box(
             modifier = Modifier
@@ -960,7 +992,8 @@ private fun SpatialTopRightCapsule(
         SpatialCapsuleIconButton(
             icon = if (isKidsProfile) Icons.Rounded.ChildCare else Icons.Rounded.Person,
             label = profileLabel,
-            onClick = onProfiles
+            onClick = onProfiles,
+            modifier = downModifier
         )
     }
 }
@@ -1069,6 +1102,7 @@ private fun SpatialHeroInfo(
 private fun SpatialDeckTab(
     label: String,
     selected: Boolean,
+    modifier: Modifier = Modifier,
     onFocused: () -> Unit = {},
     onClick: () -> Unit
 ) {
@@ -1084,7 +1118,7 @@ private fun SpatialDeckTab(
     val bgColor = if (focused) palette.focusFill else Color.Transparent
 
     Column(
-        modifier = Modifier
+        modifier = modifier
             .clip(RoundedCornerShape(999.dp))
             .background(bgColor)
             .onFocusChanged {
@@ -1124,6 +1158,7 @@ private fun SpatialDeckTab(
 private fun SpatialBrowseAllCard(
     deckLabel: String,
     isLoadingMore: Boolean,
+    modifier: Modifier = Modifier,
     onClick: () -> Unit
 ) {
     val palette = hubThemePalette(LocalHubThemeMode.current)
@@ -1137,7 +1172,7 @@ private fun SpatialBrowseAllCard(
     val border = if (focused) palette.focusFill else palette.borderSubtle
 
     Column(
-        modifier = Modifier
+        modifier = modifier
             .width(136.dp)
             .height(204.dp)
             .clip(RoundedCornerShape(14.dp))
