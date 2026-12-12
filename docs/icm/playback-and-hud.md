@@ -1,0 +1,51 @@
+# ICM Domain: Playback Engines & Player HUD
+
+Covers `PlayerEngine.kt`, `Media3Engine.kt`, `MpvEngine.kt`, `AudioSyncHelper.kt`, `DialogueBoostAudioProcessor.kt`, `MkvProbe.kt`, `MainActivity.kt`, and `MinimalGlassOverlay.kt`.
+
+---
+
+## 1. Dual Playback Engine Architecture
+
+- **`Media3Engine`** (`androidx.media3` `1.5.1`): Default engine for true 4K HDR10 / HDR10+ hardware overlay (`SurfaceView`, BT.2020/PQ dataspace), shared OkHttp HTTP/2 DataSource, `DialogueBoostAudioProcessor` (+6 dB PCM), HDMI passthrough, and seamless frame-rate voting.
+- **`MpvEngine`** (`dev.jdtech.mpv:libmpv:0.5.1`): Automatic mid-playback fallback for unsupported codecs, DTS-only tracks, dual-stream external audio, or decoder errors (`vo=gpu`, `gpu-context=android`, `opengl-es=yes`, `deband=yes`, Cinema Clarity).
+- **`EngineHandoff`** (`PlayerEngine.kt`): Immutable snapshot passed across Media3 ↔ MPV hot-swaps and source switches. Preserves position, pause state, speed, audio/subtitle language codes, `subtitlesOff`, `subDelaySec`, `audioDelaySec`, external audio URL, and added external subtitle specs.
+- **`AudioSyncHelper`**: Pure JVM-testable output route classifier (`BLUETOOTH` > `HDMI_AVR` > `USB_AUDIO` > `WIRED_HEADPHONES` > `TV_SPEAKERS`), delay clamping/rounding (`-5000..+5000 ms`, 25 ms step), and 2-tap lip-sync calibration math.
+- **`MkvProbe`**: Ranged-HTTP EBML parser extracting MKV chapters and title metadata in at most 2 ranged requests.
+
+---
+
+## 2. Activity Lifecycle, PiP, 24Hz & Runners (`MainActivity.kt`)
+
+- **External Player Mode:** Registers for `video/*` `ACTION_VIEW` intents; resumes from passed position and returns `position`, `duration`, and `end_by` on exit.
+- **Picture-in-Picture (PiP):** `AndroidManifest.xml` declares `android:supportsPictureInPicture="true"` and full `configChanges` (`orientation|screenSize|smallestScreenSize|screenLayout|keyboard|keyboardHidden|navigation|uiMode`) so rotation or PiP transitions never destroy playback.
+  - `onUserLeaveHint()` enters 16:9 PiP on non-TV API 26+ devices while actively playing (`!isPaused && !hasEnded && durationSec > 0.0`).
+  - `onPause()` skips pausing when entering PiP; `onStop()` pauses if PiP is dismissed.
+  - Passes `isInPictureInPicture = isInPipMode` into `MinimalGlassOverlay`, which early-returns to hide all chrome.
+- **24Hz Cinema Auto Frame-Rate Matching (API 30+):** When `prefs.autoFrameRateMatch` is enabled and `videoFrameRate`/`fps > 0f`, calls `surface.setFrameRate(fps, Surface.FRAME_RATE_COMPATIBILITY_FIXED_SOURCE)` in `runCatching` and resets on disable/dispose.
+- **Auto-Configured Subtitles:** Reads `prefs.preferredSubtitleLanguage` (`"off"` keeps subs disabled). Matches embedded `subtitleTracks` by language aliases (`en`/`ar`/`es`/`fr`/`de`/`tr`/`hi`) first; if absent and `prefs.autoDownloadSubtitles` is true, calls `hubViewModel.autoFetchPreferredSubtitle(session, prefLang)`. Manual track picks persist back to `prefs.preferredSubtitleLanguage`.
+- **Live Family Skip & Profanity Mute Runner:** Parses external `.srt` profanity ranges via `FamilySkipEngine.parseSrtProfanityRanges(...)` when `prefs.familyMuteProfanity` is on, and loads EDL/JSON from `prefs.familySkipListUrl` when `prefs.familyAutoSkipExplicit` is on. On playback ticks: `SkipAction.SKIP` seeks to `range.endSec + 0.25`; `SkipAction.MUTE` mutes `STREAM_MUSIC` and restores automatically past `range.endSec` and on dispose.
+
+---
+
+## 3. Player HUD & Input (`MinimalGlassOverlay.kt`)
+
+- **Progressive Hold-to-Scrub (TV D-pad, zero buffering storms):** Quick tap (`repeatCount == 0`) seeks `±10s`. Holding Left/Right accelerates preview steps (`1..4 -> 10s`, `5..10 -> 30s`, `11..18 -> 120s`, `19+ -> 300s`) with floating timestamp, signed delta, and chapter name, committing a **single** `onSeekAbsolute(...)` on `KeyUp` (with a 1.2s safety fallback).
+- **1-Tap Chapter Jump:** `KEYCODE_CHANNEL_UP`/`MEDIA_NEXT` and `KEYCODE_CHANNEL_DOWN`/`MEDIA_PREVIOUS` jump chapters with a toast showing the target chapter title.
+- **"What Did They Say?" (`Replay 10s`):** Rewinds `-10s` and temporarily enables subtitles for `15s` if subs were off (cancelled on manual track selection).
+- **Family Panic Skip (`Family Skip` pill / `MEDIA_FAST_FORWARD` long-press):** Mutes `STREAM_MUSIC` (auto-restores after `1.2s` and on dispose), jumps forward `panicSkipSeconds` (default `45s`), and displays a confirmation toast.
+- **Phone/Tablet Touch Gestures (gated by `!isTv && FEATURE_TOUCHSCREEN`):**
+  - Left-third vertical drag → screen brightness; right-third vertical drag → volume.
+  - Horizontal drag → precision timeline scrub (commits on release).
+  - Right-half press-and-hold (380ms) → temporary `2.0x` speed with guaranteed snap-back in `try/finally`.
+  - 2-finger pinch → toggles `Fit ↔ Fill` aspect mode.
+  - **Touch Lock** (`Lock` pill) → locks controls/gestures until `Unlock` pill is tapped.
+
+---
+
+## 4. Non-Negotiable Playback Invariants
+
+1. **Resume-Position Stale-Write & `00:00` Wipe Guards:** Never overwrite saved progress with `00:00` during buffering or before initial load; both `Media3Engine` and `MpvEngine` enforce 1-shot verified resume seek on load.
+2. **`MPVLib` Process-Wide Singleton & Teardown Order:** Only one `MpvEngine` may be attached at a time. On `EngineSession` hot-swaps or next-episode transitions, the old `MpvEngine` MUST detach its surface, remove its observer, and call `MPVLib.destroy()` before a new instance initializes.
+3. **RTL & Arabic / CJK Subtitle Fonts (`MpvEngine.kt`):** Android `libmpv` has no `fontconfig`. Always pass the fonts directory containing Latin + Arabic/CJK glyphs to `sub-fonts-dir` and `osd-fonts-dir`, and **never** force Latin-only `sub-font=Roboto` so `libass` falls back cleanly.
+4. **Fast D-Pad Focus Sync (`MinimalGlassOverlay.kt`):** Synchronize mutable selection indices against rapid D-pad presses arriving faster than Compose recomposition so `Down xN + OK` never activates a stale row.
+5. **URL Hygiene:** Never log raw authenticated media/subtitle URLs (`MpvEngine.redactedUrlHost` strips paths and query strings).
