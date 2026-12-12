@@ -156,12 +156,14 @@ internal fun readBoundedUtf8(
     return out.toString(Charsets.UTF_8.name())
 }
 
-private val familySkipDns = Dns { hostname ->
-    val resolved = Dns.SYSTEM.lookup(hostname)
-    if (resolved.isEmpty() || resolved.any { isPrivateOrReservedInetAddress(it) }) {
-        throw UnknownHostException("Blocked non-public address for family skip list host")
+private val familySkipDns = object : Dns {
+    override fun lookup(hostname: String): List<InetAddress> {
+        val resolved = Dns.SYSTEM.lookup(hostname)
+        if (resolved.isEmpty() || resolved.any { isPrivateOrReservedInetAddress(it) }) {
+            throw UnknownHostException("Blocked non-public address for family skip list host")
+        }
+        return resolved
     }
-    resolved
 }
 
 private val familySkipHttpClient: OkHttpClient by lazy {
