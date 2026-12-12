@@ -113,7 +113,8 @@ internal fun BoxScope.SpatialCinemaStageHome(
     onFocusHero: (MediaItemMeta) -> Unit,
     onOpenDetails: (MediaItemMeta) -> Unit,
     onResumeWatching: (WatchProgressEntry) -> Unit,
-    onOpenQuickMenu: (MediaItemMeta) -> Unit
+    onOpenQuickMenu: (MediaItemMeta) -> Unit,
+    onWarmHomeItem: ((MediaItemMeta) -> Unit)? = null
 ) {
     val palette = hubThemePalette(LocalHubThemeMode.current)
     val canvasColor = palette.canvas
@@ -141,6 +142,16 @@ internal fun BoxScope.SpatialCinemaStageHome(
     val carouselState = rememberLazyListState()
     val firstCardFocus = remember { FocusRequester() }
     var focusCarouselNonce by remember { mutableIntStateOf(0) }
+    var focusedContinueWatchingMeta by remember { mutableStateOf<MediaItemMeta?>(null) }
+    val latestOnWarmHomeItem by rememberUpdatedState(onWarmHomeItem)
+
+    // 800ms dwell speculative read-only warmup on focused Continue Watching card (0 RD writes)
+    LaunchedEffect(focusedContinueWatchingMeta, resolvedActiveDeck) {
+        if (resolvedActiveDeck != SpatialDeckKind.CONTINUE_WATCHING) return@LaunchedEffect
+        val meta = focusedContinueWatchingMeta ?: return@LaunchedEffect
+        delay(800L)
+        latestOnWarmHomeItem?.invoke(meta)
+    }
 
     val trendingById = remember(state.trendingMovies, state.trendingShows) {
         buildMap<Int, MediaItemMeta>(state.trendingMovies.size + state.trendingShows.size) {
@@ -209,6 +220,9 @@ internal fun BoxScope.SpatialCinemaStageHome(
             return
         }
         activeDeck = nextDeck
+        if (nextDeck != SpatialDeckKind.CONTINUE_WATCHING) {
+            focusedContinueWatchingMeta = null
+        }
         firstMetaForDeck(nextDeck)?.let(onFocusHero)
         coroutineScope.launch {
             carouselState.scrollToItem(0)
@@ -454,10 +468,19 @@ internal fun BoxScope.SpatialCinemaStageHome(
                                     progressFraction = entry.progressPercent / 100f,
                                     width = 236.dp,
                                     height = 133.dp,
-                                    modifier = if (index == 0) Modifier.focusRequester(firstCardFocus) else Modifier,
+                                    modifier = (if (index == 0) Modifier.focusRequester(firstCardFocus) else Modifier)
+                                        .onFocusChanged { focusState ->
+                                            if (!focusState.isFocused &&
+                                                focusedContinueWatchingMeta?.tmdbId == entryMeta.tmdbId &&
+                                                focusedContinueWatchingMeta?.mediaType == entryMeta.mediaType
+                                            ) {
+                                                focusedContinueWatchingMeta = null
+                                            }
+                                        },
                                     onClick = { onResumeWatching(entry) },
                                     onLongClick = { onOpenQuickMenu(entryMeta) },
                                     onFocused = {
+                                        focusedContinueWatchingMeta = entryMeta
                                         onFocusHero(entryMeta)
                                         prefetchBackdrop(
                                             context,

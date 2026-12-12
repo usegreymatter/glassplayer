@@ -193,13 +193,14 @@ class MpvEngine(
                 if (startHandoff.subtitlesOff) MPVLib.setOptionString("sid", "no")
 
                 // Fast startup + RAM-scaled wire-efficient cache + silent Wi-Fi auto-reconnect
+                val backBufferSize = if (memoryBudget.isCompact) "16MiB" else "24MiB"
                 MPVLib.setOptionString("cache", "yes")
                 MPVLib.setOptionString("cache-pause-initial", "yes")
-                MPVLib.setOptionString("cache-pause-wait", "1")
+                MPVLib.setOptionString("cache-pause-wait", "0.4")
                 MPVLib.setOptionString("demuxer-max-bytes", "${memoryBudget.mpvDemuxerMiB}MiB")
-                MPVLib.setOptionString("demuxer-max-back-bytes", "16MiB")
+                MPVLib.setOptionString("demuxer-max-back-bytes", backBufferSize)
                 MPVLib.setOptionString("demuxer-readahead-secs", "60")
-                Log.i(TAG, "MPV init profile: tier=${memoryBudget.tierLabel} demuxer=${memoryBudget.mpvDemuxerMiB}MiB clarity=${clarity.key}(${clarity.sharpenValue}) deband=yes")
+                Log.i(TAG, "MPV init profile: tier=${memoryBudget.tierLabel} demuxer=${memoryBudget.mpvDemuxerMiB}MiB back=$backBufferSize clarity=${clarity.key}(${clarity.sharpenValue}) deband=yes")
                 MPVLib.setOptionString("network-timeout", "30")
                 MPVLib.setOptionString("stream-lavf-o", "reconnect=1,reconnect_streamed=1,reconnect_on_network_error=1,reconnect_at_eof=1,reconnect_delay_max=5")
 

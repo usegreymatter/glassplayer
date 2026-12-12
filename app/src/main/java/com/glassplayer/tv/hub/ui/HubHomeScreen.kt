@@ -102,7 +102,8 @@ fun HubHomeScreen(
     onToggleWatchlist: (MediaItemMeta) -> Unit = {},
     onRemoveContinueWatching: (MediaItemMeta) -> Unit = {},
     onMarkWatched: (MediaItemMeta) -> Unit = {},
-    onRefresh: () -> Unit
+    onRefresh: () -> Unit,
+    onWarmHomeItem: ((MediaItemMeta) -> Unit)? = null
 ) {
     val themeMode = LocalHubThemeMode.current
     val homeLayout = LocalHubHomeLayout.current
@@ -123,6 +124,8 @@ fun HubHomeScreen(
     val playerPrefs = remember(context) { PlayerPrefs(context) }
     var hasUsedLongPress by remember(playerPrefs) { mutableStateOf(playerPrefs.hasUsedLongPress) }
     var pendingHero by remember { mutableStateOf<MediaItemMeta?>(null) }
+    var focusedContinueWatchingMeta by remember { mutableStateOf<MediaItemMeta?>(null) }
+    val latestOnWarmHomeItem by rememberUpdatedState(onWarmHomeItem)
     var quickMenuItem by remember { mutableStateOf<MediaItemMeta?>(null) }
     val openQuickMenu: (MediaItemMeta) -> Unit = { meta ->
         if (!hasUsedLongPress) {
@@ -228,6 +231,14 @@ fun HubHomeScreen(
         onHeroDebouncedFocus(target)
     }
 
+    // 800ms dwell speculative read-only warmup on focused Continue Watching card (0 RD writes)
+    LaunchedEffect(focusedContinueWatchingMeta, isSpatialStage) {
+        if (isSpatialStage) return@LaunchedEffect
+        val meta = focusedContinueWatchingMeta ?: return@LaunchedEffect
+        delay(800L)
+        latestOnWarmHomeItem?.invoke(meta)
+    }
+
     // Restore D-pad focus on Home entry (both at top and when returning to a scrolled Home screen)
     LaunchedEffect(isSpatialStage) {
         if (isSpatialStage) return@LaunchedEffect
@@ -283,7 +294,8 @@ fun HubHomeScreen(
                 onFocusHero = { pendingHero = it },
                 onOpenDetails = onOpenDetails,
                 onResumeWatching = onResumeWatching,
-                onOpenQuickMenu = openQuickMenu
+                onOpenQuickMenu = openQuickMenu,
+                onWarmHomeItem = onWarmHomeItem
             )
         } else {
         // Isolated Hero Backdrop & Scrims (state.heroMeta changes never recompose the LazyColumn)
@@ -590,9 +602,18 @@ fun HubHomeScreen(
                                 progressFraction = entry.progressPercent / 100f,
                                 width = 236.dp,
                                 height = 133.dp,
+                                modifier = Modifier.onFocusChanged { focusState ->
+                                    if (!focusState.isFocused &&
+                                        focusedContinueWatchingMeta?.tmdbId == entryMeta.tmdbId &&
+                                        focusedContinueWatchingMeta?.mediaType == entryMeta.mediaType
+                                    ) {
+                                        focusedContinueWatchingMeta = null
+                                    }
+                                },
                                 onClick = { onResumeWatching(entry) },
                                 onLongClick = { openQuickMenu(entryMeta) },
                                 onFocused = {
+                                    focusedContinueWatchingMeta = entryMeta
                                     pendingHero = entryMeta
                                     if (listState.firstVisibleItemIndex > 0 || listState.firstVisibleItemScrollOffset > 0) {
                                         coroutineScope.launch { listState.animateScrollToItem(0) }

@@ -55,6 +55,15 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
+internal data class PlaybackBufferConfig(
+    val minBufferMs: Int = 15_000,
+    val maxBufferMs: Int = 60_000,
+    val bufferForPlaybackMs: Int = 500,
+    val bufferForPlaybackAfterRebufferMs: Int = 2_000,
+    val backBufferMs: Int,
+    val retainBackBufferFromKeyframe: Boolean
+)
+
 /**
  * Primary engine. MediaCodec decodes straight into the SurfaceView, so the HWC overlay plane gets
  * the native 3840x2160 buffer with its HDR10/HDR10+/HLG dataspace and the GPU barely works. Cinema
@@ -80,6 +89,28 @@ class Media3Engine(
         private const val MIN_BUFFER_BYTES = 48 * 1024 * 1024
         private const val LOW_RAM_MAX_BUFFER_BYTES = 64 * 1024 * 1024
         private const val MAX_BUFFER_BYTES = 224 * 1024 * 1024
+        private const val MIN_BUFFER_MS = 15_000
+        private const val MAX_BUFFER_MS = 60_000
+        private const val BUFFER_FOR_PLAYBACK_MS = 500
+        private const val BUFFER_FOR_PLAYBACK_AFTER_REBUFFER_MS = 2_000
+        private const val LOW_RAM_BACK_BUFFER_MS = 6_000
+        private const val STANDARD_BACK_BUFFER_MS = 12_000
+
+        /**
+         * Returns RAM-safe playback and rewind buffer timings for [DefaultLoadControl]:
+         * - 500 ms initial playback start (~0.5 s faster Frame 1) and 2 s rebuffer resume.
+         * - 12 s keyframe-retained back-buffer on standard/high-RAM TVs & phones for instant 0 ms
+         *   `-10 s` rewind; compact 6 s back-buffer on low-RAM 1.5–2 GB sticks.
+         */
+        internal fun computePlaybackBufferConfig(isLowRamDevice: Boolean): PlaybackBufferConfig =
+            PlaybackBufferConfig(
+                minBufferMs = MIN_BUFFER_MS,
+                maxBufferMs = MAX_BUFFER_MS,
+                bufferForPlaybackMs = BUFFER_FOR_PLAYBACK_MS,
+                bufferForPlaybackAfterRebufferMs = BUFFER_FOR_PLAYBACK_AFTER_REBUFFER_MS,
+                backBufferMs = if (isLowRamDevice) LOW_RAM_BACK_BUFFER_MS else STANDARD_BACK_BUFFER_MS,
+                retainBackBufferFromKeyframe = !isLowRamDevice
+            )
 
         /**
          * Scales forward buffer to ~44% of VM maxHeap (224 MiB on 512 MB largeHeap TVs;
@@ -228,12 +259,18 @@ class Media3Engine(
             .setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_PREFER)
             .setEnableDecoderFallback(true)
         val memBudget = com.glassplayer.tv.hub.data.DisplayCapabilities.currentMemoryBudget(context)
+        val bufferConfig = computePlaybackBufferConfig(isLowRamDevice = memBudget.isCompact)
         val targetBytes = computeTargetBufferBytes(
             isLowRamDevice = memBudget.isCompact
         ).coerceAtMost(memBudget.media3BufferMiB * 1024 * 1024)
         val loadControl = DefaultLoadControl.Builder()
-            .setBufferDurationsMs(15_000, 60_000, 1_000, 3_000)
-            .setBackBuffer(2_000, /* retainBackBufferFromKeyframe = */ false)
+            .setBufferDurationsMs(
+                bufferConfig.minBufferMs,
+                bufferConfig.maxBufferMs,
+                bufferConfig.bufferForPlaybackMs,
+                bufferConfig.bufferForPlaybackAfterRebufferMs
+            )
+            .setBackBuffer(bufferConfig.backBufferMs, bufferConfig.retainBackBufferFromKeyframe)
             .setTargetBufferBytes(targetBytes)
             .setPrioritizeTimeOverSizeThresholds(false)
             .build()

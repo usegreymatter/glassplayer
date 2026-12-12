@@ -6,8 +6,12 @@ Covers `PlayerEngine.kt`, `Media3Engine.kt`, `MpvEngine.kt`, `AudioSyncHelper.kt
 
 ## 1. Dual Playback Engine Architecture
 
-- **`Media3Engine`** (`androidx.media3` `1.5.1`): Default engine for true 4K HDR10 / HDR10+ hardware overlay (`SurfaceView`, BT.2020/PQ dataspace), shared OkHttp HTTP/2 DataSource, `DialogueBoostAudioProcessor` (+6 dB PCM), HDMI passthrough, and seamless frame-rate voting.
-- **`MpvEngine`** (`dev.jdtech.mpv:libmpv:0.5.1`): Automatic mid-playback fallback for unsupported codecs, DTS-only tracks, dual-stream external audio, or decoder errors (`vo=gpu`, `gpu-context=android`, `opengl-es=yes`, `deband=yes`, Cinema Clarity).
+- **`Media3Engine`** (`androidx.media3` `1.5.1`): Default engine for true 4K HDR10 / HDR10+ hardware overlay (`SurfaceView`, BT.2020/PQ dataspace), shared OkHttp HTTP/2 DataSource, `DialogueBoostAudioProcessor` (+6 dB PCM), HDMI passthrough, and seamless frame-rate voting. Uses `computePlaybackBufferConfig(isLowRamDevice)` for fast Frame 1 (`bufferForPlaybackMs = 500`, `bufferForPlaybackAfterRebufferMs = 2_000`) and RAM-safe instant `-10s` rewind (`backBufferMs = 12_000` with `retainBackBufferFromKeyframe = true` on standard/high-RAM devices; `6_000` with `retainBackBufferFromKeyframe = false` on compact low-RAM sticks).
+- **`MpvEngine`** (`dev.jdtech.mpv:libmpv:0.5.1`): Automatic mid-playback fallback for unsupported codecs, DTS-only tracks, dual-stream external audio, or decoder errors (`vo=gpu`, `gpu-context=android`, `opengl-es=yes`, `deband=yes`, Cinema Clarity). Configured with `cache-pause-wait=0.4` and RAM-scaled `demuxer-max-back-bytes` (`24MiB` standard / `16MiB` compact).
+- **Cold-Start & Pre-Play Latency (`baseline-prof.txt`, `HubHttpClient`, `GlassHubNavHost`):**
+  - `app/src/main/baseline-prof.txt` ships valid HRF ART Baseline Profile rules (compiled natively by AGP 8.7.2) covering `GlassPlayerApp`, `MainActivity`, `HubHttpClient`, `HubViewModel`, `GlassHubNavHostKt`, `HubHomeScreenKt`, `SpatialCinemaStageHomeKt`, `MinimalGlassOverlayKt`, `Media3Engine`, and `MpvEngine`.
+  - `GlassPlayerApp.onCreate()` launches a daemon background thread calling `HubHttpClient.preconnectCoreHosts()` (silent 2s-timeout `HEAD` probes to `api.themoviedb.org` and `api.real-debrid.com`) with 0 ms main-thread cost.
+  - `HubHomeScreen` and `SpatialCinemaStageHome` debounce focused Continue Watching cards (`delay(800L)`) to invoke read-only `warmDetailReadOnly` (0 Real-Debrid writes, auto-cancelled on focus move).
 - **`EngineHandoff`** (`PlayerEngine.kt`): Immutable snapshot passed across Media3 ↔ MPV hot-swaps and source switches. Preserves position, pause state, speed, audio/subtitle language codes, `subtitlesOff`, `subDelaySec`, `audioDelaySec`, external audio URL, and added external subtitle specs.
 - **`AudioSyncHelper`**: Pure JVM-testable output route classifier (`BLUETOOTH` > `HDMI_AVR` > `USB_AUDIO` > `WIRED_HEADPHONES` > `TV_SPEAKERS`), delay clamping/rounding (`-5000..+5000 ms`, 25 ms step), and 2-tap lip-sync calibration math.
 - **`MkvProbe`**: Ranged-HTTP EBML parser extracting MKV chapters and title metadata in at most 2 ranged requests.
@@ -44,6 +48,7 @@ Covers `PlayerEngine.kt`, `Media3Engine.kt`, `MpvEngine.kt`, `AudioSyncHelper.kt
   - Right-half press-and-hold (380ms) → temporary `2.0x` speed with guaranteed snap-back in `try/finally`.
   - 2-finger pinch → toggles `Fit ↔ Fill` aspect mode.
   - **Touch Lock** (`Lock` pill) → locks controls/gestures until `Unlock` pill is tapped.
+  - **Tactile Haptics** (`LocalHapticFeedback.current`, strictly gated by `isTouchscreenDevice`) → `LongPress` on `2.0x` hold lock, 2-finger pinch `Fit ↔ Fill`, Touch Lock toggle, and Family Panic Skip; `TextHandleMove` on double-tap `±10s`, Replay 10s, and brightness/volume/scrub engagement.
 
 ---
 

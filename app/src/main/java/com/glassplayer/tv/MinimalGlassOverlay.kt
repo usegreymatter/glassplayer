@@ -51,11 +51,13 @@ import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.key.*
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChange
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -638,6 +640,12 @@ fun MinimalGlassOverlay(
     val isTouchscreenDevice = remember(context, isTv) {
         !isTv && context.packageManager.hasSystemFeature(PackageManager.FEATURE_TOUCHSCREEN)
     }
+    val haptic = LocalHapticFeedback.current
+    fun triggerTouchHaptic(type: HapticFeedbackType) {
+        if (isTouchscreenDevice) {
+            haptic.performHapticFeedback(type)
+        }
+    }
     val audioManager = remember(context) {
         context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
     }
@@ -858,6 +866,7 @@ fun MinimalGlassOverlay(
     }
 
     fun triggerReplayWhatDidTheySay() {
+        triggerTouchHaptic(HapticFeedbackType.TextHandleMove)
         if (onWhatDidTheySay != null) {
             onWhatDidTheySay()
             seekToast = if (state.subtitleTracks.isNotEmpty() && state.subtitleTracks.none { it.selected }) {
@@ -898,6 +907,7 @@ fun MinimalGlassOverlay(
     }
 
     fun triggerFamilyPanicSkip() {
+        triggerTouchHaptic(HapticFeedbackType.LongPress)
         val skipSec = panicSkipSeconds.coerceAtLeast(1)
         runCatching {
             val am = audioManager
@@ -939,6 +949,7 @@ fun MinimalGlassOverlay(
         if (steps > 0) {
             repeat(steps) { onCycleSetting(PlayerSetting.ASPECT) }
         }
+        triggerTouchHaptic(HapticFeedbackType.LongPress)
         seekToast = "Aspect: $targetMode"
         seekToastNonce++
     }
@@ -1477,6 +1488,7 @@ fun MinimalGlassOverlay(
                                         activeSheet = ActiveSheet.NONE
                                         unlockPillVisible = true
                                         unlockPillNonce++
+                                        triggerTouchHaptic(HapticFeedbackType.LongPress)
                                     }
                                     HudPill.SETTINGS -> {
                                         sheetFocusIndex = 0
@@ -1594,6 +1606,7 @@ fun MinimalGlassOverlay(
                                     speedBoostActive = true
                                     isHoldSpeed2x = true
                                     latestOnSetPlaybackSpeed?.invoke(2.0)
+                                    triggerTouchHaptic(HapticFeedbackType.LongPress)
                                     continue
                                 }
 
@@ -1644,6 +1657,7 @@ fun MinimalGlassOverlay(
                                 if (!sheetOpenAtStart && mode == TouchGestureMode.UNDECIDED && movedBeyondSlop) {
                                     if (abs(totalDx) > abs(totalDy) * 1.15f) {
                                         mode = TouchGestureMode.SCRUB
+                                        triggerTouchHaptic(HapticFeedbackType.TextHandleMove)
                                         touchScrubStartSec = latestPositionSec
                                         touchScrubTargetSec = latestPositionSec
                                         scrubBaseSec = touchScrubStartSec
@@ -1652,6 +1666,7 @@ fun MinimalGlassOverlay(
                                     } else if (abs(totalDy) >= abs(totalDx)) {
                                         if (startPos.x < viewW / 3f) {
                                             mode = TouchGestureMode.BRIGHTNESS
+                                            triggerTouchHaptic(HapticFeedbackType.TextHandleMove)
                                             currentBrightness = runCatching {
                                                 val winB = activity?.window?.attributes?.screenBrightness ?: -1f
                                                 if (winB in 0f..1f) winB else {
@@ -1668,6 +1683,7 @@ fun MinimalGlassOverlay(
                                             touchIndicatorVisible = true
                                         } else if (startPos.x > viewW * 2f / 3f) {
                                             mode = TouchGestureMode.VOLUME
+                                            triggerTouchHaptic(HapticFeedbackType.TextHandleMove)
                                             maxVolume = runCatching {
                                                 audioManager?.getStreamMaxVolume(AudioManager.STREAM_MUSIC) ?: 15
                                             }.getOrDefault(15).coerceAtLeast(1)
@@ -1783,6 +1799,7 @@ fun MinimalGlassOverlay(
                                         } else {
                                             seekRelativeWithTracking(delta)
                                         }
+                                        triggerTouchHaptic(HapticFeedbackType.TextHandleMove)
                                         seekToast = if (delta < 0) "−10s" else "+10s"
                                         seekToastNonce++
                                         bumpHud()
@@ -2292,6 +2309,7 @@ fun MinimalGlassOverlay(
                                     activeSheet = ActiveSheet.NONE
                                     unlockPillVisible = true
                                     unlockPillNonce++
+                                    triggerTouchHaptic(HapticFeedbackType.LongPress)
                                 }
                             )
                         }
@@ -2767,6 +2785,7 @@ fun MinimalGlassOverlay(
                     .clickable {
                         isTouchLocked = false
                         unlockPillVisible = false
+                        triggerTouchHaptic(HapticFeedbackType.LongPress)
                         seekToast = "Controls unlocked"
                         seekToastNonce++
                     }

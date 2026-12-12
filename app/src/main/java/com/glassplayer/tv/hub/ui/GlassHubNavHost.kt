@@ -10,9 +10,13 @@ import android.speech.RecognizerIntent
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.SizeTransform
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.*
@@ -60,6 +64,23 @@ import kotlinx.coroutines.flow.map
 fun isVoiceShortcutKey(key: Key): Boolean = when (key) {
     Key.Search, Key.Bookmark, Key.Menu, Key.Info, Key.Guide -> true
     else -> false
+}
+
+/**
+ * Stable transition key for non-Player Hub routes so `AnimatedContent` crossfades
+ * between distinct screens (including Detail A -> Detail B) without re-triggering
+ * a transition on in-place `PosterGrid` pagination updates.
+ */
+private fun hubRouteTransitionKey(route: HubRoute): Any = when (route) {
+    HubRoute.Home -> "home"
+    HubRoute.Library -> "library"
+    HubRoute.Search -> "search"
+    is HubRoute.Detail -> "detail_${route.meta.mediaType}_${route.meta.tmdbId}"
+    is HubRoute.PosterGrid -> "poster_grid_${route.routeKey}"
+    HubRoute.Cloud -> "cloud"
+    HubRoute.Settings -> "settings"
+    HubRoute.Profiles -> "profiles"
+    is HubRoute.Player -> "player"
 }
 
 /**
@@ -256,87 +277,104 @@ fun GlassHubNavHost(
                 false
             }
     ) {
-        when (val current = route) {
-            HubRoute.Home -> {
-                HomeRouteHost(
-                    viewModel = viewModel,
-                    context = context,
-                    homeListState = homeListState,
-                    onLaunchVoice = { launchVoice() },
-                    onToggleWatchlistMeta = ::toggleWatchlistMeta
-                )
-            }
+        val activePlayerRoute = route as? HubRoute.Player
+        if (activePlayerRoute != null) {
+            // Instant zero-delay switch straight into PlayerScreen (TheatricalLaunchOverlay
+            // crossfades directly from the cached backdrop into Frame 1 with zero black flash).
+            PlayerRouteHost(
+                viewModel = viewModel,
+                current = activePlayerRoute,
+                preferredSubtitleLang = settingsState.credentials.preferredSubtitleLang,
+                onLaunchVoice = ::launchVoice,
+                renderPlayer = renderPlayer
+            )
+        } else {
+            // Seamless "One Sheet of Glass" crossfade over shared activePalette.canvas
+            AnimatedContent(
+                targetState = route,
+                transitionSpec = {
+                    (fadeIn(tween(170)) togetherWith fadeOut(tween(130)))
+                        .using(SizeTransform(clip = false))
+                },
+                contentKey = ::hubRouteTransitionKey,
+                modifier = Modifier.fillMaxSize(),
+                label = "hub_route_transition"
+            ) { current ->
+                when (current) {
+                    HubRoute.Home -> {
+                        HomeRouteHost(
+                            viewModel = viewModel,
+                            context = context,
+                            homeListState = homeListState,
+                            onLaunchVoice = { launchVoice() },
+                            onToggleWatchlistMeta = ::toggleWatchlistMeta
+                        )
+                    }
 
-            HubRoute.Library -> {
-                LibraryRouteHost(
-                    viewModel = viewModel,
-                    onToggleWatchlistMeta = ::toggleWatchlistMeta
-                )
-            }
+                    HubRoute.Library -> {
+                        LibraryRouteHost(
+                            viewModel = viewModel,
+                            onToggleWatchlistMeta = ::toggleWatchlistMeta
+                        )
+                    }
 
-            HubRoute.Search -> {
-                SearchRouteHost(
-                    viewModel = viewModel,
-                    searchGridState = searchGridState,
-                    onLaunchVoice = { launchVoice() }
-                )
-            }
+                    HubRoute.Search -> {
+                        SearchRouteHost(
+                            viewModel = viewModel,
+                            searchGridState = searchGridState,
+                            onLaunchVoice = { launchVoice() }
+                        )
+                    }
 
-            is HubRoute.Detail -> {
-                DetailRouteHost(
-                    viewModel = viewModel,
-                    current = current,
-                    settingsState = settingsState,
-                    detectedHdrMode = detectedHdrMode
-                )
-            }
+                    is HubRoute.Detail -> {
+                        DetailRouteHost(
+                            viewModel = viewModel,
+                            current = current,
+                            settingsState = settingsState,
+                            detectedHdrMode = detectedHdrMode
+                        )
+                    }
 
-            is HubRoute.PosterGrid -> {
-                PosterGridScreen(
-                    routeKey = current.routeKey,
-                    title = current.title,
-                    subtitle = current.subtitle,
-                    items = current.items,
-                    inCloudKeys = current.inCloudKeys,
-                    gridState = posterGridState,
-                    isLoadingMore = current.isLoadingMore,
-                    hasMore = current.hasMore,
-                    onLoadMore = viewModel::loadMorePosterGrid,
-                    onBack = { viewModel.navigateBack() },
-                    onVoiceFollowUp = { launchVoice() },
-                    onSmartPlay = { meta -> viewModel.smartPlay(meta) },
-                    onOpenDetails = { meta -> viewModel.navigateTo(HubRoute.Detail(meta)) }
-                )
-            }
+                    is HubRoute.PosterGrid -> {
+                        PosterGridScreen(
+                            routeKey = current.routeKey,
+                            title = current.title,
+                            subtitle = current.subtitle,
+                            items = current.items,
+                            inCloudKeys = current.inCloudKeys,
+                            gridState = posterGridState,
+                            isLoadingMore = current.isLoadingMore,
+                            hasMore = current.hasMore,
+                            onLoadMore = viewModel::loadMorePosterGrid,
+                            onBack = { viewModel.navigateBack() },
+                            onVoiceFollowUp = { launchVoice() },
+                            onSmartPlay = { meta -> viewModel.smartPlay(meta) },
+                            onOpenDetails = { meta -> viewModel.navigateTo(HubRoute.Detail(meta)) }
+                        )
+                    }
 
-            HubRoute.Cloud -> {
-                CloudRouteHost(
-                    viewModel = viewModel,
-                    settingsState = settingsState
-                )
-            }
+                    HubRoute.Cloud -> {
+                        CloudRouteHost(
+                            viewModel = viewModel,
+                            settingsState = settingsState
+                        )
+                    }
 
-            HubRoute.Settings -> {
-                SettingsRouteHost(
-                    viewModel = viewModel,
-                    context = context,
-                    settingsState = settingsState,
-                    detectedHdrMode = detectedHdrMode
-                )
-            }
+                    HubRoute.Settings -> {
+                        SettingsRouteHost(
+                            viewModel = viewModel,
+                            context = context,
+                            settingsState = settingsState,
+                            detectedHdrMode = detectedHdrMode
+                        )
+                    }
 
-            HubRoute.Profiles -> {
-                ProfilesRouteHost(viewModel = viewModel)
-            }
+                    HubRoute.Profiles -> {
+                        ProfilesRouteHost(viewModel = viewModel)
+                    }
 
-            is HubRoute.Player -> {
-                PlayerRouteHost(
-                    viewModel = viewModel,
-                    current = current,
-                    preferredSubtitleLang = settingsState.credentials.preferredSubtitleLang,
-                    onLaunchVoice = ::launchVoice,
-                    renderPlayer = renderPlayer
-                )
+                    is HubRoute.Player -> Unit
+                }
             }
         }
 
@@ -413,7 +451,17 @@ private fun HomeRouteHost(
         onToggleWatchlist = onToggleWatchlistMeta,
         onRemoveContinueWatching = viewModel::removeFromContinueWatching,
         onMarkWatched = viewModel::markAsWatched,
-        onRefresh = viewModel::refreshHome
+        onRefresh = viewModel::refreshHome,
+        onWarmHomeItem = { meta ->
+            val cwEntry = viewModel.homeState.value.continueWatching.firstOrNull {
+                it.tmdbId == meta.tmdbId && it.mediaType.equals(meta.mediaType, ignoreCase = true)
+            }
+            viewModel.warmDetailReadOnly(
+                meta = meta,
+                season = cwEntry?.season,
+                episode = cwEntry?.episode
+            )
+        }
     )
 }
 

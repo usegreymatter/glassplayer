@@ -1,0 +1,39 @@
+# GlassPlayer ART Baseline Profile (HRF)
+# Pre-compiles cold-start, Hub navigation/first-scroll, HUD, and playback engine hot paths.
+
+# Application & Activity startup
+Lcom/glassplayer/tv/GlassPlayerApp;
+HSPLcom/glassplayer/tv/GlassPlayerApp;->**(**)**
+Lcom/glassplayer/tv/MainActivity;
+HSPLcom/glassplayer/tv/MainActivity;->**(**)**
+HSPLcom/glassplayer/tv/MainActivity$**;->**(**)**
+
+# Shared Hub HTTP pool & ViewModel
+Lcom/glassplayer/tv/hub/data/HubHttpClient;
+HSPLcom/glassplayer/tv/hub/data/HubHttpClient;->**(**)**
+Lcom/glassplayer/tv/hub/ui/HubViewModel;
+HSPLcom/glassplayer/tv/hub/ui/HubViewModel;->**(**)**
+
+# Hub Navigation, Theme, Home & Spatial Cinema Stage first-scroll
+Lcom/glassplayer/tv/hub/ui/GlassHubNavHostKt;
+HSPLcom/glassplayer/tv/hub/ui/GlassHubNavHostKt;->**(**)**
+HSPLcom/glassplayer/tv/hub/ui/GlassHubNavHostKt$**;->**(**)**
+Lcom/glassplayer/tv/hub/ui/HubThemeKt;
+HSPLcom/glassplayer/tv/hub/ui/HubThemeKt;->**(**)**
+Lcom/glassplayer/tv/hub/ui/HubHomeScreenKt;
+HSPLcom/glassplayer/tv/hub/ui/HubHomeScreenKt;->**(**)**
+HSPLcom/glassplayer/tv/hub/ui/HubHomeScreenKt$**;->**(**)**
+Lcom/glassplayer/tv/hub/ui/SpatialCinemaStageHomeKt;
+HSPLcom/glassplayer/tv/hub/ui/SpatialCinemaStageHomeKt;->**(**)**
+HSPLcom/glassplayer/tv/hub/ui/SpatialCinemaStageHomeKt$**;->**(**)**
+
+# Player HUD & Dual Playback Engines
+Lcom/glassplayer/tv/MinimalGlassOverlayKt;
+HSPLcom/glassplayer/tv/MinimalGlassOverlayKt;->**(**)**
+HSPLcom/glassplayer/tv/MinimalGlassOverlayKt$**;->**(**)**
+Lcom/glassplayer/tv/Media3Engine;
+HSPLcom/glassplayer/tv/Media3Engine;->**(**)**
+HSPLcom/glassplayer/tv/Media3Engine$**;->**(**)**
+Lcom/glassplayer/tv/MpvEngine;
+HSPLcom/glassplayer/tv/MpvEngine;->**(**)**
+HSPLcom/glassplayer/tv/MpvEngine$**;->**(**)**

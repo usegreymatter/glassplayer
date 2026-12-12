@@ -24,6 +24,13 @@ class GlassPlayerApp : Application(), SingletonImageLoader.Factory {
     override fun onCreate() {
         super.onCreate()
         HubHttpClient.init(this)
+        Thread(
+            { HubHttpClient.preconnectCoreHosts() },
+            "glassplayer-preconnect"
+        ).apply {
+            isDaemon = true
+            start()
+        }
     }
 
     override fun newImageLoader(context: PlatformContext): ImageLoader {

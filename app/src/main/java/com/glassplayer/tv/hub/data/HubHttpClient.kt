@@ -2,10 +2,15 @@ package com.glassplayer.tv.hub.data
 
 import android.content.Context
 import okhttp3.Cache
+import okhttp3.Call
+import okhttp3.Callback
 import okhttp3.ConnectionPool
 import okhttp3.OkHttpClient
 import okhttp3.Protocol
+import okhttp3.Request
+import okhttp3.Response
 import java.io.File
+import java.io.IOException
 import java.util.concurrent.TimeUnit
 
 /**
@@ -58,6 +63,41 @@ object HubHttpClient {
 
     /** Convenience overload for Android [Context]. */
     fun init(context: Context): OkHttpClient = init(context.applicationContext.cacheDir)
+
+    internal val CORE_PRECONNECT_HOSTS: List<String> = listOf(
+        "https://api.themoviedb.org",
+        "https://api.real-debrid.com"
+    )
+
+    /**
+     * Fires non-blocking, lightweight `HEAD` probes to warm DNS + TLS/HTTP2 sockets in the shared
+     * [ConnectionPool] at cold launch. Offline/network errors are silently swallowed.
+     */
+    fun preconnectCoreHosts() {
+        runCatching {
+            val probeClient = _shared.newBuilder()
+                .cache(null)
+                .connectTimeout(2, TimeUnit.SECONDS)
+                .readTimeout(2, TimeUnit.SECONDS)
+                .callTimeout(2, TimeUnit.SECONDS)
+                .retryOnConnectionFailure(false)
+                .build()
+            for (host in CORE_PRECONNECT_HOSTS) {
+                runCatching {
+                    val request = Request.Builder()
+                        .url(host)
+                        .head()
+                        .build()
+                    probeClient.newCall(request).enqueue(object : Callback {
+                        override fun onFailure(call: Call, e: IOException) = Unit
+                        override fun onResponse(call: Call, response: Response) {
+                            runCatching { response.close() }
+                        }
+                    })
+                }
+            }
+        }
+    }
 
     private fun buildBaseClient(): OkHttpClient = OkHttpClient.Builder()
         .protocols(listOf(Protocol.HTTP_2, Protocol.HTTP_1_1))

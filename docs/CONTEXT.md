@@ -25,21 +25,22 @@ flowchart LR
 ## Repository Layout
 
 ```text
+app/src/main/baseline-prof.txt         # ART AOT Baseline Profile (HRF) for cold-start, Hub scroll, HUD, engines
 app/src/main/java/com/glassplayer/tv/
-├── GlassPlayerApp.kt              # Coil 3 bounded memory/disk caches
+├── GlassPlayerApp.kt              # Coil 3 bounded caches + background daemon TLS/DNS preconnect (TMDB/RD)
 ├── MainActivity.kt                # Entry point, external player, PiP, 24Hz, engine lifecycle
 ├── PlayerRuntimeEffects.kt        # Auto-audio/subtitle track selection, Family Skip runner, launch overlay
 ├── PlayerEngine.kt                # Engine interface, PlayerUiState, EngineHandoff, SkipSegment
-├── Media3Engine.kt                # Primary 4K HDR10/HDR10+ ExoPlayer engine
-├── MpvEngine.kt                   # Fallback libmpv engine (process-wide MPVLib singleton)
+├── Media3Engine.kt                # Primary 4K HDR10/HDR10+ ExoPlayer engine (500ms start, 12s/6s RAM-safe back-buffer)
+├── MpvEngine.kt                   # Fallback libmpv engine (0.4s cache-pause-wait, 24MiB/16MiB back-buffer, MPVLib singleton)
 ├── AudioSyncHelper.kt             # Audio route detection & 2-tap lip-sync calibration
 ├── DialogueBoostAudioProcessor.kt # Media3 PCM +6 dB dialogue boost
 ├── MkvProbe.kt                    # Ranged-HTTP EBML MKV chapter/title prober
-├── MinimalGlassOverlay.kt         # Player HUD, scrubbing, touch gestures, Soft-HDR subs, TV safe area
+├── MinimalGlassOverlay.kt         # Player HUD, scrubbing, touch gestures + touchscreen haptics, Soft-HDR subs, TV safe area
 ├── PlayerSheets.kt                # Modular player sheets (Subtitles, Audio Sync, Sources, Chapters, Cast, Settings)
 ├── PlayerPrefs.kt                 # SharedPreferences for playback, subs, family skip, UI
 ├── hub/data/                      # Network clients, stores, ranker, SharedFormatters, LAN server + LanConfigHtmlPages, updater
-├── hub/ui/                        # Compose TV/Mobile screens (+ HubDetailSections, HubSettingsPlaybackPane), Spatial Stage, HubTheme, modular HubViewModel (+ Playback/VoiceAndAi/SocialAndOps)
+├── hub/ui/                        # Compose TV/Mobile screens (800ms read-only CW warmup, One-Sheet-of-Glass transitions), Spatial Stage, HubTheme, modular HubViewModel
 └── hub/voice/                     # Local + OpenAI voice commands, VAD, SceneJumpResolver
 app/src/test/java/com/glassplayer/tv/  # Pure-JVM JUnit 4 unit & red-team invariant tests
 ```
