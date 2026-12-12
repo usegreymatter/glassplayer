@@ -106,7 +106,7 @@ object StreamRanker {
         "(?i)(?:\\[?(?:RD|AD|PM|TB|DL|EN)\\+\\]?|⚡|\\bcached\\b|\\binstant\\b)"
     )
     private val EXPLICIT_UNCACHED_PROXY_REGEX = Regex(
-        "(?i)(?:⏳|⬇\\uFE0F?|📥|☁\\uFE0F?|❌|🔴|🔎|\\b(?:rd|ad|tb|pm)[\\s_-]+download\\b|\\buncached\\b|\\bnot[\\s_-]+cached\\b|\\bdownload[\\s_-]+to[\\s_-]+debrid\\b|\\[dl\\])"
+        "(?i)(?:⏳|⬇\\uFE0F?|📥|☁\\uFE0F?|❌|🔴|🔎|⚪|🟡|🟠|❓|🐢|💤|🔄|\\b(?:rd|ad|tb|pm)[\\s_-]+download\\b|\\buncached\\b|\\bnot[\\s_-]+cached\\b|\\bnot[\\s_-]+ready\\b|\\bdownload[\\s_-]+in[\\s_-]+progress\\b|\\bdownload[\\s_-]+to[\\s_-]+debrid\\b|\\bqueued\\b|\\[dl\\])"
     )
     private val EXPLICIT_CACHED_MARKER_REGEX = Regex(
         "(?i)(?:⚡|(?<![a-z0-9])(?:rd|ad|tb|pm)\\+|(?<!not[\\s_-])\\bcached\\b)"

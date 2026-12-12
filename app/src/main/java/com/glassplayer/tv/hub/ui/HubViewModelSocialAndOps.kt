@@ -518,6 +518,79 @@ internal fun HubViewModel.dismissTorrentDetailsImpl() {
     }
 }
 
+private const val CLOUD_META_LOOKUP_TIMEOUT_MS = 2_000L
+
+/**
+ * Resolves TMDB metadata + saved Continue Watching position for a Debrid Cloud torrent file
+ * (bounded to 2s, fail-open to raw filename if no TMDB match exists) so cloud playback shows
+ * the clean official title and saves/resumes in Continue Watching.
+ */
+private suspend fun HubViewModel.buildCloudPlaybackSession(
+    directUrl: String,
+    primaryFilename: String,
+    fallbackFilename: String? = null
+): HubPlaybackSession {
+    val primaryParsed = parseReleaseFilename(primaryFilename)
+    val fallbackParsed = fallbackFilename?.takeIf { it.isNotBlank() && it != primaryFilename }
+        ?.let { parseReleaseFilename(it) }
+    val effectiveTitle = primaryParsed.title.takeIf { it.length >= 2 }
+        ?: fallbackParsed?.title?.takeIf { it.length >= 2 }
+        ?: primaryFilename
+    val effectiveParsed = primaryParsed.copy(
+        title = effectiveTitle,
+        year = primaryParsed.year ?: fallbackParsed?.year,
+        season = primaryParsed.season ?: fallbackParsed?.season,
+        episode = primaryParsed.episode ?: fallbackParsed?.episode
+    )
+
+    val matchedMeta = if (effectiveParsed.title.length >= 2) {
+        withTimeoutOrNull(CLOUD_META_LOOKUP_TIMEOUT_MS) {
+            withContext(Dispatchers.IO) {
+                val results = runCatching { tmdbClient.searchMulti(effectiveParsed.title) }
+                    .getOrDefault(emptyList())
+                selectBestCloudTmdbMatch(effectiveParsed, results)
+            }
+        }
+    } else {
+        null
+    }
+
+    if (matchedMeta == null) {
+        return HubPlaybackSession(
+            request = MediaRequest(
+                url = directUrl,
+                title = effectiveParsed.title.ifBlank { primaryFilename }
+            )
+        )
+    }
+
+    val season = if (matchedMeta.isTv) effectiveParsed.season else null
+    val episode = if (matchedMeta.isTv) effectiveParsed.episode else null
+    val savedEntry = withContext(Dispatchers.IO) {
+        watchProgressStore.getEntry(matchedMeta.tmdbId, matchedMeta.mediaType, season, episode)
+    }
+    val startPosMs = if (savedEntry != null && !savedEntry.isCompleted && savedEntry.positionMs > 5_000L) {
+        savedEntry.positionMs
+    } else {
+        0L
+    }
+    val displayTitle = if (matchedMeta.isTv && season != null && episode != null) {
+        "${matchedMeta.title} · S${season.toString().padStart(2, '0')}E${episode.toString().padStart(2, '0')}"
+    } else {
+        matchedMeta.title
+    }
+    return HubPlaybackSession(
+        request = MediaRequest(
+            url = directUrl,
+            title = displayTitle
+        ),
+        meta = matchedMeta,
+        season = season,
+        episode = episode,
+        startPosMs = startPosMs
+    )
+}
+
 internal fun HubViewModel.playTorrentFileImpl(torrent: RdTorrent, file: RdTorrentFile, details: RdTorrentDetails) {
     resolveJob?.cancel()
     resolveJob = scope.launch {
@@ -531,11 +604,10 @@ internal fun HubViewModel.playTorrentFileImpl(torrent: RdTorrent, file: RdTorren
             }
             val directUrl = activeDebridProvider.unrestrictDirectLink(hosterLink).getOrThrow()
             val displayName = file.path.substringAfterLast('/').ifBlank { torrent.filename }
-            val session = HubPlaybackSession(
-                request = MediaRequest(
-                    url = directUrl,
-                    title = displayName
-                )
+            val session = buildCloudPlaybackSession(
+                directUrl = directUrl,
+                primaryFilename = displayName,
+                fallbackFilename = torrent.filename
             )
             _cloudState.update {
                 it.copy(
@@ -590,11 +662,10 @@ internal fun HubViewModel.playRdTorrentImpl(torrent: RdTorrent) {
                     ?: throw IllegalStateException("Torrent has no downloadable links yet (${details.status}).")
             }
             val directUrl = activeDebridProvider.unrestrictDirectLink(firstLink).getOrThrow()
-            val session = HubPlaybackSession(
-                request = MediaRequest(
-                    url = directUrl,
-                    title = title
-                )
+            val session = buildCloudPlaybackSession(
+                directUrl = directUrl,
+                primaryFilename = title,
+                fallbackFilename = torrent.filename
             )
             _cloudState.update { it.copy(resolvingTorrentId = null) }
             navigateTo(HubRoute.Player(session))

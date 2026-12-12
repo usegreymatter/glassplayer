@@ -21,7 +21,7 @@ private const val WARMED_STREAM_TTL_MS = 4L * 60L * 1000L // 4 minutes
 private const val PLAY_FOCUS_DWELL_MS = 800L
 private const val HOME_CACHE_LOOKUP_TIMEOUT_MS = 1_500L
 private const val LOCAL_CACHE_SOURCE_LABEL = "Local Cache"
-private const val MAX_PLACEHOLDER_AUTO_SKIPS = 2
+private const val MAX_PLACEHOLDER_AUTO_SKIPS = 5
 
 private fun warmMediaKey(meta: MediaItemMeta, season: Int?, episode: Int?): String =
     "${meta.mediaType}:${meta.tmdbId}:${season ?: 0}:${episode ?: 0}"

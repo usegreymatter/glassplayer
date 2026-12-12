@@ -228,7 +228,12 @@ fun formatStreamHeadline(ranked: RankedStream, tvSupportsDv: Boolean): Pair<Stri
     }
 
     val qualityPrefix = listOfNotNull(resLabel, hdrLabel).joinToString(" ").ifBlank { "HD" }
-    val speedLabel = if (!stream.directUrl.isNullOrBlank() || ranked.score >= 50) "Instant" else "Stream"
+    val isUncachedProxy = StreamRanker.isExplicitlyUncachedProxy(stream)
+    val speedLabel = when {
+        isUncachedProxy -> "Caching"
+        !stream.directUrl.isNullOrBlank() || ranked.score >= 50 -> "Instant"
+        else -> "Stream"
+    }
 
     val compatibilityNote = when {
         !tvSupportsDv && hdrRaw == "HDR10+" -> "Best for Samsung"
@@ -316,4 +321,43 @@ fun matchMediaItemsInCloud(
         }
     }
     return matched
+}
+
+/**
+ * Picks the best TMDB search candidate for a Debrid Cloud torrent filename so cloud playback
+ * gets the clean official title, artwork, auto-subtitles, and Continue Watching resume tracking.
+ */
+fun selectBestCloudTmdbMatch(
+    parsed: ParsedReleaseFilename,
+    candidates: List<MediaItemMeta>
+): MediaItemMeta? {
+    if (candidates.isEmpty()) return null
+    val expectsTv = parsed.season != null || parsed.episode != null
+    val normQuery = normalizeTitleForCloudMatch(parsed.title)
+
+    return candidates.withIndex().maxByOrNull { (idx, item) ->
+        var score = (20 - idx).coerceAtLeast(0)
+        val typeMatches = if (expectsTv) item.isTv else item.isMovie
+        if (typeMatches) score += 50 else score -= 25
+
+        if (parsed.year != null && item.year != null) {
+            val diff = kotlin.math.abs(parsed.year - item.year)
+            score += when {
+                diff == 0 -> 40
+                diff == 1 -> 20
+                diff >= 3 -> -35
+                else -> 0
+            }
+        }
+
+        if (normQuery.isNotEmpty()) {
+            val normItem = normalizeTitleForCloudMatch(item.title)
+            if (normItem == normQuery) {
+                score += 35
+            } else if (normItem.isNotEmpty() && (normItem.contains(normQuery) || normQuery.contains(normItem))) {
+                score += 15
+            }
+        }
+        score
+    }?.value
 }

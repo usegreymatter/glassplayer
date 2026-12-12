@@ -88,16 +88,24 @@ class TorBoxClient(
                     lastFailure = "TorBox skipped uncached proxy stream ${index + 1}."
                     continue
                 }
-                return@withContext ResolvedStreamResult(
-                    rankedStream = ranked,
-                    unrestrictedLink = RdUnrestrictedLink(
-                        id = "torbox_direct_$index",
-                        filename = stream.filename ?: stream.title,
-                        fileSize = stream.sizeBytes ?: 0L,
-                        downloadUrl = stream.directUrl
-                    ),
-                    torrentId = null
-                )
+                when (val probe = DirectStreamProber.probeDirectStream(stream.directUrl)) {
+                    is DirectStreamProber.ProbeResult.Ready -> {
+                        return@withContext ResolvedStreamResult(
+                            rankedStream = ranked,
+                            unrestrictedLink = RdUnrestrictedLink(
+                                id = "torbox_direct_$index",
+                                filename = stream.filename ?: stream.title,
+                                fileSize = stream.sizeBytes ?: 0L,
+                                downloadUrl = probe.resolvedUrl
+                            ),
+                            torrentId = null
+                        )
+                    }
+                    is DirectStreamProber.ProbeResult.UncachedPlaceholder -> {
+                        lastFailure = "TorBox skipped caching stream ${index + 1} (${probe.reason})."
+                        continue
+                    }
+                }
             }
 
             val normalizedHash = stream.infoHash.trim().lowercase()

@@ -508,15 +508,23 @@ class RealDebridClient(
         for ((index, ranked) in candidates.withIndex()) {
             val stream = ranked.stream
             if (!stream.directUrl.isNullOrBlank() && !StreamRanker.isExplicitlyUncachedProxy(stream)) {
-                return@withContext ResolvedStreamResult(
-                    rankedStream = ranked,
-                    unrestrictedLink = RdUnrestrictedLink(
-                        id = "direct_${index}",
-                        filename = stream.filename ?: stream.title,
-                        downloadUrl = stream.directUrl
-                    ),
-                    torrentId = null
-                )
+                when (val probe = DirectStreamProber.probeDirectStream(stream.directUrl)) {
+                    is DirectStreamProber.ProbeResult.Ready -> {
+                        return@withContext ResolvedStreamResult(
+                            rankedStream = ranked,
+                            unrestrictedLink = RdUnrestrictedLink(
+                                id = "direct_${index}",
+                                filename = stream.filename ?: stream.title,
+                                downloadUrl = probe.resolvedUrl
+                            ),
+                            torrentId = null
+                        )
+                    }
+                    is DirectStreamProber.ProbeResult.UncachedPlaceholder -> {
+                        lastFailure = "Stream ${index + 1} is still caching (${probe.reason})."
+                        if (stream.infoHash.isBlank()) continue
+                    }
+                }
             }
             if (stream.infoHash.isBlank()) {
                 if (StreamRanker.isExplicitlyUncachedProxy(stream)) {
