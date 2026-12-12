@@ -95,9 +95,10 @@ enum class HubHomeLayout(val key: String, val label: String) {
 
     companion object {
         fun fromKey(key: String?): HubHomeLayout = when (key?.trim()?.lowercase()) {
+            "left_rail", "rail", "sidebar" -> LEFT_RAIL
             "top_bar", "topbar", "classic" -> TOP_BAR
             "spatial_stage", "spatial", "stage", "cinema_stage" -> SPATIAL_STAGE
-            else -> LEFT_RAIL
+            else -> SPATIAL_STAGE
         }
     }
 }
@@ -118,7 +119,7 @@ data class HubThemePalette(
 )
 
 val LocalHubThemeMode = staticCompositionLocalOf { HubThemeMode.PURE_OLED }
-val LocalHubHomeLayout = staticCompositionLocalOf { HubHomeLayout.LEFT_RAIL }
+val LocalHubHomeLayout = staticCompositionLocalOf { HubHomeLayout.SPATIAL_STAGE }
 
 fun hubThemePalette(mode: HubThemeMode): HubThemePalette = when (mode) {
     HubThemeMode.PURE_OLED -> HubThemePalette(

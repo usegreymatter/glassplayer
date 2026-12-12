@@ -350,6 +350,8 @@ internal fun BoxScope.SpatialCinemaStageHome(
 
         // Visible Deck Tabs directly above the single bottom carousel
         if (availableDecks.isNotEmpty() && resolvedActiveDeck != null) {
+            val dockFill = if (palette.isLight) Color(0xCCFFFFFF) else Color(0x8C10141D)
+            val dockBorder = if (palette.isLight) Color.Black.copy(alpha = 0.10f) else Color.White.copy(alpha = 0.16f)
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -358,8 +360,13 @@ internal fun BoxScope.SpatialCinemaStageHome(
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
                 Row(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(999.dp))
+                        .background(dockFill)
+                        .border(1.dp, dockBorder, RoundedCornerShape(999.dp))
+                        .padding(horizontal = 10.dp, vertical = 4.dp),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(20.dp)
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
                     availableDecks.forEach { deck ->
                         SpatialDeckTab(
@@ -626,7 +633,7 @@ private fun BoxScope.SpatialStageBackdropLayer(
     }
 
     // Movie-Matched Ambient Color Glow behind the Hero (0ms GPU radial gradient, zero Modifier.blur())
-    val glowAlpha = if (isLight) 0.12f else 0.18f
+    val glowAlpha = if (isLight) 0.14f else 0.24f
     Box(
         modifier = Modifier
             .fillMaxSize()
@@ -661,17 +668,17 @@ private fun BoxScope.SpatialStageBackdropLayer(
             )
     )
 
-    // Bottom-up 5-stop cubic scrim anchoring the Deck Tabs & Bottom Carousel cleanly
+    // Bottom-up 5-stop cubic scrim anchoring the Deck Tabs & Bottom Carousel cleanly while letting top 65% breathe
     Box(
         modifier = Modifier
             .fillMaxSize()
             .background(
                 Brush.verticalGradient(
                     0.0f to Color.Transparent,
-                    0.34f to canvasColor.copy(alpha = if (isLight) 0.18f else 0.12f),
-                    0.56f to canvasColor.copy(alpha = if (isLight) 0.58f else 0.48f),
-                    0.78f to canvasColor.copy(alpha = if (isLight) 0.88f else 0.84f),
-                    1.0f to canvasColor.copy(alpha = 0.98f)
+                    0.42f to canvasColor.copy(alpha = if (isLight) 0.14f else 0.08f),
+                    0.62f to canvasColor.copy(alpha = if (isLight) 0.52f else 0.44f),
+                    0.82f to canvasColor.copy(alpha = if (isLight) 0.86f else 0.82f),
+                    1.0f to canvasColor.copy(alpha = 0.96f)
                 )
             )
     )
@@ -836,10 +843,10 @@ private fun SpatialHeroInfo(
         HubTitleLogoOrText(
             title = meta.title,
             logoUrl = if (meta.logoPath != null) meta.logoUrl("w300") else null,
-            maxWidth = 400.dp,
-            maxHeight = 76.dp,
-            fallbackFontSize = 36.sp,
-            fallbackLineHeight = 40.sp
+            maxWidth = 440.dp,
+            maxHeight = 88.dp,
+            fallbackFontSize = 44.sp,
+            fallbackLineHeight = 48.sp
         )
         if (metaLine.isNotBlank()) {
             Spacer(modifier = Modifier.height(6.dp))

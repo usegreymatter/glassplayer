@@ -68,8 +68,9 @@ class MinimalistThemeAndLayoutTest {
     }
 
     @Test
-    fun homeLayout_defaultsToLeftRailAndSupportsTopBar() {
-        assertEquals(HubHomeLayout.LEFT_RAIL, HubHomeLayout.fromKey(null))
+    fun homeLayout_defaultsToSpatialStageAndSupportsAllLayouts() {
+        assertEquals(HubHomeLayout.SPATIAL_STAGE, HubHomeLayout.fromKey(null))
+        assertEquals(HubHomeLayout.SPATIAL_STAGE, HubHomeLayout.fromKey("spatial_stage"))
         assertEquals(HubHomeLayout.LEFT_RAIL, HubHomeLayout.fromKey("left_rail"))
         assertEquals(HubHomeLayout.TOP_BAR, HubHomeLayout.fromKey("top_bar"))
         assertEquals(HubHomeLayout.TOP_BAR, HubHomeLayout.fromKey("classic"))

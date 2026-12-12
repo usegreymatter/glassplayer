@@ -362,7 +362,7 @@ data class HubCredentials(
     val preferredAudioLang: String = "en",
     val alwaysChooseSource: Boolean = false,
     val themeMode: String = "oled",
-    val homeLayout: String = "left_rail",
+    val homeLayout: String = "spatial_stage",
     val ambientScreensaverEnabled: Boolean = true,
     val smartLightsWebhookUrl: String = "",
     val watchPartyRelayUrl: String = "",

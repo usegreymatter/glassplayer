@@ -144,11 +144,24 @@ class SecureKeyStore(context: Context) : CredentialStore {
             ?.lowercase()
             ?.takeIf { it.isNotEmpty() }
             ?: DEFAULT_THEME_MODE
-        val homeLayout = prefs.getString(KEY_HOME_LAYOUT, DEFAULT_HOME_LAYOUT)
+        val rawHomeLayout = prefs.getString(KEY_HOME_LAYOUT, null)
             ?.trim()
             ?.lowercase()
             ?.takeIf { it.isNotEmpty() }
-            ?: DEFAULT_HOME_LAYOUT
+        val homeLayout = if (!prefs.getBoolean(KEY_MIGRATED_SPATIAL_V75, false)) {
+            val migrated = if (rawHomeLayout == null || rawHomeLayout == "left_rail") {
+                DEFAULT_HOME_LAYOUT
+            } else {
+                rawHomeLayout
+            }
+            prefs.edit()
+                .putBoolean(KEY_MIGRATED_SPATIAL_V75, true)
+                .putString(KEY_HOME_LAYOUT, migrated)
+                .apply()
+            migrated
+        } else {
+            rawHomeLayout ?: DEFAULT_HOME_LAYOUT
+        }
         val ambientScreensaver = prefs.getBoolean(KEY_AMBIENT_SCREENSAVER, true)
         val smartLightsWebhook = SmartHomeWebhook.normalizeUrl(
             prefs.getString(KEY_SMART_LIGHTS_WEBHOOK, "").orEmpty()
@@ -620,7 +633,7 @@ class SecureKeyStore(context: Context) : CredentialStore {
         private const val DEFAULT_SUB_LANG = "en"
         private const val DEFAULT_AUDIO_LANG = "en"
         private const val DEFAULT_THEME_MODE = "oled"
-        private const val DEFAULT_HOME_LAYOUT = "left_rail"
+        private const val DEFAULT_HOME_LAYOUT = "spatial_stage"
         private const val DEFAULT_HDR_MODE = "auto"
         private const val DEFAULT_CINEMA_CLARITY = "subtle"
         private const val MAX_TOKEN_TTL_SEC = 365L * 24L * 3600L
@@ -650,6 +663,7 @@ class SecureKeyStore(context: Context) : CredentialStore {
         private const val KEY_ALWAYS_CHOOSE_SOURCE = "always_choose_source"
         private const val KEY_THEME_MODE = "theme_mode"
         private const val KEY_HOME_LAYOUT = "home_layout"
+        private const val KEY_MIGRATED_SPATIAL_V75 = "migrated_spatial_stage_v75"
         private const val KEY_AMBIENT_SCREENSAVER = "ambient_screensaver_enabled"
         private const val KEY_SMART_LIGHTS_WEBHOOK = "smart_lights_webhook_url"
         private const val KEY_WATCH_PARTY_RELAY = "watch_party_relay_url"
