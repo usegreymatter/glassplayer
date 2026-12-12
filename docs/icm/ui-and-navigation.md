@@ -8,7 +8,7 @@ Covers `app/src/main/java/com/glassplayer/tv/hub/ui/*` and `app/src/main/java/co
 
 | Screen | Role |
 |---|---|
-| `HubHomeScreen.kt` | Home hub supporting 3 layouts: **Spatial Cinema Stage** (`SpatialCinemaStageHome` — full-screen backdrop, ambient glow, top-right capsule, deck tabs for Continue Watching / My Library / Trending Movies / Trending Shows), **Left Icon Rail**, and **Top Bar**. |
+| `HubHomeScreen.kt` + `SpatialCinemaStageHome.kt` | Home hub supporting 3 layouts: **Spatial Cinema Stage** (`SpatialCinemaStageHome.kt` — full-screen backdrop, ambient glow, top-right capsule, deck tabs for Continue Watching / My Library / Trending Movies / Trending Shows), **Left Icon Rail**, and **Top Bar** (`HubHomeScreen.kt`). |
 | `HubSearchScreen.kt` | Unified search with pinned **All / Movies / TV** segmented control, **Genres** & **Services** (`GENRES` / `SERVICES`) browsing toggle, live result count, and voice search integration. |
 | `HubDetailScreen.kt` | Movie/series detail with transparent logo hero, Smart Play, Sources sheet, Season/Episode selector, Quality Radar, Not Interested hide, and X-Ray Cast. |
 | `HubSettingsScreen.kt` | Categorized settings panes (`PlaybackAppPane`, Services & Addons, Themes & Layout, Backup/Restore, Auto-Updater) with 0ms optimistic `PlayerPrefs` toggles (Auto Subtitles, Family Safe Mode, Panic Skip, 24Hz Frame Rate, TV Safe Margin). |
@@ -42,4 +42,4 @@ Defined in `HubTheme.kt` (`screenWidthDp < 600` -> `isCompactPhone = true`):
 
 1. **0-Byte Scroll Rule:** Moving D-pad focus or scrolling across rails, grids, or Spatial Stage cards in `HubHomeScreen` / `PosterGridScreen` MUST NEVER trigger TMDB or scraper network requests. Hero previews use already-loaded `MediaItemMeta` (`w780` backdrops, `w300` logos) served through bounded Coil 3 caches.
 2. **D-Pad Focus Stability:** Use stable `key` and `contentType` lambdas on `LazyRow` / `LazyColumn` / `LazyVerticalGrid` (e.g., `spatial_cw_${it.storageKey}`), preserve focus restoration when returning from Detail/Player, and avoid stealing focus on background state updates.
-3. **TV Safe Area:** Respect `PlayerPrefs.tvSafeAreaDp` (`0 / 16 / 28 dp`) for overscan-prone TVs without clipping focus rings.
+3. **TV Safe Area:** `GlassHubNavHost.kt` observes `PlayerPrefs.tvSafeAreaDp` (`0 / 16 / 28 dp`) live via `SharedPreferences.OnSharedPreferenceChangeListener` and applies outer canvas-backed padding on non-compact TV hubs without clipping focus rings.

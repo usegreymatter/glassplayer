@@ -1,6 +1,6 @@
 # ICM Domain: Playback Engines & Player HUD
 
-Covers `PlayerEngine.kt`, `Media3Engine.kt`, `MpvEngine.kt`, `AudioSyncHelper.kt`, `DialogueBoostAudioProcessor.kt`, `MkvProbe.kt`, `MainActivity.kt`, and `MinimalGlassOverlay.kt`.
+Covers `PlayerEngine.kt`, `Media3Engine.kt`, `MpvEngine.kt`, `AudioSyncHelper.kt`, `DialogueBoostAudioProcessor.kt`, `MkvProbe.kt`, `MainActivity.kt`, `PlayerRuntimeEffects.kt`, `MinimalGlassOverlay.kt`, and `PlayerSheets.kt`.
 
 ---
 
@@ -14,7 +14,7 @@ Covers `PlayerEngine.kt`, `Media3Engine.kt`, `MpvEngine.kt`, `AudioSyncHelper.kt
 
 ---
 
-## 2. Activity Lifecycle, PiP, 24Hz & Runners (`MainActivity.kt`)
+## 2. Activity Lifecycle, PiP, 24Hz & Runners (`MainActivity.kt`, `PlayerRuntimeEffects.kt`)
 
 - **External Player Mode:** Registers for `video/*` `ACTION_VIEW` intents; resumes from passed position and returns `position`, `duration`, and `end_by` on exit.
 - **Picture-in-Picture (PiP):** `AndroidManifest.xml` declares `android:supportsPictureInPicture="true"` and full `configChanges` (`orientation|screenSize|smallestScreenSize|screenLayout|keyboard|keyboardHidden|navigation|uiMode`) so rotation or PiP transitions never destroy playback.
@@ -22,12 +22,17 @@ Covers `PlayerEngine.kt`, `Media3Engine.kt`, `MpvEngine.kt`, `AudioSyncHelper.kt
   - `onPause()` skips pausing when entering PiP; `onStop()` pauses if PiP is dismissed.
   - Passes `isInPictureInPicture = isInPipMode` into `MinimalGlassOverlay`, which early-returns to hide all chrome.
 - **24Hz Cinema Auto Frame-Rate Matching (API 30+):** When `prefs.autoFrameRateMatch` is enabled and `videoFrameRate`/`fps > 0f`, calls `surface.setFrameRate(fps, Surface.FRAME_RATE_COMPATIBILITY_FIXED_SOURCE)` in `runCatching` and resets on disable/dispose.
-- **Auto-Configured Subtitles:** Reads `prefs.preferredSubtitleLanguage` (`"off"` keeps subs disabled). Matches embedded `subtitleTracks` by language aliases (`en`/`ar`/`es`/`fr`/`de`/`tr`/`hi`) first; if absent and `prefs.autoDownloadSubtitles` is true, calls `hubViewModel.autoFetchPreferredSubtitle(session, prefLang)`. Manual track picks persist back to `prefs.preferredSubtitleLanguage`.
-- **Live Family Skip & Profanity Mute Runner:** Parses external `.srt` profanity ranges via `FamilySkipEngine.parseSrtProfanityRanges(...)` when `prefs.familyMuteProfanity` is on, and loads EDL/JSON from `prefs.familySkipListUrl` when `prefs.familyAutoSkipExplicit` is on. On playback ticks: `SkipAction.SKIP` seeks to `range.endSec + 0.25`; `SkipAction.MUTE` mutes `STREAM_MUSIC` and restores automatically past `range.endSec` and on dispose.
+- **Auto-Configured Audio & Subtitles (`PlayerRuntimeEffects.kt`):**
+  - **Audio:** Reads `prefs.preferredAudioLanguage` (`"orig"` keeps the default audio track). When non-`"orig"`, matches embedded `audioTracks` via `matchAudioTrackForLanguage` (`en`/`eng`, `ar`/`ara`, `es`/`spa`, `fr`/`fre`/`fra`) and selects once per session; manual picks in `MainActivity.kt` persist back via `canonicalPreferredAudioLang`.
+  - **Subtitles:** Reads `prefs.preferredSubtitleLanguage` (`"off"` keeps subs disabled). Matches embedded `subtitleTracks` by language aliases (`en`/`ar`/`es`/`fr`/`de`/`tr`/`hi`) first; if absent and `prefs.autoDownloadSubtitles` is true, calls `hubViewModel.autoFetchPreferredSubtitle(session, prefLang)`. Manual track picks persist back to `prefs.preferredSubtitleLanguage`.
+- **Live Family Skip & Profanity Mute Runner (`PlayerRuntimeEffects.kt`):** Parses external `.srt` profanity ranges via `FamilySkipEngine.parseSrtProfanityRanges(...)` when `prefs.familyMuteProfanity` is on, and loads HTTPS-only, SSRF-validated EDL/JSON from `prefs.familySkipListUrl` (via `LanConfigServer.validateFamilySkipListUrl`) when `prefs.familyAutoSkipExplicit` is on. On playback ticks: `SkipAction.SKIP` seeks to `range.endSec + 0.25`; `SkipAction.MUTE` mutes `STREAM_MUSIC` and restores automatically past `range.endSec` and on dispose.
 
 ---
 
-## 3. Player HUD & Input (`MinimalGlassOverlay.kt`)
+## 3. Player HUD, Sheets & Input (`MinimalGlassOverlay.kt`, `PlayerSheets.kt`)
+
+- **Modular Sheets (`PlayerSheets.kt`):** Houses `TapToSyncSubtitlesModal` and `PlayerActiveSheetHost` dispatching to 8 focused sheets (Subtitles, Online Subtitles, Audio Sync, Sources, Chapters, Cast, Player Settings, Language Filter) plus shared `GlassSheetList`/`GlassSheetRow` primitives.
+- **TV Safe Area (`tvSafeAreaDp`):** `MinimalGlassOverlay` applies `Modifier.padding(tvSafeAreaDp.dp)` to the TV HUD chrome while keeping `ComposeSubtitles` full-screen outside the inset so bitmap PGS/VobSub coordinates remain aligned with the video surface.
 
 - **Progressive Hold-to-Scrub (TV D-pad, zero buffering storms):** Quick tap (`repeatCount == 0`) seeks `±10s`. Holding Left/Right accelerates preview steps (`1..4 -> 10s`, `5..10 -> 30s`, `11..18 -> 120s`, `19+ -> 300s`) with floating timestamp, signed delta, and chapter name, committing a **single** `onSeekAbsolute(...)` on `KeyUp` (with a 1.2s safety fallback).
 - **1-Tap Chapter Jump:** `KEYCODE_CHANNEL_UP`/`MEDIA_NEXT` and `KEYCODE_CHANNEL_DOWN`/`MEDIA_PREVIOUS` jump chapters with a toast showing the target chapter title.

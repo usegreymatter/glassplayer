@@ -1,5 +1,8 @@
 package com.glassplayer.tv.hub.data
 
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.runBlocking
 import org.json.JSONArray
 import org.json.JSONObject
@@ -7,11 +10,14 @@ import java.io.BufferedInputStream
 import java.io.ByteArrayOutputStream
 import java.io.OutputStream
 import java.net.Inet4Address
+import java.net.Inet6Address
+import java.net.InetAddress
 import java.net.InetSocketAddress
 import java.net.NetworkInterface
 import java.net.ServerSocket
 import java.net.Socket
 import java.net.SocketTimeoutException
+import java.net.URI
 import java.net.URLDecoder
 import java.nio.charset.StandardCharsets
 import java.security.MessageDigest
@@ -38,7 +44,9 @@ class LanConfigServer(
     private val onPickPlayOnTv: ((MediaItemMeta) -> Unit)? = null,
     private val watchPartyStatusProvider: (() -> WatchPartyState)? = null,
     private val onWatchPartyCommand: ((action: String, roomCode: String?) -> Result<String>)? = null,
-    private val requireSessionToken: Boolean = true
+    private val requireSessionToken: Boolean = true,
+    private val familySkipListUrlProvider: (() -> String)? = null,
+    private val onSaveFamilySkipListUrl: ((String) -> Unit)? = null
 ) {
     val sessionToken: String = run {
         val bytes = ByteArray(16)
@@ -59,6 +67,20 @@ class LanConfigServer(
     private var cachedLocalIps: Set<String> = emptySet()
     @Volatile
     private var cachedLocalIpsAtMs: Long = 0L
+    @Volatile
+    private var inMemoryFamilySkipListUrl: String = ""
+
+    private fun currentFamilySkipListUrl(): String {
+        val provider = familySkipListUrlProvider ?: sharedFamilySkipListUrlProvider
+        return runCatching { provider?.invoke() }.getOrNull()?.trim() ?: inMemoryFamilySkipListUrl
+    }
+
+    private fun saveFamilySkipListUrl(url: String) {
+        inMemoryFamilySkipListUrl = url
+        val writer = onSaveFamilySkipListUrl ?: sharedOnSaveFamilySkipListUrl
+        runCatching { writer?.invoke(url) }
+        _familySkipListUpdateTick.value = _familySkipListUpdateTick.value + 1L
+    }
 
     val isRunning: Boolean get() = running.get()
     val boundPort: Int get() = serverSocket?.localPort ?: port
@@ -311,6 +333,15 @@ class LanConfigServer(
                         if (params.containsKey("watch_party_relay")) {
                             keyStore.setWatchPartyRelayUrl(params["watch_party_relay"].orEmpty().trim())
                         }
+                        var invalidSkipListUrl = false
+                        if (params.containsKey("family_skip_list_url")) {
+                            val validatedSkipUrl = validateFamilySkipListUrl(params["family_skip_list_url"].orEmpty())
+                            if (validatedSkipUrl != null) {
+                                saveFamilySkipListUrl(validatedSkipUrl)
+                            } else {
+                                invalidSkipListUrl = true
+                            }
+                        }
                         val updated = keyStore.getCredentials()
                         onConfigSaved?.invoke(updated)
                         writeResponse(
@@ -318,7 +349,11 @@ class LanConfigServer(
                             200,
                             "OK",
                             "text/html; charset=utf-8",
-                            renderFormHtml(saved = true, invalidAddonCount = invalidAddonCount)
+                            renderFormHtml(
+                                saved = true,
+                                invalidAddonCount = invalidAddonCount,
+                                invalidSkipListUrl = invalidSkipListUrl
+                            )
                         )
                     }
                     method == "GET" && path == "/order" -> {
@@ -763,17 +798,26 @@ class LanConfigServer(
         </html>
     """.trimIndent()
 
-    private fun renderFormHtml(saved: Boolean, invalidAddonCount: Int = 0): String {
+    private fun renderFormHtml(
+        saved: Boolean,
+        invalidAddonCount: Int = 0,
+        invalidSkipListUrl: Boolean = false
+    ): String {
         val creds = keyStore.getCredentials()
         val scraperValue = escapeHtml(creds.scraperBaseUrls.joinToString("\n"))
         val homeCacheValue = escapeHtml(creds.homeCacheServerUrl)
         val smartLightsValue = escapeHtml(creds.smartLightsWebhookUrl)
         val watchPartyRelayValue = escapeHtml(creds.watchPartyRelayUrl)
+        val currentSkipListUrl = currentFamilySkipListUrl()
+        val familySkipListValue = escapeHtml(currentSkipListUrl)
+        val familySkipListStatus = if (currentSkipListUrl.isNotBlank()) "Connected" else "Not set"
         val regionValue = escapeHtml(creds.watchRegion)
         val currentSubLang = creds.preferredSubtitleLang.lowercase()
         val dvChecked = if (creds.tvSupportsDolbyVision) " checked" else ""
         val banner = if (saved) {
             when {
+                invalidSkipListUrl ->
+                    """<div class="banner err">Saved to GlassPlayer TV — Family Skip-List URL was rejected. Use a public https:// .edl or .json URL (or leave blank to clear).</div>"""
                 invalidAddonCount > 0 -> {
                     val plural = if (invalidAddonCount == 1) "URL was" else "URLs were"
                     """<div class="banner err">Saved to GlassPlayer TV — $invalidAddonCount invalid addon $plural skipped. Use a valid URL (e.g. https://addon.example.com).</div>"""
@@ -906,7 +950,7 @@ class LanConfigServer(
                   </details>
 
                   <details style="margin-top:10px;padding:12px;border-radius:12px;background:rgba(255,255,255,0.03);border:1px solid rgba(255,255,255,0.09);">
-                    <summary style="cursor:pointer;font-size:13px;font-weight:600;color:#c7d0dd;">Picture, Language &amp; Backup Key</summary>
+                    <summary style="cursor:pointer;font-size:13px;font-weight:600;color:#c7d0dd;">Picture, Language &amp; Family Safe Mode</summary>
 
                     <label>Preferred Subtitle Language</label>
                     <select name="preferred_sub_lang">
@@ -921,6 +965,10 @@ class LanConfigServer(
                       <input type="checkbox" id="tv_supports_dv" name="tv_supports_dv" value="1"$dvChecked>
                       <label for="tv_supports_dv">TV supports Dolby Vision (leave off for Samsung / HDR10+ / SDR TVs)</label>
                     </div>
+
+                    <label>Family Safe Mode Skip-List URL (.edl or .json) <span class="status">$familySkipListStatus</span></label>
+                    <input type="url" name="family_skip_list_url" value="$familySkipListValue" placeholder="https://example.com/movie.edl or .json (leave blank to clear)" autocomplete="off">
+                    <div class="field-hint">Public https:// URL only. Used when Auto-Skip Marked Explicit Scenes is enabled on your TV.</div>
 
                     <label>Backup Real-Debrid API Key <span class="status">${statusLabel(keyStore.getBackupRdApiKey())}</span></label>
                     <input type="password" name="rd_backup_api_key" placeholder="Optional failover key" autocomplete="off">
@@ -1804,9 +1852,164 @@ class LanConfigServer(
         private const val REQUEST_DEADLINE_MS = 5_000L
         private const val MAX_PICK_TITLES = 32
         private const val MAX_VOTERS_PER_TITLE = 16
+        private const val MAX_SKIP_LIST_URL_LENGTH = 2048
         private val PROTECTED_HTML_PATHS = setOf("/", "/index.html", "/order", "/play", "/remote", "/pick")
         private const val TOKEN_STRIP_SCRIPT =
             "<script>(function(){try{var u=new URL(window.location.href);if(u.searchParams.has('token')){u.searchParams.delete('token');window.history.replaceState({},'',u.pathname+(u.search?u.search:'')+u.hash);}}catch(e){}})();</script>"
+
+        @Volatile
+        private var sharedFamilySkipListUrlProvider: (() -> String)? = null
+
+        @Volatile
+        private var sharedOnSaveFamilySkipListUrl: ((String) -> Unit)? = null
+
+        private val _familySkipListUpdateTick = MutableStateFlow(0L)
+        val familySkipListUpdateTick: StateFlow<Long> = _familySkipListUpdateTick.asStateFlow()
+
+        fun bindFamilySkipListStorage(
+            reader: () -> String,
+            writer: (String) -> Unit
+        ) {
+            sharedFamilySkipListUrlProvider = reader
+            sharedOnSaveFamilySkipListUrl = writer
+        }
+
+        /**
+         * Validates a user-provided Family Safe Mode skip-list URL (.edl or .json).
+         * - Blank input returns "" (clears the saved URL).
+         * - Valid public `https://` URLs return the trimmed URL.
+         * - Any non-HTTPS scheme (`http://`, `file://`, `javascript:`, etc.), userinfo,
+         *   localhost, `.local`/`.internal`, or private/loopback/link-local/CGNAT/multicast IP
+         *   returns `null` to prevent SSRF.
+         */
+        fun validateFamilySkipListUrl(raw: String): String? {
+            val trimmed = raw.trim()
+            if (trimmed.isEmpty()) return ""
+            if (trimmed.length > MAX_SKIP_LIST_URL_LENGTH) return null
+            if (trimmed.any { it.isWhitespace() || it.code < 0x20 || it.code == 0x7F }) return null
+
+            val uri = runCatching { URI(trimmed) }.getOrNull() ?: return null
+            if (!uri.scheme.equals("https", ignoreCase = true)) return null
+            if (!uri.rawUserInfo.isNullOrEmpty()) return null
+            val rawAuthority = uri.rawAuthority?.takeIf { it.isNotEmpty() } ?: return null
+            if (rawAuthority.contains('@') || rawAuthority.contains('\\')) return null
+            if (uri.port != -1 && uri.port !in 1..65535) return null
+
+            val rawHost = uri.host?.trim()?.lowercase()?.trimEnd('.') ?: return null
+            val host = rawHost.removePrefix("[").removeSuffix("]")
+            if (isBlockedSkipListHost(host)) return null
+            return trimmed
+        }
+
+        private fun isBlockedSkipListHost(host: String): Boolean {
+            if (host.isEmpty()) return true
+            if (host == "localhost" ||
+                host == "ip6-localhost" ||
+                host == "ip6-loopback" ||
+                host == "metadata" ||
+                host == "metadata.google.internal" ||
+                host.endsWith(".localhost") ||
+                host.endsWith(".local") ||
+                host.endsWith(".internal") ||
+                host.endsWith(".lan") ||
+                host.endsWith(".home.arpa")
+            ) {
+                return true
+            }
+
+            // IPv6 literal (no DNS lookup when strictly hex/colon/dot characters)
+            if (host.contains(':')) {
+                if (host.contains('%')) return true
+                if (!host.all { it in '0'..'9' || it in 'a'..'f' || it == ':' || it == '.' }) return true
+                val addr = runCatching { InetAddress.getByName(host) }.getOrNull() ?: return true
+                if (addr.isAnyLocalAddress ||
+                    addr.isLoopbackAddress ||
+                    addr.isLinkLocalAddress ||
+                    addr.isSiteLocalAddress ||
+                    addr.isMulticastAddress
+                ) {
+                    return true
+                }
+                if (addr is Inet4Address) {
+                    return isPrivateOrReservedIpv4(addr.address)
+                }
+                if (addr is Inet6Address) {
+                    val b = addr.address
+                    if (b.size != 16) return true
+                    val b0 = b[0].toInt() and 0xFF
+                    val b1 = b[1].toInt() and 0xFF
+                    // fc00::/7 Unique Local Address (ULA)
+                    if ((b0 and 0xFE) == 0xFC) return true
+                    // fe80::/10 Link-Local
+                    if (b0 == 0xFE && (b1 and 0xC0) == 0x80) return true
+                    // ::ffff:0:0/96 IPv4-mapped IPv6
+                    val isIpv4Mapped = (0 until 10).all { b[it].toInt() == 0 } &&
+                        (b[10].toInt() and 0xFF) == 0xFF &&
+                        (b[11].toInt() and 0xFF) == 0xFF
+                    if (isIpv4Mapped) {
+                        return isPrivateOrReservedIpv4(byteArrayOf(b[12], b[13], b[14], b[15]))
+                    }
+                    // 64:ff9b::/96 NAT64 well-known prefix
+                    val isNat64 = b0 == 0x00 && b1 == 0x64 &&
+                        (b[2].toInt() and 0xFF) == 0xFF &&
+                        (b[3].toInt() and 0xFF) == 0x9B &&
+                        (4 until 12).all { b[it].toInt() == 0 }
+                    if (isNat64) {
+                        return isPrivateOrReservedIpv4(byteArrayOf(b[12], b[13], b[14], b[15]))
+                    }
+                }
+                return false
+            }
+
+            val labels = host.split('.')
+            if (labels.size < 2 || labels.any { it.isEmpty() }) return true
+
+            // Numeric-like dotted host (canonical IPv4 or octal/hex/shortened IPv4 bypass attempts)
+            val allNumericLabels = labels.all { label ->
+                label.all { it in '0'..'9' } ||
+                    (label.startsWith("0x") && label.length > 2 && label.substring(2).all { it in '0'..'9' || it in 'a'..'f' })
+            }
+            if (allNumericLabels) {
+                if (labels.size != 4) return true
+                val octets = ByteArray(4)
+                for (i in 0 until 4) {
+                    val lbl = labels[i]
+                    // Reject hex or leading-zero octal notation (e.g. 0177.0.0.1, 0x7f.0.0.1)
+                    if (lbl.startsWith("0x") || (lbl.length > 1 && lbl.startsWith("0"))) return true
+                    val v = lbl.toIntOrNull() ?: return true
+                    if (v !in 0..255) return true
+                    octets[i] = v.toByte()
+                }
+                return isPrivateOrReservedIpv4(octets)
+            }
+
+            // Standard DNS hostname validation
+            if (!host.all { it in 'a'..'z' || it in '0'..'9' || it == '.' || it == '-' }) return true
+            if (labels.any { it.startsWith('-') || it.endsWith('-') }) return true
+            val tld = labels.last()
+            if (tld.length < 2 || tld.all { it in '0'..'9' }) return true
+            return false
+        }
+
+        private fun isPrivateOrReservedIpv4(b: ByteArray): Boolean {
+            if (b.size != 4) return true
+            val b0 = b[0].toInt() and 0xFF
+            val b1 = b[1].toInt() and 0xFF
+            val b2 = b[2].toInt() and 0xFF
+            return when {
+                b0 == 0 -> true // 0.0.0.0/8 unspecified
+                b0 == 10 -> true // 10.0.0.0/8 RFC1918
+                b0 == 100 && b1 in 64..127 -> true // 100.64.0.0/10 CGNAT / Tailscale
+                b0 == 127 -> true // 127.0.0.0/8 loopback
+                b0 == 169 && b1 == 254 -> true // 169.254.0.0/16 link-local / cloud metadata
+                b0 == 172 && b1 in 16..31 -> true // 172.16.0.0/12 RFC1918
+                b0 == 192 && b1 == 168 -> true // 192.168.0.0/16 RFC1918
+                b0 == 192 && b1 == 0 && b2 == 0 -> true // 192.0.0.0/24 IETF protocol assignments
+                b0 == 198 && b1 in 18..19 -> true // 198.18.0.0/15 benchmark
+                b0 >= 224 -> true // 224.0.0.0/4 multicast + 240.0.0.0/4 reserved + broadcast
+                else -> false
+            }
+        }
 
         fun normalizeAddonInputUrl(raw: String): String? {
             var trimmed = raw.trim()

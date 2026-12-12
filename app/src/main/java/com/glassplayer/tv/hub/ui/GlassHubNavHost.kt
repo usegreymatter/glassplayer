@@ -2,7 +2,9 @@ package com.glassplayer.tv.hub.ui
 
 import android.Manifest
 import android.app.Activity
+import android.content.Context
 import android.content.Intent
+import android.content.SharedPreferences
 import android.content.pm.PackageManager
 import android.speech.RecognizerIntent
 import androidx.activity.compose.BackHandler
@@ -40,6 +42,7 @@ import com.glassplayer.tv.EngineHandoff
 import com.glassplayer.tv.LivePlayerBridge
 import com.glassplayer.tv.MediaChapter
 import com.glassplayer.tv.OnlineSubtitleOption
+import com.glassplayer.tv.PlayerPrefs
 import com.glassplayer.tv.SkippableSegment
 import com.glassplayer.tv.SwitchableSource
 import com.glassplayer.tv.hub.data.MediaItemMeta
@@ -242,11 +245,30 @@ fun GlassHubNavHost(
         DisplayCapabilities.detectCurrentDisplayHdr(context)
     }
     val screenWidthDp = LocalConfiguration.current.screenWidthDp
+    val layoutMetrics = rememberHubLayoutMetrics()
     val homeLayout = remember(settingsState.credentials.homeLayout, screenWidthDp) {
         resolveEffectiveHomeLayout(
             preferred = HubHomeLayout.fromKey(settingsState.credentials.homeLayout),
             screenWidthDp = screenWidthDp
         )
+    }
+    val playerPrefs = remember(context) { PlayerPrefs(context) }
+    var tvSafeAreaDp by remember(playerPrefs) { mutableIntStateOf(playerPrefs.tvSafeAreaDp) }
+    LaunchedEffect(route) {
+        tvSafeAreaDp = playerPrefs.tvSafeAreaDp
+    }
+    DisposableEffect(context, playerPrefs) {
+        val sharedPrefs = context.applicationContext
+            .getSharedPreferences("glassplayer_prefs", Context.MODE_PRIVATE)
+        val listener = SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
+            if (key == "tvSafeAreaDp") {
+                tvSafeAreaDp = playerPrefs.tvSafeAreaDp
+            }
+        }
+        sharedPrefs.registerOnSharedPreferenceChangeListener(listener)
+        onDispose {
+            sharedPrefs.unregisterOnSharedPreferenceChangeListener(listener)
+        }
     }
 
     val libraryWatchlist = remember(watchlist) {
@@ -288,6 +310,7 @@ fun GlassHubNavHost(
         )
     }
 
+    val activePalette = hubThemePalette(themeMode)
     CompositionLocalProvider(
         LocalHubThemeMode provides themeMode,
         LocalHubHomeLayout provides homeLayout
@@ -295,7 +318,22 @@ fun GlassHubNavHost(
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .then(if (route !is HubRoute.Player) Modifier.safeDrawingPadding() else Modifier)
+            .then(
+                if (route !is HubRoute.Player) {
+                    Modifier
+                        .background(activePalette.canvas)
+                        .safeDrawingPadding()
+                        .then(
+                            if (!layoutMetrics.isCompactPhone && tvSafeAreaDp > 0) {
+                                Modifier.padding(tvSafeAreaDp.dp)
+                            } else {
+                                Modifier
+                            }
+                        )
+                } else {
+                    Modifier
+                }
+            )
             .onPreviewKeyEvent { keyEvent ->
                 if (!voiceOverlayVisible &&
                     route !is HubRoute.Player &&

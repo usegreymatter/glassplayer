@@ -46,6 +46,7 @@ import com.glassplayer.tv.hub.data.AppUpdateInfo
 import com.glassplayer.tv.hub.data.CinemaClarity
 import com.glassplayer.tv.hub.data.HdrMode
 import com.glassplayer.tv.hub.data.HubCredentials
+import com.glassplayer.tv.hub.data.LanConfigServer
 import com.glassplayer.tv.hub.data.RdAccountInfo
 import com.glassplayer.tv.hub.data.UserProfile
 
@@ -139,9 +140,15 @@ fun HubSettingsScreen(
     onCheckForUpdate: () -> Unit = {},
     onInstallUpdate: () -> Unit = {}
 ) {
-    // Ensure LanConfigServer is running when Settings opens; HubViewModel stops it on background/close
-    // so Phone Remote (/remote) and Send to TV (/play) stay reachable after leaving Settings.
-    LaunchedEffect(Unit) {
+    // Ensure LanConfigServer is running when Settings opens and bound to PlayerPrefs for Family Skip-List URL;
+    // HubViewModel stops it on background/close so Phone Remote (/remote) and Send to TV (/play) stay reachable.
+    val settingsAppContext = LocalContext.current.applicationContext
+    LaunchedEffect(settingsAppContext) {
+        val prefs = PlayerPrefs(settingsAppContext)
+        LanConfigServer.bindFamilySkipListStorage(
+            reader = { prefs.familySkipListUrl },
+            writer = { url -> prefs.familySkipListUrl = url }
+        )
         onStartLanServer()
     }
 
@@ -1500,6 +1507,11 @@ private fun PlaybackAppPane(
     var familyAutoSkipExplicit by remember(playerPrefs) { mutableStateOf(playerPrefs.familyAutoSkipExplicit) }
     var familyMuteProfanity by remember(playerPrefs) { mutableStateOf(playerPrefs.familyMuteProfanity) }
     var panicSkipSeconds by remember(playerPrefs) { mutableStateOf(playerPrefs.panicSkipSeconds) }
+    val skipListUpdateTick by LanConfigServer.familySkipListUpdateTick.collectAsState()
+    var familySkipListUrl by remember(playerPrefs) { mutableStateOf(playerPrefs.familySkipListUrl) }
+    LaunchedEffect(playerPrefs, skipListUpdateTick) {
+        familySkipListUrl = playerPrefs.familySkipListUrl
+    }
     var autoFrameRateMatch by remember(playerPrefs) { mutableStateOf(playerPrefs.autoFrameRateMatch) }
     var tvSafeAreaDp by remember(playerPrefs) { mutableStateOf(playerPrefs.tvSafeAreaDp) }
 
@@ -1732,6 +1744,38 @@ private fun PlaybackAppPane(
                                 }
                             )
                         }
+                    }
+
+                    if (familySkipListUrl.isNotBlank()) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            HubBadge(
+                                text = "Custom Skip-List Connected",
+                                tint = successColor.copy(alpha = 0.16f),
+                                borderTint = successColor.copy(alpha = 0.45f),
+                                textColor = successColor
+                            )
+                            HubGlassPill(
+                                label = "Clear",
+                                icon = Icons.Rounded.Close,
+                                horizontalPadding = 12.dp,
+                                verticalPadding = 6.dp,
+                                onClick = {
+                                    playerPrefs.familySkipListUrl = ""
+                                    familySkipListUrl = ""
+                                },
+                                modifier = Modifier.focusProperties { left = leftSidebarFocus }
+                            )
+                        }
+                    } else {
+                        Text(
+                            text = "Paste an .edl or .json skip-list URL via Phone Setup (QR).",
+                            color = palette.textMuted,
+                            fontSize = 12.sp,
+                            lineHeight = 17.sp
+                        )
                     }
                 }
             }
