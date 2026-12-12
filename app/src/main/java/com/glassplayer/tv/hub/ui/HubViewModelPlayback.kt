@@ -1,0 +1,1553 @@
+package com.glassplayer.tv.hub.ui
+
+import android.net.Uri
+import com.glassplayer.tv.MediaRequest
+import com.glassplayer.tv.OnlineSubtitleOption
+import com.glassplayer.tv.SkipSegmentKind
+import com.glassplayer.tv.SkippableSegment
+import com.glassplayer.tv.SwitchableSource
+import com.glassplayer.tv.XRayCastMember
+import com.glassplayer.tv.hub.data.*
+import com.glassplayer.tv.hub.voice.ActiveMovieContext
+import com.glassplayer.tv.hub.voice.MediaKind
+import com.glassplayer.tv.hub.voice.SceneJumpResolver
+import kotlinx.coroutines.*
+import kotlinx.coroutines.flow.update
+import java.io.File
+
+private const val WARMED_SUBTITLE_TTL_MS = 5L * 60L * 1000L // 5 minutes
+private const val WARMED_STREAM_TTL_MS = 4L * 60L * 1000L // 4 minutes
+private const val PLAY_FOCUS_DWELL_MS = 800L
+private const val HOME_CACHE_LOOKUP_TIMEOUT_MS = 1_500L
+private const val LOCAL_CACHE_SOURCE_LABEL = "Local Cache"
+
+private fun warmMediaKey(meta: MediaItemMeta, season: Int?, episode: Int?): String =
+    "${meta.mediaType}:${meta.tmdbId}:${season ?: 0}:${episode ?: 0}"
+
+private fun streamCandidateKey(ranked: RankedStream?): String? =
+    ranked?.stream?.let { it.infoHash.lowercase().ifBlank { it.directUrl.orEmpty() } }?.takeIf { it.isNotBlank() }
+
+internal fun HubViewModel.cancelWarmedStreamResolve() {
+    inFlightWarmResolve?.cancel()
+    inFlightWarmResolve = null
+    warmedStreamKey = null
+    warmedStreamTopHash = null
+    warmedStreamStartedAtMs = 0L
+}
+
+internal fun HubViewModel.cancelDetailWarmUp() {
+    warmDetailReadOnlyJob?.cancel()
+    warmDetailReadOnlyJob = null
+    playFocusDwellJob?.cancel()
+    playFocusDwellJob = null
+    cancelWarmedStreamResolve()
+}
+
+/**
+ * Zero-write background warm-up on Detail open:
+ * 1. Fetches IMDb ID via lightweight 200-byte TMDB external_ids if missing.
+ * 2. Pre-downloads the best subtitle into [warmedSubtitleCache] (5-min TTL).
+ * Performs ZERO Real-Debrid writes.
+ */
+internal fun HubViewModel.warmDetailReadOnly(meta: MediaItemMeta, season: Int?, episode: Int?) {
+    warmDetailReadOnlyJob?.cancel()
+    val key = warmMediaKey(meta, season, episode)
+    warmDetailReadOnlyJob = scope.launch(Dispatchers.IO) {
+        val effectiveImdbId = if (!meta.imdbId.isNullOrBlank()) {
+            meta.imdbId
+        } else {
+            val fetched = runCatching { tmdbClient.getImdbId(meta.mediaType, meta.tmdbId) }.getOrNull()
+            if (!fetched.isNullOrBlank()) {
+                withContext(Dispatchers.Main.immediate) {
+                    val current = _detailState.value
+                    val currentMeta = current.meta
+                    if (currentMeta != null && currentMeta.tmdbId == meta.tmdbId && currentMeta.imdbId.isNullOrBlank()) {
+                        val updatedMeta = currentMeta.copy(imdbId = fetched)
+                        _detailState.update {
+                            it.copy(
+                                meta = updatedMeta,
+                                details = it.details?.copy(meta = updatedMeta)
+                            )
+                        }
+                        if (updatedMeta.isTv && season != null && episode != null && current.rankedStreams.isEmpty() && !current.isLoadingStreams) {
+                            loadStreamsForEpisode(fetched, season, episode)
+                        } else if (!updatedMeta.isTv && current.rankedStreams.isEmpty() && !current.isLoadingStreams) {
+                            loadStreamsForMovie(updatedMeta)
+                        }
+                    }
+                }
+            }
+            fetched
+        }
+
+        val nowMs = System.currentTimeMillis()
+        val cached = warmedSubtitleCache[key]
+        if (cached != null && nowMs - cached.first < WARMED_SUBTITLE_TTL_MS && cached.second.exists()) {
+            return@launch
+        }
+        val preferredLang = keyStore.getPreferredSubtitleLang()
+        val downloaded = runCatching {
+            subtitleClient.searchAndDownloadBestSubtitle(
+                imdbId = effectiveImdbId,
+                tmdbId = meta.tmdbId,
+                title = meta.title,
+                mediaType = meta.mediaType,
+                season = season,
+                episode = episode,
+                preferredLang = preferredLang
+            )
+        }.getOrNull()
+        if (downloaded != null && downloaded.exists()) {
+            warmedSubtitleCache[key] = System.currentTimeMillis() to downloaded
+        }
+    }
+}
+
+/**
+ * Play-button dwell pre-warm: after 800ms of focus on Play, starts a single shared
+ * Real-Debrid resolve for the top 2 ranked streams so clicking Play launches near-instantly.
+ */
+fun HubViewModel.onPlayButtonFocused(focused: Boolean, meta: MediaItemMeta, season: Int?, episode: Int?) {
+    if (!focused) {
+        playFocusDwellJob?.cancel()
+        playFocusDwellJob = null
+        return
+    }
+    playFocusDwellJob?.cancel()
+    playFocusDwellJob = scope.launch {
+        // If Play auto-focused on Detail open before addons returned streams, wait cleanly for
+        // streams to arrive first; cancelled automatically if focus leaves Play.
+        val readyDetail = withTimeoutOrNull(12_000L) {
+            _detailState.first {
+                it.meta?.tmdbId == meta.tmdbId && it.rankedStreams.isNotEmpty()
+            }
+        } ?: return@launch
+        delay(PLAY_FOCUS_DWELL_MS)
+        val creds = withContext(Dispatchers.IO) { keyStore.getCredentials() }
+        if (!creds.hasRdAuth) return@launch
+        val detail = _detailState.value
+        if (detail.rankedStreams.isEmpty() || detail.isResolvingStream) return@launch
+        if (detail.meta?.tmdbId != readyDetail.meta?.tmdbId) return@launch
+        val effectiveSeason = if (meta.isTv) season ?: detail.selectedSeason else null
+        val effectiveEpisode = if (meta.isTv) episode ?: detail.selectedEpisode?.episodeNumber else null
+        val key = warmMediaKey(meta, effectiveSeason, effectiveEpisode)
+        val topCandidates = detail.rankedStreams.take(2)
+        val topHash = streamCandidateKey(topCandidates.firstOrNull()) ?: return@launch
+        val existing = inFlightWarmResolve
+        val isFresh = warmedStreamKey == key &&
+            warmedStreamTopHash == topHash &&
+            (System.currentTimeMillis() - warmedStreamStartedAtMs) < WARMED_STREAM_TTL_MS
+        if (isFresh && existing != null && !existing.isCancelled) return@launch
+
+        inFlightWarmResolve?.cancel()
+        warmedStreamKey = key
+        warmedStreamTopHash = topHash
+        warmedStreamStartedAtMs = System.currentTimeMillis()
+        inFlightWarmResolve = scope.async(Dispatchers.IO) {
+            runCatching {
+                realDebridClient.resolveBestCachedStream(
+                    rankedStreams = topCandidates,
+                    maxAttempts = 2,
+                    season = effectiveSeason,
+                    episode = effectiveEpisode
+                )
+            }.getOrNull()
+        }
+    }
+}
+
+internal fun HubViewModel.loadStreamsForMovie(meta: MediaItemMeta) {
+    val imdbId = meta.imdbId ?: return
+    streamsJob?.cancel()
+    streamsJob = scope.launch {
+        val (dvSupported, hideCam, audioLang) = withContext(Dispatchers.IO) {
+            val creds = keyStore.getCredentials()
+            Triple(
+                effectiveDolbyVisionSupport(creds),
+                creds.hideCamStreams,
+                creds.preferredAudioLang
+            )
+        }
+        _detailState.update { it.copy(isLoadingStreams = true, uncachedOrderAvailable = false) }
+        val ranked = runCatching {
+            scraperClient.fetchAndRankMovieStreams(
+                imdbId,
+                tvSupportsDolbyVision = dvSupported,
+                hideCamStreams = hideCam,
+                preferredAudioLang = audioLang
+            )
+        }.getOrDefault(emptyList())
+        _currentAvailableStreams.value = ranked.map { it.stream }
+        _detailState.update {
+            it.copy(
+                rankedStreams = ranked,
+                isLoadingStreams = false,
+                uncachedOrderAvailable = ranked.any { r -> r.stream.infoHash.isNotBlank() }
+            )
+        }
+    }
+}
+
+internal fun HubViewModel.loadStreamsForEpisode(imdbId: String, season: Int, episode: Int) {
+    episodeStreamJob?.cancel()
+    episodeStreamJob = scope.launch {
+        loadStreamsForEpisodeInternal(imdbId, season, episode)
+    }
+}
+
+internal suspend fun HubViewModel.loadStreamsForEpisodeInternal(imdbId: String, season: Int, episode: Int) {
+    val (dvSupported, hideCam, audioLang) = withContext(Dispatchers.IO) {
+        val creds = keyStore.getCredentials()
+        Triple(
+            effectiveDolbyVisionSupport(creds),
+            creds.hideCamStreams,
+            creds.preferredAudioLang
+        )
+    }
+    _detailState.update { it.copy(isLoadingStreams = true, uncachedOrderAvailable = false) }
+    val ranked = runCatching {
+        scraperClient.fetchAndRankEpisodeStreams(
+            imdbId,
+            season,
+            episode,
+            tvSupportsDolbyVision = dvSupported,
+            hideCamStreams = hideCam,
+            preferredAudioLang = audioLang
+        )
+    }.getOrDefault(emptyList())
+    _currentAvailableStreams.value = ranked.map { it.stream }
+    _detailState.update {
+        it.copy(
+            rankedStreams = ranked,
+            isLoadingStreams = false,
+            uncachedOrderAvailable = ranked.any { r -> r.stream.infoHash.isNotBlank() }
+        )
+    }
+}
+
+
+internal fun HubViewModel.orderUncachedStreamImpl(stream: RankedStream) {
+    if (!keyStore.getCredentials().hasRdAuth) {
+        showToast("Connect Real-Debrid in Settings first")
+        navigateTo(HubRoute.Settings)
+        return
+    }
+    val hashOrMagnet = stream.stream.infoHash.trim()
+    if (hashOrMagnet.isBlank()) {
+        showToast("This stream does not have a magnet/infoHash to order")
+        return
+    }
+    scope.launch {
+        _detailState.update { it.copy(isOrderingStream = true) }
+        val result = realDebridClient.orderMagnet(hashOrMagnet)
+        _detailState.update { it.copy(isOrderingStream = false) }
+        result.onSuccess { torrent ->
+            val name = torrent.filename.ifBlank { stream.stream.filename ?: "Torrent" }
+            if (torrent.status.equals("downloaded", ignoreCase = true)) {
+                showToast("Ready to Play: $name", 4_500L)
+            } else {
+                trackedOrderingIds.add(torrent.id)
+                showToast("Ordered to RD Cloud: $name")
+                startCloudPollingIfNeeded()
+            }
+            refreshCloudTorrents(silent = true)
+        }.onFailure { err ->
+            showToast(err.message ?: "Failed to order torrent to RD Cloud")
+        }
+    }
+}
+
+// --- Smart Play, Cancelable Resolve & In-Player Source Hot-Swap ---
+
+internal fun HubViewModel.cancelSmartPlayImpl() {
+    resolveJob?.cancel()
+    resolveJob = null
+    _detailState.update {
+        it.copy(isResolvingStream = false, resolvingStatus = null)
+    }
+    showToast("Cancelled")
+}
+
+/**
+ * 1-click Smart Play: resolves IMDb ID -> ranks streams for TV HDR profile ->
+ * unrestricts best cached Real-Debrid stream -> downloads preferred subtitle -> launches Player.
+ */
+fun HubViewModel.smartPlay(
+    meta: MediaItemMeta,
+    season: Int? = null,
+    episode: Int? = null,
+    episodeTitle: String? = null,
+    pendingSceneQuery: String? = null,
+    forceInstant: Boolean = false,
+    onFailure: (() -> Unit)? = null
+) {
+    val creds = keyStore.getCredentials()
+    val homeCacheBaseUrl = HomeCacheClient.normalizeServerUrl(creds.homeCacheServerUrl)
+    val checkLocalCache = homeCacheBaseUrl.isNotEmpty() && !meta.isTv && meta.tmdbId > 0
+    if (!creds.hasRdAuth && !checkLocalCache) {
+        showToast("Connect Real-Debrid in Settings to stream")
+        navigateTo(HubRoute.Settings)
+        return
+    }
+
+    if (!shouldAutoChooseBestStream(
+            alwaysChooseSource = creds.alwaysChooseSource,
+            forceInstant = forceInstant,
+            pendingSceneQuery = pendingSceneQuery
+        ) &&
+        _currentRoute.value !is HubRoute.Detail &&
+        _currentRoute.value !is HubRoute.Player
+    ) {
+        navigateTo(HubRoute.Detail(meta, focusSourcesOnOpen = true))
+        return
+    }
+
+    resolveJob?.cancel()
+    resolveJob = scope.launch {
+        val dvSupported = effectiveDolbyVisionSupport(creds)
+        val hdrLabel = if (dvSupported) "4K HDR / DV" else "4K HDR10+"
+        _detailState.update {
+            it.copy(
+                isResolvingStream = true,
+                resolvingStatus = if (checkLocalCache) "Checking Local Cache..." else "Finding best $hdrLabel stream...",
+                errorMessage = null
+            )
+        }
+        if (!checkLocalCache) {
+            showToast("Finding best $hdrLabel stream for ${meta.title}...")
+        }
+        try {
+            if (checkLocalCache) {
+                val cachedStreamUrl = try {
+                    withTimeoutOrNull(HOME_CACHE_LOOKUP_TIMEOUT_MS) {
+                        homeCacheClient.findReadyStreamUrl(homeCacheBaseUrl, meta.tmdbId)
+                    }
+                } catch (ce: CancellationException) {
+                    throw ce
+                } catch (_: Throwable) {
+                    null
+                }
+                if (!cachedStreamUrl.isNullOrBlank()) {
+                    val localStream = ScraperStream(
+                        infoHash = "local-cache-${meta.tmdbId}",
+                        title = "$LOCAL_CACHE_SOURCE_LABEL · ${meta.title}",
+                        source = LOCAL_CACHE_SOURCE_LABEL,
+                        directUrl = cachedStreamUrl
+                    )
+                    val localRanked = RankedStream(
+                        stream = localStream,
+                        score = Int.MAX_VALUE,
+                        badges = listOf(LOCAL_CACHE_SOURCE_LABEL)
+                    )
+                    val localResolved = ResolvedStreamResult(
+                        rankedStream = localRanked,
+                        unrestrictedLink = RdUnrestrictedLink(
+                            id = "local-cache-${meta.tmdbId}",
+                            filename = meta.title,
+                            downloadUrl = cachedStreamUrl
+                        )
+                    )
+                    val existingRanked = _detailState.value
+                        .takeIf { it.meta?.tmdbId == meta.tmdbId }
+                        ?.rankedStreams
+                        .orEmpty()
+                    showToast("Playing from $LOCAL_CACHE_SOURCE_LABEL")
+                    resolveAndLaunch(
+                        meta = meta,
+                        candidates = listOf(localRanked),
+                        allRankedForSwitching = listOf(localRanked) + existingRanked,
+                        season = null,
+                        episode = null,
+                        episodeTitle = null,
+                        pendingSceneQuery = pendingSceneQuery,
+                        preResolvedStream = localResolved
+                    )
+                    return@launch
+                }
+                if (!creds.hasRdAuth) {
+                    _detailState.update { it.copy(isResolvingStream = false, resolvingStatus = null) }
+                    showToast("Connect Real-Debrid in Settings to stream")
+                    navigateTo(HubRoute.Settings)
+                    return@launch
+                }
+                _detailState.update {
+                    it.copy(resolvingStatus = "Finding best $hdrLabel stream...")
+                }
+                showToast("Finding best $hdrLabel stream for ${meta.title}...")
+            }
+
+            val resolvedMeta = ensureImdbId(meta)
+            val imdbId = resolvedMeta.imdbId
+                ?: throw IllegalStateException("No IMDb ID found for ${resolvedMeta.title}")
+
+            val targetSeason = if (resolvedMeta.isTv) season ?: 1 else null
+            val targetEpisode = if (resolvedMeta.isTv) episode ?: 1 else null
+
+            val currentDetail = _detailState.value
+            val canReuseDetailStreams = currentDetail.rankedStreams.isNotEmpty() &&
+                currentDetail.meta?.tmdbId == resolvedMeta.tmdbId &&
+                (!resolvedMeta.isTv || (currentDetail.selectedSeason == targetSeason && currentDetail.selectedEpisode?.episodeNumber == targetEpisode))
+
+            val ranked = if (canReuseDetailStreams) {
+                currentDetail.rankedStreams
+            } else if (resolvedMeta.isTv && targetSeason != null && targetEpisode != null) {
+                scraperClient.fetchAndRankEpisodeStreams(
+                    imdbId,
+                    targetSeason,
+                    targetEpisode,
+                    tvSupportsDolbyVision = effectiveDolbyVisionSupport(creds),
+                    hideCamStreams = creds.hideCamStreams,
+                    preferredAudioLang = creds.preferredAudioLang
+                )
+            } else {
+                scraperClient.fetchAndRankMovieStreams(
+                    imdbId,
+                    tvSupportsDolbyVision = effectiveDolbyVisionSupport(creds),
+                    hideCamStreams = creds.hideCamStreams,
+                    preferredAudioLang = creds.preferredAudioLang
+                )
+            }
+            if (ranked.isEmpty()) {
+                val emptyMsg = if (creds.scraperBaseUrls.isEmpty()) {
+                    "No addons configured. Open Settings → Phone LAN Config to add an addon URL, or use Paste Magnet (QR)."
+                } else {
+                    "No streams found from configured addons. Use Paste Magnet (QR) to send a magnet from your phone."
+                }
+                throw IllegalStateException(emptyMsg)
+            }
+
+            resolveAndLaunch(
+                meta = resolvedMeta,
+                candidates = ranked,
+                allRankedForSwitching = ranked,
+                season = targetSeason,
+                episode = targetEpisode,
+                episodeTitle = episodeTitle,
+                pendingSceneQuery = pendingSceneQuery
+            )
+        } catch (ce: CancellationException) {
+            _detailState.update { it.copy(isResolvingStream = false, resolvingStatus = null) }
+            throw ce
+        } catch (e: Exception) {
+            val msg = e.message ?: "Unable to resolve stream"
+            _detailState.update {
+                it.copy(
+                    isResolvingStream = false,
+                    resolvingStatus = null,
+                    uncachedOrderAvailable = it.rankedStreams.any { r -> r.stream.infoHash.isNotBlank() },
+                    errorMessage = msg
+                )
+            }
+            val toastDuration = if (e is RealDebridException && e.isSingleIpError) 7_500L else 3_200L
+            showToast(msg, toastDuration)
+            onFailure?.invoke()
+        }
+    }
+}
+
+fun HubViewModel.playManualStream(
+    meta: MediaItemMeta,
+    rankedStream: RankedStream,
+    season: Int? = null,
+    episode: Int? = null,
+    episodeTitle: String? = null
+) {
+    if (!keyStore.getCredentials().hasRdAuth) {
+        showToast("Connect Real-Debrid in Settings to stream")
+        navigateTo(HubRoute.Settings)
+        return
+    }
+    resolveJob?.cancel()
+    resolveJob = scope.launch {
+        _detailState.update {
+            it.copy(isResolvingStream = true, resolvingStatus = "Unrestricting selected stream...", errorMessage = null)
+        }
+        try {
+            val allRanked = _detailState.value.rankedStreams.ifEmpty { listOf(rankedStream) }
+            resolveAndLaunch(
+                meta = meta,
+                candidates = listOf(rankedStream),
+                allRankedForSwitching = allRanked,
+                season = season,
+                episode = episode,
+                episodeTitle = episodeTitle,
+                pendingSceneQuery = null
+            )
+        } catch (ce: CancellationException) {
+            _detailState.update { it.copy(isResolvingStream = false, resolvingStatus = null) }
+            throw ce
+        } catch (e: Exception) {
+            val msg = e.message ?: "Stream resolution failed"
+            _detailState.update { it.copy(isResolvingStream = false, resolvingStatus = null, errorMessage = msg) }
+            val toastDuration = if (e is RealDebridException && e.isSingleIpError) 7_500L else 3_200L
+            showToast(msg, toastDuration)
+        }
+    }
+}
+
+fun HubViewModel.preloadBestToHomeServer(meta: MediaItemMeta) {
+    val creds = keyStore.getCredentials()
+    val baseUrl = HomeCacheClient.normalizeServerUrl(creds.homeCacheServerUrl)
+    if (baseUrl.isEmpty()) {
+        showToast("Configure Home Cache Server in Settings → Setup & QR")
+        return
+    }
+    preloadJob?.cancel()
+    preloadJob = scope.launch {
+        showToast("Preloading ${meta.title} on Home Server...")
+        try {
+            val resolvedMeta = ensureImdbId(meta)
+            val imdbId = resolvedMeta.imdbId
+                ?: throw IllegalStateException("No IMDb ID found for ${resolvedMeta.title}")
+
+            val currentDetail = _detailState.value
+            val matchingDetail = currentDetail.takeIf { it.meta?.tmdbId == resolvedMeta.tmdbId }
+            val targetSeason = if (resolvedMeta.isTv) matchingDetail?.selectedSeason ?: 1 else null
+            val targetEpisode = if (resolvedMeta.isTv) {
+                matchingDetail?.selectedEpisode?.episodeNumber ?: 1
+            } else null
+
+            val canReuseDetailStreams = matchingDetail != null &&
+                matchingDetail.rankedStreams.isNotEmpty() &&
+                (!resolvedMeta.isTv || (matchingDetail.selectedSeason == targetSeason &&
+                    matchingDetail.selectedEpisode?.episodeNumber == targetEpisode))
+
+            val ranked = if (canReuseDetailStreams) {
+                matchingDetail!!.rankedStreams
+            } else if (resolvedMeta.isTv && targetSeason != null && targetEpisode != null) {
+                scraperClient.fetchAndRankEpisodeStreams(
+                    imdbId = imdbId,
+                    season = targetSeason,
+                    episode = targetEpisode,
+                    tvSupportsDolbyVision = effectiveDolbyVisionSupport(creds),
+                    hideCamStreams = creds.hideCamStreams,
+                    preferredAudioLang = creds.preferredAudioLang
+                )
+            } else {
+                scraperClient.fetchAndRankMovieStreams(
+                    imdbId = imdbId,
+                    tvSupportsDolbyVision = effectiveDolbyVisionSupport(creds),
+                    hideCamStreams = creds.hideCamStreams,
+                    preferredAudioLang = creds.preferredAudioLang
+                )
+            }
+            if (ranked.isEmpty()) {
+                throw IllegalStateException("No streams found to preload for ${resolvedMeta.title}")
+            }
+
+            val streamUrl = if (creds.hasRdAuth) {
+                realDebridClient.resolveBestCachedStream(
+                    rankedStreams = ranked,
+                    season = targetSeason,
+                    episode = targetEpisode
+                ).unrestrictedLink.downloadUrl
+            } else {
+                ranked.firstNotNullOfOrNull { it.stream.directUrl?.takeIf { url -> url.isNotBlank() } }
+                    ?: throw IllegalStateException("Connect Real-Debrid in Settings to resolve streams")
+            }
+
+            val displayTitle = if (resolvedMeta.isTv && targetSeason != null && targetEpisode != null) {
+                "${resolvedMeta.title} S${targetSeason}E${targetEpisode}"
+            } else {
+                resolvedMeta.title
+            }
+
+            val result = homeCacheClient.startPreload(
+                baseUrl = baseUrl,
+                streamUrl = streamUrl,
+                title = displayTitle,
+                tmdbId = resolvedMeta.tmdbId
+            )
+            result.onSuccess { job ->
+                val statusLower = job.status.lowercase()
+                if (statusLower in setOf("ready", "completed", "complete", "done") || job.progress >= 99.0) {
+                    showToast("Ready on Home Server!")
+                } else {
+                    showToast("Preloading ${meta.title} on Home Server...")
+                }
+            }.onFailure { err ->
+                showToast("Home Server preload failed: ${err.message ?: "unreachable"}")
+            }
+        } catch (ce: CancellationException) {
+            throw ce
+        } catch (e: Exception) {
+            showToast("Home Server preload failed: ${e.message ?: "unable to resolve stream"}")
+        }
+    }
+}
+
+
+internal suspend fun HubViewModel.ensureActiveSrtFile(
+    activeMovie: ActiveMovieContext?,
+    session: HubPlaybackSession?
+): File? {
+    val existing = (activePlayerSrtPath ?: session?.subtitleSrtFilePath)
+        ?.let { File(it) }
+        ?.takeIf { it.exists() }
+    if (existing != null) return existing
+
+    val meta = session?.meta
+    val title = activeMovie?.title?.takeIf { it.isNotBlank() }
+        ?: meta?.title?.takeIf { it.isNotBlank() }
+        ?: session?.request?.title
+        ?: return null
+    val tmdbId = activeMovie?.tmdbId ?: meta?.tmdbId
+    val imdbId = meta?.imdbId
+    val mediaType = when {
+        activeMovie != null -> if (activeMovie.mediaType == MediaKind.TV) "tv" else "movie"
+        meta != null -> meta.mediaType
+        session?.season != null -> "tv"
+        else -> "movie"
+    }
+    val season = activeMovie?.season ?: session?.season
+    val episode = activeMovie?.episode ?: session?.episode
+    val preferredLang = keyStore.getPreferredSubtitleLang()
+
+    val downloaded = runCatching {
+        subtitleClient.searchAndDownloadBestSubtitle(
+            imdbId = imdbId,
+            tmdbId = tmdbId,
+            title = title,
+            mediaType = mediaType,
+            season = season,
+            episode = episode,
+            preferredLang = preferredLang
+        )
+    }.getOrNull()
+    return downloaded?.takeIf { it.exists() }?.also { file ->
+        activePlayerSrtPath = file.absolutePath
+    }
+}
+
+internal fun HubViewModel.translateSubtitlesForActiveSessionImpl(
+    targetLang: String,
+    onLoaded: (uri: String, label: String, lang: String) -> Unit
+) {
+    if (!keyStore.getCredentials().hasOpenAiKey) {
+        showToast("Add an OpenAI API key in Settings to use AI subtitle translation")
+        return
+    }
+    val session = (_currentRoute.value as? HubRoute.Player)?.session ?: return
+    translateSubtitlesJob?.cancel()
+    translateSubtitlesJob = scope.launch {
+        _isTranslatingSubtitles.value = true
+        showToast("Translating subtitles to $targetLang...")
+        try {
+            val langCode = mapLanguageNameToCode(targetLang)
+            val translated = withContext(Dispatchers.IO) {
+                val sourceSrt = ensureActiveSrtFile(null, session)
+                    ?: throw IllegalStateException("No source subtitles available to translate")
+                val outDir = File(appContext.cacheDir, "ai_subtitles").apply { mkdirs() }
+                val outputFile = File(outDir, "${sourceSrt.nameWithoutExtension}_ai_${langCode}.srt")
+                openAiClient.translateSrtFile(sourceSrt, targetLang, outputFile).getOrThrow()
+            }
+            if (translated.exists()) {
+                activePlayerSrtPath = translated.absolutePath
+                onLoaded(Uri.fromFile(translated).toString(), "AI · $targetLang", langCode)
+                showToast("AI $targetLang subtitles loaded")
+            } else {
+                showToast("Subtitle translation produced no file")
+            }
+        } catch (ce: CancellationException) {
+            throw ce
+        } catch (e: Exception) {
+            showToast(e.message ?: "AI subtitle translation failed")
+        } finally {
+            _isTranslatingSubtitles.value = false
+        }
+    }
+}
+
+
+internal fun HubViewModel.findNextSrtCueForActiveSessionImpl(positionSec: Double): Pair<Double, String>? {
+    val session = (_currentRoute.value as? HubRoute.Player)?.session
+    val srtFile = (activePlayerSrtPath ?: session?.subtitleSrtFilePath)
+        ?.let { File(it) }
+        ?.takeIf { it.exists() }
+        ?: return null
+    return runCatching { SceneJumpResolver.findNextCueAfter(srtFile, positionSec) }.getOrNull()
+}
+
+/**
+ * Searches and downloads the top-ranked `.srt` subtitle for [langCode] (e.g. `"ar"` or `"en"`)
+ * using [subtitleClient]. Returns the cached local [File] cleanly with zero crash if offline or no match.
+ */
+internal suspend fun HubViewModel.autoFetchPreferredSubtitleImpl(
+    session: HubPlaybackSession,
+    langCode: String
+): File? {
+    val cleanLang = langCode.trim().lowercase()
+    if (cleanLang.isBlank() || cleanLang == "off") return null
+    val title = session.meta?.title?.takeIf { it.isNotBlank() } ?: session.request.title
+    val imdbId = session.meta?.imdbId?.takeIf { it.isNotBlank() }
+    val tmdbId = session.meta?.tmdbId?.takeIf { it > 0 }
+    if (imdbId == null && tmdbId == null && title.isBlank()) return null
+
+    val file = withContext(Dispatchers.IO) {
+        runCatching {
+            subtitleClient.searchAndDownloadBestSubtitle(
+                imdbId = imdbId,
+                tmdbId = tmdbId,
+                title = title.takeIf { it.isNotBlank() },
+                mediaType = session.meta?.mediaType ?: if (session.season != null) "tv" else "movie",
+                season = session.season,
+                episode = session.episode,
+                language = cleanLang,
+                preferredLang = cleanLang
+            )
+        }.getOrNull()
+    }
+    if (file != null && file.exists() && file.length() > 0L) {
+        activePlayerSrtPath = file.absolutePath
+        return file
+    }
+    return null
+}
+
+internal fun HubViewModel.autoRescueMissingSubtitlesImpl(
+    preferredLang: String,
+    onLoaded: (uri: String, label: String, lang: String?) -> Unit
+) {
+    val session = (_currentRoute.value as? HubRoute.Player)?.session ?: return
+    val title = session.meta?.title?.takeIf { it.isNotBlank() } ?: session.request.title
+    if (title.isBlank()) return
+    autoRescueSubJob?.cancel()
+    autoRescueSubJob = scope.launch {
+        val file = withContext(Dispatchers.IO) {
+            runCatching {
+                subtitleClient.searchAndDownloadBestSubtitle(
+                    imdbId = session.meta?.imdbId,
+                    tmdbId = session.meta?.tmdbId,
+                    title = title,
+                    mediaType = session.meta?.mediaType ?: if (session.season != null) "tv" else "movie",
+                    season = session.season,
+                    episode = session.episode,
+                    preferredLang = preferredLang
+                )
+            }.getOrNull()
+        }
+        if (file != null && file.exists()) {
+            activePlayerSrtPath = file.absolutePath
+            onLoaded(Uri.fromFile(file).toString(), "Auto · ${preferredLang.uppercase()}", preferredLang)
+            showToast("Auto-loaded ${preferredLang.uppercase()} subtitles")
+        }
+    }
+}
+
+
+private fun mapLanguageNameToCode(targetLang: String): String = when (targetLang.trim().lowercase()) {
+    "arabic", "ar" -> "ar"
+    "english", "en" -> "en"
+    "spanish", "es" -> "es"
+    "french", "fr" -> "fr"
+    "german", "de" -> "de"
+    "japanese", "ja" -> "ja"
+    "korean", "ko" -> "ko"
+    "italian", "it" -> "it"
+    "portuguese", "pt" -> "pt"
+    "turkish", "tr" -> "tr"
+    else -> targetLang.trim().take(2).lowercase().ifBlank { "en" }
+}
+
+private fun HubViewModel.fetchExternalSkipSegmentsAsync(imdbId: String?, season: Int?, episode: Int?) {
+    introDbJob?.cancel()
+    _externalSkipSegments.value = emptyList()
+    if (imdbId.isNullOrBlank() || season == null || episode == null) return
+    introDbJob = scope.launch(Dispatchers.IO) {
+        val intro = runCatching { introDbClient.getIntroSegment(imdbId, season, episode) }.getOrNull()
+        if (intro != null && isActive) {
+            _externalSkipSegments.value = listOf(
+                SkippableSegment(
+                    chapterIndex = -1,
+                    title = "Intro",
+                    kind = SkipSegmentKind.INTRO,
+                    startMs = intro.startMs,
+                    endMs = intro.endMs
+                )
+            )
+        }
+    }
+}
+
+fun HubViewModel.searchOnlineSubtitlesForActiveSession(languageOverride: String? = null) {
+    val session = (_currentRoute.value as? HubRoute.Player)?.session ?: return
+    onlineSubtitlesJob?.cancel()
+    onlineSubtitlesJob = scope.launch {
+        _isSearchingOnlineSubtitles.value = true
+        try {
+            val (displayLang, isAllLanguages, candidates) = withContext(Dispatchers.IO) {
+                val requested = (languageOverride ?: keyStore.getPreferredSubtitleLang()).trim().lowercase()
+                val allLangs = requested.isBlank() || requested == "all"
+                val queryLang = if (allLangs) "en,ar,es,fr,de,tr,pt,it" else requested
+                val labelLang = if (allLangs) "ALL" else requested
+                val title = session.meta?.title?.takeIf { it.isNotBlank() } ?: session.request.title
+                val found = subtitleClient.searchSubtitlesList(
+                    imdbId = session.meta?.imdbId,
+                    title = title,
+                    year = session.meta?.year,
+                    season = session.season,
+                    episode = session.episode,
+                    language = queryLang,
+                    limit = if (allLangs) 15 else 10
+                )
+                Triple(labelLang, allLangs, found)
+            }
+            onlineSubtitleCandidates = candidates
+            _onlineSubtitles.value = candidates.map { c ->
+                OnlineSubtitleOption(
+                    id = c.id,
+                    label = c.releaseName.ifBlank { "${c.language.uppercase()} (${c.source})" },
+                    language = c.language.ifBlank { if (isAllLanguages) "" else displayLang },
+                    source = c.source,
+                    isHearingImpaired = c.isHearingImpaired
+                )
+            }
+            if (candidates.isEmpty()) {
+                val toastMsg = if (isAllLanguages) {
+                    "No online subtitles found"
+                } else {
+                    "No online subtitles found for ${displayLang.uppercase()}"
+                }
+                showToast(toastMsg)
+            }
+        } catch (ce: CancellationException) {
+            throw ce
+        } catch (e: Exception) {
+            showToast(e.message ?: "Online subtitle search failed")
+        } finally {
+            _isSearchingOnlineSubtitles.value = false
+        }
+    }
+}
+
+internal fun HubViewModel.downloadOnlineSubtitleImpl(
+    option: OnlineSubtitleOption,
+    onLoaded: (uri: String, label: String, lang: String?) -> Unit
+) {
+    val candidate = onlineSubtitleCandidates.firstOrNull { it.id == option.id }
+    if (candidate == null) {
+        showToast("Subtitle option expired — search again")
+        return
+    }
+    val session = (_currentRoute.value as? HubRoute.Player)?.session
+    scope.launch {
+        showToast("Downloading ${option.language.uppercase()} subtitle...")
+        val file = withContext(Dispatchers.IO) {
+            val baseKey = session?.meta?.imdbId?.takeIf { it.isNotBlank() }
+                ?: session?.meta?.tmdbId?.toString()
+                ?: "live"
+            val epSuffix = if (session?.season != null && session.episode != null) {
+                "_s${session.season}e${session.episode}"
+            } else ""
+            runCatching {
+                subtitleClient.downloadCandidate(candidate, "$baseKey$epSuffix")
+            }.getOrNull()
+        }
+        if (file != null && file.exists()) {
+            activePlayerSrtPath = file.absolutePath
+            onLoaded(Uri.fromFile(file).toString(), option.label, option.language)
+            showToast("Subtitle loaded (${option.language.uppercase()})")
+        } else {
+            showToast("Could not download selected subtitle")
+        }
+    }
+}
+
+/**
+ * Resolves an alternative [ScraperStream] to a direct playable HTTP(S) URL for dual-stream
+ * external audio merge without mutating active playback state or disrupting video playback.
+ */
+internal suspend fun HubViewModel.resolveExternalAudioUrlImpl(stream: ScraperStream): String? {
+    val direct = stream.directUrl?.trim()
+    if (!direct.isNullOrBlank()) return direct
+    if (stream.infoHash.isBlank()) return null
+    if (!keyStore.getCredentials().hasRdAuth) return null
+
+    val playerSession = (_currentRoute.value as? HubRoute.Player)?.session
+    val detail = _detailState.value
+    val season = playerSession?.season
+        ?: detail.selectedSeason.takeIf { detail.meta?.isTv == true }
+    val episode = playerSession?.episode
+        ?: detail.selectedEpisode?.episodeNumber?.takeIf { detail.meta?.isTv == true }
+
+    return try {
+        val resolved = realDebridClient.resolveBestCachedStream(
+            rankedStreams = listOf(RankedStream(stream = stream, score = 0)),
+            maxAttempts = 1,
+            season = season,
+            episode = episode,
+            onProgress = null
+        )
+        resolved.unrestrictedLink.downloadUrl.takeIf { it.isNotBlank() }
+    } catch (ce: CancellationException) {
+        throw ce
+    } catch (_: Exception) {
+        null
+    }
+}
+
+fun HubViewModel.switchPlaybackSource(source: SwitchableSource, currentPositionMs: Long) {
+    val currentSession = (_currentRoute.value as? HubRoute.Player)?.session ?: return
+    val targetRanked = currentSession.rankedCandidates.firstOrNull { rankedSourceId(it) == source.id }
+    if (targetRanked == null) {
+        showToast("Selected source is no longer available")
+        return
+    }
+    resolveJob?.cancel()
+    resolveJob = scope.launch {
+        showToast("Switching to ${source.qualityBadge} ${source.label.take(28)}...")
+        try {
+            val localDirectUrl = targetRanked.stream.directUrl?.takeIf {
+                targetRanked.stream.source == LOCAL_CACHE_SOURCE_LABEL && it.isNotBlank()
+            }
+            val resolved = if (localDirectUrl != null) {
+                ResolvedStreamResult(
+                    rankedStream = targetRanked,
+                    unrestrictedLink = RdUnrestrictedLink(
+                        id = targetRanked.stream.infoHash,
+                        filename = currentSession.request.title,
+                        downloadUrl = localDirectUrl
+                    )
+                )
+            } else {
+                realDebridClient.resolveBestCachedStream(
+                    rankedStreams = listOf(targetRanked),
+                    season = currentSession.season,
+                    episode = currentSession.episode
+                )
+            }
+            // Read live playback state AFTER stream resolution completes so position/speed/subDelay never jump backward
+            val liveHandoff = engineHandoffProvider?.invoke()
+            val livePositionMs = (liveHandoff?.positionMs ?: currentPositionMs).coerceAtLeast(0L)
+            val updatedSession = currentSession.copy(
+                request = currentSession.request.copy(
+                    url = resolved.unrestrictedLink.downloadUrl,
+                    mimeType = resolved.unrestrictedLink.mimeType
+                ),
+                startPosMs = livePositionMs,
+                activeSourceId = source.id,
+                initialPlaybackSpeed = liveHandoff?.playbackSpeed ?: currentSession.initialPlaybackSpeed,
+                initialSubDelaySec = liveHandoff?.subDelaySec ?: currentSession.initialSubDelaySec
+            )
+            navigateTo(HubRoute.Player(updatedSession))
+            showToast("Switched source (${source.qualityBadge})")
+        } catch (ce: CancellationException) {
+            throw ce
+        } catch (e: Exception) {
+            showToast(e.message ?: "Could not switch to that source")
+        }
+    }
+}
+
+internal fun HubViewModel.resumeContinueWatchingImpl(entry: WatchProgressEntry) {
+    val meta = MediaItemMeta(
+        tmdbId = entry.tmdbId,
+        imdbId = entry.imdbId,
+        mediaType = entry.mediaType,
+        title = entry.title,
+        posterPath = entry.posterPath,
+        backdropPath = entry.backdropPath
+    )
+    smartPlay(
+        meta = meta,
+        season = entry.season,
+        episode = entry.episode,
+        episodeTitle = entry.episodeTitle
+    )
+}
+
+private fun nextEpisodePrefetchKey(meta: MediaItemMeta, next: TvEpisodeMeta): String =
+    "${meta.tmdbId}:s${next.seasonNumber}e${next.episodeNumber}"
+
+internal fun HubViewModel.clearNextEpisodePrefetchCaches() {
+    prefetchedNextStreamJobs.values.forEach { it.cancel() }
+    prefetchedNextStreamJobs.clear()
+    prefetchedNextResolved.values.forEach { it.cancel() }
+    prefetchedNextResolved.clear()
+    prefetchedNextStreams.clear()
+}
+
+/**
+ * 2-Stage Next-Episode Prefetch — Stage 1 (Read-Only):
+ * At >= 88% playback of a >60s episode with a known [HubPlaybackSession.nextEpisode],
+ * scrapes & ranks streams (and warms subtitles) once per episode key with ZERO Real-Debrid writes.
+ */
+fun HubViewModel.onPlaybackProgressTick(session: HubPlaybackSession, posMs: Long, durMs: Long) {
+    val meta = session.meta ?: return
+    val next = session.nextEpisode ?: return
+    // Start read-only Stage 1 at 78% so streams are already scraped before the 82% credits-chapter Up Next trigger
+    if (durMs <= 60_000L || posMs < (durMs * 0.78).toLong()) return
+    val key = nextEpisodePrefetchKey(meta, next)
+    if (prefetchedNextStreams.containsKey(key) || prefetchedNextStreamJobs[key]?.isActive == true) return
+    // Store empty sentinel immediately so failed/empty scrapes never retry on every progress tick
+    prefetchedNextStreams.putIfAbsent(key, emptyList())
+
+    prefetchedNextStreamJobs[key] = scope.launch(Dispatchers.IO) {
+        try {
+            val resolvedMeta = ensureImdbId(meta)
+            val imdbId = resolvedMeta.imdbId ?: return@launch
+            val creds = keyStore.getCredentials()
+            val ranked = runCatching {
+                scraperClient.fetchAndRankEpisodeStreams(
+                    imdbId = imdbId,
+                    season = next.seasonNumber,
+                    episode = next.episodeNumber,
+                    tvSupportsDolbyVision = effectiveDolbyVisionSupport(creds),
+                    hideCamStreams = creds.hideCamStreams,
+                    preferredAudioLang = creds.preferredAudioLang
+                )
+            }.getOrDefault(emptyList())
+            if (ranked.isNotEmpty()) {
+                prefetchedNextStreams[key] = ranked
+            }
+
+            val subKey = warmMediaKey(resolvedMeta, next.seasonNumber, next.episodeNumber)
+            val existingSub = warmedSubtitleCache[subKey]
+            val nowMs = System.currentTimeMillis()
+            if (existingSub == null || nowMs - existingSub.first >= WARMED_SUBTITLE_TTL_MS || !existingSub.second.exists()) {
+                val subFile = runCatching {
+                    subtitleClient.searchAndDownloadBestSubtitle(
+                        imdbId = imdbId,
+                        tmdbId = resolvedMeta.tmdbId,
+                        title = resolvedMeta.title,
+                        mediaType = resolvedMeta.mediaType,
+                        season = next.seasonNumber,
+                        episode = next.episodeNumber,
+                        preferredLang = creds.preferredSubtitleLang
+                    )
+                }.getOrNull()
+                if (subFile != null && subFile.exists()) {
+                    warmedSubtitleCache[subKey] = System.currentTimeMillis() to subFile
+                }
+            }
+        } finally {
+            prefetchedNextStreamJobs.remove(key)
+        }
+    }
+}
+
+/**
+ * 2-Stage Next-Episode Prefetch — Stage 2 (Up Next card visible):
+ * If Stage 1 already ranked streams for [HubPlaybackSession.nextEpisode] and no resolve is
+ * in flight yet, pre-resolves the top cached stream (`maxAttempts = 2`) into [prefetchedNextResolved].
+ */
+fun HubViewModel.warmUpNextEpisodeStream(session: HubPlaybackSession) {
+    val meta = session.meta ?: return
+    val next = session.nextEpisode ?: return
+    val key = nextEpisodePrefetchKey(meta, next)
+    val existing = prefetchedNextResolved[key]
+    if (existing != null && !existing.isCancelled) return
+    val ranked = prefetchedNextStreams[key]
+    if (ranked.isNullOrEmpty()) return
+    if (!keyStore.getCredentials().hasRdAuth) return
+
+    prefetchedNextResolved[key] = scope.async(Dispatchers.IO) {
+        runCatching {
+            realDebridClient.resolveBestCachedStream(
+                rankedStreams = ranked.take(2),
+                maxAttempts = 2,
+                season = next.seasonNumber,
+                episode = next.episodeNumber
+            )
+        }.getOrNull()
+    }
+}
+
+fun HubViewModel.playNextEpisode(currentSession: HubPlaybackSession, exitOnFailure: Boolean = false) {
+    val meta = currentSession.meta ?: return
+    val next = currentSession.nextEpisode ?: return
+    val key = nextEpisodePrefetchKey(meta, next)
+    val preResolvedDeferred = prefetchedNextResolved.remove(key)
+    val preScraped = prefetchedNextStreams.remove(key)
+
+    if (preResolvedDeferred != null || !preScraped.isNullOrEmpty()) {
+        val creds = keyStore.getCredentials()
+        if (!creds.hasRdAuth) {
+            showToast("Connect Real-Debrid in Settings to stream")
+            navigateTo(HubRoute.Settings)
+            return
+        }
+        resolveJob?.cancel()
+        resolveJob = scope.launch {
+            try {
+                val resolvedMeta = ensureImdbId(meta)
+                val preResolved = preResolvedDeferred?.let { runCatching { it.await() }.getOrNull() }
+                val ranked = when {
+                    !preScraped.isNullOrEmpty() -> preScraped
+                    preResolved != null -> listOf(preResolved.rankedStream)
+                    else -> emptyList()
+                }
+                if (preResolved != null) {
+                    resolveAndLaunch(
+                        meta = resolvedMeta,
+                        candidates = ranked,
+                        allRankedForSwitching = ranked,
+                        season = next.seasonNumber,
+                        episode = next.episodeNumber,
+                        episodeTitle = next.title,
+                        pendingSceneQuery = null,
+                        preResolvedStream = preResolved
+                    )
+                    return@launch
+                }
+                if (ranked.isNotEmpty()) {
+                    showToast("Loading next episode: S${next.seasonNumber}E${next.episodeNumber}...")
+                    resolveAndLaunch(
+                        meta = resolvedMeta,
+                        candidates = ranked,
+                        allRankedForSwitching = ranked,
+                        season = next.seasonNumber,
+                        episode = next.episodeNumber,
+                        episodeTitle = next.title,
+                        pendingSceneQuery = null
+                    )
+                    return@launch
+                }
+            } catch (ce: CancellationException) {
+                throw ce
+            } catch (e: Exception) {
+                val msg = e.message ?: "Unable to resolve next episode"
+                val toastDuration = if (e is RealDebridException && e.isSingleIpError) 7_500L else 3_200L
+                showToast(msg, toastDuration)
+                if (exitOnFailure) navigateBack()
+                return@launch
+            }
+            // Fallback to full smartPlay if prefetched data was empty/expired
+            smartPlay(
+                meta = meta,
+                season = next.seasonNumber,
+                episode = next.episodeNumber,
+                episodeTitle = next.title,
+                forceInstant = true,
+                onFailure = if (exitOnFailure) ({ navigateBack() }) else null
+            )
+        }
+        return
+    }
+
+    smartPlay(
+        meta = meta,
+        season = next.seasonNumber,
+        episode = next.episodeNumber,
+        episodeTitle = next.title,
+        forceInstant = true,
+        onFailure = if (exitOnFailure) ({ navigateBack() }) else null
+    )
+}
+
+private suspend fun HubViewModel.ensureImdbId(meta: MediaItemMeta): MediaItemMeta {
+    if (!meta.imdbId.isNullOrBlank()) return meta
+    val imdbId = tmdbClient.getImdbId(meta.mediaType, meta.tmdbId)
+    return if (!imdbId.isNullOrBlank()) meta.copy(imdbId = imdbId) else meta
+}
+
+private suspend fun HubViewModel.computeNextEpisode(
+    meta: MediaItemMeta,
+    season: Int,
+    episode: Int
+): TvEpisodeMeta? {
+    val detail = _detailState.value
+    val cachedEps = detail.seasonEpisodes.takeIf {
+        it.isNotEmpty() && detail.meta?.tmdbId == meta.tmdbId && detail.selectedSeason == season
+    }
+    val eps = cachedEps
+        ?: runCatching { tmdbClient.seasonEpisodes(meta.tmdbId, season) }.getOrDefault(emptyList())
+    val sameSeasonNext = eps.firstOrNull { it.episodeNumber == episode + 1 }
+    if (sameSeasonNext != null) return sameSeasonNext
+
+    // Cross-season advance: check if season + 1 exists via TmdbDetail.seasons
+    val seasons = detail.details?.takeIf { detail.meta?.tmdbId == meta.tmdbId }?.seasons
+        ?: runCatching { tmdbClient.tvDetails(meta.tmdbId, keyStore.getWatchRegion()).seasons }
+            .getOrDefault(emptyList())
+    val nextSeasonSummary = seasons
+        .filter { it.seasonNumber > season && it.episodeCount > 0 }
+        .minByOrNull { it.seasonNumber }
+        ?: return null
+    val nextSeasonEps = runCatching {
+        tmdbClient.seasonEpisodes(meta.tmdbId, nextSeasonSummary.seasonNumber)
+    }.getOrDefault(emptyList())
+    return nextSeasonEps.firstOrNull { it.episodeNumber == 1 } ?: nextSeasonEps.firstOrNull()
+}
+
+internal suspend fun HubViewModel.resolveAndLaunch(
+    meta: MediaItemMeta,
+    candidates: List<RankedStream>,
+    allRankedForSwitching: List<RankedStream>,
+    season: Int?,
+    episode: Int?,
+    episodeTitle: String?,
+    pendingSceneQuery: String?,
+    preResolvedStream: ResolvedStreamResult? = null
+) {
+    playFocusDwellJob?.cancel()
+    playFocusDwellJob = null
+
+    val mediaKey = warmMediaKey(meta, season, episode)
+    val cachedSub = warmedSubtitleCache[mediaKey]
+        ?.takeIf { System.currentTimeMillis() - it.first < WARMED_SUBTITLE_TTL_MS && it.second.exists() }
+        ?.second
+
+    // Launch subtitle search on viewModel scope (NOT a child of coroutineScope) so a slow
+    // blocking OkHttp call never stalls player launch, Cancel, or error reporting beyond 1.5s.
+    val subDeferred = if (cachedSub != null) {
+        null
+    } else {
+        scope.async(Dispatchers.IO) {
+            val preferredLang = keyStore.getPreferredSubtitleLang()
+            runCatching {
+                subtitleClient.searchAndDownloadBestSubtitle(
+                    imdbId = meta.imdbId,
+                    tmdbId = meta.tmdbId,
+                    title = meta.title,
+                    mediaType = meta.mediaType,
+                    season = season,
+                    episode = episode,
+                    preferredLang = preferredLang
+                )
+            }.getOrNull()?.also { file ->
+                if (file.exists()) {
+                    warmedSubtitleCache[mediaKey] = System.currentTimeMillis() to file
+                }
+            }
+        }
+    }
+    val (resolved, subFile) = try {
+        val rdResult = if (preResolvedStream != null) {
+            preResolvedStream
+        } else {
+            val topHash = streamCandidateKey(candidates.firstOrNull())
+            val warmDeferred = inFlightWarmResolve
+            val canReuseWarm = warmDeferred != null &&
+                !warmDeferred.isCancelled &&
+                warmedStreamKey == mediaKey &&
+                topHash != null &&
+                warmedStreamTopHash == topHash &&
+                (System.currentTimeMillis() - warmedStreamStartedAtMs) < WARMED_STREAM_TTL_MS
+            val reused = if (canReuseWarm) {
+                inFlightWarmResolve = null
+                warmedStreamKey = null
+                warmedStreamTopHash = null
+                warmedStreamStartedAtMs = 0L
+                runCatching { warmDeferred.await() }
+                    .onFailure { if (it is CancellationException) throw it }
+                    .getOrNull()
+            } else {
+                null
+            }
+            reused ?: realDebridClient.resolveBestCachedStream(
+                rankedStreams = candidates,
+                season = season,
+                episode = episode,
+                onProgress = { status ->
+                    _detailState.update { it.copy(resolvingStatus = status) }
+                }
+            )
+        }
+        val downloadedSub = cachedSub ?: if (subDeferred != null) {
+            val awaited = withTimeoutOrNull(1_500L) { subDeferred.await() }
+            if (awaited == null) {
+                subDeferred.cancel()
+            }
+            awaited
+        } else {
+            null
+        }
+        rdResult to downloadedSub
+    } catch (t: Throwable) {
+        subDeferred?.cancel()
+        throw t
+    }
+
+    val subDelayKey = subtitleDelayMediaKey(meta, season, episode)
+    val (ioTriple, savedSubDelaySec) = withContext(Dispatchers.IO) {
+        val creds = keyStore.getCredentials()
+        val triple = Triple(
+            watchProgressStore.getEntry(meta.tmdbId, meta.mediaType, season, episode),
+            watchProgressStore.getShowTrackPreference(meta.tmdbId),
+            effectiveDolbyVisionSupport(creds)
+        )
+        val delaySec = subDelayKey?.let { watchProgressStore.getSubtitleDelay(it) } ?: 0.0
+        triple to delaySec
+    }
+    val (saved, showTrackPref, tvSupportsDv) = ioTriple
+    val resumeMs = if (saved != null && !saved.isCompleted && saved.positionMs > 15_000L) {
+        saved.positionMs
+    } else 0L
+
+    val detailSnapshot = _detailState.value
+    val cachedNextEp = if (meta.isTv && season != null && episode != null) {
+        detailSnapshot.seasonEpisodes
+            .takeIf { it.isNotEmpty() && detailSnapshot.meta?.tmdbId == meta.tmdbId && detailSnapshot.selectedSeason == season }
+            ?.firstOrNull { it.episodeNumber == episode + 1 }
+    } else null
+
+    val cachedCast = detailSnapshot
+        .takeIf { it.meta?.tmdbId == meta.tmdbId }
+        ?.details?.cast
+        ?.takeIf { it.isNotEmpty() }
+        .orEmpty()
+    val xRayCast = cachedCast.take(12).map { member ->
+        XRayCastMember(
+            name = member.name,
+            character = member.character,
+            photoUrl = member.profileUrl("w185")
+        )
+    }
+
+    val displayTitle = if (meta.isTv && season != null && episode != null) {
+        val epSuffix = episodeTitle?.takeIf { it.isNotBlank() }?.let { " · $it" }.orEmpty()
+        "${meta.title} S${season}E${episode}$epSuffix"
+    } else {
+        meta.title
+    }
+
+    _currentAvailableStreams.value = allRankedForSwitching.map { it.stream }
+    val topRanked = allRankedForSwitching.take(10)
+    val switchableSources = topRanked.map { it.toSwitchableSource(tvSupportsDv) }
+    val activeSourceId = rankedSourceId(resolved.rankedStream)
+
+    val externalSubs = subFile?.takeIf { it.exists() }?.let { listOf(Uri.fromFile(it).toString()) }.orEmpty()
+    activePlayerSrtPath = subFile?.absolutePath
+    onlineSubtitleCandidates = emptyList()
+    _onlineSubtitles.value = emptyList()
+    _isSearchingOnlineSubtitles.value = false
+    aiChaptersJob?.cancel()
+    _aiChapters.value = emptyList()
+    _isGeneratingAiChapters.value = false
+    translateSubtitlesJob?.cancel()
+    _isTranslatingSubtitles.value = false
+    autoRescueSubJob?.cancel()
+    val session = HubPlaybackSession(
+        request = MediaRequest(
+            url = resolved.unrestrictedLink.downloadUrl,
+            title = displayTitle,
+            mimeType = resolved.unrestrictedLink.mimeType,
+            externalSubtitles = externalSubs
+        ),
+        startPosMs = resumeMs,
+        meta = meta,
+        season = season,
+        episode = episode,
+        episodeTitle = episodeTitle,
+        nextEpisode = cachedNextEp,
+        pendingSceneQuery = pendingSceneQuery,
+        subtitleSrtFilePath = subFile?.absolutePath,
+        availableSources = switchableSources,
+        activeSourceId = activeSourceId,
+        rankedCandidates = topRanked,
+        initialSubDelaySec = savedSubDelaySec,
+        castMembers = xRayCast,
+        preferredShowAudioLang = showTrackPref?.audioLang,
+        preferredShowSubLang = showTrackPref?.subtitleLang,
+        preferredShowSubsOff = showTrackPref?.subtitlesOff ?: false
+    )
+
+    // Non-blocking IntroDB fetch in background (0ms startup delay)
+    fetchExternalSkipSegmentsAsync(meta.imdbId, season, episode)
+
+    _detailState.update { it.copy(isResolvingStream = false, resolvingStatus = null) }
+    navigateTo(HubRoute.Player(session))
+
+    // Non-blocking next-episode & X-Ray cast enrichment after launch (0ms startup delay)
+    fetchPlayerMetadataAsync(
+        session = session,
+        needNextEpisode = meta.isTv && season != null && episode != null && cachedNextEp == null,
+        needCast = xRayCast.isEmpty()
+    )
+}
+
+private fun HubViewModel.fetchPlayerMetadataAsync(
+    session: HubPlaybackSession,
+    needNextEpisode: Boolean,
+    needCast: Boolean
+) {
+    playerMetadataJob?.cancel()
+    if (!needNextEpisode && !needCast) return
+    val meta = session.meta ?: return
+    val season = session.season
+    val episode = session.episode
+    val sessionUrl = session.request.url
+    playerMetadataJob = scope.launch(Dispatchers.IO) {
+        val nextEpDeferred = if (needNextEpisode && meta.isTv && season != null && episode != null) {
+            async {
+                runCatching { computeNextEpisode(meta, season, episode) }.getOrNull()
+            }
+        } else null
+        val castDeferred = if (needCast) {
+            async<List<XRayCastMember>> {
+                val creds = keyStore.getCredentials()
+                if (!creds.hasTmdbKey) emptyList()
+                else runCatching {
+                    val castList = if (meta.isTv) {
+                        tmdbClient.tvDetails(meta.tmdbId, creds.watchRegion).cast
+                    } else {
+                        tmdbClient.movieDetails(meta.tmdbId, creds.watchRegion).cast
+                    }
+                    castList.take(12).map { member ->
+                        XRayCastMember(
+                            name = member.name,
+                            character = member.character,
+                            photoUrl = member.profileUrl("w185")
+                        )
+                    }
+                }.getOrDefault(emptyList())
+            }
+        } else null
+
+        val fetchedNextEp = nextEpDeferred?.await()
+        val fetchedCast = castDeferred?.await().orEmpty()
+        if (!isActive || (fetchedNextEp == null && fetchedCast.isEmpty())) return@launch
+
+        withContext(Dispatchers.Main.immediate) {
+            val currentRoute = _currentRoute.value as? HubRoute.Player ?: return@withContext
+            val currentSession = currentRoute.session
+            if (currentSession.meta?.tmdbId != meta.tmdbId ||
+                currentSession.season != season ||
+                currentSession.episode != episode
+            ) return@withContext
+
+            val updatedSession = currentSession.copy(
+                nextEpisode = fetchedNextEp ?: currentSession.nextEpisode,
+                castMembers = if (fetchedCast.isNotEmpty()) fetchedCast else currentSession.castMembers
+            )
+            if (updatedSession != currentSession) {
+                val updatedRoute = HubRoute.Player(updatedSession)
+                if (backStack.lastOrNull() is HubRoute.Player) {
+                    backStack[backStack.lastIndex] = updatedRoute
+                }
+                _currentRoute.value = updatedRoute
+            }
+        }
+    }
+}
+
+fun HubViewModel.recordPlaybackProgress(
+    session: HubPlaybackSession,
+    positionMs: Long,
+    durationMs: Long,
+    ended: Boolean
+) {
+    val meta = session.meta ?: return
+    if (durationMs <= 0L) return
+    val effectivePos = if (ended) durationMs else positionMs
+    // Never wipe a saved resume position with 00:00 if the user exited during initial buffering
+    // or before the player's resume seek settled.
+    if (!ended && session.startPosMs > 15_000L && effectivePos < 10_000L) {
+        return
+    }
+    val entry = WatchProgressEntry(
+        tmdbId = meta.tmdbId,
+        imdbId = meta.imdbId,
+        mediaType = meta.mediaType,
+        title = meta.title,
+        posterPath = meta.posterPath,
+        backdropPath = meta.backdropPath,
+        season = session.season,
+        episode = session.episode,
+        episodeTitle = session.episodeTitle,
+        positionMs = effectivePos,
+        durationMs = durationMs,
+        updatedAtMs = System.currentTimeMillis()
+    )
+    scope.launch(Dispatchers.IO) {
+        watchProgressStore.upsertProgress(entry)
+        if (entry.isCompleted || ended) {
+            WatchNextPublisher.removeWatchNext(appContext, entry.tmdbId, entry.mediaType)
+        } else {
+            WatchNextPublisher.publishWatchNext(appContext, entry)
+        }
+        val cw = watchProgressStore.getContinueWatching()
+        val watched = computeWatchedKeys()
+        val creds = keyStore.getCredentials()
+        withContext(Dispatchers.Main.immediate) {
+            _watchedKeys.value = watched
+            _homeState.update { it.copy(continueWatching = cw, credentials = creds) }
+        }
+        if (creds.hasTraktAuth) {
+            watchProgressStore.scrobbleToTrakt(
+                action = if (ended) "stop" else "pause",
+                entry = entry,
+                creds = creds
+            )
+        }
+    }
+}
+
+private fun subtitleDelayMediaKey(meta: MediaItemMeta?, season: Int?, episode: Int?): String? {
+    if (meta == null) return null
+    return if (meta.isTv && season != null && episode != null) {
+        "tv_${meta.tmdbId}_s${season}e${episode}"
+    } else {
+        "${meta.mediaType.lowercase()}_${meta.tmdbId}"
+    }
+}
+
+fun HubViewModel.saveSubtitleDelay(session: HubPlaybackSession, delaySec: Double) {
+    val key = subtitleDelayMediaKey(session.meta, session.season, session.episode) ?: return
+    scope.launch(Dispatchers.IO) {
+        watchProgressStore.saveSubtitleDelay(key, delaySec)
+    }
+}
+
+fun HubViewModel.saveShowTrackPreference(
+    tmdbId: Int,
+    audioLang: String?,
+    subLang: String?,
+    subsOff: Boolean
+) {
+    scope.launch(Dispatchers.IO) {
+        watchProgressStore.saveShowTrackPreference(
+            ShowTrackPreference(
+                tmdbId = tmdbId,
+                audioLang = audioLang,
+                subtitleLang = subLang,
+                subtitlesOff = subsOff
+            )
+        )
+    }
+}
+
+internal fun rankedSourceId(ranked: RankedStream): String =
+    "${ranked.stream.infoHash}:${ranked.stream.fileIdx ?: -1}:${ranked.stream.source}"
+
+internal fun RankedStream.toSwitchableSource(tvSupportsDv: Boolean): SwitchableSource {
+    val s = stream
+    if (s.source == LOCAL_CACHE_SOURCE_LABEL) {
+        return SwitchableSource(
+            id = rankedSourceId(this),
+            label = LOCAL_CACHE_SOURCE_LABEL,
+            qualityBadge = "LAN",
+            sizeBadge = "",
+            audioBadge = ""
+        )
+    }
+    val (headline, secondary) = StreamRanker.formatStreamHeadline(this, tvSupportsDv)
+    val quality = listOfNotNull(
+        s.resolution?.uppercase(),
+        s.hdrTag?.takeIf { it.isNotBlank() }
+    ).joinToString(" ").ifBlank { badges.firstOrNull() ?: "HD" }
+    return SwitchableSource(
+        id = rankedSourceId(this),
+        label = headline.ifBlank { secondary.ifBlank { s.title.replace("\n", " · ") } },
+        qualityBadge = quality,
+        sizeBadge = formatFileSize(s.sizeBytes),
+        audioBadge = s.audioTag.orEmpty()
+    )
+}
+
+
+/**
+ * Returns `true` when [HubViewModel.smartPlay] should immediately auto-play the #1 Best stream
+ * rather than opening the source picker. Any request with a non-blank [pendingSceneQuery] or
+ * [forceInstant] always bypasses `alwaysChooseSource` for hands-free playback.
+ */
+fun shouldAutoChooseBestStream(
+    alwaysChooseSource: Boolean,
+    forceInstant: Boolean,
+    pendingSceneQuery: String?
+): Boolean {
+    if (forceInstant) return true
+    if (!pendingSceneQuery.isNullOrBlank()) return true
+    return !alwaysChooseSource
+}
+

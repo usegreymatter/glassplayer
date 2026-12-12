@@ -4,14 +4,20 @@ Covers `app/src/main/java/com/glassplayer/tv/hub/ui/*` and `app/src/main/java/co
 
 ---
 
-## 1. Screen Map & Navigation (`GlassHubNavHost.kt`, `HubViewModel.kt`)
+## 1. Screen Map & Navigation (`GlassHubNavHost.kt`, Modular `HubViewModel`)
+
+- **`HubViewModel` Architecture (`package com.glassplayer.tv.hub.ui`):** Split cleanly into 4 cohesive files with 100% backwards-compatible public API (all `viewModel::...` callable references and cross-package calls stay direct member functions on `HubViewModel`):
+  - `HubViewModel.kt` — UI state classes, `StateFlow`s, init, navigation, profiles, Home/Catalog/Search/Detail/Library flows, settings setters, and thin member wrappers.
+  - `HubViewModelPlayback.kt` — Stream scraping/ranking, debrid resolution, `smartPlay`, `resolveAndLaunch`, Local Cache launch/preload, `switchPlaybackSource`, subtitle auto-fetch/search/translation, next-episode prefetch, and play-focus prewarm.
+  - `HubViewModelVoiceAndAi.kt` — Voice session delegate & commands, scene-jump resolution, AI chapters, Taste DNA, spoiler-free recap, explain-ending, and natural-language voice query helpers.
+  - `HubViewModelSocialAndOps.kt` — Watch Party, Smart Home Webhook, Trakt/RD OAuth, RD Cloud browser, LAN Config Server / Phone Remote, Quality Radar, App Updater, and Wi-Fi speed test.
 
 | Screen | Role |
 |---|---|
 | `HubHomeScreen.kt` + `SpatialCinemaStageHome.kt` | Home hub supporting 3 layouts: **Spatial Cinema Stage** (`SpatialCinemaStageHome.kt` — full-screen backdrop, ambient glow, top-right capsule, deck tabs for Continue Watching / My Library / Trending Movies / Trending Shows), **Left Icon Rail**, and **Top Bar** (`HubHomeScreen.kt`). |
 | `HubSearchScreen.kt` | Unified search with pinned **All / Movies / TV** segmented control, **Genres** & **Services** (`GENRES` / `SERVICES`) browsing toggle, live result count, and voice search integration. |
-| `HubDetailScreen.kt` | Movie/series detail with transparent logo hero, Smart Play, Sources sheet, Season/Episode selector, Quality Radar, Not Interested hide, and X-Ray Cast. |
-| `HubSettingsScreen.kt` | Categorized settings panes (`PlaybackAppPane`, Services & Addons, Themes & Layout, Backup/Restore, Auto-Updater) with 0ms optimistic `PlayerPrefs` toggles (Auto Subtitles, Family Safe Mode, Panic Skip, 24Hz Frame Rate, TV Safe Margin). |
+| `HubDetailScreen.kt` + `HubDetailSections.kt` | Movie/series detail hero, Smart Play, and top actions (`HubDetailScreen.kt`) paired with modular `internal` lower sections & modals (`HubDetailSections.kt`: Plain-English Quality/Versions cards, Season/Episode selector, Collection, Cast/Crew, Similar titles, More/Recap/Explain-Ending modals). |
+| `HubSettingsScreen.kt` + `HubSettingsPlaybackPane.kt` | Categorized settings shell (`HubSettingsScreen.kt`: Services & Addons, Themes & Layout, Backup/Restore, Auto-Updater) paired with `HubSettingsPlaybackPane.kt` (`PlaybackAppPane` — 0ms optimistic `PlayerPrefs` toggles for Auto Subtitles, Family Safe Mode + Skip-List, Panic Skip, 24Hz Frame Rate, TV Safe Margin, and Wi-Fi Speed Test). |
 | `HubLibraryScreen.kt` / `PosterGridScreen.kt` / `RdCloudScreen.kt` / `HubProfileScreen.kt` | Watchlist/Library, paginated poster grids, Real-Debrid cloud browser, and household profile/PIN switcher. |
 | `VoiceOverlay.kt` + `hub/voice/*` | `LocalVoiceCommandParser` (offline), `VoiceAudioCapture` (16 kHz PCM + VAD + BLE zero-frame watchdog), `OpenAiVoiceClient` (Structured Outputs + zero-spoiler Q&A), `SceneJumpResolver` (3-tier grounded scene jump). |
 | `AmbientScreensaverOverlay.kt` | 4K ambient cinema backdrop screensaver. |

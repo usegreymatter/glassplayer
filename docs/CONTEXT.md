@@ -38,8 +38,8 @@ app/src/main/java/com/glassplayer/tv/
 ├── MinimalGlassOverlay.kt         # Player HUD, scrubbing, touch gestures, Soft-HDR subs, TV safe area
 ├── PlayerSheets.kt                # Modular player sheets (Subtitles, Audio Sync, Sources, Chapters, Cast, Settings)
 ├── PlayerPrefs.kt                 # SharedPreferences for playback, subs, family skip, UI
-├── hub/data/                      # Network clients, stores, ranker, SharedFormatters, LAN server, updater
-├── hub/ui/                        # Compose TV/Mobile screens, Spatial Stage, HubTheme, VM
+├── hub/data/                      # Network clients, stores, ranker, SharedFormatters, LAN server + LanConfigHtmlPages, updater
+├── hub/ui/                        # Compose TV/Mobile screens (+ HubDetailSections, HubSettingsPlaybackPane), Spatial Stage, HubTheme, modular HubViewModel (+ Playback/VoiceAndAi/SocialAndOps)
 └── hub/voice/                     # Local + OpenAI voice commands, VAD, SceneJumpResolver
 app/src/test/java/com/glassplayer/tv/  # Pure-JVM JUnit 4 unit & red-team invariant tests
 ```
@@ -50,10 +50,10 @@ Assign **disjoint file sets** when running parallel builders. Never edit `MainAc
 | Zone | Exclusive Files | Deep Dive |
 |---|---|---|
 | **Playback Core** | `PlayerEngine.kt`, `Media3Engine.kt`, `MpvEngine.kt`, `AudioSyncHelper.kt`, `MkvProbe.kt` | [playback-and-hud.md](icm/playback-and-hud.md) |
-| **Activity & Wiring** | `AndroidManifest.xml`, `MainActivity.kt`, `PlayerRuntimeEffects.kt`, `hub/ui/HubViewModel.kt` | [playback-and-hud.md](icm/playback-and-hud.md) |
+| **Activity & Wiring** | `AndroidManifest.xml`, `MainActivity.kt`, `PlayerRuntimeEffects.kt`, `hub/ui/HubViewModel.kt`, `HubViewModelPlayback.kt`, `HubViewModelVoiceAndAi.kt`, `HubViewModelSocialAndOps.kt` | [playback-and-hud.md](icm/playback-and-hud.md) |
 | **Player HUD & Gestures** | `MinimalGlassOverlay.kt`, `PlayerSheets.kt` | [playback-and-hud.md](icm/playback-and-hud.md) |
-| **Hub Data & Prefs** | `hub/data/*`, `PlayerPrefs.kt` | [hub-and-data.md](icm/hub-and-data.md) |
-| **Hub UI & Theme** | `hub/ui/HubHomeScreen.kt`, `SpatialCinemaStageHome.kt`, `HubSearchScreen.kt`, `HubDetailScreen.kt`, `HubSettingsScreen.kt`, `HubTheme.kt`, `GlassHubNavHost.kt` | [ui-and-navigation.md](icm/ui-and-navigation.md) |
+| **Hub Data & Prefs** | `hub/data/*` (incl. `LanConfigServer.kt` + `LanConfigHtmlPages.kt`), `PlayerPrefs.kt` | [hub-and-data.md](icm/hub-and-data.md) |
+| **Hub UI & Theme** | `hub/ui/HubHomeScreen.kt`, `SpatialCinemaStageHome.kt`, `HubSearchScreen.kt`, `HubDetailScreen.kt`, `HubDetailSections.kt`, `HubSettingsScreen.kt`, `HubSettingsPlaybackPane.kt`, `HubTheme.kt`, `GlassHubNavHost.kt` | [ui-and-navigation.md](icm/ui-and-navigation.md) |
 | **Voice AI** | `hub/voice/*`, `hub/ui/VoiceOverlay.kt` | [ui-and-navigation.md](icm/ui-and-navigation.md) |
 | **Verifier & Release** | `app/src/test/**`, `app/build.gradle.kts` | [security-and-ci.md](icm/security-and-ci.md) |
 | **Docs & Tooling** | `CLAUDE.md`, `docs/**`, `README.md`, `.gitignore` | [security-and-ci.md](icm/security-and-ci.md) |

@@ -27,7 +27,7 @@ Covers `app/src/main/java/com/glassplayer/tv/hub/data/*` and `app/src/main/java/
 | `WatchProgressStore.kt` | `@Synchronized` pure-Kotlin JSON persistence scoped per `activeProfileId`: Continue Watching (excludes `<3%` / `<30s` and `>=90%`), Watchlist, Quality Radar, Hidden items, Per-Show Track Prefs, Per-Movie Sub Delay, Offline Home Cache (`HomeCacheClient.kt`). Delegates scrobbling to `TraktClient.kt`. |
 | `ProfileStore.kt` + `WatchNextPublisher.kt` | Household profiles with SHA-256 salted 4-digit PINs, Kids Mode, and Google TV Watch Next channel publishing (`glassplayer://detail/<type>/<tmdbId>`). |
 | `SecureKeyStore.kt` | AES-GCM Android Keystore-backed `CredentialStore` for all API keys, backup/per-profile RD keys, Trakt tokens, and user-configured addon URLs. |
-| `LanConfigServer.kt` | Local `:8765` HTTP server powering QR Setup (`/`), Play on TV (`/play`), Live Remote (`/remote`), Co-Op Picker (`/pick`), Order Magnet (`/order`), and JSON backup/restore cloning. |
+| `LanConfigServer.kt` + `LanConfigHtmlPages.kt` | Local `:8765` HTTP server (`LanConfigServer.kt`: routing, QR session cookies, CSRF, DNS-rebinding, Slowloris, SSRF guards) paired with pure-Kotlin companion HTML/CSS/JS rendering (`LanConfigHtmlPages.kt`) powering QR Setup (`/`), Play on TV (`/play`), Live Remote (`/remote`), Co-Op Picker (`/pick`), Order Magnet (`/order`), and JSON backup/restore cloning. |
 | `AppUpdateChecker.kt` | 12-hour cached GitHub Releases checker (`usegreymatter/glassplayer/releases/latest`), atomic APK downloader, and installed-signature verification. |
 
 ---

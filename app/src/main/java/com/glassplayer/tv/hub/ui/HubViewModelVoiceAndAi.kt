@@ -1,0 +1,1074 @@
+package com.glassplayer.tv.hub.ui
+
+import android.content.Intent
+import android.os.Bundle
+import android.speech.RecognitionListener
+import android.speech.RecognizerIntent
+import android.speech.SpeechRecognizer
+import com.glassplayer.tv.MediaChapter
+import com.glassplayer.tv.hub.data.*
+import com.glassplayer.tv.hub.voice.*
+import kotlinx.coroutines.*
+import kotlinx.coroutines.flow.update
+import java.io.File
+
+internal fun HubViewModel.createVoiceHubDelegate(): VoiceHubDelegate = object : VoiceHubDelegate {
+    override suspend fun searchTitles(
+        query: String,
+        mediaType: MediaKind,
+        yearHint: Int?,
+        animatedHint: Boolean?
+    ): List<VoiceMediaCandidate> {
+        val raw = runCatching { tmdbClient.searchMulti(query, kidsMode = _activeProfile.value.isKids) }.getOrDefault(emptyList())
+        val filtered = when (mediaType) {
+            MediaKind.MOVIE -> raw.filter { it.isMovie }.ifEmpty { raw }
+            MediaKind.TV -> raw.filter { it.isTv }.ifEmpty { raw }
+            MediaKind.ANY -> raw
+        }
+        return filtered.mapIndexed { idx, item ->
+            item.toVoiceCandidate(popularityRank = (filtered.size - idx).toDouble())
+        }
+    }
+
+    override suspend fun findSimilar(
+        referenceTitle: String,
+        filters: RecommendationFilters,
+        curatedTitles: List<String>
+    ): List<VoiceMediaCandidate> {
+        val collected = LinkedHashMap<Int, MediaItemMeta>()
+        val refMatch = runCatching { tmdbClient.searchMulti(referenceTitle).firstOrNull() }.getOrNull()
+        if (refMatch != null) {
+            val details = runCatching {
+                if (refMatch.isTv) tmdbClient.tvDetails(refMatch.tmdbId, keyStore.getWatchRegion())
+                else tmdbClient.movieDetails(refMatch.tmdbId, keyStore.getWatchRegion())
+            }.getOrNull()
+            details?.recommendations?.forEach { collected[it.tmdbId] = it }
+            details?.similar?.forEach { collected.putIfAbsent(it.tmdbId, it) }
+        }
+        val curatedHits = coroutineScope {
+            curatedTitles.take(8).map { title ->
+                async(Dispatchers.IO) {
+                    runCatching { tmdbClient.searchMulti(title).firstOrNull() }.getOrNull()
+                }
+            }.awaitAll()
+        }
+        curatedHits.filterNotNull().forEach { hit ->
+            collected.putIfAbsent(hit.tmdbId, hit)
+        }
+        val filtered = collected.values.filter { item ->
+            (filters.minYear == null || (item.year ?: 9999) >= filters.minYear) &&
+                (filters.maxYear == null || (item.year ?: 0) <= filters.maxYear) &&
+                (filters.maxRuntimeMin == null || (item.runtimeMin ?: 0) <= filters.maxRuntimeMin) &&
+                (filters.animatedHint == null || item.genres.any { it.equals("Animation", true) } == filters.animatedHint) &&
+                (filters.genre.isNullOrBlank() || item.genres.any { it.contains(filters.genre, true) })
+        }.ifEmpty { collected.values.toList() }
+
+        return filtered.take(20).mapIndexed { idx, item ->
+            item.toVoiceCandidate(popularityRank = (20 - idx).toDouble())
+        }
+    }
+
+    override suspend fun resolveCuratedList(
+        heading: String,
+        titles: List<CuratedTitleQuery>,
+        onlyInCloud: Boolean
+    ): List<MediaItemMeta> = coroutineScope {
+        val isKids = _activeProfile.value.isKids
+        val torrentsDeferred = async(Dispatchers.IO) {
+            if (keyStore.getCredentials().hasRdAuth) {
+                runCatching { realDebridClient.getTorrents(limit = 200) }.getOrDefault(emptyList())
+            } else {
+                emptyList()
+            }
+        }
+        val resolvedDeferreds = titles.take(16).map { query ->
+            async(Dispatchers.IO) {
+                val raw = runCatching {
+                    tmdbClient.searchMulti(query.title, kidsMode = isKids)
+                }.getOrDefault(emptyList())
+                if (raw.isEmpty()) return@async null
+                val byType = when (query.mediaType.lowercase()) {
+                    "tv" -> raw.filter { it.isTv }.ifEmpty { raw }
+                    "movie" -> raw.filter { it.isMovie }.ifEmpty { raw }
+                    else -> raw
+                }
+                val normTarget = normalizeTitleForCloudMatch(query.title)
+                byType.minByOrNull { candidate ->
+                    val exactTitlePenalty = if (normalizeTitleForCloudMatch(candidate.title) == normTarget) 0 else 100
+                    val yearPenalty = if (query.year != null && candidate.year != null) {
+                        kotlin.math.abs(candidate.year - query.year).coerceAtMost(50)
+                    } else if (query.year != null) {
+                        15
+                    } else {
+                        0
+                    }
+                    exactTitlePenalty + yearPenalty
+                } ?: byType.firstOrNull()
+            }
+        }
+        val ordered = LinkedHashMap<String, MediaItemMeta>()
+        resolvedDeferreds.awaitAll().filterNotNull().forEach { meta ->
+            ordered.putIfAbsent("${meta.mediaType}:${meta.tmdbId}", meta)
+        }
+        val resolvedList = ordered.values.toList()
+        val torrents = torrentsDeferred.await()
+        val cloudKeys = matchMediaItemsInCloud(resolvedList, torrents)
+        lastCuratedInCloudKeys = cloudKeys
+        if (onlyInCloud && cloudKeys.isNotEmpty()) {
+            resolvedList.filter { "${it.mediaType}:${it.tmdbId}" in cloudKeys }
+        } else {
+            resolvedList
+        }
+    }
+
+    override suspend fun discoverByProvider(
+        providerName: String,
+        genre: String?,
+        maxRuntimeMin: Int?,
+        minYear: Int?,
+        mediaType: MediaKind
+    ): List<VoiceMediaCandidate> = discoverWithConstraints(
+        providerName = providerName,
+        genre = genre,
+        maxRuntimeMin = maxRuntimeMin,
+        minYear = minYear,
+        maxYear = null,
+        originalLanguage = null,
+        mediaType = mediaType
+    )
+
+    override suspend fun discoverWithConstraints(
+        providerName: String,
+        genre: String?,
+        maxRuntimeMin: Int?,
+        minYear: Int?,
+        maxYear: Int?,
+        originalLanguage: String?,
+        mediaType: MediaKind
+    ): List<VoiceMediaCandidate> {
+        val provider = StreamingProvider.fromName(providerName) ?: StreamingProvider.ALL
+        val typeStr = if (mediaType == MediaKind.TV) "tv" else "movie"
+        val items = runCatching {
+            tmdbClient.discoverByProvider(
+                provider = provider,
+                mediaType = typeStr,
+                watchRegion = keyStore.getWatchRegion(),
+                genreName = genre,
+                minYear = minYear,
+                maxYear = maxYear,
+                maxRuntimeMin = maxRuntimeMin,
+                withOriginalLanguage = originalLanguage,
+                kidsMode = _activeProfile.value.isKids
+            )
+        }.getOrDefault(emptyList())
+        return items.take(20).mapIndexed { idx, item ->
+            item.toVoiceCandidate(popularityRank = (20 - idx).toDouble())
+        }
+    }
+
+    override suspend fun generateRecap(
+        title: String,
+        mediaType: MediaKind,
+        season: Int?,
+        episode: Int?
+    ): List<String> {
+        val match = runCatching { tmdbClient.searchMulti(title).firstOrNull() }.getOrNull()
+        val resolvedType = when (mediaType) {
+            MediaKind.TV -> "tv"
+            MediaKind.MOVIE -> "movie"
+            MediaKind.ANY -> if (match?.isTv == true) "tv" else "movie"
+        }
+        val result = openAiClient.generateSpoilerFreeRecap(
+            title = match?.title ?: title,
+            mediaType = resolvedType,
+            season = season,
+            episode = episode,
+            overview = match?.overview
+        )
+        return result.getOrElse { err ->
+            throw IllegalStateException(err.message ?: "Unable to generate recap")
+        }
+    }
+
+    override suspend fun resolveSceneInActiveMovie(
+        sceneQuery: String,
+        activeMovie: ActiveMovieContext
+    ): List<SceneCandidate> {
+        val durationMs = ((activeMovie.durationSec ?: 0.0) * 1000.0).toLong()
+        val srtPath = activePlayerSrtPath
+        val preferredLang = keyStore.getPreferredSubtitleLang()
+        return sceneJumpResolver.resolve(
+            movieTitle = activeMovie.title,
+            year = activeMovie.year,
+            tmdbId = activeMovie.tmdbId,
+            sceneQuery = sceneQuery,
+            durationMs = durationMs,
+            chapters = activePlayerChapters,
+            season = activeMovie.season,
+            episode = activeMovie.episode,
+            srtProvider = {
+                val existing = srtPath?.let { File(it) }?.takeIf { it.exists() }
+                if (existing != null) {
+                    runCatching { existing.readText(Charsets.UTF_8) }.getOrNull()
+                } else {
+                    val downloaded = runCatching {
+                        subtitleClient.searchAndDownloadBestSubtitle(
+                            tmdbId = activeMovie.tmdbId,
+                            title = activeMovie.title,
+                            mediaType = if (activeMovie.mediaType == MediaKind.TV) "tv" else "movie",
+                            season = activeMovie.season,
+                            episode = activeMovie.episode,
+                            preferredLang = preferredLang
+                        )
+                    }.getOrNull()
+                    downloaded?.takeIf { it.exists() }?.let { file ->
+                        activePlayerSrtPath = file.absolutePath
+                        runCatching { file.readText(Charsets.UTF_8) }.getOrNull()
+                    }
+                }
+            }
+        )
+    }
+
+    override suspend fun answerMovieQuestionSoFar(
+        question: String,
+        activeMovie: ActiveMovieContext?
+    ): VoiceSessionState.ResolvedMovieAnswer? {
+        val movie = activeMovie ?: return null
+        val cutoffSec = movie.currentPositionSec
+            ?: livePlayerBridge?.getPositionMs()?.takeIf { it > 0L }?.let { it / 1000.0 }
+            ?: 0.0
+        val cutoffLabel = formatSecondsClock(cutoffSec)
+        val session = (_currentRoute.value as? HubRoute.Player)?.session
+        val dialogueUpToNow = withContext(Dispatchers.IO) {
+            val srtFile = ensureActiveSrtFile(movie, session)
+            if (srtFile != null && srtFile.exists()) {
+                SceneJumpResolver.extractDialogueUpTo(srtFile, cutoffSec)
+            } else {
+                ""
+            }
+        }
+        val answer = openAiClient.answerMovieQuestionSoFar(
+            title = movie.title,
+            question = question,
+            dialogueUpToNow = dialogueUpToNow,
+            cutoffLabel = cutoffLabel
+        ).getOrElse { err ->
+            throw IllegalStateException(err.message ?: "Unable to answer question")
+        }
+        return VoiceSessionState.ResolvedMovieAnswer(
+            title = movie.title,
+            question = question,
+            answer = answer,
+            cutoffLabel = cutoffLabel
+        )
+    }
+
+    override suspend fun triggerWhatDidTheySay(): Boolean {
+        val bridge = livePlayerBridge
+        if (bridge != null) {
+            withContext(Dispatchers.Main.immediate) {
+                bridge.triggerWhatDidTheySay()
+            }
+            return true
+        }
+        if (_currentRoute.value is HubRoute.Player) {
+            _whatDidTheySayNonce.update { it + 1 }
+            return true
+        }
+        return false
+    }
+}
+
+internal fun HubViewModel.requestRecapImpl(
+    title: String,
+    mediaType: String,
+    season: Int? = null,
+    episode: Int? = null,
+    overview: String? = null
+) {
+    if (!keyStore.getCredentials().hasOpenAiKey) {
+        showToast("Add your OpenAI API key in Settings (LAN QR) for AI Recap")
+        return
+    }
+    scope.launch {
+        _detailState.update {
+            it.copy(isLoadingRecap = true, recapBullets = null, recapError = null)
+        }
+        val result = openAiClient.generateSpoilerFreeRecap(
+            title = title,
+            mediaType = mediaType,
+            season = season,
+            episode = episode,
+            overview = overview
+        )
+        result.onSuccess { bullets ->
+            _detailState.update {
+                it.copy(isLoadingRecap = false, recapBullets = bullets, recapError = null)
+            }
+        }.onFailure { err ->
+            _detailState.update {
+                it.copy(
+                    isLoadingRecap = false,
+                    recapBullets = null,
+                    recapError = err.message ?: "Unable to generate recap"
+                )
+            }
+        }
+    }
+}
+
+internal fun HubViewModel.dismissRecapImpl() {
+    _detailState.update { it.copy(isLoadingRecap = false, recapBullets = null, recapError = null) }
+}
+
+internal fun HubViewModel.requestExplainEndingImpl(
+    title: String,
+    mediaType: String,
+    season: Int? = null,
+    episode: Int? = null,
+    overview: String? = null
+) {
+    explainEndingJob?.cancel()
+    if (!keyStore.getCredentials().hasOpenAiKey) {
+        val msg = "Add your OpenAI API key in Settings (LAN QR) for Explain Ending"
+        _detailState.update {
+            it.copy(isLoadingEnding = false, endingBullets = null, endingError = msg)
+        }
+        showToast(msg)
+        return
+    }
+    explainEndingJob = scope.launch {
+        _detailState.update {
+            it.copy(isLoadingEnding = true, endingBullets = null, endingError = null)
+        }
+        val result = openAiClient.explainEnding(
+            title = title,
+            mediaType = mediaType,
+            season = season,
+            episode = episode,
+            overview = overview
+        )
+        result.onSuccess { bullets ->
+            _detailState.update {
+                it.copy(isLoadingEnding = false, endingBullets = bullets, endingError = null)
+            }
+        }.onFailure { err ->
+            _detailState.update {
+                it.copy(
+                    isLoadingEnding = false,
+                    endingBullets = null,
+                    endingError = err.message ?: "Unable to explain ending"
+                )
+            }
+        }
+    }
+}
+
+internal fun HubViewModel.dismissExplainEndingImpl() {
+    explainEndingJob?.cancel()
+    _detailState.update { it.copy(isLoadingEnding = false, endingBullets = null, endingError = null) }
+}
+
+
+internal fun HubViewModel.generateAiChaptersForActiveSessionImpl() {
+    if (!keyStore.getCredentials().hasOpenAiKey) {
+        showToast("Add an OpenAI API key in Settings to generate AI chapters")
+        return
+    }
+    val session = (_currentRoute.value as? HubRoute.Player)?.session ?: return
+    aiChaptersJob?.cancel()
+    aiChaptersJob = scope.launch {
+        _isGeneratingAiChapters.value = true
+        showToast("Generating AI chapters...")
+        try {
+            val chapters = withContext(Dispatchers.IO) {
+                val srtFile = ensureActiveSrtFile(null, session)
+                    ?: throw IllegalStateException("No subtitle transcript available for AI chapters")
+                val durationSec = livePlayerBridge?.getDurationMs()?.takeIf { it > 0L }?.let { it / 1000.0 }
+                    ?: 7200.0
+                val compactTranscript = SceneJumpResolver.extractDialogueUpTo(srtFile, durationSec, 18_000)
+                val title = session.meta?.title?.takeIf { it.isNotBlank() } ?: session.request.title
+                val generated = openAiClient.generateAiChapters(title, compactTranscript, durationSec).getOrThrow()
+                generated.mapIndexed { idx, ch ->
+                    MediaChapter(
+                        index = idx,
+                        title = ch.title,
+                        timeSec = ch.startSec
+                    )
+                }
+            }
+            _aiChapters.value = chapters
+            if (chapters.isNotEmpty()) {
+                showToast("${chapters.size} AI chapters ready")
+            } else {
+                showToast("Could not generate chapters for this video")
+            }
+        } catch (ce: CancellationException) {
+            throw ce
+        } catch (e: Exception) {
+            showToast(e.message ?: "AI chapter generation failed")
+        } finally {
+            _isGeneratingAiChapters.value = false
+        }
+    }
+}
+
+
+internal fun HubViewModel.refreshTasteDnaAsync(creds: HubCredentials) {
+    if (!creds.hasOpenAiKey || !creds.hasTmdbKey) return
+    val profileId = _activeProfile.value.id
+    if (lastTasteDnaProfileId == profileId && _tasteDnaItems.value.isNotEmpty()) return
+    val isKids = _activeProfile.value.isKids
+    tasteDnaJob?.cancel()
+    tasteDnaJob = scope.launch(Dispatchers.IO) {
+        val allEntries = watchProgressStore.getAllEntries()
+        val wl = watchProgressStore.getWatchlist()
+        val hidden = watchProgressStore.getHiddenKeys()
+        val finishedTitles = allEntries
+            .filter { it.isCompleted || it.progressPercent >= 85f }
+            .map { it.title }
+            .filter { it.isNotBlank() }
+            .distinct()
+            .take(15)
+        val abandonedTitles = allEntries
+            .filter { !it.isCompleted && it.progressPercent in 5f..40f }
+            .map { it.title }
+            .filter { it.isNotBlank() }
+            .distinct()
+            .take(8)
+        val watchlistTitles = wl
+            .map { it.title }
+            .filter { it.isNotBlank() }
+            .distinct()
+            .take(15)
+
+        if (finishedTitles.size + watchlistTitles.size < 2) return@launch
+
+        val dna = openAiClient.generateTasteDnaRecommendations(
+            finishedTitles = finishedTitles,
+            abandonedTitles = abandonedTitles,
+            watchlistTitles = watchlistTitles,
+            hiddenTitles = emptyList()
+        ).getOrNull() ?: return@launch
+
+        val resolved = coroutineScope {
+            dna.titles.map { query ->
+                async {
+                    val candidates = runCatching {
+                        tmdbClient.searchMulti(query.title, kidsMode = isKids)
+                    }.getOrDefault(emptyList())
+                    candidates.firstOrNull { cand ->
+                        val typeOk = when (query.mediaType.lowercase()) {
+                            "movie" -> cand.isMovie
+                            "tv" -> cand.isTv
+                            else -> true
+                        }
+                        typeOk && (query.year == null || cand.year == null || kotlin.math.abs(cand.year - query.year) <= 1)
+                    } ?: candidates.firstOrNull()
+                }
+            }.awaitAll()
+        }.filterNotNull()
+            .filterNot { isMetaHidden(it, hidden) }
+            .distinctBy { "${it.mediaType}:${it.tmdbId}" }
+
+        if (resolved.isNotEmpty() && isActive) {
+            lastTasteDnaProfileId = profileId
+            _tasteDnaTitle.value = dna.rowTitle
+            _tasteDnaItems.value = resolved
+        }
+    }
+}
+
+
+private fun HubViewModel.resolveLiveVoiceContext(
+    activeMovie: ActiveMovieContext?,
+    chapters: List<MediaChapter>,
+    srtPath: String?
+): Triple<ActiveMovieContext?, List<MediaChapter>, String?> {
+    val playerRoute = _currentRoute.value as? HubRoute.Player
+    val bridge = livePlayerBridge
+    val resolvedMovie = when {
+        activeMovie != null -> {
+            val livePos = activeMovie.currentPositionSec
+                ?: bridge?.getPositionMs()?.takeIf { it > 0L }?.let { it / 1000.0 }
+            val liveDur = activeMovie.durationSec
+                ?: bridge?.getDurationMs()?.takeIf { it > 0L }?.let { it / 1000.0 }
+            activeMovie.copy(currentPositionSec = livePos, durationSec = liveDur)
+        }
+        playerRoute != null && bridge != null -> {
+            val session = playerRoute.session
+            val meta = session.meta
+            val title = meta?.title?.takeIf { it.isNotBlank() } ?: session.request.title
+            ActiveMovieContext(
+                title = title,
+                year = meta?.year,
+                tmdbId = meta?.tmdbId,
+                durationSec = bridge.getDurationMs().takeIf { it > 0L }?.let { it / 1000.0 },
+                currentPositionSec = bridge.getPositionMs().takeIf { it > 0L }?.let { it / 1000.0 },
+                mediaType = if (meta?.isTv == true || session.season != null) MediaKind.TV else MediaKind.MOVIE,
+                season = session.season,
+                episode = session.episode
+            )
+        }
+        else -> null
+    }
+    val resolvedChapters = chapters.ifEmpty {
+        if (playerRoute != null) bridge?.getChapters().orEmpty() else emptyList()
+    }
+    val resolvedSrt = srtPath
+        ?: activePlayerSrtPath
+        ?: playerRoute?.session?.subtitleSrtFilePath
+    return Triple(resolvedMovie, resolvedChapters, resolvedSrt)
+}
+
+fun HubViewModel.startVoiceCapture(
+    activeMovie: ActiveMovieContext? = null,
+    chapters: List<MediaChapter> = emptyList(),
+    srtPath: String? = null
+) {
+    val (resolvedMovie, resolvedChapters, resolvedSrt) = resolveLiveVoiceContext(activeMovie, chapters, srtPath)
+    lastVoiceMovieContext = resolvedMovie
+    if (resolvedMovie == null) {
+        activePlayerChapters = emptyList()
+    } else if (resolvedChapters.isNotEmpty()) {
+        activePlayerChapters = resolvedChapters
+    }
+    if (resolvedSrt != null) activePlayerSrtPath = resolvedSrt
+
+    voiceCaptureJob?.cancel()
+
+    val hasOpenAiKey = keyStore.getCredentials().hasOpenAiKey
+    if (!hasOpenAiKey || preferSystemSpeechRecognizer) {
+        launchHeadlessSpeechFallback()
+        return
+    }
+
+    voiceController.startListening()
+    _voiceAmplitude.value = 0.1f
+
+    voiceCaptureJob = scope.launch {
+        val captureResult = voiceAudioCapture.capture { rms ->
+            val normalized = ((rms / 4500.0).toFloat()).coerceIn(0.08f, 1f)
+            _voiceAmplitude.value = normalized
+        }
+        _voiceAmplitude.value = 0f
+
+        when (captureResult) {
+            is VoiceAudioCapture.CaptureResult.AudioWav -> {
+                val transcript = runCatching {
+                    openAiClient.transcribeAudio(captureResult.wavBytes)
+                }.getOrElse { err ->
+                    showToast(err.message ?: "Voice transcription failed")
+                    voiceController.reset()
+                    return@launch
+                }
+                if (tryExecuteLocalVoiceCommand(transcript)) {
+                    return@launch
+                }
+                processVoiceTranscript(transcript, resolvedMovie)
+            }
+            is VoiceAudioCapture.CaptureResult.FallbackToSpeechRecognizer -> {
+                preferSystemSpeechRecognizer = true
+                launchHeadlessSpeechFallback()
+            }
+            is VoiceAudioCapture.CaptureResult.Failed -> {
+                showToast(captureResult.message)
+                voiceController.reset()
+            }
+        }
+    }
+}
+
+
+private fun HubViewModel.launchHeadlessSpeechFallback() {
+    // Headless Android SpeechRecognizer fallback with generous 3s silence patience so our
+    // Minimal Glass VoiceOverlay stays clean (zero white Google Katniss box).
+    scope.launch(Dispatchers.Main.immediate) {
+        destroyAndroidSpeechRecognizer()
+        if (!SpeechRecognizer.isRecognitionAvailable(appContext)) {
+            _speechFallbackNonce.update { it + 1 }
+            return@launch
+        }
+        val recognizer = runCatching { SpeechRecognizer.createSpeechRecognizer(appContext) }.getOrNull()
+        if (recognizer == null) {
+            _speechFallbackNonce.update { it + 1 }
+            return@launch
+        }
+        androidSpeechRecognizer = recognizer
+        voiceController.startListening()
+        _voiceAmplitude.value = 0.15f
+        recognizer.setRecognitionListener(object : RecognitionListener {
+            override fun onReadyForSpeech(params: Bundle?) {
+                _voiceAmplitude.value = 0.25f
+            }
+            override fun onBeginningOfSpeech() {
+                _voiceAmplitude.value = 0.45f
+            }
+            override fun onRmsChanged(rmsdB: Float) {
+                _voiceAmplitude.value = ((rmsdB + 2f) / 12f).coerceIn(0.08f, 1f)
+            }
+            override fun onBufferReceived(buffer: ByteArray?) = Unit
+            override fun onEndOfSpeech() {
+                _voiceAmplitude.value = 0f
+            }
+            override fun onError(error: Int) {
+                destroyAndroidSpeechRecognizer()
+                _voiceAmplitude.value = 0f
+                if (error != SpeechRecognizer.ERROR_CLIENT) {
+                    val msg = when (error) {
+                        SpeechRecognizer.ERROR_NO_MATCH,
+                        SpeechRecognizer.ERROR_SPEECH_TIMEOUT -> "Didn't hear anything — click Ask and speak into your remote."
+                        SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS -> "Allow microphone permission in Settings to use Voice."
+                        else -> "Voice mic couldn't listen (code $error) — try again."
+                    }
+                    showToast(msg)
+                }
+                voiceController.reset()
+            }
+            override fun onResults(results: Bundle?) {
+                val transcript = results
+                    ?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
+                    ?.firstOrNull()
+                    ?.trim()
+                    .orEmpty()
+                destroyAndroidSpeechRecognizer()
+                _voiceAmplitude.value = 0f
+                if (transcript.isNotBlank()) {
+                    handleFallbackSpeechTranscript(transcript)
+                } else {
+                    showToast("Didn't catch that — try speaking again.")
+                    voiceController.reset()
+                }
+            }
+            override fun onPartialResults(partialResults: Bundle?) = Unit
+            override fun onEvent(eventType: Int, params: Bundle?) = Unit
+        })
+        val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+            putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+            putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
+            putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1)
+            putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, 2_800L)
+            putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS, 2_200L)
+            putExtra(RecognizerIntent.EXTRA_CALLING_PACKAGE, appContext.packageName)
+        }
+        runCatching { recognizer.startListening(intent) }.onFailure {
+            destroyAndroidSpeechRecognizer()
+            _voiceAmplitude.value = 0f
+            voiceController.reset()
+            _speechFallbackNonce.update { it + 1 }
+        }
+    }
+}
+
+internal fun HubViewModel.destroyAndroidSpeechRecognizer() {
+    val current = androidSpeechRecognizer
+    androidSpeechRecognizer = null
+    if (current != null) {
+        runCatching { current.cancel() }
+        runCatching { current.destroy() }
+    }
+}
+
+fun HubViewModel.retryVoiceCapture() {
+    val isAndroidTv = appContext.packageManager.hasSystemFeature(android.content.pm.PackageManager.FEATURE_LEANBACK)
+    if (isAndroidTv) {
+        prepareAndLaunchSystemVoice(
+            activeMovie = lastVoiceMovieContext,
+            chapters = activePlayerChapters,
+            srtPath = activePlayerSrtPath
+        )
+        return
+    }
+    startVoiceCapture(
+        activeMovie = lastVoiceMovieContext,
+        chapters = activePlayerChapters,
+        srtPath = activePlayerSrtPath
+    )
+}
+
+internal fun HubViewModel.stopVoiceCaptureImpl() {
+    voiceAudioCapture.stop()
+    scope.launch(Dispatchers.Main.immediate) {
+        runCatching { androidSpeechRecognizer?.stopListening() }
+    }
+}
+
+fun HubViewModel.handleFallbackSpeechTranscript(
+    transcript: String,
+    activeMovie: ActiveMovieContext? = null,
+    chapters: List<MediaChapter> = emptyList()
+) {
+    val (resolvedMovie, resolvedChapters, resolvedSrt) = resolveLiveVoiceContext(
+        activeMovie ?: lastVoiceMovieContext,
+        chapters,
+        activePlayerSrtPath
+    )
+    if (resolvedChapters.isNotEmpty()) activePlayerChapters = resolvedChapters
+    if (resolvedSrt != null) activePlayerSrtPath = resolvedSrt
+    if (tryExecuteLocalVoiceCommand(transcript)) {
+        return
+    }
+    if (!keyStore.getCredentials().hasOpenAiKey) {
+        voiceController.reset()
+        return
+    }
+    scope.launch {
+        processVoiceTranscript(transcript, resolvedMovie)
+    }
+}
+
+private fun HubViewModel.tryExecuteLocalVoiceCommand(transcript: String): Boolean {
+    val cmd = LocalVoiceCommandParser.parse(
+        transcript = transcript,
+        isInPlayer = livePlayerBridge != null,
+        hasOpenAiKey = keyStore.getCredentials().hasOpenAiKey
+    ) ?: return false
+
+    voiceController.reset()
+    when (cmd) {
+        LocalVoiceCommand.Pause -> {
+            livePlayerBridge?.let { bridge ->
+                if (!bridge.isPaused()) bridge.togglePause()
+                showToast("Paused")
+            }
+        }
+        LocalVoiceCommand.Resume -> {
+            livePlayerBridge?.let { bridge ->
+                if (bridge.isPaused()) bridge.togglePause()
+                showToast("Resumed")
+            }
+        }
+        is LocalVoiceCommand.SeekRelative -> {
+            livePlayerBridge?.let { bridge ->
+                bridge.seekRelativeMs(cmd.deltaSec * 1000L)
+                if (bridge.isPaused()) bridge.togglePause()
+                val label = if (cmd.deltaSec >= 0) {
+                    "Skipped +${cmd.deltaSec}s"
+                } else {
+                    "Rewound ${-cmd.deltaSec}s"
+                }
+                showToast(label)
+            }
+        }
+        is LocalVoiceCommand.SetSubtitles -> {
+            livePlayerBridge?.let { bridge ->
+                bridge.setSubtitlesEnabled(cmd.enabled)
+                if (bridge.isPaused()) bridge.togglePause()
+            }
+            showToast(if (cmd.enabled) "Subtitles ON" else "Subtitles OFF")
+        }
+        LocalVoiceCommand.WhatDidTheySay -> {
+            val bridge = livePlayerBridge
+            if (bridge != null) {
+                bridge.triggerWhatDidTheySay()
+                if (bridge.isPaused()) bridge.togglePause()
+                showToast("Rewinding 10s with subtitles")
+            } else if (_currentRoute.value is HubRoute.Player) {
+                _whatDidTheySayNonce.update { it + 1 }
+                showToast("Rewinding 10s with subtitles")
+            }
+        }
+        is LocalVoiceCommand.SetNightMode -> {
+            livePlayerBridge?.let { bridge ->
+                if (bridge.isNightMode() != cmd.enabled) bridge.toggleNightMode()
+                if (bridge.isPaused()) bridge.togglePause()
+                showToast(if (cmd.enabled) "Night Mode ON" else "Night Mode OFF")
+            }
+        }
+        LocalVoiceCommand.OpenHome -> {
+            navigateTo(HubRoute.Home)
+            showToast("Home")
+        }
+        LocalVoiceCommand.OpenLibrary -> {
+            navigateTo(HubRoute.Library)
+            showToast("Library")
+        }
+        LocalVoiceCommand.OpenSettings -> {
+            navigateTo(HubRoute.Settings)
+            showToast("Settings")
+        }
+        LocalVoiceCommand.OpenSearch -> {
+            navigateTo(HubRoute.Search)
+            showToast("Search")
+        }
+        is LocalVoiceCommand.SearchQuery -> {
+            _activeBrowseHeading.value = null
+            navigateTo(HubRoute.Search)
+            submitSearch(cmd.query)
+            showToast("Searching \"${cmd.query}\"")
+        }
+        is LocalVoiceCommand.PlayTitle -> {
+            _activeBrowseHeading.value = null
+            navigateTo(HubRoute.Search)
+            executeVoicePlayTitle(cmd.query)
+        }
+    }
+    return true
+}
+
+private fun HubViewModel.executeVoicePlayTitle(query: String) {
+    val trimmed = query.trim()
+    if (trimmed.isEmpty()) return
+    searchJob?.cancel()
+    _searchState.update {
+        it.copy(query = trimmed, activeChip = null, isSearching = true, errorMessage = null)
+    }
+    showToast("Finding \"$trimmed\"...")
+    searchJob = scope.launch {
+        try {
+            val results = tmdbClient.searchMulti(trimmed, kidsMode = _activeProfile.value.isKids)
+            _searchState.update { it.copy(results = results, isSearching = false) }
+            val normQuery = normalizeTitleForCloudMatch(trimmed)
+            val clearTopMatch = when {
+                results.isEmpty() -> null
+                results.size == 1 -> results.first()
+                else -> results.firstOrNull { normalizeTitleForCloudMatch(it.title) == normQuery }
+                    ?: results.firstOrNull()?.takeIf {
+                        normalizeTitleForCloudMatch(it.title).startsWith(normQuery)
+                    }
+            }
+            if (clearTopMatch != null) {
+                showToast("Playing ${clearTopMatch.title}")
+                smartPlay(clearTopMatch)
+            } else if (results.isNotEmpty()) {
+                showToast("Showing results for \"$trimmed\"")
+            } else {
+                showToast("No results for \"$trimmed\"")
+            }
+        } catch (ce: CancellationException) {
+            throw ce
+        } catch (e: Exception) {
+            _searchState.update {
+                it.copy(isSearching = false, errorMessage = e.message ?: "Search failed")
+            }
+        }
+    }
+}
+
+internal fun HubViewModel.dismissVoiceImpl() {
+    voiceAudioCapture.stop()
+    voiceCaptureJob?.cancel()
+    scope.launch(Dispatchers.Main.immediate) { destroyAndroidSpeechRecognizer() }
+    _voiceAmplitude.value = 0f
+    voiceController.reset()
+}
+
+internal fun HubViewModel.selectDisambiguationCandidateImpl(index: Int) {
+    val next = voiceController.selectCandidate(index)
+    handleVoiceResolution(next)
+}
+
+internal fun HubViewModel.selectSceneCandidateImpl(candidate: SceneCandidate) {
+    _pendingSceneSeekSec.value = candidate.timestampSec
+    voiceController.reset()
+}
+
+internal fun HubViewModel.consumePendingSceneSeekImpl() {
+    _pendingSceneSeekSec.value = null
+}
+
+internal fun HubViewModel.triggerPendingSceneJumpIfNeededImpl(
+    session: HubPlaybackSession,
+    durationSec: Double,
+    chapters: List<MediaChapter>
+) {
+    val query = session.pendingSceneQuery?.takeIf { it.isNotBlank() } ?: return
+    val meta = session.meta ?: return
+    activePlayerChapters = chapters
+    activePlayerSrtPath = session.subtitleSrtFilePath
+    scope.launch {
+        val candidates = voiceDelegate.resolveSceneInActiveMovie(
+            sceneQuery = query,
+            activeMovie = ActiveMovieContext(
+                title = meta.title,
+                year = meta.year,
+                tmdbId = meta.tmdbId,
+                durationSec = durationSec,
+                mediaType = if (meta.isTv) MediaKind.TV else MediaKind.MOVIE,
+                season = session.season,
+                episode = session.episode
+            )
+        )
+        val best = selectBestSceneCandidate(candidates)
+        if (best != null) {
+            _pendingSceneSeekSec.value = best.timestampSec
+            showToast("Jumped to: ${best.label}")
+        }
+    }
+}
+
+internal suspend fun HubViewModel.processVoiceTranscript(
+    transcript: String,
+    activeMovie: ActiveMovieContext?
+) {
+    val nextState = voiceController.handleTranscript(transcript, activeMovie)
+    handleVoiceResolution(nextState)
+}
+
+private fun HubViewModel.handleVoiceResolution(state: VoiceSessionState) {
+    when (state) {
+        is VoiceSessionState.ResolvedPlay -> {
+            val c = state.candidate
+            val meta = MediaItemMeta(
+                tmdbId = c.tmdbId,
+                mediaType = if (c.mediaType == MediaKind.TV) "tv" else "movie",
+                title = c.title,
+                year = c.year,
+                overview = c.overview,
+                posterPath = c.posterUrl
+            )
+            voiceController.reset()
+            smartPlay(
+                meta = meta,
+                pendingSceneQuery = state.sceneQuery,
+                forceInstant = !state.sceneQuery.isNullOrBlank()
+            )
+        }
+        is VoiceSessionState.ResolvedRecommendations -> {
+            val items = state.results.map { it.toMediaItemMeta() }
+            voiceController.reset()
+            navigateTo(
+                HubRoute.PosterGrid(
+                    title = "Similar to ${state.referenceTitle}",
+                    subtitle = buildFilterSummary(state.filters),
+                    items = items,
+                    referenceTitle = state.referenceTitle
+                )
+            )
+        }
+        is VoiceSessionState.ResolvedCuratedList -> {
+            val inCloud = lastCuratedInCloudKeys
+            voiceController.reset()
+            val cloudCount = state.items.count { "${it.mediaType}:${it.tmdbId}" in inCloud }
+            val sub = buildString {
+                append("${state.items.size} titles")
+                if (cloudCount > 0) append(" · $cloudCount in RD Cloud")
+                if (state.onlyInCloud && cloudCount == 0) append(" · None in RD Cloud (showing all)")
+            }
+            navigateTo(
+                HubRoute.PosterGrid(
+                    title = state.heading,
+                    subtitle = sub,
+                    items = state.items,
+                    inCloudKeys = inCloud
+                )
+            )
+        }
+        is VoiceSessionState.ResolvedDiscovery -> {
+            val items = state.results.map { it.toMediaItemMeta() }
+            val provider = StreamingProvider.fromName(state.providerName)
+            voiceController.reset()
+            navigateTo(
+                HubRoute.PosterGrid(
+                    title = "${provider?.displayName ?: state.providerName} Picks",
+                    subtitle = listOfNotNull(
+                        state.genre,
+                        state.minYear?.let { "$it+" },
+                        state.maxYear?.let { "≤$it" },
+                        state.originalLanguage?.uppercase(),
+                        state.maxRuntimeMin?.let { "Under ${it}m" }
+                    ).joinToString(" · ").ifBlank { "Press OK for instant Smart Play" },
+                    items = items,
+                    providerFilter = provider
+                )
+            )
+        }
+        is VoiceSessionState.ResolvedSceneJump -> {
+            val top = state.candidates.firstOrNull()
+            if (state.candidates.size == 1 && top != null && top.confidence >= 0.80) {
+                _pendingSceneSeekSec.value = top.timestampSec
+                showToast("Jumping to ${top.label} (${formatSecondsClock(top.timestampSec)})")
+                voiceController.reset()
+            }
+        }
+        is VoiceSessionState.ResolvedRecap -> {
+            // Rendered directly in VoiceOverlay as a 3-bullet spoiler-free glass card.
+        }
+        is VoiceSessionState.ResolvedMovieAnswer -> {
+            // Rendered directly in VoiceOverlay as a Zero-Spoiler Answer Card.
+        }
+        else -> Unit
+    }
+}
+
+private fun buildFilterSummary(filters: RecommendationFilters): String =
+    listOfNotNull(
+        filters.genre,
+        filters.minYear?.let { "$it+" },
+        filters.maxYear?.let { "≤$it" },
+        filters.originalLanguage?.uppercase(),
+        filters.maxRuntimeMin?.let { "Under ${it}m" },
+        filters.providerName
+    ).joinToString(" · ").ifBlank { "Ask a follow-up to filter · Press OK to Smart Play" }
+
+
+internal fun MediaItemMeta.toVoiceCandidate(popularityRank: Double): VoiceMediaCandidate =
+    VoiceMediaCandidate(
+        tmdbId = tmdbId,
+        title = title,
+        year = year,
+        mediaType = if (isTv) MediaKind.TV else MediaKind.MOVIE,
+        isAnimated = genres.any { it.equals("Animation", ignoreCase = true) },
+        posterUrl = posterUrl("w342"),
+        overview = overview,
+        popularity = (rating * 10.0) + popularityRank,
+        voteCount = if (rating > 0.0) 100 else 10,
+        subtitle = listOfNotNull(year?.toString(), if (isTv) "TV Series" else "Movie").joinToString(" · ")
+    )
+
+internal fun VoiceMediaCandidate.toMediaItemMeta(): MediaItemMeta =
+    MediaItemMeta(
+        tmdbId = tmdbId,
+        mediaType = if (mediaType == MediaKind.TV) "tv" else "movie",
+        title = title,
+        year = year,
+        overview = overview,
+        posterPath = posterUrl
+    )
+
+
+private val NATURAL_LANGUAGE_PATTERNS: List<Regex> = listOf(
+    Regex("^(show me|find me|give me|recommend|suggest|catch me up|explain|jump to|skip to)\\b"),
+    Regex("^play\\b.+\\b(and jump|and go|and skip|scene|from|with)\\b"),
+    Regex("\\b(all the|parts of|along with|movies like|shows like|films like|similar to|in my cloud|catch me up)\\b"),
+    Regex("\\bwhat\\b.+\\bdo i have\\b"),
+    Regex("\\bbest\\b.+\\b(from|minute|min|under|movies|shows|thrillers|comedies|sci-fi|action|horror|drama)\\b")
+)
+
+
+/**
+ * Deterministically selects the #1 highest-confidence [SceneCandidate] for hands-free auto-jump.
+ *
+ * Tie-breaking order when confidence scores are equal:
+ * 1. Grounded source priority: [SceneSource.CHAPTER] > [SceneSource.SUBTITLE] > [SceneSource.ESTIMATE].
+ * 2. Earlier timestamp (`timestampSec` ascending) for deterministic landing.
+ */
+fun selectBestSceneCandidate(candidates: List<SceneCandidate>): SceneCandidate? {
+    if (candidates.isEmpty()) return null
+    return candidates.minWithOrNull(
+        compareByDescending<SceneCandidate> { it.confidence }
+            .thenBy { sceneSourcePriority(it.source) }
+            .thenBy { it.timestampSec }
+    )
+}
+
+private fun sceneSourcePriority(source: SceneSource): Int = when (source) {
+    SceneSource.CHAPTER -> 0
+    SceneSource.SUBTITLE -> 1
+    SceneSource.ESTIMATE -> 2
+}
+
+/**
+ * Pure-Kotlin classifier that distinguishes natural-language AI requests
+ * (e.g. "show me the hobbit movies along with lord of the rings", "all the parts of dune",
+ * "movies like interstellar") from short literal title lookups ("Interstellar", "Dune Part Two").
+ */
+fun isNaturalLanguageVoiceQuery(query: String): Boolean {
+    val normalized = query.trim().lowercase().replace(Regex("\\s+"), " ")
+    if (normalized.isEmpty()) return false
+    if (NATURAL_LANGUAGE_PATTERNS.any { it.containsMatchIn(normalized) }) return true
+    val words = normalized.split(' ')
+    return words.size >= 5
+}
+
