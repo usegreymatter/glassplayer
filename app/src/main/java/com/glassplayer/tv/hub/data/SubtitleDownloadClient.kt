@@ -231,10 +231,7 @@ class SubtitleDownloadClient(
             searchSubDl(imdbId, tmdbId, title, mediaType, season, episode, listOf(effectiveLang))
         }.getOrDefault(emptyList())
 
-        val rankedSubdl = subdlCandidates.sortedWith(
-            compareBy<SubtitleCandidate> { it.hearingImpaired }
-                .thenByDescending { it.rating }
-        )
+        val rankedSubdl = rankSubtitleCandidates(subdlCandidates)
         for (candidate in rankedSubdl.take(3)) {
             val file = runCatching { downloadSubDlZipAndExtract(candidate, cacheKey) }.getOrNull()
             if (file != null && file.exists()) return file
@@ -244,10 +241,7 @@ class SubtitleDownloadClient(
             searchOpenSubtitles(imdbId, tmdbId, title, mediaType, season, episode, effectiveLang.lowercase())
         }.getOrDefault(emptyList())
 
-        val rankedOs = osCandidates.sortedWith(
-            compareBy<SubtitleCandidate> { it.hearingImpaired }
-                .thenByDescending { it.rating }
-        )
+        val rankedOs = rankSubtitleCandidates(osCandidates)
         for (candidate in rankedOs.take(2)) {
             val file = runCatching { downloadOpenSubtitle(candidate, cacheKey) }.getOrNull()
             if (file != null && file.exists()) return file
@@ -284,10 +278,7 @@ class SubtitleDownloadClient(
                 languages = listOf(effectiveLang)
             )
         }.getOrDefault(emptyList())
-            .sortedWith(
-                compareBy<SubtitleCandidate> { it.hearingImpaired }
-                    .thenByDescending { it.rating }
-            )
+            .let(::rankSubtitleCandidates)
 
         val results = LinkedHashMap<String, OnlineSubtitleCandidate>()
         for (c in subdlCandidates) {
@@ -320,10 +311,7 @@ class SubtitleDownloadClient(
                     language = effectiveLang.lowercase()
                 )
             }.getOrDefault(emptyList())
-                .sortedWith(
-                    compareBy<SubtitleCandidate> { it.hearingImpaired }
-                        .thenByDescending { it.rating }
-                )
+                .let(::rankSubtitleCandidates)
 
             for (c in osCandidates) {
                 val online = OnlineSubtitleCandidate(
@@ -627,6 +615,20 @@ class SubtitleDownloadClient(
             destFile.writeBytes(fb)
             return destFile
         }
+
+        private val FORCED_OR_PARTIAL_RELEASE_REGEX = Regex(
+            "(?i)(?:\\bforced\\b|\\bforeign[\\s._-]+parts\\b|\\bforeign[\\s._-]+only\\b|\\bsigns\\b)"
+        )
+
+        internal fun isForcedOrPartialReleaseName(releaseName: String): Boolean =
+            releaseName.isNotBlank() && FORCED_OR_PARTIAL_RELEASE_REGEX.containsMatchIn(releaseName)
+
+        internal fun rankSubtitleCandidates(candidates: List<SubtitleCandidate>): List<SubtitleCandidate> =
+            candidates.sortedWith(
+                compareBy<SubtitleCandidate> { isForcedOrPartialReleaseName(it.releaseName) }
+                    .thenBy { it.hearingImpaired }
+                    .thenByDescending { it.rating }
+            )
 
         private fun sanitizeFilename(raw: String): String =
             raw.replace(Regex("[^A-Za-z0-9._-]"), "_")

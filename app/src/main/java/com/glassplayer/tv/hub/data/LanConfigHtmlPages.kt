@@ -65,10 +65,10 @@ internal object LanConfigHtmlPages {
                     val plural = if (invalidAddonCount == 1) "URL was" else "URLs were"
                     """<div class="banner err">Saved to GlassPlayer TV — $invalidAddonCount invalid addon $plural skipped. Use a valid URL (e.g. https://addon.example.com).</div>"""
                 }
-                !creds.hasRdAuth && creds.scraperBaseUrls.isEmpty() ->
-                    """<div class="banner warn">Saved to GlassPlayer TV — Still needed: paste your Real-Debrid API key and an Addon Link to start watching.</div>"""
-                !creds.hasRdAuth ->
-                    """<div class="banner warn">Saved to GlassPlayer TV — Still needed: paste your Real-Debrid API key to start watching.</div>"""
+                !creds.hasAnyDebridAuth && creds.scraperBaseUrls.isEmpty() ->
+                    """<div class="banner warn">Saved to GlassPlayer TV — Still needed: paste a Debrid API key (Real-Debrid, TorBox, AllDebrid, or Premiumize) and an Addon Link to start watching.</div>"""
+                !creds.hasAnyDebridAuth ->
+                    """<div class="banner warn">Saved to GlassPlayer TV — Still needed: paste a Debrid API key (Real-Debrid, TorBox, AllDebrid, or Premiumize) to start watching.</div>"""
                 creds.scraperBaseUrls.isEmpty() ->
                     """<div class="banner warn">Saved to GlassPlayer TV — Still needed: add an Addon Link so GlassPlayer can find playable streams.</div>"""
                 else ->
@@ -151,6 +151,9 @@ internal object LanConfigHtmlPages {
                 <p class="sub">Only 2 things are needed to start watching. Everything else is optional and tucked below. Blank fields keep saved values.</p>
                 <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:14px;font-size:12px;">
                   <span style="padding:5px 10px;border-radius:999px;background:${if (creds.hasRdAuth) "rgba(52,199,89,0.18);color:#86efac" else "rgba(255,255,255,0.08);color:#c7d0dd"};">${if (creds.hasRdAuth) "✓" else "1."} Real-Debrid</span>
+                  <span style="padding:5px 10px;border-radius:999px;background:${if (creds.hasTorBoxKey) "rgba(52,199,89,0.18);color:#86efac" else "rgba(255,255,255,0.08);color:#c7d0dd"};">${if (creds.hasTorBoxKey) "✓ " else ""}TorBox</span>
+                  <span style="padding:5px 10px;border-radius:999px;background:${if (creds.hasAllDebridKey) "rgba(52,199,89,0.18);color:#86efac" else "rgba(255,255,255,0.08);color:#c7d0dd"};">${if (creds.hasAllDebridKey) "✓ " else ""}AllDebrid</span>
+                  <span style="padding:5px 10px;border-radius:999px;background:${if (creds.hasPremiumizeKey) "rgba(52,199,89,0.18);color:#86efac" else "rgba(255,255,255,0.08);color:#c7d0dd"};">${if (creds.hasPremiumizeKey) "✓ " else ""}Premiumize</span>
                   <span style="padding:5px 10px;border-radius:999px;background:${if (creds.scraperBaseUrls.isNotEmpty()) "rgba(52,199,89,0.18);color:#86efac" else "rgba(255,255,255,0.08);color:#c7d0dd"};">${if (creds.scraperBaseUrls.isNotEmpty()) "✓" else "2."} Addon Link</span>
                 </div>
                 $banner
@@ -168,6 +171,20 @@ internal object LanConfigHtmlPages {
                   <button type="submit">Save to TV</button>
 
                   <details style="margin-top:16px;padding:12px;border-radius:12px;background:rgba(255,255,255,0.03);border:1px solid rgba(255,255,255,0.09);">
+                    <summary style="cursor:pointer;font-size:13px;font-weight:600;color:#e2e8f0;">Multi-Debrid Failover (TorBox, AllDebrid, Premiumize)</summary>
+                    <div class="field-hint">Add 1 or more Debrid keys — GlassPlayer automatically fails over to find instant 4K streams.</div>
+
+                    <label>TorBox API Key (Optional — Multi-IP) <span class="status">${statusLabel(creds.torBoxApiKey)}</span></label>
+                    <input type="password" name="torbox_api_key" placeholder="Optional — torbox.app/settings" autocomplete="off">
+
+                    <label>AllDebrid API Key (Optional — Backup Cache) <span class="status">${statusLabel(creds.allDebridApiKey)}</span></label>
+                    <input type="password" name="alldebrid_api_key" placeholder="Optional — alldebrid.com/apikeys" autocomplete="off">
+
+                    <label>Premiumize API Key (Optional — Rare &amp; Usenet Cache) <span class="status">${statusLabel(creds.premiumizeApiKey)}</span></label>
+                    <input type="password" name="premiumize_api_key" placeholder="Optional — premiumize.me/account" autocomplete="off">
+                  </details>
+
+                  <details style="margin-top:10px;padding:12px;border-radius:12px;background:rgba(255,255,255,0.03);border:1px solid rgba(255,255,255,0.09);">
                     <summary style="cursor:pointer;font-size:13px;font-weight:600;color:#e2e8f0;">Optional Features (Posters+, Voice AI, Subtitles, Sync)</summary>
 
                     <label>TMDB API Key or Read Token <span class="status">${statusLabel(creds.tmdbApiKey)}</span></label>

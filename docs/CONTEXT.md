@@ -8,7 +8,7 @@
 flowchart LR
     UI["Hub UI (Compose)\nHome / Spatial Stage / Search\nDetail / Settings / VoiceOverlay"]
     VM["HubViewModel\n+ GlassHubNavHost"]
-    DATA["Hub Data Clients\nTmdb · RealDebrid · Scraper\nRanker · Subs · IntroDb\nFamilySkip · Progress · LAN"]
+    DATA["Hub Data Clients\nTmdb · MultiDebrid · Scraper\nRanker · Subs · IntroDb\nFamilySkip · Progress · LAN"]
     ACT["MainActivity\nACTION_VIEW · PiP · 24Hz\nAuto-Subs · Family Runner"]
     ENG["Playback Engines\nMedia3Engine <-> MpvEngine\n(EngineHandoff · AudioSync)"]
     HUD["MinimalGlassOverlay\nD-pad Scrub · Touch Gestures\nSoft-HDR Subs · Panic Skip"]
@@ -29,17 +29,17 @@ app/src/main/baseline-prof.txt         # ART AOT Baseline Profile (HRF) for cold
 app/src/main/java/com/glassplayer/tv/
 ├── GlassPlayerApp.kt              # Coil 3 bounded caches + background daemon TLS/DNS preconnect (TMDB/RD)
 ├── MainActivity.kt                # Entry point, external player, PiP, 24Hz, engine lifecycle
-├── PlayerRuntimeEffects.kt        # Auto-audio/subtitle track selection, Family Skip runner, launch overlay
+├── PlayerRuntimeEffects.kt        # Auto-audio/subtitle track selection (full-over-forced guard), ElfHosted placeholder clip auto-skip, Family Skip runner, launch overlay
 ├── PlayerEngine.kt                # Engine interface, PlayerUiState, EngineHandoff, SkipSegment
 ├── Media3Engine.kt                # Primary 4K HDR10/HDR10+ ExoPlayer engine (500ms start, 12s/6s RAM-safe back-buffer)
-├── MpvEngine.kt                   # Fallback libmpv engine (0.4s cache-pause-wait, 24MiB/16MiB back-buffer, MPVLib singleton, recoverVideoSurface watchdog)
+├── MpvEngine.kt                   # Fallback libmpv engine (0.4s cache-pause-wait, 24MiB/16MiB back-buffer, sub-font=Roboto + Noto fallback, MPVLib singleton, recoverVideoSurface watchdog)
 ├── AudioSyncHelper.kt             # Audio route detection & 2-tap lip-sync calibration
 ├── DialogueBoostAudioProcessor.kt # Media3 PCM +6 dB dialogue boost
 ├── MkvProbe.kt                    # Ranged-HTTP EBML MKV chapter/title prober
 ├── MinimalGlassOverlay.kt         # 5-pill Apple TV+ Player HUD (Pause/Subtitles/Audio/Versions/Settings), scrubbing, touch gestures + haptics, Soft-HDR subs, TV safe area
 ├── PlayerSheets.kt                # VisionOS frosted player sheets + 1-click Quick Fix + Chapters/Cast inside Settings (Subtitles, Audio Sync, Versions, Chapters, Cast, Settings)
 ├── PlayerPrefs.kt                 # SharedPreferences for playback, subs, family skip, UI
-├── hub/data/                      # Network clients (unreleased filter, In-Theaters awareness, Smart Similar, Actor/Director filmography), stores, ranker, SharedFormatters, LAN server, updater
+├── hub/data/                      # Network clients (Multi-Debrid failover: Real-Debrid/TorBox/AllDebrid/Premiumize, ElfHosted uncached proxy detection, unreleased filter, Smart Similar, Actor/Director filmography), stores, ranker, SharedFormatters, LAN server, updater
 ├── hub/ui/                        # Unified VisionOS Compose TV/Mobile screens (Spatial Stage 3-tier D-pad focus + infinite decks, VisionOS Search/Grid/Library/Profile/Settings, Instant-first Versions, RAM-aware HubTheme), modular HubViewModel
 └── hub/voice/                     # Local + OpenAI voice commands, franchise-scene disambiguation, actor filmography routing, VAD, SceneJumpResolver + Auto-SRT pre-fetch
 app/src/test/java/com/glassplayer/tv/  # Pure-JVM JUnit 4 unit & red-team invariant tests

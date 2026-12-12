@@ -27,6 +27,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -187,13 +188,21 @@ internal fun canonicalPreferredAudioLang(rawLang: String?): String? {
     return code.takeIf { it in SUPPORTED_AUTO_AUDIO_LANGS }
 }
 
+private val FORCED_OR_PARTIAL_SUBTITLE_TITLE_REGEX = Regex(
+    "(?i)(?:\\bforced\\b|\\bforeign\\b|\\bsigns\\b|\\bsongs\\b)"
+)
+
+internal fun isForcedOrPartialSubtitleTrack(track: MediaTrack): Boolean =
+    track.forced || FORCED_OR_PARTIAL_SUBTITLE_TITLE_REGEX.containsMatchIn(track.title)
+
 internal fun matchSubtitleTrackForLanguage(
     tracks: List<MediaTrack>,
     preferredLang: String
 ): MediaTrack? {
     val canonical = LanguageCodes.normalize(preferredLang)
     if (canonical.isBlank() || canonical == "off" || tracks.isEmpty()) return null
-    return tracks.firstOrNull { !it.forced && LanguageCodes.matches(it.lang, it.title, canonical) }
+    return tracks.firstOrNull { !isForcedOrPartialSubtitleTrack(it) && LanguageCodes.matches(it.lang, it.title, canonical) }
+        ?: tracks.firstOrNull { !it.forced && LanguageCodes.matches(it.lang, it.title, canonical) }
         ?: tracks.firstOrNull { LanguageCodes.matches(it.lang, it.title, canonical) }
 }
 
@@ -528,6 +537,60 @@ internal fun FamilySkipRuntimeEffect(
                     onShowToast("Advisory · $label")
                 }
             }
+        }
+    }
+}
+
+/**
+ * Detects ElfHosted / debrid "Not ready yet" placeholder clips (typically ~10s) returned when a
+ * full-length movie stream is uncached and still downloading to the debrid server.
+ */
+internal fun isSuspectedDebridPlaceholderClip(
+    isMovie: Boolean,
+    expectedRuntimeMin: Int?,
+    loadedDurationSec: Double,
+    videoWidth: Int
+): Boolean = isMovie &&
+    (expectedRuntimeMin == null || expectedRuntimeMin >= 40) &&
+    videoWidth > 0 &&
+    loadedDurationSec in 3.0..59.0
+
+/**
+ * Watches loaded playback metadata for a suspected debrid placeholder clip and notifies
+ * [onPlaceholderClipDetected] at most once per [requestUrl] so Hub playback can automatically
+ * skip to the next instant cached source.
+ */
+@Composable
+internal fun PlaceholderClipAutoSkipEffect(
+    requestUrl: String,
+    hubSession: HubPlaybackSession?,
+    uiState: PlayerUiState,
+    onPlaceholderClipDetected: ((streamUrl: String, durationSec: Double) -> Unit)?
+) {
+    var firedForUrl by remember(requestUrl) { mutableStateOf(false) }
+    val latestOnDetected by rememberUpdatedState(onPlaceholderClipDetected)
+    val hasCallback = onPlaceholderClipDetected != null
+
+    LaunchedEffect(
+        requestUrl,
+        hubSession?.meta,
+        uiState.durationSec,
+        uiState.videoWidth,
+        hasCallback
+    ) {
+        if (firedForUrl) return@LaunchedEffect
+        if (requestUrl.isBlank()) return@LaunchedEffect
+        val callback = latestOnDetected ?: return@LaunchedEffect
+        val meta = hubSession?.meta ?: return@LaunchedEffect
+        if (isSuspectedDebridPlaceholderClip(
+                isMovie = meta.isMovie,
+                expectedRuntimeMin = meta.runtimeMin,
+                loadedDurationSec = uiState.durationSec,
+                videoWidth = uiState.videoWidth
+            )
+        ) {
+            firedForUrl = true
+            callback(requestUrl, uiState.durationSec)
         }
     }
 }

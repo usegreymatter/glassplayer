@@ -58,7 +58,7 @@ private enum class SettingsCategory(
     SETUP_QR("Quick Setup", "Scan QR from phone", Icons.Rounded.QrCode2),
     PLAYBACK_APP("Look & Playback", "Theme, picture, subtitles & updates", Icons.Rounded.Tune),
     PROFILES_PIN("Profiles & Kids", "Who's watching & PIN lock", Icons.Rounded.People),
-    ACCOUNTS_ADDONS("Services & Addons", "Real-Debrid, Trakt & sources", Icons.Rounded.CloudQueue)
+    ACCOUNTS_ADDONS("Services & Addons", "Multi-Debrid, Trakt & sources", Icons.Rounded.CloudQueue)
 }
 
 @OptIn(ExperimentalComposeUiApi::class, ExperimentalLayoutApi::class)
@@ -780,6 +780,9 @@ private fun SetupQrPane(
                         verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         CompactStatusPill("Real-Debrid", creds.hasRdAuth)
+                        CompactStatusPill("TorBox", creds.hasTorBoxKey)
+                        CompactStatusPill("AllDebrid", creds.hasAllDebridKey)
+                        CompactStatusPill("Premiumize", creds.hasPremiumizeKey)
                         val addonCount = creds.scraperBaseUrls.size
                         CompactStatusPill(
                             label = when (addonCount) {
@@ -795,7 +798,7 @@ private fun SetupQrPane(
                     }
 
                     Text(
-                        text = "Required to play: Real-Debrid + Addon Link. Everything else is optional and explained on the phone page.",
+                        text = "Add 1 or more Debrid keys via Phone QR Setup — GlassPlayer automatically fails over to find instant 4K streams.",
                         color = palette.textMuted,
                         fontSize = 11.sp,
                         lineHeight = 15.sp
@@ -841,7 +844,7 @@ private fun SetupQrPane(
         }
 
         item(key = "ready_status_banner") {
-            val isReady = creds.hasRdAuth && creds.scraperBaseUrls.isNotEmpty()
+            val isReady = creds.hasAnyDebridAuth && creds.scraperBaseUrls.isNotEmpty()
             var bannerFocused by remember { mutableStateOf(false) }
             val bannerShape = RoundedCornerShape(18.dp)
             val bannerBg = when {
@@ -883,7 +886,7 @@ private fun SetupQrPane(
                     text = if (isReady) {
                         "Ready to watch! Press Back to browse and play movies in 4K HDR."
                     } else {
-                        "Scan the QR code above on your phone and save your Real-Debrid key + Addon Link."
+                        "Scan the QR code above on your phone and save a Debrid key + Addon Link."
                     },
                     color = bannerContentColor,
                     fontSize = 14.sp,
@@ -1297,6 +1300,59 @@ private fun AccountsAddonsPane(
                         )
                     }
                 }
+            }
+        }
+
+        // Multi-Debrid Failover Status Card
+        item(key = "multi_debrid_card") {
+            val connectedCount = listOf(
+                creds.hasRdAuth,
+                creds.hasTorBoxKey,
+                creds.hasAllDebridKey,
+                creds.hasPremiumizeKey
+            ).count { it }
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(18.dp))
+                    .background(settingsCardFill(palette))
+                    .border(1.dp, settingsCardBorder(palette), RoundedCornerShape(18.dp))
+                    .padding(20.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = "Multi-Debrid Failover",
+                        color = palette.textPrimary,
+                        fontSize = 17.sp,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                    CompactStatusPill(
+                        label = if (connectedCount > 0) "$connectedCount Connected" else "None Set",
+                        active = connectedCount > 0
+                    )
+                }
+
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    CompactStatusPill("Real-Debrid", creds.hasRdAuth)
+                    CompactStatusPill("TorBox", creds.hasTorBoxKey)
+                    CompactStatusPill("AllDebrid", creds.hasAllDebridKey)
+                    CompactStatusPill("Premiumize", creds.hasPremiumizeKey)
+                }
+
+                Text(
+                    text = "Add 1 or more Debrid keys via Phone QR Setup — GlassPlayer automatically fails over to find instant 4K streams.",
+                    color = palette.textSecondary,
+                    fontSize = 12.sp,
+                    lineHeight = 16.sp
+                )
             }
         }
 

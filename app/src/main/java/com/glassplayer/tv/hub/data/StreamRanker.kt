@@ -32,6 +32,7 @@ object StreamRanker {
     const val PENALTY_STEREO_ONLY_4K = -10
     const val PENALTY_FOREIGN_TRACKER = -60
     const val PENALTY_FULL_DISC = -25
+    const val PENALTY_UNCACHED_PROXY = -180
     private const val MIN_REAL_4K_BYTES = 1_200_000_000L
 
     private val CYRILLIC_REGEX = Regex("[\\u0400-\\u04FF]")
@@ -104,6 +105,13 @@ object StreamRanker {
     private val CACHED_INSTANT_REGEX = Regex(
         "(?i)(?:\\[?(?:RD|AD|PM|TB|DL|EN)\\+\\]?|⚡|\\bcached\\b|\\binstant\\b)"
     )
+    private val EXPLICIT_UNCACHED_PROXY_REGEX = Regex(
+        "(?i)(?:⏳|⬇\\uFE0F?|\\b(?:rd|ad|tb|pm)[\\s_-]+download\\b|\\buncached\\b|\\bnot[\\s_-]+cached\\b|\\bdownload[\\s_-]+to[\\s_-]+debrid\\b|\\[dl\\])"
+    )
+    private val EXPLICIT_CACHED_MARKER_REGEX = Regex(
+        "(?i)(?:⚡|(?<![a-z0-9])(?:rd|ad|tb|pm)\\+|(?<!not[\\s_-])\\bcached\\b)"
+    )
+    private val WHITESPACE_COLLAPSE_REGEX = Regex("\\s+")
     private val LABEL_ATMOS_REGEX = Regex("(?i)(?<![a-z])atmos(?![a-z])")
     private val LABEL_TRUEHD_REGEX = Regex("(?i)(?<![a-z])truehd(?![a-z])")
     private val LABEL_DTS_HD_REGEX = Regex("(?i)(?<![a-z])dts[.\\s_-]?hd(?:[.\\s_-]?ma)?(?![a-z])")
@@ -116,6 +124,23 @@ object StreamRanker {
     fun isLowQualityCam(raw: String): Boolean {
         if (raw.isBlank()) return false
         return CAM_REGEX.containsMatchIn(raw.replace('_', ' '))
+    }
+
+    /**
+     * Returns `true` when a stream (e.g., an ElfHosted / MediaFusion / Torrentio debrid proxy)
+     * explicitly advertises uncached/download-on-demand status (`⏳`, `⬇️`, `RD download`,
+     * `uncached`, `not cached`, `download to debrid`, `[DL]`) AND does NOT contain an explicit
+     * cached marker (`⚡`, `RD+`, `AD+`, `TB+`, `PM+`, `cached`).
+     */
+    fun isExplicitlyUncachedProxy(stream: ScraperStream): Boolean {
+        val rawMeta = listOfNotNull(stream.title, stream.source, stream.filename, stream.bingeGroup)
+            .filter { it.isNotBlank() }
+            .joinToString(" ")
+        if (rawMeta.isBlank()) return false
+        val normalized = WHITESPACE_COLLAPSE_REGEX.replace(rawMeta, " ")
+        if (!EXPLICIT_UNCACHED_PROXY_REGEX.containsMatchIn(normalized)) return false
+        if (EXPLICIT_CACHED_MARKER_REGEX.containsMatchIn(normalized)) return false
+        return true
     }
 
     fun rank(
@@ -355,6 +380,12 @@ object StreamRanker {
             score += PENALTY_CAM_TS
             badges += "CAM/TS"
             reasons += "CAM/TS ($PENALTY_CAM_TS)"
+        }
+
+        if (isExplicitlyUncachedProxy(stream)) {
+            score += PENALTY_UNCACHED_PROXY
+            badges += "Uncached"
+            reasons += "Uncached proxy ($PENALTY_UNCACHED_PROXY)"
         }
 
         return RankedStream(
@@ -635,6 +666,7 @@ object StreamRanker {
     }
 
     private fun isLikelyInstantOrCached(stream: ScraperStream): Boolean {
+        if (isExplicitlyUncachedProxy(stream)) return false
         if (!stream.directUrl.isNullOrBlank()) return true
         val meta = "${stream.title} ${stream.source}"
         return CACHED_INSTANT_REGEX.containsMatchIn(meta)

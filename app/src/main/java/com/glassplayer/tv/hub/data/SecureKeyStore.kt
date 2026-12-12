@@ -38,6 +38,10 @@ interface CredentialStore {
     fun getBackupRdApiKey(): String? = null
     fun setBackupRdApiKey(key: String?) {}
 
+    fun saveTorBoxApiKey(key: String) {}
+    fun saveAllDebridApiKey(key: String) {}
+    fun savePremiumizeApiKey(key: String) {}
+
     fun getProfileRdApiKey(profileId: String): String? = null
     fun setProfileRdApiKey(profileId: String, key: String?) {}
 
@@ -215,7 +219,10 @@ class SecureKeyStore(context: Context) : CredentialStore {
             homeCacheServerUrl = homeCacheServerUrl,
             hdrMode = hdrMode,
             cinemaClarity = cinemaClarity,
-            autoDayNightTheme = autoDayNightTheme
+            autoDayNightTheme = autoDayNightTheme,
+            torBoxApiKey = getEncrypted(KEY_TORBOX_API_KEY).orEmpty(),
+            allDebridApiKey = getEncrypted(KEY_ALLDEBRID_API_KEY).orEmpty(),
+            premiumizeApiKey = getEncrypted(KEY_PREMIUMIZE_API_KEY).orEmpty()
         )
         cachedCredentials = creds
         return creds
@@ -475,6 +482,24 @@ class SecureKeyStore(context: Context) : CredentialStore {
         cachedCredentials = null
     }
 
+    @Synchronized
+    override fun saveTorBoxApiKey(key: String) {
+        putEncrypted(KEY_TORBOX_API_KEY, key.trim().takeIf { it.isNotEmpty() })
+        cachedCredentials = null
+    }
+
+    @Synchronized
+    override fun saveAllDebridApiKey(key: String) {
+        putEncrypted(KEY_ALLDEBRID_API_KEY, key.trim().takeIf { it.isNotEmpty() })
+        cachedCredentials = null
+    }
+
+    @Synchronized
+    override fun savePremiumizeApiKey(key: String) {
+        putEncrypted(KEY_PREMIUMIZE_API_KEY, key.trim().takeIf { it.isNotEmpty() })
+        cachedCredentials = null
+    }
+
     override fun getProfileRdApiKey(profileId: String): String? =
         getEncrypted(profileRdKey(profileId))?.takeIf { it.isNotBlank() }
 
@@ -672,6 +697,9 @@ class SecureKeyStore(context: Context) : CredentialStore {
         private const val KEY_CINEMA_CLARITY = "cinema_clarity"
         private const val KEY_AUTO_DAY_NIGHT_THEME = "auto_day_night_theme"
         private const val KEY_RD_BACKUP_API_KEY = "rd_backup_api_key"
+        private const val KEY_TORBOX_API_KEY = "torbox_api_key"
+        private const val KEY_ALLDEBRID_API_KEY = "alldebrid_api_key"
+        private const val KEY_PREMIUMIZE_API_KEY = "premiumize_api_key"
         private const val KEY_ACTIVE_PROFILE_ID = "active_profile_id"
         private const val KEY_PROFILE_RD_PREFIX = "profile_rd_key_"
         private const val KEY_PROFILE_PIN_PREFIX = "profile_pin_hash_"

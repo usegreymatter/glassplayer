@@ -370,9 +370,16 @@ data class HubCredentials(
     val homeCacheServerUrl: String = "",
     val hdrMode: String = "auto",
     val cinemaClarity: String = "subtle",
-    val autoDayNightTheme: Boolean = false
+    val autoDayNightTheme: Boolean = false,
+    val torBoxApiKey: String = "",
+    val allDebridApiKey: String = "",
+    val premiumizeApiKey: String = ""
 ) {
     val hasRdAuth: Boolean get() = !rdAccessToken.isNullOrBlank()
+    val hasTorBoxKey: Boolean get() = torBoxApiKey.isNotBlank()
+    val hasAllDebridKey: Boolean get() = allDebridApiKey.isNotBlank()
+    val hasPremiumizeKey: Boolean get() = premiumizeApiKey.isNotBlank()
+    val hasAnyDebridAuth: Boolean get() = hasRdAuth || hasTorBoxKey || hasAllDebridKey || hasPremiumizeKey
     val hasTraktAuth: Boolean get() = !traktAccessToken.isNullOrBlank()
     val hasTraktClientCreds: Boolean get() = !traktClientId.isNullOrBlank() && !traktClientSecret.isNullOrBlank()
     val hasOpenAiKey: Boolean get() = !openAiApiKey.isNullOrBlank()

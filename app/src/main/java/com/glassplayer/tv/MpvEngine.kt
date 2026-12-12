@@ -219,12 +219,16 @@ class MpvEngine(
                 MPVLib.setOptionString("network-timeout", "30")
                 MPVLib.setOptionString("stream-lavf-o", "reconnect=1,reconnect_streamed=1,reconnect_on_network_error=1,reconnect_at_eof=1,reconnect_delay_max=5")
 
-                // libmpv on Android has no fontconfig, so libass needs an explicit fonts dir with Latin + Arabic/CJK fonts;
-                // do not force Latin-only sub-font=Roboto so libass automatically selects Arabic/CJK glyphs.
+                // libmpv on Android has no fontconfig, so libass needs an explicit fonts dir AND a real
+                // font family name ("Roboto") because the default "sans-serif" fails fontselect completely.
+                // Once Roboto resolves, libass falls back to NotoNaskhArabic / NotoSansCJK / NotoSansHebrew
+                // inside sub-fonts-dir for non-Latin glyphs.
                 fontsDir?.let { dir ->
                     MPVLib.setOptionString("sub-fonts-dir", dir)
                     MPVLib.setOptionString("osd-fonts-dir", dir)
                 }
+                MPVLib.setOptionString("sub-font", "Roboto")
+                MPVLib.setOptionString("osd-font", "Roboto")
                 MPVLib.setOptionString("sub-auto", "fuzzy")
                 MPVLib.setOptionString("sub-font-size", subFontSize(_state.value.subSize).toString())
                 MPVLib.setOptionString(

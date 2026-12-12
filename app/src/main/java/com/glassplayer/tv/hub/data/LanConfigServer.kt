@@ -317,6 +317,15 @@ class LanConfigServer(
                         params["rd_backup_api_key"]?.trim()?.takeIf { it.isNotEmpty() }?.let { backupKey ->
                             keyStore.setBackupRdApiKey(backupKey)
                         }
+                        params["torbox_api_key"]?.trim()?.takeIf { it.isNotEmpty() }?.let { torBoxKey ->
+                            keyStore.saveTorBoxApiKey(torBoxKey)
+                        }
+                        params["alldebrid_api_key"]?.trim()?.takeIf { it.isNotEmpty() }?.let { allDebridKey ->
+                            keyStore.saveAllDebridApiKey(allDebridKey)
+                        }
+                        params["premiumize_api_key"]?.trim()?.takeIf { it.isNotEmpty() }?.let { premiumizeKey ->
+                            keyStore.savePremiumizeApiKey(premiumizeKey)
+                        }
 
                         keyStore.updateFromLanConfig(
                             openAiKey = params["openai_key"],
@@ -638,6 +647,9 @@ class LanConfigServer(
                             .put("watchPartyRelay", creds.watchPartyRelayUrl)
                         if (includeKeys) {
                             creds.rdAccessToken?.takeIf { it.isNotBlank() }?.let { backupJson.put("rdApiKey", it) }
+                            creds.torBoxApiKey.takeIf { it.isNotBlank() }?.let { backupJson.put("torBoxApiKey", it) }
+                            creds.allDebridApiKey.takeIf { it.isNotBlank() }?.let { backupJson.put("allDebridApiKey", it) }
+                            creds.premiumizeApiKey.takeIf { it.isNotBlank() }?.let { backupJson.put("premiumizeApiKey", it) }
                             creds.tmdbApiKey?.takeIf { it.isNotBlank() }?.let { backupJson.put("tmdbKey", it) }
                             creds.openAiApiKey?.takeIf { it.isNotBlank() }?.let { backupJson.put("openAiKey", it) }
                             creds.subdlApiKey?.takeIf { it.isNotBlank() }?.let { backupJson.put("subdlKey", it) }
@@ -678,6 +690,15 @@ class LanConfigServer(
 
                             json.optString("rdApiKey").trim().takeIf { it.isNotEmpty() }?.let {
                                 keyStore.setRdApiKey(it)
+                            }
+                            json.optString("torBoxApiKey").trim().takeIf { it.isNotEmpty() }?.let {
+                                keyStore.saveTorBoxApiKey(it)
+                            }
+                            json.optString("allDebridApiKey").trim().takeIf { it.isNotEmpty() }?.let {
+                                keyStore.saveAllDebridApiKey(it)
+                            }
+                            json.optString("premiumizeApiKey").trim().takeIf { it.isNotEmpty() }?.let {
+                                keyStore.savePremiumizeApiKey(it)
                             }
                             keyStore.updateFromLanConfig(
                                 openAiKey = json.optString("openAiKey").trim().takeIf { it.isNotEmpty() },

@@ -909,6 +909,15 @@ class MainActivity : ComponentActivity() {
             }
         )
 
+        PlaceholderClipAutoSkipEffect(
+            requestUrl = request.url,
+            hubSession = hubSession,
+            uiState = uiState,
+            onPlaceholderClipDetected = { url, dur ->
+                activeHubViewModel?.onSuspectedPlaceholderClip(url, dur)
+            }
+        )
+
         // Register LivePlayerBridge for mid-movie Star AI / Scene-Jump and Phone Second-Screen Remote
         DisposableEffect(engine, onLivePlayerBridgeChanged) {
             val bridge = LivePlayerBridge(

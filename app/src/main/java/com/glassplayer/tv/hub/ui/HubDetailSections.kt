@@ -51,6 +51,7 @@ private val STREAM_CACHED_INSTANT_REGEX = Regex(
 
 internal fun isLikelyCachedOrDirect(ranked: RankedStream): Boolean {
     val s = ranked.stream
+    if (StreamRanker.isExplicitlyUncachedProxy(s)) return false
     if (!s.directUrl.isNullOrBlank()) return true
     return STREAM_CACHED_INSTANT_REGEX.containsMatchIn("${s.title} ${s.source}")
 }

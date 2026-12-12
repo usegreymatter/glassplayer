@@ -21,6 +21,7 @@ private const val WARMED_STREAM_TTL_MS = 4L * 60L * 1000L // 4 minutes
 private const val PLAY_FOCUS_DWELL_MS = 800L
 private const val HOME_CACHE_LOOKUP_TIMEOUT_MS = 1_500L
 private const val LOCAL_CACHE_SOURCE_LABEL = "Local Cache"
+private const val MAX_PLACEHOLDER_AUTO_SKIPS = 2
 
 private fun warmMediaKey(meta: MediaItemMeta, season: Int?, episode: Int?): String =
     "${meta.mediaType}:${meta.tmdbId}:${season ?: 0}:${episode ?: 0}"
@@ -128,7 +129,7 @@ fun HubViewModel.onPlayButtonFocused(focused: Boolean, meta: MediaItemMeta, seas
         } ?: return@launch
         delay(PLAY_FOCUS_DWELL_MS)
         val creds = withContext(Dispatchers.IO) { keyStore.getCredentials() }
-        if (!creds.hasRdAuth) return@launch
+        if (!creds.hasAnyDebridAuth) return@launch
         val detail = _detailState.value
         if (detail.rankedStreams.isEmpty() || detail.isResolvingStream) return@launch
         if (detail.meta?.tmdbId != readyDetail.meta?.tmdbId) return@launch
@@ -149,7 +150,7 @@ fun HubViewModel.onPlayButtonFocused(focused: Boolean, meta: MediaItemMeta, seas
         warmedStreamStartedAtMs = System.currentTimeMillis()
         inFlightWarmResolve = scope.async(Dispatchers.IO) {
             runCatching {
-                realDebridClient.resolveBestCachedStream(
+                activeDebridProvider.resolveBestCachedStream(
                     rankedStreams = topCandidates,
                     maxAttempts = 2,
                     season = effectiveSeason,
@@ -231,8 +232,8 @@ internal suspend fun HubViewModel.loadStreamsForEpisodeInternal(imdbId: String, 
 
 
 internal fun HubViewModel.orderUncachedStreamImpl(stream: RankedStream) {
-    if (!keyStore.getCredentials().hasRdAuth) {
-        showToast("Connect Real-Debrid in Settings first")
+    if (!keyStore.getCredentials().hasAnyDebridAuth) {
+        showToast("Connect a Debrid service in Settings first")
         navigateTo(HubRoute.Settings)
         return
     }
@@ -243,7 +244,7 @@ internal fun HubViewModel.orderUncachedStreamImpl(stream: RankedStream) {
     }
     scope.launch {
         _detailState.update { it.copy(isOrderingStream = true) }
-        val result = realDebridClient.orderMagnet(hashOrMagnet)
+        val result = activeDebridProvider.orderMagnet(hashOrMagnet)
         _detailState.update { it.copy(isOrderingStream = false) }
         result.onSuccess { torrent ->
             val name = torrent.filename.ifBlank { stream.stream.filename ?: "Torrent" }
@@ -251,12 +252,12 @@ internal fun HubViewModel.orderUncachedStreamImpl(stream: RankedStream) {
                 showToast("Ready to Play: $name", 4_500L)
             } else {
                 trackedOrderingIds.add(torrent.id)
-                showToast("Ordered to RD Cloud: $name")
+                showToast("Ordered to Debrid Cloud: $name")
                 startCloudPollingIfNeeded()
             }
             refreshCloudTorrents(silent = true)
         }.onFailure { err ->
-            showToast(err.message ?: "Failed to order torrent to RD Cloud")
+            showToast(err.message ?: "Failed to order torrent to Debrid Cloud")
         }
     }
 }
@@ -288,8 +289,8 @@ fun HubViewModel.smartPlay(
     val creds = keyStore.getCredentials()
     val homeCacheBaseUrl = HomeCacheClient.normalizeServerUrl(creds.homeCacheServerUrl)
     val checkLocalCache = homeCacheBaseUrl.isNotEmpty() && !meta.isTv && meta.tmdbId > 0
-    if (!creds.hasRdAuth && !checkLocalCache) {
-        showToast("Connect Real-Debrid in Settings to stream")
+    if (!creds.hasAnyDebridAuth && !checkLocalCache) {
+        showToast("Connect a Debrid service in Settings to stream")
         navigateTo(HubRoute.Settings)
         return
     }
@@ -368,9 +369,9 @@ fun HubViewModel.smartPlay(
                     )
                     return@launch
                 }
-                if (!creds.hasRdAuth) {
+                if (!creds.hasAnyDebridAuth) {
                     _detailState.update { it.copy(isResolvingStream = false, resolvingStatus = null) }
-                    showToast("Connect Real-Debrid in Settings to stream")
+                    showToast("Connect a Debrid service in Settings to stream")
                     navigateTo(HubRoute.Settings)
                     return@launch
                 }
@@ -442,7 +443,10 @@ fun HubViewModel.smartPlay(
                     errorMessage = msg
                 )
             }
-            val toastDuration = if (e is RealDebridException && e.isSingleIpError) 7_500L else 3_200L
+            val toastDuration = if (
+                (e is RealDebridException && e.isSingleIpError) ||
+                (e is DebridException && e.isSingleIpViolation)
+            ) 7_500L else 3_200L
             showToast(msg, toastDuration)
             onFailure?.invoke()
         }
@@ -456,8 +460,8 @@ fun HubViewModel.playManualStream(
     episode: Int? = null,
     episodeTitle: String? = null
 ) {
-    if (!keyStore.getCredentials().hasRdAuth) {
-        showToast("Connect Real-Debrid in Settings to stream")
+    if (!keyStore.getCredentials().hasAnyDebridAuth) {
+        showToast("Connect a Debrid service in Settings to stream")
         navigateTo(HubRoute.Settings)
         return
     }
@@ -483,7 +487,10 @@ fun HubViewModel.playManualStream(
         } catch (e: Exception) {
             val msg = e.message ?: "Stream resolution failed"
             _detailState.update { it.copy(isResolvingStream = false, resolvingStatus = null, errorMessage = msg) }
-            val toastDuration = if (e is RealDebridException && e.isSingleIpError) 7_500L else 3_200L
+            val toastDuration = if (
+                (e is RealDebridException && e.isSingleIpError) ||
+                (e is DebridException && e.isSingleIpViolation)
+            ) 7_500L else 3_200L
             showToast(msg, toastDuration)
         }
     }
@@ -539,15 +546,15 @@ fun HubViewModel.preloadBestToHomeServer(meta: MediaItemMeta) {
                 throw IllegalStateException("No streams found to preload for ${resolvedMeta.title}")
             }
 
-            val streamUrl = if (creds.hasRdAuth) {
-                realDebridClient.resolveBestCachedStream(
+            val streamUrl = if (creds.hasAnyDebridAuth) {
+                activeDebridProvider.resolveBestCachedStream(
                     rankedStreams = ranked,
                     season = targetSeason,
                     episode = targetEpisode
                 ).unrestrictedLink.downloadUrl
             } else {
                 ranked.firstNotNullOfOrNull { it.stream.directUrl?.takeIf { url -> url.isNotBlank() } }
-                    ?: throw IllegalStateException("Connect Real-Debrid in Settings to resolve streams")
+                    ?: throw IllegalStateException("Connect a Debrid service in Settings to resolve streams")
             }
 
             val displayTitle = if (resolvedMeta.isTv && targetSeason != null && targetEpisode != null) {
@@ -867,7 +874,7 @@ internal suspend fun HubViewModel.resolveExternalAudioUrlImpl(stream: ScraperStr
     val direct = stream.directUrl?.trim()
     if (!direct.isNullOrBlank()) return direct
     if (stream.infoHash.isBlank()) return null
-    if (!keyStore.getCredentials().hasRdAuth) return null
+    if (!keyStore.getCredentials().hasAnyDebridAuth) return null
 
     val playerSession = (_currentRoute.value as? HubRoute.Player)?.session
     val detail = _detailState.value
@@ -877,7 +884,7 @@ internal suspend fun HubViewModel.resolveExternalAudioUrlImpl(stream: ScraperStr
         ?: detail.selectedEpisode?.episodeNumber?.takeIf { detail.meta?.isTv == true }
 
     return try {
-        val resolved = realDebridClient.resolveBestCachedStream(
+        val resolved = activeDebridProvider.resolveBestCachedStream(
             rankedStreams = listOf(RankedStream(stream = stream, score = 0)),
             maxAttempts = 1,
             season = season,
@@ -892,7 +899,11 @@ internal suspend fun HubViewModel.resolveExternalAudioUrlImpl(stream: ScraperStr
     }
 }
 
-fun HubViewModel.switchPlaybackSource(source: SwitchableSource, currentPositionMs: Long) {
+fun HubViewModel.switchPlaybackSource(
+    source: SwitchableSource,
+    currentPositionMs: Long,
+    statusToastOverride: String? = null
+) {
     val currentSession = (_currentRoute.value as? HubRoute.Player)?.session ?: return
     val targetRanked = currentSession.rankedCandidates.firstOrNull { rankedSourceId(it) == source.id }
     if (targetRanked == null) {
@@ -901,7 +912,10 @@ fun HubViewModel.switchPlaybackSource(source: SwitchableSource, currentPositionM
     }
     resolveJob?.cancel()
     resolveJob = scope.launch {
-        showToast("Switching to ${source.qualityBadge} ${source.label.take(28)}...")
+        showToast(
+            statusToastOverride ?: "Switching to ${source.qualityBadge} ${source.label.take(28)}...",
+            if (statusToastOverride != null) 4_000L else 3_200L
+        )
         try {
             val localDirectUrl = targetRanked.stream.directUrl?.takeIf {
                 targetRanked.stream.source == LOCAL_CACHE_SOURCE_LABEL && it.isNotBlank()
@@ -916,7 +930,7 @@ fun HubViewModel.switchPlaybackSource(source: SwitchableSource, currentPositionM
                     )
                 )
             } else {
-                realDebridClient.resolveBestCachedStream(
+                activeDebridProvider.resolveBestCachedStream(
                     rankedStreams = listOf(targetRanked),
                     season = currentSession.season,
                     episode = currentSession.episode
@@ -924,7 +938,11 @@ fun HubViewModel.switchPlaybackSource(source: SwitchableSource, currentPositionM
             }
             // Read live playback state AFTER stream resolution completes so position/speed/subDelay never jump backward
             val liveHandoff = engineHandoffProvider?.invoke()
-            val livePositionMs = (liveHandoff?.positionMs ?: currentPositionMs).coerceAtLeast(0L)
+            val livePositionMs = if (statusToastOverride != null) {
+                currentSession.startPosMs.coerceAtLeast(0L)
+            } else {
+                (liveHandoff?.positionMs ?: currentPositionMs).coerceAtLeast(0L)
+            }
             val updatedSession = currentSession.copy(
                 request = currentSession.request.copy(
                     url = resolved.unrestrictedLink.downloadUrl,
@@ -943,6 +961,40 @@ fun HubViewModel.switchPlaybackSource(source: SwitchableSource, currentPositionM
             showToast(e.message ?: "Could not switch to that source")
         }
     }
+}
+
+/**
+ * Automatically skips ElfHosted / debrid-proxy short placeholder clips (e.g. 10-second
+ * "Not ready yet / caching" videos returned for a full-length movie) by switching to the next
+ * untried ranked source, preferring instant/cached sources and capping at [MAX_PLACEHOLDER_AUTO_SKIPS]
+ * skips per playback launch so it can never infinite-loop.
+ */
+internal fun HubViewModel.onSuspectedPlaceholderClipImpl(streamUrl: String, durationSec: Double) {
+    val currentSession = (_currentRoute.value as? HubRoute.Player)?.session ?: return
+    if (streamUrl.isNotBlank() && currentSession.request.url != streamUrl) return
+    if (placeholderAutoSkipCount >= MAX_PLACEHOLDER_AUTO_SKIPS) return
+
+    currentSession.activeSourceId?.let { triedPlaceholderSourceIds.add(it) }
+
+    val untriedRanked = currentSession.rankedCandidates.filter { candidate ->
+        val id = rankedSourceId(candidate)
+        id !in triedPlaceholderSourceIds && id != currentSession.activeSourceId
+    }
+    if (untriedRanked.isEmpty()) return
+
+    val nextRanked = untriedRanked.firstOrNull { isLikelyCachedOrDirect(it) }
+        ?: untriedRanked.first()
+    val nextSourceId = rankedSourceId(nextRanked)
+    val nextSwitchable = currentSession.availableSources.firstOrNull { it.id == nextSourceId }
+        ?: nextRanked.toSwitchableSource(effectiveDolbyVisionSupport())
+
+    placeholderAutoSkipCount += 1
+    triedPlaceholderSourceIds.add(nextSourceId)
+    switchPlaybackSource(
+        source = nextSwitchable,
+        currentPositionMs = 0L,
+        statusToastOverride = "That version is still caching — trying next instant version…"
+    )
 }
 
 internal fun HubViewModel.resumeContinueWatchingImpl(entry: WatchProgressEntry) {
@@ -1048,11 +1100,11 @@ fun HubViewModel.warmUpNextEpisodeStream(session: HubPlaybackSession) {
     if (existing != null && !existing.isCancelled) return
     val ranked = prefetchedNextStreams[key]
     if (ranked.isNullOrEmpty()) return
-    if (!keyStore.getCredentials().hasRdAuth) return
+    if (!keyStore.getCredentials().hasAnyDebridAuth) return
 
     prefetchedNextResolved[key] = scope.async(Dispatchers.IO) {
         runCatching {
-            realDebridClient.resolveBestCachedStream(
+            activeDebridProvider.resolveBestCachedStream(
                 rankedStreams = ranked.take(2),
                 maxAttempts = 2,
                 season = next.seasonNumber,
@@ -1071,8 +1123,8 @@ fun HubViewModel.playNextEpisode(currentSession: HubPlaybackSession, exitOnFailu
 
     if (preResolvedDeferred != null || !preScraped.isNullOrEmpty()) {
         val creds = keyStore.getCredentials()
-        if (!creds.hasRdAuth) {
-            showToast("Connect Real-Debrid in Settings to stream")
+        if (!creds.hasAnyDebridAuth) {
+            showToast("Connect a Debrid service in Settings to stream")
             navigateTo(HubRoute.Settings)
             return
         }
@@ -1116,7 +1168,10 @@ fun HubViewModel.playNextEpisode(currentSession: HubPlaybackSession, exitOnFailu
                 throw ce
             } catch (e: Exception) {
                 val msg = e.message ?: "Unable to resolve next episode"
-                val toastDuration = if (e is RealDebridException && e.isSingleIpError) 7_500L else 3_200L
+                val toastDuration = if (
+                    (e is RealDebridException && e.isSingleIpError) ||
+                    (e is DebridException && e.isSingleIpViolation)
+                ) 7_500L else 3_200L
                 showToast(msg, toastDuration)
                 if (exitOnFailure) navigateBack()
                 return@launch
@@ -1244,7 +1299,7 @@ internal suspend fun HubViewModel.resolveAndLaunch(
             } else {
                 null
             }
-            reused ?: realDebridClient.resolveBestCachedStream(
+            reused ?: activeDebridProvider.resolveBestCachedStream(
                 rankedStreams = candidates,
                 season = season,
                 episode = episode,
@@ -1315,6 +1370,9 @@ internal suspend fun HubViewModel.resolveAndLaunch(
     val topRanked = allRankedForSwitching.take(10)
     val switchableSources = topRanked.map { it.toSwitchableSource(tvSupportsDv) }
     val activeSourceId = rankedSourceId(resolved.rankedStream)
+    placeholderAutoSkipCount = 0
+    triedPlaceholderSourceIds.clear()
+    triedPlaceholderSourceIds.add(activeSourceId)
 
     val externalSubs = subFile?.takeIf { it.exists() }?.let { listOf(Uri.fromFile(it).toString()) }.orEmpty()
     activePlayerSrtPath = subFile?.absolutePath

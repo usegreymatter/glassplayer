@@ -173,6 +173,36 @@ class HubViewModel(context: Context) {
     val updateChecker = AppUpdateChecker()
     val tmdbClient = TmdbClient(keyStore)
     val realDebridClient = RealDebridClient(keyStore)
+    val torBoxClient = TorBoxClient(apiKeyProvider = { keyStore.getCredentials().torBoxApiKey })
+    val allDebridClient = AllDebridClient(apiKeyProvider = { keyStore.getCredentials().allDebridApiKey })
+    val premiumizeClient = PremiumizeClient(apiKeyProvider = { keyStore.getCredentials().premiumizeApiKey })
+    val multiDebridRouter = MultiDebridRouter(
+        entries = listOf(
+            MultiDebridRouter.ProviderEntry(
+                name = "Real-Debrid",
+                provider = realDebridClient,
+                isConfigured = { keyStore.getCredentials().hasRdAuth }
+            ),
+            MultiDebridRouter.ProviderEntry(
+                name = "TorBox",
+                provider = torBoxClient,
+                isConfigured = { keyStore.getCredentials().hasTorBoxKey }
+            ),
+            MultiDebridRouter.ProviderEntry(
+                name = "AllDebrid",
+                provider = allDebridClient,
+                isConfigured = { keyStore.getCredentials().hasAllDebridKey }
+            ),
+            MultiDebridRouter.ProviderEntry(
+                name = "Premiumize",
+                provider = premiumizeClient,
+                isConfigured = { keyStore.getCredentials().hasPremiumizeKey }
+            )
+        )
+    )
+    internal var debridProvider: DebridProvider? = null
+    internal val activeDebridProvider: DebridProvider
+        get() = debridProvider ?: multiDebridRouter
     val scraperClient = StreamScraperClient(keyStore)
     val subtitleClient = SubtitleDownloadClient(appContext, keyStore)
     val watchProgressStore = WatchProgressStore(appContext)
@@ -256,6 +286,8 @@ class HubViewModel(context: Context) {
     internal var activePlayerSrtPath: String? = null
     internal var lastVoiceMovieContext: ActiveMovieContext? = null
     internal val trackedOrderingIds = LinkedHashSet<String>()
+    internal var placeholderAutoSkipCount: Int = 0
+    internal val triedPlaceholderSourceIds = LinkedHashSet<String>()
     internal var onlineSubtitleCandidates: List<OnlineSubtitleCandidate> = emptyList()
     internal var engineHandoffProvider: (() -> EngineHandoff)? = null
     @Volatile
@@ -570,7 +602,7 @@ class HubViewModel(context: Context) {
         profileGeneration.incrementAndGet()
         cancelProfileScopedJobs()
         watchProgressStore.setActiveProfileId(switched.id)
-        realDebridClient.clearAllCaches()
+        multiDebridRouter.clearAllCaches()
         providerPicksCache.clear()
         shownSurpriseIds.clear()
         lastNewEpisodeCheckAtMs = 0L
@@ -675,7 +707,7 @@ class HubViewModel(context: Context) {
         cancelProfileScopedJobs()
         val active = profileStore.getActiveProfile()
         watchProgressStore.setActiveProfileId(active.id)
-        realDebridClient.clearAllCaches()
+        multiDebridRouter.clearAllCaches()
         providerPicksCache.clear()
         warmedSubtitleCache.clear()
         clearNextEpisodePrefetchCaches()
@@ -2362,6 +2394,8 @@ class HubViewModel(context: Context) {
     suspend fun resolveExternalAudioUrl(stream: ScraperStream): String? =
         resolveExternalAudioUrlImpl(stream)
     fun resumeContinueWatching(entry: WatchProgressEntry) = resumeContinueWatchingImpl(entry)
+    fun onSuspectedPlaceholderClip(streamUrl: String, durationSec: Double) =
+        onSuspectedPlaceholderClipImpl(streamUrl, durationSec)
 
     // Voice & AI (HubViewModelVoiceAndAi.kt)
     fun requestRecap(title: String, mediaType: String, season: Int? = null, episode: Int? = null, overview: String? = null) =
