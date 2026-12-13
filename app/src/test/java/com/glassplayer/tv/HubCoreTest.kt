@@ -271,13 +271,13 @@ class HubCoreTest {
                     updatedAtMs = 2000L
                 )
             )
-            // Barely started movie (1%) -> excluded from Continue Watching
+            // Barely started movie (10s preview) -> excluded from Continue Watching
             store.upsertProgress(
                 WatchProgressEntry(
                     tmdbId = 100,
                     mediaType = "movie",
                     title = "Barely Started",
-                    positionMs = 1 * 60_000L,
+                    positionMs = 10_000L,
                     durationMs = 100 * 60_000L,
                     updatedAtMs = 3000L
                 )
