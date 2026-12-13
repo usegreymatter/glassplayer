@@ -72,7 +72,9 @@ import kotlinx.coroutines.flow.map
 fun isDedicatedVoiceHardwareKeyCode(keyCode: Int): Boolean = when (keyCode) {
     KeyEvent.KEYCODE_VOICE_ASSIST,
     KeyEvent.KEYCODE_ASSIST,
-    KeyEvent.KEYCODE_BOOKMARK -> true
+    KeyEvent.KEYCODE_BOOKMARK,
+    KeyEvent.KEYCODE_STAR,
+    KeyEvent.KEYCODE_SEARCH -> true
     else -> false
 }
 
@@ -120,7 +122,7 @@ private fun isTextInputActiveForRoute(
     if (imeVisible) return true
     val imm = context.getSystemService(Context.INPUT_METHOD_SERVICE) as? InputMethodManager
     if (imm?.isAcceptingText == true) return true
-    return route == HubRoute.Search
+    return false
 }
 
 private fun routeSpokenTranscript(

@@ -126,7 +126,7 @@ class WatchProgressStore(
             .filter { entry ->
                 entry.durationMs > 0L &&
                     !entry.isCompleted &&
-                    entry.progressPercent >= MIN_CONTINUE_PERCENT
+                    (entry.progressPercent >= MIN_CONTINUE_PERCENT || entry.positionMs >= 15_000L)
             }
             .sortedByDescending { it.updatedAtMs }
 

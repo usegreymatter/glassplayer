@@ -1543,7 +1543,7 @@ class MainActivity : ComponentActivity() {
         if (vm != null && event != null && event.repeatCount == 0) {
             val route = vm.currentRoute.value
             val isVoiceIdle = vm.voiceState.value == VoiceSessionState.Idle
-            val isTextInputRoute = route == HubRoute.Search || route == HubRoute.Profiles
+            val isTextInputRoute = route == HubRoute.Profiles
             if (isVoiceIdle &&
                 route !is HubRoute.Player &&
                 shouldHandleVoiceShortcutKey(keyCode, isTextInputActive = isTextInputRoute)
@@ -1566,7 +1566,6 @@ class MainActivity : ComponentActivity() {
             val route = vm.currentRoute.value
             if (vm.voiceState.value == VoiceSessionState.Idle &&
                 route !is HubRoute.Player &&
-                route != HubRoute.Search &&
                 route != HubRoute.Profiles
             ) {
                 val launcher = activeHubVoiceLauncher

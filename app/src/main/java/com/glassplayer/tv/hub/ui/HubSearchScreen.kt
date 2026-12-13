@@ -484,7 +484,10 @@ fun HubSearchScreen(
                     SearchVoiceMicOrb(
                         isCompact = isCompact,
                         ambientGlowColor = ambientGlowColor,
-                        onClick = onVoiceClick,
+                        onClick = {
+                            keyboardController?.hide()
+                            onVoiceClick()
+                        },
                         modifier = Modifier.focusProperties { down = modeBarFocus }
                     )
                 }
