@@ -364,7 +364,7 @@ internal fun PlaybackAppPane(
                         }
                     } else {
                         Text(
-                            text = "Paste an .edl or .json skip-list URL via Phone Setup (QR).",
+                            text = "Add a custom skip-list link via Quick Setup (QR).",
                             color = palette.textMuted,
                             fontSize = 12.sp,
                             lineHeight = 17.sp

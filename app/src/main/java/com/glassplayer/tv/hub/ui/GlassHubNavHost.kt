@@ -134,6 +134,13 @@ private fun routeSpokenTranscript(
         viewModel.dismissVoice()
         return
     }
+    if (viewModel.currentRoute.value == HubRoute.Search) {
+        val query = LocalVoiceCommandParser.extractSearchQuery(clean).ifEmpty { clean }
+        viewModel.dismissVoice()
+        viewModel.submitSearch(query)
+        viewModel.showToast("Searching \"$query\"")
+        return
+    }
     val hasOpenAiKey = viewModel.settingsState.value.credentials.hasOpenAiKey
     if (!hasOpenAiKey) {
         val isInPlayer = viewModel.currentRoute.value is HubRoute.Player
@@ -341,31 +348,15 @@ fun GlassHubNavHost(
     }
 
     fun launchVoice(activeMovie: ActiveMovieContext? = null, chapters: List<MediaChapter> = emptyList()) {
-        val activeSession = (viewModel.currentRoute.value as? HubRoute.Player)?.session
-        val hasOpenAiKey = viewModel.settingsState.value.credentials.hasOpenAiKey
-        if (!hasOpenAiKey) {
-            // Without an OpenAI key, trigger the Google TV / Android system speech recognizer
-            // directly (never blocked by RECORD_AUDIO or BLE headless SpeechRecognizer quirks)
-            // and route the transcript through LocalVoiceCommandParser -> Play / Search.
-            launchSystemSpeechRecognizer(
-                activeMovie = activeMovie,
-                chapters = chapters,
-                allowHeadlessFallback = true
-            )
-            return
-        }
-        val granted = ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) ==
-            PackageManager.PERMISSION_GRANTED
-        if (granted) {
-            viewModel.startVoiceCapture(
-                activeMovie = activeMovie,
-                chapters = chapters,
-                srtPath = activeSession?.subtitleSrtFilePath
-            )
-        } else {
-            pendingVoiceContext = activeMovie to chapters
-            micPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
-        }
+        // Always prefer Google TV / Android's system ACTION_RECOGNIZE_SPEECH activity first:
+        // on Google TV Streamer, headless SpeechRecognizer cannot wake up the Bluetooth remote
+        // microphone, whereas ACTION_RECOGNIZE_SPEECH activates the remote mic cleanly even
+        // when OpenAI Voice AI is configured (and routes the transcript into Voice AI).
+        launchSystemSpeechRecognizer(
+            activeMovie = activeMovie,
+            chapters = chapters,
+            allowHeadlessFallback = true
+        )
     }
 
     val latestLaunchVoice by rememberUpdatedState(newValue = { launchVoice() })

@@ -1535,7 +1535,7 @@ private fun AccountsAddonsPane(
 
                 if (creds.scraperBaseUrls.isEmpty()) {
                     Text(
-                        text = "No addons configured yet. Add Stremio-compatible addon URLs via Setup & QR.",
+                        text = "No addons configured yet. Add Stremio-compatible addon URLs via Quick Setup (QR).",
                         color = palette.textSecondary,
                         fontSize = 13.sp
                     )
