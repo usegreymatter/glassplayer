@@ -419,6 +419,21 @@ fun HubViewModel.smartPlay(
                 )
             }
             if (ranked.isEmpty()) {
+                val cloudFallback = tryResolveFromDebridCloudFallback(resolvedMeta, targetSeason, targetEpisode)
+                if (cloudFallback != null) {
+                    showToast("Playing ready copy from your Debrid Cloud")
+                    resolveAndLaunch(
+                        meta = resolvedMeta,
+                        candidates = listOf(cloudFallback.rankedStream),
+                        allRankedForSwitching = listOf(cloudFallback.rankedStream),
+                        season = targetSeason,
+                        episode = targetEpisode,
+                        episodeTitle = episodeTitle,
+                        pendingSceneQuery = pendingSceneQuery,
+                        preResolvedStream = cloudFallback
+                    )
+                    return@launch
+                }
                 val emptyMsg = if (creds.scraperBaseUrls.isEmpty()) {
                     "No addons configured. Open Settings → Phone LAN Config to add an addon URL, or use Paste Magnet (QR)."
                 } else {
@@ -1374,14 +1389,22 @@ internal suspend fun HubViewModel.resolveAndLaunch(
             } else {
                 null
             }
-            reused ?: activeDebridProvider.resolveBestCachedStream(
-                rankedStreams = candidates,
-                season = season,
-                episode = episode,
-                onProgress = { status ->
-                    _detailState.update { it.copy(resolvingStatus = status) }
-                }
-            )
+            reused ?: try {
+                activeDebridProvider.resolveBestCachedStream(
+                    rankedStreams = candidates,
+                    season = season,
+                    episode = episode,
+                    onProgress = { status ->
+                        _detailState.update { it.copy(resolvingStatus = status) }
+                    }
+                )
+            } catch (ce: CancellationException) {
+                throw ce
+            } catch (resolveErr: Exception) {
+                tryResolveFromDebridCloudFallback(meta, season, episode)?.also {
+                    showToast("Playing ready copy from your Debrid Cloud")
+                } ?: throw resolveErr
+            }
         }
         val downloadedSub = cachedSub ?: if (subDeferred != null) {
             val awaited = withTimeoutOrNull(1_500L) { subDeferred.await() }
@@ -1661,6 +1684,49 @@ fun HubViewModel.saveShowTrackPreference(
             )
         )
     }
+}
+
+private suspend fun HubViewModel.tryResolveFromDebridCloudFallback(
+    meta: MediaItemMeta,
+    season: Int?,
+    episode: Int?
+): ResolvedStreamResult? = withContext(Dispatchers.IO) {
+    val torrents = runCatching { activeDebridProvider.getTorrents(limit = 50) }
+        .onFailure { if (it is CancellationException) throw it }
+        .getOrNull()
+        .orEmpty()
+    val match = findReadyCloudTorrentForMedia(meta, torrents, season, episode) ?: return@withContext null
+    val hosterLink = match.links.firstOrNull() ?: return@withContext null
+    val directUrl = runCatching { activeDebridProvider.unrestrictDirectLink(hosterLink).getOrNull() }
+        .onFailure { if (it is CancellationException) throw it }
+        .getOrNull()
+        ?: return@withContext null
+    val parsed = parseReleaseFilename(match.filename)
+    val cloudStream = ScraperStream(
+        infoHash = match.hash.ifBlank { "cloud-${match.id}" },
+        title = match.filename.ifBlank { meta.title },
+        resolution = parsed.resolution,
+        hdrTag = parsed.hdrTag,
+        audioTag = parsed.audioTag,
+        sizeBytes = match.bytes.takeIf { it > 0L },
+        source = "Debrid Cloud",
+        filename = match.filename,
+        directUrl = directUrl
+    )
+    ResolvedStreamResult(
+        rankedStream = RankedStream(
+            stream = cloudStream,
+            score = 150,
+            badges = listOfNotNull(parsed.resolution, "Debrid Cloud")
+        ),
+        unrestrictedLink = RdUnrestrictedLink(
+            id = "cloud_${match.id}",
+            filename = match.filename.ifBlank { meta.title },
+            fileSize = match.bytes,
+            downloadUrl = directUrl
+        ),
+        torrentId = match.id
+    )
 }
 
 internal fun rankedSourceId(ranked: RankedStream): String {

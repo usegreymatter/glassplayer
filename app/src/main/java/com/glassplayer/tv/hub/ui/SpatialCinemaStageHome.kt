@@ -451,36 +451,54 @@ internal fun BoxScope.SpatialCinemaStageHome(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
-                LazyRow(
-                    state = dockListState,
+                val dockCanScrollRight by remember { derivedStateOf { dockListState.canScrollForward } }
+                val dockEdgeFadeColor = if (palette.isLight) Color(0xF2FFFFFF) else Color(0xF210141D)
+                Box(
                     modifier = Modifier
                         .weight(1f, fill = false)
                         .clip(RoundedCornerShape(999.dp))
                         .background(dockFill)
-                        .border(1.dp, dockBorder, RoundedCornerShape(999.dp)),
-                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                        .border(1.dp, dockBorder, RoundedCornerShape(999.dp))
                 ) {
-                    itemsIndexed(
-                        availableDecks,
-                        key = { _, d -> "dock_${d.deckKey}" }
-                    ) { _, deck ->
-                        SpatialDeckTab(
-                            label = deck.label,
-                            selected = deck == resolvedActiveDeck,
-                            modifier = Modifier
-                                .then(if (deck == resolvedActiveDeck) Modifier.focusRequester(activeDeckTabFocus) else Modifier)
-                                .focusProperties {
-                                    up = topNavFocus
-                                    down = if (hasCarouselCards) firstCardFocus else FocusRequester.Cancel
+                    LazyRow(
+                        state = dockListState,
+                        contentPadding = PaddingValues(start = 10.dp, end = 22.dp, top = 4.dp, bottom = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        itemsIndexed(
+                            availableDecks,
+                            key = { _, d -> "dock_${d.deckKey}" }
+                        ) { _, deck ->
+                            SpatialDeckTab(
+                                label = deck.label,
+                                selected = deck == resolvedActiveDeck,
+                                modifier = Modifier
+                                    .then(if (deck == resolvedActiveDeck) Modifier.focusRequester(activeDeckTabFocus) else Modifier)
+                                    .focusProperties {
+                                        up = topNavFocus
+                                        down = if (hasCarouselCards) firstCardFocus else FocusRequester.Cancel
+                                    },
+                                onFocused = {
+                                    if (deck != resolvedActiveDeck) {
+                                        switchDeck(deck, moveFocusToCarousel = false)
+                                    }
                                 },
-                            onFocused = {
-                                if (deck != resolvedActiveDeck) {
-                                    switchDeck(deck, moveFocusToCarousel = false)
-                                }
-                            },
-                            onClick = { switchDeck(deck, moveFocusToCarousel = true) }
+                                onClick = { switchDeck(deck, moveFocusToCarousel = true) }
+                            )
+                        }
+                    }
+                    if (dockCanScrollRight) {
+                        Box(
+                            modifier = Modifier
+                                .align(Alignment.CenterEnd)
+                                .width(36.dp)
+                                .height(38.dp)
+                                .background(
+                                    Brush.horizontalGradient(
+                                        colors = listOf(Color.Transparent, dockEdgeFadeColor)
+                                    )
+                                )
                         )
                     }
                 }

@@ -49,7 +49,10 @@ import com.glassplayer.tv.hub.data.AppUpdateInfo
 import com.glassplayer.tv.hub.data.HubCredentials
 import com.glassplayer.tv.hub.data.LanConfigServer
 import com.glassplayer.tv.hub.data.RdAccountInfo
+import com.glassplayer.tv.hub.data.ServiceHealthChecker
+import com.glassplayer.tv.hub.data.ServiceHealthResult
 import com.glassplayer.tv.hub.data.UserProfile
+import kotlinx.coroutines.launch
 
 private enum class SettingsCategory(
     val title: String,
@@ -1355,11 +1358,56 @@ private fun AccountsAddonsPane(
                 }
 
                 Text(
-                    text = "Add 1 or more Debrid keys via Phone QR Setup — GlassPlayer automatically fails over to find instant 4K streams.",
+                    text = "Add 1 or more Debrid keys and 2–3 Addon links via Phone QR Setup — GlassPlayer automatically merges and fails over to find instant 4K streams.",
                     color = palette.textSecondary,
                     fontSize = 12.sp,
                     lineHeight = 16.sp
                 )
+
+                var healthResults by remember { mutableStateOf<List<ServiceHealthResult>>(emptyList()) }
+                var isCheckingHealth by remember { mutableStateOf(false) }
+                val healthScope = rememberCoroutineScope()
+
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    HubGlassPill(
+                        label = if (isCheckingHealth) "Testing..." else "Test Services & Addons",
+                        icon = Icons.Rounded.Speed,
+                        selected = isCheckingHealth,
+                        onClick = {
+                            if (!isCheckingHealth) {
+                                isCheckingHealth = true
+                                healthScope.launch {
+                                    healthResults = ServiceHealthChecker.runAllChecks(creds)
+                                    isCheckingHealth = false
+                                }
+                            }
+                        }
+                    )
+                    if (creds.scraperBaseUrls.size == 1) {
+                        Text(
+                            text = "Tip: Add a 2nd addon link in Phone QR for backup",
+                            color = palette.textMuted,
+                            fontSize = 11.sp
+                        )
+                    }
+                }
+
+                if (healthResults.isNotEmpty()) {
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        healthResults.forEach { res ->
+                            CompactStatusPill(
+                                label = "${res.label} · ${res.detail}",
+                                active = res.ok
+                            )
+                        }
+                    }
+                }
             }
         }
 

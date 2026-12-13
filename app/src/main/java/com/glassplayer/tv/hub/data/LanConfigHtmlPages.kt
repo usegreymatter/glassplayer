@@ -163,9 +163,9 @@ internal object LanConfigHtmlPages {
                     <input type="password" name="rd_api_key" placeholder="Paste key from real-debrid.com/apitoken" autocomplete="off">
                     <div class="field-hint">Streams 4K HDR movies with zero buffering. All profiles on your home Wi-Fi can share one key. Just don't stream from two different Wi-Fi/VPN networks at the same time.</div>
 
-                    <label style="margin-top:16px;">2. Addon Link (Stream Source)</label>
-                    <textarea name="scraper_urls" placeholder="https://your-addon.example.com">$scraperValue</textarea>
-                    <div class="field-hint">Paste any Stremio-compatible addon URL (one per line) so GlassPlayer can find playable links.</div>
+                    <label style="margin-top:16px;">2. Addon Links (Stream Sources) <span class="status">${if (creds.scraperBaseUrls.isEmpty()) "None" else "${creds.scraperBaseUrls.size} Active ✓"}</span></label>
+                    <textarea name="scraper_urls" rows="4" placeholder="https://addon-1.example.com&#10;https://addon-2.example.com">$scraperValue</textarea>
+                    <div class="field-hint">Paste 2–3 Stremio-compatible addon URLs (one per line). GlassPlayer queries all of them in parallel so if one is slow or uncached, another finds an instant 4K stream automatically.</div>
                   </div>
 
                   <button type="submit">Save to TV</button>

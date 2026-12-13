@@ -369,3 +369,35 @@ fun selectBestCloudTmdbMatch(
         score
     }?.value
 }
+
+/**
+ * Finds the highest-quality already-downloaded ("Ready") Debrid Cloud torrent matching [meta]
+ * so `Play` can fall back cleanly to the user's own Cloud library whenever addons return no
+ * cached streams.
+ */
+fun findReadyCloudTorrentForMedia(
+    meta: MediaItemMeta,
+    torrents: List<RdTorrent>,
+    season: Int? = null,
+    episode: Int? = null
+): RdTorrent? {
+    val readyTorrents = torrents.filter {
+        it.status.equals("downloaded", ignoreCase = true) && it.links.isNotEmpty()
+    }
+    if (readyTorrents.isEmpty()) return null
+
+    val key = "${meta.mediaType}:${meta.tmdbId}"
+    return readyTorrents
+        .filter { torrent ->
+            if (key !in matchMediaItemsInCloud(listOf(meta), listOf(torrent))) return@filter false
+            if (meta.isTv && season != null) {
+                val parsed = parseReleaseFilename(torrent.filename)
+                val seasonMatches = parsed.season == null || parsed.season == season
+                val episodeMatches = episode == null || parsed.episode == null || parsed.episode == episode
+                seasonMatches && episodeMatches
+            } else {
+                true
+            }
+        }
+        .maxByOrNull { it.bytes }
+}

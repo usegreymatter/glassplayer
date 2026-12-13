@@ -146,4 +146,52 @@ class DirectStreamProberTest {
         assertTrue("Expected plain-English audio label, got: $secondary", secondary.contains("Lossless Surround"))
         assertFalse("Should not leak raw DTS-HD MA jargon: $secondary", secondary.contains("DTS-HD"))
     }
+
+    @Test
+    fun findReadyCloudTorrentForMedia_picksLargestReadyMatchAndIgnoresErrors() {
+        val meta = MediaItemMeta(tmdbId = 295964, mediaType = "movie", title = "Burnt", year = 2015)
+        val torrents = listOf(
+            RdTorrent(
+                id = "err1",
+                filename = "Burnt.2015.2160p.REMUX.mkv",
+                hash = "aaa",
+                bytes = 50_000_000_000L,
+                status = "error",
+                progress = 0.0,
+                links = listOf("https://real-debrid.com/d/err")
+            ),
+            RdTorrent(
+                id = "dl1",
+                filename = "Burnt.2015.1080p.REMUX.mkv",
+                hash = "bbb",
+                bytes = 22_000_000_000L,
+                status = "downloading",
+                progress = 15.0,
+                links = emptyList()
+            ),
+            RdTorrent(
+                id = "ok1",
+                filename = "Burnt.2015.1080p.BluRay.x264.mkv",
+                hash = "ccc",
+                bytes = 11_000_000_000L,
+                status = "downloaded",
+                progress = 100.0,
+                links = listOf("https://real-debrid.com/d/ok1")
+            )
+        )
+        val match = findReadyCloudTorrentForMedia(meta, torrents)
+        assertEquals("ok1", match?.id)
+    }
+
+    @Test
+    fun serviceHealthChecker_normalizesManifestUrl() {
+        assertEquals(
+            "https://addon.example.com/manifest.json",
+            ServiceHealthChecker.normalizeManifestUrl("https://addon.example.com/")
+        )
+        assertEquals(
+            "https://addon.example.com/manifest.json",
+            ServiceHealthChecker.normalizeManifestUrl("https://addon.example.com/manifest.json")
+        )
+    }
 }
