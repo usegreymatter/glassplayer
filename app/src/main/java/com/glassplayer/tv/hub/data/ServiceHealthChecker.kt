@@ -42,8 +42,8 @@ object ServiceHealthChecker {
         coroutineScope {
             val jobs = mutableListOf<kotlinx.coroutines.Deferred<ServiceHealthResult>>()
 
-            val rdToken = creds.rdAccessToken.ifBlank { creds.rdApiKey }
-            if (rdToken.isNotBlank()) {
+            val rdToken = creds.rdAccessToken.orEmpty().trim()
+            if (rdToken.isNotEmpty()) {
                 jobs += async {
                     probeEndpoint(
                         label = "Real-Debrid",
