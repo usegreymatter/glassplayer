@@ -512,29 +512,12 @@ internal fun BoxScope.SpatialCinemaStageHome(
                 }
             }
 
-            // Single Floating Depth-of-Field Bottom Carousel (fixed height prevents Hero vertical jitter)
+            // Single Floating Depth-of-Field Bottom Carousel (fixed height prevents Hero vertical jitter).
+            // Up moves to the Category bar (Left/Right switches categories), and Left/Right here moves between movies.
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(248.dp)
-                    .onPreviewKeyEvent { keyEvent ->
-                        if (keyEvent.type != KeyEventType.KeyDown || availableDecks.size <= 1) {
-                            return@onPreviewKeyEvent false
-                        }
-                        when (keyEvent.key) {
-                            Key.DirectionDown -> {
-                                val nextDeck = availableDecks.getOrNull(activeDeckIndex + 1)
-                                if (nextDeck != null) {
-                                    switchDeck(nextDeck, moveFocusToCarousel = true)
-                                    true
-                                } else {
-                                    false
-                                }
-                            }
-                            // Up always moves naturally up to the Deck Tabs Dock (and one more Up reaches the Top-Right Capsule!)
-                            else -> false
-                        }
-                    },
+                    .height(248.dp),
                 contentAlignment = Alignment.BottomStart
             ) {
                 LazyRow(

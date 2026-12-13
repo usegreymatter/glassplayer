@@ -504,21 +504,44 @@ fun HubDetailScreen(
 
                         if (!state.errorMessage.isNullOrBlank()) {
                             Spacer(modifier = Modifier.height(10.dp))
+                            val canDownloadToCloud = firstOrderableStream != null && hasConfiguredAddons
                             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                                 Text(
-                                    text = state.errorMessage,
-                                    color = dangerColor,
-                                    fontSize = 13.sp
+                                    text = if (canDownloadToCloud) {
+                                        "Not ready for instant playback yet. Tap Download to Cloud — come back in a few minutes and Play will start it automatically."
+                                    } else {
+                                        state.errorMessage
+                                    },
+                                    color = if (canDownloadToCloud) palette.textSecondary else dangerColor,
+                                    fontSize = 13.sp,
+                                    lineHeight = 18.sp
                                 )
-                                DetailStreamRecoveryPills(
-                                    hasConfiguredAddons = hasConfiguredAddons,
-                                    onRetryStreams = onRetryStreams,
-                                    onOpenSettings = onOpenSettings,
-                                    onPasteMagnetQr = {
-                                        onEnsureLanServer()
-                                        showOrderQrModal = true
+                                Row(
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    if (canDownloadToCloud) {
+                                        HubGlassPill(
+                                            label = if (state.isOrderingStream) "Downloading to Cloud…" else "Download to Cloud",
+                                            icon = Icons.Rounded.CloudDownload,
+                                            selected = !state.isOrderingStream,
+                                            onClick = {
+                                                if (!state.isOrderingStream && firstOrderableStream != null) {
+                                                    onOrderUncachedStream(firstOrderableStream)
+                                                }
+                                            }
+                                        )
                                     }
-                                )
+                                    DetailStreamRecoveryPills(
+                                        hasConfiguredAddons = hasConfiguredAddons,
+                                        onRetryStreams = onRetryStreams,
+                                        onOpenSettings = onOpenSettings,
+                                        onPasteMagnetQr = {
+                                            onEnsureLanServer()
+                                            showOrderQrModal = true
+                                        }
+                                    )
+                                }
                             }
                         }
                     }
