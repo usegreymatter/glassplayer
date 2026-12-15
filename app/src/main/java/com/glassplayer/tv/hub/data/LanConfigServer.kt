@@ -223,8 +223,12 @@ class LanConfigServer(
                     return
                 }
 
-                // 1. Always reject cross-origin browser CSRF on mutating POST requests
-                if (method == "POST" && !isSameOriginAllowed(headers)) {
+                // 1. Always reject cross-origin browser CSRF on mutating POST requests.
+                // Note: Safari / iOS QR viewer / privacy browsers may send `Origin: null` on
+                // same-origin HTTP LAN form POSTs; allow `Origin: null` ONLY when backed by a
+                // valid HttpOnly SameSite=Strict session cookie (which cross-site attackers cannot send).
+                val hasValidCookieEarly = tokensMatch(extractCookie(headers["cookie"].orEmpty(), "gp_session"))
+                if (method == "POST" && !isSameOriginAllowed(headers, hasValidCookieEarly)) {
                     writeResponse(output, 403, "Forbidden", "text/plain; charset=utf-8", "Cross-origin request blocked.")
                     return
                 }
@@ -898,9 +902,14 @@ class LanConfigServer(
         return hostPart in localIps
     }
 
-    private fun isSameOriginAllowed(headers: Map<String, String>): Boolean {
+    private fun isSameOriginAllowed(
+        headers: Map<String, String>,
+        hasValidSessionCookie: Boolean = false
+    ): Boolean {
         val origin = headers["origin"]?.trim()?.takeIf { it.isNotEmpty() } ?: return true
-        if (origin.equals("null", ignoreCase = true)) return false
+        if (origin.equals("null", ignoreCase = true)) {
+            return hasValidSessionCookie
+        }
         val host = headers["host"]?.trim()?.lowercase()?.takeIf { it.isNotEmpty() } ?: return false
         val originHost = origin
             .removePrefix("http://")
@@ -937,7 +946,7 @@ class LanConfigServer(
             if (noStore) {
                 append("Cache-Control: no-store\r\n")
             }
-            append("Referrer-Policy: no-referrer\r\n")
+            append("Referrer-Policy: same-origin\r\n")
             append("Content-Type: ").append(contentType).append("\r\n")
             append("Content-Length: ").append(bodyBytes.size).append("\r\n")
             append("Connection: close\r\n")

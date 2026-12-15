@@ -131,6 +131,31 @@ class SecurityAndHardeningStressTest {
                 assertEquals(200, resp.code)
             }
             assertEquals("CLI_KEY_OK", store.getCredentials().rdAccessToken)
+
+            // 6. Safari / iOS QR privacy POST with `Origin: null` + valid SameSite=Strict cookie -> 200 OK
+            http.newCall(
+                Request.Builder()
+                    .url("$base/save")
+                    .header("Origin", "null")
+                    .header("Cookie", "gp_session=${server.sessionToken}")
+                    .post("rd_api_key=SAFARI_KEY_777".toRequestBody(formType))
+                    .build()
+            ).execute().use { resp ->
+                assertEquals(200, resp.code)
+            }
+            assertEquals("SAFARI_KEY_777", store.getCredentials().rdAccessToken)
+
+            // 7. Unauthenticated `Origin: null` POST without valid session cookie -> still 403 Forbidden
+            http.newCall(
+                Request.Builder()
+                    .url("$base/save")
+                    .header("Origin", "null")
+                    .post("rd_api_key=NULL_ORIGIN_ATTACK".toRequestBody(formType))
+                    .build()
+            ).execute().use { resp ->
+                assertEquals(403, resp.code)
+            }
+            assertEquals("SAFARI_KEY_777", store.getCredentials().rdAccessToken)
         } finally {
             server.stop()
         }

@@ -27,6 +27,7 @@ import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
@@ -327,7 +328,7 @@ internal fun BoxScope.SpatialCinemaStageHome(
     // 1. 100% Full-Bleed Living 4K Backdrop + Movie-Matched Ambient Color Glow
     SpatialStageBackdropLayer(
         hero = heroMeta,
-        ambientGlowColor = ambientGlowColor,
+        ambientGlowColorProvider = { ambientGlowColor },
         canvasColor = canvasColor,
         isLight = palette.isLight
     )
@@ -819,16 +820,27 @@ internal fun BoxScope.SpatialCinemaStageHome(
 @Composable
 private fun BoxScope.SpatialStageBackdropLayer(
     hero: MediaItemMeta?,
-    ambientGlowColor: Color,
+    ambientGlowColorProvider: () -> Color,
     canvasColor: Color,
     isLight: Boolean
 ) {
-    val heroBackdropUrl = hero?.backdropUrl("w1280")
+    val rawBackdropUrl = hero?.backdropUrl("w1280")
+    // 90ms debounce during rapid hold-Right scrolling so we don't decode/crossfade intermediate
+    // backdrops when zipping past posters (first backdrop loads immediately at 0ms).
+    var debouncedBackdropUrl by remember { mutableStateOf(rawBackdropUrl) }
+    LaunchedEffect(rawBackdropUrl) {
+        if (debouncedBackdropUrl == null || rawBackdropUrl == null) {
+            debouncedBackdropUrl = rawBackdropUrl
+        } else {
+            kotlinx.coroutines.delay(90L)
+            debouncedBackdropUrl = rawBackdropUrl
+        }
+    }
     val context = LocalContext.current
 
-    // 100% Full-Bleed Living Backdrop with 200ms crossfade & capped w780 RGB_565 decode
+    // 100% Full-Bleed Living Backdrop with 200ms crossfade & capped w1280 decode
     Crossfade(
-        targetState = heroBackdropUrl,
+        targetState = debouncedBackdropUrl,
         animationSpec = tween(200),
         label = "spatial_hero_backdrop",
         modifier = Modifier.fillMaxSize()
@@ -852,18 +864,19 @@ private fun BoxScope.SpatialStageBackdropLayer(
         }
     }
 
-    // Movie-Matched Ambient Color Glow behind the Hero (0ms GPU radial gradient, zero Modifier.blur())
+    // Movie-Matched Ambient Color Glow behind the Hero (deferred draw-phase read = 0 recompositions!)
     val glowAlpha = if (isLight) 0.14f else 0.24f
     Box(
         modifier = Modifier
             .fillMaxSize()
             .drawBehind {
+                val glow = ambientGlowColorProvider()
                 val radius = maxOf(size.width, size.height) * 0.72f
                 drawRect(
                     brush = Brush.radialGradient(
                         colors = listOf(
-                            ambientGlowColor.copy(alpha = glowAlpha),
-                            ambientGlowColor.copy(alpha = glowAlpha * 0.42f),
+                            glow.copy(alpha = glowAlpha),
+                            glow.copy(alpha = glowAlpha * 0.42f),
                             Color.Transparent
                         ),
                         center = Offset(size.width * 0.24f, size.height * 0.56f),
@@ -873,34 +886,30 @@ private fun BoxScope.SpatialStageBackdropLayer(
             }
     )
 
-    // Left-to-right 5-stop cubic vignette for crisp Hero legibility
+    // Cached static 5-stop horizontal vignette + vertical scrim (allocated once per layout size)
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(
-                Brush.horizontalGradient(
+            .drawWithCache {
+                val hBrush = Brush.horizontalGradient(
                     0.0f to canvasColor.copy(alpha = if (isLight) 0.92f else 0.88f),
                     0.24f to canvasColor.copy(alpha = if (isLight) 0.68f else 0.58f),
                     0.50f to canvasColor.copy(alpha = if (isLight) 0.34f else 0.24f),
                     0.76f to canvasColor.copy(alpha = 0.06f),
                     1.0f to Color.Transparent
                 )
-            )
-    )
-
-    // Bottom-up 5-stop cubic scrim anchoring the Deck Tabs & Bottom Carousel cleanly while letting top 65% breathe
-    Box(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(
-                Brush.verticalGradient(
+                val vBrush = Brush.verticalGradient(
                     0.0f to Color.Transparent,
                     0.42f to canvasColor.copy(alpha = if (isLight) 0.14f else 0.08f),
                     0.62f to canvasColor.copy(alpha = if (isLight) 0.52f else 0.44f),
                     0.82f to canvasColor.copy(alpha = if (isLight) 0.86f else 0.82f),
                     1.0f to canvasColor.copy(alpha = 0.96f)
                 )
-            )
+                onDrawBehind {
+                    drawRect(brush = hBrush)
+                    drawRect(brush = vBrush)
+                }
+            }
     )
 
     // Subtle top scrim for Top-Right Capsule contrast on bright backdrops
@@ -909,13 +918,14 @@ private fun BoxScope.SpatialStageBackdropLayer(
             .fillMaxWidth()
             .height(92.dp)
             .align(Alignment.TopCenter)
-            .background(
-                Brush.verticalGradient(
+            .drawWithCache {
+                val topBrush = Brush.verticalGradient(
                     0.0f to canvasColor.copy(alpha = if (isLight) 0.62f else 0.46f),
                     0.55f to canvasColor.copy(alpha = if (isLight) 0.20f else 0.14f),
                     1.0f to Color.Transparent
                 )
-            )
+                onDrawBehind { drawRect(brush = topBrush) }
+            }
     )
 }
 
