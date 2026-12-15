@@ -1304,7 +1304,7 @@ class HubViewModel(context: Context) {
         }
         if (providerMoreJob?.isActive == true) return
         val nextPage = state.providerPage + 1
-        if (nextPage > 20) {
+        if (nextPage > 500) {
             _homeState.update { it.copy(providerHasMore = false) }
             return
         }
@@ -1367,7 +1367,7 @@ class HubViewModel(context: Context) {
         val canPaginate = deckKey != "continue_watching" &&
             deckKey != "my_library" &&
             items.isNotEmpty() &&
-            currentPage < 20
+            currentPage < 500
         navigateTo(
             HubRoute.PosterGrid(
                 title = title,
@@ -1389,7 +1389,7 @@ class HubViewModel(context: Context) {
         val alreadyLoading = if (isTv) home.isLoadingMoreTrendingShows else home.isLoadingMoreTrendingMovies
         val hasMore = if (isTv) home.trendingShowsHasMore else home.trendingMoviesHasMore
         val nextPage = (if (isTv) home.trendingShowsPage else home.trendingMoviesPage) + 1
-        if (alreadyLoading || !hasMore || nextPage > 20) return
+        if (alreadyLoading || !hasMore || nextPage > 500) return
         if (trendingMoreJob?.isActive == true) return
         val gen = profileGeneration.get()
         val isKids = _activeProfile.value.isKids
@@ -1411,7 +1411,7 @@ class HubViewModel(context: Context) {
                         state.copy(
                             trendingShows = merged,
                             trendingShowsPage = nextPage,
-                            trendingShowsHasMore = more.isNotEmpty() && nextPage < 20,
+                            trendingShowsHasMore = more.isNotEmpty() && nextPage < 500,
                             isLoadingMoreTrendingShows = false
                         )
                     } else {
@@ -1419,7 +1419,7 @@ class HubViewModel(context: Context) {
                         state.copy(
                             trendingMovies = merged,
                             trendingMoviesPage = nextPage,
-                            trendingMoviesHasMore = more.isNotEmpty() && nextPage < 20,
+                            trendingMoviesHasMore = more.isNotEmpty() && nextPage < 500,
                             isLoadingMoreTrendingMovies = false
                         )
                     }
@@ -1441,7 +1441,7 @@ class HubViewModel(context: Context) {
         if (home.spatialDeckLoadingKey == deckKey) return
         val currentPage = home.spatialDeckPages[deckKey] ?: 0
         val hasMore = home.spatialDeckHasMore[deckKey] ?: true
-        if (loadMore && (!hasMore || currentPage >= 20)) return
+        if (loadMore && (!hasMore || currentPage >= 500)) return
         val nextPage = if (loadMore) (currentPage + 1).coerceAtLeast(2) else 1
         val gen = profileGeneration.get()
         val isKids = _activeProfile.value.isKids
@@ -1547,7 +1547,7 @@ class HubViewModel(context: Context) {
                     state.copy(
                         spatialDeckItems = state.spatialDeckItems + (deckKey to merged),
                         spatialDeckPages = state.spatialDeckPages + (deckKey to nextPage),
-                        spatialDeckHasMore = state.spatialDeckHasMore + (deckKey to (fetched.isNotEmpty() && nextPage < 20)),
+                        spatialDeckHasMore = state.spatialDeckHasMore + (deckKey to (fetched.isNotEmpty() && nextPage < 500)),
                         spatialDeckLoadingKey = if (state.spatialDeckLoadingKey == deckKey) null else state.spatialDeckLoadingKey
                     )
                 }
@@ -1693,7 +1693,7 @@ class HubViewModel(context: Context) {
         val provider = current.providerFilter?.takeIf { it != StreamingProvider.ALL }
         if (deckKey == null && provider == null) return
         val nextPage = current.page + 1
-        if (nextPage > 20) {
+        if (nextPage > 500) {
             updateCurrentPosterGrid { it.copy(hasMore = false) }
             return
         }
@@ -1747,7 +1747,7 @@ class HubViewModel(context: Context) {
                     grid.copy(
                         items = merged,
                         page = nextPage,
-                        hasMore = more.isNotEmpty() && nextPage < 20,
+                        hasMore = more.isNotEmpty() && nextPage < 500,
                         isLoadingMore = false
                     )
                 }
@@ -2099,7 +2099,7 @@ class HubViewModel(context: Context) {
         if (current.isSearching || current.isLoadingMore || !current.hasMore) return
         if (searchMoreJob?.isActive == true) return
         val nextPage = current.page + 1
-        if (nextPage > 15) {
+        if (nextPage > 500) {
             _searchState.update { it.copy(hasMore = false) }
             return
         }
@@ -2156,7 +2156,7 @@ class HubViewModel(context: Context) {
                     state.copy(
                         results = merged,
                         page = nextPage,
-                        hasMore = more.isNotEmpty() && nextPage < 15,
+                        hasMore = more.isNotEmpty() && nextPage < 500,
                         isLoadingMore = false
                     )
                 }
