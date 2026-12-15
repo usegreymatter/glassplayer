@@ -136,6 +136,7 @@ fun HubSearchScreen(
     selectedProvider: StreamingProvider? = null,
     onBrowseByProvider: ((mediaType: String, provider: StreamingProvider) -> Unit)? = null,
     onBrowseByVibe: ((mediaType: String, vibe: TmdbClient.DiscoveryVibe) -> Unit)? = null,
+    onLoadMore: () -> Unit = {},
     activeBrowseHeading: String? = null,
     initialType: String = "all",
     onTypeChanged: ((String) -> Unit)? = null
@@ -941,9 +942,38 @@ fun HubSearchScreen(
                                         focusedResultMeta = item
                                         prefetchBackdrop(context, displayedResults.getOrNull(idx + 1)?.backdropUrl("w1280"))
                                         prefetchBackdrop(context, displayedResults.getOrNull(idx - 1)?.backdropUrl("w1280"))
+                                        if (state.hasMore && !state.isLoadingMore && idx >= (displayedResults.size - 6).coerceAtLeast(0)) {
+                                            onLoadMore()
+                                        }
                                     },
                                     onClick = { onOpenDetails(item) }
                                 )
+                            }
+                            if (state.isLoadingMore) {
+                                item(
+                                    key = "search_loading_more",
+                                    span = { androidx.compose.foundation.lazy.grid.GridItemSpan(maxLineSpan) }
+                                ) {
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(vertical = 16.dp),
+                                        horizontalArrangement = Arrangement.Center,
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        CircularProgressIndicator(
+                                            color = palette.textPrimary,
+                                            strokeWidth = 2.dp,
+                                            modifier = Modifier.size(18.dp)
+                                        )
+                                        Spacer(modifier = Modifier.width(10.dp))
+                                        Text(
+                                            text = "Loading more titles…",
+                                            color = palette.textSecondary,
+                                            fontSize = 13.sp
+                                        )
+                                    }
+                                }
                             }
                         }
                     }

@@ -60,6 +60,7 @@ sealed interface HubRoute {
         val items: List<MediaItemMeta>,
         val providerFilter: StreamingProvider? = null,
         val providerMediaType: String = "movie",
+        val deckKey: String? = null,
         val referenceTitle: String? = null,
         val routeKey: String = title,
         val page: Int = 1,
@@ -110,8 +111,18 @@ data class HubSearchUiState(
     val isSearching: Boolean = false,
     val activeChip: String? = null,
     val errorMessage: String? = null,
-    val selectedType: String = "all"
+    val selectedType: String = "all",
+    val page: Int = 1,
+    val hasMore: Boolean = false,
+    val isLoadingMore: Boolean = false
 )
+
+private sealed interface SearchPaginationSource {
+    data class Query(val query: String) : SearchPaginationSource
+    data class Genre(val mediaType: String, val genreId: Int) : SearchPaginationSource
+    data class Provider(val mediaType: String, val provider: StreamingProvider) : SearchPaginationSource
+    data class Vibe(val mediaType: String, val vibe: TmdbClient.DiscoveryVibe) : SearchPaginationSource
+}
 
 data class HubDetailUiState(
     val meta: MediaItemMeta? = null,
@@ -262,6 +273,8 @@ class HubViewModel(context: Context) {
     internal var tasteDnaJob: Job? = null
     internal var preloadJob: Job? = null
     internal var trendingMoreJob: Job? = null
+    private var searchMoreJob: Job? = null
+    private var searchPaginationSource: SearchPaginationSource? = null
     internal var spatialDeckJob: Job? = null
     internal var warmDetailReadOnlyJob: Job? = null
     internal var playFocusDwellJob: Job? = null
@@ -1291,7 +1304,7 @@ class HubViewModel(context: Context) {
         }
         if (providerMoreJob?.isActive == true) return
         val nextPage = state.providerPage + 1
-        if (nextPage > 10) {
+        if (nextPage > 20) {
             _homeState.update { it.copy(providerHasMore = false) }
             return
         }
@@ -1345,7 +1358,16 @@ class HubViewModel(context: Context) {
             }.getOrNull()
             else -> null
         }
-        val currentPage = _homeState.value.spatialDeckPages[deckKey] ?: 1
+        val home = _homeState.value
+        val currentPage = when (deckKey) {
+            "trending_movies" -> home.trendingMoviesPage
+            "trending_shows" -> home.trendingShowsPage
+            else -> home.spatialDeckPages[deckKey] ?: 1
+        }
+        val canPaginate = deckKey != "continue_watching" &&
+            deckKey != "my_library" &&
+            items.isNotEmpty() &&
+            currentPage < 20
         navigateTo(
             HubRoute.PosterGrid(
                 title = title,
@@ -1353,9 +1375,10 @@ class HubViewModel(context: Context) {
                 items = items,
                 providerFilter = provider,
                 providerMediaType = "all",
+                deckKey = deckKey,
                 routeKey = "spatial_$deckKey",
                 page = currentPage,
-                hasMore = provider != null && items.size >= 15
+                hasMore = canPaginate
             )
         )
     }
@@ -1366,7 +1389,7 @@ class HubViewModel(context: Context) {
         val alreadyLoading = if (isTv) home.isLoadingMoreTrendingShows else home.isLoadingMoreTrendingMovies
         val hasMore = if (isTv) home.trendingShowsHasMore else home.trendingMoviesHasMore
         val nextPage = (if (isTv) home.trendingShowsPage else home.trendingMoviesPage) + 1
-        if (alreadyLoading || !hasMore || nextPage > 10) return
+        if (alreadyLoading || !hasMore || nextPage > 20) return
         if (trendingMoreJob?.isActive == true) return
         val gen = profileGeneration.get()
         val isKids = _activeProfile.value.isKids
@@ -1388,7 +1411,7 @@ class HubViewModel(context: Context) {
                         state.copy(
                             trendingShows = merged,
                             trendingShowsPage = nextPage,
-                            trendingShowsHasMore = more.size >= 15 && nextPage < 10,
+                            trendingShowsHasMore = more.isNotEmpty() && nextPage < 20,
                             isLoadingMoreTrendingShows = false
                         )
                     } else {
@@ -1396,7 +1419,7 @@ class HubViewModel(context: Context) {
                         state.copy(
                             trendingMovies = merged,
                             trendingMoviesPage = nextPage,
-                            trendingMoviesHasMore = more.size >= 15 && nextPage < 10,
+                            trendingMoviesHasMore = more.isNotEmpty() && nextPage < 20,
                             isLoadingMoreTrendingMovies = false
                         )
                     }
@@ -1418,7 +1441,7 @@ class HubViewModel(context: Context) {
         if (home.spatialDeckLoadingKey == deckKey) return
         val currentPage = home.spatialDeckPages[deckKey] ?: 0
         val hasMore = home.spatialDeckHasMore[deckKey] ?: true
-        if (loadMore && (!hasMore || currentPage >= 10)) return
+        if (loadMore && (!hasMore || currentPage >= 20)) return
         val nextPage = if (loadMore) (currentPage + 1).coerceAtLeast(2) else 1
         val gen = profileGeneration.get()
         val isKids = _activeProfile.value.isKids
@@ -1524,7 +1547,7 @@ class HubViewModel(context: Context) {
                     state.copy(
                         spatialDeckItems = state.spatialDeckItems + (deckKey to merged),
                         spatialDeckPages = state.spatialDeckPages + (deckKey to nextPage),
-                        spatialDeckHasMore = state.spatialDeckHasMore + (deckKey to (fetched.size >= 15 && nextPage < 10)),
+                        spatialDeckHasMore = state.spatialDeckHasMore + (deckKey to (fetched.isNotEmpty() && nextPage < 20)),
                         spatialDeckLoadingKey = if (state.spatialDeckLoadingKey == deckKey) null else state.spatialDeckLoadingKey
                     )
                 }
@@ -1580,7 +1603,9 @@ class HubViewModel(context: Context) {
 
     fun browseByVibeInSearch(mediaType: String, vibe: TmdbClient.DiscoveryVibe) {
         searchJob?.cancel()
+        searchMoreJob?.cancel()
         val safeType = if (mediaType == "tv") "tv" else "movie"
+        searchPaginationSource = SearchPaginationSource.Vibe(safeType, vibe)
         val heading = "${vibe.label} · ${if (safeType == "tv") "TV Shows" else "Movies"}"
         _activeBrowseHeading.value = heading
         _searchState.update {
@@ -1589,7 +1614,10 @@ class HubViewModel(context: Context) {
                 query = "",
                 activeChip = heading,
                 selectedType = safeType,
-                errorMessage = null
+                errorMessage = null,
+                page = 1,
+                hasMore = false,
+                isLoadingMore = false
             )
         }
         val gen = profileGeneration.get()
@@ -1603,7 +1631,15 @@ class HubViewModel(context: Context) {
                     kidsMode = isKids
                 ).filterNot { isMetaHidden(it, _hiddenKeys.value) }
                 if (profileGeneration.get() != gen) return@launch
-                _searchState.update { it.copy(results = results, isSearching = false) }
+                _searchState.update {
+                    it.copy(
+                        results = results,
+                        isSearching = false,
+                        page = 1,
+                        hasMore = results.isNotEmpty(),
+                        isLoadingMore = false
+                    )
+                }
             } catch (ce: CancellationException) {
                 throw ce
             } catch (t: Throwable) {
@@ -1651,33 +1687,74 @@ class HubViewModel(context: Context) {
 
     fun loadMorePosterGrid() {
         val current = _currentRoute.value as? HubRoute.PosterGrid ?: return
-        val provider = current.providerFilter ?: return
-        if (provider == StreamingProvider.ALL || current.isLoadingMore || !current.hasMore) return
+        if (current.isLoadingMore || !current.hasMore) return
         if (posterGridMoreJob?.isActive == true) return
+        val deckKey = current.deckKey
+        val provider = current.providerFilter?.takeIf { it != StreamingProvider.ALL }
+        if (deckKey == null && provider == null) return
         val nextPage = current.page + 1
-        if (nextPage > 10) {
+        if (nextPage > 20) {
             updateCurrentPosterGrid { it.copy(hasMore = false) }
             return
         }
+        val isKids = _activeProfile.value.isKids
         posterGridMoreJob = scope.launch {
             updateCurrentPosterGrid { it.copy(isLoadingMore = true) }
-            val region = withContext(Dispatchers.IO) { keyStore.getWatchRegion() }
-            val more = fetchProviderPage(
-                provider = provider,
-                mediaType = current.providerMediaType,
-                region = region,
-                page = nextPage,
-                kidsMode = _activeProfile.value.isKids
-            ).filterNot { isMetaHidden(it, _hiddenKeys.value) }
-            updateCurrentPosterGrid { grid ->
-                if (grid.routeKey != current.routeKey) return@updateCurrentPosterGrid grid
-                val merged = (grid.items + more).distinctBy { "${it.mediaType}_${it.tmdbId}" }
-                grid.copy(
-                    items = merged,
-                    page = nextPage,
-                    hasMore = more.size >= 15,
-                    isLoadingMore = false
-                )
+            try {
+                val region = withContext(Dispatchers.IO) { keyStore.getWatchRegion() }
+                val more = when {
+                    deckKey == "trending_movies" -> tmdbClient.trending(
+                        mediaType = "movie",
+                        timeWindow = "week",
+                        page = nextPage,
+                        kidsMode = isKids
+                    )
+                    deckKey == "trending_shows" -> tmdbClient.trending(
+                        mediaType = "tv",
+                        timeWindow = "week",
+                        page = nextPage,
+                        kidsMode = isKids
+                    )
+                    deckKey == "for_you" -> tmdbClient.discoverByVibe(
+                        vibe = TmdbClient.DiscoveryVibe.CRITICS_8_PLUS,
+                        mediaType = "movie",
+                        page = nextPage,
+                        kidsMode = isKids
+                    )
+                    deckKey != null && deckKey.startsWith("genre_") -> {
+                        val genreId = deckKey.removePrefix("genre_").toIntOrNull()
+                        if (genreId != null) {
+                            tmdbClient.discoverByGenre(
+                                mediaType = "movie",
+                                genreId = genreId,
+                                page = nextPage,
+                                kidsMode = isKids
+                            )
+                        } else emptyList()
+                    }
+                    provider != null -> fetchProviderPage(
+                        provider = provider,
+                        mediaType = current.providerMediaType,
+                        region = region,
+                        page = nextPage,
+                        kidsMode = isKids
+                    )
+                    else -> emptyList()
+                }.filterNot { isMetaHidden(it, _hiddenKeys.value) }
+                updateCurrentPosterGrid { grid ->
+                    if (grid.routeKey != current.routeKey) return@updateCurrentPosterGrid grid
+                    val merged = (grid.items + more).distinctBy { "${it.mediaType}_${it.tmdbId}" }
+                    grid.copy(
+                        items = merged,
+                        page = nextPage,
+                        hasMore = more.isNotEmpty() && nextPage < 20,
+                        isLoadingMore = false
+                    )
+                }
+            } catch (ce: CancellationException) {
+                throw ce
+            } catch (_: Throwable) {
+                updateCurrentPosterGrid { it.copy(isLoadingMore = false) }
             }
         }
     }
@@ -1783,7 +1860,17 @@ class HubViewModel(context: Context) {
                     isKids = _activeProfile.value.isKids
                 )
                 _activeBrowseHeading.value = browseHeading
-                _searchState.update { it.copy(results = results, isSearching = false) }
+                searchMoreJob?.cancel()
+                searchPaginationSource = if (browseHeading == null) SearchPaginationSource.Query(trimmed) else null
+                _searchState.update {
+                    it.copy(
+                        results = results,
+                        isSearching = false,
+                        page = 1,
+                        hasMore = browseHeading == null && results.isNotEmpty(),
+                        isLoadingMore = false
+                    )
+                }
                 // If user dictated or typed a natural-language request (e.g. "show me the hobbit
                 // movies along with lord of the rings") and literal TMDB search returned nothing,
                 // seamlessly route it through our OpenAI Smart Brain!
@@ -1837,7 +1924,17 @@ class HubViewModel(context: Context) {
                     isKids = _activeProfile.value.isKids
                 )
                 _activeBrowseHeading.value = browseHeading
-                _searchState.update { it.copy(results = results, isSearching = false) }
+                searchMoreJob?.cancel()
+                searchPaginationSource = if (browseHeading == null) SearchPaginationSource.Query(trimmed) else null
+                _searchState.update {
+                    it.copy(
+                        results = results,
+                        isSearching = false,
+                        page = 1,
+                        hasMore = browseHeading == null && results.isNotEmpty(),
+                        isLoadingMore = false
+                    )
+                }
                 if (results.isEmpty() &&
                     creds.hasOpenAiKey &&
                     trimmed.split(Regex("\\s+")).size >= 3
@@ -1885,13 +1982,18 @@ class HubViewModel(context: Context) {
 
     fun browseByGenre(mediaType: String, genreId: Int, genreLabel: String) {
         searchJob?.cancel()
+        searchMoreJob?.cancel()
+        searchPaginationSource = SearchPaginationSource.Genre(mediaType, genreId)
         _activeBrowseHeading.value = genreLabel
         _searchState.update {
             it.copy(
                 query = "",
                 activeChip = genreLabel,
                 isSearching = true,
-                errorMessage = null
+                errorMessage = null,
+                page = 1,
+                hasMore = false,
+                isLoadingMore = false
             )
         }
         searchJob = scope.launch {
@@ -1913,7 +2015,15 @@ class HubViewModel(context: Context) {
                         kidsMode = _activeProfile.value.isKids
                     )
                 }
-                _searchState.update { it.copy(results = results, isSearching = false) }
+                _searchState.update {
+                    it.copy(
+                        results = results,
+                        isSearching = false,
+                        page = 1,
+                        hasMore = results.isNotEmpty(),
+                        isLoadingMore = false
+                    )
+                }
             } catch (ce: CancellationException) {
                 throw ce
             } catch (e: Exception) {
@@ -1926,7 +2036,9 @@ class HubViewModel(context: Context) {
 
     fun browseByProviderInSearch(mediaType: String, provider: StreamingProvider) {
         searchJob?.cancel()
+        searchMoreJob?.cancel()
         val safeType = if (mediaType == "tv") "tv" else "movie"
+        searchPaginationSource = SearchPaginationSource.Provider(safeType, provider)
         val typeLabel = if (safeType == "tv") "TV Shows" else "Movies"
         val heading = "${provider.displayName} $typeLabel"
         _activeBrowseHeading.value = heading
@@ -1936,7 +2048,10 @@ class HubViewModel(context: Context) {
                 activeChip = heading,
                 selectedType = safeType,
                 isSearching = true,
-                errorMessage = null
+                errorMessage = null,
+                page = 1,
+                hasMore = false,
+                isLoadingMore = false
             )
         }
         searchJob = scope.launch {
@@ -1959,13 +2074,96 @@ class HubViewModel(context: Context) {
                     }
                     _activeBrowseHeading.value = "Trending $typeLabel · Add TMDB key in Settings for ${provider.displayName}"
                 }
-                _searchState.update { it.copy(results = results, isSearching = false) }
+                _searchState.update {
+                    it.copy(
+                        results = results,
+                        isSearching = false,
+                        page = 1,
+                        hasMore = results.isNotEmpty(),
+                        isLoadingMore = false
+                    )
+                }
             } catch (ce: CancellationException) {
                 throw ce
             } catch (e: Exception) {
                 _searchState.update {
                     it.copy(isSearching = false, errorMessage = e.message ?: "Could not load $heading")
                 }
+            }
+        }
+    }
+
+    fun loadMoreSearchResults() {
+        val current = _searchState.value
+        val source = searchPaginationSource ?: return
+        if (current.isSearching || current.isLoadingMore || !current.hasMore) return
+        if (searchMoreJob?.isActive == true) return
+        val nextPage = current.page + 1
+        if (nextPage > 15) {
+            _searchState.update { it.copy(hasMore = false) }
+            return
+        }
+        val gen = profileGeneration.get()
+        val isKids = _activeProfile.value.isKids
+        searchMoreJob = scope.launch {
+            _searchState.update { it.copy(isLoadingMore = true) }
+            try {
+                val more = when (source) {
+                    is SearchPaginationSource.Query -> tmdbClient.searchMulti(
+                        query = source.query,
+                        page = nextPage,
+                        kidsMode = isKids
+                    )
+                    is SearchPaginationSource.Genre -> if (source.genreId <= 0) {
+                        tmdbClient.trending(
+                            mediaType = when (source.mediaType) {
+                                "tv" -> "tv"
+                                "movie" -> "movie"
+                                else -> "all"
+                            },
+                            timeWindow = "week",
+                            page = nextPage,
+                            kidsMode = isKids
+                        )
+                    } else {
+                        tmdbClient.discoverByGenre(
+                            mediaType = source.mediaType,
+                            genreId = source.genreId,
+                            page = nextPage,
+                            kidsMode = isKids
+                        )
+                    }
+                    is SearchPaginationSource.Provider -> {
+                        val region = withContext(Dispatchers.IO) { keyStore.getWatchRegion() }
+                        tmdbClient.discoverByProvider(
+                            provider = source.provider,
+                            mediaType = source.mediaType,
+                            watchRegion = region,
+                            page = nextPage,
+                            kidsMode = isKids
+                        )
+                    }
+                    is SearchPaginationSource.Vibe -> tmdbClient.discoverByVibe(
+                        vibe = source.vibe,
+                        mediaType = source.mediaType,
+                        page = nextPage,
+                        kidsMode = isKids
+                    )
+                }.filterNot { isMetaHidden(it, _hiddenKeys.value) }
+                if (profileGeneration.get() != gen || searchPaginationSource != source) return@launch
+                _searchState.update { state ->
+                    val merged = (state.results + more).distinctBy { "${it.mediaType}_${it.tmdbId}" }
+                    state.copy(
+                        results = merged,
+                        page = nextPage,
+                        hasMore = more.isNotEmpty() && nextPage < 15,
+                        isLoadingMore = false
+                    )
+                }
+            } catch (ce: CancellationException) {
+                throw ce
+            } catch (_: Throwable) {
+                _searchState.update { it.copy(isLoadingMore = false) }
             }
         }
     }

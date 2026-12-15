@@ -742,6 +742,7 @@ private fun SearchRouteHost(
         onBrowseByGenre = viewModel::browseByGenre,
         onBrowseByProvider = viewModel::browseByProviderInSearch,
         onBrowseByVibe = viewModel::browseByVibeInSearch,
+        onLoadMore = viewModel::loadMoreSearchResults,
         activeBrowseHeading = activeBrowseHeading
     )
 }
