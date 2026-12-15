@@ -1073,6 +1073,54 @@ internal fun HubViewModel.startTraktDeviceAuthImpl() {
     }
 }
 
+internal suspend fun HubViewModel.syncTraktNowImpl() {
+    val gen = profileGeneration.get()
+    val creds = withContext(Dispatchers.IO) { keyStore.getCredentials() }
+    if (!creds.hasTraktAuth) {
+        showToast("Connect Trakt first to sync")
+        return
+    }
+    try {
+        val (watchlistCount, progressCount) = withContext(Dispatchers.IO) {
+            val remoteWatchlist = runCatching { watchProgressStore.pullTraktWatchlist(creds) }
+                .getOrDefault(emptyList())
+            var addedWatchlist = 0
+            for (item in remoteWatchlist) {
+                if (!watchProgressStore.isInWatchlist(item.tmdbId, item.mediaType)) {
+                    watchProgressStore.addToWatchlist(item)
+                    addedWatchlist++
+                }
+            }
+            val remoteProgress = runCatching { watchProgressStore.pullTraktPlaybackProgress(creds) }
+                .getOrDefault(emptyList())
+            var mergedProgress = 0
+            for (entry in remoteProgress) {
+                val existing = watchProgressStore.getEntry(
+                    entry.tmdbId,
+                    entry.mediaType,
+                    entry.season,
+                    entry.episode
+                )
+                if (existing == null || entry.progressPercent > existing.progressPercent) {
+                    watchProgressStore.upsertProgress(entry)
+                    mergedProgress++
+                }
+            }
+            addedWatchlist to mergedProgress
+        }
+        if (profileGeneration.get() != gen) return
+        val updatedCw = withContext(Dispatchers.IO) { watchProgressStore.getContinueWatching() }
+        val updatedWl = withContext(Dispatchers.IO) { watchProgressStore.getWatchlist() }
+        _watchlist.value = updatedWl
+        _homeState.update { it.copy(continueWatching = updatedCw) }
+        showToast("Trakt synced ($watchlistCount watchlist · $progressCount continue watching)")
+    } catch (ce: CancellationException) {
+        throw ce
+    } catch (e: Exception) {
+        showToast(e.message ?: "Trakt sync failed")
+    }
+}
+
 internal fun HubViewModel.disconnectTraktImpl() {
     traktPollJob?.cancel()
     keyStore.clearTraktAuth()

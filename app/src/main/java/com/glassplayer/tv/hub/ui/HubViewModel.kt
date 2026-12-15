@@ -2631,6 +2631,8 @@ class HubViewModel(context: Context) {
     fun disconnectRd() = disconnectRdImpl()
     fun startTraktDeviceAuth() = startTraktDeviceAuthImpl()
     fun disconnectTrakt() = disconnectTraktImpl()
+
+    suspend fun syncTraktNow() = syncTraktNowImpl()
     fun broadcastWatchPartyPlayback(action: String, positionSec: Double = 0.0, title: String = "", tmdbId: Int = 0, mediaType: String = "movie") =
         broadcastWatchPartyPlaybackImpl(action, positionSec, title, tmdbId, mediaType)
     fun triggerSmartLights(event: String, title: String = "") = triggerSmartLightsImpl(event, title)

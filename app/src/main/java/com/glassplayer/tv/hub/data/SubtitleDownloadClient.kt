@@ -129,7 +129,8 @@ class SubtitleDownloadClient(
         mediaType: String = "movie",
         season: Int? = null,
         episode: Int? = null,
-        language: String = "en"
+        language: String = "en",
+        movieHash: String? = null
     ): List<SubtitleCandidate> = withContext(Dispatchers.IO) {
         val apiKey = openSubtitlesApiKeyProvider()?.trim()?.takeIf { it.isNotEmpty() }
             ?: return@withContext emptyList()
@@ -138,6 +139,10 @@ class SubtitleDownloadClient(
             "languages" to language.lowercase(),
             "type" to if (mediaType.equals("tv", ignoreCase = true)) "episode" else "movie"
         )
+        if (!movieHash.isNullOrBlank()) {
+            params["moviehash"] = movieHash.trim().lowercase()
+            params["moviehash_match"] = "include"
+        }
         if (!imdbId.isNullOrBlank()) {
             params["imdb_id"] = imdbId.trim().removePrefix("tt")
         } else if (tmdbId != null && tmdbId > 0) {
@@ -172,15 +177,18 @@ class SubtitleDownloadClient(
                 val fileObj = files.optJSONObject(0) ?: continue
                 val fileId = fileObj.optInt("file_id", -1)
                 if (fileId <= 0) continue
+                val isExactHashMatch = attrs.optBoolean("moviehash_match", false)
+                val baseRating = attrs.optDouble("ratings", 0.0)
+                val rawRelease = attrs.optString("release").ifBlank { fileObj.optString("file_name", "subtitle.srt") }
                 add(
                     SubtitleCandidate(
                         id = fileId.toString(),
                         language = attrs.optString("language", language),
-                        releaseName = attrs.optString("release").ifBlank { fileObj.optString("file_name", "subtitle.srt") },
+                        releaseName = if (isExactHashMatch) "Exact Sync · $rawRelease" else rawRelease,
                         downloadUrl = "$osApiBaseUrl/download",
                         provider = "OpenSubtitles",
                         hearingImpaired = attrs.optBoolean("hearing_impaired", false),
-                        rating = attrs.optDouble("ratings", 0.0)
+                        rating = if (isExactHashMatch) baseRating + 50.0 else baseRating
                     )
                 )
             }
@@ -261,7 +269,8 @@ class SubtitleDownloadClient(
         season: Int? = null,
         episode: Int? = null,
         language: String? = null,
-        limit: Int = 5
+        limit: Int = 5,
+        streamUrl: String? = null
     ): List<OnlineSubtitleCandidate> {
         val safeLimit = limit.coerceAtLeast(1)
         val effectiveLang = (language ?: preferredLangProvider()).trim().ifBlank { "EN" }.uppercase()
@@ -301,6 +310,11 @@ class SubtitleDownloadClient(
                 year != null && mediaType == "movie" -> "$cleanTitle $year"
                 else -> cleanTitle
             }
+            val movieHash = streamUrl?.takeIf { it.isNotBlank() }?.let { url ->
+                withContext(Dispatchers.IO) {
+                    OpenSubtitlesMovieHasher.computeForHttpStream(url)
+                }
+            }
             val osCandidates = runCatching {
                 searchOpenSubtitles(
                     imdbId = imdbId,
@@ -308,7 +322,8 @@ class SubtitleDownloadClient(
                     mediaType = mediaType,
                     season = season,
                     episode = episode,
-                    language = effectiveLang.lowercase()
+                    language = effectiveLang.lowercase(),
+                    movieHash = movieHash
                 )
             }.getOrDefault(emptyList())
                 .let(::rankSubtitleCandidates)

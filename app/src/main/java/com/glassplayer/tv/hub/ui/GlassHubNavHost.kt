@@ -873,6 +873,7 @@ private fun SettingsRouteHost(
         onDisconnectRd = viewModel::disconnectRd,
         onStartTraktAuth = viewModel::startTraktDeviceAuth,
         onDisconnectTrakt = viewModel::disconnectTrakt,
+        onSyncTraktNow = viewModel::syncTraktNow,
         onSelectRegion = viewModel::setWatchRegion,
         onSelectSubtitleLang = viewModel::setPreferredSubtitleLang,
         onSelectAudioLang = viewModel::setPreferredAudioLang,

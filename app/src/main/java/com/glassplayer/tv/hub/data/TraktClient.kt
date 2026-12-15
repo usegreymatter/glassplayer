@@ -82,6 +82,12 @@ class TraktClient(
         return pullPlaybackProgress(clientId, accessToken)
     }
 
+    suspend fun pullWatchlist(creds: HubCredentials): List<MediaItemMeta> {
+        val clientId = creds.traktClientId?.trim()?.takeIf { it.isNotEmpty() } ?: return emptyList()
+        val accessToken = creds.traktAccessToken?.trim()?.takeIf { it.isNotEmpty() } ?: return emptyList()
+        return pullWatchlist(clientId, accessToken)
+    }
+
     suspend fun requestDeviceCode(clientId: String): TraktDeviceCode = withContext(Dispatchers.IO) {
         val payload = JSONObject().put("client_id", clientId.trim()).toString()
         val resp = traktRequest("POST", "$baseUrl/oauth/device/code", clientId, null, payload)
@@ -230,6 +236,56 @@ class TraktClient(
             }
         }
         pulled
+    }
+
+    suspend fun pullWatchlist(
+        clientId: String,
+        accessToken: String
+    ): List<MediaItemMeta> = withContext(Dispatchers.IO) {
+        val moviesRaw = runCatching {
+            traktRequest("GET", "$baseUrl/sync/watchlist/movies", clientId, accessToken, null)
+        }.getOrNull()
+        val showsRaw = runCatching {
+            traktRequest("GET", "$baseUrl/sync/watchlist/shows", clientId, accessToken, null)
+        }.getOrNull()
+        val results = mutableListOf<MediaItemMeta>()
+        if (!moviesRaw.isNullOrBlank()) {
+            val arr = runCatching { JSONArray(moviesRaw) }.getOrNull()
+            if (arr != null) {
+                for (i in 0 until arr.length()) {
+                    val movie = arr.optJSONObject(i)?.optJSONObject("movie") ?: continue
+                    val ids = movie.optJSONObject("ids") ?: continue
+                    val tmdbId = ids.optInt("tmdb", -1)
+                    if (tmdbId <= 0) continue
+                    results += MediaItemMeta(
+                        tmdbId = tmdbId,
+                        imdbId = ids.optString("imdb").takeIf { it.isNotBlank() && it != "null" },
+                        mediaType = "movie",
+                        title = movie.optString("title", "Movie"),
+                        year = movie.optInt("year", 0).takeIf { it > 1800 }
+                    )
+                }
+            }
+        }
+        if (!showsRaw.isNullOrBlank()) {
+            val arr = runCatching { JSONArray(showsRaw) }.getOrNull()
+            if (arr != null) {
+                for (i in 0 until arr.length()) {
+                    val show = arr.optJSONObject(i)?.optJSONObject("show") ?: continue
+                    val ids = show.optJSONObject("ids") ?: continue
+                    val tmdbId = ids.optInt("tmdb", -1)
+                    if (tmdbId <= 0) continue
+                    results += MediaItemMeta(
+                        tmdbId = tmdbId,
+                        imdbId = ids.optString("imdb").takeIf { it.isNotBlank() && it != "null" },
+                        mediaType = "tv",
+                        title = show.optString("title", "Series"),
+                        year = show.optInt("year", 0).takeIf { it > 1800 }
+                    )
+                }
+            }
+        }
+        results.distinctBy { "${it.mediaType}_${it.tmdbId}" }
     }
 
     private fun traktRequest(

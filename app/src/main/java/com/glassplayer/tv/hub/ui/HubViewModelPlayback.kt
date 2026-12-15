@@ -833,7 +833,8 @@ fun HubViewModel.searchOnlineSubtitlesForActiveSession(languageOverride: String?
                     season = session.season,
                     episode = session.episode,
                     language = queryLang,
-                    limit = if (allLangs) 15 else 10
+                    limit = if (allLangs) 15 else 10,
+                    streamUrl = session.request.url
                 )
                 Triple(labelLang, allLangs, found)
             }

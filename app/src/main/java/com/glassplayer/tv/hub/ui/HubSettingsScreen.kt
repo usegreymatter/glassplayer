@@ -91,6 +91,7 @@ fun HubSettingsScreen(
     onDisconnectRd: () -> Unit,
     onStartTraktAuth: () -> Unit,
     onDisconnectTrakt: () -> Unit,
+    onSyncTraktNow: (suspend () -> Unit)? = null,
     onSelectRegion: (String) -> Unit,
     onSelectSubtitleLang: (String) -> Unit,
     onSelectAudioLang: (String) -> Unit = {},
@@ -264,6 +265,7 @@ fun HubSettingsScreen(
                 onOpenCloud = onOpenCloud,
                 onStartTraktAuth = onStartTraktAuth,
                 onDisconnectTrakt = onDisconnectTrakt,
+                onSyncTraktNow = onSyncTraktNow,
                 onRecheckAddons = onRecheckAddons,
                 onTestOpenAiKey = onTestOpenAiKey
             )
@@ -1148,6 +1150,7 @@ private fun AccountsAddonsPane(
     onOpenCloud: () -> Unit = {},
     onStartTraktAuth: () -> Unit,
     onDisconnectTrakt: () -> Unit,
+    onSyncTraktNow: (suspend () -> Unit)? = null,
     onRecheckAddons: () -> Unit,
     onTestOpenAiKey: () -> Unit = {}
 ) {
@@ -1484,12 +1487,34 @@ private fun AccountsAddonsPane(
 
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     if (creds.hasTraktAuth) {
+                        var isSyncingTrakt by remember { mutableStateOf(false) }
+                        val traktSyncScope = rememberCoroutineScope()
+                        if (onSyncTraktNow != null) {
+                            HubGlassPill(
+                                label = if (isSyncingTrakt) "Syncing..." else "Sync Now",
+                                icon = Icons.Rounded.Sync,
+                                selected = isSyncingTrakt,
+                                onClick = {
+                                    if (!isSyncingTrakt) {
+                                        isSyncingTrakt = true
+                                        traktSyncScope.launch {
+                                            try {
+                                                onSyncTraktNow()
+                                            } finally {
+                                                isSyncingTrakt = false
+                                            }
+                                        }
+                                    }
+                                },
+                                modifier = Modifier.focusProperties { left = leftSidebarFocus }
+                            )
+                        }
                         HubGlassPill(
                             label = "Disconnect",
                             icon = Icons.Rounded.LinkOff,
                             accentBorder = dangerColor.copy(alpha = 0.55f),
                             onClick = onDisconnectTrakt,
-                            modifier = Modifier.focusProperties { left = leftSidebarFocus }
+                            modifier = if (onSyncTraktNow == null) Modifier.focusProperties { left = leftSidebarFocus } else Modifier
                         )
                     } else {
                         HubGlassPill(

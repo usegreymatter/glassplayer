@@ -635,6 +635,9 @@ class WatchProgressStore(
     suspend fun pullTraktPlaybackProgress(creds: HubCredentials): List<WatchProgressEntry> =
         trakt.pullPlaybackProgress(creds)
 
+    suspend fun pullTraktWatchlist(creds: HubCredentials): List<MediaItemMeta> =
+        trakt.pullWatchlist(creds)
+
     suspend fun requestTraktDeviceCode(clientId: String): TraktDeviceCode =
         trakt.requestDeviceCode(clientId)
 

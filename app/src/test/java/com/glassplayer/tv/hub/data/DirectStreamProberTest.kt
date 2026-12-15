@@ -194,4 +194,19 @@ class DirectStreamProberTest {
             ServiceHealthChecker.normalizeManifestUrl("https://addon.example.com/manifest.json")
         )
     }
+
+    @Test
+    fun openSubtitlesMovieHasher_computesDeterministic16CharHexAndRejectsTinyFiles() {
+        val zeros = ByteArray(OpenSubtitlesMovieHasher.HASH_CHUNK_BYTES)
+        assertEquals(
+            "0000000000010000",
+            OpenSubtitlesMovieHasher.computeFromChunks(65_536L, zeros, zeros)
+        )
+        assertNull(OpenSubtitlesMovieHasher.computeFromChunks(1024L, zeros, zeros))
+
+        val head = ByteArray(OpenSubtitlesMovieHasher.HASH_CHUNK_BYTES) { 1 }
+        val tail = ByteArray(OpenSubtitlesMovieHasher.HASH_CHUNK_BYTES) { 2 }
+        val hash = OpenSubtitlesMovieHasher.computeFromChunks(10_000_000_000L, head, tail)
+        assertEquals(16, hash?.length)
+    }
 }
