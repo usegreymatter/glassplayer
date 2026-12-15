@@ -1087,7 +1087,15 @@ internal suspend fun HubViewModel.syncTraktNowImpl() {
             var addedWatchlist = 0
             for (item in remoteWatchlist) {
                 if (!watchProgressStore.isInWatchlist(item.tmdbId, item.mediaType)) {
-                    watchProgressStore.addToWatchlist(item)
+                    watchProgressStore.addToWatchlist(
+                        WatchlistItem(
+                            tmdbId = item.tmdbId,
+                            mediaType = item.mediaType,
+                            title = item.title,
+                            posterPath = item.posterPath,
+                            year = item.year?.toString()
+                        )
+                    )
                     addedWatchlist++
                 }
             }
