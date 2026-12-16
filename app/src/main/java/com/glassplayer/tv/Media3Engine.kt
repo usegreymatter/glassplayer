@@ -26,6 +26,7 @@ import androidx.media3.common.text.CueGroup
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.DefaultDataSource
 import androidx.media3.datasource.okhttp.OkHttpDataSource
+import com.glassplayer.tv.hub.data.FlightRecorder
 import com.glassplayer.tv.hub.data.HubHttpClient
 import okhttp3.OkHttpClient
 import java.util.concurrent.TimeUnit
@@ -148,6 +149,8 @@ class Media3Engine(
     private var released = false
     private var fallbackTriggered = false
     private var firstReady = false
+    private val engineCreatedElapsedMs = SystemClock.elapsedRealtime()
+    private var rebufferCount = 0
     private var analyticsDropped = 0L
     private var attachedSurface: Surface? = null
     private var detectedFrameRate: Float = 0f
@@ -301,11 +304,26 @@ class Media3Engine(
     private val playerListener = object : Player.Listener {
         override fun onPlaybackStateChanged(playbackState: Int) {
             when (playbackState) {
-                Player.STATE_BUFFERING -> _state.update { it.copy(isBuffering = true) }
+                Player.STATE_BUFFERING -> {
+                    _state.update { it.copy(isBuffering = true) }
+                    if (firstReady) {
+                        rebufferCount++
+                        FlightRecorder.playback(
+                            "rebuffer",
+                            "engine=Media3 count=$rebufferCount posMs=${player.currentPosition} dropped=$analyticsDropped",
+                            FlightRecorder.Level.WARN
+                        )
+                    }
+                }
                 Player.STATE_READY -> {
                     _state.update { it.copy(isBuffering = false, errorMessage = null) }
                     if (!firstReady) {
                         firstReady = true
+                        val ttffMs = (SystemClock.elapsedRealtime() - engineCreatedElapsedMs).coerceAtLeast(0L)
+                        FlightRecorder.playback(
+                            "first_frame",
+                            "engine=Media3 ttff=${ttffMs}ms title=${cleanInitialTitle.take(40)}"
+                        )
                         // 1-shot resume safety net: if an MKV/HTTP stream ignored setMediaItem's initial
                         // start position before its seek table was parsed, force-seek back to the saved spot.
                         val targetResumeMs = startHandoff.positionMs
@@ -373,6 +391,12 @@ class Media3Engine(
 
         override fun onPlayerError(error: PlaybackException) {
             Log.e(TAG, "PlaybackException ${error.errorCodeName} (${error.errorCode})", error)
+            FlightRecorder.error(
+                FlightRecorder.Category.PLAYBACK,
+                "media3_error",
+                "code=${error.errorCodeName} (${error.errorCode}) posMs=${player.currentPosition}",
+                error
+            )
             when {
                 error.errorCode == PlaybackException.ERROR_CODE_BEHIND_LIVE_WINDOW -> {
                     player.seekToDefaultPosition()
@@ -415,6 +439,10 @@ class Media3Engine(
                 else -> ""
             }
             Log.i(TAG, "Video format: ${format.sampleMimeType} ${format.codecs} ${format.width}x${format.height} @${format.frameRate} color=$color")
+            FlightRecorder.playback(
+                "video_format",
+                "engine=Media3 ${format.width}x${format.height} hdr=${hdr.ifBlank { "SDR" }} codec=${videoCodecLabel(format)} fps=${"%.2f".format(format.frameRate)}"
+            )
             if (format.frameRate > 0f) {
                 updateVideoFrameRate(format.frameRate)
             }
@@ -660,6 +688,11 @@ class Media3Engine(
         val rawHandoff = handoff()
         val handoff = if (clearAudioChoice) rawHandoff.copy(audioLang = null) else rawHandoff
         Log.w(TAG, "Falling back to MPV at ${handoff.positionMs} ms: $reason")
+        FlightRecorder.playback(
+            "engine_fallback",
+            "from=Media3 to=MPV posMs=${handoff.positionMs} reason=$reason",
+            FlightRecorder.Level.WARN
+        )
         player.stop()
         // Post: never tear the player down from inside its own listener callback
         mainHandler.post { if (!released) onFallbackToMpv(handoff) }

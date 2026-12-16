@@ -260,7 +260,29 @@ internal object LanConfigHtmlPages {
                   <input type="file" id="backup_file" accept=".json,application/json" style="display:none" onchange="restoreBackup(this)">
                   <div id="backup_status" class="hint" style="margin-top:8px;"></div>
                 </details>
+                <details style="margin-top:10px;padding:12px;border-radius:12px;background:rgba(255,255,255,0.03);border:1px solid rgba(255,255,255,0.09);">
+                  <summary style="cursor:pointer;font-size:13px;font-weight:600;color:#c7d0dd;">Flight Recorder (Local Diagnostics Log)</summary>
+                  <p class="hint" style="margin:8px 0 10px;">View or download the last 250 playback, add-on &amp; subtitle events. 100% local on your TV — all API keys and private URLs are automatically redacted.</p>
+                  <div style="display:flex;gap:8px;flex-wrap:wrap;">
+                    <a href="/diagnostics" style="flex:1;text-align:center;padding:12px;border-radius:12px;background:#1f2937;color:#fff;text-decoration:none;font-size:14px;font-weight:600;">Open Live Log</a>
+                    <button type="button" onclick="downloadDiagnostics()" style="flex:1;margin-top:0;background:#1f2937;">Download Log (.txt)</button>
+                  </div>
+                  <div id="diag_status" class="hint" style="margin-top:8px;"></div>
+                </details>
                 <script>
+                  function downloadDiagnostics() {
+                    var st = document.getElementById('diag_status');
+                    fetch('/api/diagnostics.txt')
+                      .then(function(r) { if (!r.ok) throw new Error('Scan the TV QR code first.'); return r.text(); })
+                      .then(function(txt) {
+                        var a = document.createElement('a');
+                        a.href = 'data:text/plain;charset=utf-8,' + encodeURIComponent(txt);
+                        a.download = 'glassplayer-flight-log.txt';
+                        a.click();
+                        st.textContent = 'Flight log downloaded.';
+                      })
+                      .catch(function(e) { st.textContent = e.message; });
+                  }
                   function downloadBackup() {
                     var inc = document.getElementById('backup_include_keys').checked ? '1' : '0';
                     var st = document.getElementById('backup_status');
@@ -918,12 +940,138 @@ internal object LanConfigHtmlPages {
         """.trimIndent()
     }
 
+    fun renderDiagnosticsHtml(): String {
+        return """
+            <!doctype html>
+            <html lang="en">
+            <head>
+              <meta charset="utf-8">
+              <meta name="viewport" content="width=device-width,initial-scale=1">
+              <title>Flight Recorder — GlassPlayer TV</title>
+              <style>
+                :root { color-scheme: dark; }
+                body {
+                  margin: 0; padding: 20px; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+                  background: #0a0c10; color: #f2f5fa;
+                }
+                .card {
+                  max-width: 680px; margin: 0 auto; padding: 22px; border-radius: 18px;
+                  background: rgba(255,255,255,0.06); border: 1px solid rgba(255,255,255,0.12);
+                }
+                .nav { display: flex; gap: 6px; margin-bottom: 18px; flex-wrap: wrap; }
+                .nav a {
+                  flex: 1; text-align: center; padding: 9px 6px; border-radius: 10px;
+                  text-decoration: none; font-size: 12px; font-weight: 600;
+                  color: #c7d0dd; background: rgba(255,255,255,0.05); border: 1px solid rgba(255,255,255,0.10);
+                }
+                .nav a.active { background: rgba(59,130,246,0.22); border-color: rgba(59,130,246,0.55); color: #fff; }
+                h1 { margin: 0 0 4px; font-size: 20px; font-weight: 600; }
+                .sub { margin: 0 0 14px; font-size: 13px; color: #9aa4b2; }
+                .pills { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 14px; font-size: 12px; }
+                .pill {
+                  padding: 5px 10px; border-radius: 999px;
+                  background: rgba(255,255,255,0.08); color: #d6deeb;
+                }
+                .pill.ok { background: rgba(52,199,89,0.18); color: #86efac; }
+                .pill.warn { background: rgba(245,158,11,0.18); color: #fde68a; }
+                .pill.err { background: rgba(239,68,68,0.18); color: #fecaca; }
+                .actions { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 14px; }
+                .btn {
+                  flex: 1; min-width: 120px; padding: 11px 12px; border: 1px solid rgba(255,255,255,0.14);
+                  border-radius: 11px; background: rgba(255,255,255,0.08); color: #fff;
+                  font-size: 13px; font-weight: 600; cursor: pointer;
+                }
+                .btn.primary { background: #3b82f6; border-color: rgba(59,130,246,0.7); }
+                pre {
+                  margin: 0; padding: 14px; border-radius: 12px;
+                  background: rgba(0,0,0,0.45); border: 1px solid rgba(255,255,255,0.10);
+                  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+                  font-size: 11.5px; line-height: 1.5; color: #dce4f0;
+                  max-height: 55vh; overflow: auto; white-space: pre-wrap; word-break: break-word;
+                }
+                .toast { min-height: 18px; margin-top: 8px; font-size: 12px; color: #7dd3fc; }
+              </style>
+            </head>
+            <body>
+              <div class="card">
+                ${renderNav("/diagnostics")}
+                <h1>Flight Recorder</h1>
+                <p class="sub">100% local ring buffer (last 250 events). All API keys, tokens, and private URLs are automatically redacted.</p>
+                <div class="pills" id="diag_pills">
+                  <span class="pill">Loading...</span>
+                </div>
+                <div class="actions">
+                  <button type="button" class="btn primary" onclick="downloadLog()">Download .txt</button>
+                  <button type="button" class="btn" onclick="copyLog()">Copy</button>
+                  <button type="button" class="btn" onclick="refreshLog()">Refresh</button>
+                  <button type="button" class="btn" onclick="clearLog()">Clear</button>
+                </div>
+                <pre id="diag_log">Loading flight log...</pre>
+                <div class="toast" id="diag_toast"></div>
+              </div>
+              <script>
+                var latestText = '';
+                function toast(msg) {
+                  var el = document.getElementById('diag_toast');
+                  if (el) el.textContent = msg;
+                }
+                function refreshLog() {
+                  Promise.all([
+                    fetch('/api/diagnostics').then(function(r){ return r.json(); }),
+                    fetch('/api/diagnostics.txt').then(function(r){ return r.text(); })
+                  ]).then(function(res) {
+                    var meta = res[0], txt = res[1];
+                    latestText = txt;
+                    document.getElementById('diag_log').textContent = txt;
+                    var pills = [];
+                    pills.push('<span class="pill">Events: ' + (meta.totalEvents || 0) + '</span>');
+                    if (meta.lastEngine) pills.push('<span class="pill ok">Engine: ' + meta.lastEngine + '</span>');
+                    if (meta.lastTtffMs !== null && meta.lastTtffMs !== undefined) pills.push('<span class="pill ok">Last Start: ' + meta.lastTtffMs + ' ms</span>');
+                    if (meta.warnCount > 0) pills.push('<span class="pill warn">Warnings: ' + meta.warnCount + '</span>');
+                    if (meta.errorCount > 0) pills.push('<span class="pill err">Errors: ' + meta.errorCount + '</span>');
+                    if (meta.crashCount > 0) pills.push('<span class="pill err">Crashes: ' + meta.crashCount + '</span>');
+                    document.getElementById('diag_pills').innerHTML = pills.join('');
+                  }).catch(function() {
+                    toast('Could not load flight log. Scan the TV QR code first.');
+                  });
+                }
+                function downloadLog() {
+                  if (!latestText) return;
+                  var a = document.createElement('a');
+                  a.href = 'data:text/plain;charset=utf-8,' + encodeURIComponent(latestText);
+                  a.download = 'glassplayer-flight-log.txt';
+                  a.click();
+                  toast('Downloaded glassplayer-flight-log.txt');
+                }
+                function copyLog() {
+                  if (!latestText) return;
+                  if (navigator.clipboard && navigator.clipboard.writeText) {
+                    navigator.clipboard.writeText(latestText).then(function(){ toast('Copied to clipboard.'); });
+                  } else {
+                    toast('Use Download .txt on this browser.');
+                  }
+                }
+                function clearLog() {
+                  fetch('/api/diagnostics/clear', { method: 'POST' })
+                    .then(function(r){ return r.json(); })
+                    .then(function(){ toast('Flight log cleared.'); refreshLog(); })
+                    .catch(function(){ toast('Failed to clear log.'); });
+                }
+                refreshLog();
+              </script>
+              $TOKEN_STRIP_SCRIPT
+            </body>
+            </html>
+        """.trimIndent()
+    }
+
     private fun renderNav(activePath: String): String {
         val setupClass = if (activePath == "/") """ class="active"""" else ""
         val playClass = if (activePath == "/play") """ class="active"""" else ""
         val remoteClass = if (activePath == "/remote") """ class="active"""" else ""
         val pickClass = if (activePath == "/pick") """ class="active"""" else ""
         val orderClass = if (activePath == "/order") """ class="active"""" else ""
+        val diagClass = if (activePath == "/diagnostics") """ class="active"""" else ""
         return """
             <div class="nav">
               <a href="/"$setupClass>Setup</a>
@@ -931,6 +1079,7 @@ internal object LanConfigHtmlPages {
               <a href="/remote"$remoteClass>Remote</a>
               <a href="/pick"$pickClass>Movie Night</a>
               <a href="/order"$orderClass>Order</a>
+              <a href="/diagnostics"$diagClass>Logs</a>
             </div>
         """.trimIndent()
     }

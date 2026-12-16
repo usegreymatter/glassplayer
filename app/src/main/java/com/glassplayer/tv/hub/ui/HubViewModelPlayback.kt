@@ -742,8 +742,10 @@ internal suspend fun HubViewModel.autoFetchPreferredSubtitleImpl(
     }
     if (file != null && file.exists() && file.length() > 0L) {
         activePlayerSrtPath = file.absolutePath
+        FlightRecorder.subtitle("auto_fetch_ok", "lang=$cleanLang bytes=${file.length()} title=${title.take(36)}")
         return file
     }
+    FlightRecorder.subtitle("auto_fetch_miss", "lang=$cleanLang title=${title.take(36)}", FlightRecorder.Level.WARN)
     return null
 }
 
@@ -773,8 +775,11 @@ internal fun HubViewModel.autoRescueMissingSubtitlesImpl(
         }
         if (file != null && file.exists()) {
             activePlayerSrtPath = file.absolutePath
+            FlightRecorder.subtitle("auto_rescue_ok", "lang=$cleanLang bytes=${file.length()} title=${title.take(36)}")
             onLoaded(Uri.fromFile(file).toString(), "Auto · ${preferredLang.uppercase()}", preferredLang)
             showToast("Auto-loaded ${preferredLang.uppercase()} subtitles")
+        } else {
+            FlightRecorder.subtitle("auto_rescue_miss", "lang=$cleanLang title=${title.take(36)}", FlightRecorder.Level.WARN)
         }
     }
 }
@@ -1032,6 +1037,11 @@ internal fun HubViewModel.onSuspectedPlaceholderClipImpl(streamUrl: String, dura
 
     resolveJob?.cancel()
     resolveJob = scope.launch {
+        FlightRecorder.stream(
+            "placeholder_skip",
+            "title=${currentSession.request.title.take(36)} durSec=${"%.1f".format(durationSec)} attempt=${placeholderAutoSkipCount + 1}/${MAX_PLACEHOLDER_AUTO_SKIPS}",
+            FlightRecorder.Level.WARN
+        )
         showToast("That version is still caching — trying next instant version…", 4_000L)
         var lastError: Exception? = null
         for (candidate in candidatesToTry) {
@@ -1367,6 +1377,7 @@ internal suspend fun HubViewModel.resolveAndLaunch(
             }
         }
     }
+    val resolveStartNs = System.nanoTime()
     val (resolved, subFile) = try {
         val rdResult = if (preResolvedStream != null) {
             preResolvedStream
@@ -1403,10 +1414,28 @@ internal suspend fun HubViewModel.resolveAndLaunch(
                 throw ce
             } catch (resolveErr: Exception) {
                 tryResolveFromDebridCloudFallback(meta, season, episode)?.also {
+                    FlightRecorder.stream(
+                        "cloud_fallback_used",
+                        "title=${meta.title.take(36)} candidates=${candidates.size}",
+                        FlightRecorder.Level.WARN
+                    )
                     showToast("Playing ready copy from your Debrid Cloud")
-                } ?: throw resolveErr
+                } ?: run {
+                    FlightRecorder.error(
+                        FlightRecorder.Category.STREAM,
+                        "resolve_failed",
+                        "title=${meta.title.take(36)} candidates=${candidates.size}",
+                        resolveErr
+                    )
+                    throw resolveErr
+                }
             }
         }
+        val resolveMs = ((System.nanoTime() - resolveStartNs) / 1_000_000L).coerceAtLeast(0L)
+        FlightRecorder.stream(
+            "resolve_ok",
+            "title=${meta.title.take(36)} source=${rdResult.rankedStream.stream.source} badges=${rdResult.rankedStream.badges.take(3).joinToString(",")} candidates=${candidates.size} ms=$resolveMs"
+        )
         val downloadedSub = cachedSub ?: if (subDeferred != null) {
             val awaited = withTimeoutOrNull(1_500L) { subDeferred.await() }
             if (awaited == null) {

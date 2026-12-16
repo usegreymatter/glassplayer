@@ -633,6 +633,48 @@ class LanConfigServer(
                             syncJson.toString()
                         )
                     }
+                    method == "GET" && path == "/diagnostics" -> {
+                        writeResponse(
+                            output,
+                            200,
+                            "OK",
+                            "text/html; charset=utf-8",
+                            LanConfigHtmlPages.renderDiagnosticsHtml(),
+                            setCookie = sessionCookieHeader,
+                            noStore = true
+                        )
+                    }
+                    method == "GET" && path == "/api/diagnostics" -> {
+                        writeResponse(
+                            output,
+                            200,
+                            "OK",
+                            "application/json; charset=utf-8",
+                            FlightRecorder.exportJson().toString(2),
+                            noStore = true
+                        )
+                    }
+                    method == "GET" && path == "/api/diagnostics.txt" -> {
+                        writeResponse(
+                            output,
+                            200,
+                            "OK",
+                            "text/plain; charset=utf-8",
+                            FlightRecorder.exportText(),
+                            noStore = true
+                        )
+                    }
+                    method == "POST" && path == "/api/diagnostics/clear" -> {
+                        FlightRecorder.clear()
+                        writeResponse(
+                            output,
+                            200,
+                            "OK",
+                            "application/json; charset=utf-8",
+                            """{"ok":true,"message":"Flight log cleared."}""",
+                            noStore = true
+                        )
+                    }
                     method == "GET" && path == "/api/export-setup" -> {
                         val includeKeys = queryParamsForAuth["includeKeys"] == "1" ||
                             queryParamsForAuth["includeKeys"].equals("true", ignoreCase = true)
@@ -990,7 +1032,7 @@ class LanConfigServer(
         private const val MAX_PICK_TITLES = 32
         private const val MAX_VOTERS_PER_TITLE = 16
         private const val MAX_SKIP_LIST_URL_LENGTH = 2048
-        private val PROTECTED_HTML_PATHS = setOf("/", "/index.html", "/order", "/play", "/remote", "/pick")
+        private val PROTECTED_HTML_PATHS = setOf("/", "/index.html", "/order", "/play", "/remote", "/pick", "/diagnostics")
 
         @Volatile
         private var sharedFamilySkipListUrlProvider: (() -> String)? = null

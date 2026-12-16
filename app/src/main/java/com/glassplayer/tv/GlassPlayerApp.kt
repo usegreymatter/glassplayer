@@ -1,6 +1,7 @@
 package com.glassplayer.tv
 
 import android.app.Application
+import android.os.Build
 import coil3.ImageLoader
 import coil3.PlatformContext
 import coil3.SingletonImageLoader
@@ -8,6 +9,7 @@ import coil3.disk.DiskCache
 import coil3.memory.MemoryCache
 import coil3.network.okhttp.OkHttpNetworkFetcherFactory
 import com.glassplayer.tv.hub.data.DisplayCapabilities
+import com.glassplayer.tv.hub.data.FlightRecorder
 import com.glassplayer.tv.hub.data.HubHttpClient
 import okhttp3.Protocol
 import okio.Path.Companion.toOkioPath
@@ -23,6 +25,18 @@ class GlassPlayerApp : Application(), SingletonImageLoader.Factory {
 
     override fun onCreate() {
         super.onCreate()
+        val versionName = runCatching {
+            packageManager.getPackageInfo(packageName, 0).versionName.orEmpty()
+        }.getOrDefault("")
+        val memoryBudget = DisplayCapabilities.currentMemoryBudget(this)
+        val deviceSummary = "${Build.MANUFACTURER} ${Build.MODEL} (Android ${Build.VERSION.RELEASE}, API ${Build.VERSION.SDK_INT}, tier=${memoryBudget.tierLabel})"
+        FlightRecorder.init(
+            file = File(filesDir, "flight_recorder.log"),
+            appVersion = versionName.ifBlank { "unknown" },
+            deviceSummary = deviceSummary
+        )
+        FlightRecorder.system("app_start", "version=$versionName tier=${memoryBudget.tierLabel}")
+
         HubHttpClient.init(this)
         Thread(
             { HubHttpClient.preconnectCoreHosts() },

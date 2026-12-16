@@ -5,6 +5,7 @@ import android.util.Log
 import android.view.Surface
 import com.glassplayer.tv.hub.data.CinemaClarity
 import com.glassplayer.tv.hub.data.DisplayCapabilities
+import com.glassplayer.tv.hub.data.FlightRecorder
 import com.glassplayer.tv.hub.data.SecureKeyStore
 import dev.jdtech.mpv.MPVLib
 import kotlinx.coroutines.*
@@ -39,6 +40,7 @@ class MpvEngine(
     private var initStarted = false
     private var hasLoadedFile = false
     @Volatile private var fileLoadedSuccessfully = false
+    private val engineCreatedElapsedMs = android.os.SystemClock.elapsedRealtime()
     @Volatile private var currentSurface: Surface? = null
     @Volatile private var pendingSurface: Surface? = null
     @Volatile private var pendingSurfaceSize: Pair<Int, Int>? = null
@@ -310,6 +312,7 @@ class MpvEngine(
             }
         } catch (e: Exception) {
             Log.e(TAG, "Failed to initialize MPV", e)
+            FlightRecorder.error(FlightRecorder.Category.PLAYBACK, "mpv_init_failed", "MPV init error", e)
             if (nativeCreated) {
                 synchronized(mpvLock) {
                     if (nativeCreated) {
@@ -370,6 +373,7 @@ class MpvEngine(
         return synchronized(mpvLock) {
             if (released || !isInitialized) return@synchronized false
             Log.w(TAG, "Black-screen watchdog: re-attaching surface and re-applying vo=gpu")
+            FlightRecorder.playback("black_screen_watchdog", "engine=MPV recovering surface", FlightRecorder.Level.WARN)
             runCatching { MPVLib.setPropertyString("vo", "null") }
             runCatching { MPVLib.detachSurface() }
             runCatching { MPVLib.attachSurface(surface) }
@@ -831,6 +835,11 @@ class MpvEngine(
             when (eventId) {
                 MPVLib.MPV_EVENT_FILE_LOADED -> {
                     fileLoadedSuccessfully = true
+                    val ttffMs = (android.os.SystemClock.elapsedRealtime() - engineCreatedElapsedMs).coerceAtLeast(0L)
+                    FlightRecorder.playback(
+                        "first_frame",
+                        "engine=MPV ttff=${ttffMs}ms title=${cleanTitle(request.title).take(40)}"
+                    )
                     _state.update { it.copy(isBuffering = false, errorMessage = null) }
                     // Apply any seek queued while MPV was initializing (e.g. voice scene jump),
                     // otherwise run the 1-shot resume safety net if the container ignored `start`.

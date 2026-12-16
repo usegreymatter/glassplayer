@@ -208,6 +208,7 @@ class StreamScraperClient(
     }
 
     private fun fetchSingleAddon(baseUrl: String, path: String): List<ScraperStream> {
+        val startNs = System.nanoTime()
         val endpoint = "$baseUrl$path"
         val sourceLabel = deriveSourceName(baseUrl)
         val request = Request.Builder()
@@ -216,42 +217,61 @@ class StreamScraperClient(
             .header("Accept", "application/json")
             .header("User-Agent", "GlassPlayerTV/3.1")
             .build()
-        return client.newCall(request).execute().use { resp ->
-            if (!resp.isSuccessful) return emptyList()
-            val body = resp.peekBody(MAX_STREAM_RESPONSE_BYTES).string()
-            if (body.isBlank()) return emptyList()
-            val json = JSONObject(body)
-            val arr = json.optJSONArray("streams") ?: return emptyList()
-            buildList(arr.length()) {
-                for (i in 0 until arr.length()) {
-                    val obj = arr.optJSONObject(i) ?: continue
-                    val infoHash = obj.optString("infoHash").trim().lowercase()
-                    val directUrl = obj.optString("url").takeIf { it.isNotBlank() && it != "null" }
-                    if (infoHash.isEmpty() && directUrl == null) continue
-
-                    val name = obj.optString("name").takeIf { it.isNotBlank() }
-                    val title = obj.optString("title").ifBlank { obj.optString("description") }
-                    val fileIdx = if (obj.has("fileIdx") && !obj.isNull("fileIdx")) obj.optInt("fileIdx") else null
-                    val hints = obj.optJSONObject("behaviorHints")
-                    val filename = hints?.optString("filename")?.takeIf { it.isNotBlank() && it != "null" }
-                    val videoSize = hints?.optLong("videoSize", -1L)?.takeIf { it > 0L }
-                    val bingeGroup = hints?.optString("bingeGroup")?.takeIf { it.isNotBlank() && it != "null" }
-
-                    add(
-                        parseStreamMetadata(
-                            title = title,
-                            name = name,
-                            filename = filename,
-                            infoHash = infoHash,
-                            fileIdx = fileIdx,
-                            sizeBytesHint = videoSize,
-                            source = sourceLabel,
-                            bingeGroup = bingeGroup,
-                            directUrl = directUrl
-                        )
+        return try {
+            client.newCall(request).execute().use { resp ->
+                val ms = ((System.nanoTime() - startNs) / 1_000_000L).coerceAtLeast(0L)
+                if (!resp.isSuccessful) {
+                    FlightRecorder.stream(
+                        "addon_http_error",
+                        "source=$sourceLabel code=${resp.code} ms=$ms",
+                        FlightRecorder.Level.WARN
                     )
+                    return emptyList()
                 }
+                val body = resp.peekBody(MAX_STREAM_RESPONSE_BYTES).string()
+                if (body.isBlank()) {
+                    FlightRecorder.stream("addon_empty", "source=$sourceLabel ms=$ms", FlightRecorder.Level.WARN)
+                    return emptyList()
+                }
+                val json = JSONObject(body)
+                val arr = json.optJSONArray("streams") ?: return emptyList()
+                val parsed = buildList(arr.length()) {
+                    for (i in 0 until arr.length()) {
+                        val obj = arr.optJSONObject(i) ?: continue
+                        val infoHash = obj.optString("infoHash").trim().lowercase()
+                        val directUrl = obj.optString("url").takeIf { it.isNotBlank() && it != "null" }
+                        if (infoHash.isEmpty() && directUrl == null) continue
+
+                        val name = obj.optString("name").takeIf { it.isNotBlank() }
+                        val title = obj.optString("title").ifBlank { obj.optString("description") }
+                        val fileIdx = if (obj.has("fileIdx") && !obj.isNull("fileIdx")) obj.optInt("fileIdx") else null
+                        val hints = obj.optJSONObject("behaviorHints")
+                        val filename = hints?.optString("filename")?.takeIf { it.isNotBlank() && it != "null" }
+                        val videoSize = hints?.optLong("videoSize", -1L)?.takeIf { it > 0L }
+                        val bingeGroup = hints?.optString("bingeGroup")?.takeIf { it.isNotBlank() && it != "null" }
+
+                        add(
+                            parseStreamMetadata(
+                                title = title,
+                                name = name,
+                                filename = filename,
+                                infoHash = infoHash,
+                                fileIdx = fileIdx,
+                                sizeBytesHint = videoSize,
+                                source = sourceLabel,
+                                bingeGroup = bingeGroup,
+                                directUrl = directUrl
+                            )
+                        )
+                    }
+                }
+                FlightRecorder.stream("addon_ok", "source=$sourceLabel streams=${parsed.size} ms=$ms")
+                parsed
             }
+        } catch (t: Throwable) {
+            val ms = ((System.nanoTime() - startNs) / 1_000_000L).coerceAtLeast(0L)
+            FlightRecorder.error(FlightRecorder.Category.STREAM, "addon_failed", "source=$sourceLabel ms=$ms", t)
+            throw t
         }
     }
 

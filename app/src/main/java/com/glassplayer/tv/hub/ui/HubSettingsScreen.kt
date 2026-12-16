@@ -49,6 +49,7 @@ import com.glassplayer.tv.hub.data.AppUpdateInfo
 import com.glassplayer.tv.hub.data.HubCredentials
 import com.glassplayer.tv.hub.data.LanConfigServer
 import com.glassplayer.tv.hub.data.RdAccountInfo
+import com.glassplayer.tv.hub.data.FlightRecorder
 import com.glassplayer.tv.hub.data.ServiceHealthChecker
 import com.glassplayer.tv.hub.data.ServiceHealthResult
 import com.glassplayer.tv.hub.data.UserProfile
@@ -1410,6 +1411,83 @@ private fun AccountsAddonsPane(
                             )
                         }
                     }
+                }
+            }
+        }
+
+        // Local Flight Recorder Summary Card
+        item(key = "flight_recorder_card") {
+            var flightSummary by remember { mutableStateOf(FlightRecorder.summary()) }
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(18.dp))
+                    .background(settingsCardFill(palette))
+                    .border(1.dp, settingsCardBorder(palette), RoundedCornerShape(18.dp))
+                    .padding(20.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = "Flight Recorder (Local Logs)",
+                        color = palette.textPrimary,
+                        fontSize = 17.sp,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                    CompactStatusPill(
+                        label = "${flightSummary.totalEvents} / ${FlightRecorder.MAX_ENTRIES} events",
+                        active = flightSummary.errorCount == 0 && flightSummary.crashCount == 0
+                    )
+                }
+
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    flightSummary.lastEngine?.let { eng ->
+                        CompactStatusPill("Engine · $eng", true)
+                    }
+                    flightSummary.lastTtffMs?.let { ttff ->
+                        CompactStatusPill("Start · ${ttff}ms", ttff < 4_000L)
+                    }
+                    CompactStatusPill("Warnings · ${flightSummary.warnCount}", flightSummary.warnCount == 0)
+                    CompactStatusPill("Errors · ${flightSummary.errorCount}", flightSummary.errorCount == 0)
+                }
+
+                flightSummary.lastError?.takeIf { it.isNotBlank() }?.let { err ->
+                    Text(
+                        text = "Last error: $err",
+                        color = palette.textSecondary,
+                        fontSize = 11.sp,
+                        maxLines = 2
+                    )
+                }
+
+                Text(
+                    text = "100% local & secret-redacted. Open the Logs tab in Phone QR Setup to view or download the full timeline.",
+                    color = palette.textSecondary,
+                    fontSize = 12.sp,
+                    lineHeight = 16.sp
+                )
+
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    HubGlassPill(
+                        label = "Refresh",
+                        selected = false,
+                        onClick = { flightSummary = FlightRecorder.summary() }
+                    )
+                    HubGlassPill(
+                        label = "Clear Log",
+                        selected = false,
+                        onClick = {
+                            FlightRecorder.clear()
+                            flightSummary = FlightRecorder.summary()
+                        }
+                    )
                 }
             }
         }

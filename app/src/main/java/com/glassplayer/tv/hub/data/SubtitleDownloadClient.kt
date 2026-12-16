@@ -242,7 +242,10 @@ class SubtitleDownloadClient(
         val rankedSubdl = rankSubtitleCandidates(subdlCandidates)
         for (candidate in rankedSubdl.take(3)) {
             val file = runCatching { downloadSubDlZipAndExtract(candidate, cacheKey) }.getOrNull()
-            if (file != null && file.exists()) return file
+            if (file != null && file.exists()) {
+                FlightRecorder.subtitle("download_ok", "provider=SubDL lang=$effectiveLang candidates=${subdlCandidates.size}")
+                return file
+            }
         }
 
         val osCandidates = runCatching {
@@ -252,7 +255,10 @@ class SubtitleDownloadClient(
         val rankedOs = rankSubtitleCandidates(osCandidates)
         for (candidate in rankedOs.take(2)) {
             val file = runCatching { downloadOpenSubtitle(candidate, cacheKey) }.getOrNull()
-            if (file != null && file.exists()) return file
+            if (file != null && file.exists()) {
+                FlightRecorder.subtitle("download_ok", "provider=OpenSubtitles lang=$effectiveLang candidates=${osCandidates.size}")
+                return file
+            }
         }
 
         return null
