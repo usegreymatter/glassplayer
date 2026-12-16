@@ -38,6 +38,44 @@ class FlightRecorderTest {
     }
 
     @Test
+    fun redactStripsJsonQuotedSecrets() {
+        // Values are deliberately short so only the JSON rule (not the long-token rule) can catch them.
+        val cases = listOf(
+            """{"apikey":"abc123XY"}""",
+            """{"api_key": "abc123XY"}""",
+            """{"token":"abc123XY"}""",
+            """{"access_token" : "abc123XY"}""",
+            """{"client_secret":"abc123XY"}""",
+            """{"password":"abc\"123XY"}""",
+            """{"openAiKey":"abc123XY"}""",
+            """{"tmdbKey":"abc123XY"}""",
+            """{"Authorization":"Bearer abc123XY"}""",
+            """{"Authorization":"Basic abc123XY"}""",
+            """body={\"apikey\":\"abc123XY\"}""",
+            """{"apikey":"abc123XY"""
+        )
+        for (raw in cases) {
+            val redacted = FlightRecorder.redact(raw)
+            assertFalse("Leaked from $raw -> $redacted", redacted.contains("123XY"))
+            assertTrue("Expected marker for $raw -> $redacted", redacted.contains("[redacted]"))
+        }
+    }
+
+    @Test
+    fun redactLeavesOrdinaryJsonAlone() {
+        val harmless = listOf(
+            """{"title":"The Secret Garden","year":2020}""",
+            """{"monkey":"banana","turkey":"club"}""",
+            """{"maxTokens":"800","status":"ready"}""",
+            """{"apikey":"","token":null}""",
+            """{"error":"token expired for user"}"""
+        )
+        for (raw in harmless) {
+            assertEquals(raw, FlightRecorder.redact(raw))
+        }
+    }
+
+    @Test
     fun ringBufferBoundsAtMaxEntries() {
         for (i in 1..(FlightRecorder.MAX_ENTRIES + 40)) {
             FlightRecorder.stream("event_$i", "idx=$i")

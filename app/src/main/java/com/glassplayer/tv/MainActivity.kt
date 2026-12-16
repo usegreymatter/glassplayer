@@ -133,11 +133,10 @@ class MainActivity : ComponentActivity() {
         renderIntent(intent)
     }
 
-    private fun isVoiceLauncherIntent(intent: Intent?): Boolean {
-        if (intent == null) return false
-        if (intent.dataString?.startsWith("glassplayer://voice", ignoreCase = true) == true) return true
-        return intent.component?.className?.endsWith(".VoiceLauncherActivity") == true
-    }
+    // Voice is triggered only by the launcher alias, never by a URI: this Activity is exported, so
+    // any app or web link could otherwise open the mic.
+    private fun isVoiceLauncherIntent(intent: Intent?): Boolean =
+        isVoiceLauncherComponent(intent?.component?.className)
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
@@ -1738,6 +1737,9 @@ private fun moodAccentFrom(bitmap: Bitmap): Color {
     hsl[2] = 0.76f
     return Color(ColorUtils.HSLToColor(hsl))
 }
+
+internal fun isVoiceLauncherComponent(className: String?): Boolean =
+    className?.endsWith(".VoiceLauncherActivity") == true
 
 /**
  * Parses Google TV "Watch Next" deep-link URIs of the form `glassplayer://detail/<mediaType>/<tmdbId>`

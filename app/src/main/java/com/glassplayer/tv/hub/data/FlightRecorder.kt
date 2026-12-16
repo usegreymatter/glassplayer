@@ -87,6 +87,20 @@ object FlightRecorder {
     )
     private val LONG_OPAQUE_TOKEN_REGEX = Regex("""(?<=[=:/])[A-Za-z0-9_-]{28,}\b""")
 
+    // JSON-quoted secrets ("apikey":"...") slip past SENSITIVE_KV_REGEX because of the closing
+    // quote after the name. "key"/"auth" must be the whole name (or a known provider's) so fields
+    // like "monkey" stay readable.
+    private const val JSON_SECRET_NAME =
+        """(?:[A-Za-z0-9_-]*(?:api[_-]?key|token|secret|password|authorization)""" +
+            """|(?:openai|tmdb|subdl|opensubtitles|rd|torbox|alldebrid|premiumize|trakt|debrid)[_-]?key|key|auth)"""
+    private val JSON_SECRET_REGEX = Regex(
+        """(?i)("$JSON_SECRET_NAME"\s*:\s*")(?:\\.|[^"\\])+"""
+    )
+    // Same, for JSON that was itself embedded in a string: \"apikey\":\"...\"
+    private val ESCAPED_JSON_SECRET_REGEX = Regex(
+        """(?i)(\\"$JSON_SECRET_NAME\\"\s*:\s*\\")(?:(?!\\")[^"])+"""
+    )
+
     fun init(
         file: File,
         appVersion: String = "",
@@ -294,6 +308,8 @@ object FlightRecorder {
             val rest = m.groupValues[3]
             if (rest.isEmpty() || rest == "/") "$scheme$host" else "$scheme$host/[redacted]"
         }
+        s = JSON_SECRET_REGEX.replace(s) { m -> "${m.groupValues[1]}[redacted]" }
+        s = ESCAPED_JSON_SECRET_REGEX.replace(s) { m -> "${m.groupValues[1]}[redacted]" }
         s = BEARER_REGEX.replace(s, "Bearer [redacted]")
         s = OPENAI_KEY_REGEX.replace(s, "sk-[redacted]")
         s = SENSITIVE_KV_REGEX.replace(s) { m ->
