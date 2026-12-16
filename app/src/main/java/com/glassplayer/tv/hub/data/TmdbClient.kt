@@ -1436,16 +1436,15 @@ class TmdbClient(
                 }
             }
 
-            val lower = raw.lowercase()
-            val mentionsMovies = Regex("""\b(?:movies?|films?)\b""").containsMatchIn(lower)
-            val mentionsShows = Regex("""\b(?:tv\s+shows?|shows?|series)\b""").containsMatchIn(lower)
+            val withoutVerb = PERSON_LEADING_SEARCH_VERB_REGEX.replaceFirst(current, "").trim()
+            val mediaFilterText = withoutVerb.ifEmpty { current }.lowercase()
+            val mentionsMovies = Regex("""\b(?:movies?|films?)\b""").containsMatchIn(mediaFilterText)
+            val mentionsShows = Regex("""\b(?:tv\s+shows?|shows|series)\b""").containsMatchIn(mediaFilterText)
             val mediaTypeFilter = when {
                 mentionsMovies && !mentionsShows -> "movie"
                 mentionsShows && !mentionsMovies -> "tv"
                 else -> null
             }
-
-            val withoutVerb = PERSON_LEADING_SEARCH_VERB_REGEX.replaceFirst(current, "").trim()
             val hasWhatMovies = WHAT_MOVIES_IS_IN_REGEX.matches(withoutVerb) || WHAT_MOVIES_IS_IN_REGEX.matches(current)
             val hasLeading = PERSON_LEADING_INTENT_REGEX.containsMatchIn(withoutVerb) || PERSON_LEADING_INTENT_REGEX.containsMatchIn(current)
             val hasTrailing = PERSON_TRAILING_INTENT_REGEX.containsMatchIn(withoutVerb) || PERSON_TRAILING_INTENT_REGEX.containsMatchIn(current)
