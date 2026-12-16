@@ -20,6 +20,8 @@ sealed interface LocalVoiceCommand {
     data object OpenSearch : LocalVoiceCommand
     data class PlayTitle(val query: String) : LocalVoiceCommand
     data class SearchQuery(val query: String) : LocalVoiceCommand
+    /** Said during playback: neither a player command nor a request to go somewhere else. */
+    data object UnsupportedInPlayer : LocalVoiceCommand
 }
 
 object LocalVoiceCommandParser {
@@ -145,6 +147,10 @@ object LocalVoiceCommandParser {
 
         // 3. Free Tier 1 mode (no OpenAI key): play/watch -> PlayTitle (unless actor filmography query), anything else -> SearchQuery
         if (!hasOpenAiKey) {
+            // Guessing a search here would close the player on a misheard or unknown command
+            if (isInPlayer && !asksToLeavePlayer(norm, trimmedOriginal)) {
+                return LocalVoiceCommand.UnsupportedInPlayer
+            }
             val playPrefix = when {
                 norm.startsWith("play ") -> 5
                 norm.startsWith("watch ") -> 6
@@ -187,6 +193,13 @@ object LocalVoiceCommandParser {
         // 4. OpenAI key is configured and not an instant local command -> hand off to Smart AI pipeline
         return null
     }
+
+    private val LEAVE_PLAYER_PREFIXES = listOf("play ", "watch ", "search ", "find ", "look up ")
+
+    private fun asksToLeavePlayer(norm: String, original: String): Boolean =
+        LEAVE_PLAYER_PREFIXES.any { norm.startsWith(it) } ||
+            com.glassplayer.tv.hub.data.TmdbClient.parsePersonQuery(original).isExplicitPersonIntent ||
+            com.glassplayer.tv.hub.data.parseGenreBrowse(extractSearchQuery(original)) != null
 
     /**
      * Returns `true` when [raw] uses explicit actor/director filmography phrasing

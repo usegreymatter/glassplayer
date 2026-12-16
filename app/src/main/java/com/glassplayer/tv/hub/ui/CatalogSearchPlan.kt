@@ -22,3 +22,13 @@ internal fun planCatalogSearch(cleanQuery: String, hasTmdbKey: Boolean): Catalog
         CatalogSearchPlan.Titles(TmdbClient.parsePersonQuery(cleanQuery).titleSearchQuery ?: cleanQuery)
     }
 }
+
+/**
+ * Whether a submitted query goes to OpenAI before the catalog. A genre request that discovery can
+ * filter goes to TMDB first, so a failing OpenAI cannot lose it; OpenAI still gets it on no results.
+ */
+internal fun usesSmartBrainFirst(query: String, smartBrain: Boolean, hasTmdbKey: Boolean): Boolean =
+    smartBrain &&
+        isNaturalLanguageVoiceQuery(query) &&
+        !TmdbClient.hasPersonIntentPhrasing(query) &&
+        planCatalogSearch(query, hasTmdbKey) !is CatalogSearchPlan.Genre

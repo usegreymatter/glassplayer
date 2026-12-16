@@ -546,8 +546,7 @@ fun HubViewModel.startVoiceCapture(
     voiceCaptureJob?.cancel()
     openAiSttFailed = false
 
-    val hasOpenAiKey = keyStore.getCredentials().hasOpenAiKey
-    if (!hasOpenAiKey) {
+    if (!openAiUsable()) {
         launchHeadlessSpeechFallback()
         return
     }
@@ -568,7 +567,10 @@ fun HubViewModel.startVoiceCapture(
                     "voice_stt_openai",
                     "wavBytes=${captureResult.wavBytes.size} durMs=${captureResult.durationMs} peakRms=${captureResult.peakRms.toInt()}"
                 )
-                val outcome = runSpeechToText { openAiClient.transcribeAudio(captureResult.wavBytes) }
+                val sttKey = keyStore.getCredentials().openAiApiKey.orEmpty()
+                val outcome = transcribeWithKey(sttKey, openAiKeyRejection) { key ->
+                    openAiClient.transcribeAudio(captureResult.wavBytes, apiKey = key)
+                }
                 val transcript = when (outcome) {
                     is SttOutcome.Transcript -> outcome.text
                     is SttOutcome.UseSystemRecognizer -> {
@@ -692,7 +694,7 @@ internal fun HubViewModel.destroyAndroidSpeechRecognizer() {
 }
 
 fun HubViewModel.retryVoiceCapture() {
-    val hasOpenAiKey = keyStore.getCredentials().hasOpenAiKey
+    val hasOpenAiKey = openAiUsable()
     val isAndroidTv = appContext.packageManager.hasSystemFeature(android.content.pm.PackageManager.FEATURE_LEANBACK)
     if (isAndroidTv && !hasOpenAiKey) {
         voiceAudioCapture.stop()
@@ -730,7 +732,7 @@ fun HubViewModel.handleFallbackSpeechTranscript(
     if (resolvedChapters.isNotEmpty()) activePlayerChapters = resolvedChapters
     if (resolvedSrt != null) activePlayerSrtPath = resolvedSrt
     // The recognizer may be standing in for a failing OpenAI: don't send the command back there.
-    val openAiUsable = keyStore.getCredentials().hasOpenAiKey && !openAiSttFailed
+    val openAiUsable = openAiUsable() && !openAiSttFailed
     openAiSttFailed = false
     scope.launch {
         dispatchVoiceTranscript(transcript, resolvedMovie, openAiUsable)
@@ -748,7 +750,8 @@ private suspend fun HubViewModel.dispatchVoiceTranscript(
         hasLivePlayer = livePlayerBridge != null,
         isInPlayer = currentRoute is HubRoute.Player,
         isOnSearchScreen = currentRoute == HubRoute.Search,
-        openAiUsable = openAiUsable
+        openAiUsable = openAiUsable,
+        hasTmdbKey = keyStore.getCredentials().hasTmdbKey
     )
     when (plan) {
         is TranscriptRoute.Command -> executeLocalVoiceCommand(plan.command, openAiUsable)
@@ -834,18 +837,80 @@ private fun HubViewModel.executeLocalVoiceCommand(cmd: LocalVoiceCommand, openAi
             navigateTo(HubRoute.Search)
             showToast("Search")
         }
+        LocalVoiceCommand.UnsupportedInPlayer -> showToast("Command not supported while playing")
         is LocalVoiceCommand.SearchQuery -> {
-            _activeBrowseHeading.value = null
-            navigateTo(HubRoute.Search)
-            submitSearch(cmd.query, allowSmartBrain = openAiUsable)
-            showToast("Searching \"${cmd.query}\"")
+            val open = {
+                _activeBrowseHeading.value = null
+                navigateTo(HubRoute.Search)
+                submitSearch(cmd.query, allowSmartBrain = openAiUsable)
+                showToast("Searching \"${cmd.query}\"")
+            }
+            if (_currentRoute.value is HubRoute.Player) {
+                lookUpDuringPlayback(
+                    lookup = { true.takeIf { hasCatalogResults(cmd.query) } },
+                    open = { open() }
+                )
+            } else {
+                open()
+            }
         }
         is LocalVoiceCommand.PlayTitle -> {
-            _activeBrowseHeading.value = null
-            navigateTo(HubRoute.Search)
-            executeVoicePlayTitle(cmd.query)
+            if (_currentRoute.value is HubRoute.Player) {
+                lookUpDuringPlayback(
+                    lookup = {
+                        val results = tmdbClient.searchMulti(cmd.query, kidsMode = _activeProfile.value.isKids)
+                        voiceTitleMatch(cmd.query, results)
+                    },
+                    open = { match ->
+                        showToast("Playing ${match.title}")
+                        smartPlay(match)
+                    }
+                )
+            } else {
+                _activeBrowseHeading.value = null
+                navigateTo(HubRoute.Search)
+                executeVoicePlayTitle(cmd.query)
+            }
         }
     }
+}
+
+private fun <T : Any> HubViewModel.lookUpDuringPlayback(lookup: suspend () -> T?, open: (T) -> Unit) {
+    searchJob?.cancel()
+    searchJob = scope.launch {
+        openOnlyOnMatch(
+            lookup = lookup,
+            stillPlaying = { _currentRoute.value is HubRoute.Player },
+            open = open,
+            reject = { showToast("Command not supported while playing") }
+        )
+    }
+}
+
+/** Runs [open], which leaves the player, only once [lookup] has found something. */
+internal suspend fun <T : Any> openOnlyOnMatch(
+    lookup: suspend () -> T?,
+    stillPlaying: () -> Boolean,
+    open: (T) -> Unit,
+    reject: () -> Unit
+) {
+    val match = try {
+        lookup()
+    } catch (ce: CancellationException) {
+        throw ce
+    } catch (_: Exception) {
+        null
+    }
+    if (!stillPlaying()) return
+    if (match != null) open(match) else reject()
+}
+
+/** The result whose title is, or starts with, what was asked for. */
+internal fun voiceTitleMatch(query: String, results: List<MediaItemMeta>): MediaItemMeta? {
+    val wanted = normalizeTitleForCloudMatch(query)
+    if (wanted.isEmpty()) return null
+    return results.firstOrNull { normalizeTitleForCloudMatch(it.title) == wanted }
+        ?: results.firstOrNull()?.takeIf { normalizeTitleForCloudMatch(it.title).startsWith(wanted) }
 }
 
 private fun HubViewModel.executeVoicePlayTitle(query: String) {
@@ -1133,13 +1198,19 @@ internal fun planTranscriptRoute(
     hasLivePlayer: Boolean,
     isInPlayer: Boolean,
     isOnSearchScreen: Boolean,
-    openAiUsable: Boolean
+    openAiUsable: Boolean,
+    hasTmdbKey: Boolean = false
 ): TranscriptRoute {
-    LocalVoiceCommandParser.parse(transcript, hasLivePlayer, openAiUsable)?.let {
+    LocalVoiceCommandParser.parse(transcript, hasLivePlayer || isInPlayer, openAiUsable)?.let {
         return TranscriptRoute.Command(it)
     }
     resolveVoiceSearchRoute(transcript, isOnSearchScreen, isInPlayer, openAiUsable)?.let { (query, label) ->
         return TranscriptRoute.Search(query, label)
+    }
+    // Discovery can filter this itself, so an OpenAI failure cannot lose it
+    val clean = transcript.trim()
+    if (!hasLivePlayer && !isInPlayer && planCatalogSearch(clean, hasTmdbKey) is CatalogSearchPlan.Genre) {
+        return TranscriptRoute.Search(clean, clean)
     }
     return if (openAiUsable) TranscriptRoute.SmartBrain else TranscriptRoute.Drop
 }

@@ -388,7 +388,7 @@ internal fun HubViewModel.smartPlay(
                 showToast("Finding best $hdrLabel stream for ${meta.title}...")
             }
 
-            val resolvedMeta = ensureImdbId(meta)
+            val resolvedMeta = deadline.bound { ensureImdbId(meta) }
             val imdbId = resolvedMeta.imdbId
                 ?: throw IllegalStateException("No IMDb ID found for ${resolvedMeta.title}")
 
@@ -402,7 +402,7 @@ internal fun HubViewModel.smartPlay(
 
             val ranked = if (canReuseDetailStreams) {
                 currentDetail.rankedStreams
-            } else if (resolvedMeta.isTv && targetSeason != null && targetEpisode != null) {
+            } else if (resolvedMeta.isTv && targetSeason != null && targetEpisode != null) deadline.bound {
                 scraperClient.fetchAndRankEpisodeStreams(
                     imdbId,
                     targetSeason,
@@ -411,7 +411,7 @@ internal fun HubViewModel.smartPlay(
                     hideCamStreams = creds.hideCamStreams,
                     preferredAudioLang = creds.preferredAudioLang
                 )
-            } else {
+            } else deadline.bound {
                 scraperClient.fetchAndRankMovieStreams(
                     imdbId,
                     tvSupportsDolbyVision = effectiveDolbyVisionSupport(creds),
@@ -420,7 +420,9 @@ internal fun HubViewModel.smartPlay(
                 )
             }
             if (ranked.isEmpty()) {
-                val cloudFallback = tryResolveFromDebridCloudFallback(resolvedMeta, targetSeason, targetEpisode)
+                val cloudFallback = deadline.bound {
+                    tryResolveFromDebridCloudFallback(resolvedMeta, targetSeason, targetEpisode)
+                }
                 if (cloudFallback != null) {
                     showToast("Playing ready copy from your Debrid Cloud")
                     resolveAndLaunch(
@@ -1107,42 +1109,67 @@ internal fun HubViewModel.onSuspectedPlaceholderClipImpl(streamUrl: String, dura
 
 /**
  * The player lost the stream to a network error: forget the cached link and re-resolve once,
- * preferring a different provider, then resume where playback stopped.
+ * preferring a different provider, then resume where playback stopped. With nothing else to switch
+ * to, the same URL gets one more try.
  */
-internal fun HubViewModel.onPlaybackNetworkErrorImpl(streamUrl: String, errorCode: Int, positionMs: Long) {
-    val currentSession = (_currentRoute.value as? HubRoute.Player)?.session ?: return
-    if (currentSession.request.url != streamUrl) return
+internal fun HubViewModel.onPlaybackNetworkErrorImpl(
+    playbackId: Long, // of the playback the failing player was bound to
+    streamUrl: String,
+    errorCode: Int,
+    positionMs: Long
+) {
+    // The session still on screen for the playback that failed, if it has not been replaced
+    fun failedPlayback(): HubPlaybackSession? =
+        failedPlaybackFor((_currentRoute.value as? HubRoute.Player)?.session, playbackId, streamUrl)
+
+    val currentSession = failedPlayback() ?: return
     val plan = planNetworkRetry(
         errorCode = errorCode,
-        alreadyRetried = networkRetryUsed,
+        alreadyRetried = playbackGeneration.retryUsed,
         failedProvider = currentSession.resolvedProvider,
         configuredProviders = multiDebridRouter.activeProviderNames()
     ) ?: return
     // The active source goes first so a healthy provider serves the same version
     val candidates = currentSession.rankedCandidates
         .sortedByDescending { rankedSourceId(it) == currentSession.activeSourceId }
-    if (candidates.isEmpty()) return
 
     activeDebridProvider.invalidateResolvedLink(streamUrl)
-    // The session still on screen for the attempt that failed, if it has not been replaced
-    fun failedPlayback(): HubPlaybackSession? = (_currentRoute.value as? HubRoute.Player)?.session
-        ?.takeIf { isSamePlayback(it.request, currentSession.request) }
-
     networkRecovery.schedule(
         scope = scope,
         viewerAction = resolveJob,
         stillFailing = { failedPlayback() != null }
     ) {
-        networkRetryUsed = true
         FlightRecorder.stream("network_retry", "code=$errorCode skip=${plan.skipProvider}", FlightRecorder.Level.WARN)
         showToast("Connection lost — reconnecting…", 4_000L)
-        try {
+        reconnect(
+            playback = playbackGeneration,
+            live = ::failedPlayback,
+            replay = { live, resolved: ResolvedStreamResult? ->
+                val retried = live.copy(
+                    request = live.request.copy(retryAttempt = live.request.retryAttempt + 1),
+                    startPosMs = positionMs.takeIf { it > 0L } ?: live.startPosMs
+                )
+                val next = if (resolved == null) {
+                    retried
+                } else {
+                    retried.copy(
+                        request = retried.request.copy(
+                            url = resolved.unrestrictedLink.downloadUrl,
+                            mimeType = resolved.unrestrictedLink.mimeType
+                        ),
+                        activeSourceId = rankedSourceId(resolved.rankedStream),
+                        resolvedProvider = resolved.providerName
+                    )
+                }
+                navigateTo(HubRoute.Player(next))
+            }
+        ) {
             val provider = if (activeDebridProvider === multiDebridRouter) {
                 multiDebridRouter.excluding(plan.skipProvider)
             } else {
                 activeDebridProvider
             }
-            val resolved = resolveWithDeadline {
+            resolveWithDeadline {
                 resolveReplacement(candidates, failedUrl = streamUrl) { remaining ->
                     provider.resolveBestCachedStream(
                         rankedStreams = remaining,
@@ -1152,27 +1179,6 @@ internal fun HubViewModel.onPlaybackNetworkErrorImpl(streamUrl: String, errorCod
                     )
                 }
             }
-            val live = failedPlayback()
-            if (live != null) {
-                navigateTo(
-                    HubRoute.Player(
-                        live.copy(
-                            request = live.request.copy(
-                                url = resolved.unrestrictedLink.downloadUrl,
-                                mimeType = resolved.unrestrictedLink.mimeType,
-                                retryAttempt = live.request.retryAttempt + 1
-                            ),
-                            startPosMs = positionMs.takeIf { it > 0L } ?: live.startPosMs,
-                            activeSourceId = rankedSourceId(resolved.rankedStream),
-                            resolvedProvider = resolved.providerName
-                        )
-                    )
-                )
-            }
-        } catch (ce: CancellationException) {
-            throw ce
-        } catch (e: Exception) {
-            showToast(e.message ?: "Could not reconnect to this stream")
         }
     }
 }
@@ -1313,7 +1319,7 @@ fun HubViewModel.playNextEpisode(currentSession: HubPlaybackSession, exitOnFailu
         resolveJob?.cancel()
         resolveJob = scope.launch {
             try {
-                val resolvedMeta = ensureImdbId(meta)
+                val resolvedMeta = deadline.bound { ensureImdbId(meta) }
                 val preResolved = preResolvedDeferred?.let { deadline.reuse(it) }
                 val ranked = when {
                     !preScraped.isNullOrEmpty() -> preScraped
@@ -1379,7 +1385,8 @@ fun HubViewModel.playNextEpisode(currentSession: HubPlaybackSession, exitOnFailu
         episode = next.episodeNumber,
         episodeTitle = next.title,
         forceInstant = true,
-        onFailure = if (exitOnFailure) ({ navigateBack() }) else null
+        onFailure = if (exitOnFailure) ({ navigateBack() }) else null,
+        deadline = ResolveDeadline()
     )
 }
 
@@ -1591,7 +1598,6 @@ internal suspend fun HubViewModel.resolveAndLaunch(
     placeholderAutoSkipCount = 0
     triedPlaceholderSourceIds.clear()
     triedPlaceholderSourceIds.add(activeSourceId)
-    networkRetryUsed = false
 
     val externalSubs = subFile?.takeIf { it.exists() }?.let { listOf(Uri.fromFile(it).toString()) }.orEmpty()
     activePlayerSrtPath = subFile?.absolutePath

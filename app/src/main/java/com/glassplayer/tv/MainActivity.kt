@@ -603,10 +603,12 @@ class MainActivity : ComponentActivity() {
         val uiState by remember(engineState) { playbackChromeState(engineState) }
         val playbackPosition = remember(engineState) { playbackPositionState(engineState) }
 
+        // Bound with the engine, so a late error still names the playback that raised it
+        val reportNetworkError = remember(engine) { onPlaybackNetworkError }
         LaunchedEffect(engine, uiState.errorCode) {
             // Read the engine's own state: collectAsState can briefly hold the previous engine's value
             val code = engine.state.value.errorCode ?: return@LaunchedEffect
-            onPlaybackNetworkError?.invoke(request.url, code, engine.getPositionMs())
+            reportNetworkError?.invoke(request.url, code, engine.getPositionMs())
         }
 
         val keepScreenOn = shouldKeepScreenOn(uiState.isPaused, uiState.hasEnded, uiState.errorMessage)

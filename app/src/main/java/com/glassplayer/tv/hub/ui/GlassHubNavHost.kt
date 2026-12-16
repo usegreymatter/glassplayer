@@ -173,8 +173,7 @@ private fun routeSpokenTranscript(
         viewModel.showToast("Searching \"$toastLabel\"")
         return
     }
-    val hasOpenAiKey = viewModel.settingsState.value.credentials.hasOpenAiKey
-    if (!hasOpenAiKey) {
+    if (!viewModel.openAiUsable()) {
         val isInPlayer = viewModel.currentRoute.value is HubRoute.Player
         val cmd = LocalVoiceCommandParser.parse(
             transcript = clean,
@@ -1053,7 +1052,9 @@ private fun PlayerRouteHost(
                 onUpNextVisible = {
                     viewModel.warmUpNextEpisodeStream(current.session)
                 },
-                onPlaybackNetworkError = viewModel::onPlaybackNetworkError
+                onPlaybackNetworkError = { url, code, positionMs ->
+                    viewModel.onPlaybackNetworkError(current.session.playbackId, url, code, positionMs)
+                }
             ),
             { viewModel.navigateBack() }
         )

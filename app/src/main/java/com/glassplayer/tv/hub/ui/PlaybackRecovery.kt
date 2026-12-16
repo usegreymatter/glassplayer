@@ -11,6 +11,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 
@@ -39,6 +40,89 @@ internal class NetworkRecovery {
         job = null
     }
 }
+
+/**
+ * Gives every playback the player is sent to its own [HubPlaybackSession.playbackId], so an error can
+ * say which one raised it, and holds that playback's single automatic reconnect.
+ */
+internal class PlaybackGeneration {
+    private var current = 0L
+
+    var retryUsed = false
+        private set
+
+    /** True when [next] is what [previous] already plays, whatever id it was built with. */
+    fun isAlreadyBound(previous: HubPlaybackSession?, next: HubPlaybackSession): Boolean =
+        previous != null && next.copy(playbackId = previous.playbackId) == previous
+
+    /**
+     * [next] as a new playback with a fresh reconnect. An unchanged request is re-keyed, because the
+     * player would otherwise keep the old engine and its error callback.
+     */
+    fun bind(previous: HubPlaybackSession?, next: HubPlaybackSession): HubPlaybackSession {
+        retryUsed = false
+        val request = if (next.request == previous?.request) {
+            next.request.copy(retryAttempt = next.request.retryAttempt + 1)
+        } else {
+            next.request
+        }
+        return next.copy(request = request, playbackId = ++current)
+    }
+
+    fun spendRetry() {
+        retryUsed = true
+    }
+}
+
+/** [session] if it is still the playback the failing player was bound to, else null. */
+internal fun failedPlaybackFor(
+    session: HubPlaybackSession?,
+    boundPlaybackId: Long,
+    streamUrl: String
+): HubPlaybackSession? = session?.takeIf { it.playbackId == boundPlaybackId && it.request.url == streamUrl }
+
+/**
+ * One automatic reconnect: resolve a replacement, then replay only if the failed playback is still
+ * on screen. A reconnect that is cancelled or superseded spends nothing.
+ */
+internal suspend fun <T : Any> reconnect(
+    playback: PlaybackGeneration,
+    live: () -> HubPlaybackSession?,
+    replay: (HubPlaybackSession, T?) -> Unit,
+    wait: suspend (Long) -> Unit = { delay(it) },
+    resolve: suspend () -> T
+) {
+    val resolved = replacementOrSameUrl(wait, resolve)
+    live()?.let {
+        replay(it, resolved)
+        // After the replay: binding the replayed playback hands out a fresh reconnect
+        playback.spendRetry()
+    }
+}
+
+internal const val SAME_URL_RETRY_BACKOFF_MS = 1_500L
+
+/**
+ * The replacement stream, or null when none can be had and the same URL should be played once more.
+ * That second chance waits [SAME_URL_RETRY_BACKOFF_MS] so a short outage can pass.
+ */
+internal suspend fun <T : Any> replacementOrSameUrl(
+    wait: suspend (Long) -> Unit = { delay(it) },
+    resolve: suspend () -> T
+): T? = try {
+    resolve()
+} catch (ce: CancellationException) {
+    throw ce
+} catch (_: Exception) {
+    wait(SAME_URL_RETRY_BACKOFF_MS)
+    null
+}
+
+/** Runs [block] on what is left of this budget; with no budget it simply runs. */
+internal suspend fun <T> ResolveDeadline?.bound(block: suspend () -> T): T =
+    if (this == null) block() else this.run { Boxed(block()) }.value
+
+private class Boxed<T>(val value: T)
 
 /** Same stream attempt, even if the session around it has since gained episode or cast details. */
 internal fun isSamePlayback(current: MediaRequest, failed: MediaRequest): Boolean =

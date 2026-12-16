@@ -33,3 +33,28 @@ suspend fun runSpeechToText(transcribe: suspend () -> String): SttOutcome =
     } catch (t: Throwable) {
         if (shouldFallbackToSystemRecognizer(t)) SttOutcome.UseSystemRecognizer(t) else SttOutcome.Failed(t)
     }
+
+// Remembers, for this session, an API key OpenAI refused, so nothing more is sent with it. A
+// different key is usable again without any reset.
+
+// One transcription with [key]; a refusal is recorded against that same key, even if the stored one
+// changed while the request was running.
+suspend fun transcribeWithKey(
+    key: String,
+    rejection: OpenAiKeyRejection,
+    transcribe: suspend (key: String) -> String
+): SttOutcome = runSpeechToText { transcribe(key) }.also {
+    if (it is SttOutcome.UseSystemRecognizer) rejection.record(key, it.cause)
+}
+
+class OpenAiKeyRejection {
+    private var rejectedKey: String? = null
+
+    fun record(key: String?, error: Throwable) {
+        if (error is OpenAiVoiceClient.OpenAiApiException && error.statusCode in listOf(401, 403)) {
+            rejectedKey = key
+        }
+    }
+
+    fun isUsable(key: String?): Boolean = !key.isNullOrBlank() && key != rejectedKey
+}

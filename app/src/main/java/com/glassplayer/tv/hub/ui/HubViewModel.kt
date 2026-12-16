@@ -41,7 +41,8 @@ data class HubPlaybackSession(
     val preferredShowAudioLang: String? = null,
     val preferredShowSubLang: String? = null,
     val preferredShowSubsOff: Boolean = false,
-    val resolvedProvider: String? = null
+    val resolvedProvider: String? = null,
+    val playbackId: Long = 0L // stamped by navigateTo
 ) {
     val upNextLabel: String?
         get() = nextEpisode?.let { "Up Next · S${it.seasonNumber}E${it.episodeNumber} ${it.title}" }
@@ -247,6 +248,7 @@ class HubViewModel(context: Context) {
     internal var cloudOrderPollJob: Job? = null
     internal var voiceCaptureJob: Job? = null
     internal val networkRecovery = NetworkRecovery()
+    internal val playbackGeneration = PlaybackGeneration()
     /** The viewer's current resolve. Replacing or clearing it drops any pending auto-reconnect. */
     internal var resolveJob: Job? = null
         set(value) {
@@ -255,6 +257,10 @@ class HubViewModel(context: Context) {
         }
     /** Set while the system recognizer is covering for a failed OpenAI transcription. */
     internal var openAiSttFailed = false
+    /** Lives as long as the ViewModel; dismissing voice deliberately leaves it alone. */
+    internal val openAiKeyRejection = com.glassplayer.tv.hub.voice.OpenAiKeyRejection()
+    internal fun openAiUsable(): Boolean =
+        openAiKeyRejection.isUsable(keyStore.getCredentials().openAiApiKey)
     private var homeRefreshJob: Job? = null
     private var traktSyncJob: Job? = null
     private var continueWatchingRefreshJob: Job? = null
@@ -316,7 +322,6 @@ class HubViewModel(context: Context) {
     internal var lastVoiceMovieContext: ActiveMovieContext? = null
     internal val trackedOrderingIds = LinkedHashSet<String>()
     internal var placeholderAutoSkipCount: Int = 0
-    internal var networkRetryUsed: Boolean = false
     internal val triedPlaceholderSourceIds = LinkedHashSet<String>()
     internal var onlineSubtitleCandidates: List<OnlineSubtitleCandidate> = emptyList()
     internal var engineHandoffProvider: (() -> EngineHandoff)? = null
@@ -515,8 +520,15 @@ class HubViewModel(context: Context) {
         onlineSubtitleCandidates = emptyList()
     }
 
-    fun navigateTo(route: HubRoute) {
-        if (backStack.lastOrNull() == route) return
+    fun navigateTo(target: HubRoute) {
+        if (backStack.lastOrNull() == target) return
+        val route = if (target is HubRoute.Player) {
+            val previous = (backStack.lastOrNull() as? HubRoute.Player)?.session
+            if (playbackGeneration.isAlreadyBound(previous, target.session)) return
+            HubRoute.Player(playbackGeneration.bind(previous, target.session))
+        } else {
+            target
+        }
         if (backStack.lastOrNull() is HubRoute.Detail && route !is HubRoute.Player && route !is HubRoute.Detail) {
             recapJob?.cancel()
             explainEndingJob?.cancel()
@@ -1824,6 +1836,10 @@ class HubViewModel(context: Context) {
             kidsMode = isKids
         )
 
+    /** Looks a query up without touching the Search screen. */
+    internal suspend fun hasCatalogResults(query: String): Boolean =
+        searchCatalogWithPersonFilmography(query, _activeProfile.value.isKids).results.isNotEmpty()
+
     private suspend fun searchCatalogWithPersonFilmography(
         cleanQuery: String,
         isKids: Boolean
@@ -1981,11 +1997,8 @@ class HubViewModel(context: Context) {
             return
         }
         val creds = keyStore.getCredentials()
-        val smartBrain = allowSmartBrain && creds.hasOpenAiKey
-        if (isNaturalLanguageVoiceQuery(trimmed) &&
-            smartBrain &&
-            !TmdbClient.hasPersonIntentPhrasing(trimmed)
-        ) {
+        val smartBrain = allowSmartBrain && openAiUsable()
+        if (usesSmartBrainFirst(trimmed, smartBrain, creds.hasTmdbKey)) {
             searchJob = scope.launch {
                 _searchState.update { it.copy(isSearching = false, errorMessage = null) }
                 processVoiceTranscript(trimmed, null)
@@ -2672,8 +2685,8 @@ class HubViewModel(context: Context) {
     suspend fun resolveExternalAudioUrl(stream: ScraperStream): String? =
         resolveExternalAudioUrlImpl(stream)
     fun resumeContinueWatching(entry: WatchProgressEntry) = resumeContinueWatchingImpl(entry)
-    fun onPlaybackNetworkError(streamUrl: String, errorCode: Int, positionMs: Long) =
-        onPlaybackNetworkErrorImpl(streamUrl, errorCode, positionMs)
+    fun onPlaybackNetworkError(playbackId: Long, streamUrl: String, errorCode: Int, positionMs: Long) =
+        onPlaybackNetworkErrorImpl(playbackId, streamUrl, errorCode, positionMs)
 
     fun onSuspectedPlaceholderClip(streamUrl: String, durationSec: Double) =
         onSuspectedPlaceholderClipImpl(streamUrl, durationSec)

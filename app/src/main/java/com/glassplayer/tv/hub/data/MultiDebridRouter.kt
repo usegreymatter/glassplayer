@@ -97,7 +97,13 @@ class MultiDebridRouter(
         } finally {
             abandoned.set(true)
         }
-        return result?.copy(providerName = entry.name)
+        // An addon's own link passed through unchanged was not served by this provider. The clients
+        // id those "direct_N", "ad_direct_N", "torbox_direct_N" or "pm_direct_N".
+        return result?.copy(
+            providerName = entry.name.takeUnless {
+                result.unrestrictedLink.id.matches(Regex("(?:[a-z]+_)?direct_[0-9]+"))
+            }
+        )
             ?: throw IOException("${entry.name} did not respond in time. Try again in a moment.")
     }
 
