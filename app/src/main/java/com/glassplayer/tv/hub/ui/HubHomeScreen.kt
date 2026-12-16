@@ -60,6 +60,7 @@ import com.glassplayer.tv.hub.data.WatchlistItem
 import com.glassplayer.tv.hub.data.tmdbImageUrl
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
 import java.util.Locale
 
@@ -156,13 +157,14 @@ fun HubHomeScreen(
             .distinctBy { it.tmdbId }
     }
 
-    LaunchedEffect(lastInteractionMs, state.credentials.ambientScreensaverEnabled, screensaverItems.size, surprisePick, quickMenuItem) {
+    // lastInteractionMs changes on every D-pad press: read it via snapshotFlow, never as an effect key.
+    LaunchedEffect(state.credentials.ambientScreensaverEnabled, screensaverItems.size, surprisePick, quickMenuItem) {
         if (!state.credentials.ambientScreensaverEnabled || screensaverItems.isEmpty() || surprisePick != null || quickMenuItem != null) {
             screensaverActive = false
             return@LaunchedEffect
         }
-        delay(120_000L) // 2 minutes idle -> 4K Ambient Cinema Screensaver
-        screensaverActive = true
+        // 2 minutes idle -> 4K Ambient Cinema Screensaver
+        snapshotFlow { lastInteractionMs }.collectAfterQuiet(120_000L) { screensaverActive = true }
     }
     val readyRadarItems = remember(radarItems, state.providerMediaType) {
         radarItems.filter { it.isReady && matchesMediaFilter(it.mediaType, state.providerMediaType) }
@@ -230,18 +232,21 @@ fun HubHomeScreen(
     }
 
     // 130ms debounced Hero Spotlight on focus change
-    LaunchedEffect(pendingHero) {
-        val target = pendingHero ?: return@LaunchedEffect
-        delay(130)
-        onHeroDebouncedFocus(target)
+    val latestOnHeroDebouncedFocus by rememberUpdatedState(onHeroDebouncedFocus)
+    LaunchedEffect(Unit) {
+        snapshotFlow { pendingHero }.collectAfterQuiet(130L) { target ->
+            if (target != null) latestOnHeroDebouncedFocus(target)
+        }
     }
 
     // 800ms dwell speculative read-only warmup on focused Continue Watching card (0 RD writes)
-    LaunchedEffect(focusedContinueWatchingMeta, isSpatialStage) {
+    LaunchedEffect(isSpatialStage) {
         if (isSpatialStage) return@LaunchedEffect
-        val meta = focusedContinueWatchingMeta ?: return@LaunchedEffect
-        delay(800L)
-        latestOnWarmHomeItem?.invoke(meta)
+        snapshotFlow { focusedContinueWatchingMeta }.collectLatest { meta ->
+            if (meta == null) return@collectLatest
+            delay(800L)
+            latestOnWarmHomeItem?.invoke(meta)
+        }
     }
 
     // Restore D-pad focus on Home entry (both at top and when returning to a scrolled Home screen)

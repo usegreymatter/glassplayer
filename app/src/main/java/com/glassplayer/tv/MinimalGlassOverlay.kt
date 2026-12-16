@@ -125,6 +125,8 @@ internal fun findCreditsChapterStartSec(
 @Composable
 fun MinimalGlassOverlay(
     state: PlayerUiState,
+    // Separate from [state] (whose positionSec is zeroed) so ticks don't recompose this overlay.
+    position: State<PlaybackPosition>,
     onSetPaused: (Boolean) -> Unit,
     onTogglePlayPause: () -> Unit,
     onSeekRelative: (Double) -> Unit,
@@ -328,8 +330,13 @@ fun MinimalGlassOverlay(
         triggerOnlineSubSearch(ONLINE_SUB_LANG_OPTIONS[nextIdx].first)
     }
 
+    // Only call from event handlers, effects or derivedStateOf: a direct read in this function's
+    // composition would subscribe the whole overlay to every position tick.
+    fun positionSec(): Double = position.value.positionSec
+    fun positionMs(): Long = (positionSec() * 1000.0).toLong().coerceAtLeast(0L)
+
     fun applyTapSync(cueStartSec: Double) {
-        val delay = computeTapSyncDelaySec(cueStartSec, state.positionSec)
+        val delay = computeTapSyncDelaySec(cueStartSec, positionSec())
         if (onSetSubDelay != null) {
             onSetSubDelay(delay)
         } else {
@@ -342,7 +349,7 @@ fun MinimalGlassOverlay(
     }
 
     fun startTapToSync() {
-        val cue = onRequestNextSrtCue?.invoke(state.positionSec)
+        val cue = onRequestNextSrtCue?.invoke(positionSec())
         activeSheet = ActiveSheet.NONE
         if (cue != null) {
             tapSyncCue = cue
@@ -497,12 +504,14 @@ fun MinimalGlassOverlay(
     LaunchedEffect(chromeVisible) { onChromeVisibilityChanged(chromeVisible) }
 
     // Smart Skip Intro / Skip Recap detection (chapters first, fallback to external segments like IntroDB)
-    val currentChapterIdx = resolvedChapters.indexOfLast { state.positionSec >= it.timeSec }
-    val positionMs = (state.positionSec * 1000.0).toLong().coerceAtLeast(0L)
     val durationMs = (state.durationSec * 1000.0).toLong().coerceAtLeast(0L)
-    val activeSkipSegment = remember(resolvedChapters, positionMs, durationMs, externalSkipSegments) {
-        findActiveSkipSegment(resolvedChapters, positionMs, durationMs, externalSkipSegments)
-    }
+    // derivedStateOf: recompose only when the chapter or skip segment changes, not on each tick.
+    val currentChapterIdx = remember(resolvedChapters, position) {
+        derivedStateOf { resolvedChapters.indexOfLast { positionSec() >= it.timeSec } }
+    }.value
+    val activeSkipSegment = remember(resolvedChapters, durationMs, externalSkipSegments, position) {
+        derivedStateOf { findActiveSkipSegment(resolvedChapters, positionMs(), durationMs, externalSkipSegments) }
+    }.value
     LaunchedEffect(activeSkipSegment?.id) {
         if (dismissedSkipSegmentId != null && activeSkipSegment?.id != dismissedSkipSegmentId) {
             dismissedSkipSegmentId = null
@@ -520,16 +529,19 @@ fun MinimalGlassOverlay(
     val skipPillActive = activeSkipSegment != null && activeSkipSegment.id != dismissedSkipSegmentId
 
     // Cancelable 10-second "Up Next" card when playback ends, enters the final 15s, or enters an end-credits chapter
-    val remainingSec = if (state.durationSec > 0.0) (state.durationSec - state.positionSec).coerceAtLeast(0.0) else Double.MAX_VALUE
-    val inFinal15Sec = state.durationSec > UP_NEXT_TRIGGER_REMAINING_SEC && remainingSec <= UP_NEXT_TRIGGER_REMAINING_SEC
     val creditsChapterStartSec = remember(resolvedChapters, state.durationSec) {
         findCreditsChapterStartSec(resolvedChapters, state.durationSec)
     }
-    val inCreditsChapter = creditsChapterStartSec != null && state.positionSec >= creditsChapterStartSec
+    val inUpNextWindow = remember(state.durationSec, creditsChapterStartSec, position) {
+        val durationSec = state.durationSec
+        derivedStateOf {
+            isInUpNextWindow(positionSec(), durationSec, creditsChapterStartSec, UP_NEXT_TRIGGER_REMAINING_SEC)
+        }
+    }.value
     val upNextEligible = !effectiveNextLabel.isNullOrBlank() && effectivePlayNext != null &&
         sleepTimerMode != SleepTimerMode.END_OF_EPISODE &&
         scrubPreviewSec == null &&
-        !upNextCancelled && !upNextTriggered && (state.hasEnded || inFinal15Sec || inCreditsChapter)
+        !upNextCancelled && !upNextTriggered && (state.hasEnded || inUpNextWindow)
     val upNextCardVisible = upNextEligible && activeSheet == ActiveSheet.NONE
     val showUpNext = upNextCardVisible && !hudVisible
 
@@ -682,7 +694,6 @@ fun MinimalGlassOverlay(
     }
     val coroutineScope = rememberCoroutineScope()
 
-    val latestPositionSec by rememberUpdatedState(state.positionSec)
     val latestDurationSec by rememberUpdatedState(state.durationSec)
     val latestPlaybackSpeed by rememberUpdatedState(state.playbackSpeed)
     val latestOnSetPlaybackSpeed by rememberUpdatedState(onSetPlaybackSpeed)
@@ -790,7 +801,7 @@ fun MinimalGlassOverlay(
             val target = scrubPendingWaitTarget ?: return@LaunchedEffect
             val waitStart = System.currentTimeMillis()
             while (scrubPreviewSec == target && System.currentTimeMillis() - waitStart < 5000L) {
-                if (abs(latestPositionSec - target) < 4.0) break
+                if (abs(positionSec() - target) < 4.0) break
                 delay(50)
             }
             if (scrubPreviewSec == target) {
@@ -839,7 +850,7 @@ fun MinimalGlassOverlay(
         scrubStreak = 0
         scrubDir = 0
         if (state.durationSec > 0.0) {
-            val target = (state.positionSec + delta)
+            val target = (positionSec() + delta)
                 .coerceIn(0.0, (state.durationSec - SCRUB_END_GUARD_SEC).coerceAtLeast(0.0))
             seekAbsoluteWithTracking(target)
         } else {
@@ -862,13 +873,13 @@ fun MinimalGlassOverlay(
             return
         }
         if (!holdScrubActive || scrubPreviewSec == null) {
-            scrubBaseSec = state.positionSec
-            scrubPreviewSec = state.positionSec
+            scrubBaseSec = positionSec()
+            scrubPreviewSec = positionSec()
         }
         holdScrubActive = true
         scrubStreak = repeatCount
         scrubDir = dir
-        val current = scrubPreviewSec ?: state.positionSec
+        val current = scrubPreviewSec ?: positionSec()
         // Stop just short of the end: an over-eager hold must not finish the film and report it watched
         val target = (current + dir * stepSec).coerceIn(0.0, (state.durationSec - SCRUB_END_GUARD_SEC).coerceAtLeast(0.0))
         scrubPreviewSec = target
@@ -910,7 +921,7 @@ fun MinimalGlassOverlay(
             return
         }
         if (state.durationSec > 0.0) {
-            val targetSec = (state.positionSec - 10.0).coerceIn(0.0, state.durationSec)
+            val targetSec = (positionSec() - 10.0).coerceIn(0.0, state.durationSec)
             seekAbsoluteWithTracking(targetSec)
         } else {
             seekRelativeWithTracking(-10.0)
@@ -957,12 +968,12 @@ fun MinimalGlassOverlay(
         }
         if (state.durationSec > 0.0) {
             val guardCeiling = (state.durationSec - SCRUB_END_GUARD_SEC).coerceAtLeast(0.0)
-            val upperBound = if (state.positionSec > guardCeiling) {
-                state.positionSec.coerceAtMost(state.durationSec)
+            val upperBound = if (positionSec() > guardCeiling) {
+                positionSec().coerceAtMost(state.durationSec)
             } else {
                 guardCeiling
             }
-            val target = (state.positionSec + skipSec).coerceIn(0.0, upperBound)
+            val target = (positionSec() + skipSec).coerceIn(0.0, upperBound)
             seekAbsoluteWithTracking(target)
         } else {
             seekRelativeWithTracking(skipSec.toDouble())
@@ -1410,7 +1421,7 @@ fun MinimalGlassOverlay(
                             activeSheet == ActiveSheet.SOURCES -> {
                                 availableSources.getOrNull(sheetFocusIndex)?.let { source ->
                                     if (source.id != activeSourceId) {
-                                        onSwitchSource?.invoke(source, positionMs)
+                                        onSwitchSource?.invoke(source, positionMs())
                                     }
                                 }
                                 activeSheet = ActiveSheet.NONE
@@ -1568,7 +1579,7 @@ fun MinimalGlassOverlay(
                                 val delta = if (offset.x < size.width / 2f) -10.0 else 10.0
                                 val dur = latestDurationSec
                                 if (dur > 0.0) {
-                                    val target = (latestPositionSec + delta)
+                                    val target = (positionSec() + delta)
                                         .coerceIn(0.0, (dur - SCRUB_END_GUARD_SEC).coerceAtLeast(0.0))
                                     seekAbsoluteWithTracking(target)
                                 } else {
@@ -1614,8 +1625,8 @@ fun MinimalGlassOverlay(
                         var currentBrightness = 0.5f
                         var currentVolume = 0.5f
                         var maxVolume = 15
-                        var touchScrubStartSec = latestPositionSec
-                        var touchScrubTargetSec = latestPositionSec
+                        var touchScrubStartSec = positionSec()
+                        var touchScrubTargetSec = positionSec()
                         var initialPinchDist = 0f
                         var pinchHandled = false
                         var movedBeyondSlop = false
@@ -1706,8 +1717,8 @@ fun MinimalGlassOverlay(
                                     if (abs(totalDx) > abs(totalDy) * 1.15f) {
                                         mode = TouchGestureMode.SCRUB
                                         triggerTouchHaptic(HapticFeedbackType.TextHandleMove)
-                                        touchScrubStartSec = latestPositionSec
-                                        touchScrubTargetSec = latestPositionSec
+                                        touchScrubStartSec = positionSec()
+                                        touchScrubTargetSec = positionSec()
                                         scrubBaseSec = touchScrubStartSec
                                         scrubPreviewSec = touchScrubTargetSec
                                         touchScrubActive = true
@@ -1841,7 +1852,7 @@ fun MinimalGlassOverlay(
                                         val delta = if (startPos.x < viewW / 2f) -10.0 else 10.0
                                         val dur = latestDurationSec
                                         if (dur > 0.0) {
-                                            val target = (latestPositionSec + delta)
+                                            val target = (positionSec() + delta)
                                                 .coerceIn(0.0, (dur - SCRUB_END_GUARD_SEC).coerceAtLeast(0.0))
                                             seekAbsoluteWithTracking(target)
                                         } else {
@@ -1920,7 +1931,7 @@ fun MinimalGlassOverlay(
         ) {
             val fpsText = if (state.fps > 0.1) String.format(Locale.US, "%.3f fps", state.fps) else ""
             val brText = if (state.bitrateMbps > 0.1) String.format(Locale.US, "%.1f Mbps", state.bitrateMbps) else ""
-            val bufText = if (state.bufferedAheadSec > 0.1) String.format(Locale.US, "buf: %.1fs", state.bufferedAheadSec) else ""
+            val bufText = if (position.value.bufferedAheadSec > 0.1) String.format(Locale.US, "buf: %.1fs", position.value.bufferedAheadSec) else ""
             val dropsText = "drops: ${state.droppedFrames}"
             val res = if (state.videoWidth > 0) "${state.videoWidth}x${state.videoHeight}" else state.resolutionBadge
             val decoder = state.decoderName.ifBlank { state.hwdecMode }
@@ -2105,7 +2116,7 @@ fun MinimalGlassOverlay(
                         )
                 ) {
                     // Progress Timeline (shows live scrubPreviewSec while accelerating!)
-                    val displayPos = scrubPreviewSec ?: state.positionSec
+                    val displayPos = scrubPreviewSec ?: positionSec()
                     val progress = if (state.durationSec > 0.0) {
                         (displayPos / state.durationSec).toFloat().coerceIn(0f, 1f)
                     } else 0f
@@ -2177,8 +2188,9 @@ fun MinimalGlassOverlay(
 
                     Spacer(modifier = Modifier.height(10.dp))
 
-                    val bufferedProgress = if (state.durationSec > 0.0 && state.bufferedAheadSec > 0.0) {
-                        ((state.positionSec + state.bufferedAheadSec) / state.durationSec).toFloat().coerceIn(0f, 1f)
+                    val bufferedAheadSec = position.value.bufferedAheadSec
+                    val bufferedProgress = if (state.durationSec > 0.0 && bufferedAheadSec > 0.0) {
+                        ((positionSec() + bufferedAheadSec) / state.durationSec).toFloat().coerceIn(0f, 1f)
                     } else 0f
 
                     Box(
@@ -2694,7 +2706,7 @@ fun MinimalGlassOverlay(
             onSelectExternalAudioId = onSelectExternalAudioId,
             availableSources = availableSources,
             activeSourceId = activeSourceId,
-            positionMs = positionMs,
+            positionMs = { positionMs() },
             onSwitchSource = onSwitchSource,
             resolvedChapters = resolvedChapters,
             aiChapters = aiChapters,

@@ -592,7 +592,10 @@ class MainActivity : ComponentActivity() {
             }
         }
 
-        val uiState by engine.state.collectAsState()
+        // uiState has position zeroed so this whole screen doesn't recompose on every tick.
+        val engineState = engine.state.collectAsState()
+        val uiState by remember(engineState) { playbackChromeState(engineState) }
+        val playbackPosition = remember(engineState) { playbackPositionState(engineState) }
 
         LaunchedEffect(engine, uiState.errorCode) {
             // Read the engine's own state: collectAsState can briefly hold the previous engine's value
@@ -835,22 +838,24 @@ class MainActivity : ComponentActivity() {
             if (prev != null && prev != uiState.isPaused) {
                 activeHubViewModel?.broadcastWatchPartyPlayback(
                     action = if (uiState.isPaused) "pause" else "play",
-                    positionSec = uiState.positionSec,
+                    positionSec = engine.state.value.positionSec,
                     title = hubSession?.request?.title ?: request.title
                 )
             }
         }
-        var lastObservedPosSec by remember(engine) { mutableDoubleStateOf(-1.0) }
-        LaunchedEffect(uiState.positionSec) {
-            val prev = lastObservedPosSec
-            val cur = uiState.positionSec
-            lastObservedPosSec = cur
-            if (prev >= 0.0 && kotlin.math.abs(cur - prev) >= 4.0) {
-                activeHubViewModel?.broadcastWatchPartyPlayback(
-                    action = "seek",
-                    positionSec = cur,
-                    title = hubSession?.request?.title ?: request.title
-                )
+        val latestSeekTitle by rememberUpdatedState(hubSession?.request?.title ?: request.title)
+        LaunchedEffect(engine) {
+            var prev = -1.0
+            engine.state.collect { live ->
+                val cur = live.positionSec
+                if (prev >= 0.0 && kotlin.math.abs(cur - prev) >= 4.0) {
+                    activeHubViewModel?.broadcastWatchPartyPlayback(
+                        action = "seek",
+                        positionSec = cur,
+                        title = latestSeekTitle
+                    )
+                }
+                prev = cur
             }
         }
         DisposableEffect(request) {
@@ -956,7 +961,7 @@ class MainActivity : ComponentActivity() {
         FamilySkipRuntimeEffect(
             request = request,
             engine = engine,
-            uiState = uiState,
+            engineState = engineState,
             prefs = prefs,
             audioManager = audioManager,
             activeExternalSrtFile = activeExternalSrtFile,
@@ -1292,6 +1297,7 @@ class MainActivity : ComponentActivity() {
 
             MinimalGlassOverlay(
                 state = if (isEngineSwitching && uiState.videoWidth == 0) uiState.copy(isBuffering = false) else uiState,
+                position = playbackPosition,
                 onSetPaused = engine::setPaused,
                 onTogglePlayPause = { engine.togglePlayPause() },
                 onSeekRelative = { engine.seekRelative(it) },
@@ -1435,7 +1441,7 @@ class MainActivity : ComponentActivity() {
                             year = meta?.year,
                             tmdbId = meta?.tmdbId,
                             durationSec = uiState.durationSec.takeIf { it > 0.0 },
-                            currentPositionSec = uiState.positionSec,
+                            currentPositionSec = engine.state.value.positionSec,
                             mediaType = if (meta?.isTv == true) MediaKind.TV else MediaKind.MOVIE
                         )
                         onVoiceFromPlayer(ctx, effectiveChapters(uiState.chapters, aiChapters))

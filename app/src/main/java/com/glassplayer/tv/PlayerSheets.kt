@@ -280,7 +280,7 @@ internal fun BoxScope.PlayerActiveSheetHost(
     // Sources sheet
     availableSources: List<SwitchableSource>,
     activeSourceId: String?,
-    positionMs: Long,
+    positionMs: () -> Long,
     onSwitchSource: ((SwitchableSource, Long) -> Unit)?,
     // Chapters sheet
     resolvedChapters: List<MediaChapter>,
@@ -1233,7 +1233,7 @@ private fun SourcesSheetContent(
     sheetFocusIndex: Int,
     availableSources: List<SwitchableSource>,
     activeSourceId: String?,
-    positionMs: Long,
+    positionMs: () -> Long,
     onSwitchSource: ((SwitchableSource, Long) -> Unit)?,
     onSetActiveSheet: (ActiveSheet) -> Unit,
     onBumpHud: () -> Unit,
@@ -1262,7 +1262,7 @@ private fun SourcesSheetContent(
                     focused = sheetFocusIndex == idx,
                     onClick = {
                         if (!isActive) {
-                            onSwitchSource?.invoke(source, positionMs)
+                            onSwitchSource?.invoke(source, positionMs())
                         }
                         onSetActiveSheet(ActiveSheet.NONE)
                         onBumpHud()

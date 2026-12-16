@@ -21,6 +21,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableDoubleStateOf
 import androidx.compose.runtime.mutableIntStateOf
@@ -359,12 +360,14 @@ internal fun PlayerAutoTrackSelectionEffect(
 internal fun FamilySkipRuntimeEffect(
     request: MediaRequest,
     engine: PlayerEngine,
-    uiState: PlayerUiState,
+    // State, not value: this effect needs every position tick, its caller must not.
+    engineState: State<PlayerUiState>,
     prefs: PlayerPrefs,
     audioManager: AudioManager,
     activeExternalSrtFile: File?,
     onShowToast: (String) -> Unit
 ) {
+    val uiState by engineState
     var profanityRanges by remember(request) { mutableStateOf<List<FamilySkipRange>>(emptyList()) }
     LaunchedEffect(request, activeExternalSrtFile, prefs.familyMuteProfanity) {
         if (!prefs.familyMuteProfanity) {
