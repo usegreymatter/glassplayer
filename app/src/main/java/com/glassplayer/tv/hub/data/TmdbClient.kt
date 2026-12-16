@@ -23,6 +23,16 @@ data class PersonFilmographyResult(
     val credits: List<MediaItemMeta>
 )
 
+data class ParsedPersonQuery(
+    val personName: String,
+    val mediaTypeFilter: String? = null, // "movie" | "tv" | null (all)
+    val minYear: Int? = null,
+    val maxYear: Int? = null,
+    val timeframeLabel: String? = null,
+    val isExplicitPersonIntent: Boolean = false,
+    val isDirectorOnly: Boolean = false
+)
+
 /**
  * TMDB v3 REST client backed by the shared [HubHttpClient] (HTTP/2 + transparent gzip + disk cache),
  * with 10-minute in-memory LRU caching and single-flight request deduplication.
@@ -1289,20 +1299,62 @@ class TmdbClient(
         private const val MAX_RESPONSE_BYTES = 4L * 1024L * 1024L
 
         private val PERSON_LEADING_SEARCH_VERB_REGEX = Regex(
-            """^(?:show me|find me|give me|search for|look up|find|search|list|all)\s+""",
+            """^(?:please\s+)?(?:can\s+you\s+)?(?:show\s+me|find\s+me|give\s+me|get\s+me|search\s+for|look\s+up|what\s+are|find|search|list)\s+""",
             RegexOption.IGNORE_CASE
         )
         private val PERSON_LEADING_INTENT_REGEX = Regex(
-            """^(?:(?:all\s+)?(?:(?:movies|films|shows|tv\s+shows|series|titles)\s+(?:with|starring|featuring|directed\s+by|acted\s+by|by|from))|(?:filmography\s+(?:of|for))|(?:directed\s+by|starring|featuring|acted\s+by))\s+""",
+            """^(?:(?:all|other|more|some|any|best|top|recent|latest|new|newest|the)\s+)*(?:(?:movies\s+and\s+shows|movies\s*&\s*shows|tv\s+shows|movies|films|shows|series|titles)\s+(?:with|starring|featuring|directed\s+by|acted\s+by|made\s+by|by|from|of)|(?:filmography\s+(?:of|for))|(?:directed\s+by|starring|featuring|acted\s+by))\s+""",
             RegexOption.IGNORE_CASE
         )
         private val PERSON_TRAILING_INTENT_REGEX = Regex(
-            """(?:'s|\u2019s)?\s+(?:best\s+|top\s+|all\s+)?(?:movies\s+and\s+shows|movies\s*&\s*shows|tv\s+shows|movies|films|shows|series|filmography)[.?!,;:]*$""",
+            """(?:'s|\u2019s)?\s+(?:(?:best|top|all|other|more|recent|latest|new|newest)\s+)*(?:movies\s+and\s+shows|movies\s*&\s*shows|tv\s+shows|movies|films|shows|series|filmography)[.?!,;:]*$""",
+            RegexOption.IGNORE_CASE
+        )
+        private val WHAT_MOVIES_IS_IN_REGEX = Regex(
+            """^what\s+(?:other\s+|recent\s+|new\s+)?(movies|films|shows|tv\s+shows|series)\s+(?:is|was|has|did)\s+(.+?)\s+(?:in|star\s+in|starred\s+in|direct|directed|make|made)$""",
             RegexOption.IGNORE_CASE
         )
         private val DIRECTOR_INTENT_REGEX = Regex(
-            """\b(?:directed\s+by|director|films\s+by|movies\s+by)\b""",
+            """\b(?:directed\s+by|director)\b""",
             RegexOption.IGNORE_CASE
+        )
+        private val TIMEFRAME_LAST_N_YEARS_REGEX = Regex(
+            """\b(?:in\s+the\s+|over\s+the\s+|from\s+the\s+|within\s+the\s+|for\s+the\s+)?(?:last|past)\s+(\d{1,2}|one|two|three|four|five|six|seven|eight|nine|ten|fifteen|twenty)\s+years?\b""",
+            RegexOption.IGNORE_CASE
+        )
+        private val TIMEFRAME_RANGE_REGEX = Regex(
+            """\b(?:from\s+|between\s+)?((?:19|20)\d{2})\s*(?:to|and|-|–)\s*((?:19|20)\d{2})\b""",
+            RegexOption.IGNORE_CASE
+        )
+        private val TIMEFRAME_SINCE_REGEX = Regex(
+            """\b(?:since|after|from)\s+((?:19|20)\d{2})(?:\s+onwards?)?\b""",
+            RegexOption.IGNORE_CASE
+        )
+        private val TIMEFRAME_BEFORE_REGEX = Regex(
+            """\b(?:before|until|up\s+to)\s+((?:19|20)\d{2})\b""",
+            RegexOption.IGNORE_CASE
+        )
+        private val TIMEFRAME_SINGLE_YEAR_REGEX = Regex(
+            """\b(?:in|from)\s+((?:19|20)\d{2})\b""",
+            RegexOption.IGNORE_CASE
+        )
+        private val TIMEFRAME_RECENT_WORD_REGEX = Regex(
+            """\b(?:recent|latest|newest|new)\b""",
+            RegexOption.IGNORE_CASE
+        )
+        private val NUMBER_WORDS_YEARS: Map<String, Int> = mapOf(
+            "one" to 1,
+            "two" to 2,
+            "three" to 3,
+            "four" to 4,
+            "five" to 5,
+            "six" to 6,
+            "seven" to 7,
+            "eight" to 8,
+            "nine" to 9,
+            "ten" to 10,
+            "fifteen" to 15,
+            "twenty" to 20
         )
         private val WHITESPACE_COLLAPSE_REGEX = Regex("""\s+""")
         private val NON_ALNUM_REGEX = Regex("""[^a-z0-9\s]""")
@@ -1312,27 +1364,115 @@ class TmdbClient(
         private const val TMDB_GENRE_NEWS = 10763
 
         /**
-         * Strips actor/director intent prefixes and suffixes cleanly from a raw query
-         * (e.g. `"movies with Tom Cruise"` -> `"Tom Cruise"`, `"films starring Leonardo DiCaprio"` -> `"Leonardo DiCaprio"`,
-         * `"Tom Cruise movies"` -> `"Tom Cruise"`, `"shows with Cillian Murphy"` -> `"Cillian Murphy"`,
-         * `"directed by Christopher Nolan"` -> `"Christopher Nolan"`).
+         * Parses a spoken or typed person/filmography query into clean actor name, optional media
+         * type filter (`"movie"` / `"tv"`), and optional timeframe (`minYear`/`maxYear`).
          */
-        fun extractPersonQuery(raw: String): String {
+        fun parsePersonQuery(
+            raw: String,
+            currentYear: Int = java.util.Calendar.getInstance().get(java.util.Calendar.YEAR)
+        ): ParsedPersonQuery {
             var current = raw.trim()
                 .replace(Regex("""[?!,;:]+$"""), "")
                 .replace(WHITESPACE_COLLAPSE_REGEX, " ")
                 .trim()
-            if (current.isEmpty()) return ""
+            if (current.isEmpty()) return ParsedPersonQuery(personName = "")
 
-            // Strip optional leading voice/search verbs ("show me ", "find me ", "all ", etc.)
-            // ONLY if followed by an actor/director phrase or already clean.
+            var minYear: Int? = null
+            var maxYear: Int? = null
+            var timeframeLabel: String? = null
+
+            // 1. Extract timeframe clauses first so trailing phrases like "movies in the last 4 years"
+            //    expose the underlying "... movies" suffix cleanly.
+            TIMEFRAME_LAST_N_YEARS_REGEX.find(current)?.let { m ->
+                val token = m.groupValues[1].lowercase()
+                val n = token.toIntOrNull() ?: NUMBER_WORDS_YEARS[token]
+                if (n != null && n in 1..60) {
+                    minYear = (currentYear - n).coerceAtLeast(1900)
+                    timeframeLabel = if (n == 1) "Last Year" else "Last $n Years"
+                    current = current.removeRange(m.range).replace(WHITESPACE_COLLAPSE_REGEX, " ").trim()
+                }
+            }
+            if (minYear == null && maxYear == null) {
+                TIMEFRAME_RANGE_REGEX.find(current)?.let { m ->
+                    val y1 = m.groupValues[1].toIntOrNull()
+                    val y2 = m.groupValues[2].toIntOrNull()
+                    if (y1 != null && y2 != null) {
+                        minYear = minOf(y1, y2)
+                        maxYear = maxOf(y1, y2)
+                        timeframeLabel = "$minYear–$maxYear"
+                        current = current.removeRange(m.range).replace(WHITESPACE_COLLAPSE_REGEX, " ").trim()
+                    }
+                }
+            }
+            if (minYear == null && maxYear == null) {
+                TIMEFRAME_SINCE_REGEX.find(current)?.let { m ->
+                    val y = m.groupValues[1].toIntOrNull()
+                    if (y != null) {
+                        minYear = y
+                        timeframeLabel = "Since $y"
+                        current = current.removeRange(m.range).replace(WHITESPACE_COLLAPSE_REGEX, " ").trim()
+                    }
+                }
+            }
+            if (minYear == null && maxYear == null) {
+                TIMEFRAME_BEFORE_REGEX.find(current)?.let { m ->
+                    val y = m.groupValues[1].toIntOrNull()
+                    if (y != null) {
+                        maxYear = y
+                        timeframeLabel = "Before $y"
+                        current = current.removeRange(m.range).replace(WHITESPACE_COLLAPSE_REGEX, " ").trim()
+                    }
+                }
+            }
+            if (minYear == null && maxYear == null) {
+                TIMEFRAME_SINGLE_YEAR_REGEX.find(current)?.let { m ->
+                    val y = m.groupValues[1].toIntOrNull()
+                    if (y != null) {
+                        minYear = y
+                        maxYear = y
+                        timeframeLabel = "$y"
+                        current = current.removeRange(m.range).replace(WHITESPACE_COLLAPSE_REGEX, " ").trim()
+                    }
+                }
+            }
+
+            val lower = raw.lowercase()
+            val mentionsMovies = Regex("""\b(?:movies?|films?)\b""").containsMatchIn(lower)
+            val mentionsShows = Regex("""\b(?:tv\s+shows?|shows?|series)\b""").containsMatchIn(lower)
+            val mediaTypeFilter = when {
+                mentionsMovies && !mentionsShows -> "movie"
+                mentionsShows && !mentionsMovies -> "tv"
+                else -> null
+            }
+
             val withoutVerb = PERSON_LEADING_SEARCH_VERB_REGEX.replaceFirst(current, "").trim()
-            if (withoutVerb.isNotEmpty() &&
-                (PERSON_LEADING_INTENT_REGEX.containsMatchIn(withoutVerb) ||
-                    PERSON_TRAILING_INTENT_REGEX.containsMatchIn(withoutVerb))
-            ) {
+            val hasWhatMovies = WHAT_MOVIES_IS_IN_REGEX.matches(withoutVerb) || WHAT_MOVIES_IS_IN_REGEX.matches(current)
+            val hasLeading = PERSON_LEADING_INTENT_REGEX.containsMatchIn(withoutVerb) || PERSON_LEADING_INTENT_REGEX.containsMatchIn(current)
+            val hasTrailing = PERSON_TRAILING_INTENT_REGEX.containsMatchIn(withoutVerb) || PERSON_TRAILING_INTENT_REGEX.containsMatchIn(current)
+            val isExplicitPersonIntent = hasWhatMovies || hasLeading || hasTrailing
+
+            if (withoutVerb.isNotEmpty() && isExplicitPersonIntent) {
                 current = withoutVerb
             }
+
+            if (isExplicitPersonIntent && minYear == null && maxYear == null && TIMEFRAME_RECENT_WORD_REGEX.containsMatchIn(raw)) {
+                minYear = (currentYear - 5).coerceAtLeast(1900)
+                timeframeLabel = "Recent"
+            }
+
+            WHAT_MOVIES_IS_IN_REGEX.matchEntire(current)?.groupValues?.getOrNull(2)?.trim()
+                ?.takeIf { it.isNotEmpty() }
+                ?.let { extracted ->
+                    return ParsedPersonQuery(
+                        personName = extracted.replace(Regex("""[?!,;:]+$"""), "").trim(),
+                        mediaTypeFilter = mediaTypeFilter,
+                        minYear = minYear,
+                        maxYear = maxYear,
+                        timeframeLabel = timeframeLabel,
+                        isExplicitPersonIntent = true,
+                        isDirectorOnly = isDirectorQuery(raw)
+                    )
+                }
 
             val afterLeading = PERSON_LEADING_INTENT_REGEX.replaceFirst(current, "").trim()
             if (afterLeading.isNotEmpty()) {
@@ -1344,22 +1484,25 @@ class TmdbClient(
                 current = afterTrailing
             }
 
-            return current.trim().replace(Regex("""[?!,;:]+$"""), "").trim()
+            if (isExplicitPersonIntent) {
+                current = current.replace(Regex("""^(?:the|all|other|more|recent|latest|new|newest)\s+""", RegexOption.IGNORE_CASE), "").trim()
+            }
+
+            val cleanName = current.trim().replace(Regex("""[?!,;:]+$"""), "").trim()
+            return ParsedPersonQuery(
+                personName = cleanName,
+                mediaTypeFilter = if (isExplicitPersonIntent) mediaTypeFilter else null,
+                minYear = minYear,
+                maxYear = maxYear,
+                timeframeLabel = timeframeLabel,
+                isExplicitPersonIntent = isExplicitPersonIntent,
+                isDirectorOnly = isDirectorQuery(raw)
+            )
         }
 
-        /**
-         * Returns `true` when [raw] explicitly contains actor or director filmography phrasing
-         * (e.g. `"movies with Tom Cruise"`, `"Tom Cruise movies"`, `"directed by Christopher Nolan"`).
-         */
-        fun hasPersonIntentPhrasing(raw: String): Boolean {
-            val trimmed = raw.trim().replace(WHITESPACE_COLLAPSE_REGEX, " ")
-            if (trimmed.isEmpty()) return false
-            val withoutVerb = PERSON_LEADING_SEARCH_VERB_REGEX.replaceFirst(trimmed, "").trim()
-            return PERSON_LEADING_INTENT_REGEX.containsMatchIn(trimmed) ||
-                PERSON_TRAILING_INTENT_REGEX.containsMatchIn(trimmed) ||
-                PERSON_LEADING_INTENT_REGEX.containsMatchIn(withoutVerb) ||
-                PERSON_TRAILING_INTENT_REGEX.containsMatchIn(withoutVerb)
-        }
+        fun extractPersonQuery(raw: String): String = parsePersonQuery(raw).personName
+
+        fun hasPersonIntentPhrasing(raw: String): Boolean = parsePersonQuery(raw).isExplicitPersonIntent
 
         /**
          * Returns `true` when [raw] specifically asks for titles directed by a person.

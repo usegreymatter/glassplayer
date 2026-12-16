@@ -154,11 +154,25 @@ object LocalVoiceCommandParser {
                 val stripped = trimmedOriginal.drop(playPrefix).trim()
                 if (stripped.isNotEmpty()) {
                     if (isActorFilmographyQuery(stripped)) {
-                        val cleaned = extractSearchQuery(stripped)
-                        return LocalVoiceCommand.SearchQuery(cleaned.ifEmpty { stripped })
+                        val parsed = com.glassplayer.tv.hub.data.TmdbClient.parsePersonQuery(stripped)
+                        val queryOut = if (parsed.minYear != null || parsed.maxYear != null || parsed.mediaTypeFilter != null) {
+                            stripped
+                        } else {
+                            parsed.personName.ifEmpty { stripped }
+                        }
+                        return LocalVoiceCommand.SearchQuery(queryOut)
                     }
                     return LocalVoiceCommand.PlayTitle(stripped)
                 }
+            }
+            val parsed = com.glassplayer.tv.hub.data.TmdbClient.parsePersonQuery(trimmedOriginal)
+            if (parsed.isExplicitPersonIntent) {
+                val queryOut = if (parsed.minYear != null || parsed.maxYear != null || parsed.mediaTypeFilter != null) {
+                    trimmedOriginal
+                } else {
+                    parsed.personName.ifEmpty { trimmedOriginal }
+                }
+                return LocalVoiceCommand.SearchQuery(queryOut)
             }
             val cleaned = extractSearchQuery(trimmedOriginal)
             return LocalVoiceCommand.SearchQuery(cleaned.ifEmpty { trimmedOriginal })
@@ -172,13 +186,8 @@ object LocalVoiceCommandParser {
      * Returns `true` when [raw] uses explicit actor/director filmography phrasing
      * (e.g. `"movies with Tom Cruise"`, `"films starring Cillian Murphy"`, `"Tom Cruise movies"`).
      */
-    fun isActorFilmographyQuery(raw: String): Boolean {
-        val cleaned = raw.trim().replace(TRAILING_PUNCT_REGEX, "").replace(WHITESPACE_REGEX, " ").trim()
-        if (cleaned.isEmpty()) return false
-        return ACTOR_LEADING_PHRASE_REGEX.containsMatchIn(cleaned) ||
-            ACTOR_TRAILING_PHRASE_REGEX.containsMatchIn(cleaned) ||
-            WHAT_MOVIES_IS_IN_REGEX.matches(cleaned)
-    }
+    fun isActorFilmographyQuery(raw: String): Boolean =
+        com.glassplayer.tv.hub.data.TmdbClient.hasPersonIntentPhrasing(raw)
 
     /**
      * Strips trailing punctuation, common voice search/play prefixes ("play ", "watch ",

@@ -65,7 +65,8 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.glassplayer.tv.hub.ui.isVoiceShortcutKey
+import com.glassplayer.tv.hub.ui.isDedicatedVoiceHardwareKeyCode
+import com.glassplayer.tv.hub.ui.isVoiceShortcutKeyCode
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -1083,6 +1084,21 @@ fun MinimalGlassOverlay(
                     return@onPreviewKeyEvent nativeKeyCode == AndroidKeyEvent.KEYCODE_MEDIA_PREVIOUS
                 }
 
+                if (isVoiceShortcutKeyCode(nativeKeyCode)) {
+                    val allowWithHud = isDedicatedVoiceHardwareKeyCode(nativeKeyCode) ||
+                        nativeKeyCode == AndroidKeyEvent.KEYCODE_STAR
+                    if (keyEvent.nativeKeyEvent.repeatCount == 0 &&
+                        activeSheet == ActiveSheet.NONE &&
+                        (allowWithHud || !hudVisible) &&
+                        onVoiceClick != null
+                    ) {
+                        hudVisible = false
+                        onVoiceClick()
+                        return@onPreviewKeyEvent true
+                    }
+                    return@onPreviewKeyEvent false
+                }
+
                 when (keyEvent.key) {
                     Key.MediaPlay, Key.MediaPause -> {
                         onSetPaused(keyEvent.key == Key.MediaPause)
@@ -1105,19 +1121,6 @@ fun MinimalGlassOverlay(
                         seekToastNonce++
                         bumpHud()
                         true
-                    }
-                    Key.Search, Key.Bookmark, Key.Menu, Key.Info, Key.Guide -> {
-                        val allowWithHud = keyEvent.key == Key.Search || keyEvent.key == Key.Bookmark
-                        if (isVoiceShortcutKey(keyEvent.key) &&
-                            keyEvent.nativeKeyEvent.repeatCount == 0 &&
-                            activeSheet == ActiveSheet.NONE &&
-                            (allowWithHud || !hudVisible) &&
-                            onVoiceClick != null
-                        ) {
-                            hudVisible = false
-                            onVoiceClick()
-                            true
-                        } else false
                     }
                     Key.Captions -> {
                         if (keyEvent.nativeKeyEvent.repeatCount == 0) {

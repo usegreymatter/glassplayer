@@ -184,7 +184,7 @@ class V79VoiceMpvUnreleasedTest {
             hasOpenAiKey = false,
             isInPlayer = false
         )
-        assertEquals(LocalVoiceCommand.SearchQuery("Tom Cruise"), parsedPlayActor)
+        assertEquals(LocalVoiceCommand.SearchQuery("movies with Tom Cruise"), parsedPlayActor)
     }
 
     @Test

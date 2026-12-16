@@ -1799,9 +1799,11 @@ class HubViewModel(context: Context) {
         cleanQuery: String,
         isKids: Boolean
     ): Pair<List<MediaItemMeta>, String?> {
+        val parsedPerson = TmdbClient.parsePersonQuery(cleanQuery)
         val (directRaw, personResult) = coroutineScope {
             val multiDeferred = async(Dispatchers.IO) {
-                tmdbClient.searchMulti(cleanQuery, kidsMode = isKids)
+                if (parsedPerson.isExplicitPersonIntent) emptyList()
+                else tmdbClient.searchMulti(cleanQuery, kidsMode = isKids)
             }
             val personDeferred = async(Dispatchers.IO) {
                 runCatching {
@@ -1815,15 +1817,14 @@ class HubViewModel(context: Context) {
 
         val hidden = _hiddenKeys.value
         val directVisible = directRaw.filterNot { isMetaHidden(it, hidden) }
-        val personCredits = personResult?.credits?.filterNot { isMetaHidden(it, hidden) }.orEmpty()
-        val extractedPersonQuery = TmdbClient.extractPersonQuery(cleanQuery)
+        val rawPersonCredits = personResult?.credits?.filterNot { isMetaHidden(it, hidden) }.orEmpty()
         val isExactPersonName = personResult != null && (
             personResult.personName.equals(cleanQuery, ignoreCase = true) ||
-                personResult.personName.equals(extractedPersonQuery, ignoreCase = true)
+                personResult.personName.equals(parsedPerson.personName, ignoreCase = true)
             )
         val shouldShowPersonFilmography = personResult != null &&
-            personCredits.isNotEmpty() && (
-            TmdbClient.hasPersonIntentPhrasing(cleanQuery) ||
+            rawPersonCredits.isNotEmpty() && (
+            parsedPerson.isExplicitPersonIntent ||
                 isExactPersonName ||
                 directVisible.size < 3
             )
@@ -1832,14 +1833,46 @@ class HubViewModel(context: Context) {
             return directVisible to null
         }
 
-        val merged = LinkedHashMap<String, MediaItemMeta>(personCredits.size + directVisible.size)
-        for (credit in personCredits) {
+        // Apply optional media type ("movie"/"tv") and timeframe (e.g. "in the last 4 years", "since 2020") filters
+        val typeFiltered = when (parsedPerson.mediaTypeFilter) {
+            "movie" -> rawPersonCredits.filter { it.isMovie }.ifEmpty { rawPersonCredits }
+            "tv" -> rawPersonCredits.filter { it.isTv }.ifEmpty { rawPersonCredits }
+            else -> rawPersonCredits
+        }
+        val hasTimeframe = parsedPerson.minYear != null || parsedPerson.maxYear != null
+        val filteredCredits = if (hasTimeframe) {
+            typeFiltered.filter { item ->
+                val y = item.year ?: return@filter false
+                (parsedPerson.minYear == null || y >= parsedPerson.minYear) &&
+                    (parsedPerson.maxYear == null || y <= parsedPerson.maxYear)
+            }.sortedWith(
+                compareByDescending<MediaItemMeta> { it.year ?: 0 }
+                    .thenByDescending { it.rating }
+            )
+        } else {
+            typeFiltered
+        }
+
+        val merged = LinkedHashMap<String, MediaItemMeta>(filteredCredits.size + directVisible.size)
+        for (credit in filteredCredits) {
             merged.putIfAbsent("${credit.mediaType.lowercase()}:${credit.tmdbId}", credit)
         }
-        for (direct in directVisible) {
-            merged.putIfAbsent("${direct.mediaType.lowercase()}:${direct.tmdbId}", direct)
+        if (!parsedPerson.isExplicitPersonIntent && !hasTimeframe) {
+            for (direct in directVisible) {
+                merged.putIfAbsent("${direct.mediaType.lowercase()}:${direct.tmdbId}", direct)
+            }
         }
-        return merged.values.toList() to "${personResult!!.personName} · Filmography"
+        val typeLabel = when (parsedPerson.mediaTypeFilter) {
+            "movie" -> "Movies"
+            "tv" -> "Shows"
+            else -> "Filmography"
+        }
+        val heading = listOfNotNull(
+            personResult!!.personName,
+            typeLabel,
+            parsedPerson.timeframeLabel
+        ).joinToString(" · ")
+        return merged.values.toList() to heading
     }
 
     fun searchManual(query: String) {

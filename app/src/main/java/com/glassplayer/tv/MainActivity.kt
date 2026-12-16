@@ -60,6 +60,7 @@ import com.glassplayer.tv.hub.ui.GlassHubNavHost
 import com.glassplayer.tv.hub.ui.HubPlaybackSession
 import com.glassplayer.tv.hub.ui.HubRoute
 import com.glassplayer.tv.hub.ui.HubViewModel
+import com.glassplayer.tv.hub.ui.isDedicatedVoiceHardwareKeyCode
 import com.glassplayer.tv.hub.ui.shouldHandleVoiceShortcutKey
 import com.glassplayer.tv.hub.voice.ActiveMovieContext
 import com.glassplayer.tv.hub.voice.MediaKind
@@ -147,6 +148,12 @@ class MainActivity : ComponentActivity() {
         val deepLink = parseGlassDeepLink(intent.dataString)
         if (deepLink != null && activeHubViewModel != null) {
             pendingDeepLinkState.value = deepLink
+            return
+        }
+        // Pressing Google TV's Customizable Star button (when mapped to "Open GlassPlayer")
+        // or tapping the launcher icon while already foreground delivers ACTION_MAIN with null data;
+        // do not tear down active playback or recreate Compose content.
+        if (intent.action == Intent.ACTION_MAIN && intent.data == null && activeHubViewModel != null) {
             return
         }
         pendingSourceSwitchHandoff = null
@@ -1536,6 +1543,28 @@ class MainActivity : ComponentActivity() {
         super.onStop()
         activeEngine?.setPaused(true)
         activeHubProgressFlush?.invoke()
+    }
+
+    override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        val vm = activeHubViewModel
+        if (vm != null &&
+            event.action == KeyEvent.ACTION_DOWN &&
+            event.repeatCount == 0 &&
+            isDedicatedVoiceHardwareKeyCode(event.keyCode)
+        ) {
+            val route = vm.currentRoute.value
+            val isVoiceIdle = vm.voiceState.value == VoiceSessionState.Idle
+            if (isVoiceIdle && route !is HubRoute.Player && route != HubRoute.Profiles) {
+                val launcher = activeHubVoiceLauncher
+                if (launcher != null) {
+                    launcher.invoke()
+                } else {
+                    vm.prepareAndLaunchSystemVoice()
+                }
+                return true
+            }
+        }
+        return super.dispatchKeyEvent(event)
     }
 
     override fun onKeyDown(keyCode: Int, event: KeyEvent?): Boolean {

@@ -57,6 +57,7 @@ import com.glassplayer.tv.PlayerPrefs
 import com.glassplayer.tv.SkippableSegment
 import com.glassplayer.tv.SwitchableSource
 import com.glassplayer.tv.hub.data.MediaItemMeta
+import com.glassplayer.tv.hub.data.TmdbClient
 import com.glassplayer.tv.hub.data.WatchlistItem
 import com.glassplayer.tv.hub.data.matchMediaItemsInCloud
 import com.glassplayer.tv.hub.voice.ActiveMovieContext
@@ -67,25 +68,33 @@ import kotlinx.coroutines.flow.map
 
 /**
  * Returns true if [keyCode] is a dedicated TV remote voice/assistant key that never
- * collides with text-field typing (`KEYCODE_VOICE_ASSIST`, `KEYCODE_ASSIST`, `KEYCODE_BOOKMARK`).
+ * collides with text-field typing (`KEYCODE_VOICE_ASSIST`, `KEYCODE_ASSIST`, `KEYCODE_BOOKMARK`,
+ * Google TV Streamer Star/Favorite `KEYCODE_MACRO_1`).
  */
 fun isDedicatedVoiceHardwareKeyCode(keyCode: Int): Boolean = when (keyCode) {
     KeyEvent.KEYCODE_VOICE_ASSIST,
     KeyEvent.KEYCODE_ASSIST,
     KeyEvent.KEYCODE_BOOKMARK,
-    KeyEvent.KEYCODE_STAR,
+    KeyEvent.KEYCODE_MACRO_1,
+    KeyEvent.KEYCODE_MACRO_2,
+    KeyEvent.KEYCODE_MACRO_3,
+    KeyEvent.KEYCODE_MACRO_4,
     KeyEvent.KEYCODE_SEARCH -> true
     else -> false
 }
 
 /**
  * Pure-Kotlin helper identifying TV remote buttons that invoke GlassPlayer Voice AI:
- * Star (`KEYCODE_STAR` / Google TV Streamer `KEYCODE_BOOKMARK`), Voice Assist
- * (`KEYCODE_VOICE_ASSIST`, `KEYCODE_ASSIST`), Search (`KEYCODE_SEARCH`), Menu, Info, and Guide.
+ * Star / Favorite (`KEYCODE_MACRO_1` on Google TV Streamer, `KEYCODE_STAR`, `KEYCODE_BOOKMARK`),
+ * Voice Assist (`KEYCODE_VOICE_ASSIST`, `KEYCODE_ASSIST`), Search (`KEYCODE_SEARCH`), Menu, Info, and Guide.
  */
 fun isVoiceShortcutKeyCode(keyCode: Int): Boolean = when (keyCode) {
     KeyEvent.KEYCODE_SEARCH,
     KeyEvent.KEYCODE_STAR,
+    KeyEvent.KEYCODE_MACRO_1,
+    KeyEvent.KEYCODE_MACRO_2,
+    KeyEvent.KEYCODE_MACRO_3,
+    KeyEvent.KEYCODE_MACRO_4,
     KeyEvent.KEYCODE_VOICE_ASSIST,
     KeyEvent.KEYCODE_ASSIST,
     KeyEvent.KEYCODE_BOOKMARK,
@@ -137,10 +146,31 @@ private fun routeSpokenTranscript(
         return
     }
     if (viewModel.currentRoute.value == HubRoute.Search) {
-        val query = LocalVoiceCommandParser.extractSearchQuery(clean).ifEmpty { clean }
+        val parsedPerson = TmdbClient.parsePersonQuery(clean)
+        val query = if (parsedPerson.isExplicitPersonIntent) {
+            clean
+        } else {
+            LocalVoiceCommandParser.extractSearchQuery(clean).ifEmpty { clean }
+        }
         viewModel.dismissVoice()
         viewModel.submitSearch(query)
-        viewModel.showToast("Searching \"$query\"")
+        val toastLabel = if (parsedPerson.isExplicitPersonIntent) {
+            listOfNotNull(parsedPerson.personName, parsedPerson.timeframeLabel).joinToString(" · ")
+        } else {
+            query
+        }
+        viewModel.showToast("Searching \"$toastLabel\"")
+        return
+    }
+    // Instant local routing for explicit actor/director filmography + timeframe queries
+    // (works with or without OpenAI key, e.g. "Show me Daniel Radcliffe movies in the last 4 years").
+    val parsedPerson = TmdbClient.parsePersonQuery(clean)
+    if (parsedPerson.isExplicitPersonIntent && viewModel.currentRoute.value !is HubRoute.Player) {
+        viewModel.dismissVoice()
+        viewModel.navigateTo(HubRoute.Search)
+        viewModel.submitSearch(clean)
+        val toastLabel = listOfNotNull(parsedPerson.personName, parsedPerson.timeframeLabel).joinToString(" · ")
+        viewModel.showToast("Searching \"$toastLabel\"")
         return
     }
     val hasOpenAiKey = viewModel.settingsState.value.credentials.hasOpenAiKey

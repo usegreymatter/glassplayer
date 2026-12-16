@@ -573,6 +573,9 @@ fun HubViewModel.startVoiceCapture(
                 if (tryExecuteLocalVoiceCommand(transcript)) {
                     return@launch
                 }
+                if (tryRouteSearchOrPersonVoiceTranscript(transcript)) {
+                    return@launch
+                }
                 processVoiceTranscript(transcript, resolvedMovie)
             }
             is VoiceAudioCapture.CaptureResult.FallbackToSpeechRecognizer -> {
@@ -680,11 +683,14 @@ internal fun HubViewModel.destroyAndroidSpeechRecognizer() {
 fun HubViewModel.retryVoiceCapture() {
     val isAndroidTv = appContext.packageManager.hasSystemFeature(android.content.pm.PackageManager.FEATURE_LEANBACK)
     if (isAndroidTv) {
-        prepareAndLaunchSystemVoice(
-            activeMovie = lastVoiceMovieContext,
-            chapters = activePlayerChapters,
-            srtPath = activePlayerSrtPath
-        )
+        // On Google TV Streamer / Android TV, always launch the system ACTION_RECOGNIZE_SPEECH
+        // activity on retry so the Bluetooth remote microphone wakes reliably every time.
+        voiceAudioCapture.stop()
+        voiceCaptureJob?.cancel()
+        scope.launch(Dispatchers.Main.immediate) { destroyAndroidSpeechRecognizer() }
+        _voiceAmplitude.value = 0f
+        voiceController.reset()
+        _speechFallbackNonce.update { it + 1 }
         return
     }
     startVoiceCapture(
@@ -716,6 +722,9 @@ fun HubViewModel.handleFallbackSpeechTranscript(
     if (tryExecuteLocalVoiceCommand(transcript)) {
         return
     }
+    if (tryRouteSearchOrPersonVoiceTranscript(transcript)) {
+        return
+    }
     if (!keyStore.getCredentials().hasOpenAiKey) {
         voiceController.reset()
         return
@@ -723,6 +732,26 @@ fun HubViewModel.handleFallbackSpeechTranscript(
     scope.launch {
         processVoiceTranscript(transcript, resolvedMovie)
     }
+}
+
+private fun HubViewModel.tryRouteSearchOrPersonVoiceTranscript(transcript: String): Boolean {
+    val route = _currentRoute.value
+    val routed = resolveVoiceSearchRoute(
+        transcript = transcript,
+        isOnSearchScreen = route == HubRoute.Search,
+        isInPlayer = route is HubRoute.Player,
+        hasOpenAiKey = keyStore.getCredentials().hasOpenAiKey
+    ) ?: return false
+
+    val (query, toastLabel) = routed
+    voiceController.reset()
+    _activeBrowseHeading.value = null
+    if (route != HubRoute.Search) {
+        navigateTo(HubRoute.Search)
+    }
+    submitSearch(query)
+    showToast("Searching \"$toastLabel\"")
+    return true
 }
 
 private fun HubViewModel.tryExecuteLocalVoiceCommand(transcript: String): Boolean {
@@ -1079,6 +1108,40 @@ private fun sceneSourcePriority(source: SceneSource): Int = when (source) {
     SceneSource.CHAPTER -> 0
     SceneSource.SUBTITLE -> 1
     SceneSource.ESTIMATE -> 2
+}
+
+/**
+ * Pure-Kotlin voice transcript router for Search screen & explicit actor/director filmography queries.
+ *
+ * Returns `(submitQuery, toastLabel)` when the spoken transcript should route directly through
+ * `HubViewModel.submitSearch` (and `TmdbClient.parsePersonQuery`), or `null` when it should continue
+ * to the OpenAI Smart Brain (`VoiceSessionController`).
+ */
+fun resolveVoiceSearchRoute(
+    transcript: String,
+    isOnSearchScreen: Boolean,
+    isInPlayer: Boolean,
+    hasOpenAiKey: Boolean
+): Pair<String, String>? {
+    val clean = transcript.trim()
+    if (clean.isEmpty()) return null
+    val parsedPerson = TmdbClient.parsePersonQuery(clean)
+    if (parsedPerson.isExplicitPersonIntent && !isInPlayer) {
+        val toastLabel = listOfNotNull(
+            parsedPerson.personName.takeIf { it.isNotBlank() },
+            parsedPerson.timeframeLabel
+        ).joinToString(" · ").ifBlank { clean }
+        return clean to toastLabel
+    }
+    if (isOnSearchScreen) {
+        val query = if (hasOpenAiKey && isNaturalLanguageVoiceQuery(clean)) {
+            clean
+        } else {
+            LocalVoiceCommandParser.extractSearchQuery(clean).ifEmpty { clean }
+        }
+        return query to query
+    }
+    return null
 }
 
 /**

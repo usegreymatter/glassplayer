@@ -152,6 +152,7 @@ fun HubSearchScreen(
     // Tier 2: activeChipRowFocus (Horizontal chip row: selected chip or index 0)
     // Tier 3: firstResultFocus (Poster Grid: top row idx < columns returns Up -> Tier 2)
     val searchFieldFocus = remember { FocusRequester() }
+    val voiceMicFocus = remember { FocusRequester() }
     val modeBarFocus = remember { FocusRequester() }
     val browseModeFocus = remember { FocusRequester() }
     val activeChipRowFocus = remember { FocusRequester() }
@@ -277,6 +278,21 @@ fun HubSearchScreen(
     LaunchedEffect(Unit) {
         if (state.results.isEmpty() && state.query.isEmpty()) {
             runCatching { searchFieldFocus.requestFocus() }
+        }
+    }
+
+    LaunchedEffect(state.query) {
+        if (state.query.isNotBlank()) {
+            selectedGenre = null
+            activeProvider = null
+            activeVibe = null
+            val parsedPerson = TmdbClient.parsePersonQuery(state.query)
+            if (parsedPerson.isExplicitPersonIntent) {
+                val targetType = parsedPerson.mediaTypeFilter ?: "all"
+                if (selectedType != targetType) {
+                    updateSelectedType(targetType)
+                }
+            }
         }
     }
 
@@ -487,9 +503,20 @@ fun HubSearchScreen(
                         ambientGlowColor = ambientGlowColor,
                         onClick = {
                             keyboardController?.hide()
+                            selectedGenre = null
+                            activeProvider = null
+                            activeVibe = null
+                            if (state.query.isBlank() && selectedType != "all") {
+                                updateSelectedType("all")
+                            }
                             onVoiceClick()
                         },
-                        modifier = Modifier.focusProperties { down = modeBarFocus }
+                        modifier = Modifier
+                            .focusRequester(voiceMicFocus)
+                            .focusProperties {
+                                down = modeBarFocus
+                                right = FocusRequester.Cancel
+                            }
                     )
                 }
             }
@@ -1243,6 +1270,14 @@ private fun SearchVoiceMicOrb(
 ) {
     val palette = hubThemePalette(LocalHubThemeMode.current)
     var focused by remember { mutableStateOf(false) }
+    var lastClickMs by remember { mutableStateOf(0L) }
+    val handleMicClick: () -> Unit = {
+        val now = System.currentTimeMillis()
+        if (now - lastClickMs >= 500L) {
+            lastClickMs = now
+            onClick()
+        }
+    }
     val scale by animateFloatAsState(
         targetValue = if (focused) 1.05f else 1.0f,
         animationSpec = tween(110),
@@ -1313,7 +1348,10 @@ private fun SearchVoiceMicOrb(
                 }
             )
             .onFocusChanged { focused = it.isFocused }
-            .clickable(onClick = onClick)
+            .clickable(
+                onClickLabel = "Voice Search",
+                onClick = handleMicClick
+            )
             .padding(horizontal = if (focused) 15.dp else 12.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.Center

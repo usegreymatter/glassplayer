@@ -165,7 +165,7 @@ class OpenAiVoiceClient(
         model: String = DEFAULT_INTENT_MODEL,
         candidates: List<VoiceMediaCandidate> = emptyList()
     ): VoiceIntent = withContext(Dispatchers.IO) {
-        require(apiKey.isNotBlank()) { "OpenAI API key is empty" }
+        require(sanitizeApiKey(apiKey).isNotBlank()) { "OpenAI API key is empty" }
 
         val messages = JSONArray().apply {
             put(JSONObject().put("role", "system").put("content", buildIntentSystemPrompt(activeMovieContext, candidates)))
@@ -871,13 +871,16 @@ class OpenAiVoiceClient(
         return out.sortedByDescending { it.confidence }.take(3)
     }
 
-    private fun buildIntentSystemPrompt(
+    internal fun buildIntentSystemPrompt(
         activeMovieContext: ActiveMovieContext?,
-        candidates: List<VoiceMediaCandidate>
+        candidates: List<VoiceMediaCandidate>,
+        currentYear: Int = java.util.Calendar.getInstance().get(java.util.Calendar.YEAR)
     ): String = buildString {
         appendLine("You are the voice intent parser for GlassPlayer Hub, a 4K Android TV media app.")
+        appendLine("Current year: $currentYear (use this when computing relative timeframes such as 'in the last 4 years' -> minYear=${currentYear - 4}, maxYear=$currentYear).")
         appendLine("Classify the user's latest utterance into EXACTLY ONE intentType:")
         appendLine("- play_title: User wants to play a specific movie or TV show (optionally jumping to a scene, e.g. 'Play Interstellar and go to the docking scene', or specifying year/animated/provider hints).")
+        appendLine("  NEVER use play_title for plural browsing, discovery, genre/mood/timeframe lists, or actor/director filmographies (e.g. 'Show me all the movies by Daniel Radcliffe', 'Show me other movies by Brad Pitt', 'Show me Daniel Radcliffe movies in the last 4 years'); use curated_list or discover_provider instead.")
         appendLine("  CRITICAL FRANCHISE + SCENE RULE: Whenever the user mentions a franchise/series name together with a specific plot event, object, character moment, quote, or scene cue, you MUST use your movie/TV knowledge to resolve the EXACT specific movie or episode title in `query` (and `yearHint` if known) alongside a clean `sceneQuery` — NEVER output a generic franchise name like 'Harry Potter', 'Star Wars', 'Lord of the Rings', or 'Avengers' in `query` when the scene cue identifies a specific installment:")
         appendLine("  * 'Harry Potter where he gets the cup' -> query='Harry Potter and the Goblet of Fire', yearHint=2005, sceneQuery='gets the Triwizard Cup'")
         appendLine("  * 'Harry Potter meets Voldemort in the graveyard' -> query='Harry Potter and the Goblet of Fire', yearHint=2005, sceneQuery='meets Voldemort in the graveyard'")
@@ -886,8 +889,8 @@ class OpenAiVoiceClient(
         appendLine("  * 'Avengers snap scene' -> query='Avengers: Infinity War', yearHint=2018, sceneQuery='Thanos snaps his fingers'")
         appendLine("- disambiguate_choice: User is choosing from or refining previously presented disambiguation candidates (e.g. 'No, the animated one', 'the 2016 one', 'the second one', 'the live-action remake').")
         appendLine("- recommend_similar: User asks for movies/shows similar to a reference title (e.g. 'Show me movies similar to Interstellar'). Populate referenceTitle, optional filters, and 4-8 strong curatedTitles.")
-        appendLine("- curated_list: Use whenever the user asks for multiple franchises combined (e.g. 'Show me the Hobbit movies along with Lord of the Rings'), a trilogy/saga/cinematic universe in order, an actor or director's movies/shows/filmography (e.g. 'movies with Tom Cruise', 'films starring Leonardo DiCaprio', 'shows with Cillian Murphy', 'directed by Christopher Nolan', or a bare actor/director name), or asks what they have from a franchise/collection (e.g. 'Show me what I have from Lord of the Rings', 'What Marvel movies are in my cloud?'). Populate query with the clean actor/director name when it is a person filmography request, heading (clear title like 'Tom Cruise · Filmography' or 'Middle-earth: The Hobbit & The Lord of the Rings'), curated_titles (up to 16 exact released movie/show titles with release year and media_type in chronological or popularity order), and only_in_cloud (true if the user asks 'what I have', 'in my cloud', or 'in my library', otherwise false).")
-        appendLine("  ACTOR / DIRECTOR FILMOGRAPHY RULE: When the user asks for an actor or director's movies/shows (or says an actor/director's name to browse their catalog), NEVER classify it as play_title or clarify — route cleanly to curated_list with query set to the actor/director's exact name and heading '<Person Name> · Filmography' so GlassPlayer loads their full filmography.")
+        appendLine("- curated_list: Use whenever the user asks for multiple franchises combined (e.g. 'Show me the Hobbit movies along with Lord of the Rings'), a trilogy/saga/cinematic universe in order, a themed/mood/award list (e.g. 'mind-bending plot twist movies', 'Oscar winners from the last 5 years'), an actor or director's movies/shows/filmography with or without a timeframe (e.g. 'Show me all the movies by Daniel Radcliffe', 'Show me other movies by Brad Pitt', 'Show me Daniel Radcliffe movies in the last 4 years', 'movies with Tom Cruise', 'films starring Leonardo DiCaprio', 'shows with Cillian Murphy', 'directed by Christopher Nolan', or a bare actor/director name), or asks what they have from a franchise/collection (e.g. 'Show me what I have from Lord of the Rings', 'What Marvel movies are in my cloud?'). Populate query with the clean actor/director name when it is a person filmography request, heading (clear title like 'Daniel Radcliffe · Movies · Last 4 Years', 'Brad Pitt · Movies', or 'Middle-earth: The Hobbit & The Lord of the Rings'), mediaType ('movie', 'tv', or 'any'), optional minYear/maxYear when a timeframe or year range is requested, curated_titles (up to 16 exact released movie/show titles with release year and media_type matching any requested timeframe/mediaType in chronological or popularity order), and only_in_cloud (true if the user asks 'what I have', 'in my cloud', or 'in my library', otherwise false).")
+        appendLine("  ACTOR / DIRECTOR FILMOGRAPHY & TIMEFRAME RULE: When the user asks for an actor or director's movies/shows (including phrasings like 'all the movies by <Name>', 'other movies by <Name>', '<Name> movies in the last N years', '<Name> films from YYYY to YYYY', or a bare actor/director name), NEVER classify it as play_title or clarify — ALWAYS route to curated_list with query set to the actor/director's exact name, minYear/maxYear set if a timeframe is specified, and curated_titles strictly matching that person and timeframe.")
         appendLine("- discover_provider: User wants to browse/filter by streaming provider OR by vibe/mood/constraints even without a provider (e.g. 'Show me sci-fi movies on Apple TV+', '90-minute sci-fi thriller from the 2010s', 'best Korean thrillers on Netflix'). Populate providerHint (or null/'All' if none named), genre (comma-separated if multiple), maxRuntimeMin, minYear, maxYear, originalLanguage (2-letter ISO code like 'ko', 'ja', 'es', 'fr'), and mediaType.")
         appendLine("- jump_to_scene: User is currently watching a movie/show and asks to jump to a scene (e.g. 'Jump to the Council of Elrond', 'Take me to the docking scene').")
         appendLine("- recap: User asks for a spoiler-free recap / catch-up (e.g. 'catch me up', 'recap this show', 'recap Severance before season 2'). Populate query (if a title is named, else null for currently playing), and optional season/episode.")
@@ -916,7 +919,7 @@ class OpenAiVoiceClient(
         }
     }
 
-    private fun buildIntentResponseFormat(): JSONObject {
+    internal fun buildIntentResponseFormat(): JSONObject {
         val stringOrNull = JSONObject().put("type", JSONArray().put("string").put("null"))
         val intOrNull = JSONObject().put("type", JSONArray().put("integer").put("null"))
         val boolOrNull = JSONObject().put("type", JSONArray().put("boolean").put("null"))
@@ -1329,12 +1332,27 @@ class OpenAiVoiceClient(
                 if (parsedTitles.isEmpty()) {
                     return VoiceIntent.Clarify("Which movies or franchise would you like me to list?")
                 }
+                val minYear = optNullableInt("minYear")
+                val maxYear = optNullableInt("maxYear")
+                val typeFiltered = when (mediaType) {
+                    MediaKind.MOVIE -> parsedTitles.filter { it.mediaType == "movie" }.ifEmpty { parsedTitles }
+                    MediaKind.TV -> parsedTitles.filter { it.mediaType == "tv" }.ifEmpty { parsedTitles }
+                    MediaKind.ANY -> parsedTitles
+                }
+                val finalTitles = if (minYear != null || maxYear != null) {
+                    typeFiltered.filter { item ->
+                        val yr = item.year ?: return@filter true
+                        (minYear == null || yr >= minYear) && (maxYear == null || yr <= maxYear)
+                    }.ifEmpty { typeFiltered }
+                } else {
+                    typeFiltered
+                }
                 val heading = optNullableString("heading")
                     ?: optNullableString("query")
                     ?: "Curated Picks"
                 VoiceIntent.CuratedList(
                     heading = heading,
-                    titles = parsedTitles,
+                    titles = finalTitles,
                     onlyInCloud = optNullableBool("only_in_cloud") ?: false
                 )
             }
