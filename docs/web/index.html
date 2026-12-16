@@ -1,0 +1,188 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="GlassPlayer">
+  <meta name="theme-color" content="#06070b">
+  <title>GlassPlayer Web — iPad &amp; Browser</title>
+  <link rel="manifest" href="./manifest.json">
+  <link rel="apple-touch-icon" href="./icon.svg">
+  <link rel="icon" type="image/svg+xml" href="./icon.svg">
+  <link rel="stylesheet" href="./styles.css">
+</head>
+<body>
+  <nav class="topbar" aria-label="Main navigation">
+    <div class="brand-dot">
+      <img src="./icon.svg" alt="GlassPlayer">
+      <span>GlassPlayer</span>
+    </div>
+    <button type="button" class="nav-pill active" data-tab="home">Home</button>
+    <button type="button" class="nav-pill" data-tab="search">Search</button>
+    <button type="button" class="nav-pill" data-tab="library">Library</button>
+    <button type="button" class="nav-pill" id="btn_settings">Setup<span class="badge-dot hidden" id="setup_dot"></span></button>
+  </nav>
+
+  <!-- HOME TAB -->
+  <main id="tab_home" class="page">
+    <section class="hero" id="hero">
+      <div class="hero-bg" id="hero_bg"></div>
+      <div class="hero-scrim"></div>
+      <div class="hero-content">
+        <div class="hero-eyebrow" id="hero_eyebrow">Featured</div>
+        <h1 class="hero-title" id="hero_title">GlassPlayer</h1>
+        <p class="hero-overview" id="hero_overview">Loading trending movies &amp; shows…</p>
+        <div class="hero-actions">
+          <button type="button" class="btn primary" id="hero_play">▶ Watch Now</button>
+          <button type="button" class="btn ghost" id="hero_watchlist">+ Library</button>
+        </div>
+      </div>
+    </section>
+
+    <div class="setup-banner hidden" id="setup_banner">
+      <p><strong>iPad 60-Second Setup:</strong> Paste your Addon Link in Setup and pick <strong>Outplayer</strong> or <strong>VLC</strong> (free on the App Store) to watch in 4K HDR.</p>
+      <button type="button" class="btn primary small" id="btn_banner_setup">Open Setup</button>
+    </div>
+
+    <section class="section hidden" id="sec_continue">
+      <div class="section-header">
+        <h2 class="section-title">Continue Watching</h2>
+        <button type="button" class="btn ghost small" id="btn_clear_history">Clear</button>
+      </div>
+      <div class="poster-row" id="row_continue"></div>
+    </section>
+
+    <section class="section">
+      <div class="section-header">
+        <h2 class="section-title">Trending Movies</h2>
+        <span class="section-sub">4K HDR Ready</span>
+      </div>
+      <div class="poster-row" id="row_movies"></div>
+    </section>
+
+    <section class="section">
+      <div class="section-header">
+        <h2 class="section-title">Trending TV Shows</h2>
+        <span class="section-sub">Series</span>
+      </div>
+      <div class="poster-row" id="row_series"></div>
+    </section>
+
+    <section class="section">
+      <div class="section-header">
+        <h2 class="section-title">Top Rated Movies</h2>
+      </div>
+      <div class="poster-row" id="row_top_movies"></div>
+    </section>
+
+    <section class="section">
+      <div class="section-header">
+        <h2 class="section-title">Top Rated Shows</h2>
+      </div>
+      <div class="poster-row" id="row_top_series"></div>
+    </section>
+  </main>
+
+  <!-- SEARCH TAB -->
+  <main id="tab_search" class="page hidden">
+    <div class="search-stage">
+      <form class="search-bar" id="search_form">
+        <span>🔍</span>
+        <input type="search" id="search_input" placeholder="Search movies or TV shows…" autocomplete="off">
+        <button type="button" class="btn ghost small hidden" id="btn_search_clear">✕ Clear</button>
+        <button type="submit" class="btn primary small">Search</button>
+      </form>
+      <div class="chip-row" id="search_type_chips">
+        <button type="button" class="chip active" data-stype="all">All</button>
+        <button type="button" class="chip" data-stype="movie">Movies</button>
+        <button type="button" class="chip" data-stype="series">TV Shows</button>
+      </div>
+      <div id="search_status" class="section-sub" style="margin-bottom:14px;"></div>
+      <div class="poster-grid" id="search_results"></div>
+    </div>
+  </main>
+
+  <!-- LIBRARY TAB -->
+  <main id="tab_library" class="page hidden">
+    <div class="search-stage">
+      <div class="section-header">
+        <h2 class="section-title">My Library</h2>
+        <span class="section-sub">Saved locally on this device</span>
+      </div>
+      <div class="poster-grid" id="library_grid"></div>
+      <div class="empty-state hidden" id="library_empty">No saved titles yet. Tap <strong>+ Library</strong> on any movie or show to bookmark it.</div>
+    </div>
+  </main>
+
+  <!-- DETAIL MODAL -->
+  <div class="modal-backdrop hidden" id="detail_modal" role="dialog" aria-modal="true">
+    <div class="modal-sheet">
+      <button type="button" class="modal-close" id="detail_close" aria-label="Close">✕</button>
+      <div class="detail-hero" id="detail_hero">
+        <div class="detail-hero-inner">
+          <h2 class="detail-title" id="detail_title"></h2>
+          <div class="detail-meta" id="detail_meta"></div>
+        </div>
+      </div>
+      <div class="detail-body">
+        <p class="detail-overview" id="detail_overview"></p>
+        <div class="hero-actions">
+          <button type="button" class="btn primary" id="detail_quick_play">▶ Play Best Stream</button>
+          <button type="button" class="btn ghost" id="detail_watchlist">+ Library</button>
+        </div>
+        <div class="episode-controls hidden" id="episode_controls">
+          <select id="season_select" class="select-pill" aria-label="Season"></select>
+          <select id="episode_select" class="select-pill" aria-label="Episode"></select>
+        </div>
+        <div id="streams_status" class="section-sub" style="margin-top:18px;"></div>
+        <div class="stream-list" id="stream_list"></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- SETTINGS MODAL -->
+  <div class="modal-backdrop hidden" id="settings_modal" role="dialog" aria-modal="true">
+    <div class="modal-sheet">
+      <button type="button" class="modal-close" id="settings_close" aria-label="Close">✕</button>
+      <div class="settings-body">
+        <h2>GlassPlayer Web Setup</h2>
+        <p class="sub">100% private &amp; local — your addon links stay only in this device's browser storage and are never sent to any GlassPlayer server.</p>
+
+        <div class="field">
+          <label>1. Choose Your iPad / Device Player</label>
+          <div class="player-grid" id="player_grid">
+            <button type="button" class="player-opt" data-player="outplayer">Outplayer (Free)</button>
+            <button type="button" class="player-opt" data-player="vlc">VLC (Free)</button>
+            <button type="button" class="player-opt" data-player="infuse">Infuse</button>
+            <button type="button" class="player-opt" data-player="copy">Copy Link</button>
+          </div>
+          <div class="field-hint">Safari on iPad can't play 4K HDR MKV files inside a tab. Pick <strong>Outplayer</strong> or <strong>VLC</strong> (free on the App Store) for 1-tap full-quality playback.</div>
+        </div>
+
+        <div class="field">
+          <label for="cfg_addons">2. Addon Links (Stremio-compatible URLs, one per line)</label>
+          <textarea id="cfg_addons" placeholder="https://your-addon.example.com/manifest.json"></textarea>
+          <div class="field-hint">Paste your configured addon URL(s) (with Real-Debrid / TorBox already configured inside the addon). GlassPlayer queries all of them in parallel.</div>
+        </div>
+
+        <div class="hero-actions">
+          <button type="button" class="btn primary" id="btn_save_settings">Save Setup</button>
+          <button type="button" class="btn ghost" id="btn_close_settings">Done</button>
+        </div>
+
+        <div class="guide-box">
+          <strong>Install on iPad like an app (10 seconds):</strong><br>
+          1. Install <strong>Outplayer</strong> or <strong>VLC</strong> from the iPad App Store.<br>
+          2. Paste your Addon Link above and tap <strong>Save Setup</strong>.<br>
+          3. In Safari, tap the <strong>Share</strong> icon → <strong>Add to Home Screen</strong>.
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div class="toast" id="toast"></div>
+  <script src="./app.js"></script>
+</body>
+</html>
