@@ -6,6 +6,7 @@ import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 import okhttp3.FormBody
 import okhttp3.OkHttpClient
@@ -92,6 +93,15 @@ class RealDebridClient(
         existingTorrentsCache = null
         synchronized(torrentsCache) {
             torrentsCache.clear()
+        }
+    }
+
+    override fun invalidateResolvedLink(downloadUrl: String) {
+        synchronized(resolvedStreamCache) {
+            resolvedStreamCache.values.removeAll { it.unrestrictedLink.downloadUrl == downloadUrl }
+        }
+        synchronized(unrestrictLinkCache) {
+            unrestrictLinkCache.values.removeAll { it.link.downloadUrl == downloadUrl }
         }
     }
 
@@ -506,6 +516,8 @@ class RealDebridClient(
         val candidates = rankedStreams.take(maxAttempts.coerceAtLeast(1))
 
         for ((index, ranked) in candidates.withIndex()) {
+
+            ensureActive() // Stop here if the caller timed out or cancelled during a blocking call
             val stream = ranked.stream
             if (!stream.directUrl.isNullOrBlank() && !StreamRanker.isExplicitlyUncachedProxy(stream)) {
                 when (val probe = DirectStreamProber.probeDirectStream(stream.directUrl)) {
@@ -662,7 +674,9 @@ class RealDebridClient(
                 addedTorrentId?.let { id ->
                     withContext(NonCancellable + Dispatchers.IO) { deleteTorrent(id) }
                 }
-                if (e.isSingleIpError || e.httpCode == 401 || e.errorCode == 8 || e.httpCode == 429 || e.errorCode == 34) {
+                if (e.isSingleIpError || e.httpCode == 401 || e.errorCode == 8 || e.httpCode == 429 || e.errorCode == 34 ||
+                    isProviderOutage(e.httpCode, e.errorCode)
+                ) {
                     throw e
                 }
                 lastFailure = e.userMessage
@@ -670,6 +684,8 @@ class RealDebridClient(
                 addedTorrentId?.let { id ->
                     withContext(NonCancellable + Dispatchers.IO) { deleteTorrent(id) }
                 }
+                // Network failure: let the router fail over instead of retrying every candidate
+                if (t is IOException) throw t
                 lastFailure = t.message ?: "Failed to resolve stream ${index + 1}."
             }
         }

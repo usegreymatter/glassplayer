@@ -3,6 +3,7 @@ package com.glassplayer.tv.hub.data
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 import okhttp3.FormBody
 import okhttp3.OkHttpClient
@@ -81,6 +82,8 @@ class PremiumizeClient(
         var lastFailure = "No cached Premiumize stream found."
 
         for ((index, ranked) in candidates.withIndex()) {
+
+            ensureActive() // Stop here if the caller timed out or cancelled during a blocking call
             val stream = ranked.stream
             if (!stream.directUrl.isNullOrBlank() && stream.infoHash.isBlank()) {
                 if (StreamRanker.isExplicitlyUncachedProxy(stream)) {
@@ -353,6 +356,12 @@ class PremiumizeClient(
             // Best-effort cleanup
         }
         Unit
+    }
+
+    override fun invalidateResolvedLink(downloadUrl: String) {
+        synchronized(resolvedStreamCache) {
+            resolvedStreamCache.values.removeAll { it.link.downloadUrl == downloadUrl }
+        }
     }
 
     override fun clearAllCaches() {

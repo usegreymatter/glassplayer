@@ -245,7 +245,8 @@ data class RdUnrestrictedLink(
 data class ResolvedStreamResult(
     val rankedStream: RankedStream,
     val unrestrictedLink: RdUnrestrictedLink,
-    val torrentId: String? = null
+    val torrentId: String? = null,
+    val providerName: String? = null
 )
 
 data class SubtitleCandidate(

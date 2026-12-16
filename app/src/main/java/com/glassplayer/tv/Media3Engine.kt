@@ -318,7 +318,7 @@ class Media3Engine(
                     }
                 }
                 Player.STATE_READY -> {
-                    _state.update { it.copy(isBuffering = false, errorMessage = null) }
+                    _state.update { it.copy(isBuffering = false, errorMessage = null, errorCode = null) }
                     if (!firstReady) {
                         firstReady = true
                         val ttffMs = (SystemClock.elapsedRealtime() - engineCreatedElapsedMs).coerceAtLeast(0L)
@@ -406,7 +406,7 @@ class Media3Engine(
                 }
                 isEngineLimitation(error.errorCode) -> triggerFallback("${error.errorCodeName}")
                 else -> _state.update {
-                    it.copy(isBuffering = false, errorMessage = "Stream error (${error.errorCodeName.removePrefix("ERROR_CODE_")}) — press Back")
+                    it.copy(isBuffering = false, errorCode = error.errorCode, errorMessage = "Stream error (${error.errorCodeName.removePrefix("ERROR_CODE_")}) — press Back")
                 }
             }
         }

@@ -38,5 +38,8 @@ interface DebridProvider {
 
     suspend fun deleteTorrent(torrentId: String)
 
+    /** Forgets any cached resolution that produced [downloadUrl], e.g. after the player found it dead. */
+    fun invalidateResolvedLink(downloadUrl: String) = Unit
+
     fun clearAllCaches()
 }

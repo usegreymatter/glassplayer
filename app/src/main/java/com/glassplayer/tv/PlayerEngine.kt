@@ -100,7 +100,9 @@ data class MediaRequest(
     val mimeType: String? = null,
     val externalSubtitles: List<String> = emptyList(),
     val externalAudioUrl: String? = null,
-    val externalAudioLabel: String? = null
+    val externalAudioLabel: String? = null,
+    /** Bumped on an automatic retry so an identical URL still counts as a new request. */
+    val retryAttempt: Int = 0
 )
 
 data class MediaTrack(
@@ -437,6 +439,8 @@ data class PlayerUiState(
     val chapters: List<MediaChapter> = emptyList(),
     val chapterPositions: List<Double> = emptyList(),
     val errorMessage: String? = null,
+    /** Player error code behind [errorMessage], when the engine reports one (Media3 only). */
+    val errorCode: Int? = null,
     val hasEnded: Boolean = false,
     val videoWidth: Int = 0,
     val videoHeight: Int = 0,

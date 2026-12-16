@@ -988,6 +988,7 @@ fun HubViewModel.switchPlaybackSource(
                 ),
                 startPosMs = livePositionMs,
                 activeSourceId = source.id,
+                resolvedProvider = resolved.providerName,
                 initialPlaybackSpeed = liveHandoff?.playbackSpeed ?: currentSession.initialPlaybackSpeed,
                 initialSubDelaySec = liveHandoff?.subDelaySec ?: currentSession.initialSubDelaySec
             )
@@ -1082,6 +1083,7 @@ internal fun HubViewModel.onSuspectedPlaceholderClipImpl(streamUrl: String, dura
                     ),
                     startPosMs = currentSession.startPosMs.coerceAtLeast(0L),
                     activeSourceId = candidateId,
+                    resolvedProvider = resolved.providerName,
                     initialPlaybackSpeed = liveHandoff?.playbackSpeed ?: currentSession.initialPlaybackSpeed,
                     initialSubDelaySec = liveHandoff?.subDelaySec ?: currentSession.initialSubDelaySec
                 )
@@ -1095,6 +1097,67 @@ internal fun HubViewModel.onSuspectedPlaceholderClipImpl(streamUrl: String, dura
             }
         }
         showToast(lastError?.message ?: "Could not switch to another cached source")
+    }
+}
+
+/**
+ * The player lost the stream to a network error: forget the cached link and re-resolve once,
+ * preferring a different provider, then resume where playback stopped.
+ */
+internal fun HubViewModel.onPlaybackNetworkErrorImpl(streamUrl: String, errorCode: Int, positionMs: Long) {
+    val currentSession = (_currentRoute.value as? HubRoute.Player)?.session ?: return
+    if (currentSession.request.url != streamUrl) return
+    val plan = planNetworkRetry(
+        errorCode = errorCode,
+        alreadyRetried = networkRetryUsed,
+        failedProvider = currentSession.resolvedProvider,
+        configuredProviders = multiDebridRouter.activeProviderNames()
+    ) ?: return
+    // The active source goes first so a healthy provider serves the same version
+    val candidates = currentSession.rankedCandidates
+        .sortedByDescending { rankedSourceId(it) == currentSession.activeSourceId }
+    if (candidates.isEmpty()) return
+
+    networkRetryUsed = true
+    activeDebridProvider.invalidateResolvedLink(streamUrl)
+    FlightRecorder.stream("network_retry", "code=$errorCode skip=${plan.skipProvider}", FlightRecorder.Level.WARN)
+    resolveJob?.cancel()
+    resolveJob = scope.launch {
+        showToast("Connection lost — reconnecting…", 4_000L)
+        try {
+            val provider = if (activeDebridProvider === multiDebridRouter) {
+                multiDebridRouter.excluding(plan.skipProvider)
+            } else {
+                activeDebridProvider
+            }
+            val resolved = resolveWithDeadline {
+                provider.resolveBestCachedStream(
+                    rankedStreams = candidates,
+                    maxAttempts = INTERACTIVE_MAX_ATTEMPTS,
+                    season = currentSession.season,
+                    episode = currentSession.episode
+                )
+            }
+            if ((_currentRoute.value as? HubRoute.Player)?.session != currentSession) return@launch
+            navigateTo(
+                HubRoute.Player(
+                    currentSession.copy(
+                        request = currentSession.request.copy(
+                            url = resolved.unrestrictedLink.downloadUrl,
+                            mimeType = resolved.unrestrictedLink.mimeType,
+                            retryAttempt = currentSession.request.retryAttempt + 1
+                        ),
+                        startPosMs = positionMs.takeIf { it > 0L } ?: currentSession.startPosMs,
+                        activeSourceId = rankedSourceId(resolved.rankedStream),
+                        resolvedProvider = resolved.providerName
+                    )
+                )
+            )
+        } catch (ce: CancellationException) {
+            throw ce
+        } catch (e: Exception) {
+            showToast(e.message ?: "Could not reconnect to this stream")
+        }
     }
 }
 
@@ -1390,44 +1453,50 @@ internal suspend fun HubViewModel.resolveAndLaunch(
                 topHash != null &&
                 warmedStreamTopHash == topHash &&
                 (System.currentTimeMillis() - warmedStreamStartedAtMs) < WARMED_STREAM_TTL_MS
-            val reused = if (canReuseWarm) {
+            val reusable = if (canReuseWarm) {
                 inFlightWarmResolve = null
                 warmedStreamKey = null
                 warmedStreamTopHash = null
                 warmedStreamStartedAtMs = 0L
-                runCatching { warmDeferred.await() }
-                    .onFailure { if (it is CancellationException) throw it }
-                    .getOrNull()
+                warmDeferred
             } else {
                 null
             }
-            reused ?: try {
-                activeDebridProvider.resolveBestCachedStream(
-                    rankedStreams = candidates,
-                    season = season,
-                    episode = episode,
-                    onProgress = { status ->
-                        _detailState.update { it.copy(resolvingStatus = status) }
+            resolveWithDeadline {
+                val reused = reusable?.let { warm ->
+                    runCatching { warm.await() }
+                        .onFailure { if (it is CancellationException) throw it }
+                        .getOrNull()
+                }
+                reused ?: try {
+                    activeDebridProvider.resolveBestCachedStream(
+                        rankedStreams = candidates,
+                        maxAttempts = INTERACTIVE_MAX_ATTEMPTS,
+                        season = season,
+                        episode = episode,
+                        onProgress = { status ->
+                            _detailState.update { it.copy(resolvingStatus = status) }
+                        }
+                    )
+                } catch (ce: CancellationException) {
+                    throw ce
+                } catch (resolveErr: Exception) {
+                    tryResolveFromDebridCloudFallback(meta, season, episode)?.also {
+                        FlightRecorder.stream(
+                            "cloud_fallback_used",
+                            "title=${meta.title.take(36)} candidates=${candidates.size}",
+                            FlightRecorder.Level.WARN
+                        )
+                        showToast("Playing ready copy from your Debrid Cloud")
+                    } ?: run {
+                        FlightRecorder.error(
+                            FlightRecorder.Category.STREAM,
+                            "resolve_failed",
+                            "title=${meta.title.take(36)} candidates=${candidates.size}",
+                            resolveErr
+                        )
+                        throw resolveErr
                     }
-                )
-            } catch (ce: CancellationException) {
-                throw ce
-            } catch (resolveErr: Exception) {
-                tryResolveFromDebridCloudFallback(meta, season, episode)?.also {
-                    FlightRecorder.stream(
-                        "cloud_fallback_used",
-                        "title=${meta.title.take(36)} candidates=${candidates.size}",
-                        FlightRecorder.Level.WARN
-                    )
-                    showToast("Playing ready copy from your Debrid Cloud")
-                } ?: run {
-                    FlightRecorder.error(
-                        FlightRecorder.Category.STREAM,
-                        "resolve_failed",
-                        "title=${meta.title.take(36)} candidates=${candidates.size}",
-                        resolveErr
-                    )
-                    throw resolveErr
                 }
             }
         }
@@ -1501,6 +1570,7 @@ internal suspend fun HubViewModel.resolveAndLaunch(
     placeholderAutoSkipCount = 0
     triedPlaceholderSourceIds.clear()
     triedPlaceholderSourceIds.add(activeSourceId)
+    networkRetryUsed = false
 
     val externalSubs = subFile?.takeIf { it.exists() }?.let { listOf(Uri.fromFile(it).toString()) }.orEmpty()
     activePlayerSrtPath = subFile?.absolutePath
@@ -1535,7 +1605,8 @@ internal suspend fun HubViewModel.resolveAndLaunch(
         castMembers = xRayCast,
         preferredShowAudioLang = showTrackPref?.audioLang,
         preferredShowSubLang = showTrackPref?.subtitleLang,
-        preferredShowSubsOff = showTrackPref?.subtitlesOff ?: false
+        preferredShowSubsOff = showTrackPref?.subtitlesOff ?: false,
+        resolvedProvider = resolved.providerName
     )
 
     // Non-blocking IntroDB fetch in background (0ms startup delay)

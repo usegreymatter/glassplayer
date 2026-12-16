@@ -21,7 +21,7 @@ import java.util.concurrent.atomic.AtomicInteger
 
 class V51DedupAndCreditsTest {
 
-    private class FakeRdStore(
+    internal class FakeRdStore(
         private var creds: HubCredentials = HubCredentials(rdAccessToken = "test-rd-token")
     ) : CredentialStore {
         override fun getCredentials(): HubCredentials = creds

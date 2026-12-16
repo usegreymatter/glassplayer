@@ -96,9 +96,9 @@ object DirectStreamProber {
 
     fun parseTotalLengthBytes(contentRange: String?, contentLength: Long): Long? {
         if (!contentRange.isNullOrBlank()) {
+            // On a ranged reply Content-Length is the slice (1 byte), so an unknown total ("/*") stays unknown
             val match = CONTENT_RANGE_TOTAL_REGEX.find(contentRange)
-            val total = match?.groupValues?.getOrNull(1)?.toLongOrNull()
-            if (total != null && total > 0L) return total
+            return match?.groupValues?.getOrNull(1)?.toLongOrNull()?.takeIf { it > 0L }
         }
         return contentLength.takeIf { it > 0L }
     }
@@ -155,7 +155,9 @@ object DirectStreamProber {
                     }
                     ProbeResult.UncachedPlaceholder(reason)
                 } else {
-                    ProbeResult.Ready(url)
+                    // Hand the player the redirect target so the proxy is not resolved a second time.
+                    // Without a redirect keep the original string, untouched by URL re-encoding.
+                    ProbeResult.Ready(if (resp.priorResponse == null) url else finalUrl)
                 }
             }
         } catch (_: Throwable) {

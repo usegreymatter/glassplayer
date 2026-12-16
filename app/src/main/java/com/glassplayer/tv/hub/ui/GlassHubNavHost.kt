@@ -229,7 +229,8 @@ data class PlayerSuperpowersBindings(
     val preferredSubtitleLang: String,
     val onLivePlayerBridgeChanged: (LivePlayerBridge?) -> Unit,
     val onSearchOnlineSubtitlesForLang: (langCode: String) -> Unit = {},
-    val onUpNextVisible: () -> Unit = {}
+    val onUpNextVisible: () -> Unit = {},
+    val onPlaybackNetworkError: (streamUrl: String, errorCode: Int, positionMs: Long) -> Unit = { _, _, _ -> }
 )
 
 /**
@@ -1051,7 +1052,8 @@ private fun PlayerRouteHost(
                 },
                 onUpNextVisible = {
                     viewModel.warmUpNextEpisodeStream(current.session)
-                }
+                },
+                onPlaybackNetworkError = viewModel::onPlaybackNetworkError
             ),
             { viewModel.navigateBack() }
         )

@@ -3,6 +3,7 @@ package com.glassplayer.tv.hub.data
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 import okhttp3.FormBody
 import okhttp3.OkHttpClient
@@ -69,6 +70,8 @@ class AllDebridClient(
         var lastFailure = "No cached AllDebrid stream found."
 
         for ((index, ranked) in candidates.withIndex()) {
+
+            ensureActive() // Stop here if the caller timed out or cancelled during a blocking call
             val stream = ranked.stream
             if (!stream.directUrl.isNullOrBlank() && stream.infoHash.isBlank()) {
                 if (StreamRanker.isExplicitlyUncachedProxy(stream)) {
@@ -133,7 +136,7 @@ class AllDebridClient(
                     continue
                 }
 
-                val linkItems = parseMagnetLinks(statusObj.optJSONArray("links"))
+                val linkItems = magnetLinkItems(apiKey, statusObj, uploaded.id)
                 if (linkItems.isEmpty()) {
                     lastFailure = "AllDebrid stream ${index + 1} returned no links."
                     deleteTorrent(uploaded.id)
@@ -168,7 +171,7 @@ class AllDebridClient(
                 uploadedMagnetId?.let { id ->
                     withContext(NonCancellable + Dispatchers.IO) { deleteTorrent(id) }
                 }
-                if (e.httpCode == 401 || e.httpCode == 429 || e.isSingleIpViolation) {
+                if (e.httpCode == 401 || e.httpCode == 429 || e.isSingleIpViolation || isProviderOutage(e.httpCode)) {
                     throw e
                 }
                 lastFailure = e.message ?: "AllDebrid failed to resolve stream ${index + 1}."
@@ -176,6 +179,8 @@ class AllDebridClient(
                 uploadedMagnetId?.let { id ->
                     withContext(NonCancellable + Dispatchers.IO) { deleteTorrent(id) }
                 }
+                // Network failure: let the router fail over instead of retrying every candidate
+                if (t is IOException) throw t
                 lastFailure = t.message ?: "AllDebrid failed to resolve stream ${index + 1}."
             }
         }
@@ -211,8 +216,7 @@ class AllDebridClient(
         forceRefresh: Boolean
     ): List<RdTorrent> = withContext(Dispatchers.IO) {
         val apiKey = currentApiKey() ?: return@withContext emptyList()
-        val url = buildUrl("/magnet/status")
-        val json = executeJsonRequest("GET", url, apiKey)
+        val json = executeJsonRequest("POST", statusUrl(), apiKey)
         val data = json.optJSONObject("data") ?: return@withContext emptyList()
         val magnetsArr = data.optJSONArray("magnets") ?: return@withContext emptyList()
         val all = buildList(magnetsArr.length()) {
@@ -223,7 +227,24 @@ class AllDebridClient(
         }
         val safeLimit = limit.coerceIn(1, 100)
         val fromIdx = ((page - 1).coerceAtLeast(0)) * safeLimit
-        if (fromIdx >= all.size) emptyList() else all.subList(fromIdx, (fromIdx + safeLimit).coerceAtMost(all.size))
+        if (fromIdx >= all.size) return@withContext emptyList()
+        attachFiles(apiKey, all.subList(fromIdx, (fromIdx + safeLimit).coerceAtMost(all.size)))
+    }
+
+    /** v4.1 status lists carry no links; fetch them for the ready magnets of one page in a single call. */
+    private fun attachFiles(apiKey: String, page: List<RdTorrent>): List<RdTorrent> {
+        val missing = page.filter { it.status == "downloaded" && it.links.isEmpty() }.map { it.id }
+        if (missing.isEmpty()) return page
+        val filesById = try {
+            fetchMagnetFiles(apiKey, missing)
+        } catch (ce: CancellationException) {
+            throw ce
+        } catch (_: Exception) {
+            return page // The library still lists; details fetch the files again on demand
+        }
+        return page.map { torrent ->
+            filesById[torrent.id]?.let { torrent.withFiles(it) } ?: torrent
+        }
     }
 
     override suspend fun getTorrentDetails(torrentId: String): Result<RdTorrentDetails> = withContext(Dispatchers.IO) {
@@ -235,7 +256,7 @@ class AllDebridClient(
             }
             val obj = getMagnetStatusObject(apiKey, cleanId)
             val torrent = parseMagnetToTorrent(obj)
-            val linkItems = parseMagnetLinks(obj.optJSONArray("links"))
+            val linkItems = magnetLinkItems(apiKey, obj, cleanId)
             val videoItems = linkItems.filter { isVideoPath(it.filename) }.ifEmpty { linkItems }
             val files = videoItems.mapIndexed { idx, item ->
                 RdTorrentFile(
@@ -294,6 +315,12 @@ class AllDebridClient(
         Unit
     }
 
+    override fun invalidateResolvedLink(downloadUrl: String) {
+        synchronized(resolvedStreamCache) {
+            resolvedStreamCache.values.removeAll { it.link.downloadUrl == downloadUrl }
+        }
+    }
+
     override fun clearAllCaches() {
         synchronized(resolvedStreamCache) {
             resolvedStreamCache.clear()
@@ -314,7 +341,7 @@ class AllDebridClient(
             method = "POST",
             url = url,
             apiKey = apiKey,
-            formBody = mapOf("magnets[]" to magnetUri)
+            formBody = listOf("magnets[]" to magnetUri)
         )
         val data = json.optJSONObject("data")
             ?: throw DebridException(502, false, "AllDebrid magnet/upload returned no data.")
@@ -339,29 +366,65 @@ class AllDebridClient(
         )
     }
 
+    private fun statusUrl(): String {
+        // magnet/status moved to /v4.1; every other endpoint used here is still /v4
+        val base = if (cleanBaseUrl.endsWith("/v4")) "$cleanBaseUrl.1" else cleanBaseUrl
+        return buildUrl("/magnet/status", base = base)
+    }
+
     private fun getMagnetStatusObject(apiKey: String, magnetId: String): JSONObject {
-        val url = buildUrl("/magnet/status", listOf("id" to magnetId))
-        val json = executeJsonRequest("GET", url, apiKey)
+        val json = executeJsonRequest("POST", statusUrl(), apiKey, formBody = listOf("id" to magnetId))
         val data = json.optJSONObject("data")
             ?: throw DebridException(502, false, "AllDebrid magnet/status returned no data.")
-        val rawMagnets = data.opt("magnets")
-        return when (rawMagnets) {
-            is JSONObject -> rawMagnets
-            is JSONArray -> {
-                var matched: JSONObject? = null
-                for (i in 0 until rawMagnets.length()) {
-                    val obj = rawMagnets.optJSONObject(i) ?: continue
-                    if (obj.opt("id")?.toString() == magnetId) {
-                        matched = obj
-                        break
-                    }
-                }
-                matched ?: rawMagnets.optJSONObject(0)
-                    ?: throw DebridException(404, false, "AllDebrid magnet $magnetId not found.")
+        // Only ever return the requested magnet: any other entry would play the wrong title
+        val matched = when (val rawMagnets = data.opt("magnets")) {
+            is JSONObject -> rawMagnets.takeIf { !it.has("id") || it.opt("id")?.toString() == magnetId }
+            is JSONArray -> (0 until rawMagnets.length())
+                .mapNotNull { rawMagnets.optJSONObject(it) }
+                .firstOrNull { it.opt("id")?.toString() == magnetId }
+            else -> null
+        }
+        return matched ?: throw DebridException(404, false, "AllDebrid magnet $magnetId not found.")
+    }
+
+    /** Links for one magnet: inline on the status object if present, else from magnet/files. */
+    private fun magnetLinkItems(apiKey: String, statusObj: JSONObject, magnetId: String): List<MagnetLinkItem> =
+        parseFileTree(statusObj.optJSONArray("files"))
+            .ifEmpty { parseMagnetLinks(statusObj.optJSONArray("links")) }
+            .ifEmpty { fetchMagnetFiles(apiKey, listOf(magnetId))[magnetId].orEmpty() }
+
+    private fun fetchMagnetFiles(apiKey: String, magnetIds: List<String>): Map<String, List<MagnetLinkItem>> {
+        val json = executeJsonRequest(
+            method = "POST",
+            url = buildUrl("/magnet/files"),
+            apiKey = apiKey,
+            formBody = magnetIds.map { "id[]" to it }
+        )
+        val magnets = json.optJSONObject("data")?.optJSONArray("magnets") ?: return emptyMap()
+        return (0 until magnets.length())
+            .mapNotNull { magnets.optJSONObject(it) }
+            .associate { it.opt("id")?.toString().orEmpty() to parseFileTree(it.optJSONArray("files")) }
+    }
+
+    /** Flattens AllDebrid's file tree: files are `{n, s, l}`, folders `{n, e: [...]}`. */
+    private fun parseFileTree(nodes: JSONArray?): List<MagnetLinkItem> {
+        if (nodes == null) return emptyList()
+        return (0 until nodes.length()).mapNotNull { nodes.optJSONObject(it) }.flatMap { node ->
+            val link = node.optString("l").trim()
+            if (link.isEmpty()) {
+                parseFileTree(node.optJSONArray("e"))
+            } else {
+                listOf(MagnetLinkItem(filename = node.optString("n"), size = node.optLong("s", 0L), link = link))
             }
-            else -> throw DebridException(404, false, "AllDebrid magnet $magnetId not found.")
         }
     }
+
+    private fun RdTorrent.withFiles(items: List<MagnetLinkItem>): RdTorrent = copy(
+        links = items.map { it.link },
+        files = items.mapIndexed { idx, item ->
+            RdTorrentFile(id = idx + 1, path = item.filename, bytes = item.size, selected = true, linkIndex = idx)
+        }
+    )
 
     private fun unlockLink(
         apiKey: String,
@@ -439,7 +502,8 @@ class AllDebridClient(
     private fun parseMagnetToTorrent(obj: JSONObject): RdTorrent {
         val id = if (obj.has("id") && !obj.isNull("id")) obj.opt("id")?.toString().orEmpty() else ""
         val statusCode = obj.optInt("statusCode", -1)
-        val linkItems = parseMagnetLinks(obj.optJSONArray("links"))
+        val linkItems = parseFileTree(obj.optJSONArray("files"))
+            .ifEmpty { parseMagnetLinks(obj.optJSONArray("links")) }
         val size = obj.optLong("size", 0L)
         val downloaded = obj.optLong("downloaded", 0L)
         val progress = when {
@@ -453,16 +517,16 @@ class AllDebridClient(
             hash = obj.optString("hash").lowercase(),
             bytes = size,
             status = if (statusCode == STATUS_CODE_READY) "downloaded" else obj.optString("status", "queued").lowercase(),
-            progress = progress,
-            links = linkItems.map { it.link },
-            files = linkItems.mapIndexed { idx, item ->
-                RdTorrentFile(id = idx + 1, path = item.filename, bytes = item.size, selected = true, linkIndex = idx)
-            }
-        )
+            progress = progress
+        ).withFiles(linkItems)
     }
 
-    private fun buildUrl(path: String, params: List<Pair<String, String>> = emptyList()): String {
-        val sb = StringBuilder(cleanBaseUrl)
+    private fun buildUrl(
+        path: String,
+        params: List<Pair<String, String>> = emptyList(),
+        base: String = cleanBaseUrl
+    ): String {
+        val sb = StringBuilder(base)
         sb.append(path)
         sb.append("?agent=")
         sb.append(encodeParam(AGENT_NAME))
@@ -479,7 +543,7 @@ class AllDebridClient(
         method: String,
         url: String,
         apiKey: String,
-        formBody: Map<String, String>? = null
+        formBody: List<Pair<String, String>>? = null
     ): JSONObject {
         val builder = Request.Builder()
             .url(url)

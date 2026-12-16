@@ -1,5 +1,6 @@
 package com.glassplayer.tv.hub.data
 
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
@@ -187,7 +188,13 @@ class StreamScraperClient(
         try {
             val allLists = urls.map { baseUrl ->
                 async(Dispatchers.IO) {
-                    runCatching { fetchSingleAddon(baseUrl, path) }.getOrDefault(emptyList())
+                    try {
+                        fetchSingleAddon(baseUrl, path)
+                    } catch (ce: CancellationException) {
+                        throw ce
+                    } catch (_: Throwable) {
+                        emptyList() // One broken addon must not hide the others
+                    }
                 }
             }.awaitAll()
 

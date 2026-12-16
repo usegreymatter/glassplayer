@@ -420,6 +420,7 @@ class MainActivity : ComponentActivity() {
                                 preferredSubtitleLang = superpowers.preferredSubtitleLang,
                                 onLivePlayerBridgeChanged = superpowers.onLivePlayerBridgeChanged,
                                 onUpNextVisible = superpowers.onUpNextVisible,
+                                onPlaybackNetworkError = superpowers.onPlaybackNetworkError,
                                 onExitEngine = { engine ->
                                     onProgressSnapshot(
                                         engine.getPositionMs(),
@@ -478,6 +479,7 @@ class MainActivity : ComponentActivity() {
         preferredSubtitleLang: String = "en",
         onLivePlayerBridgeChanged: ((LivePlayerBridge?) -> Unit)? = null,
         onUpNextVisible: (() -> Unit)? = null,
+        onPlaybackNetworkError: ((String, Int, Long) -> Unit)? = null,
         onExitEngine: (PlayerEngine) -> Unit = { finishWithProgress(it) }
     ) {
         var detectedOutputType by remember(request) {
@@ -549,7 +551,8 @@ class MainActivity : ComponentActivity() {
             engineToastNonce++
         }
 
-        val engine: PlayerEngine = remember(session) {
+        // Keyed on request too: a new request can rebuild an EngineSession equal to the previous one
+        val engine: PlayerEngine = remember(request, session) {
             val s = session
             // Detach surface & release any prior engine BEFORE creating a new one so MediaCodec
             // never holds the native Surface while libmpv calls eglCreateWindowSurface, and two
@@ -590,6 +593,12 @@ class MainActivity : ComponentActivity() {
         }
 
         val uiState by engine.state.collectAsState()
+
+        LaunchedEffect(engine, uiState.errorCode) {
+            // Read the engine's own state: collectAsState can briefly hold the previous engine's value
+            val code = engine.state.value.errorCode ?: return@LaunchedEffect
+            onPlaybackNetworkError?.invoke(request.url, code, engine.getPositionMs())
+        }
 
         val keepScreenOn = shouldKeepScreenOn(uiState.isPaused, uiState.hasEnded, uiState.errorMessage)
         DisposableEffect(keepScreenOn) {

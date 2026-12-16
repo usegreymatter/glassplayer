@@ -198,7 +198,8 @@ class V81AuditHardeningTest {
                 }
 
                 path.endsWith("/magnet/status") -> {
-                    val id = req.url.queryParameter("id")
+                    val form = req.body as okhttp3.FormBody
+                    val id = (0 until form.size).firstOrNull { form.name(it) == "id" }?.let(form::value)
                     statusQueriedIds += id
                     200 to """
                         {

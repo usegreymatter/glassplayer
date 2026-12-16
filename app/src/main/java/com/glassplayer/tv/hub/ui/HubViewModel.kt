@@ -40,7 +40,8 @@ data class HubPlaybackSession(
     val castMembers: List<XRayCastMember> = emptyList(),
     val preferredShowAudioLang: String? = null,
     val preferredShowSubLang: String? = null,
-    val preferredShowSubsOff: Boolean = false
+    val preferredShowSubsOff: Boolean = false,
+    val resolvedProvider: String? = null
 ) {
     val upNextLabel: String?
         get() = nextEpisode?.let { "Up Next · S${it.seasonNumber}E${it.episodeNumber} ${it.title}" }
@@ -300,6 +301,7 @@ class HubViewModel(context: Context) {
     internal var lastVoiceMovieContext: ActiveMovieContext? = null
     internal val trackedOrderingIds = LinkedHashSet<String>()
     internal var placeholderAutoSkipCount: Int = 0
+    internal var networkRetryUsed: Boolean = false
     internal val triedPlaceholderSourceIds = LinkedHashSet<String>()
     internal var onlineSubtitleCandidates: List<OnlineSubtitleCandidate> = emptyList()
     internal var engineHandoffProvider: (() -> EngineHandoff)? = null
@@ -2630,6 +2632,9 @@ class HubViewModel(context: Context) {
     suspend fun resolveExternalAudioUrl(stream: ScraperStream): String? =
         resolveExternalAudioUrlImpl(stream)
     fun resumeContinueWatching(entry: WatchProgressEntry) = resumeContinueWatchingImpl(entry)
+    fun onPlaybackNetworkError(streamUrl: String, errorCode: Int, positionMs: Long) =
+        onPlaybackNetworkErrorImpl(streamUrl, errorCode, positionMs)
+
     fun onSuspectedPlaceholderClip(streamUrl: String, durationSec: Double) =
         onSuspectedPlaceholderClipImpl(streamUrl, durationSec)
 
