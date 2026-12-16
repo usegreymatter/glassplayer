@@ -289,7 +289,7 @@ class SecurityAndHardeningStressTest {
         val box4gb = DisplayCapabilities.computeMemoryBudgetFromTotalRam(totalRamMb = 4_096L, isLowRamDevice = false)
         assertEquals("High", box4gb.tierLabel)
         assertFalse(box4gb.isCompact)
-        assertEquals(224, box4gb.media3BufferMiB)
+        assertEquals(160, box4gb.media3BufferMiB)
         assertEquals(320, box4gb.mpvDemuxerMiB)
     }
 

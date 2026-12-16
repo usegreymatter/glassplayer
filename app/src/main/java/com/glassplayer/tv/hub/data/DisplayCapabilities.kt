@@ -70,6 +70,7 @@ object DisplayCapabilities {
     private const val HIGH_HEAP_THRESHOLD_MB = 384
     private const val COMPACT_TOTAL_RAM_MB = 2_200L
     private const val STANDARD_TOTAL_RAM_MB = 3_400L
+    private const val FOUR_GB_CLASS_TOTAL_RAM_MB = 4_608L
 
     /**
      * Classifies a display's supported HDR types (from [Display.HdrCapabilities.getSupportedHdrTypes])
@@ -163,7 +164,8 @@ object DisplayCapabilities {
             coilMemBytes = 64L * MIB,
             mpvDemuxerMiB = 320,
             tierLabel = "High",
-            media3BufferMiB = 224
+            // Media3 buffers on the Java heap; 224 MiB on a 4 GB streamer invites GC hitches and lmkd
+            media3BufferMiB = if (totalRamMb <= FOUR_GB_CLASS_TOTAL_RAM_MB) 160 else 224
         )
     }
 

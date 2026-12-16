@@ -69,8 +69,8 @@ internal data class PlaybackBufferConfig(
 /**
  * Primary engine. MediaCodec decodes straight into the SurfaceView, so the HWC overlay plane gets
  * the native 3840x2160 buffer with its HDR10/HDR10+/HLG dataspace and the GPU barely works. Cinema
- * frame-rate matching is driven directly via [applySurfaceFrameRate] (`CHANGE_FRAME_RATE_ALWAYS` on
- * API 31+) with ExoPlayer's seamless-only switcher disabled so non-seamless HDMI TVs switch cleanly.
+ * frame-rate matching is driven directly via [applySurfaceFrameRate] (seamless-only, see
+ * [CINEMA_FRAME_RATE_CHANGE_STRATEGY]) with ExoPlayer's own switcher disabled.
  * Subtitles are not drawn by Media3: cues are exposed through [PlayerUiState.activeSubtitleText] /
  * [PlayerUiState.activeSubtitleImages] and rendered by Compose. Unplayable media calls
  * [onFallbackToMpv] with a full handoff.
@@ -100,7 +100,7 @@ class Media3Engine(
 
         /**
          * Returns RAM-safe playback and rewind buffer timings for [DefaultLoadControl]:
-         * - 500 ms initial playback start (~0.5 s faster Frame 1) and 2 s rebuffer resume.
+         * - 1.25 s initial playback start and 2.5 s rebuffer resume.
          * - 12 s keyframe-retained back-buffer on standard/high-RAM TVs & phones for instant 0 ms
          *   `-10 s` rewind; compact 6 s back-buffer on low-RAM 1.5–2 GB sticks.
          */
@@ -115,8 +115,9 @@ class Media3Engine(
             )
 
         /**
-         * Scales forward buffer to ~44% of VM maxHeap (224 MiB on 512 MB largeHeap TVs;
-         * clamped to 64 MiB on low-RAM 1.5–2 GB TV sticks so lmkd never kills playback).
+         * Scales forward buffer to ~44% of VM maxHeap (at most 224 MiB; clamped to 64 MiB on
+         * low-RAM 1.5–2 GB TV sticks so lmkd never kills playback). The caller further caps this to
+         * the device-RAM budget ([DeviceMemoryBudget.media3BufferMiB]: 160 MiB on 4 GB-class boxes).
          */
         internal fun computeTargetBufferBytes(
             maxHeapBytes: Long = Runtime.getRuntime().maxMemory(),

@@ -129,7 +129,6 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         hideSystemUi()
         renderIntent(intent)
     }
@@ -591,6 +590,12 @@ class MainActivity : ComponentActivity() {
         }
 
         val uiState by engine.state.collectAsState()
+
+        val keepScreenOn = shouldKeepScreenOn(uiState.isPaused, uiState.hasEnded, uiState.errorMessage)
+        DisposableEffect(keepScreenOn) {
+            if (keepScreenOn) window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+            onDispose { window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON) }
+        }
 
         LaunchedEffect(engine, uiState.videoWidth, uiState.errorMessage, uiState.hasEnded) {
             if (isEngineSwitching && (uiState.videoWidth > 0 || !uiState.errorMessage.isNullOrBlank() || uiState.hasEnded)) {
@@ -1103,32 +1108,6 @@ class MainActivity : ComponentActivity() {
         var surfaceView by remember { mutableStateOf<SurfaceView?>(null) }
         var chromeVisible by remember { mutableStateOf(true) }
         var moodAccent by remember { mutableStateOf(DefaultMoodAccent) }
-
-        // 24Hz Cinema Auto Frame-Rate Matching (API 30+)
-        val detectedVideoFps = remember(uiState.videoFrameRate, uiState.fps) {
-            when {
-                uiState.videoFrameRate > 0f -> uiState.videoFrameRate
-                uiState.fps > 0.0 -> uiState.fps.toFloat()
-                else -> 0f
-            }
-        }
-        LaunchedEffect(surfaceView, detectedVideoFps, prefs.autoFrameRateMatch) {
-            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return@LaunchedEffect
-            val surface = surfaceView?.holder?.surface ?: return@LaunchedEffect
-            if (!surface.isValid) return@LaunchedEffect
-            if (prefs.autoFrameRateMatch && detectedVideoFps > 0f) {
-                applySurfaceFrameRate(surface, detectedVideoFps)
-            } else if (!prefs.autoFrameRateMatch) {
-                resetSurfaceFrameRate(surface)
-            }
-        }
-        DisposableEffect(surfaceView) {
-            onDispose {
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-                    resetSurfaceFrameRate(surfaceView?.holder?.surface)
-                }
-            }
-        }
 
         // Sample only while HUD/sheet is visible and a video frame is ready; cancelled the moment chrome hides
         val samplerDisabled = remember(engine) { java.util.concurrent.atomic.AtomicBoolean(false) }

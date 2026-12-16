@@ -313,17 +313,7 @@ class MpvEngine(
         } catch (e: Exception) {
             Log.e(TAG, "Failed to initialize MPV", e)
             FlightRecorder.error(FlightRecorder.Category.PLAYBACK, "mpv_init_failed", "MPV init error", e)
-            if (nativeCreated) {
-                synchronized(mpvLock) {
-                    if (nativeCreated) {
-                        isInitialized = false
-                        runCatching { MPVLib.removeObserver(this) }
-                        runCatching { MPVLib.detachSurface() }
-                        runCatching { MPVLib.destroy() }
-                        nativeCreated = false
-                    }
-                }
-            }
+            tearDownNative()
             initStarted = false
             _state.update { it.copy(isBuffering = false, errorMessage = "Player init error: ${e.message}") }
         }
@@ -805,28 +795,35 @@ class MpvEngine(
     override fun getDurationMs(): Long = (_state.value.durationSec * 1000.0).toLong().coerceAtLeast(0L)
 
     override fun release() {
+        // Flip under the lock so no in-flight callback or surface call straddles the release
+        synchronized(mpvLock) {
+            if (released) return
+            released = true
+        }
         mainScope.cancel()
         probeScope.cancel()
-        if (released) return
-        released = true
         resetSurfaceFrameRate(currentSurface)
         lastAppliedFps = 0f
         currentSurface = null
         pendingSurface = null
         pendingSeekSec = null
-        synchronized(mpvLock) {
-            if (!nativeCreated && !isInitialized) return
+        tearDownNative()
+    }
+
+    /** Destroys the native instance, if any. See [runNativeTeardown] for why this runs unlocked. */
+    private fun tearDownNative() = runNativeTeardown(
+        lock = mpvLock,
+        claim = {
+            val alive = nativeCreated || isInitialized
             isInitialized = false
             nativeCreated = false
-            runCatching { MPVLib.removeObserver(this) }
-            try {
-                MPVLib.detachSurface()
-                MPVLib.destroy()
-            } catch (e: Exception) {
-                Log.w(TAG, "Error releasing MPV", e)
-            }
-        }
-    }
+            alive
+        },
+        removeObserver = { MPVLib.removeObserver(this) },
+        detachSurface = { MPVLib.detachSurface() },
+        destroy = { MPVLib.destroy() },
+        onError = { Log.w(TAG, "Error releasing MPV", it) }
+    )
 
     override fun event(eventId: Int) {
         if (released || !isInitialized) return

@@ -571,8 +571,14 @@ fun normalizeCinemaFrameRate(rawFps: Float): Float? {
 }
 
 /**
+ * Deliberately seamless-only (owner decision): a non-seamless HDMI mode switch makes a Samsung HDR10+
+ * panel renegotiate HDCP and flash a black frame. Do not change to `CHANGE_FRAME_RATE_ALWAYS`.
+ */
+internal const val CINEMA_FRAME_RATE_CHANGE_STRATEGY = Surface.CHANGE_FRAME_RATE_ONLY_IF_SEAMLESS
+
+/**
  * Applies a cinema/broadcast refresh rate hint to [surface] for true 24p/23.976p playback.
- * Uses API 31+ `CHANGE_FRAME_RATE_ALWAYS` when available, falling back to API 30 2-arg API.
+ * API 31+ passes [CINEMA_FRAME_RATE_CHANGE_STRATEGY]; API 30 uses the 2-arg call.
  */
 fun applySurfaceFrameRate(surface: Surface?, rawFps: Float) {
     if (surface == null) return
@@ -583,7 +589,7 @@ fun applySurfaceFrameRate(surface: Surface?, rawFps: Float) {
             surface.setFrameRate(
                 fps,
                 Surface.FRAME_RATE_COMPATIBILITY_FIXED_SOURCE,
-                Surface.CHANGE_FRAME_RATE_ONLY_IF_SEAMLESS
+                CINEMA_FRAME_RATE_CHANGE_STRATEGY
             )
         } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
             surface.setFrameRate(
@@ -603,7 +609,7 @@ fun resetSurfaceFrameRate(surface: Surface?) {
             surface.setFrameRate(
                 0f,
                 Surface.FRAME_RATE_COMPATIBILITY_DEFAULT,
-                Surface.CHANGE_FRAME_RATE_ONLY_IF_SEAMLESS
+                CINEMA_FRAME_RATE_CHANGE_STRATEGY
             )
         } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
             surface.setFrameRate(0f, Surface.FRAME_RATE_COMPATIBILITY_DEFAULT)
