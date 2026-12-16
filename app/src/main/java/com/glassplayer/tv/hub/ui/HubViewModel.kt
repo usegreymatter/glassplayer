@@ -123,7 +123,14 @@ private sealed interface SearchPaginationSource {
     data class Genre(val mediaType: String, val genreId: Int) : SearchPaginationSource
     data class Provider(val mediaType: String, val provider: StreamingProvider) : SearchPaginationSource
     data class Vibe(val mediaType: String, val vibe: TmdbClient.DiscoveryVibe) : SearchPaginationSource
+    data class Discovery(val browse: GenreBrowse) : SearchPaginationSource
 }
+
+private data class CatalogResults(
+    val results: List<MediaItemMeta>,
+    val heading: String?,
+    val pagination: SearchPaginationSource?
+)
 
 data class HubDetailUiState(
     val meta: MediaItemMeta? = null,
@@ -239,7 +246,15 @@ class HubViewModel(context: Context) {
     internal var traktPollJob: Job? = null
     internal var cloudOrderPollJob: Job? = null
     internal var voiceCaptureJob: Job? = null
+    internal val networkRecovery = NetworkRecovery()
+    /** The viewer's current resolve. Replacing or clearing it drops any pending auto-reconnect. */
     internal var resolveJob: Job? = null
+        set(value) {
+            networkRecovery.cancel()
+            field = value
+        }
+    /** Set while the system recognizer is covering for a failed OpenAI transcription. */
+    internal var openAiSttFailed = false
     private var homeRefreshJob: Job? = null
     private var traktSyncJob: Job? = null
     private var continueWatchingRefreshJob: Job? = null
@@ -584,6 +599,7 @@ class HubViewModel(context: Context) {
         continueWatchingRefreshJob?.cancel()
         heroLogoJob?.cancel()
         resolveJob?.cancel()
+        networkRecovery.cancel()
         providerLoadJob?.cancel()
         providerMoreJob?.cancel()
         posterGridMoreJob?.cancel()
@@ -1797,15 +1813,36 @@ class HubViewModel(context: Context) {
 
     // --- Manual TV Search (works with or without OpenAI key) ---
 
+    private suspend fun discoverGenreBrowse(browse: GenreBrowse, page: Int, isKids: Boolean): List<MediaItemMeta> =
+        tmdbClient.discoverByProvider(
+            provider = StreamingProvider.ALL,
+            mediaType = browse.mediaType,
+            genreId = browse.genreId,
+            minYear = browse.minYear,
+            maxYear = browse.maxYear,
+            page = page,
+            kidsMode = isKids
+        )
+
     private suspend fun searchCatalogWithPersonFilmography(
         cleanQuery: String,
         isKids: Boolean
-    ): Pair<List<MediaItemMeta>, String?> {
+    ): CatalogResults {
+        val plan = planCatalogSearch(cleanQuery, keyStore.getCredentials().hasTmdbKey)
+        if (plan is CatalogSearchPlan.Genre) {
+            val found = discoverGenreBrowse(plan.browse, page = 1, isKids = isKids)
+            return CatalogResults(
+                results = found.filterNot { isMetaHidden(it, _hiddenKeys.value) },
+                heading = plan.browse.heading,
+                pagination = SearchPaginationSource.Discovery(plan.browse)
+            )
+        }
+        val titleQuery = (plan as CatalogSearchPlan.Titles).query
         val parsedPerson = TmdbClient.parsePersonQuery(cleanQuery)
         val (directRaw, personResult) = coroutineScope {
             val multiDeferred = async(Dispatchers.IO) {
                 if (parsedPerson.isExplicitPersonIntent) emptyList()
-                else tmdbClient.searchMulti(parsedPerson.titleSearchQuery ?: cleanQuery, kidsMode = isKids)
+                else tmdbClient.searchMulti(titleQuery, kidsMode = isKids)
             }
             val personDeferred = async(Dispatchers.IO) {
                 runCatching {
@@ -1832,7 +1869,7 @@ class HubViewModel(context: Context) {
             )
 
         if (!shouldShowPersonFilmography) {
-            return directVisible to null
+            return CatalogResults(directVisible, null, SearchPaginationSource.Query(titleQuery))
         }
 
         // Apply optional media type ("movie"/"tv") and timeframe (e.g. "in the last 4 years", "since 2020") filters
@@ -1874,7 +1911,7 @@ class HubViewModel(context: Context) {
             typeLabel,
             parsedPerson.timeframeLabel
         ).joinToString(" · ")
-        return merged.values.toList() to heading
+        return CatalogResults(merged.values.toList(), heading, null)
     }
 
     fun searchManual(query: String) {
@@ -1902,19 +1939,19 @@ class HubViewModel(context: Context) {
             delay(380)
             _searchState.update { it.copy(isSearching = true, errorMessage = null) }
             try {
-                val (results, browseHeading) = searchCatalogWithPersonFilmography(
+                val (results, browseHeading, pagination) = searchCatalogWithPersonFilmography(
                     cleanQuery = trimmed,
                     isKids = _activeProfile.value.isKids
                 )
                 _activeBrowseHeading.value = browseHeading
                 searchMoreJob?.cancel()
-                searchPaginationSource = if (browseHeading == null) SearchPaginationSource.Query(trimmed) else null
+                searchPaginationSource = pagination
                 _searchState.update {
                     it.copy(
                         results = results,
                         isSearching = false,
                         page = 1,
-                        hasMore = browseHeading == null && results.isNotEmpty(),
+                        hasMore = pagination != null && results.isNotEmpty(),
                         isLoadingMore = false
                     )
                 }
@@ -1934,7 +1971,7 @@ class HubViewModel(context: Context) {
      * otherwise runs TMDB search + actor filmography lookup in parallel and falls back to Smart Brain
      * if 0 results for 3+ words.
      */
-    fun submitSearch(query: String) {
+    fun submitSearch(query: String, allowSmartBrain: Boolean = true) {
         _activeBrowseHeading.value = null
         _searchState.update { it.copy(query = query, activeChip = null, errorMessage = null) }
         searchJob?.cancel()
@@ -1944,8 +1981,9 @@ class HubViewModel(context: Context) {
             return
         }
         val creds = keyStore.getCredentials()
+        val smartBrain = allowSmartBrain && creds.hasOpenAiKey
         if (isNaturalLanguageVoiceQuery(trimmed) &&
-            creds.hasOpenAiKey &&
+            smartBrain &&
             !TmdbClient.hasPersonIntentPhrasing(trimmed)
         ) {
             searchJob = scope.launch {
@@ -1957,24 +1995,24 @@ class HubViewModel(context: Context) {
         searchJob = scope.launch {
             _searchState.update { it.copy(isSearching = true, errorMessage = null) }
             try {
-                val (results, browseHeading) = searchCatalogWithPersonFilmography(
+                val (results, browseHeading, pagination) = searchCatalogWithPersonFilmography(
                     cleanQuery = trimmed,
                     isKids = _activeProfile.value.isKids
                 )
                 _activeBrowseHeading.value = browseHeading
                 searchMoreJob?.cancel()
-                searchPaginationSource = if (browseHeading == null) SearchPaginationSource.Query(trimmed) else null
+                searchPaginationSource = pagination
                 _searchState.update {
                     it.copy(
                         results = results,
                         isSearching = false,
                         page = 1,
-                        hasMore = browseHeading == null && results.isNotEmpty(),
+                        hasMore = pagination != null && results.isNotEmpty(),
                         isLoadingMore = false
                     )
                 }
                 if (results.isEmpty() &&
-                    creds.hasOpenAiKey &&
+                    smartBrain &&
                     trimmed.split(Regex("\\s+")).size >= 3
                 ) {
                     processVoiceTranscript(trimmed, null)
@@ -2181,6 +2219,7 @@ class HubViewModel(context: Context) {
                             kidsMode = isKids
                         )
                     }
+                    is SearchPaginationSource.Discovery -> discoverGenreBrowse(source.browse, nextPage, isKids)
                     is SearchPaginationSource.Vibe -> tmdbClient.discoverByVibe(
                         vibe = source.vibe,
                         mediaType = source.mediaType,
@@ -2606,6 +2645,7 @@ class HubViewModel(context: Context) {
         updateCheckJob?.cancel()
         updateDownloadJob?.cancel()
         resolveJob?.cancel()
+        networkRecovery.cancel()
         stopLanConfigServer()
         destroyAndroidSpeechRecognizer()
         watchPartyClient.stop()

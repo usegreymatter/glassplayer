@@ -544,6 +544,7 @@ fun HubViewModel.startVoiceCapture(
     if (resolvedSrt != null) activePlayerSrtPath = resolvedSrt
 
     voiceCaptureJob?.cancel()
+    openAiSttFailed = false
 
     val hasOpenAiKey = keyStore.getCredentials().hasOpenAiKey
     if (!hasOpenAiKey) {
@@ -573,6 +574,7 @@ fun HubViewModel.startVoiceCapture(
                     is SttOutcome.UseSystemRecognizer -> {
                         FlightRecorder.error(FlightRecorder.Category.NETWORK, "voice_stt_openai_failed", "fallback=system", outcome.cause)
                         showToast("OpenAI voice unavailable — say it again for Google voice")
+                        openAiSttFailed = true
                         voiceController.reset()
                         _speechFallbackNonce.update { it + 1 }
                         return@launch
@@ -584,13 +586,7 @@ fun HubViewModel.startVoiceCapture(
                         return@launch
                     }
                 }
-                if (tryExecuteLocalVoiceCommand(transcript)) {
-                    return@launch
-                }
-                if (tryRouteSearchOrPersonVoiceTranscript(transcript)) {
-                    return@launch
-                }
-                processVoiceTranscript(transcript, resolvedMovie)
+                dispatchVoiceTranscript(transcript, resolvedMovie, openAiUsable = true)
             }
             is VoiceAudioCapture.CaptureResult.FallbackToSpeechRecognizer -> {
                 FlightRecorder.system("voice_stt_fallback", captureResult.reason, FlightRecorder.Level.WARN)
@@ -733,48 +729,44 @@ fun HubViewModel.handleFallbackSpeechTranscript(
     )
     if (resolvedChapters.isNotEmpty()) activePlayerChapters = resolvedChapters
     if (resolvedSrt != null) activePlayerSrtPath = resolvedSrt
-    if (tryExecuteLocalVoiceCommand(transcript)) {
-        return
-    }
-    if (tryRouteSearchOrPersonVoiceTranscript(transcript)) {
-        return
-    }
-    if (!keyStore.getCredentials().hasOpenAiKey) {
-        voiceController.reset()
-        return
-    }
+    // The recognizer may be standing in for a failing OpenAI: don't send the command back there.
+    val openAiUsable = keyStore.getCredentials().hasOpenAiKey && !openAiSttFailed
+    openAiSttFailed = false
     scope.launch {
-        processVoiceTranscript(transcript, resolvedMovie)
+        dispatchVoiceTranscript(transcript, resolvedMovie, openAiUsable)
     }
 }
 
-private fun HubViewModel.tryRouteSearchOrPersonVoiceTranscript(transcript: String): Boolean {
-    val route = _currentRoute.value
-    val routed = resolveVoiceSearchRoute(
+private suspend fun HubViewModel.dispatchVoiceTranscript(
+    transcript: String,
+    activeMovie: ActiveMovieContext?,
+    openAiUsable: Boolean
+) {
+    val currentRoute = _currentRoute.value
+    val plan = planTranscriptRoute(
         transcript = transcript,
-        isOnSearchScreen = route == HubRoute.Search,
-        isInPlayer = route is HubRoute.Player,
-        hasOpenAiKey = keyStore.getCredentials().hasOpenAiKey
-    ) ?: return false
-
-    val (query, toastLabel) = routed
-    voiceController.reset()
-    _activeBrowseHeading.value = null
-    if (route != HubRoute.Search) {
-        navigateTo(HubRoute.Search)
+        hasLivePlayer = livePlayerBridge != null,
+        isInPlayer = currentRoute is HubRoute.Player,
+        isOnSearchScreen = currentRoute == HubRoute.Search,
+        openAiUsable = openAiUsable
+    )
+    when (plan) {
+        is TranscriptRoute.Command -> executeLocalVoiceCommand(plan.command, openAiUsable)
+        is TranscriptRoute.Search -> {
+            voiceController.reset()
+            _activeBrowseHeading.value = null
+            if (currentRoute != HubRoute.Search) {
+                navigateTo(HubRoute.Search)
+            }
+            submitSearch(plan.query, allowSmartBrain = openAiUsable)
+            showToast("Searching \"${plan.toastLabel}\"")
+        }
+        TranscriptRoute.SmartBrain -> processVoiceTranscript(transcript, activeMovie)
+        TranscriptRoute.Drop -> voiceController.reset()
     }
-    submitSearch(query)
-    showToast("Searching \"$toastLabel\"")
-    return true
 }
 
-private fun HubViewModel.tryExecuteLocalVoiceCommand(transcript: String): Boolean {
-    val cmd = LocalVoiceCommandParser.parse(
-        transcript = transcript,
-        isInPlayer = livePlayerBridge != null,
-        hasOpenAiKey = keyStore.getCredentials().hasOpenAiKey
-    ) ?: return false
-
+private fun HubViewModel.executeLocalVoiceCommand(cmd: LocalVoiceCommand, openAiUsable: Boolean) {
     voiceController.reset()
     when (cmd) {
         LocalVoiceCommand.Pause -> {
@@ -845,7 +837,7 @@ private fun HubViewModel.tryExecuteLocalVoiceCommand(transcript: String): Boolea
         is LocalVoiceCommand.SearchQuery -> {
             _activeBrowseHeading.value = null
             navigateTo(HubRoute.Search)
-            submitSearch(cmd.query)
+            submitSearch(cmd.query, allowSmartBrain = openAiUsable)
             showToast("Searching \"${cmd.query}\"")
         }
         is LocalVoiceCommand.PlayTitle -> {
@@ -854,7 +846,6 @@ private fun HubViewModel.tryExecuteLocalVoiceCommand(transcript: String): Boolea
             executeVoicePlayTitle(cmd.query)
         }
     }
-    return true
 }
 
 private fun HubViewModel.executeVoicePlayTitle(query: String) {
@@ -897,6 +888,7 @@ private fun HubViewModel.executeVoicePlayTitle(query: String) {
 }
 
 internal fun HubViewModel.dismissVoiceImpl() {
+    openAiSttFailed = false
     voiceAudioCapture.stop()
     voiceCaptureJob?.cancel()
     scope.launch(Dispatchers.Main.immediate) { destroyAndroidSpeechRecognizer() }
@@ -1122,6 +1114,34 @@ private fun sceneSourcePriority(source: SceneSource): Int = when (source) {
     SceneSource.CHAPTER -> 0
     SceneSource.SUBTITLE -> 1
     SceneSource.ESTIMATE -> 2
+}
+
+/** What to do with one recognized utterance. */
+internal sealed interface TranscriptRoute {
+    data class Command(val command: LocalVoiceCommand) : TranscriptRoute
+    data class Search(val query: String, val toastLabel: String) : TranscriptRoute
+    data object SmartBrain : TranscriptRoute
+    data object Drop : TranscriptRoute
+}
+
+/**
+ * On-device commands win, then direct search routing; only what is left goes to OpenAI. With
+ * [openAiUsable] false (no key, or it just failed) nothing is ever sent there.
+ */
+internal fun planTranscriptRoute(
+    transcript: String,
+    hasLivePlayer: Boolean,
+    isInPlayer: Boolean,
+    isOnSearchScreen: Boolean,
+    openAiUsable: Boolean
+): TranscriptRoute {
+    LocalVoiceCommandParser.parse(transcript, hasLivePlayer, openAiUsable)?.let {
+        return TranscriptRoute.Command(it)
+    }
+    resolveVoiceSearchRoute(transcript, isOnSearchScreen, isInPlayer, openAiUsable)?.let { (query, label) ->
+        return TranscriptRoute.Search(query, label)
+    }
+    return if (openAiUsable) TranscriptRoute.SmartBrain else TranscriptRoute.Drop
 }
 
 /**

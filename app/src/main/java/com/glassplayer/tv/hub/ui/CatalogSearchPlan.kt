@@ -1,0 +1,24 @@
+package com.glassplayer.tv.hub.ui
+
+import com.glassplayer.tv.hub.data.GenreBrowse
+import com.glassplayer.tv.hub.data.TmdbClient
+import com.glassplayer.tv.hub.data.parseGenreBrowse
+
+/**
+ * How a typed or spoken catalog query is run. Page one and every later page read the same plan, so
+ * a rewritten query ("Batman movies" → "Batman") cannot change halfway down the list.
+ */
+internal sealed interface CatalogSearchPlan {
+    data class Titles(val query: String) : CatalogSearchPlan
+    data class Genre(val browse: GenreBrowse) : CatalogSearchPlan
+}
+
+/** Genre discovery needs a TMDB key; without one the offline catalog cannot filter by year. */
+internal fun planCatalogSearch(cleanQuery: String, hasTmdbKey: Boolean): CatalogSearchPlan {
+    val browse = if (hasTmdbKey) parseGenreBrowse(cleanQuery) else null
+    return if (browse != null) {
+        CatalogSearchPlan.Genre(browse)
+    } else {
+        CatalogSearchPlan.Titles(TmdbClient.parsePersonQuery(cleanQuery).titleSearchQuery ?: cleanQuery)
+    }
+}

@@ -163,8 +163,10 @@ object LocalVoiceCommandParser {
                         return LocalVoiceCommand.SearchQuery(queryOut)
                     }
                     // "watch horror movies" is a browse request, not a title to play.
+                    // A genre keeps the whole phrase so search can apply its media type and years.
                     com.glassplayer.tv.hub.data.TmdbClient.parsePersonQuery(stripped).titleSearchQuery?.let {
-                        return LocalVoiceCommand.SearchQuery(it)
+                        val isGenre = com.glassplayer.tv.hub.data.parseGenreBrowse(stripped) != null
+                        return LocalVoiceCommand.SearchQuery(if (isGenre) stripped else it)
                     }
                     return LocalVoiceCommand.PlayTitle(stripped)
                 }
@@ -225,6 +227,8 @@ object LocalVoiceCommandParser {
         }
 
         val normalizedSpaces = afterPrefix.replace(WHITESPACE_REGEX, " ").trim()
+        // Stripping "movies"/"shows" or years from a genre request would lose the filters.
+        if (com.glassplayer.tv.hub.data.parseGenreBrowse(normalizedSpaces) != null) return normalizedSpaces
         WHAT_MOVIES_IS_IN_REGEX.matchEntire(normalizedSpaces)?.groupValues?.getOrNull(1)?.trim()
             ?.takeIf { it.isNotEmpty() }
             ?.let { return it }

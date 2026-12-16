@@ -314,7 +314,8 @@ class RealDebridClient(
                 parsed
             } catch (ce: CancellationException) {
                 throw ce
-            } catch (_: Throwable) {
+            } catch (t: Throwable) {
+                if (isProviderWideFailure(t)) throw t
                 return@withContext null
             }
         }
@@ -565,7 +566,7 @@ class RealDebridClient(
                 val existingId = findExistingDownloadedTorrentId(stream.infoHash)
                 if (existingId != null) {
                     val existingInfo = runCatching { getTorrentInfo(existingId) }
-                        .onFailure { if (it is CancellationException) throw it }
+                        .onFailure { if (it is CancellationException || isProviderWideFailure(it)) throw it }
                         .getOrNull()
                     if (existingInfo != null &&
                         existingInfo.status.equals("downloaded", ignoreCase = true) &&
@@ -674,11 +675,7 @@ class RealDebridClient(
                 addedTorrentId?.let { id ->
                     withContext(NonCancellable + Dispatchers.IO) { deleteTorrent(id) }
                 }
-                if (e.isSingleIpError || e.httpCode == 401 || e.errorCode == 8 || e.httpCode == 429 || e.errorCode == 34 ||
-                    isProviderOutage(e.httpCode, e.errorCode)
-                ) {
-                    throw e
-                }
+                if (isProviderWideFailure(e)) throw e
                 lastFailure = e.userMessage
             } catch (t: Throwable) {
                 addedTorrentId?.let { id ->
@@ -691,6 +688,14 @@ class RealDebridClient(
         }
 
         throw RealDebridException(404, null, lastFailure)
+    }
+
+    /** True when the failure is about the account or the whole API, not this one torrent. */
+    private fun isProviderWideFailure(t: Throwable): Boolean = when (t) {
+        is RealDebridException ->
+            t.isSingleIpError || t.httpCode == 401 || t.errorCode == 8 || t.httpCode == 429 || t.errorCode == 34 ||
+                isProviderOutage(t.httpCode, t.errorCode)
+        else -> t is IOException
     }
 
     private fun pickTargetLink(info: RdTorrent, selectedTargetFileId: Int?): String {

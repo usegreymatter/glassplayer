@@ -45,6 +45,45 @@ internal fun nonPersonSubject(subject: String): String? {
     return if (isCategory) stripped else null
 }
 
+/** A spoken or typed genre request ("horror movies from the 1990s") that TMDB discovery can filter. */
+internal data class GenreBrowse(
+    val genreId: Int,
+    val genreName: String,
+    val mediaType: String, // "movie" | "tv"
+    val minYear: Int?,
+    val maxYear: Int?,
+    val timeframeLabel: String?
+) {
+    val heading: String
+        get() = listOfNotNull(genreName, if (mediaType == "tv") "Shows" else "Movies", timeframeLabel)
+            .joinToString(" · ")
+}
+
+// Exact words only: "Star Wars" must stay a title search, not become the War genre.
+private val BROWSE_GENRES = mapOf(
+    "action" to "Action", "adventure" to "Adventure", "animated" to "Animation", "animation" to "Animation",
+    "comedy" to "Comedy", "comedies" to "Comedy", "crime" to "Crime", "documentary" to "Documentary",
+    "drama" to "Drama", "family" to "Family", "fantasy" to "Fantasy", "history" to "History",
+    "horror" to "Horror", "mystery" to "Mystery", "romance" to "Romance", "romantic" to "Romance",
+    "sci-fi" to "Sci-Fi", "sci fi" to "Sci-Fi", "scifi" to "Sci-Fi", "science fiction" to "Sci-Fi",
+    "thriller" to "Thriller", "war" to "War", "western" to "Western"
+)
+
+// TMDB has no horror, thriller, romance or history genre for TV; discovery would return nothing.
+private val TV_GENRE_IDS = setOf(10759, 16, 35, 80, 99, 18, 10751, 9648, 10765, 10768, 37)
+
+private val SHOWS_REGEX = Regex("""\b(?:shows?|series)\b""", RegexOption.IGNORE_CASE)
+
+internal fun parseGenreBrowse(raw: String): GenreBrowse? {
+    val parsed = TmdbClient.parsePersonQuery(raw)
+    val subject = parsed.titleSearchQuery?.lowercase() ?: return null
+    val genreName = BROWSE_GENRES[subject] ?: return null
+    val mediaType = if (SHOWS_REGEX.containsMatchIn(raw)) "tv" else "movie"
+    val genreId = TmdbClient.genreIdForName(genreName, mediaType) ?: return null
+    if (mediaType == "tv" && genreId !in TV_GENRE_IDS) return null
+    return GenreBrowse(genreId, genreName, mediaType, parsed.minYear, parsed.maxYear, parsed.timeframeLabel)
+}
+
 internal data class DecadeMatch(val minYear: Int, val maxYear: Int, val label: String, val range: IntRange)
 
 // "90s", "'90s", "1990s", "nineties", "early 2000s", optionally led by from/in/of/during + the.

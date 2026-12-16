@@ -341,7 +341,7 @@ class ResolveFailoverTest {
         val torrents = allDebridV41(mutableListOf()).getTorrents()
 
         assertEquals(listOf("https://alldebrid.com/f/abc"), torrents.single().links)
-        assertEquals("Movie.mkv", torrents.single().files.single().path)
+        assertEquals("Season 1/Movie.mkv", torrents.single().files.single().path)
     }
 
     // ── 2e. Proxy probe ─────────────────────────────────────────────────────

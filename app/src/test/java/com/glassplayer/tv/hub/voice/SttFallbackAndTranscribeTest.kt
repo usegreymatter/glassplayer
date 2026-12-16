@@ -25,20 +25,61 @@ import org.junit.Test
 
 class SttFallbackAndTranscribeTest {
 
-    // Accepts connections and never answers.
+    // Accepts connections and never answers, but notices when the peer hangs up.
     private class SilentServer : AutoCloseable {
         private val server = ServerSocket(0, 8, InetAddress.getByName("127.0.0.1"))
         private val sockets = CopyOnWriteArrayList<Socket>()
         val accepted = CountDownLatch(1)
+        val disconnected = CountDownLatch(1)
         val baseUrl = "http://127.0.0.1:${server.localPort}"
 
         init {
             Thread {
                 runCatching {
                     while (true) {
-                        sockets += server.accept()
+                        val socket = server.accept()
+                        sockets += socket
                         accepted.countDown()
+                        Thread { drainUntilClosed(socket) }.apply { isDaemon = true }.start()
                     }
+                }
+            }.apply { isDaemon = true }.start()
+        }
+
+        // EOF or a reset both mean the client closed its end.
+        private fun drainUntilClosed(socket: Socket) {
+            runCatching {
+                val buffer = ByteArray(4096)
+                while (socket.getInputStream().read(buffer) >= 0) Unit
+            }
+            disconnected.countDown()
+        }
+
+        override fun close() {
+            server.close()
+            sockets.forEach { runCatching { it.close() } }
+        }
+    }
+
+    // Rejects the first request with a slow-to-retry 503, then goes silent.
+    private class BusyThenSilentServer : AutoCloseable {
+        private val server = ServerSocket(0, 8, InetAddress.getByName("127.0.0.1"))
+        private val sockets = CopyOnWriteArrayList<Socket>()
+        val baseUrl = "http://127.0.0.1:${server.localPort}"
+
+        init {
+            Thread {
+                runCatching {
+                    val first = server.accept()
+                    sockets += first
+                    first.getOutputStream().apply {
+                        write(
+                            "HTTP/1.1 503 Busy\r\nRetry-After: 3\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+                                .toByteArray()
+                        )
+                        flush()
+                    }
+                    while (true) sockets += server.accept()
                 }
             }.apply { isDaemon = true }.start()
         }
@@ -101,6 +142,38 @@ class SttFallbackAndTranscribeTest {
             // Well under the 10 s call timeout: only real socket cancellation can satisfy this.
             withTimeout(3_000) { job.cancelAndJoin() }
             assertNull(outcome)
+            assertTrue("socket left open after cancel", server.disconnected.await(3, TimeUnit.SECONDS))
+        }
+    }
+
+    @Test
+    fun transcribeAudio_oneDeadlineCoversTheRetryAndItsBackoff() = runBlocking {
+        BusyThenSilentServer().use { server ->
+            val client = OpenAiVoiceClient(
+                apiKeyProvider = { "sk-test" },
+                baseUrl = server.baseUrl,
+                transcribeCallTimeoutMs = 1_000L
+            )
+            val startNs = System.nanoTime()
+            val outcome = withTimeout(10_000) { runSpeechToText { client.transcribeAudio(wav) } }
+            val elapsedMs = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - startNs)
+            assertTrue(outcome is SttOutcome.UseSystemRecognizer)
+            assertTrue("took $elapsedMs ms", elapsedMs < 2_500L)
+        }
+    }
+
+    @Test
+    fun parseIntent_givesUpOnASilentServer() = runBlocking {
+        SilentServer().use { server ->
+            val client = OpenAiVoiceClient(
+                apiKeyProvider = { "sk-test" },
+                baseUrl = server.baseUrl,
+                intentCallTimeoutMs = 300L
+            )
+            val error = withTimeout(5_000) {
+                runCatching { client.parseIntent("play dune", emptyList(), null) }.exceptionOrNull()
+            }
+            assertTrue("was $error", error is IOException)
         }
     }
 

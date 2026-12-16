@@ -87,7 +87,7 @@ class SpokenQueryHeuristicsTest {
     @Test
     fun freeTierPlayOfAGenreBrowsesInsteadOfPlaying() {
         assertEquals(
-            LocalVoiceCommand.SearchQuery("horror"),
+            LocalVoiceCommand.SearchQuery("horror movies"),
             LocalVoiceCommandParser.parse("watch horror movies", isInPlayer = false, hasOpenAiKey = false)
         )
     }

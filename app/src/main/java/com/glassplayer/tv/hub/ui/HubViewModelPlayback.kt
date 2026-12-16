@@ -283,14 +283,15 @@ internal fun HubViewModel.cancelSmartPlayImpl() {
  * 1-click Smart Play: resolves IMDb ID -> ranks streams for TV HDR profile ->
  * unrestricts best cached Real-Debrid stream -> downloads preferred subtitle -> launches Player.
  */
-fun HubViewModel.smartPlay(
+internal fun HubViewModel.smartPlay(
     meta: MediaItemMeta,
     season: Int? = null,
     episode: Int? = null,
     episodeTitle: String? = null,
     pendingSceneQuery: String? = null,
     forceInstant: Boolean = false,
-    onFailure: (() -> Unit)? = null
+    onFailure: (() -> Unit)? = null,
+    deadline: ResolveDeadline? = null
 ) {
     val creds = keyStore.getCredentials()
     val homeCacheBaseUrl = HomeCacheClient.normalizeServerUrl(creds.homeCacheServerUrl)
@@ -460,7 +461,8 @@ fun HubViewModel.smartPlay(
                 season = targetSeason,
                 episode = targetEpisode,
                 episodeTitle = episodeTitle,
-                pendingSceneQuery = pendingSceneQuery
+                pendingSceneQuery = pendingSceneQuery,
+                deadline = deadline
             )
         } catch (ce: CancellationException) {
             _detailState.update { it.copy(isResolvingStream = false, resolvingStatus = null) }
@@ -948,6 +950,7 @@ fun HubViewModel.switchPlaybackSource(
         showToast("Selected source is no longer available")
         return
     }
+    val deadline = ResolveDeadline()
     resolveJob?.cancel()
     resolveJob = scope.launch {
         showToast(
@@ -968,11 +971,13 @@ fun HubViewModel.switchPlaybackSource(
                     )
                 )
             } else {
-                activeDebridProvider.resolveBestCachedStream(
-                    rankedStreams = listOf(targetRanked),
-                    season = currentSession.season,
-                    episode = currentSession.episode
-                )
+                deadline.run {
+                    activeDebridProvider.resolveBestCachedStream(
+                        rankedStreams = listOf(targetRanked),
+                        season = currentSession.season,
+                        episode = currentSession.episode
+                    )
+                }
             }
             // Read live playback state AFTER stream resolution completes so position/speed/subDelay never jump backward
             val liveHandoff = engineHandoffProvider?.invoke()
@@ -1118,11 +1123,18 @@ internal fun HubViewModel.onPlaybackNetworkErrorImpl(streamUrl: String, errorCod
         .sortedByDescending { rankedSourceId(it) == currentSession.activeSourceId }
     if (candidates.isEmpty()) return
 
-    networkRetryUsed = true
     activeDebridProvider.invalidateResolvedLink(streamUrl)
-    FlightRecorder.stream("network_retry", "code=$errorCode skip=${plan.skipProvider}", FlightRecorder.Level.WARN)
-    resolveJob?.cancel()
-    resolveJob = scope.launch {
+    // The session still on screen for the attempt that failed, if it has not been replaced
+    fun failedPlayback(): HubPlaybackSession? = (_currentRoute.value as? HubRoute.Player)?.session
+        ?.takeIf { isSamePlayback(it.request, currentSession.request) }
+
+    networkRecovery.schedule(
+        scope = scope,
+        viewerAction = resolveJob,
+        stillFailing = { failedPlayback() != null }
+    ) {
+        networkRetryUsed = true
+        FlightRecorder.stream("network_retry", "code=$errorCode skip=${plan.skipProvider}", FlightRecorder.Level.WARN)
         showToast("Connection lost — reconnecting…", 4_000L)
         try {
             val provider = if (activeDebridProvider === multiDebridRouter) {
@@ -1131,28 +1143,32 @@ internal fun HubViewModel.onPlaybackNetworkErrorImpl(streamUrl: String, errorCod
                 activeDebridProvider
             }
             val resolved = resolveWithDeadline {
-                provider.resolveBestCachedStream(
-                    rankedStreams = candidates,
-                    maxAttempts = INTERACTIVE_MAX_ATTEMPTS,
-                    season = currentSession.season,
-                    episode = currentSession.episode
-                )
+                resolveReplacement(candidates, failedUrl = streamUrl) { remaining ->
+                    provider.resolveBestCachedStream(
+                        rankedStreams = remaining,
+                        maxAttempts = INTERACTIVE_MAX_ATTEMPTS,
+                        season = currentSession.season,
+                        episode = currentSession.episode
+                    )
+                }
             }
-            if ((_currentRoute.value as? HubRoute.Player)?.session != currentSession) return@launch
-            navigateTo(
-                HubRoute.Player(
-                    currentSession.copy(
-                        request = currentSession.request.copy(
-                            url = resolved.unrestrictedLink.downloadUrl,
-                            mimeType = resolved.unrestrictedLink.mimeType,
-                            retryAttempt = currentSession.request.retryAttempt + 1
-                        ),
-                        startPosMs = positionMs.takeIf { it > 0L } ?: currentSession.startPosMs,
-                        activeSourceId = rankedSourceId(resolved.rankedStream),
-                        resolvedProvider = resolved.providerName
+            val live = failedPlayback()
+            if (live != null) {
+                navigateTo(
+                    HubRoute.Player(
+                        live.copy(
+                            request = live.request.copy(
+                                url = resolved.unrestrictedLink.downloadUrl,
+                                mimeType = resolved.unrestrictedLink.mimeType,
+                                retryAttempt = live.request.retryAttempt + 1
+                            ),
+                            startPosMs = positionMs.takeIf { it > 0L } ?: live.startPosMs,
+                            activeSourceId = rankedSourceId(resolved.rankedStream),
+                            resolvedProvider = resolved.providerName
+                        )
                     )
                 )
-            )
+            }
         } catch (ce: CancellationException) {
             throw ce
         } catch (e: Exception) {
@@ -1292,11 +1308,13 @@ fun HubViewModel.playNextEpisode(currentSession: HubPlaybackSession, exitOnFailu
             navigateTo(HubRoute.Settings)
             return
         }
+        // One budget from the button press: waiting on the prefetch counts against it
+        val deadline = ResolveDeadline()
         resolveJob?.cancel()
         resolveJob = scope.launch {
             try {
                 val resolvedMeta = ensureImdbId(meta)
-                val preResolved = preResolvedDeferred?.let { runCatching { it.await() }.getOrNull() }
+                val preResolved = preResolvedDeferred?.let { deadline.reuse(it) }
                 val ranked = when {
                     !preScraped.isNullOrEmpty() -> preScraped
                     preResolved != null -> listOf(preResolved.rankedStream)
@@ -1324,7 +1342,8 @@ fun HubViewModel.playNextEpisode(currentSession: HubPlaybackSession, exitOnFailu
                         season = next.seasonNumber,
                         episode = next.episodeNumber,
                         episodeTitle = next.title,
-                        pendingSceneQuery = null
+                        pendingSceneQuery = null,
+                        deadline = deadline
                     )
                     return@launch
                 }
@@ -1347,7 +1366,8 @@ fun HubViewModel.playNextEpisode(currentSession: HubPlaybackSession, exitOnFailu
                 episode = next.episodeNumber,
                 episodeTitle = next.title,
                 forceInstant = true,
-                onFailure = if (exitOnFailure) ({ navigateBack() }) else null
+                onFailure = if (exitOnFailure) ({ navigateBack() }) else null,
+                deadline = deadline
             )
         }
         return
@@ -1405,7 +1425,8 @@ internal suspend fun HubViewModel.resolveAndLaunch(
     episode: Int?,
     episodeTitle: String?,
     pendingSceneQuery: String?,
-    preResolvedStream: ResolvedStreamResult? = null
+    preResolvedStream: ResolvedStreamResult? = null,
+    deadline: ResolveDeadline? = null // already running when the request had earlier steps
 ) {
     playFocusDwellJob?.cancel()
     playFocusDwellJob = null
@@ -1462,7 +1483,7 @@ internal suspend fun HubViewModel.resolveAndLaunch(
             } else {
                 null
             }
-            resolveWithDeadline {
+            (deadline ?: ResolveDeadline()).run {
                 val reused = reusable?.let { warm ->
                     runCatching { warm.await() }
                         .onFailure { if (it is CancellationException) throw it }

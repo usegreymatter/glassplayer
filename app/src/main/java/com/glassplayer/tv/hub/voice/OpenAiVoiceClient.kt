@@ -6,6 +6,7 @@ import com.glassplayer.tv.hub.data.TimeFormat
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.IOException
+import java.io.InterruptedIOException
 import java.nio.charset.StandardCharsets
 import java.util.UUID
 import java.util.concurrent.TimeUnit
@@ -19,6 +20,7 @@ import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
 import okhttp3.Call
@@ -52,7 +54,8 @@ class OpenAiVoiceClient(
     private val connectTimeoutMs: Int = 10_000,
     private val readTimeoutMs: Int = 30_000,
     httpClient: OkHttpClient? = null,
-    transcribeCallTimeoutMs: Long = TRANSCRIBE_CALL_TIMEOUT_MS
+    private val transcribeCallTimeoutMs: Long = TRANSCRIBE_CALL_TIMEOUT_MS,
+    private val intentCallTimeoutMs: Long = INTENT_CALL_TIMEOUT_MS
 ) : VoiceIntentClient, SceneMatcherClient {
 
     private val client: OkHttpClient = (httpClient ?: HubHttpClient.shared)
@@ -68,6 +71,13 @@ class OpenAiVoiceClient(
     private val transcriptionClient: OkHttpClient = client
         .newBuilder()
         .callTimeout(transcribeCallTimeoutMs, TimeUnit.MILLISECONDS)
+        .build()
+
+    // The viewer is also waiting on intent parsing. Long batch jobs (subtitle translation, chapters)
+    // keep the untimed base client.
+    private val intentClient: OkHttpClient = client
+        .newBuilder()
+        .callTimeout(intentCallTimeoutMs, TimeUnit.MILLISECONDS)
         .build()
 
     class OpenAiApiException(
@@ -141,13 +151,15 @@ class OpenAiVoiceClient(
             fileBytes = wavBytes
         )
 
-        val responseText = postRaw(
-            endpoint = "$baseUrl/audio/transcriptions",
-            apiKey = apiKey,
-            contentType = "multipart/form-data; boundary=$boundary",
-            payload = body,
-            httpClient = transcriptionClient
-        )
+        val responseText = withOverallDeadline(transcribeCallTimeoutMs, "transcription") {
+            postRaw(
+                endpoint = "$baseUrl/audio/transcriptions",
+                apiKey = apiKey,
+                contentType = "multipart/form-data; boundary=$boundary",
+                payload = body,
+                httpClient = transcriptionClient
+            )
+        }
         val json = runCatching { JSONObject(responseText) }.getOrElse {
             throw OpenAiApiException(502, "Unexpected transcription response from OpenAI.")
         }
@@ -199,7 +211,9 @@ class OpenAiVoiceClient(
             .put("messages", messages)
             .put("response_format", buildIntentResponseFormat())
 
-        val raw = postJson("$baseUrl/chat/completions", apiKey, requestJson)
+        val raw = withOverallDeadline(intentCallTimeoutMs, "intent parsing") {
+            postJson("$baseUrl/chat/completions", apiKey, requestJson, httpClient = intentClient)
+        }
         val content = extractAssistantContent(raw)
         val parsed = runCatching { JSONObject(content) }.getOrElse {
             throw OpenAiApiException(502, "Unexpected intent response from OpenAI.")
@@ -1423,13 +1437,27 @@ class OpenAiVoiceClient(
         }
     }
 
-    private suspend fun postJson(endpoint: String, apiKey: String, body: JSONObject): String =
+    private suspend fun postJson(
+        endpoint: String,
+        apiKey: String,
+        body: JSONObject,
+        httpClient: OkHttpClient = client
+    ): String =
         postRaw(
             endpoint = endpoint,
             apiKey = apiKey,
             contentType = "application/json; charset=utf-8",
-            payload = body.toString().toByteArray(StandardCharsets.UTF_8)
+            payload = body.toString().toByteArray(StandardCharsets.UTF_8),
+            httpClient = httpClient
         )
+
+    /**
+     * One deadline over the request, its retry and the backoff between them. Expiry surfaces as an
+     * [IOException], not a cancellation, so callers treat it as an outage and fall back.
+     */
+    private suspend fun <T : Any> withOverallDeadline(timeoutMs: Long, what: String, block: suspend () -> T): T =
+        withTimeoutOrNull(timeoutMs) { block() }
+            ?: throw InterruptedIOException("OpenAI $what timed out")
 
     private suspend fun postRaw(
         endpoint: String,
@@ -1518,6 +1546,7 @@ class OpenAiVoiceClient(
         const val DEFAULT_TRANSCRIBE_MODEL = "gpt-4o-mini-transcribe"
         const val DEFAULT_INTENT_MODEL = "gpt-4.1-mini"
         const val TRANSCRIBE_CALL_TIMEOUT_MS = 10_000L
+        const val INTENT_CALL_TIMEOUT_MS = 10_000L
         const val MIN_WAV_BYTES = 44 + 3200 // 44-byte RIFF header + >= 100ms of 16kHz 16-bit mono PCM
         const val SRT_TRANSLATE_BATCH_SIZE = 40
         const val SRT_TRANSLATE_MAX_CONCURRENCY = 4

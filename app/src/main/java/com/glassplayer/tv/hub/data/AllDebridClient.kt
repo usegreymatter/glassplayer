@@ -406,15 +406,18 @@ class AllDebridClient(
             .associate { it.opt("id")?.toString().orEmpty() to parseFileTree(it.optJSONArray("files")) }
     }
 
-    /** Flattens AllDebrid's file tree: files are `{n, s, l}`, folders `{n, e: [...]}`. */
-    private fun parseFileTree(nodes: JSONArray?): List<MagnetLinkItem> {
+    /**
+     * Flattens AllDebrid's file tree: files are `{n, s, l}`, folders `{n, e: [...]}`. Each file keeps
+     * its folder path, which in a season pack can be the only episode marker.
+     */
+    private fun parseFileTree(nodes: JSONArray?, folder: String = ""): List<MagnetLinkItem> {
         if (nodes == null) return emptyList()
         return (0 until nodes.length()).mapNotNull { nodes.optJSONObject(it) }.flatMap { node ->
             val link = node.optString("l").trim()
             if (link.isEmpty()) {
-                parseFileTree(node.optJSONArray("e"))
+                parseFileTree(node.optJSONArray("e"), "$folder${node.optString("n")}/")
             } else {
-                listOf(MagnetLinkItem(filename = node.optString("n"), size = node.optLong("s", 0L), link = link))
+                listOf(MagnetLinkItem(filename = folder + node.optString("n"), size = node.optLong("s", 0L), link = link))
             }
         }
     }
