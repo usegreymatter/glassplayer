@@ -380,10 +380,25 @@ fun GlassHubNavHost(
     }
 
     fun launchVoice(activeMovie: ActiveMovieContext? = null, chapters: List<MediaChapter> = emptyList()) {
-        // Always prefer Google TV / Android's system ACTION_RECOGNIZE_SPEECH activity first:
-        // on Google TV Streamer, headless SpeechRecognizer cannot wake up the Bluetooth remote
-        // microphone, whereas ACTION_RECOGNIZE_SPEECH activates the remote mic cleanly even
-        // when OpenAI Voice AI is configured (and routes the transcript into Voice AI).
+        // When an OpenAI API key is configured, capture raw 16 kHz PCM from the remote mic via
+        // VoiceAudioCapture and transcribe with OpenAI (gpt-4o-mini-transcribe) for much higher
+        // accent & movie-title accuracy. If the BLE remote ever fails to deliver audio frames,
+        // startVoiceCapture automatically falls back to Google TV's ACTION_RECOGNIZE_SPEECH.
+        if (viewModel.settingsState.value.credentials.hasOpenAiKey) {
+            val activeSession = (viewModel.currentRoute.value as? HubRoute.Player)?.session
+            val micGranted = ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) ==
+                PackageManager.PERMISSION_GRANTED
+            if (micGranted) {
+                viewModel.startVoiceCapture(
+                    activeMovie = activeMovie,
+                    chapters = chapters,
+                    srtPath = activeSession?.subtitleSrtFilePath
+                )
+            } else {
+                requestMicPermissionForVoice?.invoke(activeMovie, chapters)
+            }
+            return
+        }
         launchSystemSpeechRecognizer(
             activeMovie = activeMovie,
             chapters = chapters,

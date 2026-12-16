@@ -546,7 +546,7 @@ fun HubViewModel.startVoiceCapture(
     voiceCaptureJob?.cancel()
 
     val hasOpenAiKey = keyStore.getCredentials().hasOpenAiKey
-    if (!hasOpenAiKey || preferSystemSpeechRecognizer) {
+    if (!hasOpenAiKey) {
         launchHeadlessSpeechFallback()
         return
     }
@@ -563,10 +563,15 @@ fun HubViewModel.startVoiceCapture(
 
         when (captureResult) {
             is VoiceAudioCapture.CaptureResult.AudioWav -> {
+                FlightRecorder.system(
+                    "voice_stt_openai",
+                    "wavBytes=${captureResult.wavBytes.size} durMs=${captureResult.durationMs} peakRms=${captureResult.peakRms.toInt()}"
+                )
                 val transcript = runCatching {
                     openAiClient.transcribeAudio(captureResult.wavBytes)
                 }.getOrElse { err ->
-                    showToast(err.message ?: "Voice transcription failed")
+                    FlightRecorder.error(FlightRecorder.Category.NETWORK, "voice_stt_openai_failed", "", err)
+                    showToast(err.message ?: "OpenAI voice transcription failed")
                     voiceController.reset()
                     return@launch
                 }
@@ -579,8 +584,9 @@ fun HubViewModel.startVoiceCapture(
                 processVoiceTranscript(transcript, resolvedMovie)
             }
             is VoiceAudioCapture.CaptureResult.FallbackToSpeechRecognizer -> {
-                preferSystemSpeechRecognizer = true
-                launchHeadlessSpeechFallback()
+                FlightRecorder.system("voice_stt_fallback", captureResult.reason, FlightRecorder.Level.WARN)
+                voiceController.reset()
+                _speechFallbackNonce.update { it + 1 }
             }
             is VoiceAudioCapture.CaptureResult.Failed -> {
                 showToast(captureResult.message)
@@ -681,10 +687,9 @@ internal fun HubViewModel.destroyAndroidSpeechRecognizer() {
 }
 
 fun HubViewModel.retryVoiceCapture() {
+    val hasOpenAiKey = keyStore.getCredentials().hasOpenAiKey
     val isAndroidTv = appContext.packageManager.hasSystemFeature(android.content.pm.PackageManager.FEATURE_LEANBACK)
-    if (isAndroidTv) {
-        // On Google TV Streamer / Android TV, always launch the system ACTION_RECOGNIZE_SPEECH
-        // activity on retry so the Bluetooth remote microphone wakes reliably every time.
+    if (isAndroidTv && !hasOpenAiKey) {
         voiceAudioCapture.stop()
         voiceCaptureJob?.cancel()
         scope.launch(Dispatchers.Main.immediate) { destroyAndroidSpeechRecognizer() }
