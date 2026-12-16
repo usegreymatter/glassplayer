@@ -1,7 +1,7 @@
 # GlassPlayer v8.9.0 audit fixes — summary (packet v890-r1)
 
 Branch hermes/v8.9.0-audit-fixes (base origin/main 2f956ae, v8.8.4). Local commits only; not pushed.
-Status: **BLOCKED at review gate** — 0 BLOCKER / 7 MAJOR open after the 1 review + 1 fix round + 1 re-review allowed. Do not push/merge until the MAJORs below are resolved or explicitly accepted by Yousef.
+Status: **BLOCKED at review gate (r1c)** — r1 MAJORs 1–7 fixed in source (r1c); the r1c Codex re-review found 0 BLOCKER / 4 new MAJOR (below). Not pushed. Do not push/merge until resolved or accepted by Yousef.
 Builder: Claude (Sonnet). Reviewer: Codex (OpenAI). Tests: 329 baseline -> 395 (debug and release), 0 failures. assembleDebug and assembleRelease both build (no keystore needed locally).
 
 ## Per-item status (implemented + unit-tested)
@@ -13,7 +13,7 @@ Builder: Claude (Sonnet). Reviewer: Codex (OpenAI). Tests: 329 baseline -> 395 (
 - 5a versionCode 94 / versionName 8.9.0.
 - r1b: crash on external link while on Home (F1) — conditional collectAsState in PlayerScreen made unconditional; source-level guard test added (no compose test infra); emulator gate G11 required. testDebugUnitTest+testReleaseUnitTest 397 each (395 + 2 new), 0 failures; assembleRelease OK.
 
-## Open review findings (final re-review, Codex) — NOT fixed, left as BLOCKED
+## r1 findings 1–7 — FIXED in r1c (kept for history)
 1. MAJOR: queued network error from source A can pass the recovery guard after the user switches to source B (needs a playback generation counter). PlaybackRecovery.kt:44
 2. MAJOR: direct-link provenance lost; RD returning an addon direct URL gets credited, recovery then skips RD and TorBox misses the hash. RealDebridClient.kt:523, MultiDebridRouter.kt:100
 3. MAJOR: Next Episode with no prefetch still calls smartPlay without the 15 s deadline. HubViewModelPlayback.kt:1376
@@ -35,3 +35,14 @@ MPV exit/engine swap; ambient mode while paused; Wi-Fi drop reconnect; Google vo
 
 ## Deferred
 None by builder.
+
+## r1c results (packet v890-r1c)
+Builder: Claude Sonnet. Reviewer: Codex (OpenAI), 1 review + 1 fix round + 1 re-review. Tests 397 -> 415 (debug and release), 0 failures; testDebugUnitTest testReleaseUnitTest assembleRelease exit 0.
+Fixed (none descoped): 1 playbackId carried by the player callback, recovery compares it (same-URL A/B safe); 2 provider not credited for addon direct links (id pattern *direct_N); 3 Next Episode without prefetch runs under ResolveDeadline; 4 one same-URL retry after 1.5 s backoff when no replacement; retry spent only after replay, reset on new playback; 5 OpenAI 401/403 remembered per key for the session, recorded against the key actually sent; 6 in-player unsupported command shows hint, "play X" leaves player only on a title match; 7 genre/decade queries go to filtered TMDB discovery before Smart Brain.
+Review round 1 (6 MAJOR) fixed; re-review round 2 left 0 BLOCKER / 4 MAJOR — BLOCKED, not looped:
+ R1. Next Episode: cloud-branch resolveAndLaunch drops the deadline; subtitle lookup can add ~1.5 s after the deadline (HubViewModelPlayback.kt:423, :1536).
+ R2. "play it louder" with OpenAI on: Smart Brain parse failure -> title lookup can auto-play an unrelated single result (VoiceSessionController.kt:207, :847; LocalVoiceCommandParser.kt:148).
+ R3. "recommend horror movies from the 1990s" on Home with both keys still goes to Smart Brain (TmdbClient.kt:1303); zero-result discovery also falls to Smart Brain (HubViewModel.kt:2027).
+ R4. Pending voice lookup (searchJob) not cancelled when Next Episode replaces the player; delayed "play Dune" can start over episode B (HubViewModelVoiceAndAi.kt:841, :878; HubViewModelPlayback.kt:1382).
+Minor backlog: key rejection compares raw strings (quoted vs unquoted key).
+Needs on-TV check: Wi-Fi drop reconnect (same-URL retry), voice during playback, Next Episode timeout.
