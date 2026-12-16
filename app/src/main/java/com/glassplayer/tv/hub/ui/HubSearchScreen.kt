@@ -152,6 +152,7 @@ fun HubSearchScreen(
     // Tier 2: activeChipRowFocus (Horizontal chip row: selected chip or index 0)
     // Tier 3: firstResultFocus (Poster Grid: top row idx < columns returns Up -> Tier 2)
     val searchFieldFocus = remember { FocusRequester() }
+    val clearButtonFocus = remember { FocusRequester() }
     val voiceMicFocus = remember { FocusRequester() }
     val modeBarFocus = remember { FocusRequester() }
     val browseModeFocus = remember { FocusRequester() }
@@ -429,7 +430,14 @@ fun HubSearchScreen(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .focusRequester(searchFieldFocus)
-                                .focusProperties { down = modeBarFocus }
+                                .focusProperties {
+                                    down = modeBarFocus
+                                    if (showClear) {
+                                        right = clearButtonFocus
+                                    } else if (onVoiceClick != null) {
+                                        right = voiceMicFocus
+                                    }
+                                }
                                 .onFocusChanged { fieldFocused = it.isFocused }
                                 .onPreviewKeyEvent { keyEvent ->
                                     if (keyEvent.type == KeyEventType.KeyDown) {
@@ -445,6 +453,27 @@ fun HubSearchScreen(
                                                     keyboardController?.show()
                                                 }
                                                 true
+                                            }
+                                            Key.DirectionRight -> {
+                                                if (showClear) {
+                                                    runCatching { clearButtonFocus.requestFocus() }.isSuccess
+                                                } else if (onVoiceClick != null) {
+                                                    runCatching { voiceMicFocus.requestFocus() }.isSuccess
+                                                } else {
+                                                    false
+                                                }
+                                            }
+                                            Key.Escape, Key.ForwardDelete -> {
+                                                if (showClear) {
+                                                    updateSelectedType("all")
+                                                    selectedGenre = null
+                                                    activeProvider = null
+                                                    activeVibe = null
+                                                    onClearQuery()
+                                                    true
+                                                } else {
+                                                    false
+                                                }
                                             }
                                             Key.DirectionDown -> {
                                                 runCatching { modeBarFocus.requestFocus() }.isSuccess
@@ -465,9 +494,9 @@ fun HubSearchScreen(
                         )
                     }
                     if (showClear) {
-                        Box(
+                        Row(
                             modifier = Modifier
-                                .size(28.dp)
+                                .height(30.dp)
                                 .clip(RoundedCornerShape(999.dp))
                                 .background(if (clearFocused) palette.focusFill else palette.pillFill)
                                 .border(
@@ -475,7 +504,12 @@ fun HubSearchScreen(
                                     color = if (clearFocused) palette.focusFill else palette.borderSubtle,
                                     shape = RoundedCornerShape(999.dp)
                                 )
-                                .focusProperties { down = modeBarFocus }
+                                .focusRequester(clearButtonFocus)
+                                .focusProperties {
+                                    left = searchFieldFocus
+                                    down = modeBarFocus
+                                    if (onVoiceClick != null) right = voiceMicFocus
+                                }
                                 .onFocusChanged { clearFocused = it.isFocused }
                                 .clickable {
                                     updateSelectedType("all")
@@ -484,14 +518,23 @@ fun HubSearchScreen(
                                     activeVibe = null
                                     onClearQuery()
                                     runCatching { searchFieldFocus.requestFocus() }
-                                },
-                            contentAlignment = Alignment.Center
+                                    keyboardController?.show()
+                                }
+                                .padding(horizontal = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp)
                         ) {
                             Icon(
                                 imageVector = Icons.Rounded.Close,
-                                contentDescription = "Clear",
+                                contentDescription = "Clear search",
                                 tint = if (clearFocused) palette.focusText else palette.textSecondary,
-                                modifier = Modifier.size(15.dp)
+                                modifier = Modifier.size(14.dp)
+                            )
+                            Text(
+                                text = "Clear",
+                                color = if (clearFocused) palette.focusText else palette.textSecondary,
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.SemiBold
                             )
                         }
                     }

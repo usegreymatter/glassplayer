@@ -1877,15 +1877,27 @@ class HubViewModel(context: Context) {
 
     fun searchManual(query: String) {
         _activeBrowseHeading.value = null
-        _searchState.update { it.copy(query = query, activeChip = null, errorMessage = null) }
         searchJob?.cancel()
+        searchMoreJob?.cancel()
         val trimmed = query.trim()
         if (trimmed.isEmpty()) {
-            _searchState.update { it.copy(results = emptyList(), isSearching = false) }
+            searchPaginationSource = null
+            _searchState.update {
+                it.copy(
+                    query = "",
+                    activeChip = null,
+                    results = emptyList(),
+                    isSearching = false,
+                    isLoadingMore = false,
+                    hasMore = false,
+                    errorMessage = null
+                )
+            }
             return
         }
+        _searchState.update { it.copy(query = query, activeChip = null, errorMessage = null) }
         searchJob = scope.launch {
-            delay(320)
+            delay(380)
             _searchState.update { it.copy(isSearching = true, errorMessage = null) }
             try {
                 val (results, browseHeading) = searchCatalogWithPersonFilmography(
@@ -1903,15 +1915,6 @@ class HubViewModel(context: Context) {
                         hasMore = browseHeading == null && results.isNotEmpty(),
                         isLoadingMore = false
                     )
-                }
-                // If user dictated or typed a natural-language request (e.g. "show me the hobbit
-                // movies along with lord of the rings") and literal TMDB search returned nothing,
-                // seamlessly route it through our OpenAI Smart Brain!
-                if (results.isEmpty() &&
-                    keyStore.getCredentials().hasOpenAiKey &&
-                    trimmed.split(Regex("\\s+")).size >= 3
-                ) {
-                    processVoiceTranscript(trimmed, null)
                 }
             } catch (ce: CancellationException) {
                 throw ce
@@ -2212,6 +2215,8 @@ class HubViewModel(context: Context) {
 
     fun clearSearch() {
         searchJob?.cancel()
+        searchMoreJob?.cancel()
+        searchPaginationSource = null
         _activeBrowseHeading.value = null
         _searchState.update { HubSearchUiState(selectedType = it.selectedType) }
     }
