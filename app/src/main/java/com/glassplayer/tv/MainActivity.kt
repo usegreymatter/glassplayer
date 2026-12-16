@@ -78,6 +78,8 @@ class MainActivity : ComponentActivity() {
 
     private var activeEngine: PlayerEngine? = null
     private var activeHubViewModel: HubViewModel? = null
+    private var isActivityStarted: Boolean = false
+    private var lastStarVoiceIntentElapsedMs: Long = 0L
     private var activeHubVoiceLauncher: (() -> Unit)? = null
     private var activeHubProgressFlush: (() -> Unit)? = null
     private var pendingSourceSwitchHandoff: Pair<String, EngineHandoff>? = null
@@ -151,9 +153,31 @@ class MainActivity : ComponentActivity() {
             return
         }
         // Pressing Google TV's Customizable Star button (when mapped to "Open GlassPlayer")
-        // or tapping the launcher icon while already foreground delivers ACTION_MAIN with null data;
-        // do not tear down active playback or recreate Compose content.
+        // while GlassPlayer is already in the foreground delivers ACTION_MAIN with null data
+        // without calling onStop(). Trigger GlassPlayer's Voice Mic cleanly without tearing down
+        // playback or recreating Compose content.
         if (intent.action == Intent.ACTION_MAIN && intent.data == null && activeHubViewModel != null) {
+            val vm = activeHubViewModel
+            val route = vm?.currentRoute?.value
+            val nowMs = android.os.SystemClock.elapsedRealtime()
+            val launchedFromHistory = (intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY) != 0
+            if (isActivityStarted &&
+                !launchedFromHistory &&
+                vm != null &&
+                route != HubRoute.Profiles &&
+                vm.voiceState.value == VoiceSessionState.Idle &&
+                (nowMs - lastStarVoiceIntentElapsedMs) >= 600L
+            ) {
+                lastStarVoiceIntentElapsedMs = nowMs
+                window.decorView.post {
+                    val launcher = activeHubVoiceLauncher
+                    if (launcher != null) {
+                        launcher.invoke()
+                    } else {
+                        vm.prepareAndLaunchSystemVoice()
+                    }
+                }
+            }
             return
         }
         pendingSourceSwitchHandoff = null
@@ -1522,6 +1546,11 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    override fun onStart() {
+        super.onStart()
+        isActivityStarted = true
+    }
+
     override fun onResume() {
         super.onResume()
         activeHubViewModel?.startLanConfigServer()
@@ -1540,6 +1569,7 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onStop() {
+        isActivityStarted = false
         super.onStop()
         activeEngine?.setPaused(true)
         activeHubProgressFlush?.invoke()
