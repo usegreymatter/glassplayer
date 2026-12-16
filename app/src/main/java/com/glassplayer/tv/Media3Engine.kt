@@ -58,8 +58,8 @@ import kotlinx.coroutines.withContext
 internal data class PlaybackBufferConfig(
     val minBufferMs: Int = 15_000,
     val maxBufferMs: Int = 60_000,
-    val bufferForPlaybackMs: Int = 500,
-    val bufferForPlaybackAfterRebufferMs: Int = 2_000,
+    val bufferForPlaybackMs: Int = 1_250,
+    val bufferForPlaybackAfterRebufferMs: Int = 2_500,
     val backBufferMs: Int,
     val retainBackBufferFromKeyframe: Boolean
 )
@@ -91,8 +91,8 @@ class Media3Engine(
         private const val MAX_BUFFER_BYTES = 224 * 1024 * 1024
         private const val MIN_BUFFER_MS = 15_000
         private const val MAX_BUFFER_MS = 60_000
-        private const val BUFFER_FOR_PLAYBACK_MS = 500
-        private const val BUFFER_FOR_PLAYBACK_AFTER_REBUFFER_MS = 2_000
+        private const val BUFFER_FOR_PLAYBACK_MS = 1_250
+        private const val BUFFER_FOR_PLAYBACK_AFTER_REBUFFER_MS = 2_500
         private const val LOW_RAM_BACK_BUFFER_MS = 6_000
         private const val STANDARD_BACK_BUFFER_MS = 12_000
 

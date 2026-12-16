@@ -23,8 +23,8 @@ class V74HyperSpeedStressTest {
     @Test
     fun media3Engine_computePlaybackBufferConfig_standardDevice_enables12sInstantRewindAnd500msStart() {
         val config = Media3Engine.computePlaybackBufferConfig(isLowRamDevice = false)
-        assertEquals(500, config.bufferForPlaybackMs)
-        assertEquals(2_000, config.bufferForPlaybackAfterRebufferMs)
+        assertEquals(1_250, config.bufferForPlaybackMs)
+        assertEquals(2_500, config.bufferForPlaybackAfterRebufferMs)
         assertEquals(12_000, config.backBufferMs)
         assertTrue(
             "Standard/high-RAM devices should retain back-buffer from keyframe for instant 0ms -10s rewind",
@@ -37,8 +37,8 @@ class V74HyperSpeedStressTest {
     @Test
     fun media3Engine_computePlaybackBufferConfig_lowRamStick_capsBackBufferRamSafely() {
         val config = Media3Engine.computePlaybackBufferConfig(isLowRamDevice = true)
-        assertEquals(500, config.bufferForPlaybackMs)
-        assertEquals(2_000, config.bufferForPlaybackAfterRebufferMs)
+        assertEquals(1_250, config.bufferForPlaybackMs)
+        assertEquals(2_500, config.bufferForPlaybackAfterRebufferMs)
         assertEquals(6_000, config.backBufferMs)
         assertFalse(
             "Compact/low-RAM sticks must disable keyframe retention to prevent OOM",
