@@ -567,13 +567,22 @@ fun HubViewModel.startVoiceCapture(
                     "voice_stt_openai",
                     "wavBytes=${captureResult.wavBytes.size} durMs=${captureResult.durationMs} peakRms=${captureResult.peakRms.toInt()}"
                 )
-                val transcript = runCatching {
-                    openAiClient.transcribeAudio(captureResult.wavBytes)
-                }.getOrElse { err ->
-                    FlightRecorder.error(FlightRecorder.Category.NETWORK, "voice_stt_openai_failed", "", err)
-                    showToast(err.message ?: "OpenAI voice transcription failed")
-                    voiceController.reset()
-                    return@launch
+                val outcome = runSpeechToText { openAiClient.transcribeAudio(captureResult.wavBytes) }
+                val transcript = when (outcome) {
+                    is SttOutcome.Transcript -> outcome.text
+                    is SttOutcome.UseSystemRecognizer -> {
+                        FlightRecorder.error(FlightRecorder.Category.NETWORK, "voice_stt_openai_failed", "fallback=system", outcome.cause)
+                        showToast("OpenAI voice unavailable — say it again for Google voice")
+                        voiceController.reset()
+                        _speechFallbackNonce.update { it + 1 }
+                        return@launch
+                    }
+                    is SttOutcome.Failed -> {
+                        FlightRecorder.error(FlightRecorder.Category.NETWORK, "voice_stt_openai_failed", "", outcome.cause)
+                        showToast(outcome.cause.message ?: "OpenAI voice transcription failed")
+                        voiceController.reset()
+                        return@launch
+                    }
                 }
                 if (tryExecuteLocalVoiceCommand(transcript)) {
                     return@launch

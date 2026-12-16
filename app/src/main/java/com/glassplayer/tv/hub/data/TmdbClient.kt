@@ -30,7 +30,9 @@ data class ParsedPersonQuery(
     val maxYear: Int? = null,
     val timeframeLabel: String? = null,
     val isExplicitPersonIntent: Boolean = false,
-    val isDirectorOnly: Boolean = false
+    val isDirectorOnly: Boolean = false,
+    /** Set for franchise/genre phrases like "Batman movies": search titles for this, not a person. */
+    val titleSearchQuery: String? = null
 )
 
 /**
@@ -1392,6 +1394,15 @@ class TmdbClient(
                     current = current.removeRange(m.range).replace(WHITESPACE_COLLAPSE_REGEX, " ").trim()
                 }
             }
+            // Decades go before the year regexes so "from the 1990s" isn't read as a single year.
+            if (minYear == null && maxYear == null) {
+                findDecade(current, currentYear)?.let { decade ->
+                    minYear = decade.minYear
+                    maxYear = decade.maxYear
+                    timeframeLabel = decade.label
+                    current = current.removeRange(decade.range).replace(WHITESPACE_COLLAPSE_REGEX, " ").trim()
+                }
+            }
             if (minYear == null && maxYear == null) {
                 TIMEFRAME_RANGE_REGEX.find(current)?.let { m ->
                     val y1 = m.groupValues[1].toIntOrNull()
@@ -1447,8 +1458,20 @@ class TmdbClient(
             }
             val hasWhatMovies = WHAT_MOVIES_IS_IN_REGEX.matches(withoutVerb) || WHAT_MOVIES_IS_IN_REGEX.matches(current)
             val hasLeading = PERSON_LEADING_INTENT_REGEX.containsMatchIn(withoutVerb) || PERSON_LEADING_INTENT_REGEX.containsMatchIn(current)
-            val hasTrailing = PERSON_TRAILING_INTENT_REGEX.containsMatchIn(withoutVerb) || PERSON_TRAILING_INTENT_REGEX.containsMatchIn(current)
-            val isExplicitPersonIntent = hasWhatMovies || hasLeading || hasTrailing
+            val trailingText = withoutVerb.ifEmpty { current }
+            val trailingMatch = PERSON_TRAILING_INTENT_REGEX.find(trailingText)
+            if (trailingMatch != null && !hasWhatMovies && !hasLeading) {
+                nonPersonSubject(trailingText.substring(0, trailingMatch.range.first))?.let { subject ->
+                    return ParsedPersonQuery(
+                        personName = "",
+                        minYear = minYear,
+                        maxYear = maxYear,
+                        timeframeLabel = timeframeLabel,
+                        titleSearchQuery = subject
+                    )
+                }
+            }
+            val isExplicitPersonIntent = hasWhatMovies || hasLeading || trailingMatch != null
 
             if (withoutVerb.isNotEmpty() && isExplicitPersonIntent) {
                 current = withoutVerb

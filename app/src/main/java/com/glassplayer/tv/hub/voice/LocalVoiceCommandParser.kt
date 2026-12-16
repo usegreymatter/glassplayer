@@ -162,6 +162,10 @@ object LocalVoiceCommandParser {
                         }
                         return LocalVoiceCommand.SearchQuery(queryOut)
                     }
+                    // "watch horror movies" is a browse request, not a title to play.
+                    com.glassplayer.tv.hub.data.TmdbClient.parsePersonQuery(stripped).titleSearchQuery?.let {
+                        return LocalVoiceCommand.SearchQuery(it)
+                    }
                     return LocalVoiceCommand.PlayTitle(stripped)
                 }
             }

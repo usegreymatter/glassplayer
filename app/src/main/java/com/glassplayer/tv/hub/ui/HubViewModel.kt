@@ -1805,7 +1805,7 @@ class HubViewModel(context: Context) {
         val (directRaw, personResult) = coroutineScope {
             val multiDeferred = async(Dispatchers.IO) {
                 if (parsedPerson.isExplicitPersonIntent) emptyList()
-                else tmdbClient.searchMulti(cleanQuery, kidsMode = isKids)
+                else tmdbClient.searchMulti(parsedPerson.titleSearchQuery ?: cleanQuery, kidsMode = isKids)
             }
             val personDeferred = async(Dispatchers.IO) {
                 runCatching {

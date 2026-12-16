@@ -15,13 +15,19 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
+import kotlin.coroutines.resume
+import kotlin.coroutines.resumeWithException
+import okhttp3.Call
+import okhttp3.Callback
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
+import okhttp3.Response
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -45,7 +51,8 @@ class OpenAiVoiceClient(
     private val baseUrl: String = DEFAULT_BASE_URL,
     private val connectTimeoutMs: Int = 10_000,
     private val readTimeoutMs: Int = 30_000,
-    httpClient: OkHttpClient? = null
+    httpClient: OkHttpClient? = null,
+    transcribeCallTimeoutMs: Long = TRANSCRIBE_CALL_TIMEOUT_MS
 ) : VoiceIntentClient, SceneMatcherClient {
 
     private val client: OkHttpClient = (httpClient ?: HubHttpClient.shared)
@@ -54,6 +61,13 @@ class OpenAiVoiceClient(
         .connectTimeout(connectTimeoutMs.toLong(), TimeUnit.MILLISECONDS)
         .readTimeout(readTimeoutMs.toLong(), TimeUnit.MILLISECONDS)
         .writeTimeout(readTimeoutMs.toLong(), TimeUnit.MILLISECONDS)
+        .build()
+
+    // Speech-to-text blocks the voice overlay, so it gets a hard whole-call deadline; on expiry
+    // the caller falls back to the system recognizer.
+    private val transcriptionClient: OkHttpClient = client
+        .newBuilder()
+        .callTimeout(transcribeCallTimeoutMs, TimeUnit.MILLISECONDS)
         .build()
 
     class OpenAiApiException(
@@ -131,7 +145,8 @@ class OpenAiVoiceClient(
             endpoint = "$baseUrl/audio/transcriptions",
             apiKey = apiKey,
             contentType = "multipart/form-data; boundary=$boundary",
-            payload = body
+            payload = body,
+            httpClient = transcriptionClient
         )
         val json = runCatching { JSONObject(responseText) }.getOrElse {
             throw OpenAiApiException(502, "Unexpected transcription response from OpenAI.")
@@ -888,7 +903,7 @@ class OpenAiVoiceClient(
         appendLine("  * 'Lord of the Rings you shall not pass' -> query='The Lord of the Rings: The Fellowship of the Ring', yearHint=2001, sceneQuery='you shall not pass'")
         appendLine("  * 'Avengers snap scene' -> query='Avengers: Infinity War', yearHint=2018, sceneQuery='Thanos snaps his fingers'")
         appendLine("- disambiguate_choice: User is choosing from or refining previously presented disambiguation candidates (e.g. 'No, the animated one', 'the 2016 one', 'the second one', 'the live-action remake').")
-        appendLine("- recommend_similar: User asks for movies/shows similar to a reference title (e.g. 'Show me movies similar to Interstellar'). Populate referenceTitle, optional filters, and 4-8 strong curatedTitles.")
+        appendLine("- recommend_similar: User asks for movies/shows similar to a reference title (e.g. 'Show me movies similar to Interstellar'). Populate referenceTitle, optional filters, and 4-8 strong curated_titles.")
         appendLine("- curated_list: Use whenever the user asks for multiple franchises combined (e.g. 'Show me the Hobbit movies along with Lord of the Rings'), a trilogy/saga/cinematic universe in order, a themed/mood/award list (e.g. 'mind-bending plot twist movies', 'Oscar winners from the last 5 years'), an actor or director's movies/shows/filmography with or without a timeframe (e.g. 'Show me all the movies by Daniel Radcliffe', 'Show me other movies by Brad Pitt', 'Show me Daniel Radcliffe movies in the last 4 years', 'movies with Tom Cruise', 'films starring Leonardo DiCaprio', 'shows with Cillian Murphy', 'directed by Christopher Nolan', or a bare actor/director name), or asks what they have from a franchise/collection (e.g. 'Show me what I have from Lord of the Rings', 'What Marvel movies are in my cloud?'). Populate query with the clean actor/director name when it is a person filmography request, heading (clear title like 'Daniel Radcliffe · Movies · Last 4 Years', 'Brad Pitt · Movies', or 'Middle-earth: The Hobbit & The Lord of the Rings'), mediaType ('movie', 'tv', or 'any'), optional minYear/maxYear when a timeframe or year range is requested, curated_titles (up to 16 exact released movie/show titles with release year and media_type matching any requested timeframe/mediaType in chronological or popularity order), and only_in_cloud (true if the user asks 'what I have', 'in my cloud', or 'in my library', otherwise false).")
         appendLine("  ACTOR / DIRECTOR FILMOGRAPHY & TIMEFRAME RULE: When the user asks for an actor or director's movies/shows (including phrasings like 'all the movies by <Name>', 'other movies by <Name>', '<Name> movies in the last N years', '<Name> films from YYYY to YYYY', or a bare actor/director name), NEVER classify it as play_title or clarify — ALWAYS route to curated_list with query set to the actor/director's exact name, minYear/maxYear set if a timeframe is specified, and curated_titles strictly matching that person and timeframe.")
         appendLine("- discover_provider: User wants to browse/filter by streaming provider OR by vibe/mood/constraints even without a provider (e.g. 'Show me sci-fi movies on Apple TV+', '90-minute sci-fi thriller from the 2010s', 'best Korean thrillers on Netflix'). Populate providerHint (or null/'All' if none named), genre (comma-separated if multiple), maxRuntimeMin, minYear, maxYear, originalLanguage (2-letter ISO code like 'ko', 'ja', 'es', 'fr'), and mediaType.")
@@ -916,6 +931,20 @@ class OpenAiVoiceClient(
                 val kind = if (c.isAnimated) "Animated" else "Live-Action"
                 appendLine("$idx: ${c.title} (${c.year ?: "?"}) [${c.mediaType}, $kind]")
             }
+        }
+    }
+
+    private fun parseCuratedTitleQueries(arr: JSONArray?): List<CuratedTitleQuery> {
+        if (arr == null) return emptyList()
+        return (0 until arr.length().coerceAtMost(16)).mapNotNull { i ->
+            val item = arr.optJSONObject(i) ?: return@mapNotNull null
+            val title = item.optString("title", "").trim()
+            if (title.isEmpty()) return@mapNotNull null
+            CuratedTitleQuery(
+                title = title,
+                year = if (item.isNull("year")) null else item.optInt("year"),
+                mediaType = if (item.optString("media_type", "movie").lowercase() == "tv") "tv" else "movie"
+            )
         }
     }
 
@@ -973,12 +1002,6 @@ class OpenAiVoiceClient(
             .put("choiceIndex", intOrNull)
             .put("refinement", stringOrNull)
             .put("referenceTitle", stringOrNull)
-            .put(
-                "curatedTitles",
-                JSONObject()
-                    .put("type", "array")
-                    .put("items", JSONObject().put("type", "string"))
-            )
             .put("heading", stringOrNull)
             .put(
                 "curated_titles",
@@ -1008,7 +1031,6 @@ class OpenAiVoiceClient(
             .put("choiceIndex")
             .put("refinement")
             .put("referenceTitle")
-            .put("curatedTitles")
             .put("heading")
             .put("curated_titles")
             .put("only_in_cloud")
@@ -1265,13 +1287,12 @@ class OpenAiVoiceClient(
             else -> MediaKind.ANY
         }
 
-        val curated = mutableListOf<String>()
-        val curatedArr = obj.optJSONArray("curatedTitles")
-        if (curatedArr != null) {
-            for (i in 0 until curatedArr.length()) {
-                val t = curatedArr.optString(i, "").trim()
-                if (t.isNotEmpty()) curated += t
-            }
+        // `curated_titles` is the only list in the schema; the old flat `curatedTitles` string
+        // array is still accepted leniently in case a model or proxy sends it.
+        val curatedQueries = parseCuratedTitleQueries(obj.optJSONArray("curated_titles"))
+        val curated = curatedQueries.map { it.title }.ifEmpty {
+            val legacy = obj.optJSONArray("curatedTitles") ?: JSONArray()
+            (0 until legacy.length()).mapNotNull { legacy.optString(it, "").trim().takeIf(String::isNotEmpty) }
         }
 
         return when (obj.optString("intentType", "clarify")) {
@@ -1309,20 +1330,7 @@ class OpenAiVoiceClient(
                 )
             }
             "curated_list" -> {
-                val parsedTitles = mutableListOf<CuratedTitleQuery>()
-                val arr = obj.optJSONArray("curated_titles")
-                if (arr != null) {
-                    for (i in 0 until arr.length().coerceAtMost(16)) {
-                        val item = arr.optJSONObject(i) ?: continue
-                        val t = item.optString("title", "").trim()
-                        if (t.isEmpty()) continue
-                        val yr = if (item.isNull("year")) null else item.optInt("year")
-                        val mt = item.optString("media_type", "movie").lowercase().let {
-                            if (it == "tv") "tv" else "movie"
-                        }
-                        parsedTitles += CuratedTitleQuery(title = t, year = yr, mediaType = mt)
-                    }
-                }
+                val parsedTitles = curatedQueries.toMutableList()
                 if (parsedTitles.isEmpty() && curated.isNotEmpty()) {
                     val fallbackType = if (mediaType == MediaKind.TV) "tv" else "movie"
                     curated.take(16).forEach { t ->
@@ -1428,7 +1436,8 @@ class OpenAiVoiceClient(
         apiKey: String,
         contentType: String,
         payload: ByteArray,
-        retriesLeft: Int = 1
+        retriesLeft: Int = 1,
+        httpClient: OkHttpClient = client
     ): String {
         val cleanKey = sanitizeApiKey(apiKey)
         val request = Request.Builder()
@@ -1438,23 +1447,42 @@ class OpenAiVoiceClient(
             .header("Accept", "application/json")
             .build()
 
-        val code: Int
-        val text: String
-        val retryAfterHeader: String?
-        client.newCall(request).execute().use { resp ->
-            code = resp.code
-            retryAfterHeader = resp.header("Retry-After")
-            text = resp.body?.string().orEmpty()
-        }
+        val reply = httpClient.newCall(request).awaitReply()
+        val code = reply.code
+        val text = reply.body
+        val retryAfterHeader = reply.retryAfter
         if ((code == 429 || code == 502 || code == 503) && retriesLeft > 0) {
             val retryAfterSec = retryAfterHeader?.trim()?.toLongOrNull()?.coerceIn(1L, 3L)
             delay(retryAfterSec?.times(1000L) ?: 1000L)
-            return postRaw(endpoint, apiKey, contentType, payload, retriesLeft = retriesLeft - 1)
+            return postRaw(endpoint, apiKey, contentType, payload, retriesLeft - 1, httpClient)
         }
         if (code !in 200..299) {
             throw OpenAiApiException(code, mapErrorMessage(code, text))
         }
         return text
+    }
+
+    private class HttpReply(val code: Int, val retryAfter: String?, val body: String)
+
+    // Enqueues the call so that cancelling the coroutine aborts the socket immediately.
+    private suspend fun Call.awaitReply(): HttpReply = suspendCancellableCoroutine { cont ->
+        cont.invokeOnCancellation { cancel() }
+        enqueue(object : Callback {
+            override fun onFailure(call: Call, e: IOException) {
+                cont.resumeWithException(e)
+            }
+
+            override fun onResponse(call: Call, response: Response) {
+                try {
+                    val reply = response.use {
+                        HttpReply(it.code, it.header("Retry-After"), it.body?.string().orEmpty())
+                    }
+                    cont.resume(reply)
+                } catch (e: IOException) {
+                    cont.resumeWithException(e)
+                }
+            }
+        })
     }
 
     private fun buildMultipartBody(
@@ -1489,6 +1517,7 @@ class OpenAiVoiceClient(
         const val DEFAULT_BASE_URL = "https://api.openai.com/v1"
         const val DEFAULT_TRANSCRIBE_MODEL = "gpt-4o-mini-transcribe"
         const val DEFAULT_INTENT_MODEL = "gpt-4.1-mini"
+        const val TRANSCRIBE_CALL_TIMEOUT_MS = 10_000L
         const val MIN_WAV_BYTES = 44 + 3200 // 44-byte RIFF header + >= 100ms of 16kHz 16-bit mono PCM
         const val SRT_TRANSLATE_BATCH_SIZE = 40
         const val SRT_TRANSLATE_MAX_CONCURRENCY = 4
