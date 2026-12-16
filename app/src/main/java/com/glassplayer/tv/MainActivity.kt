@@ -55,6 +55,7 @@ import com.glassplayer.tv.hub.data.NowPlayingSnapshot
 import com.glassplayer.tv.hub.data.ScraperStream
 import com.glassplayer.tv.hub.data.SecureKeyStore
 import com.glassplayer.tv.hub.data.StreamRanker
+import com.glassplayer.tv.hub.data.WatchPartyState
 import java.io.File
 import com.glassplayer.tv.hub.ui.GlassHubNavHost
 import com.glassplayer.tv.hub.ui.HubPlaybackSession
@@ -67,12 +68,18 @@ import com.glassplayer.tv.hub.voice.MediaKind
 import com.glassplayer.tv.hub.voice.VoiceSessionState
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
 import kotlin.coroutines.resume
 import kotlin.math.roundToInt
+
+// Stand-ins so PlayerScreen can collect the same flows whether or not the Hub is alive.
+private val NoHubStreams: StateFlow<List<ScraperStream>> = MutableStateFlow(emptyList())
+private val NoHubWatchParty: StateFlow<WatchPartyState> = MutableStateFlow(WatchPartyState())
 
 class MainActivity : ComponentActivity() {
 
@@ -680,7 +687,11 @@ class MainActivity : ComponentActivity() {
             }
         }
 
-        val vmAvailableStreams = activeHubViewModel?.currentAvailableStreams?.collectAsState()?.value.orEmpty()
+        // activeHubViewModel is a plain var that the Hub nulls on dispose. Collect unconditionally:
+        // skipping a composable call shifts the slot table and crashes the next remember.
+        val hubVmForFlows = activeHubViewModel
+        val vmAvailableStreams by (hubVmForFlows?.currentAvailableStreams ?: NoHubStreams).collectAsState()
+        val vmWatchPartyRoomCode by (hubVmForFlows?.watchPartyState ?: NoHubWatchParty).collectAsState()
         val allAvailableStreams = remember(vmAvailableStreams, hubSession?.rankedCandidates) {
             if (vmAvailableStreams.isNotEmpty()) vmAvailableStreams
             else hubSession?.rankedCandidates?.map { it.stream }.orEmpty()
@@ -1504,7 +1515,7 @@ class MainActivity : ComponentActivity() {
                 aiChapters = aiChapters,
                 isGeneratingAiChapters = isGeneratingAiChapters,
                 onGenerateAiChapters = onGenerateAiChapters,
-                watchPartyRoomCode = activeHubViewModel?.watchPartyState?.collectAsState()?.value?.roomCode,
+                watchPartyRoomCode = vmWatchPartyRoomCode.roomCode,
                 isInPictureInPicture = isInPipMode,
                 panicSkipSeconds = prefs.panicSkipSeconds,
                 tvSafeAreaDp = prefs.tvSafeAreaDp

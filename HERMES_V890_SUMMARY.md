@@ -11,6 +11,7 @@ Builder: Claude (Sonnet). Reviewer: Codex (OpenAI). Tests: 329 baseline -> 395 (
 - 3a STT failure -> Google recognizer fallback. 3b cancellable transcription, 10 s deadline, curatedTitles duplicate removed (old replies still parse). 3c franchise/genre no longer hijacked as actor; decade/era parsing.
 - 4a overlay position isolated; 4b Home lastInteractionMs/hero focus not read at composition; 4c JSON-quoted secret redaction; 4d glassplayer://voice host removed (merged manifest verified: only `detail` BROWSABLE host remains, .VoiceLauncherActivity present).
 - 5a versionCode 94 / versionName 8.9.0.
+- r1b: crash on external link while on Home (F1) — conditional collectAsState in PlayerScreen made unconditional; source-level guard test added (no compose test infra); emulator gate G11 required. testDebugUnitTest+testReleaseUnitTest 397 each (395 + 2 new), 0 failures; assembleRelease OK.
 
 ## Open review findings (final re-review, Codex) — NOT fixed, left as BLOCKED
 1. MAJOR: queued network error from source A can pass the recovery guard after the user switches to source B (needs a playback generation counter). PlaybackRecovery.kt:44
@@ -24,7 +25,7 @@ Builder: Claude (Sonnet). Reviewer: Codex (OpenAI). Tests: 329 baseline -> 395 (
 Fixed after round 1: RD cloud-lookup outage propagation, AllDebrid folder paths, single 10 s OpenAI deadline, franchise pagination query, cancellation test strength.
 
 ## BACKLOG (minor)
-Franchise list is hand-written (unlisted franchises e.g. "Bourne movies" still treated as a person). Genre discovery needs a TMDB key. Transcription retry on 429/502/503 still inside the 10 s deadline. Several files grew past 500 lines (HubViewModelPlayback.kt, AllDebridClient.kt). ViewModel wiring of new helpers has no JVM test (no Robolectric).
+r1b review minors: gate hubVmForFlows on hubSession != null so external playback never reads outgoing Hub state (transient first-frame only); guard test is regex-level (G11 is the runtime gate); root-cause wording unconfirmed without emulator. Franchise list is hand-written (unlisted franchises e.g. "Bourne movies" still treated as a person). Genre discovery needs a TMDB key. Transcription retry on 429/502/503 still inside the 10 s deadline. Several files grew past 500 lines (HubViewModelPlayback.kt, AllDebridClient.kt). ViewModel wiring of new helpers has no JVM test (no Robolectric).
 
 ## Ratified non-changes
 CHANGE_FRAME_RATE_ONLY_IF_SEAMLESS kept (default asserted by test + comment). MainActivity onNewIntent ACTION_MAIN -> Voice Mic kept.
