@@ -84,6 +84,21 @@
 
         </activity>
 
+        <!-- 1-Press Voice Launcher alias for Google TV Star (★) Favorite App shortcut -->
+        <activity-alias
+            android:name=".VoiceLauncherActivity"
+            android:targetActivity=".MainActivity"
+            android:exported="true"
+            android:label="GlassPlayer Voice"
+            android:icon="@mipmap/ic_launcher"
+            android:banner="@drawable/tv_banner">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+                <category android:name="android.intent.category.LEANBACK_LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+
         <provider
             android:name="androidx.core.content.FileProvider"
             android:authorities="${applicationId}.fileprovider"

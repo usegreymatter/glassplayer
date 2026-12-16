@@ -134,16 +134,28 @@ class MainActivity : ComponentActivity() {
         renderIntent(intent)
     }
 
+    private fun isVoiceLauncherIntent(intent: Intent?): Boolean {
+        if (intent == null) return false
+        if (intent.dataString?.startsWith("glassplayer://voice", ignoreCase = true) == true) return true
+        return intent.component?.className?.endsWith(".VoiceLauncherActivity") == true
+    }
+
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
-        if (intent.dataString?.startsWith("glassplayer://voice", ignoreCase = true) == true) {
-            val launcher = activeHubVoiceLauncher
-            if (launcher != null) {
-                launcher.invoke()
-            } else {
-                pendingVoiceLaunchState.value = true
-                activeHubViewModel?.prepareAndLaunchSystemVoice()
+        if (isVoiceLauncherIntent(intent)) {
+            val nowMs = android.os.SystemClock.elapsedRealtime()
+            if ((nowMs - lastStarVoiceIntentElapsedMs) >= 600L) {
+                lastStarVoiceIntentElapsedMs = nowMs
+                window.decorView.post {
+                    val launcher = activeHubVoiceLauncher
+                    if (launcher != null) {
+                        launcher.invoke()
+                    } else {
+                        pendingVoiceLaunchState.value = true
+                        activeHubViewModel?.prepareAndLaunchSystemVoice()
+                    }
+                }
             }
             return
         }
@@ -225,7 +237,7 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun renderIntent(intent: Intent?) {
-        val isVoiceDeepLink = intent?.dataString?.startsWith("glassplayer://voice", ignoreCase = true) == true
+        val isVoiceDeepLink = isVoiceLauncherIntent(intent)
         if (isVoiceDeepLink) {
             pendingVoiceLaunchState.value = true
         }
