@@ -463,7 +463,7 @@ fun HubSearchScreen(
                                                     false
                                                 }
                                             }
-                                            Key.Escape, Key.ForwardDelete -> {
+                                            Key.Escape, Key.Delete -> {
                                                 if (showClear) {
                                                     updateSelectedType("all")
                                                     selectedGenre = null
