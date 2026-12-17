@@ -60,6 +60,7 @@ import androidx.compose.ui.zIndex
 import coil3.SingletonImageLoader
 import coil3.compose.AsyncImage
 import coil3.request.CachePolicy
+import coil3.request.ErrorResult
 import coil3.request.ImageRequest
 import coil3.request.allowRgb565
 import coil3.request.crossfade
@@ -527,14 +528,82 @@ fun HubBadge(
     }
 }
 
+/** Decode geometry (pixels) chosen for an image request. */
+internal data class ImageDecodeSize(val width: Int, val height: Int)
+
+/**
+ * Full-bleed (Spatial hero / screensaver / launch overlay) URL. High tier upgrades TMDB
+ * `/w1280/` and `/w780/` backdrops to `/w1920/`; Compact tier and non-TMDB URLs are unchanged.
+ * Pure so it is unit-testable; both [rememberOptimizedImageRequest] and [prefetchBackdrop] use it,
+ * which keeps their Coil cache keys identical.
+ */
+internal fun fullBleedPrimaryUrl(url: String?, isCompact: Boolean): String? {
+    if (url.isNullOrBlank() || isCompact) return url
+    return url.replace("/w1280/", "/w1920/").replace("/w780/", "/w1920/")
+}
+
+/** w1920 is not an officially documented TMDB size: this is the mandatory w1280 fallback URL. */
+internal fun fullBleedFallbackUrl(primaryUrl: String?): String? =
+    primaryUrl?.takeIf { it.contains("/w1920/") }?.replace("/w1920/", "/w1280/")
+
+/** Decode size for a full-bleed backdrop: 1920x1080 on High tier, 960x540 on Compact. */
+internal fun fullBleedDecodeSize(isCompact: Boolean): ImageDecodeSize =
+    if (isCompact) ImageDecodeSize(960, 540) else ImageDecodeSize(1920, 1080)
+
+/** Decode size for dimmed backdrops (Detail/Library/Search/Grid): 1280x720 / 960x540. */
+internal fun standardBackdropDecodeSize(isCompact: Boolean): ImageDecodeSize =
+    if (isCompact) ImageDecodeSize(960, 540) else ImageDecodeSize(1280, 720)
+
+/**
+ * Decode geometry for a card/backdrop request. Aspect-aware: landscape cards (episode stills,
+ * Continue Watching) cap at 780x440 (Compact 640x360) instead of the portrait-poster 500 cap;
+ * portrait posters keep 500x750 (Compact 360x540). [maxWidthPx] lowers the width cap further
+ * (height scaled proportionally), e.g. Continue Watching <= 720.
+ */
+internal fun optimizedDecodeSize(
+    url: String?,
+    rawWidthPx: Int,
+    rawHeightPx: Int,
+    highQuality: Boolean,
+    isCompact: Boolean,
+    fullBleed: Boolean = false,
+    maxWidthPx: Int? = null
+): ImageDecodeSize {
+    if (fullBleed) return fullBleedDecodeSize(isCompact)
+    val isBackdrop = url?.contains("/w1280/") == true ||
+        url?.contains("/w1920/") == true ||
+        (highQuality && rawWidthPx >= rawHeightPx)
+    if (isBackdrop) {
+        val std = standardBackdropDecodeSize(isCompact)
+        return if (maxWidthPx != null && maxWidthPx > 0 && std.width > maxWidthPx) {
+            ImageDecodeSize(maxWidthPx, (std.height.toLong() * maxWidthPx / std.width).toInt().coerceAtLeast(1))
+        } else std
+    }
+    val landscape = rawWidthPx > rawHeightPx
+    val capW = if (landscape) (if (isCompact) 640 else 780) else (if (isCompact) 360 else 500)
+    val capH = if (landscape) (if (isCompact) 360 else 440) else (if (isCompact) 540 else 750)
+    var w = (rawWidthPx * 3 / 2).coerceIn(1, capW)
+    var h = (rawHeightPx * 3 / 2).coerceIn(1, capH)
+    if (maxWidthPx != null && maxWidthPx > 0 && w > maxWidthPx) {
+        h = (h.toLong() * maxWidthPx / w).toInt().coerceAtLeast(1)
+        w = maxWidthPx
+    }
+    return ImageDecodeSize(w, h)
+}
+
 /**
  * Builds a crystal-clear Coil 3 ImageRequest pinned to exact target pixel dimensions.
  * Uses Precision.EXACT + full 32-bit ARGB_8888 color (no RGB_565 banding or half-res inSampleSize=2
  * blur on 4K TVs), decoding full-screen w1280 backdrops at 1280x720 (matching [prefetchBackdrop])
- * and posters at 1.5x supersampled density (capped at 500x750) on standard/high-RAM devices.
+ * and posters at 1.5x supersampled density (capped at 500x750) on standard/high-RAM devices;
+ * landscape stills decode up to 780x440 (see [optimizedDecodeSize]).
  * On compact 1.5–2 GB TV sticks ([com.glassplayer.tv.hub.data.DeviceMemoryBudget.isCompact]), caps
  * backdrops at 960x540 and posters at 360x540 (still ARGB_8888, matching [prefetchBackdrop] cache
  * keys) to stay crisp without Coil memory-cache thrashing.
+ *
+ * [fullBleed] (Spatial hero, screensaver, launch overlay only): High tier loads the w1920 URL and
+ * decodes 1920x1080; if w1920 fails (undocumented TMDB size) the request retries the w1280 URL.
+ * Compact tier is unchanged (960x540). [maxDecodeWidthPx] caps the decoded width (Continue Watching).
  */
 @Composable
 fun rememberOptimizedImageRequest(
@@ -543,30 +612,35 @@ fun rememberOptimizedImageRequest(
     widthDp: Dp,
     heightDp: Dp,
     highQuality: Boolean = false,
-    crossfadeMs: Int = 120
+    crossfadeMs: Int = 120,
+    fullBleed: Boolean = false,
+    maxDecodeWidthPx: Int? = null
 ): ImageRequest? {
     val density = LocalDensity.current
     val isCompactRam = remember(context) { DisplayCapabilities.currentMemoryBudget(context).isCompact }
     val rawWidthPx = with(density) { widthDp.roundToPx().coerceAtLeast(1) }
     val rawHeightPx = with(density) { heightDp.roundToPx().coerceAtLeast(1) }
-    val isBackdrop = url?.contains("/w1280/") == true ||
-        url?.contains("/w780/") == true ||
-        (highQuality && rawWidthPx >= rawHeightPx)
-    val maxPosterWidth = if (isCompactRam) 360 else 500
-    val maxPosterHeight = if (isCompactRam) 540 else 750
-    val widthPx = if (isBackdrop) {
-        if (isCompactRam) 960 else 1280
-    } else {
-        (rawWidthPx * 3 / 2).coerceIn(1, maxPosterWidth)
+    val primaryUrl = remember(url, fullBleed, isCompactRam) {
+        if (fullBleed) fullBleedPrimaryUrl(url, isCompactRam) else url
     }
-    val heightPx = if (isBackdrop) {
-        if (isCompactRam) 540 else 720
-    } else {
-        (rawHeightPx * 3 / 2).coerceIn(1, maxPosterHeight)
-    }
-    return remember(context, url, widthPx, heightPx, crossfadeMs) {
-        url?.takeIf { it.isNotBlank() }?.let { validUrl ->
-            ImageRequest.Builder(context)
+    val fallbackUrl = remember(primaryUrl, fullBleed) { if (fullBleed) fullBleedFallbackUrl(primaryUrl) else null }
+    var primaryFailed by remember(primaryUrl) { mutableStateOf(false) }
+    val effectiveUrl = if (primaryFailed && fallbackUrl != null) fallbackUrl else primaryUrl
+    val size = optimizedDecodeSize(
+        url = url,
+        rawWidthPx = rawWidthPx,
+        rawHeightPx = rawHeightPx,
+        highQuality = highQuality,
+        isCompact = isCompactRam,
+        fullBleed = fullBleed,
+        maxWidthPx = maxDecodeWidthPx
+    )
+    val widthPx = size.width
+    val heightPx = size.height
+    val watchPrimary = fallbackUrl != null && !primaryFailed
+    return remember(context, effectiveUrl, widthPx, heightPx, crossfadeMs, watchPrimary) {
+        effectiveUrl?.takeIf { it.isNotBlank() }?.let { validUrl ->
+            val builder = ImageRequest.Builder(context)
                 .data(validUrl)
                 .size(widthPx, heightPx)
                 .precision(Precision.EXACT)
@@ -575,31 +649,60 @@ fun rememberOptimizedImageRequest(
                 .crossfade(crossfadeMs)
                 .memoryCachePolicy(CachePolicy.ENABLED)
                 .diskCachePolicy(CachePolicy.ENABLED)
-                .build()
+            if (watchPrimary) {
+                builder.listener(object : ImageRequest.Listener {
+                    override fun onError(request: ImageRequest, result: ErrorResult) {
+                        primaryFailed = true
+                    }
+                })
+            }
+            builder.build()
         }
     }
 }
 
 /**
- * Prefetches a w1280 backdrop into Coil's memory/disk cache at the exact ARGB_8888 decode
+ * Prefetches a backdrop into Coil's memory/disk cache at the exact ARGB_8888 decode
  * geometry used by Hero/Card views (1280x720 on standard/high-RAM devices, 960x540 on compact
- * sticks) so stepping left/right on Home hits memory cache at 0 ms.
+ * sticks) so stepping left/right on Home hits memory cache at 0 ms. With [fullBleed] it uses the
+ * same URL rewrite + decode size as `rememberOptimizedImageRequest(fullBleed = true)` (1920x1080
+ * High / 960x540 Compact) and falls back to the w1280 URL if w1920 fails.
  */
-fun prefetchBackdrop(context: Context, backdropUrl: String?) {
-    val validUrl = backdropUrl?.takeIf { it.isNotBlank() } ?: return
+fun prefetchBackdrop(context: Context, backdropUrl: String?, fullBleed: Boolean = false) {
+    val raw = backdropUrl?.takeIf { it.isNotBlank() } ?: return
     val app = context.applicationContext
+    val isCompactRam = DisplayCapabilities.currentMemoryBudget(app).isCompact
+    val validUrl = (if (fullBleed) fullBleedPrimaryUrl(raw, isCompactRam) else raw) ?: return
     backdropPrefetcher.submit(validUrl) { url ->
-        val isCompactRam = DisplayCapabilities.currentMemoryBudget(app).isCompact
-        val request = ImageRequest.Builder(app)
+        val size = if (fullBleed) fullBleedDecodeSize(isCompactRam) else standardBackdropDecodeSize(isCompactRam)
+        val loader = SingletonImageLoader.get(app)
+        val fallback = if (fullBleed) fullBleedFallbackUrl(url) else null
+        val builder = ImageRequest.Builder(app)
             .data(url)
-            .size(if (isCompactRam) 960 else 1280, if (isCompactRam) 540 else 720)
+            .size(size.width, size.height)
             .precision(Precision.EXACT)
             .scale(Scale.FILL)
             .allowRgb565(false)
             .memoryCachePolicy(CachePolicy.ENABLED)
             .diskCachePolicy(CachePolicy.ENABLED)
-            .build()
-        SingletonImageLoader.get(app).enqueue(request).asPrefetchHandle()
+        if (fallback != null) {
+            builder.listener(object : ImageRequest.Listener {
+                override fun onError(request: ImageRequest, result: ErrorResult) {
+                    loader.enqueue(
+                        ImageRequest.Builder(app)
+                            .data(fallback)
+                            .size(size.width, size.height)
+                            .precision(Precision.EXACT)
+                            .scale(Scale.FILL)
+                            .allowRgb565(false)
+                            .memoryCachePolicy(CachePolicy.ENABLED)
+                            .diskCachePolicy(CachePolicy.ENABLED)
+                            .build()
+                    )
+                }
+            })
+        }
+        loader.enqueue(builder.build()).asPrefetchHandle()
     }
 }
 
@@ -771,7 +874,8 @@ fun HubPosterCard(
     width: Dp = 142.dp,
     height: Dp = 212.dp,
     onFocused: (() -> Unit)? = null,
-    onLongClick: (() -> Unit)? = null
+    onLongClick: (() -> Unit)? = null,
+    maxDecodeWidthPx: Int? = null
 ) {
     val palette = hubThemePalette(LocalHubThemeMode.current)
     var focused by remember { mutableStateOf(false) }
@@ -795,7 +899,7 @@ fun HubPosterCard(
     )
     val context = LocalContext.current
     val density = LocalDensity.current
-    val imageRequest = rememberOptimizedImageRequest(context, posterUrl, width, height)
+    val imageRequest = rememberOptimizedImageRequest(context, posterUrl, width, height, maxDecodeWidthPx = maxDecodeWidthPx)
     val focusRimBrush = remember(palette.focusFill, width, height, density) {
         val maxDimPx = with(density) { maxOf(width, height).toPx().coerceAtLeast(1f) }
         // 28° diagonal specular catchlight (cos 28° ≈ 0.883, sin 28° ≈ 0.469)

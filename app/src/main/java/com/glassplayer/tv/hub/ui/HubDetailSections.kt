@@ -1352,7 +1352,7 @@ private fun EpisodeCard(
         ) {
             val stillRequest = rememberOptimizedImageRequest(
                 context = LocalContext.current,
-                url = episode.stillUrl("w300"),
+                url = episode.stillUrl("w780"),
                 widthDp = 236.dp,
                 heightDp = 118.dp
             )

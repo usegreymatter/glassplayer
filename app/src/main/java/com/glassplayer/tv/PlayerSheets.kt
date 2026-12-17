@@ -1398,7 +1398,7 @@ private fun CastSheetContent(
                         ImageRequest.Builder(context)
                             .data(url)
                             .size(avatarPx, avatarPx)
-                            .allowRgb565(true)
+                            .allowRgb565(false)
                             .crossfade(false)
                             .memoryCachePolicy(CachePolicy.ENABLED)
                             .diskCachePolicy(CachePolicy.ENABLED)

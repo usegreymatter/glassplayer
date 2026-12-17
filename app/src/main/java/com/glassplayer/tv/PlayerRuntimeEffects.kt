@@ -56,6 +56,7 @@ import com.glassplayer.tv.hub.data.SkipAction
 import com.glassplayer.tv.hub.data.SkipCategory
 import com.glassplayer.tv.hub.ui.HubPlaybackSession
 import com.glassplayer.tv.hub.ui.HubViewModel
+import com.glassplayer.tv.hub.ui.rememberOptimizedImageRequest
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
@@ -628,8 +629,9 @@ internal fun PlaceholderClipAutoSkipEffect(
 
 /**
  * Theatrical Backdrop-to-Video Launch Overlay.
- * Renders the cached TMDB backdrop (matching [prefetchBackdrop]'s 960x540 RGB_565 cache key,
- * with crossfade disabled) or a dark cinema gradient on frame 0, then fades out cleanly in 260ms
+ * Renders the cached TMDB backdrop through the same full-bleed request as
+ * `prefetchBackdrop(fullBleed = true)` (same URL rewrite and decode size, so it is a cache hit;
+ * ARGB_8888, crossfade disabled) or a dark cinema gradient on frame 0, then fades out cleanly in 260ms
  * once the decoder delivers the first video frame. Non-focusable so it never intercepts Back or HUD.
  */
 @Composable
@@ -641,20 +643,15 @@ internal fun TheatricalLaunchOverlay(
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
-    val imageRequest = remember(context, backdropUrl) {
-        backdropUrl?.takeIf { it.isNotBlank() }?.let { validUrl ->
-            ImageRequest.Builder(context)
-                .data(validUrl)
-                .size(1280, 720)
-                .precision(Precision.EXACT)
-                .scale(Scale.FILL)
-                .allowRgb565(false)
-                .crossfade(false)
-                .memoryCachePolicy(CachePolicy.ENABLED)
-                .diskCachePolicy(CachePolicy.ENABLED)
-                .build()
-        }
-    }
+    val imageRequest = rememberOptimizedImageRequest(
+        context = context,
+        url = backdropUrl,
+        widthDp = 960.dp,
+        heightDp = 540.dp,
+        highQuality = true,
+        crossfadeMs = 0,
+        fullBleed = true
+    )
 
     AnimatedVisibility(
         visible = visible,

@@ -1000,6 +1000,8 @@ fun HubHomeScreen(
         if (screensaverActive && screensaverItems.isNotEmpty()) {
             AmbientScreensaverOverlay(
                 items = screensaverItems,
+                // Above the top-nav bar (zIndex 3f) and the Spatial stage chrome so neither bleeds through.
+                modifier = Modifier.zIndex(10f),
                 onOpenItem = onOpenDetails,
                 onDismiss = {
                     screensaverActive = false

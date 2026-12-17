@@ -316,7 +316,7 @@ fun HubDetailScreen(
                     Column(modifier = colModifier) {
                         HubTitleLogoOrText(
                             title = meta.title,
-                            logoUrl = if (meta.logoPath != null) meta.logoUrl("w300") else null,
+                            logoUrl = if (meta.logoPath != null) meta.logoUrl("w500") else null,
                             maxWidth = if (isCompact) 280.dp else 380.dp,
                             maxHeight = if (isCompact) 66.dp else 82.dp,
                             fallbackFontSize = if (isCompact) 26.sp else 34.sp,

@@ -1469,7 +1469,7 @@ class MainActivity : ComponentActivity() {
             }
             TheatricalLaunchOverlay(
                 visible = !isEngineSwitching && uiState.isBuffering && uiState.videoWidth == 0 && uiState.errorMessage.isNullOrBlank(),
-                backdropUrl = hubSession?.meta?.backdropUrl("w780"),
+                backdropUrl = hubSession?.meta?.backdropUrl("w1280"),
                 title = launchTitle,
                 episodeSubtitle = launchEpisodeSubtitle,
                 modifier = Modifier.fillMaxSize()

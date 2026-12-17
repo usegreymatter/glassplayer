@@ -11,6 +11,13 @@ import java.util.concurrent.ConcurrentHashMap
 import kotlin.math.abs
 
 /**
+ * Cinemeta (Metahub) serves `/poster/small/` (~150px) by default, which is blurry on a TV card.
+ * `/poster/medium/` (~342px) is the same host/path scheme, so rewrite it. Pure + unit-testable.
+ */
+internal fun cinemetaPosterUpgrade(url: String?): String? =
+    url?.replace("/poster/small/", "/poster/medium/")
+
+/**
  * Lightweight zero-key metadata fallback backed by Stremio's public Cinemeta catalog
  * (`https://v3-cinemeta.strem.io`). Used automatically when no TMDB API key is configured so
  * Home posters, backdrops, logos, search, and TV episode lists work out of the box on first launch.
@@ -177,7 +184,7 @@ class CinemetaFallback(
             overview = obj.optString("description", ""),
             rating = rating,
             runtimeMin = runtimeMin,
-            posterPath = obj.optString("poster").takeIf { it.startsWith("http") },
+            posterPath = cinemetaPosterUpgrade(obj.optString("poster").takeIf { it.startsWith("http") }),
             backdropPath = obj.optString("background").takeIf { it.startsWith("http") },
             genres = parseStringList(obj.optJSONArray("genres")),
             logoPath = obj.optString("logo").takeIf { it.startsWith("http") }

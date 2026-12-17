@@ -42,7 +42,8 @@ import java.util.Locale
 fun AmbientScreensaverOverlay(
     items: List<MediaItemMeta>,
     onOpenItem: (MediaItemMeta) -> Unit,
-    onDismiss: () -> Unit
+    onDismiss: () -> Unit,
+    modifier: Modifier = Modifier
 ) {
     BackHandler(onBack = onDismiss)
     val gallery = remember(items) {
@@ -79,8 +80,14 @@ fun AmbientScreensaverOverlay(
 
     val currentItem = gallery[currentIndex % gallery.size]
 
+    // Warm the next slide at the exact full-bleed key so the 900ms crossfade never fades to black.
+    LaunchedEffect(currentIndex, gallery) {
+        val next = gallery[(currentIndex + 1) % gallery.size]
+        prefetchBackdrop(context, next.backdropUrl("w1280"), fullBleed = true)
+    }
+
     Box(
-        modifier = Modifier
+        modifier = modifier
             .fillMaxSize()
             .background(Color.Black)
             .clickable(onClick = onDismiss)
@@ -113,7 +120,8 @@ fun AmbientScreensaverOverlay(
                 widthDp = 1280.dp,
                 heightDp = 720.dp,
                 highQuality = true,
-                crossfadeMs = 0
+                crossfadeMs = 0,
+                fullBleed = true
             )
             Box(modifier = Modifier.fillMaxSize()) {
                 if (req != null) {

@@ -236,7 +236,7 @@ internal fun BoxScope.SpatialCinemaStageHome(
             context,
             PrefetchPlan.firstPosterUrls(rows.flatMap { r -> r.take(6).map { it.posterUrl("w500") } }, 8)
         )
-        rows.firstOrNull()?.firstOrNull()?.let { prefetchBackdrop(context, it.backdropUrl("w1280")) }
+        rows.firstOrNull()?.firstOrNull()?.let { prefetchBackdrop(context, it.backdropUrl("w1280"), fullBleed = true) }
     }
 
     // Update Hero backdrop automatically as soon as a lazy deck finishes loading its first page
@@ -557,7 +557,7 @@ internal fun BoxScope.SpatialCinemaStageHome(
                                 contentType = { _, _ -> "spatial_cw_card" }
                             ) { index, entry ->
                                 val cardArtworkUrl = remember(entry.backdropPath, entry.posterPath) {
-                                    tmdbImageUrl(entry.backdropPath, "w1280")
+                                    tmdbImageUrl(entry.backdropPath, "w780")
                                         ?: tmdbImageUrl(entry.posterPath, "w500")
                                 }
                                 val sub = remember(entry.season, entry.episode, entry.progressPercent) {
@@ -599,6 +599,7 @@ internal fun BoxScope.SpatialCinemaStageHome(
                                     progressFraction = entry.progressPercent / 100f,
                                     width = 236.dp,
                                     height = 133.dp,
+                                    maxDecodeWidthPx = CONTINUE_WATCHING_MAX_DECODE_WIDTH_PX,
                                     modifier = (if (index == focusIdx) Modifier.focusRequester(firstCardFocus) else Modifier)
                                         .focusProperties { up = activeDeckTabFocus }
                                         .onFocusChanged { focusState ->
@@ -621,11 +622,13 @@ internal fun BoxScope.SpatialCinemaStageHome(
                                         onFocusHero(entryMeta)
                                         prefetchBackdrop(
                                             context,
-                                            tmdbImageUrl(state.continueWatching.getOrNull(index + 1)?.backdropPath, "w1280")
+                                            tmdbImageUrl(state.continueWatching.getOrNull(index + 1)?.backdropPath, "w1280"),
+                                            fullBleed = true
                                         )
                                         prefetchBackdrop(
                                             context,
-                                            tmdbImageUrl(state.continueWatching.getOrNull(index - 1)?.backdropPath, "w1280")
+                                            tmdbImageUrl(state.continueWatching.getOrNull(index - 1)?.backdropPath, "w1280"),
+                                            fullBleed = true
                                         )
                                     }
                                 )
@@ -684,8 +687,8 @@ internal fun BoxScope.SpatialCinemaStageHome(
                                         val prevWl = watchlist.getOrNull(index - 1)
                                         val nextBackdrop = nextWl?.let { w -> trendingById[w.tmdbId]?.backdropUrl("w1280") }
                                         val prevBackdrop = prevWl?.let { w -> trendingById[w.tmdbId]?.backdropUrl("w1280") }
-                                        prefetchBackdrop(context, nextBackdrop)
-                                        prefetchBackdrop(context, prevBackdrop)
+                                        prefetchBackdrop(context, nextBackdrop, fullBleed = true)
+                                        prefetchBackdrop(context, prevBackdrop, fullBleed = true)
                                     }
                                 )
                             }
@@ -725,8 +728,8 @@ internal fun BoxScope.SpatialCinemaStageHome(
                                         targetFocusIndex = index
                                         onSpatialNavStateChanged?.invoke(resolvedActiveDeck.deckKey, index)
                                         onFocusHero(item)
-                                        prefetchBackdrop(context, items.getOrNull(index + 1)?.backdropUrl("w1280"))
-                                        prefetchBackdrop(context, items.getOrNull(index - 1)?.backdropUrl("w1280"))
+                                        prefetchBackdrop(context, items.getOrNull(index + 1)?.backdropUrl("w1280"), fullBleed = true)
+                                        prefetchBackdrop(context, items.getOrNull(index - 1)?.backdropUrl("w1280"), fullBleed = true)
                                         if (index >= items.lastIndex - 4) {
                                             onLoadMoreTrending?.invoke(if (isShows) "tv" else "movie")
                                         }
@@ -813,8 +816,8 @@ internal fun BoxScope.SpatialCinemaStageHome(
                                             targetFocusIndex = index
                                             onSpatialNavStateChanged?.invoke(deckKey, index)
                                             onFocusHero(item)
-                                            prefetchBackdrop(context, items.getOrNull(index + 1)?.backdropUrl("w1280"))
-                                            prefetchBackdrop(context, items.getOrNull(index - 1)?.backdropUrl("w1280"))
+                                            prefetchBackdrop(context, items.getOrNull(index + 1)?.backdropUrl("w1280"), fullBleed = true)
+                                            prefetchBackdrop(context, items.getOrNull(index - 1)?.backdropUrl("w1280"), fullBleed = true)
                                             if (index >= items.lastIndex - 4) {
                                                 onLoadSpatialDeck?.invoke(deckKey, true)
                                             }
@@ -843,6 +846,9 @@ internal fun BoxScope.SpatialCinemaStageHome(
 }
 
 private const val BACKDROP_CROSSFADE_MS = 200L
+
+/** Continue Watching card art decodes at most this wide (card is 236dp; 1280x720 was wasteful). */
+internal const val CONTINUE_WATCHING_MAX_DECODE_WIDTH_PX = 720
 
 @Composable
 private fun BoxScope.SpatialStageBackdropLayer(
@@ -890,7 +896,8 @@ private fun BoxScope.SpatialStageBackdropLayer(
         widthDp = 960.dp,
         heightDp = 540.dp,
         highQuality = true,
-        crossfadeMs = 0
+        crossfadeMs = 0,
+        fullBleed = true
     )
     val backdropRequest = rememberOptimizedImageRequest(
         context = context,
@@ -898,7 +905,8 @@ private fun BoxScope.SpatialStageBackdropLayer(
         widthDp = 960.dp,
         heightDp = 540.dp,
         highQuality = true,
-        crossfadeMs = BACKDROP_CROSSFADE_MS.toInt()
+        crossfadeMs = BACKDROP_CROSSFADE_MS.toInt(),
+        fullBleed = true
     )
     Box(modifier = Modifier.fillMaxSize()) {
         if (previousRequest != null && debouncedBackdropUrl != null && loadedUrl != debouncedBackdropUrl) {

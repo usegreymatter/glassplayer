@@ -709,6 +709,8 @@ private fun HomeRouteHost(
         onWarmHomeItem = { meta ->
             // Detail opens with its backdrop already in the image cache.
             prefetchBackdrop(context, meta.backdropUrl("w1280"))
+            // Theatrical launch overlay renders this exact full-bleed key, so Play starts with a warm hit.
+            prefetchBackdrop(context, meta.backdropUrl("w1280"), fullBleed = true)
             val cwEntry = viewModel.homeState.value.continueWatching.firstOrNull {
                 it.tmdbId == meta.tmdbId && it.mediaType.equals(meta.mediaType, ignoreCase = true)
             }
