@@ -33,6 +33,10 @@ class EpisodeFileMatcherCorpusTest {
         row("R2-1 range folder, E03.mkv", listOf("/Show.S01E01-E10/E03.mkv", "/Show.S01E01-E10/E04.mkv"), 1, 3, 0),
         row("R2-1 range folder, file keeps own SxxEyy", listOf("/Show.S01E01-E24/Show.S01E05.mkv", "/Show.S01E01-E24/Show.S01E06.mkv"), 1, 5, 0),
         row("R2-1 range folder, range not claimed for E01", listOf("/Show.S01E01-E10/E03.mkv", "/Show.S01E01-E10/E04.mkv"), 1, 1),
+        row("R3-1 repeated SxxEyy range folder, 01.mkv", listOf("/Show.S01E01-S01E24/02.mkv", "/Show.S01E01-S01E24/01.mkv"), 1, 1, 1),
+        row("R3-1 repeated SxxEyy range folder, 02.mkv", listOf("/Show.S01E01-S01E24/02.mkv", "/Show.S01E01-S01E24/01.mkv"), 1, 2, 0),
+        row("R3-1 repeated NxM range folder (no season context -> safe no-match), 01.mkv", listOf("/Show.1x01-1x24/02.mkv", "/Show.1x01-1x24/01.mkv"), 1, 1),
+        row("R3-1 repeated NxM range folder (no season context -> safe no-match), 02.mkv", listOf("/Show.1x01-1x24/02.mkv", "/Show.1x01-1x24/01.mkv"), 1, 2),
 
         // --- R2-2: explicit basename season conflicts are rejected ---
         row("R2-2 Show.S01.E03 as S02E03", listOf("Show.S01.E03.mkv"), 2, 3),

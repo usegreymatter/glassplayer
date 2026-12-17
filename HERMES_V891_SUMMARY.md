@@ -101,7 +101,7 @@ New: `P2RdCacheKeyTest`, `EpisodeFileMatcherTest`, `SubtitlePrefsTest`, `Subtitl
 Not compiled or run in the builder session: Bash was limited to simple commands and gradle was denied. Run the tests below before trusting this.
 
 ### What changed
-- **Matcher corpus first.** `EpisodeFileMatcherCorpusTest` is a table-driven test with 70+ rows. Failing rows are named in the assertion message.
+- **Matcher corpus first.** `EpisodeFileMatcherCorpusTest` is a table-driven test with 69 rows. Failing rows are named in the assertion message.
 - **R2-1.** A range-looking folder marker (`S01E01-E24`), even one wider than `MAX_RANGE_SPAN`, is now a pack. It is never read as a single episode, and files inside use their own number (`01.mkv`, `E03.mkv`).
 - **R2-2.** An explicit season in the basename (`Show.Season.1.E03`) is parsed and beats the folder season. A conflicting season is rejected, and the single-file fallback no longer accepts it. Flattened `E01.mkv`/`E02.mkv` files in a "Show S01" folder match.
 - **R2-3.** `4x03` and `2024.1x02` are kept. The year-prefix lookbehind bug is fixed. A single-digit decimal prefix (`DDP5.1x265`) and the codec numbers 264/265 are excluded. The aspect rule is documented on `findNxM`: only the unpadded forms `16x9`, `4x3` and `21x9` are skipped. Resolutions never match.

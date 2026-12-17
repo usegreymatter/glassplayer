@@ -42,6 +42,7 @@ internal object EpisodeFileMatcher {
         """(?i)(?<![a-z0-9])(?:season|series|saison|staffel|s)[ ._-]?(\d{1,2})(?![a-z0-9])"""
     )
     private val EP_CONTINUATION = Regex("""(?i)^[ ._]?(?:(-)[ ]?e?|e)(\d{1,3})(?!\d)""")
+    private val REPEATED_MARKER = Regex("""(?i)^[ ._]?-?[ ._]?(?:s\d{1,2}[ ._]?e\d{1,3}|\d{1,2}x\d{1,3})(?!\d)""")
     private val EPISODE_ONLY = Regex("""(?i)(?<![a-z0-9])(?:episode|ep|e)[ ._-]?(\d{1,3})(?!\d)""")
     private val LEADING_NUMBER = Regex("""^(\d{1,3})(?=[ ._-])""")
     private val SEASON_FOLDER = Regex(
@@ -120,7 +121,10 @@ internal object EpisodeFileMatcher {
                     return ParsedEpisode(m.groupValues[1].toInt(), cont.episodes)
                 }
             }
-            findNxM(folder)?.let { (s, e) -> return ParsedEpisode(s, setOf(e)) }
+            // Two or more NxM markers ("Show.1x01-1x24") describe a pack, never a single episode.
+            if (allNxM(folder).size == 1) {
+                findNxM(folder)?.let { (s, e) -> return ParsedEpisode(s, setOf(e)) }
+            }
         }
 
         if (folderSeason != null) {
@@ -140,19 +144,19 @@ internal object EpisodeFileMatcher {
      * (single-digit episode part). A zero-padded episode such as "4x03" or "16x09" is a real episode marker
      * (aspect ratios are never padded), so `Show.4x03.mkv` is S04E03 while `Movie.4x3.mkv` is not an episode.
      */
-    private fun findNxM(text: String): Pair<Int, Int>? {
-        for (m in NXMM.findAll(text)) {
-            val s = m.groupValues[1].toInt()
-            val e = m.groupValues[2].toInt()
-            if (s > 99 || e < 1 || e > 999) continue
-            if (m.groupValues[2].length == 1 &&
-                ((s == 16 && e == 9) || (s == 4 && e == 3) || (s == 21 && e == 9))
-            ) continue
-            if (e == 264 || e == 265) continue // x264 / x265 codec tokens
-            return s to e
+    private fun findNxM(text: String): Pair<Int, Int>? = allNxM(text).firstOrNull()
+
+    private fun allNxM(text: String): List<Pair<Int, Int>> = NXMM.findAll(text).mapNotNull { m ->
+        val s = m.groupValues[1].toInt()
+        val e = m.groupValues[2].toInt()
+        when {
+            s > 99 || e < 1 || e > 999 -> null
+            m.groupValues[2].length == 1 &&
+                ((s == 16 && e == 9) || (s == 4 && e == 3) || (s == 21 && e == 9)) -> null
+            e == 264 || e == 265 -> null // x264 / x265 codec tokens
+            else -> s to e
         }
-        return null
-    }
+    }.toList()
 
     private class Continuation(val episodes: Set<Int>, val rangeLike: Boolean)
 
@@ -185,6 +189,8 @@ internal object EpisodeFileMatcher {
             last = n
             remaining = remaining.substring(m.range.last + 1)
         }
+        // A repeated full marker ("-S01E24", "S01E24", "-1x24", "-S01.E24") after the first one is a pack.
+        if (REPEATED_MARKER.containsMatchIn(remaining)) rangeLike = true
         return Continuation(episodes, rangeLike)
     }
 
