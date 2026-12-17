@@ -152,5 +152,25 @@ internal class FrameRateMatcher(
         if (!restore()) resetSurfaceFrameRate(surface)
     }
 
+    /**
+     * Per-title override changed: restore the display, except when the policy was ALWAYS and stays ALWAYS
+     * (same fps => same target), where a restore would cast an opposing vote right before the re-apply.
+     */
+    fun restoreForOverride(
+        surface: Surface?,
+        oldPolicy: FrameRatePolicy?,
+        rawFps: Float,
+        evidence: ContentHdrEvidence,
+        durationMs: Long,
+        hdrTag: ContentHdrTag,
+        next: TitleFrameRateOverride
+    ) {
+        val fps = normalizeCinemaFrameRate(rawFps)
+        val stillAlways = oldPolicy == FrameRatePolicy.ALWAYS && fps != null &&
+            frameRateDecision(FrameRateContent(fps, evidence, durationMs, hdrTag), TvProfile.current(context), prefs.frameRateMode, next)
+                .policy == FrameRatePolicy.ALWAYS
+        if (!stillAlways) restoreAndReset(surface)
+    }
+
     private companion object { const val TAG = "FrameRateMatcher" }
 }

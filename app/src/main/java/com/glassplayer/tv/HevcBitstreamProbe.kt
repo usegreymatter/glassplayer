@@ -17,7 +17,7 @@ object HevcBitstreamProbe {
 
     private fun looksLikeHvcC(d: ByteArray): Boolean = d.size >= 23 && d[0] == 1.toByte() && !looksLikeAnnexB(d)
 
-    /** transfer_characteristics of the first parseable SPS in [initializationData]; null when absent/unparseable. */
+    /** transfer_characteristics of the first SPS NAL in [initializationData]; null when there is none or it is unparseable. */
     fun spsTransferFromConfig(initializationData: List<ByteArray>): Int? =
         nalsFromConfig(initializationData).firstOrNull { nalType(it) == NAL_SPS }?.let { spsTransferCode(it) }
 

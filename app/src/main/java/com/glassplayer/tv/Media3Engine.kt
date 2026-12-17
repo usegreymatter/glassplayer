@@ -165,7 +165,6 @@ class Media3Engine(
     private var frameRateOverride = startHandoff.frameRateOverride
     private var lastAppliedEvidence: ContentHdrEvidence? = null
     private var frameRateHold = false
-    private var switchHold = false
     private var appliedWithDuration = false
     private var preHoldVolume = -1f
     // G1: policy-driven display mode matching; holds the loading screen (and mutes) during an ALWAYS switch.
@@ -806,7 +805,6 @@ class Media3Engine(
         val normalized = normalizeCinemaFrameRate(rawFps) ?: return
         detectedFrameRate = normalized
         _state.update { it.copy(videoFrameRate = normalized) }
-        if (!frameRateMatchActive()) return
         val surface = attachedSurface
         if (!formatEvidenceReady) return
         // Re-evaluate when the rate OR the evidence changed: a latched rate must not mask late evidence.
@@ -864,20 +862,21 @@ class Media3Engine(
         if (released || next == frameRateOverride) return
         frameRateOverride = next
         _state.update { it.copy(frameRateOverride = next) }
-        frameRateMatcher.restoreAndReset(attachedSurface)
+        val durMs = player.duration.takeIf { it != C.TIME_UNSET && it > 0L } ?: 0L
+        frameRateMatcher.restoreForOverride(
+            attachedSurface, _state.value.frameRateDecision?.policy, detectedFrameRate, frameRateEvidence, durMs, request.hdrTag, next
+        )
         lastAppliedFrameRate = 0f
         lastAppliedEvidence = null
         if (detectedFrameRate > 0f) updateVideoFrameRate(detectedFrameRate)
     }
-
-    private fun frameRateMatchActive(): Boolean = prefs.autoFrameRateMatch || frameRateOverride == TitleFrameRateOverride.ON
 
     /**
      * frameRatePolicy depends on duration (short clips stay seamless-only). If the rate was applied
      * before the duration was known, re-evaluate once it is (STATE_READY / timeline change).
      */
     private fun reevaluateFrameRateForDuration() {
-        if (released || appliedWithDuration || !frameRateMatchActive()) return
+        if (released || appliedWithDuration) return
         if (attachedSurface == null || detectedFrameRate <= 0f || !formatEvidenceReady) return
         val dur = player.duration
         if (dur == C.TIME_UNSET || dur <= 0L) return
@@ -888,14 +887,7 @@ class Media3Engine(
     /** Loading screen + silence while an app-driven display mode switch is in flight (<= 3 s). */
     private fun onFrameRateHold(hold: Boolean) {
         if (released) return
-        switchHold = hold
-        syncHold()
-    }
-
-    /** Hold state: an in-flight ALWAYS display switch ([switchHold]). */
-    private fun syncHold() {
-        val hold = switchHold
-        if (released || hold == frameRateHold) return
+        if (hold == frameRateHold) return
         frameRateHold = hold
         if (hold) {
             preHoldVolume = player.volume
@@ -912,7 +904,7 @@ class Media3Engine(
         if (released) return
         attachedSurface = surface
         player.setVideoSurface(surface)
-        if (frameRateMatchActive() && detectedFrameRate > 0f && formatEvidenceReady) {
+        if (detectedFrameRate > 0f && formatEvidenceReady) {
             lastAppliedFrameRate = detectedFrameRate
             applyFrameRateMatch(detectedFrameRate)
         }

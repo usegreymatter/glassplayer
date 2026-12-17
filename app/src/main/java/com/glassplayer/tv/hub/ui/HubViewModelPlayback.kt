@@ -1182,7 +1182,8 @@ internal fun HubViewModel.onPlaybackNetworkErrorImpl(
                 val retried = live.copy(
                     request = live.request.copy(retryAttempt = live.request.retryAttempt + 1),
                     startPosMs = retryStartMs,
-                    resumeFraction = com.glassplayer.tv.resumeFractionForReplacement(live.resumeFraction, retryStartMs)
+                    resumeFraction = com.glassplayer.tv.resumeFractionForReplacement(live.resumeFraction, retryStartMs),
+                    initialFrameRateOverride = engineHandoffProvider?.invoke()?.frameRateOverride ?: live.initialFrameRateOverride
                 )
                 val next = if (resolved == null) {
                     retried
@@ -1954,10 +1955,15 @@ fun HubViewModel.saveSubtitleDelay(session: HubPlaybackSession, delaySec: Double
 
 fun HubViewModel.saveFrameRateOverride(session: HubPlaybackSession, choice: com.glassplayer.tv.TitleFrameRateOverride) {
     val key = subtitleDelayMediaKey(session.meta, session.season, session.episode) ?: return
-    scope.launch(Dispatchers.IO) {
-        watchProgressStore.saveFrameRateOverride(key, choice.key)
+    val profileId = watchProgressStore.getActiveProfileId()
+    // Single-lane dispatcher: launches start in call order, so rapid presses persist in press order (last wins).
+    scope.launch(frameRateOverrideWriter) {
+        watchProgressStore.saveFrameRateOverride(key, choice.key, expectedProfileId = profileId)
     }
 }
+
+@OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+private val frameRateOverrideWriter = Dispatchers.IO.limitedParallelism(1)
 
 fun HubViewModel.saveShowTrackPreference(
     tmdbId: Int,

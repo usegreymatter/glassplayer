@@ -467,28 +467,28 @@ class WatchProgressStore(
     // --- Per-title "Match frame rate" override ("auto" | "on" | "off"; auto is the absent default) ---
 
     @Synchronized
-    fun saveFrameRateOverride(mediaKey: String, value: String) {
+    fun saveFrameRateOverride(mediaKey: String, value: String, expectedProfileId: String? = null): Boolean {
         val cleanKey = mediaKey.trim()
-        if (cleanKey.isEmpty()) return
-        if (!frameRateOverridesLoaded) {
-            frameRateOverridesLoaded = true
-            val raw = frameRateOverridesFile.takeIf { it.exists() }?.let { runCatching { it.readText(Charsets.UTF_8) }.getOrNull() }
-            frameRateOverrides.putAll(raw?.let { decodeFrameRateOverridesJson(it) }.orEmpty())
-        }
+        if (cleanKey.isEmpty() || !profileMatches(expectedProfileId)) return false
+        ensureFrameRateOverridesLoaded()
         if (value == "on" || value == "off") frameRateOverrides[cleanKey] = value else frameRateOverrides.remove(cleanKey)
-        atomicWriteText(frameRateOverridesFile, encodeFrameRateOverridesJson(frameRateOverrides))
+        runCatching { atomicWriteText(frameRateOverridesFile, encodeFrameRateOverridesJson(frameRateOverrides)) }
+        return true
     }
 
     @Synchronized
     fun getFrameRateOverride(mediaKey: String): String {
         val cleanKey = mediaKey.trim()
         if (cleanKey.isEmpty()) return "auto"
-        if (!frameRateOverridesLoaded) {
-            frameRateOverridesLoaded = true
-            val raw = frameRateOverridesFile.takeIf { it.exists() }?.let { runCatching { it.readText(Charsets.UTF_8) }.getOrNull() }
-            frameRateOverrides.putAll(raw?.let { decodeFrameRateOverridesJson(it) }.orEmpty())
-        }
+        ensureFrameRateOverridesLoaded()
         return frameRateOverrides[cleanKey] ?: "auto"
+    }
+
+    private fun ensureFrameRateOverridesLoaded() {
+        if (frameRateOverridesLoaded) return
+        frameRateOverridesLoaded = true
+        val raw = frameRateOverridesFile.takeIf { it.exists() }?.let { runCatching { it.readText(Charsets.UTF_8) }.getOrNull() }
+        frameRateOverrides.putAll(raw?.let { decodeFrameRateOverridesJson(it) }.orEmpty())
     }
 
     // --- Hidden / "Not Interested" Items ---

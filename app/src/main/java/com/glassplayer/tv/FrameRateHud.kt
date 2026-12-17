@@ -6,7 +6,8 @@ import com.glassplayer.tv.hub.data.trimmedHz
 /**
  * Plain-words HUD line for the frame-rate decision, with the evidence behind it:
  *  - display runs the content rate:  "23.976 · TV 23.976 Hz"
- *  - kept steady by the HDR10+ guard: "TV 60 Hz (HDR10+ — kept steady)", "TV 60 Hz (colour unknown — kept steady)"
+ *  - kept steady by the evidence guard: "TV 60 Hz (HDR10+ — kept steady)", "TV 60 Hz (colour unknown — kept steady)"
+ *  - matching off: "TV 60 Hz (match off)"; the owner's per-title On/Off choice appends " (manual)"
  * Without a [decision] (engine has not decided yet / MPV) it falls back to [formatFrameRateBadge]. Blank when content fps is unknown.
  */
 fun frameRateHudLine(contentFps: Float, displayHz: Float, decision: FrameRateDecision?): String {

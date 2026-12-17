@@ -107,7 +107,7 @@ class MpvEngine(
     @Volatile private var frameRateHold = false
     @Volatile private var cacheBuffering = false
     @Volatile private var lastApplyHadDuration = false
-    // G1: same policy + switch logic as Media3; mpv output is tone-mapped SDR, so HDR gating never blocks it.
+    // G1: same policy + switch logic as Media3 (frameRateDecision is the only decider, incl. global/per-title Off).
     private val frameRateMatcher = FrameRateMatcher(context, prefs, { currentSurface }, ::onFrameRateHold)
 
     private val _state = MutableStateFlow(
@@ -1174,7 +1174,6 @@ class MpvEngine(
     }
 
     private fun applyCinemaFrameRate(fps: Float) {
-        if (!prefs.autoFrameRateMatch && frameRateOverride != TitleFrameRateOverride.ON) return
         val evidence = evidenceOf(mpvSignals)
         // Re-evaluate when the rate OR the evidence changed (late gamma must not be masked by the latch).
         if (kotlin.math.abs(fps - lastAppliedFps) < 0.005f && evidence == lastAppliedEvidence) return
@@ -1191,7 +1190,10 @@ class MpvEngine(
         if (released || next == frameRateOverride) return
         frameRateOverride = next
         _state.update { it.copy(frameRateOverride = next) }
-        frameRateMatcher.restoreAndReset(currentSurface)
+        val durMs = (_state.value.durationSec * 1000.0).toLong().coerceAtLeast(0L)
+        frameRateMatcher.restoreForOverride(
+            currentSurface, _state.value.frameRateDecision?.policy, detectedFrameRate, evidenceOf(mpvSignals), durMs, request.hdrTag, next
+        )
         lastAppliedFps = 0f
         lastAppliedEvidence = null
         if (detectedFrameRate > 0f) applyCinemaFrameRate(detectedFrameRate)
