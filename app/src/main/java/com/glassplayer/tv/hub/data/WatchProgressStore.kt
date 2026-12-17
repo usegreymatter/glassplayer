@@ -78,8 +78,20 @@ class WatchProgressStore(
         hiddenLoaded = false
     }
 
+    /** True when a write captured for [expectedProfileId] may still land in the active profile. Call under the lock. */
+    private fun profileMatches(expectedProfileId: String?): Boolean =
+        expectedProfileId == null ||
+            expectedProfileId.trim().ifEmpty { CredentialStore.DEFAULT_PROFILE_ID } == activeProfileId
+
+    /**
+     * Writes [entry] into the active profile. When [expectedProfileId] is given it is validated
+     * INSIDE the lock against the active profile, so a late write from a coroutine that outlived a
+     * profile switch is dropped instead of landing in the new profile.
+     * @return true when stored; false when dropped (profile mismatch or stale timestamp).
+     */
     @Synchronized
-    fun upsertProgress(entry: WatchProgressEntry) {
+    fun upsertProgress(entry: WatchProgressEntry, expectedProfileId: String? = null): Boolean {
+        if (!profileMatches(expectedProfileId)) return false
         ensureLoaded()
         val sanitized = entry.copy(
             positionMs = entry.positionMs.coerceAtLeast(0L),
@@ -88,10 +100,11 @@ class WatchProgressStore(
         val existing = entries[sanitized.storageKey]
         // Reject stale out-of-order IO writes so a delayed 15s tick never overwrites a newer exit/completion save
         if (existing != null && sanitized.updatedAtMs < existing.updatedAtMs) {
-            return
+            return false
         }
         entries[sanitized.storageKey] = sanitized
         runCatching { persistLocked() }
+        return true
     }
 
     @Synchronized
@@ -187,7 +200,8 @@ class WatchProgressStore(
      * Removes all progress entries for a movie or TV show so it disappears from Continue Watching.
      */
     @Synchronized
-    fun removeTitleProgress(tmdbId: Int, mediaType: String) {
+    fun removeTitleProgress(tmdbId: Int, mediaType: String, expectedProfileId: String? = null): Boolean {
+        if (!profileMatches(expectedProfileId)) return false
         ensureLoaded()
         val lowerType = mediaType.lowercase()
         val removed = if (lowerType == "tv") {
@@ -201,13 +215,15 @@ class WatchProgressStore(
         if (removed) {
             persistLocked()
         }
+        return true
     }
 
     /**
      * Marks a movie or TV show as watched/completed so it clears Continue Watching and shows as watched.
      */
     @Synchronized
-    fun markTitleWatched(meta: MediaItemMeta) {
+    fun markTitleWatched(meta: MediaItemMeta, expectedProfileId: String? = null): Boolean {
+        if (!profileMatches(expectedProfileId)) return false
         ensureLoaded()
         val now = System.currentTimeMillis()
         val fallbackDurationMs = (meta.runtimeMin?.takeIf { it > 0 }?.toLong()?.times(60_000L)) ?: 60_000L
@@ -257,6 +273,7 @@ class WatchProgressStore(
             )
         }
         persistLocked()
+        return true
     }
 
     /**

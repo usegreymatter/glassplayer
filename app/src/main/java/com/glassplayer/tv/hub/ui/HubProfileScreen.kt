@@ -71,9 +71,16 @@ fun HubProfileScreen(
     activeProfile: UserProfile,
     onSelectProfile: (profileId: String, pinAttempt: String?) -> Boolean,
     onCreateProfile: (name: String, avatarColorHex: Long, isKids: Boolean) -> Unit,
-    onClose: () -> Unit
+    onClose: () -> Unit,
+    /** True when "Continue as <active>" must first collect the active profile's PIN. */
+    continueRequiresPin: () -> Boolean = { false },
+    /** Verifies the active profile's PIN and, on success, closes the picker. */
+    onUnlockActive: (pin: String) -> Boolean = { false },
+    /** Remaining PIN lockout (ms) for a profile; 0 when not locked. */
+    pinLockoutRemainingMs: (profileId: String) -> Long = { 0L }
 ) {
     var pinTargetProfile by remember { mutableStateOf<UserProfile?>(null) }
+    var pinTargetIsContinue by remember { mutableStateOf(false) }
     var pinError by remember { mutableStateOf<String?>(null) }
     var showCreateModal by remember { mutableStateOf(false) }
 
@@ -203,6 +210,7 @@ fun HubProfileScreen(
                         onClick = {
                             if (profile.hasPin) {
                                 pinError = null
+                                pinTargetIsContinue = false
                                 pinTargetProfile = profile
                             } else {
                                 onSelectProfile(profile.id, null)
@@ -226,7 +234,15 @@ fun HubProfileScreen(
             HubGlassPill(
                 label = "Continue as ${activeProfile.name}",
                 icon = Icons.Rounded.PlayArrow,
-                onClick = onClose
+                onClick = {
+                    if (activeProfile.hasPin && continueRequiresPin()) {
+                        pinError = null
+                        pinTargetIsContinue = true
+                        pinTargetProfile = activeProfile
+                    } else {
+                        onClose()
+                    }
+                }
             )
         }
 
@@ -236,12 +252,14 @@ fun HubProfileScreen(
                 subtitle = "Enter the 4-digit PIN using your TV remote.",
                 errorMessage = pinError,
                 onSubmitPin = { entered ->
-                    val ok = onSelectProfile(target.id, entered)
+                    val ok = if (pinTargetIsContinue) onUnlockActive(entered) else onSelectProfile(target.id, entered)
                     if (ok) {
                         pinTargetProfile = null
+                        pinTargetIsContinue = false
                         pinError = null
                     } else {
-                        pinError = "Incorrect PIN. Try again."
+                        val lockMs = pinLockoutRemainingMs(target.id)
+                        pinError = if (lockMs > 0L) PinAttemptLimiter.message(lockMs) else "Incorrect PIN. Try again."
                     }
                 },
                 onDismiss = {

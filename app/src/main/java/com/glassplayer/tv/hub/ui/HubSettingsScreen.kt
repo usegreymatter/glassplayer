@@ -116,6 +116,7 @@ fun HubSettingsScreen(
     onToggleActiveKidsMode: () -> Unit = {},
     onSetActiveProfilePin: (newPin: String?, currentPin: String?) -> Unit = { _, _ -> },
     onVerifyActiveProfilePin: (String) -> Boolean = { false },
+    activeProfilePinLockoutMs: () -> Long = { 0L },
     onDeleteActiveProfile: (currentPin: String?) -> Unit = {},
     onRecheckAddons: () -> Unit = {},
     onCheckForUpdate: () -> Unit = {},
@@ -630,7 +631,8 @@ fun HubSettingsScreen(
                 errorMessage = pinGateError,
                 onSubmitPin = { entered ->
                     if (!onVerifyActiveProfilePin(entered)) {
-                        pinGateError = "Incorrect PIN"
+                        val lockMs = activeProfilePinLockoutMs()
+                        pinGateError = if (lockMs > 0L) PinAttemptLimiter.message(lockMs) else "Incorrect PIN"
                     } else {
                         pinGate = null
                         pinGateError = null

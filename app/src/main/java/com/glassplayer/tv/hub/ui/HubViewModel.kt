@@ -515,7 +515,7 @@ class HubViewModel(context: Context) {
         _activeProfile.value = active
         watchProgressStore.setActiveProfileId(active.id)
         launchAuthenticated = ProfilePinPolicy.initialLaunchAuthenticated(active.hasPin)
-        if (loadedProfiles.size > 1) {
+        if (ProfilePinPolicy.shouldShowPickerAtLaunch(loadedProfiles.size, active.hasPin)) {
             _showProfilePickerOnLaunch.value = true
             navigateTo(HubRoute.Profiles)
         }
@@ -640,7 +640,14 @@ class HubViewModel(context: Context) {
 
     // --- Multi-Profile, PIN Lock & Kids Mode ---
 
+    /** True while "Continue"/Back must not open Home because the active profile has an unverified PIN. */
+    fun continueRequiresPin(): Boolean =
+        ProfilePinPolicy.continueRequiresPin(_activeProfile.value.hasPin, launchAuthenticated)
+
     fun dismissProfilePickerOnLaunch() {
+        if (!ProfilePinPolicy.canDismissPicker(_activeProfile.value.hasPin, launchAuthenticated)) {
+            return // keep the picker; the PIN must be entered first (unlockActiveProfile)
+        }
         _showProfilePickerOnLaunch.value = false
         if (_currentRoute.value == HubRoute.Profiles) {
             if (!navigateBack()) {
@@ -650,10 +657,34 @@ class HubViewModel(context: Context) {
         applyPendingDeepLink(switchedViaPicker = false)
     }
 
+    /** Verifies the active profile's PIN for the launch picker's "Continue as ..." and opens Home. */
+    fun unlockActiveProfile(pin: String): Boolean {
+        val active = _activeProfile.value
+        if (active.hasPin && !verifyProfilePin(active.id, pin)) return false
+        launchAuthenticated = true
+        _showProfilePickerOnLaunch.value = false
+        if (_currentRoute.value == HubRoute.Profiles) {
+            if (!navigateBack()) {
+                navigateTo(HubRoute.Home)
+            }
+        }
+        applyPendingDeepLink(switchedViaPicker = true)
+        return true
+    }
+
+    private val pinAttemptLimiter = PinAttemptLimiter()
+
+    /** Remaining PIN lockout for a profile in ms (0 = not locked). */
+    fun pinLockoutRemainingMs(profileId: String): Long = pinAttemptLimiter.remainingLockMs(profileId)
+
+    /** Budgeted PIN check: locked profiles are rejected without consulting the store. */
+    private fun verifyPinLimited(profileId: String, attempt: String): Boolean =
+        pinAttemptLimiter.attempt(profileId) { profileStore.verifyPin(profileId, attempt) }.verified
+
     fun verifyProfilePin(profileId: String, pin: String): Boolean {
         val attempt = pin.trim()
         if (attempt.length != 4 || !attempt.all { it.isDigit() }) return false
-        return profileStore.verifyPin(profileId, attempt)
+        return verifyPinLimited(profileId, attempt)
     }
 
     private fun cancelProfileScopedJobs() {
@@ -688,7 +719,7 @@ class HubViewModel(context: Context) {
         val target = profileStore.getProfiles().firstOrNull { it.id == profileId } ?: return false
         if (target.hasPin) {
             val attempt = pinAttempt?.trim().orEmpty()
-            if (attempt.length != 4 || !profileStore.verifyPin(target.id, attempt)) {
+            if (attempt.length != 4 || !verifyPinLimited(target.id, attempt)) {
                 return false
             }
         }
@@ -801,6 +832,7 @@ class HubViewModel(context: Context) {
             showToast("Main profile cannot be deleted")
             return false
         }
+        pinAttemptLimiter.reset(profileId)
         profileGeneration.incrementAndGet()
         cancelProfileScopedJobs()
         val active = profileStore.getActiveProfile()
@@ -859,6 +891,11 @@ class HubViewModel(context: Context) {
 
     fun navigateBack(): Boolean {
         if (backStack.size <= 1) return false
+        if (_currentRoute.value == HubRoute.Profiles &&
+            !ProfilePinPolicy.canDismissPicker(_activeProfile.value.hasPin, launchAuthenticated)
+        ) {
+            return false // system Back must not open Home under a locked PIN profile
+        }
         val popped = backStack.removeAt(backStack.lastIndex)
         if (popped is HubRoute.Player) {
             cancelPlayerBackgroundJobs()
@@ -952,7 +989,7 @@ class HubViewModel(context: Context) {
         val gen = profileGeneration.get()
         val profileId = _activeProfile.value.id
         scope.launch(Dispatchers.IO) {
-            watchProgressStore.removeTitleProgress(tmdbId, mediaType)
+            watchProgressStore.removeTitleProgress(tmdbId, mediaType, expectedProfileId = profileId)
             WatchNextPublisher.removeWatchNext(appContext, profileId, tmdbId, mediaType) {
                 profileGeneration.get() == gen && _activeProfile.value.id == profileId
             }
@@ -970,7 +1007,7 @@ class HubViewModel(context: Context) {
         val gen = profileGeneration.get()
         val profileId = _activeProfile.value.id
         scope.launch(Dispatchers.IO) {
-            watchProgressStore.removeTitleProgress(meta.tmdbId, meta.mediaType)
+            watchProgressStore.removeTitleProgress(meta.tmdbId, meta.mediaType, expectedProfileId = profileId)
             WatchNextPublisher.removeWatchNext(appContext, profileId, meta.tmdbId, meta.mediaType) {
                 profileGeneration.get() == gen && _activeProfile.value.id == profileId
             }
@@ -995,7 +1032,7 @@ class HubViewModel(context: Context) {
         val gen = profileGeneration.get()
         val profileId = _activeProfile.value.id
         scope.launch(Dispatchers.IO) {
-            watchProgressStore.markTitleWatched(meta)
+            watchProgressStore.markTitleWatched(meta, expectedProfileId = profileId)
             WatchNextPublisher.removeWatchNext(appContext, profileId, meta.tmdbId, meta.mediaType) {
                 profileGeneration.get() == gen && _activeProfile.value.id == profileId
             }
@@ -1091,6 +1128,7 @@ class HubViewModel(context: Context) {
 
     fun refreshHome() {
         val gen = profileGeneration.get()
+        val refreshProfileId = _activeProfile.value.id // captured at call time
         homeRefreshJob?.cancel()
         homeRefreshJob = scope.launch {
             // Hydrate credentials, Continue Watching, Watchlist, Quality Radar, and cached Home rails off Main thread
@@ -1154,7 +1192,7 @@ class HubViewModel(context: Context) {
                                 entry.tmdbId, entry.mediaType, entry.season, entry.episode
                             )
                             if (shouldAcceptTraktEntry(local, entry)) {
-                                watchProgressStore.upsertProgress(entry)
+                                watchProgressStore.upsertProgress(entry, expectedProfileId = refreshProfileId)
                             }
                         }
                         if (profileGeneration.get() != gen) return@launch

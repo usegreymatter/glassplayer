@@ -1822,7 +1822,8 @@ fun HubViewModel.recordPlaybackProgress(
     val stillCurrent = { profileGeneration.get() == gen && _activeProfile.value.id == watchNextProfileId }
     scope.launch(Dispatchers.IO) {
         if (profileGeneration.get() != gen) return@launch
-        watchProgressStore.upsertProgress(entry)
+        // Dropped inside the store's lock if the active profile changed since this call.
+        if (!watchProgressStore.upsertProgress(entry, expectedProfileId = watchNextProfileId)) return@launch
         lastProgressEntry = entry
         if (entry.isCompleted || ended) {
             lastWatchNextPosMs = null

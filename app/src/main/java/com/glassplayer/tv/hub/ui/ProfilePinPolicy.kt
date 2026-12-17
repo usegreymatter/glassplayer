@@ -36,6 +36,21 @@ internal object ProfilePinPolicy {
     /** Initial value of the launch-authenticated flag: only an unprotected active profile. */
     fun initialLaunchAuthenticated(activeProfileHasPin: Boolean): Boolean = !activeProfileHasPin
 
+    /** "Continue as <active>" must collect the PIN while a PIN-protected active profile is still locked. */
+    fun continueRequiresPin(activeProfileHasPin: Boolean, launchAuthenticated: Boolean): Boolean =
+        activeProfileHasPin && !launchAuthenticated
+
+    /**
+     * Back / dismiss of the profile picker may close it only when it does not expose a locked,
+     * PIN-protected active profile. A picker opened later (Settings) is authenticated, so it closes.
+     */
+    fun canDismissPicker(activeProfileHasPin: Boolean, launchAuthenticated: Boolean): Boolean =
+        !continueRequiresPin(activeProfileHasPin, launchAuthenticated)
+
+    /** Show the picker at launch with several profiles, or with one PIN-protected profile (ask the PIN). */
+    fun shouldShowPickerAtLaunch(profileCount: Int, activeProfileHasPin: Boolean): Boolean =
+        profileCount > 1 || activeProfileHasPin
+
     /** A deferred link is kept only while the picker can still unlock it; otherwise it is dropped. */
     fun shouldQueueDeferred(pickerShowing: Boolean): Boolean = pickerShowing
 

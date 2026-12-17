@@ -1073,6 +1073,7 @@ internal fun HubViewModel.startTraktDeviceAuthImpl() {
 
 internal suspend fun HubViewModel.syncTraktNowImpl() {
     val gen = profileGeneration.get()
+    val syncProfileId = _activeProfile.value.id // captured at call time
     val creds = withContext(Dispatchers.IO) { keyStore.getCredentials() }
     if (!creds.hasTraktAuth) {
         showToast("Connect Trakt first to sync")
@@ -1108,7 +1109,7 @@ internal suspend fun HubViewModel.syncTraktNowImpl() {
                     entry.episode
                 )
                 if (shouldAcceptTraktEntry(existing, entry)) {
-                    watchProgressStore.upsertProgress(entry)
+                    if (!watchProgressStore.upsertProgress(entry, expectedProfileId = syncProfileId)) break
                     mergedProgress++
                 }
             }

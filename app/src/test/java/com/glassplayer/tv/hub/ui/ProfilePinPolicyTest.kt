@@ -64,4 +64,27 @@ class ProfilePinPolicyTest {
         assertTrue(ProfilePinPolicy.applyPendingAfterPickerClose(switchedViaPicker = true, activeProfileHasPin = true))
         assertTrue(ProfilePinPolicy.applyPendingAfterPickerClose(switchedViaPicker = false, activeProfileHasPin = false))
     }
+
+    @Test fun continueRequiresPinOnlyForLockedPinProfile() {
+        assertTrue(ProfilePinPolicy.continueRequiresPin(activeProfileHasPin = true, launchAuthenticated = false))
+        assertFalse(ProfilePinPolicy.continueRequiresPin(activeProfileHasPin = true, launchAuthenticated = true))
+        // Kids / no-PIN profiles continue directly.
+        assertFalse(ProfilePinPolicy.continueRequiresPin(activeProfileHasPin = false, launchAuthenticated = false))
+        assertFalse(ProfilePinPolicy.continueRequiresPin(activeProfileHasPin = false, launchAuthenticated = true))
+    }
+
+    @Test fun backIsBlockedWhileLockedPinProfileIsActive() {
+        assertFalse(ProfilePinPolicy.canDismissPicker(activeProfileHasPin = true, launchAuthenticated = false))
+        // Picker reopened later from Settings (already authenticated) may close.
+        assertTrue(ProfilePinPolicy.canDismissPicker(activeProfileHasPin = true, launchAuthenticated = true))
+        assertTrue(ProfilePinPolicy.canDismissPicker(activeProfileHasPin = false, launchAuthenticated = false))
+        assertTrue(ProfilePinPolicy.canDismissPicker(activeProfileHasPin = false, launchAuthenticated = true))
+    }
+
+    @Test fun singlePinProfileStillShowsPickerAtLaunch() {
+        assertTrue(ProfilePinPolicy.shouldShowPickerAtLaunch(profileCount = 1, activeProfileHasPin = true))
+        assertFalse(ProfilePinPolicy.shouldShowPickerAtLaunch(profileCount = 1, activeProfileHasPin = false))
+        assertTrue(ProfilePinPolicy.shouldShowPickerAtLaunch(profileCount = 2, activeProfileHasPin = false))
+        assertTrue(ProfilePinPolicy.shouldShowPickerAtLaunch(profileCount = 3, activeProfileHasPin = true))
+    }
 }

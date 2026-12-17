@@ -956,6 +956,7 @@ private fun SettingsRouteHost(
             viewModel.setProfilePin(activeProfile.id, pin, currentPin)
         },
         onVerifyActiveProfilePin = { pin -> viewModel.verifyProfilePin(activeProfile.id, pin) },
+        activeProfilePinLockoutMs = { viewModel.pinLockoutRemainingMs(activeProfile.id) },
         onDeleteActiveProfile = { currentPin -> viewModel.deleteProfile(activeProfile.id, currentPin) },
         onRecheckAddons = viewModel::checkAddonsHealth,
         onCheckForUpdate = { viewModel.checkForAppUpdate(forceRefresh = true) },
@@ -976,7 +977,10 @@ private fun ProfilesRouteHost(viewModel: HubViewModel) {
             val created = viewModel.createProfile(name, colorHex, isKids)
             viewModel.switchProfile(created.id, null)
         },
-        onClose = { viewModel.dismissProfilePickerOnLaunch() }
+        onClose = { viewModel.dismissProfilePickerOnLaunch() },
+        continueRequiresPin = { viewModel.continueRequiresPin() },
+        onUnlockActive = { pin -> viewModel.unlockActiveProfile(pin) },
+        pinLockoutRemainingMs = { id -> viewModel.pinLockoutRemainingMs(id) }
     )
 }
 
