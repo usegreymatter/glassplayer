@@ -570,10 +570,7 @@ fun HubHomeScreen(
             // 5. Continue Watching Rail (with progress bars + TV remote long-press Quick Menu)
             if (filteredContinueWatching.isNotEmpty()) {
                 item(key = "continue_watching") {
-                    RailSectionHeader(
-                        title = "Continue Watching",
-                        trailing = if (!hasUsedLongPress) HUB_LONG_PRESS_HINT else null
-                    )
+                    RailSectionHeader(title = "Continue Watching")
                     LazyRow(
                         contentPadding = PaddingValues(horizontal = horizontalInset, vertical = 10.dp),
                         horizontalArrangement = Arrangement.spacedBy(18.dp)
@@ -730,10 +727,7 @@ fun HubHomeScreen(
             // 8. Trending Movies Rail
             if (showMoviesRail && state.trendingMovies.isNotEmpty()) {
                 item(key = "trending_movies") {
-                    RailSectionHeader(
-                        title = "Trending Movies",
-                        trailing = if (!hasUsedLongPress && filteredContinueWatching.isEmpty() && filteredWatchlist.isEmpty()) HUB_LONG_PRESS_HINT else null
-                    )
+                    RailSectionHeader(title = "Trending Movies")
                     MediaPosterRail(
                         items = state.trendingMovies,
                         onItemClick = onOpenDetails,
