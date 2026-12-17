@@ -24,9 +24,25 @@ class SubtitlePrefsTest {
     fun normalize_rejectsInvalid() {
         assertNull(normalizeSubtitlePref(null))
         assertNull(normalizeSubtitlePref(""))
-        assertNull(normalizeSubtitlePref("eng"))
         assertNull(normalizeSubtitlePref("e1"))
         assertNull(normalizeSubtitlePref("orig"))
+        assertNull(normalizeSubtitlePref("garbage"))
+    }
+
+    @Test
+    fun normalize_usesLanguageCodesForStoredVariants() {
+        assertEquals("ar", normalizeSubtitlePref("ara"))
+        assertEquals("en", normalizeSubtitlePref("eng"))
+        assertEquals("en", normalizeSubtitlePref("en-US"))
+        assertEquals("zh", normalizeSubtitlePref("zh_CN"))
+        assertEquals("fr", normalizeSubtitlePref("French"))
+    }
+
+    @Test
+    fun resolveFetchLang_perShowStoredVariantsResolve() {
+        assertEquals("ar", resolveSubtitleFetchLang("ara", false, "en", true))
+        assertEquals("en", resolveSubtitleFetchLang("en-US", false, "ar", true))
+        assertNull(resolveSubtitleFetchLang("OFF", false, "en", true))
     }
 
     @Test

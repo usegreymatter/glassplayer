@@ -6,10 +6,12 @@ const val SUBTITLE_PREF_OFF = "off"
 /**
  * Normalises a stored/requested subtitle preference. Returns `"off"` or a two-letter lowercase
  * language code, or null when the value is not acceptable. Single validation point shared by
- * [SecureKeyStore] reads and writes.
+ * [SecureKeyStore] reads and writes. Language spelling is delegated to [LanguageCodes.normalize]
+ * (no second normaliser), so legacy/stored values such as `"ara"` or `"en-US"` resolve to `ar` / `en`
+ * instead of being rejected; only the final shape check (two letters) lives here.
  */
 fun normalizeSubtitlePref(raw: String?): String? {
-    val clean = raw?.trim()?.lowercase() ?: return null
+    val clean = LanguageCodes.normalize(raw)
     if (clean == SUBTITLE_PREF_OFF) return clean
     return clean.takeIf { it.length == 2 && it.all { c -> c in 'a'..'z' } }
 }
