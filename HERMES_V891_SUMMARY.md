@@ -52,3 +52,24 @@ Local `./gradlew` and `git add/commit` were blocked by the session's permission 
 - Press Next at ~30 % of an episode: the episode is not marked watched and stays in Continue Watching. Press Next when next-episode resolve fails: progress unchanged.
 - Let a video end, press OK/Play: Media3 replays from 0 and keeps playing; same via seek in MPV (MPV replay after EOF depends on libmpv keep-open behaviour, check it). Up Next card does not re-trigger.
 - Engine hot-swap (Media3 to MPV) mid-playback does not spam Trakt start/pause.
+
+## Round P1b (v8.9.2 / 96, no version bump)
+
+### Changes
+- **R1** `EngineExitProbe` (PlaybackPolicy.kt): the exit scrobble reads the newest engine of the request (or its pre-release snapshot) instead of the engine captured when the effect was installed, so a Media3-to-MPV handoff no longer yields a released engine's position.
+- **R2** `scrobbleLifecycle` returns Boolean (true = handled/nothing to do, false = only missing/placeholder measurements). PLAYING retries up to 120 x 1 s via `retryScrobbleUntilHandled`; PAUSED/ENDED once. Start is never sent at placeholder 0 position.
+- **4d** A live placeholder duration (`liveDurationIsPlaceholder`) returns false before the saved-entry fallback.
+- **4a** `SerialTaskQueue` rethrows CancellationException only if the consumer is no longer active.
+- **R3** `recordPlaybackProgress(capturedAtMs)`; staged Next commits with `stagedAtMs`, so `upsertProgress` stale-write protection applies.
+- **4b** `stagedNextProgress` cleared on Next resolve failure and in `cancelPlayerBackgroundJobs()` (not on generic cancellation).
+- **4c** `WatchProgressEntry.percentOnly: Boolean?` (null = legacy). `isPercentOnly = percentOnly ?: (durationMs == 100_000)`. Trakt pulls set true; new real entries set false; persisted only when non-null.
+
+### Tests
+New: `P1bFixRoundTest` (4 tests), `hub/data/P1bPercentOnlyTest` (5 tests). Not run: gradle and git commit were blocked in the builder session.
+
+### Master Chief must verify on emulator
+- Handoff Media3 to MPV mid-movie, then exit: Trakt `stop` at the late position.
+- Fresh movie: scrobble `start` appears once, after duration becomes valid.
+- Next at ~95 % then quick back/exit does not overwrite newer progress.
+- Trakt-pulled percent resume still seeks to that percent.
+- A real file with exactly 100.000 s duration is not treated as percent-only.
