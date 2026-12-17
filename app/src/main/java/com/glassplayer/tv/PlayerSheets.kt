@@ -87,6 +87,8 @@ internal sealed interface AudioSheetRow {
 }
 
 internal sealed interface SettingsSheetRow {
+    /** Non-mutating title row; the sheet opens focused here so a stray OK cannot change anything. */
+    data object Header : SettingsSheetRow
     data object QuickFixEngine : SettingsSheetRow
     data object QuickFixVersion : SettingsSheetRow
     data object QuickFixAudioDelay : SettingsSheetRow
@@ -1525,17 +1527,20 @@ private fun PlayerSettingsSheetContent(
     onBumpHud: () -> Unit,
     onCloseSheet: (() -> Unit)? = null
 ) {
-    val quickFixEngineIdx = 0
-    val quickFixVersionIdx = 1
-    val quickFixAudioIdx = 2
+    // Focus index 0 is the non-mutating Quick Fix header (sheet opens here); rows follow (see SettingsFocusPolicy).
+    val headerIdx = SettingsFocusPolicy.PLAYER_SHEET_HEADER_INDEX
+    val quickFixEngineIdx = headerIdx + 1
+    val quickFixVersionIdx = headerIdx + 2
+    val quickFixAudioIdx = headerIdx + 3
     val quickFixCount = 3
-    val chaptersRowIdx = if (hasChapters) quickFixCount else -1
-    val castRowIdx = if (castCount > 0) quickFixCount + (if (hasChapters) 1 else 0) else -1
+    val firstShortcutIdx = headerIdx + 1 + quickFixCount
+    val chaptersRowIdx = if (hasChapters) firstShortcutIdx else -1
+    val castRowIdx = if (castCount > 0) firstShortcutIdx + (if (hasChapters) 1 else 0) else -1
     val shortcutsCount = (if (hasChapters) 1 else 0) + (if (castCount > 0) 1 else 0)
-    // Lazy item layout: 0 = Quick Fix header, 1..3 = one item per Quick Fix row, then chapters/cast,
-    // the "ALL SETTINGS" header, and the settings rows. Every focus index maps to its own item so the
-    // focus-driven scroll always reveals the focused row (even on short 640x360dp viewports).
-    val listFocusIndex = 1 + sheetFocusIndex + (if (sheetFocusIndex >= quickFixCount + shortcutsCount) 1 else 0)
+    // Lazy item layout: 0 = Quick Fix header (focusable, no action), 1..3 = one item per Quick Fix row, then
+    // chapters/cast, the "ALL SETTINGS" header, and the settings rows. Every focus index maps to its own item
+    // so the focus-driven scroll always reveals the focused row (even on short 640x360dp viewports).
+    val listFocusIndex = SettingsFocusPolicy.listItemIndex(sheetFocusIndex, quickFixCount, shortcutsCount)
     Column {
         GlassSheetHeader(
             title = "Player Settings",
@@ -1549,6 +1554,13 @@ private fun PlayerSettingsSheetContent(
             item(key = "settings-quick-fix-header") {
                 // No outer card: rows sit directly on the sheet surface (no box inside a box).
                 Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(
+                            if (sheetFocusIndex == headerIdx) Color.White.copy(alpha = 0.10f) else Color.Transparent,
+                            RoundedCornerShape(10.dp)
+                        )
+                        .padding(horizontal = 4.dp, vertical = 4.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
@@ -1671,7 +1683,7 @@ private fun PlayerSettingsSheetContent(
                 items = state.supportedSettings,
                 key = { _, setting -> "setting-${setting.name}" }
             ) { idx, setting ->
-                val rowIdx = quickFixCount + shortcutsCount + idx
+                val rowIdx = firstShortcutIdx + shortcutsCount + idx
                 val (value, on) = when (setting) {
                     PlayerSetting.NIGHT_MODE -> {
                         val dialogueBoostActive = state.supportedSettings.contains(PlayerSetting.DIALOGUE_BOOST) &&

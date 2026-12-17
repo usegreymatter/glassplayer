@@ -1064,10 +1064,10 @@ class MainActivity : ComponentActivity() {
                 ((engine.engineName == ENGINE_MEDIA3 && !prefs.dialogueBoost) || ptMode == PassthroughMode.AUTO)
             ) {
                 prefs.nightMode = next
-                switchEngine(engine.engineName, engine.handoff(), "Night Mode: ${if (next) "On" else "Off"}")
+                switchEngine(engine.engineName, engine.handoff(), SettingsFocusPolicy.lateNightToast(next))
             } else {
                 engine.setNightMode(next)
-                engineToast = "Night Mode: ${if (next) "On" else "Off"}"
+                engineToast = SettingsFocusPolicy.lateNightToast(next)
                 engineToastNonce++
             }
         }

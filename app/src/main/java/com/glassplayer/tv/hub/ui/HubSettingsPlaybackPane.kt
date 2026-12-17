@@ -2,6 +2,8 @@ package com.glassplayer.tv.hub.ui
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.focusable
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
@@ -117,7 +119,25 @@ internal fun PlaybackAppPane(
         verticalArrangement = Arrangement.spacedBy(if (isCompact) 14.dp else 18.dp)
     ) {
         item(key = "playback_header") {
-            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            // Non-mutating initial focus target: entering this pane lands on the title, never on a
+            // toggle/pill, so a stray OK cannot change a persisted setting. D-pad Down reaches the first row.
+            var headerFocused by remember { mutableStateOf(false) }
+            Column(
+                modifier = Modifier
+                    .focusRequester(firstFocusRequester)
+                    .focusProperties { left = leftSidebarFocus }
+                    .onFocusChanged { headerFocused = it.isFocused }
+                    .then(
+                        if (headerFocused) {
+                            Modifier.border(2.dp, palette.textSecondary, RoundedCornerShape(10.dp))
+                        } else {
+                            Modifier
+                        }
+                    )
+                    .focusable()
+                    .padding(4.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
                 Text(
                     text = "Look & Playback",
                     color = palette.textPrimary,
@@ -158,9 +178,7 @@ internal fun PlaybackAppPane(
                             primary = isSelected,
                             onClick = { onSelectThemeMode(mode.key) },
                             modifier = if (idx == 0) {
-                                Modifier
-                                    .focusRequester(firstFocusRequester)
-                                    .focusProperties { left = leftSidebarFocus }
+                                Modifier.focusProperties { left = leftSidebarFocus }
                             } else {
                                 Modifier
                             }

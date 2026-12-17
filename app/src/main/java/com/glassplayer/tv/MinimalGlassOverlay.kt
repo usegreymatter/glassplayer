@@ -267,14 +267,11 @@ fun MinimalGlassOverlay(
     }
     val chaptersPillVisible = resolvedChapters.isNotEmpty() || onGenerateAiChapters != null
     val settingsSheetRows = remember(chaptersPillVisible, castMembers.isNotEmpty(), state.supportedSettings) {
-        buildList {
-            add(SettingsSheetRow.QuickFixEngine)
-            add(SettingsSheetRow.QuickFixVersion)
-            add(SettingsSheetRow.QuickFixAudioDelay)
-            if (chaptersPillVisible) add(SettingsSheetRow.Chapters)
-            if (castMembers.isNotEmpty()) add(SettingsSheetRow.Cast)
-            state.supportedSettings.forEach { add(SettingsSheetRow.Setting(it)) }
-        }
+        SettingsFocusPolicy.buildPlayerSheetRows(
+            hasChapters = chaptersPillVisible,
+            hasCast = castMembers.isNotEmpty(),
+            settings = state.supportedSettings.toList()
+        )
     }
 
     val hasOnlineSubSearch = onSearchOnlineSubtitles != null || onSearchOnlineSubtitlesForLang != null
@@ -1507,6 +1504,7 @@ fun MinimalGlassOverlay(
                             }
                             activeSheet == ActiveSheet.SETTINGS -> {
                                 when (val row = settingsSheetRows.getOrNull(sheetFocusIndex)) {
+                                    SettingsSheetRow.Header -> Unit
                                     SettingsSheetRow.QuickFixEngine -> {
                                         onCycleSetting(PlayerSetting.ENGINE)
                                         bumpHud()
@@ -1608,7 +1606,7 @@ fun MinimalGlassOverlay(
                                         triggerTouchHaptic(HapticFeedbackType.LongPress)
                                     }
                                     HudPill.SETTINGS -> {
-                                        sheetFocusIndex = 0
+                                        sheetFocusIndex = SettingsFocusPolicy.PLAYER_SHEET_HEADER_INDEX
                                         activeSheet = ActiveSheet.SETTINGS
                                     }
                                 }
@@ -2401,7 +2399,7 @@ fun MinimalGlassOverlay(
                             label = "Settings",
                             accent = accent,
                             focused = !focusOnTimeline && activeSheet == ActiveSheet.NONE && focusedPill == HudPill.SETTINGS,
-                            onClick = { sheetFocusIndex = 0; activeSheet = ActiveSheet.SETTINGS; bumpHud() }
+                            onClick = { sheetFocusIndex = SettingsFocusPolicy.PLAYER_SHEET_HEADER_INDEX; activeSheet = ActiveSheet.SETTINGS; bumpHud() }
                         )
                     }
                 }
