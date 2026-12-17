@@ -168,6 +168,14 @@ class PremiumizeClient(
                     if (location.isEmpty()) {
                         throw DebridException(404, false, "Premiumize directdl returned no playable files.")
                     }
+                    // Location-only response: the returned file must still be the requested episode.
+                    if (season != null && episode != null && EpisodeFileMatcher.isEpisodeRequest(season, episode)) {
+                        val actualName = json.optString("filename").trim()
+                            .ifBlank { location.substringBefore('?').substringAfterLast('/') }
+                        if (!EpisodeFileMatcher.matchesSingleFile(actualName, season, episode)) {
+                            throw DebridException(404, false, "Premiumize stream ${index + 1} returned a file that is not S${season}E${episode}.")
+                        }
+                    }
                     RdUnrestrictedLink(
                         id = "pm_${normalizedHash.take(8)}",
                         filename = json.optString("filename").ifBlank { stream.filename ?: stream.title },

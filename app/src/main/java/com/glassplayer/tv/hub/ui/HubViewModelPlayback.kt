@@ -35,8 +35,15 @@ private fun warmSubKey(meta: MediaItemMeta, season: Int?, episode: Int?, lang: S
  * The single read path for prefetch/launch subtitle language: the hub key store preference plus
  * the auto-download toggle. Null means "do not fetch" (off, invalid, or auto-download disabled).
  */
-private fun HubViewModel.subtitleFetchLangOrNull(): String? =
-    effectiveSubtitleFetchLang(keyStore.getPreferredSubtitleLang(), playerPrefs.autoDownloadSubtitles)
+private fun HubViewModel.subtitleFetchLangOrNull(mediaType: String, tmdbId: Int): String? {
+    val showPref = watchProgressStore.getShowTrackPreference(tmdbId, mediaType)
+    return resolveSubtitleFetchLang(
+        showLang = showPref?.subtitleLang,
+        showSubtitlesOff = showPref?.subtitlesOff == true,
+        globalPref = keyStore.getPreferredSubtitleLang(),
+        autoDownload = playerPrefs.autoDownloadSubtitles
+    )
+}
 
 private fun streamCandidateKey(ranked: RankedStream?): String? =
     ranked?.stream?.let { it.infoHash.lowercase().ifBlank { it.directUrl.orEmpty() } }?.takeIf { it.isNotBlank() }
@@ -93,7 +100,7 @@ internal fun HubViewModel.warmDetailReadOnly(meta: MediaItemMeta, season: Int?, 
             fetched
         }
 
-        val preferredLang = subtitleFetchLangOrNull() ?: return@launch
+        val preferredLang = subtitleFetchLangOrNull(meta.mediaType, meta.tmdbId) ?: return@launch
         val subKey = warmSubKey(meta, season, episode, preferredLang)
         val nowMs = System.currentTimeMillis()
         val cached = warmedSubtitleCache[subKey]
@@ -658,7 +665,8 @@ internal suspend fun HubViewModel.ensureActiveSrtFile(
     }
     val season = activeMovie?.season ?: session?.season
     val episode = activeMovie?.episode ?: session?.episode
-    val preferredLang = keyStore.getPreferredSubtitleLang()
+    // Explicit source-subtitle request: never send "off" to a provider.
+    val preferredLang = providerSubtitleLang(keyStore.getPreferredSubtitleLang())
 
     val downloaded = runCatching {
         subtitleClient.searchAndDownloadBestSubtitle(
@@ -841,6 +849,7 @@ fun HubViewModel.searchOnlineSubtitlesForActiveSession(languageOverride: String?
         try {
             val (displayLang, isAllLanguages, candidates) = withContext(Dispatchers.IO) {
                 val requested = (languageOverride ?: keyStore.getPreferredSubtitleLang()).trim().lowercase()
+                    .let { if (it == SUBTITLE_PREF_OFF) providerSubtitleLang(it) else it }
                 val allLangs = requested.isBlank() || requested == "all"
                 val queryLang = if (allLangs) "en,ar,es,fr,de,tr,pt,it" else requested
                 val labelLang = if (allLangs) "ALL" else requested
@@ -1258,7 +1267,7 @@ fun HubViewModel.onPlaybackProgressTick(session: HubPlaybackSession, posMs: Long
                 prefetchedNextStreams[key] = ranked
             }
 
-            val preferredSubLang = subtitleFetchLangOrNull()
+            val preferredSubLang = subtitleFetchLangOrNull(resolvedMeta.mediaType, resolvedMeta.tmdbId)
             if (preferredSubLang != null) {
                 val subKey = warmSubKey(resolvedMeta, next.seasonNumber, next.episodeNumber, preferredSubLang)
                 val existingSub = warmedSubtitleCache[subKey]
@@ -1496,7 +1505,7 @@ internal suspend fun HubViewModel.resolveAndLaunch(
 
     val mediaKey = warmMediaKey(meta, season, episode)
     // Read the subtitle preference once; off / auto-download disabled => no cache hit, no fetch.
-    val subFetchLang = subtitleFetchLangOrNull()
+    val subFetchLang = subtitleFetchLangOrNull(meta.mediaType, meta.tmdbId)
     val subCacheKey = subFetchLang?.let { warmSubKey(meta, season, episode, it) }
     val cachedSub = subCacheKey?.let { warmedSubtitleCache[it] }
         ?.takeIf { System.currentTimeMillis() - it.first < WARMED_SUBTITLE_TTL_MS && it.second.exists() }

@@ -148,6 +148,8 @@ class TorBoxClient(
                 )
                 if (chosenFile == null && EpisodeFileMatcher.isEpisodeRequest(season, episode)) {
                     lastFailure = "TorBox stream ${index + 1} has no file for S${season}E${episode}."
+                    // Don't leave the freshly created, unusable torrent behind in the user's account.
+                    runCatching { deleteTorrent(torrentId) }
                     continue
                 }
                 val fileId = chosenFile?.id ?: 0

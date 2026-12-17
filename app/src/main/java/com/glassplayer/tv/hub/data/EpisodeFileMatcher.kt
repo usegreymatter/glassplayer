@@ -33,7 +33,7 @@ internal object EpisodeFileMatcher {
 
     private val SAMPLE_NAME = Regex("""(?i)(?:^|[^a-z0-9])(?:sample|featurette)(?:[^a-z0-9]|$)""")
     private val SXXEYY = Regex("""(?i)(?<![a-z0-9])s(\d{1,2})[ ._-]?e(\d{1,3})(?!\d)""")
-    private val NXMM = Regex("""(?i)(?<![a-z0-9])(\d{1,2})x(\d{2,3})(?![a-z0-9])""")
+    private val NXMM = Regex("""(?i)(?<![a-z0-9])(?<!\d[.,])(\d{1,2})x(\d{1,3})(?![a-z0-9])""")
     private val EP_CONTINUATION = Regex("""(?i)^[ ._]?(?:(-)[ ]?e?|e)(\d{1,3})(?!\d)""")
     private val EPISODE_ONLY = Regex("""(?i)(?<![a-z0-9])(?:episode|ep|e)[ ._-]?(\d{1,3})(?!\d)""")
     private val LEADING_NUMBER = Regex("""^(\d{1,3})(?=[ ._-])""")
@@ -53,10 +53,17 @@ internal object EpisodeFileMatcher {
             parsed != null && parsed.season == season && episode in parsed.episodes
         }
         if (matches.isNotEmpty()) return matches
-        // A torrent holding exactly one video with no episode marker at all is not an ambiguous pack.
+        // A torrent holding exactly one video is not an ambiguous pack: accept it when it carries no
+        // episode marker at all, or a season-less marker (`Show.E03.mkv`, `Episode 03.mkv`) for this episode.
+        // A conflicting explicit season / episode is never accepted.
         val single = videos.singleOrNull() ?: return emptyList()
-        return if (parse(path(single)) == null) listOf(single) else emptyList()
+        val parsed = parse(path(single)) ?: return listOf(single)
+        return if (parsed.season == null && episode in parsed.episodes) listOf(single) else emptyList()
     }
+
+    /** True when a lone returned file name is acceptable for [season]/[episode] (same rules as a one-file pool). */
+    fun matchesSingleFile(name: String, season: Int, episode: Int): Boolean =
+        findMatches(listOf(name), season, episode) { it }.isNotEmpty()
 
     internal fun isVideo(path: String): Boolean =
         path.substringAfterLast('.', "").lowercase() in VIDEO_EXTENSIONS
@@ -83,32 +90,45 @@ internal object EpisodeFileMatcher {
                 episodes = expandContinuation(name.substring(m.range.last + 1), first)
             )
         }
-        NXMM.find(name)?.let { m ->
-            return ParsedEpisode(m.groupValues[1].toInt(), setOf(m.groupValues[2].toInt()))
-        }
+        findNxM(name)?.let { (s, e) -> return ParsedEpisode(s, setOf(e)) }
 
-        // No marker in the basename: accept an SxxEyy / NxMM marker in a parent folder (nearest first),
-        // e.g. "Show/S01E02/video.mkv".
-        for (folder in folders.asReversed()) {
-            SXXEYY.find(folder)?.let { m ->
-                return ParsedEpisode(
-                    season = m.groupValues[1].toInt(),
-                    episodes = expandContinuation(folder.substring(m.range.last + 1), m.groupValues[2].toInt())
-                )
-            }
-            NXMM.find(folder)?.let { m ->
-                return ParsedEpisode(m.groupValues[1].toInt(), setOf(m.groupValues[2].toInt()))
-            }
-        }
-
+        // The file's own marker always wins over anything in a parent folder (a pack folder such as
+        // "Show.S01E01-E10" must never override "E03.mkv").
         val folderSeason = seasonFromFolders(folders)
         EPISODE_ONLY.find(name)?.let { m ->
             return ParsedEpisode(folderSeason, setOf(m.groupValues[1].toInt()))
         }
+
+        // No marker in the basename: accept a SINGLE-episode SxxEyy / NxM marker in a parent folder
+        // (nearest first), e.g. "Show/S01E02/video.mkv". Multi-episode / range folders identify a pack,
+        // not this file, so they are skipped (the file stays unmatched unless it is the only video).
+        for (folder in folders.asReversed()) {
+            SXXEYY.find(folder)?.let { m ->
+                val eps = expandContinuation(folder.substring(m.range.last + 1), m.groupValues[2].toInt())
+                if (eps.size == 1) return ParsedEpisode(m.groupValues[1].toInt(), eps)
+            }
+            findNxM(folder)?.let { (s, e) -> return ParsedEpisode(s, setOf(e)) }
+        }
+
         if (folderSeason != null) {
             LEADING_NUMBER.find(name)?.let { m ->
                 return ParsedEpisode(folderSeason, setOf(m.groupValues[1].toInt()))
             }
+        }
+        return null
+    }
+
+    /**
+     * First plausible `NxM` marker (unpadded episodes allowed: 1x1). Resolutions (1920x1080, 720x480),
+     * aspect ratios (16x9, 4x3) and out-of-range numbers (season > 99, episode 0 or > 999) are skipped.
+     */
+    private fun findNxM(text: String): Pair<Int, Int>? {
+        for (m in NXMM.findAll(text)) {
+            val s = m.groupValues[1].toInt()
+            val e = m.groupValues[2].toInt()
+            if (s > 99 || e < 1 || e > 999) continue
+            if ((s == 16 && e == 9) || (s == 4 && e == 3) || (s == 21 && e == 9)) continue
+            return s to e
         }
         return null
     }

@@ -2,6 +2,8 @@ package com.glassplayer.tv.hub
 
 import com.glassplayer.tv.hub.data.effectiveSubtitleFetchLang
 import com.glassplayer.tv.hub.data.normalizeSubtitlePref
+import com.glassplayer.tv.hub.data.providerSubtitleLang
+import com.glassplayer.tv.hub.data.resolveSubtitleFetchLang
 import com.glassplayer.tv.hub.data.warmedSubtitleKey
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
@@ -38,6 +40,24 @@ class SubtitlePrefsTest {
     @Test
     fun fetchLang_returnsLanguageWhenEnabled() {
         assertEquals("ar", effectiveSubtitleFetchLang("AR", autoDownload = true))
+    }
+
+    @Test
+    fun resolveFetchLang_perShowPreferenceWinsOverGlobal() {
+        assertEquals("ar", resolveSubtitleFetchLang("ar", false, "en", true))
+        assertNull(resolveSubtitleFetchLang(null, true, "en", true))
+        assertNull(resolveSubtitleFetchLang("off", false, "en", true))
+        assertEquals("en", resolveSubtitleFetchLang(null, false, "en", true))
+        assertEquals("en", resolveSubtitleFetchLang("garbage", false, "EN", true))
+        assertNull(resolveSubtitleFetchLang("ar", false, "en", false))
+        assertNull(resolveSubtitleFetchLang(null, false, "off", true))
+    }
+
+    @Test
+    fun providerLang_neverOff() {
+        assertEquals("en", providerSubtitleLang("off"))
+        assertEquals("en", providerSubtitleLang(null))
+        assertEquals("ar", providerSubtitleLang("AR"))
     }
 
     @Test

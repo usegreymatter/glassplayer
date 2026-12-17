@@ -1410,6 +1410,7 @@ class MainActivity : ComponentActivity() {
                         ?.lang?.takeIf { it.isNotBlank() }
                     if (trackId == null) {
                         prefs.preferredSubtitleLanguage = "off"
+                        activeHubViewModel?.setPreferredSubtitleLang("off")
                         onUserTrackChoiceChanged?.invoke(currentAudioLang, null, true)
                     } else {
                         val chosenSubLang = uiState.subtitleTracks.firstOrNull { it.id == trackId }

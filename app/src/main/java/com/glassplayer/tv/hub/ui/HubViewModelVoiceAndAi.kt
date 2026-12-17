@@ -196,7 +196,7 @@ internal fun HubViewModel.createVoiceHubDelegate(): VoiceHubDelegate = object : 
     ): List<SceneCandidate> {
         val durationMs = ((activeMovie.durationSec ?: 0.0) * 1000.0).toLong()
         val srtPath = activePlayerSrtPath
-        val preferredLang = keyStore.getPreferredSubtitleLang()
+        val preferredLang = com.glassplayer.tv.hub.data.providerSubtitleLang(keyStore.getPreferredSubtitleLang())
         return sceneJumpResolver.resolve(
             movieTitle = activeMovie.title,
             year = activeMovie.year,

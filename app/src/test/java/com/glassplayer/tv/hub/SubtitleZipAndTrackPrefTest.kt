@@ -80,6 +80,45 @@ class SubtitleZipAndTrackPrefTest {
     }
 
     @Test
+    fun pick_usesDirectorySegmentsToDisambiguateSeasons() {
+        val names = listOf("Season 1/E03.srt", "Season 2/E03.srt")
+        assertEquals(1, SubtitleDownloadClient.pickSubtitleEntryIndex(names, 2, 3))
+        assertEquals(0, SubtitleDownloadClient.pickSubtitleEntryIndex(names, 1, 3))
+        val specials = listOf("Specials/E01.srt", "Season 1/E01.srt")
+        assertEquals(0, SubtitleDownloadClient.pickSubtitleEntryIndex(specials, 0, 1))
+        assertEquals(1, SubtitleDownloadClient.pickSubtitleEntryIndex(specials, 1, 1))
+    }
+
+    @Test
+    fun pick_seasonlessEntryDoesNotBeatSeasonMatchAndConflictsAreRejected() {
+        assertEquals(1, SubtitleDownloadClient.pickSubtitleEntryIndex(listOf("E03.srt", "Show.S02E03.srt"), 2, 3))
+        assertNull(SubtitleDownloadClient.pickSubtitleEntryIndex(listOf("Show.S01E03.srt"), 2, 3))
+    }
+
+    @Test
+    fun pick_multiEpisodeEntryMatchesLaterEpisode() {
+        val names = listOf("Show.S01E01E02.ass", "Show.S01E03.ass")
+        assertEquals(0, SubtitleDownloadClient.pickSubtitleEntryIndex(names, 1, 2))
+        assertEquals(1, SubtitleDownloadClient.pickSubtitleEntryIndex(names, 1, 3))
+    }
+
+    @Test
+    fun parseEpisodeMarker_acceptsUnpaddedNxM() {
+        assertEquals(1 to 1, SubtitleDownloadClient.parseEpisodeMarker("Show 1x1.srt"))
+        assertNull(SubtitleDownloadClient.parseEpisodeMarker("Movie.1920x1080.srt"))
+    }
+
+    @Test
+    fun cacheVersioning_ignoresLegacyNamesAndProviderLangNeverOff() {
+        assertTrue(SubtitleDownloadClient.isVersionedCacheName("key_en${SubtitleDownloadClient.CACHE_VERSION_SUFFIX}.srt"))
+        assertTrue(!SubtitleDownloadClient.isVersionedCacheName("key_en.srt"))
+        assertEquals("EN", SubtitleDownloadClient.providerLangParam("off"))
+        assertEquals("EN", SubtitleDownloadClient.providerLangParam(null))
+        assertEquals("AR", SubtitleDownloadClient.providerLangParam(" ar "))
+        assertEquals("EN,AR", SubtitleDownloadClient.providerLangParam("en,ar"))
+    }
+
+    @Test
     fun extract_keepsAssExtensionAndContent() = withTempDir { dir ->
         val bytes = zip("notes.txt" to "hi", "Show.S01E01.ass" to "[Script Info]$body")
         val out = SubtitleDownloadClient.extractSubtitleFromZip(bytes, File(dir, "key_en.srt"), 1, 1)

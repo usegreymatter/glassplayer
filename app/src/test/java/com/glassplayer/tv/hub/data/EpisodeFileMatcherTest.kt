@@ -167,6 +167,54 @@ class EpisodeFileMatcherTest {
         assertFalse(EpisodeFileMatcher.isEpisodeRequest(1, 0))
     }
 
+    // --- v8.9.3 P2 review fixes ---
+
+    @Test
+    fun packFolderRangeDoesNotOverrideFilesOwnMarker() {
+        val files = listOf("/Show.S01E01-E10/E03.mkv", "/Show.S01E01-E10/E04.mkv")
+        assertEquals(listOf(files[0]), match(files, 1, 3))
+        assertEquals(listOf(files[1]), match(files, 1, 4))
+        assertTrue(match(files, 1, 1).isEmpty())
+        assertEquals(setOf(3), EpisodeFileMatcher.parse(files[0])?.episodes)
+    }
+
+    @Test
+    fun rangeFolderWithUnmarkedBasenameIsUnmatchedUnlessOnlyVideo() {
+        assertNull(EpisodeFileMatcher.parse("/Show.S01E01-E10/video.mkv"))
+        val two = listOf("/Show.S01E01-E10/a.mkv", "/Show.S01E01-E10/b.mkv")
+        assertTrue(match(two, 1, 2).isEmpty())
+        val one = listOf("/Show.S01E01-E10/a.mkv")
+        assertEquals(one, match(one, 1, 2))
+    }
+
+    @Test
+    fun seasonlessSingleFileReleaseIsAcceptedForMatchingEpisodeOnly() {
+        val e3 = listOf("Show.E03.mkv")
+        assertEquals(e3, match(e3, 2, 3))
+        val flat = listOf("Episode 03.mkv")
+        assertEquals(flat, match(flat, 2, 3))
+        assertTrue(match(listOf("Show.E04.mkv"), 2, 3).isEmpty())
+        assertTrue(match(listOf("Show.S01E03.mkv"), 2, 3).isEmpty())
+    }
+
+    @Test
+    fun unpaddedNxMIsRecognisedButResolutionsAreNot() {
+        assertEquals(1, EpisodeFileMatcher.parse("Show 1x1.mkv")?.season)
+        assertEquals(setOf(1), EpisodeFileMatcher.parse("Show 1x1.mkv")?.episodes)
+        assertEquals(setOf(12), EpisodeFileMatcher.parse("Show.1x12.mkv")?.episodes)
+        assertNull(EpisodeFileMatcher.parse("Movie.720x480.mkv"))
+        assertNull(EpisodeFileMatcher.parse("Movie.1920x1080.mkv"))
+        assertNull(EpisodeFileMatcher.parse("Movie.16x9.mkv"))
+    }
+
+    @Test
+    fun matchesSingleFileRejectsWrongEpisodeAndAcceptsRightOrUnmarked() {
+        assertFalse(EpisodeFileMatcher.matchesSingleFile("Show.S01E01.mkv", 1, 5))
+        assertTrue(EpisodeFileMatcher.matchesSingleFile("Show.S01E05.mkv", 1, 5))
+        assertTrue(EpisodeFileMatcher.matchesSingleFile("Show.1080p.mkv", 1, 5))
+        assertFalse(EpisodeFileMatcher.matchesSingleFile("", 1, 5))
+    }
+
     // --- RealDebridClient.matchTargetFileId integration ---
 
     private fun rdFiles(paths: List<String>, sizes: List<Long>? = null) =

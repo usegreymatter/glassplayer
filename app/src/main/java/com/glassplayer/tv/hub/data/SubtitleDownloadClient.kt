@@ -115,7 +115,7 @@ class SubtitleDownloadClient(
     ): File? = withContext(Dispatchers.IO) {
         val safeKey = sanitizeFilename(cacheKey)
         val safeLang = sanitizeFilename(candidate.language.lowercase().ifBlank { "en" })
-        val outFile = resolveSafeCacheFile("${safeKey}_${safeLang}.srt") ?: return@withContext null
+        val outFile = resolveSafeCacheFile("${safeKey}_${safeLang}$CACHE_VERSION_SUFFIX.srt") ?: return@withContext null
         findCachedSubtitle(outFile)?.let { return@withContext it }
         if (!isAllowedSubDlUrl(candidate.downloadUrl)) return@withContext null
         val bytes = httpGetBytes(candidate.downloadUrl, ::isAllowedSubDlUrl) ?: return@withContext null
@@ -202,7 +202,7 @@ class SubtitleDownloadClient(
         val fileId = candidate.id.toIntOrNull() ?: return@withContext null
         val safeKey = sanitizeFilename(cacheKey)
         val safeLang = sanitizeFilename(candidate.language.lowercase().ifBlank { "en" })
-        val outFile = resolveSafeCacheFile("${safeKey}_${safeLang}_os.srt") ?: return@withContext null
+        val outFile = resolveSafeCacheFile("${safeKey}_${safeLang}_os$CACHE_VERSION_SUFFIX.srt") ?: return@withContext null
         if (outFile.exists() && outFile.length() > 64) {
             return@withContext outFile
         }
@@ -227,7 +227,7 @@ class SubtitleDownloadClient(
         language: String? = null,
         preferredLang: String = preferredLangProvider()
     ): File? {
-        val effectiveLang = (language ?: preferredLang).trim().ifBlank { "EN" }.uppercase()
+        val effectiveLang = providerLangParam(language ?: preferredLang)
         val cacheKey = buildString {
             append(imdbId ?: tmdbId?.toString() ?: title ?: "sub")
             if (mediaType.equals("tv", ignoreCase = true) && season != null && episode != null) {
@@ -279,7 +279,7 @@ class SubtitleDownloadClient(
         streamUrl: String? = null
     ): List<OnlineSubtitleCandidate> {
         val safeLimit = limit.coerceAtLeast(1)
-        val effectiveLang = (language ?: preferredLangProvider()).trim().ifBlank { "EN" }.uppercase()
+        val effectiveLang = providerLangParam(language ?: preferredLangProvider())
         val mediaType = if (season != null && episode != null) "tv" else "movie"
         val cleanTitle = title.trim()
 
@@ -366,7 +366,7 @@ class SubtitleDownloadClient(
         val safeKey = sanitizeFilename(cacheKey)
         val safeLang = sanitizeFilename(candidate.language.lowercase().ifBlank { "en" })
         val safeId = sanitizeFilename(candidate.id.ifBlank { candidate.downloadUrl.hashCode().toString() })
-        val outFile = resolveSafeCacheFile("${safeKey}_${safeLang}_${safeId}.srt") ?: return@withContext null
+        val outFile = resolveSafeCacheFile("${safeKey}_${safeLang}_${safeId}$CACHE_VERSION_SUFFIX.srt") ?: return@withContext null
         findCachedSubtitle(outFile)?.let { return@withContext it }
 
         if (candidate.source.equals("OpenSubtitles", ignoreCase = true)) {
@@ -401,6 +401,7 @@ class SubtitleDownloadClient(
 
     private fun resolveSafeCacheFile(fileName: String): File? {
         if (!cacheDir.exists()) cacheDir.mkdirs()
+        pruneLegacyCacheOnce()
         val outFile = File(cacheDir, fileName)
         return try {
             val canonicalBase = cacheDir.canonicalPath
@@ -408,6 +409,20 @@ class SubtitleDownloadClient(
             if (canonicalOut.startsWith(canonicalBase + File.separator)) outFile else null
         } catch (_: IOException) {
             null
+        }
+    }
+
+    @Volatile
+    private var legacyCachePruned = false
+
+    /** Best-effort, once per instance: drops pre-versioning cache files (old ZIP extractions picked wrong episodes). */
+    private fun pruneLegacyCacheOnce() {
+        if (legacyCachePruned) return
+        legacyCachePruned = true
+        runCatching {
+            cacheDir.listFiles()?.forEach { f ->
+                if (f.isFile && !isVersionedCacheName(f.name)) f.delete()
+            }
         }
     }
 
@@ -597,34 +612,37 @@ class SubtitleDownloadClient(
             return ext.takeIf { it in SUBTITLE_EXTENSIONS }
         }
 
-        private val SXXEYY_REGEX = Regex("(?i)(?<![a-z0-9])s(\\d{1,2})[ ._-]?e(\\d{1,3})(?!\\d)")
-        private val NXNN_REGEX = Regex("(?i)(?<![a-z0-9])(\\d{1,2})x(\\d{2,3})(?![a-z0-9])")
-        private val EONLY_REGEX = Regex("(?i)(?<![a-z0-9])e(?:p(?:isode)?)?[ ._-]?(\\d{1,3})(?![a-z0-9])")
+        /** Cache files written by this version end with this suffix; older (pre-fix) extractions are ignored/pruned. */
+        internal const val CACHE_VERSION_SUFFIX = "_v2"
+
+        internal fun isVersionedCacheName(fileName: String): Boolean =
+            fileName.substringBeforeLast('.').endsWith(CACHE_VERSION_SUFFIX)
+
+        /** Provider language param: blank or "off" fall back to EN; otherwise upper-cased (comma lists allowed). */
+        internal fun providerLangParam(raw: String?): String {
+            val clean = raw?.trim().orEmpty()
+            if (clean.isEmpty() || clean.equals("off", ignoreCase = true)) return "EN"
+            return clean.uppercase()
+        }
 
         /**
-         * Parses an episode marker from the file name (directories ignored). Returns
-         * (season or null when only an episode number is present, episode) or null if none.
+         * Parses an episode marker from a zip entry path using the shared [EpisodeFileMatcher] rules
+         * (directory segments such as `Season 2/` or `Specials/` count). Returns (season or null when only
+         * an episode number is present, first episode) or null if none.
          */
         internal fun parseEpisodeMarker(entryName: String): Pair<Int?, Int>? {
-            val base = entryName.substringAfterLast('/').substringAfterLast('\\')
-            SXXEYY_REGEX.find(base)?.let {
-                return it.groupValues[1].toInt() to it.groupValues[2].toInt()
-            }
-            NXNN_REGEX.find(base)?.let {
-                return it.groupValues[1].toInt() to it.groupValues[2].toInt()
-            }
-            EONLY_REGEX.find(base)?.let {
-                return null to it.groupValues[1].toInt()
-            }
-            return null
+            val parsed = EpisodeFileMatcher.parse(entryName) ?: return null
+            val first = parsed.episodes.minOrNull() ?: return null
+            return parsed.season to first
         }
 
         /**
          * Pure selector: returns the index into [names] of the subtitle entry to extract, or null.
          * Without a requested episode the best format wins (srt > ass/ssa > vtt, then archive order).
-         * With a requested episode only entries whose marker matches are eligible; if no entry carries any
-         * episode marker and the archive holds exactly one subtitle, that one is accepted. Otherwise null
-         * (ambiguous multi-episode archive is rejected rather than guessed).
+         * With a requested episode only entries whose marker (multi-episode sets included) contains it and
+         * whose explicit season does not conflict are eligible; an entry whose season matches beats a
+         * season-less one. If no entry carries any episode marker and the archive holds exactly one
+         * subtitle, that one is accepted. Otherwise null (ambiguous archive is rejected, never guessed).
          */
         internal fun pickSubtitleEntryIndex(names: List<String>, season: Int?, episode: Int?): Int? {
             val candidates = names.indices.filter { subtitleExtensionOf(names[it]) != null }
@@ -636,13 +654,18 @@ class SubtitleDownloadClient(
             }
             val ordered = candidates.sortedWith(compareBy({ rank(it) }, { it }))
             if (episode == null) return ordered.first()
-            val markers = candidates.associateWith { parseEpisodeMarker(names[it]) }
+            val parsed = candidates.associateWith { EpisodeFileMatcher.parse(names[it]) }
             val matching = ordered.filter { i ->
-                val m = markers[i] ?: return@filter false
-                m.second == episode && (m.first == null || season == null || m.first == season)
+                val p = parsed[i] ?: return@filter false
+                episode in p.episodes && (p.season == null || season == null || p.season == season)
             }
-            if (matching.isNotEmpty()) return matching.first()
-            if (candidates.size == 1 && markers[candidates.first()] == null) return candidates.first()
+            if (matching.isNotEmpty()) {
+                if (season != null) {
+                    matching.firstOrNull { parsed[it]?.season == season }?.let { return it }
+                }
+                return matching.first()
+            }
+            if (candidates.size == 1 && parsed[candidates.first()] == null) return candidates.first()
             return null
         }
 

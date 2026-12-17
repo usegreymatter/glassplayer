@@ -24,6 +24,29 @@ fun effectiveSubtitleFetchLang(storedPref: String?, autoDownload: Boolean): Stri
     return pref.takeUnless { it == SUBTITLE_PREF_OFF }
 }
 
+/**
+ * Same as [effectiveSubtitleFetchLang] but with the per-show preference applied first: a per-show Off
+ * means nothing is fetched, a valid per-show language wins over the global one, otherwise the global
+ * preference decides. The auto-download toggle still gates everything.
+ */
+fun resolveSubtitleFetchLang(
+    showLang: String?,
+    showSubtitlesOff: Boolean,
+    globalPref: String?,
+    autoDownload: Boolean
+): String? {
+    if (!autoDownload) return null
+    if (showSubtitlesOff) return null
+    val show = normalizeSubtitlePref(showLang)
+    if (show == SUBTITLE_PREF_OFF) return null
+    if (show != null) return show
+    return effectiveSubtitleFetchLang(globalPref, autoDownload)
+}
+
+/** Language code safe to send to subtitle providers: "off"/invalid fall back to [fallback]. */
+fun providerSubtitleLang(pref: String?, fallback: String = "en"): String =
+    normalizeSubtitlePref(pref)?.takeUnless { it == SUBTITLE_PREF_OFF } ?: fallback
+
 /** Warmed-subtitle cache key: media type, id, season, episode AND language. */
 fun warmedSubtitleKey(mediaType: String, tmdbId: Int, season: Int?, episode: Int?, lang: String): String =
     "${mediaType.lowercase()}:$tmdbId:${season ?: 0}:${episode ?: 0}:${lang.trim().lowercase()}"
