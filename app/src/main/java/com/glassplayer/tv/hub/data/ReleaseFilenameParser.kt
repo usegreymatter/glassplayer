@@ -380,11 +380,23 @@ fun findReadyCloudTorrentForMedia(
     torrents: List<RdTorrent>,
     season: Int? = null,
     episode: Int? = null
-): RdTorrent? {
+): RdTorrent? = findReadyCloudTorrentCandidates(meta, torrents, season, episode).firstOrNull()
+
+/**
+ * All ready Cloud torrents that plausibly match [meta] (and the filename-level season/episode), best
+ * (largest) first. A pack passes the filename check without proving it holds the requested episode, so
+ * TV callers must still verify with [selectCloudLinkForRequest] before unrestricting anything.
+ */
+fun findReadyCloudTorrentCandidates(
+    meta: MediaItemMeta,
+    torrents: List<RdTorrent>,
+    season: Int? = null,
+    episode: Int? = null
+): List<RdTorrent> {
     val readyTorrents = torrents.filter {
         it.status.equals("downloaded", ignoreCase = true) && it.links.isNotEmpty()
     }
-    if (readyTorrents.isEmpty()) return null
+    if (readyTorrents.isEmpty()) return emptyList()
 
     val key = "${meta.mediaType}:${meta.tmdbId}"
     return readyTorrents
@@ -399,5 +411,33 @@ fun findReadyCloudTorrentForMedia(
                 true
             }
         }
-        .maxByOrNull { it.bytes }
+        .sortedByDescending { it.bytes }
+}
+
+/**
+ * Picks the hoster link of a ready Cloud torrent for the request.
+ *  - Movie / non-episode request: the first link (unchanged behaviour).
+ *  - TV episode request: ONLY the link of the file that [EpisodeFileMatcher] verifies for
+ *    [season]/[episode]; never `links.first()`. Returns null when the pack cannot be verified
+ *    (no file list, no matching file, or links that cannot be mapped to files).
+ *
+ * File ↔ link mapping: [RdTorrentFile.linkIndex] when present, otherwise the position among the
+ * `selected` files (the Real-Debrid convention), which is only trusted when it is one link per selected file.
+ */
+fun selectCloudLinkForRequest(
+    files: List<RdTorrentFile>,
+    links: List<String>,
+    season: Int?,
+    episode: Int?
+): String? {
+    if (!EpisodeFileMatcher.isEpisodeRequest(season, episode)) return links.firstOrNull()
+    if (files.isEmpty() || links.isEmpty() || season == null || episode == null) return null
+    val matches = EpisodeFileMatcher.findMatches(files, season, episode) { it.path }
+    val file = matches.firstOrNull() ?: return null
+    val idx = file.linkIndex ?: run {
+        val selected = files.filter { it.selected }
+        if (selected.size != links.size) return null
+        selected.indexOf(file).takeIf { it >= 0 } ?: return null
+    }
+    return links.getOrNull(idx)
 }

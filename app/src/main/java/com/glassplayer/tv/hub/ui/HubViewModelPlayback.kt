@@ -1941,8 +1941,29 @@ private suspend fun HubViewModel.tryResolveFromDebridCloudFallback(
         .onFailure { if (it is CancellationException) throw it }
         .getOrNull()
         .orEmpty()
-    val match = findReadyCloudTorrentForMedia(meta, torrents, season, episode) ?: return@withContext null
-    val hosterLink = match.links.firstOrNull() ?: return@withContext null
+    var match: RdTorrent? = null
+    var hosterLink: String? = null
+    for (candidate in findReadyCloudTorrentCandidates(meta, torrents, season, episode)) {
+        if (!EpisodeFileMatcher.isEpisodeRequest(season, episode)) {
+            match = candidate
+            hosterLink = selectCloudLinkForRequest(candidate.files, candidate.links, season, episode)
+            break
+        }
+        // TV episode: the list response rarely carries files, so fetch them and verify the episode
+        // before anything is unrestricted. Unverifiable packs are skipped, never guessed.
+        val files = candidate.files.ifEmpty {
+            runCatching { activeDebridProvider.getTorrentDetails(candidate.id).getOrNull() }
+                .onFailure { if (it is CancellationException) throw it }
+                .getOrNull()?.files.orEmpty()
+        }
+        val link = selectCloudLinkForRequest(files, candidate.links, season, episode)
+        if (link != null) {
+            match = candidate
+            hosterLink = link
+            break
+        }
+    }
+    if (match == null || hosterLink == null) return@withContext null
     val directUrl = runCatching { activeDebridProvider.unrestrictDirectLink(hosterLink).getOrNull() }
         .onFailure { if (it is CancellationException) throw it }
         .getOrNull()
