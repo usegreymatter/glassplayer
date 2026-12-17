@@ -477,7 +477,7 @@ class StressTestSuite {
                         0 -> httpRequest("GET", "http://127.0.0.1:$firstPort/")
                         1 -> {
                             val encodedKey = URLEncoder.encode("RD_HAMMER_KEY_+!@#\$", "UTF-8")
-                            val body = "rd_api_key=$encodedKey&watch_region=AE&preferred_sub_lang=en&tv_supports_dv_present=1&tv_supports_dv=1"
+                            val body = "revision=0&rd_api_key=$encodedKey&watch_region=AE&preferred_sub_lang=en&tv_supports_dv_present=1&tv_supports_dv=1"
                             httpRequest("POST", "http://127.0.0.1:$firstPort/save", body)
                         }
                         2 -> httpRequest("GET", "http://127.0.0.1:$firstPort/order?title=Dune+Part+Two&year=2024")
@@ -518,7 +518,7 @@ class StressTestSuite {
             val (preserveCode, _) = httpRequest(
                 "POST",
                 "http://127.0.0.1:$firstPort/save",
-                "rd_api_key=&watch_region=GB&tmdb_key=TMDB_NEW_KEY_42"
+                "revision=0&rd_api_key=&watch_region=GB&tmdb_key=TMDB_NEW_KEY_42"
             )
             assertEquals(200, preserveCode)
             val afterBlankSave = store.getCredentials()

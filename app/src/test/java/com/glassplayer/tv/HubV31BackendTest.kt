@@ -323,6 +323,7 @@ class HubV31BackendTest {
                 requestMethod = "POST"
                 doOutput = true
                 val form = listOf(
+                    "revision=0",
                     "trakt_client_id=trakt_cid_123",
                     "trakt_client_secret=trakt_sec_456",
                     "preferred_sub_lang=ar",

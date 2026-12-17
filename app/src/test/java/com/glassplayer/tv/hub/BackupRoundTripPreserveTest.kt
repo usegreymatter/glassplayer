@@ -144,23 +144,19 @@ class BackupRoundTripPreserveTest {
     }
 
     @Test
-    fun apostropheUrls_neverLeakUnapproved_andPlaceholderRoundTrips() {
+    fun apostropheUrls_neverLeakUnapproved_andKeepIdsRoundTripByteIdentical() {
         val quotedSkip = "https://example.test/kid's/list.json?sig=SECRET456"
         val quotedAddon = "https://example.test/it's/TOKEN123/manifest.json"
-        // Structural placeholder: scheme + host only, regardless of characters in the remainder.
+        // Structural label: scheme + host only, regardless of characters in the remainder.
         for (u in listOf(quotedSkip, quotedAddon)) {
             assertTrue(LanConfigServer.isCredentialBearingUrl(u))
-            val p = LanConfigServer.disclosableUrl(u, keysApproved = false)
-            assertEquals("https://example.test/[redacted]", p)
-            assertTrue(LanConfigServer.isRedactedPlaceholderOf(p, u))
+            assertEquals("https://example.test", LanConfigServer.safeUrlLabel(u))
         }
-        // Not a valid URI (space, quote, angle brackets): fails closed to the fixed placeholder.
+        // Not a valid URI (space, quote, angle brackets): fails closed to "hidden".
         val unparsable = "https://example.test/a b\"c<d>?x=SECRET456"
         assertTrue(LanConfigServer.isCredentialBearingUrl(unparsable))
-        val unparsablePlaceholder = LanConfigServer.disclosableUrl(unparsable, keysApproved = false)
-        assertEquals("[redacted]", unparsablePlaceholder)
-        assertTrue(LanConfigServer.isRedactedPlaceholderOf(unparsablePlaceholder, unparsable))
-        assertEquals("[redacted]", LanConfigServer.redactedPlaceholder("not a url 'SECRET456"))
+        assertEquals("hidden", LanConfigServer.safeUrlLabel(unparsable))
+        assertEquals("hidden", LanConfigServer.safeUrlLabel("not a url 'SECRET456"))
         assertTrue(LanConfigServer.isCredentialBearingUrl("not a url 'SECRET456"))
 
         val store = Store(HubCredentials(scraperBaseUrls = listOf(quotedAddon, "https://plain.example.test")))
@@ -180,23 +176,23 @@ class BackupRoundTripPreserveTest {
                 assertFalse(body.contains("SECRET456"))
                 assertFalse(body.contains("TOKEN123"))
             }
-            // Untouched placeholders (skip list + addon textarea) keep the stored values.
-            val ph = java.net.URLEncoder.encode("https://example.test/[redacted]", "UTF-8")
-            val form = "family_skip_list_url=$ph&scraper_urls=$ph"
+            // Keep both entries by ID (what the untouched page submits): stored values stay byte-identical;
+            // the blank skip-list field keeps the stored skip list.
+            val form = "revision=0&scraper_list_present=1&scraper_keep=0&scraper_keep=1&family_skip_list_url="
             http.newCall(
                 Request.Builder().url("http://127.0.0.1:${s.boundPort}/save")
                     .header("X-GlassPlayer-Token", s.sessionToken)
                     .post(form.toRequestBody("application/x-www-form-urlencoded".toMediaType())).build()
             ).execute().use { it.body!!.string() }
             assertEquals("", saved.toString())
-            assertTrue(store.creds.scraperBaseUrls.contains(quotedAddon) || store.creds.scraperBaseUrls == listOf(quotedAddon, "https://plain.example.test"))
+            assertEquals(listOf(quotedAddon, "https://plain.example.test"), store.creds.scraperBaseUrls)
         } finally {
             s.stop()
         }
     }
 
     @Test
-    fun setupForm_withoutApproval_hidesSignedFamilySkipUrl_andPlaceholderRoundTrips() {
+    fun setupForm_withoutApproval_hidesSignedFamilySkipUrl_andBlankKeepsIt() {
         val store = configured()
         val saved = StringBuilder()
         val s = LanConfigServer(
@@ -213,11 +209,10 @@ class BackupRoundTripPreserveTest {
             val page = call(http, s, "/")
             assertFalse(page.contains("SECRET456"))
             assertFalse(page.contains("TOKEN123"))
-            val placeholder = LanConfigServer.disclosableUrl(skipUrl, keysApproved = false)
-            assertTrue(page.contains(placeholder))
+            assertTrue(page.contains(LanConfigServer.safeUrlLabel(skipUrl)))
 
-            // Untouched placeholder keeps the stored URL.
-            val form = "family_skip_list_url=" + java.net.URLEncoder.encode(placeholder, "UTF-8")
+            // Blank (untouched) field keeps the stored URL.
+            val form = "revision=0&family_skip_list_url="
             http.newCall(
                 Request.Builder().url("http://127.0.0.1:${s.boundPort}/save")
                     .header("X-GlassPlayer-Token", s.sessionToken)
@@ -226,7 +221,7 @@ class BackupRoundTripPreserveTest {
             assertEquals("", saved.toString())
 
             // Approved disclosure returns the URL itself.
-            assertEquals(skipUrl, LanConfigServer.disclosableUrl(skipUrl, keysApproved = true))
+            assertEquals(skipUrl, LanConfigServer.disclosableUrlOrNull(skipUrl, keysApproved = true))
         } finally {
             s.stop()
         }

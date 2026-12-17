@@ -35,6 +35,14 @@ interface CredentialStore {
         tvSupportsDolbyVision: Boolean? = null
     ) {}
 
+    /**
+     * Monotonic revision of the credential-bearing URL settings (addon list, home cache, smart
+     * lights, watch-party relay). The companion form embeds it and /save rejects any other value,
+     * so a stale form can never overwrite newer settings. Default 0 = store without revisions.
+     */
+    fun getConfigRevision(): Long = 0L
+    fun bumpConfigRevision() {}
+
     fun getBackupRdApiKey(): String? = null
     fun setBackupRdApiKey(key: String?) {}
 
@@ -327,6 +335,7 @@ class SecureKeyStore(context: Context) : CredentialStore {
             putEncrypted(KEY_SCRAPER_URLS, cleaned.joinToString("\n"))
         }
         cachedCredentials = null
+        bumpConfigRevision()
     }
 
     fun getWatchRegion(): String = getCredentials().watchRegion
@@ -416,6 +425,7 @@ class SecureKeyStore(context: Context) : CredentialStore {
         if (clean.isEmpty()) prefs.edit().remove(KEY_SMART_LIGHTS_WEBHOOK).apply()
         else prefs.edit().putString(KEY_SMART_LIGHTS_WEBHOOK, clean).apply()
         cachedCredentials = null
+        bumpConfigRevision()
     }
 
     override fun getWatchPartyRelayUrl(): String = getCredentials().watchPartyRelayUrl
@@ -426,6 +436,7 @@ class SecureKeyStore(context: Context) : CredentialStore {
         if (clean.isEmpty()) prefs.edit().remove(KEY_WATCH_PARTY_RELAY).apply()
         else prefs.edit().putString(KEY_WATCH_PARTY_RELAY, clean).apply()
         cachedCredentials = null
+        bumpConfigRevision()
     }
 
     override fun getHomeCacheServerUrl(): String = getCredentials().homeCacheServerUrl
@@ -439,6 +450,14 @@ class SecureKeyStore(context: Context) : CredentialStore {
             prefs.edit().putString(KEY_HOME_CACHE_SERVER_URL, normalized).apply()
         }
         cachedCredentials = null
+        bumpConfigRevision()
+    }
+
+    override fun getConfigRevision(): Long = prefs.getLong(KEY_CONFIG_REVISION, 0L)
+
+    @Synchronized
+    override fun bumpConfigRevision() {
+        prefs.edit().putLong(KEY_CONFIG_REVISION, getConfigRevision() + 1L).apply()
     }
 
     override fun getHdrMode(): String = getCredentials().hdrMode
@@ -689,6 +708,7 @@ class SecureKeyStore(context: Context) : CredentialStore {
         private const val KEY_AMBIENT_SCREENSAVER = "ambient_screensaver_enabled"
         private const val KEY_SMART_LIGHTS_WEBHOOK = "smart_lights_webhook_url"
         private const val KEY_WATCH_PARTY_RELAY = "watch_party_relay_url"
+        private const val KEY_CONFIG_REVISION = "lan_config_revision"
         private const val KEY_HOME_CACHE_SERVER_URL = "home_cache_server_url"
         private const val KEY_HDR_MODE = "hdr_mode"
         private const val KEY_CINEMA_CLARITY = "cinema_clarity"

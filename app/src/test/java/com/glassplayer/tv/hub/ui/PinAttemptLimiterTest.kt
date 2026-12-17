@@ -180,11 +180,51 @@ class PinAttemptLimiterTest {
         assertTrue(b.attempt("p") { true }.isLocked)
     }
 
-    @Test fun corruptStoreIsIgnored() {
-        for (garbage in listOf("", "\u0000\u0001", "v1\nnot\tenough", "v1\na\tb\tc\td\te\tf\n", "%%%\t1\t1\t1\t1\t1", "v1\np\t-1\t0\t0\t0\t0\n")) {
+    // S-d: a damaged store means the attempt history is unknown -> fail CLOSED (was: ignored = unlocked).
+    @Test fun corruptStoreFailsClosedForBaseWindow() {
+        for (garbage in listOf("", "\u0000\u0001", "v1\nnot\tenough", "v1\na\tb\tc\td\te\tf\n", "%%%\t1\t1\t1\t1\t1", "v1\np\t-1\t0\t0\t0\t0\n", "garbage-without-header")) {
             val bad = PinAttemptLimiter(clock = { now }, store = MemStore(garbage), wallClock = { wall })
-            assertEquals(0L, bad.remainingLockMs("p"))
-            assertTrue(bad.attempt("p") { true }.verified)
+            assertEquals(garbage, 30_000L, bad.remainingLockMs("p"))
+            var called = false
+            val out = bad.attempt("p") { called = true; true }
+            assertFalse(garbage, out.verified)
+            assertTrue(garbage, out.isLocked)
+            assertFalse(garbage, called)
+            now += 30_000L
+            assertEquals(garbage, 0L, bad.remainingLockMs("p"))
+            assertTrue(garbage, bad.attempt("p") { true }.verified)
+            now -= 30_000L
+        }
+    }
+
+    @Test fun unwritableStoreFailsClosedForBaseWindow() {
+        val ro = object : PinLockoutStore {
+            override fun load(): String? = null
+            override fun save(serialized: String) = throw java.io.IOException("read-only")
+            override fun isWritable(): Boolean = false
+        }
+        val l = PinAttemptLimiter(clock = { now }, store = ro, wallClock = { wall })
+        assertEquals(30_000L, l.remainingLockMs("p"))
+        assertTrue(l.attempt("p") { true }.isLocked)
+        now += 30_000L
+        assertEquals(0L, l.remainingLockMs("p"))
+    }
+
+    @Test fun missingStoreIsAFreshInstallNotALock() {
+        val l = PinAttemptLimiter(clock = { now }, store = MemStore(null), wallClock = { wall })
+        assertEquals(0L, l.remainingLockMs("p"))
+        assertTrue(l.attempt("p") { true }.verified)
+    }
+
+    @Test fun fileStoreWithCorruptFileFailsClosed() {
+        val dir = java.nio.file.Files.createTempDirectory("pinlock").toFile()
+        try {
+            val f = java.io.File(dir, "pin_lockout.v1")
+            f.writeText("\u0000not a lockout file")
+            val l = PinAttemptLimiter(clock = { now }, store = FilePinLockoutStore(f), wallClock = { wall })
+            assertEquals(30_000L, l.remainingLockMs("p"))
+        } finally {
+            dir.deleteRecursively()
         }
     }
 

@@ -102,7 +102,7 @@ class SecurityAndHardeningStressTest {
                     .url("$base/save")
                     .header("Origin", base)
                     .header("Cookie", "gp_session=${server.sessionToken}")
-                    .post("rd_api_key=LEGIT_KEY_999".toRequestBody(formType))
+                    .post("revision=0&rd_api_key=LEGIT_KEY_999".toRequestBody(formType))
                     .build()
             ).execute().use { resp ->
                 assertEquals(200, resp.code)
@@ -125,7 +125,7 @@ class SecurityAndHardeningStressTest {
                 Request.Builder()
                     .url("$base/save")
                     .header("X-GlassPlayer-Token", server.sessionToken)
-                    .post("rd_api_key=CLI_KEY_OK".toRequestBody(formType))
+                    .post("revision=0&rd_api_key=CLI_KEY_OK".toRequestBody(formType))
                     .build()
             ).execute().use { resp ->
                 assertEquals(200, resp.code)
@@ -138,7 +138,7 @@ class SecurityAndHardeningStressTest {
                     .url("$base/save")
                     .header("Origin", "null")
                     .header("Cookie", "gp_session=${server.sessionToken}")
-                    .post("rd_api_key=SAFARI_KEY_777".toRequestBody(formType))
+                    .post("revision=0&rd_api_key=SAFARI_KEY_777".toRequestBody(formType))
                     .build()
             ).execute().use { resp ->
                 assertEquals(200, resp.code)

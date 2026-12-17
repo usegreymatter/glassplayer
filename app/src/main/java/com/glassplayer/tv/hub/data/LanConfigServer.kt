@@ -304,128 +304,51 @@ class LanConfigServer(
                                 creds = keyStore.getCredentials(),
                                 backupRdApiKey = keyStore.getBackupRdApiKey(),
                                 currentSkipListUrl = currentFamilySkipListUrl(),
-                                saved = false
+                                saved = false,
+                                revision = keyStore.getConfigRevision()
                             ),
                             setCookie = sessionCookieHeader
                         )
                     }
                     method == "POST" && path == "/save" -> {
                         val body = readBody(input, headers, deadlineNs)
-                        val params = parseFormUrlEncoded(body)
-
-                        var invalidAddonCount = 0
-                        val scraperUrls = if (params.containsKey("scraper_urls")) {
-                            val rawEntries = params["scraper_urls"]
-                                .orEmpty()
-                                .split('\n', '\r', ',')
-                                .map { it.trim() }
-                                .filter { it.isNotEmpty() }
-                            val validUrls = ArrayList<String>(rawEntries.size)
-                            // The setup page shows credential-bearing addon URLs as redacted
-                            // placeholders; an untouched placeholder keeps the stored URL.
-                            val hiddenByPlaceholder = redactedPlaceholders(keyStore.getCredentials().scraperBaseUrls)
-                            for (entry in rawEntries) {
-                                val restored = hiddenByPlaceholder[entry]?.removeFirstOrNull()
-                                if (restored != null) {
-                                    validUrls.add(restored)
-                                    continue
-                                }
-                                val normalized = normalizeAddonInputUrl(entry)
-                                if (normalized != null) {
-                                    validUrls.add(normalized)
-                                } else {
-                                    invalidAddonCount++
-                                }
-                            }
-                            validUrls.distinct()
-                        } else {
-                            null
-                        }
-
-                        params["rd_api_key"]?.trim()?.takeIf { it.isNotEmpty() }?.let { rdKey ->
-                            keyStore.setRdApiKey(rdKey)
-                        }
-                        params["rd_backup_api_key"]?.trim()?.takeIf { it.isNotEmpty() }?.let { backupKey ->
-                            keyStore.setBackupRdApiKey(backupKey)
-                        }
-                        params["torbox_api_key"]?.trim()?.takeIf { it.isNotEmpty() }?.let { torBoxKey ->
-                            keyStore.saveTorBoxApiKey(torBoxKey)
-                        }
-                        params["alldebrid_api_key"]?.trim()?.takeIf { it.isNotEmpty() }?.let { allDebridKey ->
-                            keyStore.saveAllDebridApiKey(allDebridKey)
-                        }
-                        params["premiumize_api_key"]?.trim()?.takeIf { it.isNotEmpty() }?.let { premiumizeKey ->
-                            keyStore.savePremiumizeApiKey(premiumizeKey)
-                        }
-
-                        keyStore.updateFromLanConfig(
-                            openAiKey = params["openai_key"],
-                            tmdbKey = params["tmdb_key"],
-                            subdlKey = params["subdl_key"],
-                            openSubtitlesKey = params["opensubtitles_key"],
-                            scraperUrls = scraperUrls,
-                            watchRegion = params["watch_region"]
-                        )
-                        val dvPresent = params.containsKey("tv_supports_dv_present") || params.containsKey("tv_supports_dv")
-                        val tvSupportsDv = if (dvPresent) {
-                            val raw = params["tv_supports_dv"]?.lowercase()
-                            raw == "1" || raw == "true" || raw == "on"
-                        } else null
-
-                        keyStore.updateExtendedLanConfig(
-                            traktClientId = params["trakt_client_id"],
-                            traktClientSecret = params["trakt_client_secret"],
-                            preferredSubtitleLang = params["preferred_sub_lang"],
-                            tvSupportsDolbyVision = tvSupportsDv
-                        )
-                        params["preferred_audio_lang"]?.trim()?.takeIf { it.isNotEmpty() }?.let { audioLang ->
-                            keyStore.setPreferredAudioLang(audioLang)
-                        }
-                        // An untouched redacted placeholder (credential-bearing URL) leaves the stored value alone.
-                        val storedCreds = keyStore.getCredentials()
-                        if (params.containsKey("home_cache_url") &&
-                            !isRedactedPlaceholderOf(params["home_cache_url"], storedCreds.homeCacheServerUrl)
-                        ) {
-                            keyStore.setHomeCacheServerUrl(params["home_cache_url"].orEmpty().trim())
-                        }
-                        if (params.containsKey("smart_lights_webhook") &&
-                            !isRedactedPlaceholderOf(params["smart_lights_webhook"], storedCreds.smartLightsWebhookUrl)
-                        ) {
-                            keyStore.setSmartLightsWebhookUrl(params["smart_lights_webhook"].orEmpty().trim())
-                        }
-                        if (params.containsKey("watch_party_relay") &&
-                            !isRedactedPlaceholderOf(params["watch_party_relay"], storedCreds.watchPartyRelayUrl)
-                        ) {
-                            keyStore.setWatchPartyRelayUrl(params["watch_party_relay"].orEmpty().trim())
-                        }
-                        var invalidSkipListUrl = false
-                        if (params.containsKey("family_skip_list_url") &&
-                            !isRedactedPlaceholderOf(params["family_skip_list_url"], currentFamilySkipListUrl())
-                        ) {
-                            val validatedSkipUrl = validateFamilySkipListUrl(params["family_skip_list_url"].orEmpty())
-                            if (validatedSkipUrl != null) {
-                                saveFamilySkipListUrl(validatedSkipUrl)
-                            } else {
-                                invalidSkipListUrl = true
+                        val pairs = parseFormPairs(body)
+                        // One lock: validate EVERYTHING before writing anything, and two saves cannot interleave.
+                        val result = synchronized(saveLock) {
+                            when (val plan = planSave(pairs)) {
+                                is SavePlan.Rejected -> plan
+                                is SavePlan.Accepted -> plan.also { applySave(it, parseFormUrlEncoded(body)) }
                             }
                         }
-                        val updated = keyStore.getCredentials()
-                        onConfigSaved?.invoke(updated)
-                        writeResponse(
-                            output,
-                            200,
-                            "OK",
-                            "text/html; charset=utf-8",
-                            LanConfigHtmlPages.renderFormHtml(
-                                creds = keyStore.getCredentials(),
-                                backupRdApiKey = keyStore.getBackupRdApiKey(),
-                                currentSkipListUrl = currentFamilySkipListUrl(),
-                                saved = true,
-                                invalidAddonCount = invalidAddonCount,
-                                invalidSkipListUrl = invalidSkipListUrl
-                            ),
-                            setCookie = sessionCookieHeader
-                        )
+                        when (result) {
+                            is SavePlan.Rejected -> writeResponse(
+                                output,
+                                result.status,
+                                result.statusText,
+                                "text/html; charset=utf-8",
+                                LanConfigHtmlPages.renderSaveRejectedHtml(result.message),
+                                noStore = true
+                            )
+                            is SavePlan.Accepted -> {
+                                onConfigSaved?.invoke(keyStore.getCredentials())
+                                writeResponse(
+                                    output,
+                                    200,
+                                    "OK",
+                                    "text/html; charset=utf-8",
+                                    LanConfigHtmlPages.renderFormHtml(
+                                        creds = keyStore.getCredentials(),
+                                        backupRdApiKey = keyStore.getBackupRdApiKey(),
+                                        currentSkipListUrl = currentFamilySkipListUrl(),
+                                        saved = true,
+                                        invalidAddonCount = result.invalidAddonCount,
+                                        invalidSkipListUrl = result.invalidSkipListUrl,
+                                        revision = keyStore.getConfigRevision()
+                                    ),
+                                    setCookie = sessionCookieHeader
+                                )
+                            }
+                        }
                     }
                     method == "GET" && path == "/order" -> {
                         val queryParams = parseFormUrlEncoded(queryString)
@@ -903,6 +826,156 @@ class LanConfigServer(
         }
     }
 
+    // ---- /save: write-only credential URLs ------------------------------------------------------
+    //
+    // Root cause this replaces: the form used to show REDACTED values and /save accepted them back
+    // as values (placeholder round-trip). Redaction + round-trip can never be both leak-free and
+    // loss-free. Now credential-bearing URLs are write-only: the page lists stored entries as
+    // (ID, safe label) rows and /save only ever receives operations on IDs, never a stored value.
+    //
+    // ID choice: an entry ID is its decimal index in the stored addon list. That is only valid
+    // together with the config revision embedded in the same form: every write of these settings
+    // bumps the revision, and /save rejects any other revision, so an index can never point at a
+    // different entry than the one the user saw (delete-one-keep-other, reorder, concurrent edit).
+    // Single-valued URL settings use their field name as the ID.
+    //   scraper_keep=<id> (repeated)   keep entry; omitted while scraper_list_present=1 = delete
+    //   scraper_replace_<id>=<url>     replace a kept entry in place (order preserved)
+    //   scraper_urls=<urls>            add new entries (appended)
+    //   <field>=<url> / <field>_clear=1  replace / clear a single-valued URL; blank = keep
+
+    private val saveLock = Any()
+
+    private sealed class SavePlan {
+        class Rejected(val status: Int, val statusText: String, val message: String) : SavePlan()
+
+        /** Fully validated; null URL values mean "leave the stored value alone", "" means clear. */
+        class Accepted(
+            val scraperUrls: List<String>?,
+            val invalidAddonCount: Int,
+            val singleUrls: Map<String, String>,
+            val invalidSkipListUrl: Boolean
+        ) : SavePlan()
+    }
+
+    private fun planSave(pairs: List<Pair<String, String>>): SavePlan {
+        fun bad(message: String) = SavePlan.Rejected(400, "Bad Request", message)
+
+        val once = SINGLE_URL_FIELDS.flatMap { listOf(it, it + "_clear") } + listOf("revision", "scraper_list_present")
+        if (once.any { name -> pairs.count { it.first == name } > 1 }) return bad("Duplicate form field. Nothing was saved.")
+
+        val submittedRevision = pairs.firstOrNull { it.first == "revision" }?.second?.trim()?.toLongOrNull()
+        if (submittedRevision == null || submittedRevision != keyStore.getConfigRevision()) {
+            return SavePlan.Rejected(409, "Conflict", STALE_FORM_MESSAGE)
+        }
+
+        // Addon list: resolve IDs against the stored list; unknown/duplicate IDs reject everything.
+        val stored = keyStore.getCredentials().scraperBaseUrls
+        val listPresent = pairs.any { it.first == "scraper_list_present" && it.second.trim() == "1" }
+        val keepRaw = pairs.filter { it.first == "scraper_keep" }.map { it.second.trim() }
+        val replacePairs = pairs.filter { it.first.startsWith(REPLACE_PREFIX) }
+        if (!listPresent && (keepRaw.isNotEmpty() || replacePairs.isNotEmpty())) return bad("Malformed addon list. Nothing was saved.")
+        fun parseId(raw: String): Int? = raw.toIntOrNull()?.takeIf { it in stored.indices && it.toString() == raw }
+        val keep = HashSet<Int>()
+        for (raw in keepRaw) {
+            val id = parseId(raw) ?: return bad("Unknown addon entry. Nothing was saved.")
+            if (!keep.add(id)) return bad("Duplicate addon entry. Nothing was saved.")
+        }
+        val replacements = HashMap<Int, String>()
+        val seenReplace = HashSet<Int>()
+        for ((name, value) in replacePairs) {
+            val id = parseId(name.removePrefix(REPLACE_PREFIX)) ?: return bad("Unknown addon entry. Nothing was saved.")
+            if (!seenReplace.add(id)) return bad("Duplicate addon entry. Nothing was saved.")
+            val newValue = value.trim()
+            if (newValue.isEmpty()) continue // blank = keep as is
+            if (looksLikePlaceholder(newValue)) return bad(PLACEHOLDER_MESSAGE)
+            if (listPresent && id !in keep) return bad("Cannot replace a removed addon. Nothing was saved.")
+            replacements[id] = newValue
+        }
+        val additions = pairs.filter { it.first == "scraper_urls" }
+            .flatMap { it.second.split('\n', '\r', ',') }
+            .map { it.trim() }
+            .filter { it.isNotEmpty() }
+        if (additions.any { looksLikePlaceholder(it) }) return bad(PLACEHOLDER_MESSAGE)
+
+        var invalidAddonCount = 0
+        val resolved = ArrayList<String>()
+        for ((i, url) in stored.withIndex()) {
+            if (listPresent && i !in keep) continue
+            val replacement = replacements[i]
+            if (replacement == null) {
+                resolved.add(url)
+            } else {
+                val normalized = normalizeAddonInputUrl(replacement)
+                if (normalized != null) resolved.add(normalized) else { invalidAddonCount++; resolved.add(url) }
+            }
+        }
+        for (entry in additions) {
+            val normalized = normalizeAddonInputUrl(entry)
+            if (normalized != null) resolved.add(normalized) else invalidAddonCount++
+        }
+        val newList = resolved.distinct()
+
+        // Single-valued URLs: blank = keep, value = replace, <field>_clear=1 = delete.
+        val singles = LinkedHashMap<String, String>()
+        var invalidSkipListUrl = false
+        for (field in SINGLE_URL_FIELDS) {
+            val newValue = pairs.firstOrNull { it.first == field }?.second?.trim().orEmpty()
+            val clear = pairs.firstOrNull { it.first == field + "_clear" }?.second?.trim() == "1"
+            if (newValue.isNotEmpty() && looksLikePlaceholder(newValue)) return bad(PLACEHOLDER_MESSAGE)
+            if (clear && newValue.isNotEmpty()) return bad("Conflicting instructions for one setting. Nothing was saved.")
+            if (!clear && newValue.isEmpty()) continue // blank = keep the stored value
+            val value = if (clear) "" else newValue
+            if (field == "family_skip_list_url") {
+                val validated = validateFamilySkipListUrl(value)
+                if (validated == null) invalidSkipListUrl = true else singles[field] = validated
+            } else {
+                singles[field] = value
+            }
+        }
+        return SavePlan.Accepted(
+            scraperUrls = if (newList == stored) null else newList,
+            invalidAddonCount = invalidAddonCount,
+            singleUrls = singles,
+            invalidSkipListUrl = invalidSkipListUrl
+        )
+    }
+
+    /** Writes a plan that [planSave] already validated; nothing here can reject. */
+    private fun applySave(plan: SavePlan.Accepted, params: Map<String, String>) {
+        params["rd_api_key"]?.trim()?.takeIf { it.isNotEmpty() }?.let { keyStore.setRdApiKey(it) }
+        params["rd_backup_api_key"]?.trim()?.takeIf { it.isNotEmpty() }?.let { keyStore.setBackupRdApiKey(it) }
+        params["torbox_api_key"]?.trim()?.takeIf { it.isNotEmpty() }?.let { keyStore.saveTorBoxApiKey(it) }
+        params["alldebrid_api_key"]?.trim()?.takeIf { it.isNotEmpty() }?.let { keyStore.saveAllDebridApiKey(it) }
+        params["premiumize_api_key"]?.trim()?.takeIf { it.isNotEmpty() }?.let { keyStore.savePremiumizeApiKey(it) }
+
+        keyStore.updateFromLanConfig(
+            openAiKey = params["openai_key"],
+            tmdbKey = params["tmdb_key"],
+            subdlKey = params["subdl_key"],
+            openSubtitlesKey = params["opensubtitles_key"],
+            scraperUrls = plan.scraperUrls,
+            watchRegion = params["watch_region"]
+        )
+        val dvPresent = params.containsKey("tv_supports_dv_present") || params.containsKey("tv_supports_dv")
+        val tvSupportsDv = if (dvPresent) {
+            val raw = params["tv_supports_dv"]?.lowercase()
+            raw == "1" || raw == "true" || raw == "on"
+        } else null
+        keyStore.updateExtendedLanConfig(
+            traktClientId = params["trakt_client_id"],
+            traktClientSecret = params["trakt_client_secret"],
+            preferredSubtitleLang = params["preferred_sub_lang"],
+            tvSupportsDolbyVision = tvSupportsDv
+        )
+        params["preferred_audio_lang"]?.trim()?.takeIf { it.isNotEmpty() }?.let { keyStore.setPreferredAudioLang(it) }
+        plan.singleUrls["home_cache_url"]?.let { keyStore.setHomeCacheServerUrl(it) }
+        plan.singleUrls["smart_lights_webhook"]?.let { keyStore.setSmartLightsWebhookUrl(it) }
+        plan.singleUrls["watch_party_relay"]?.let { keyStore.setWatchPartyRelayUrl(it) }
+        plan.singleUrls["family_skip_list_url"]?.let { saveFamilySkipListUrl(it) }
+        // Every successful /save invalidates all other open forms (the skip list lives outside the store).
+        keyStore.bumpConfigRevision()
+    }
+
     /**
      * Single TV-approval decision for every companion response that can carry credentials.
      * Keys/credential-bearing URLs leave the TV only with `includeKeys=1` plus a one-time, on-TV
@@ -1128,57 +1201,48 @@ class LanConfigServer(
 
         private const val HOSTPORT_PATTERN = """(\[[0-9A-Fa-f:.]+\]|[A-Za-z0-9._-]+)(:[0-9]{1,5})?"""
         private val PLAIN_URL_REGEX = Regex("(?i)https?://$HOSTPORT_PATTERN/?")
-        private val PLACEHOLDER_HOSTPORT_REGEX = Regex(HOSTPORT_PATTERN)
+        private val LABEL_HOSTPORT_REGEX = Regex(HOSTPORT_PATTERN)
 
         /**
-         * Structural, fail-closed placeholder: scheme + host[:port] only, everything after the
-         * authority dropped and userinfo (anything before the LAST '@') discarded. Anything that
-         * does not parse as a strict http(s) URI -> a fixed "[redacted]".
+         * Display-only label for the setup page's entry rows: scheme + host[:port], with the path,
+         * query, fragment and userinfo (anything before the LAST '@') dropped. Anything that does
+         * not parse as a strict http(s) URI -> "hidden". It is NEVER accepted back as a value.
          */
-        internal fun redactedPlaceholder(raw: String): String {
+        internal fun safeUrlLabel(raw: String): String {
             val t = raw.trim()
             val uri = try {
                 java.net.URI(t)
             } catch (_: java.net.URISyntaxException) {
-                return "[redacted]"
+                return HIDDEN_LABEL
             }
             val scheme = uri.scheme?.lowercase()
-            if (scheme != "http" && scheme != "https") return "[redacted]"
-            val authority = uri.rawAuthority ?: return "[redacted]"
+            if (scheme != "http" && scheme != "https") return HIDDEN_LABEL
+            val authority = uri.rawAuthority ?: return HIDDEN_LABEL
             // Any '@' outside the parsed authority makes the authority boundary ambiguous.
-            if (t.count { it == '@' } != authority.count { it == '@' }) return "[redacted]"
-            if (authority.any { it == '\\' || it == '%' }) return "[redacted]"
+            if (t.count { it == '@' } != authority.count { it == '@' }) return HIDDEN_LABEL
+            if (authority.any { it == '\\' || it == '%' }) return HIDDEN_LABEL
             val hostPort = authority.substringAfterLast('@')
-            if (!PLACEHOLDER_HOSTPORT_REGEX.matches(hostPort)) return "[redacted]"
-            return "$scheme://$hostPort/[redacted]"
+            if (!LABEL_HOSTPORT_REGEX.matches(hostPort)) return HIDDEN_LABEL
+            return "$scheme://$hostPort"
         }
+
+        private const val HIDDEN_LABEL = "hidden"
+        private const val REPLACE_PREFIX = "scraper_replace_"
+        private val SINGLE_URL_FIELDS = listOf("home_cache_url", "smart_lights_webhook", "watch_party_relay", "family_skip_list_url")
+        private const val PLACEHOLDER_MESSAGE =
+            "A submitted URL looks like a redacted placeholder. Credential URLs are write-only: paste the real URL or leave the field blank. Nothing was saved."
+        internal const val STALE_FORM_MESSAGE =
+            "This setup page is out of date (the TV settings changed after it was opened). Reload the page and try again. Nothing was saved."
+
+        /** True for anything shaped like a redaction marker, so it can never be stored as a URL. */
+        private fun looksLikePlaceholder(value: String): Boolean = value.contains("[redacted]", ignoreCase = true)
 
         /**
-         * THE disclosure policy for any URL leaving the TV toward a companion. Approved, or not
-         * credential-bearing: the URL itself. Otherwise the redacted placeholder (forms), which
-         * [isRedactedPlaceholderOf] / [redactedPlaceholders] map back to the stored value on /save.
+         * Disclosure policy for a URL leaving the TV in a JSON response: the URL itself when approved
+         * (or not credential-bearing), otherwise null (the field is omitted, never blanked).
          */
-        internal fun disclosableUrl(url: String, keysApproved: Boolean): String =
-            if (keysApproved || !isCredentialBearingUrl(url)) url else redactedPlaceholder(url)
-
-        /** JSON variant of [disclosableUrl]: null (omit the field) instead of a placeholder. */
         internal fun disclosableUrlOrNull(url: String, keysApproved: Boolean): String? =
             if (keysApproved || !isCredentialBearingUrl(url)) url else null
-
-        /** What the setup page shows for a stored URL: the value itself, or a redacted placeholder. */
-        internal fun urlDisplayValue(raw: String): String = disclosableUrl(raw, keysApproved = false)
-
-        /** placeholder -> stored credential-bearing URLs (in order), so an untouched placeholder restores them. */
-        internal fun redactedPlaceholders(urls: List<String>): Map<String, MutableList<String>> {
-            val out = HashMap<String, MutableList<String>>()
-            urls.filter { isCredentialBearingUrl(it) }
-                .forEach { out.getOrPut(redactedPlaceholder(it)) { ArrayList() }.add(it) }
-            return out
-        }
-
-        internal fun isRedactedPlaceholderOf(submitted: String?, stored: String): Boolean =
-            submitted != null && isCredentialBearingUrl(stored) &&
-                submitted.trim() == redactedPlaceholder(stored)
 
         private fun newSessionToken(): String {
             val bytes = ByteArray(16)
@@ -1401,9 +1465,10 @@ class LanConfigServer(
             "ko" to "Korean"
         )
 
-        fun parseFormUrlEncoded(body: String): Map<String, String> {
-            if (body.isBlank()) return emptyMap()
-            val result = LinkedHashMap<String, String>()
+        /** Every decoded key/value pair in order, duplicates preserved (the map form keeps only the last). */
+        internal fun parseFormPairs(body: String): List<Pair<String, String>> {
+            if (body.isBlank()) return emptyList()
+            val result = ArrayList<Pair<String, String>>()
             for (pair in body.split('&')) {
                 val eq = pair.indexOf('=')
                 if (eq <= 0) continue
@@ -1411,8 +1476,14 @@ class LanConfigServer(
                 val rawValue = pair.substring(eq + 1)
                 val key = runCatching { URLDecoder.decode(rawKey, "UTF-8") }.getOrElse { rawKey }
                 val value = runCatching { URLDecoder.decode(rawValue, "UTF-8") }.getOrElse { rawValue }
-                result[key] = value
+                result.add(key to value)
             }
+            return result
+        }
+
+        fun parseFormUrlEncoded(body: String): Map<String, String> {
+            val result = LinkedHashMap<String, String>()
+            for ((k, v) in parseFormPairs(body)) result[k] = v
             return result
         }
 

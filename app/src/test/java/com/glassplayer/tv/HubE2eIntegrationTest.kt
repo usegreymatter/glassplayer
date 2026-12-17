@@ -321,6 +321,7 @@ class HubE2eIntegrationTest {
             val scrapers = "https://torrentio.strem.fun/\nhttps://mediafusion.elfhosted.com/api?a=1&b=2"
 
             val formBody = mapOf(
+                "revision" to "0",
                 "openai_key" to specialOpenAiKey,
                 "tmdb_key" to specialTmdbKey,
                 "subdl_key" to specialSubdlKey,
@@ -432,12 +433,13 @@ class HubE2eIntegrationTest {
             val clearResp = httpRequest(
                 method = "POST",
                 url = "http://127.0.0.1:$port/save",
-                body = "scraper_urls=",
+                // S-d: the list is edited by entry ID; an addon is removed by not sending its keep ID.
+                body = "revision=0&scraper_list_present=1&scraper_urls=",
                 contentType = "application/x-www-form-urlencoded"
             )
             assertEquals(200, clearResp.first)
             assertTrue(
-                "Submitting empty scraper_urls should clear saved addon URLs",
+                "Saving the list with no kept entry should clear saved addon URLs",
                 store.getCredentials().scraperBaseUrls.isEmpty()
             )
         } finally {

@@ -293,7 +293,7 @@ class LanKeyExportConfirmationTest {
     }
 
     @Test
-    fun setupPage_doesNotEchoCredentialBearingUrls_andPlaceholdersRoundTrip() {
+    fun setupPage_doesNotEchoCredentialBearingUrls_onlySafeLabels() {
         val server = serverWithUrls()
         val http = OkHttpClient()
         try {
@@ -307,16 +307,13 @@ class LanKeyExportConfirmationTest {
             assertFalse(page.contains("TOKEN123abcSECRET"))
             assertFalse(page.contains("SECRETHOOK987"))
             assertTrue(page.contains("https://plain.example.com"))
-            assertTrue(page.contains("[redacted]"))
+            // S-d: write-only rows show the safe label, never "[redacted]" values to round-trip.
+            assertFalse(page.contains("[redacted]"))
+            assertTrue(page.contains("scraper_keep"))
         } finally {
             server.stop()
         }
-        val placeholder = LanConfigServer.urlDisplayValue(secretHook)
-        assertFalse(placeholder.contains("SECRETHOOK987"))
-        assertTrue(LanConfigServer.isRedactedPlaceholderOf(placeholder, secretHook))
-        assertFalse(LanConfigServer.isRedactedPlaceholderOf("http://other.local/x", secretHook))
-        assertEquals(listOf(secretAddon), LanConfigServer.redactedPlaceholders(listOf(secretAddon, plainAddon))
-            [LanConfigServer.urlDisplayValue(secretAddon)])
+        assertFalse(LanConfigServer.safeUrlLabel(secretHook).contains("SECRETHOOK987"))
         assertFalse(LanConfigServer.isCredentialBearingUrl(plainAddon))
     }
 

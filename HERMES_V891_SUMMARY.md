@@ -178,7 +178,7 @@ Not pushed. Gradle run by the CTO.
 ### What changed
 1. **M6b, userinfo leak in the URL placeholder.** `LanConfigServer.redactedPlaceholder` now parses the URL with `java.net.URI`: http/https only, userinfo (everything before the last `@`) discarded, host must be a strict hostname or IP literal with an optional numeric port. Output is `scheme://host[:port]/[redacted]`; anything unparsable (quotes, spaces, control chars, no scheme, other schemes) becomes `[redacted]`. The old regex that could print `https://SECRET:p/[redacted]` is gone. `/save` placeholder mapping is unchanged.
 2. **M1b, PIN bypass closed at one choke point.** `HubViewModel.navigateTo` refuses every route except `Profiles` while the active profile has a PIN that was not verified this launch (`ProfilePinPolicy.isRouteAllowed`, exhaustive over `HubRoute`) and re-raises the picker. This covers voice "go home", LAN `/play`, deep links, auto-play and UI callers. `navigateBack` also refuses to reveal a non-picker route while locked.
-3. **Lockout survives relaunch.** `PinAttemptLimiter` persists failure count, lockout count and lock timestamps (no PIN, no hash) via `FilePinLockoutStore` (`files/pin_lockout.v1`, atomic write). Restore is fail closed: elapsed = min(monotonic, wall) when the monotonic clock did not reset, wall only after a reboot, never negative. A rewound wall clock cannot shorten a lock; a corrupt file is ignored.
+3. **Lockout survives relaunch.** `PinAttemptLimiter` persists failure count, lockout count and lock timestamps (no PIN, no hash) via `FilePinLockoutStore` (`files/pin_lockout.v1`, atomic write). Restore is fail closed: while the monotonic clock proves continuity, elapsed = min(monotonic, wall), never negative. After a reboot (monotonic clock lower than the saved one) continuity cannot be proven, so the FULL lock duration is restored; wall time alone is never trusted to shorten a lock. A rewound or advanced wall clock cannot shorten a lock. (S-c originally ignored a corrupt file, which was fail-open; Round S-d fixes that, see below.)
 4. **Watchlist, radar and hidden writers are profile-guarded.** `addToWatchlist`, `removeFromWatchlist`, `addRadarItem`, `removeRadarItem`, `hideItem`, `unhideItem` take `expectedProfileId` and return false without writing on a mismatch. Callers capture the id before going to IO; a rejected toggle does not publish a stale list; the Trakt watchlist merge stops when the profile changed.
 
 ### Tests
@@ -188,3 +188,25 @@ Not pushed. Gradle run by the CTO.
 - With a PIN profile active and locked at the launch picker, the voice command "go home" is refused: the picker stays and Home does not open.
 - Enter 5 wrong PINs, force-stop the app and relaunch: the profile is still locked with a countdown, and the 5-attempt budget did not reset.
 - Companion setup page with an addon URL like `https://user:pw@host/addon` (no TV approval) shows `https://host/[redacted]` only, and saving the form unchanged keeps the stored URL.
+(Superseded by Round S-d: the page now shows `https://host` rows with IDs, see below.)
+
+## Round S-d (no version bump)
+
+Not pushed. Gradle run by the CTO.
+
+### Root cause
+The companion page sent redacted values to the browser and `/save` accepted them back as values (placeholder round-trip). Redaction plus round-trip can never be both leak-free and loss-free: two different URLs can share a placeholder (`https://a.example/path@one` / `https://b.example/path@two`), and a stale form could overwrite newer settings. S-d replaces the mechanism instead of patching it.
+
+### What changed
+1. **Write-only credential URLs.** The setup page lists every stored addon as a row: opaque ID + safe label (`scheme://host[:port]`, or `hidden` if it does not parse). Per entry: keep (`scraper_keep=<id>`), delete (omit the ID), replace (`scraper_replace_<id>=<url>`, position kept), add (`scraper_urls`, appended). Home cache, smart-lights webhook, watch-party relay and the family skip-list URL are single entries: blank = keep, a value = replace, `<field>_clear=1` = delete. The stored value is never sent to the page and `/save` never parses a placeholder as a value. Unknown ID, duplicate ID, replace-of-deleted entry, conflicting clear+value, or any submitted value containing `[redacted]` rejects the whole save (400) and nothing is written (validate everything first, then write, under one lock). IDs are the decimal index into the stored list, valid only together with the revision (below), documented in `LanConfigServer`.
+2. **Stale-form protection.** `CredentialStore.getConfigRevision()/bumpConfigRevision()` (persisted in `SecureKeyStore`, bumped by every URL setter and by every successful `/save`). The form carries it in a hidden field; a missing, malformed or different revision gets 409 "reload the page" and writes nothing. Fixes the stale-relay overwrite.
+3. **Dead code removed.** `redactedPlaceholders`, `isRedactedPlaceholderOf`, `disclosableUrl`, `urlDisplayValue` and the restore branches in `/save` are gone; `redactedPlaceholder` became the display-only `safeUrlLabel`. The JSON disclosure path (`disclosableUrlOrNull`, TV-approval for `/api/sync`, `/api/export-setup`) is unchanged.
+4. **PIN lockout store fails closed.** A corrupt (missing `v1` header, malformed or negative record), unreadable or unwritable lockout store now locks every profile for the base window (30 s) from load; a store that never existed is a fresh install. Fixed the Round S-c reboot wording above.
+
+### Behaviour changes to know about
+- `/save` without a valid `revision` is refused, including scripted clients.
+- A blank single-URL field now means "keep", not "clear"; clearing needs `<field>_clear=1`.
+- `scraper_urls` now means "add these"; the list is only edited when `scraper_list_present=1` is sent (the page always sends it). A POST without it leaves the list alone.
+
+### Tests
+`LanConfigWriteOnlyUrlsTest` (new), `PinAttemptLimiterTest` (corrupt/unwritable/missing/file store). Existing assertions changed because they encoded the removed mechanism: `corruptStoreIsIgnored` (now fail-closed), `LanConfigUrlDisclosureTest` (placeholder strings -> labels), `BackupRoundTripPreserveTest` apostrophe/skip-list tests and `LanKeyExportConfirmationTest.setupPage_...` (placeholder round-trip -> keep IDs / blank-keeps), `HubE2eIntegrationTest.cleanShellDefaultScrapersEmptyAndLanConfigClearsAddons` (empty `scraper_urls` no longer clears; omitting keep IDs does). Existing `/save` posts in the other suites gained `revision=0`.

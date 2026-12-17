@@ -67,15 +67,23 @@ internal object LanConfigHtmlPages {
         currentSkipListUrl: String,
         saved: Boolean,
         invalidAddonCount: Int = 0,
-        invalidSkipListUrl: Boolean = false
+        invalidSkipListUrl: Boolean = false,
+        /** Config revision embedded in the form; /save rejects any other value (stale form). */
+        revision: Long = 0L
     ): String {
-        // Credential-bearing URLs (tokens, userinfo, webhook secrets) are shown as redacted placeholders.
-        val scraperValue = escapeHtml(creds.scraperBaseUrls.joinToString("\n") { LanConfigServer.urlDisplayValue(it) })
-        val homeCacheValue = escapeHtml(LanConfigServer.urlDisplayValue(creds.homeCacheServerUrl))
-        val smartLightsValue = escapeHtml(LanConfigServer.urlDisplayValue(creds.smartLightsWebhookUrl))
-        val watchPartyRelayValue = escapeHtml(LanConfigServer.urlDisplayValue(creds.watchPartyRelayUrl))
-        // Signed skip-list URLs (query/token) are shown as the redacted placeholder too.
-        val familySkipListValue = escapeHtml(LanConfigServer.disclosableUrl(currentSkipListUrl, keysApproved = false))
+        // Credential-bearing URLs are WRITE-ONLY: stored entries are listed as (ID, safe label)
+        // rows; the stored value itself never reaches the page and is never accepted back.
+        val scraperRows = creds.scraperBaseUrls.withIndex().joinToString("\n") { (i, url) ->
+            """<div class="entry"><div class="check-row"><input type="checkbox" id="scraper_keep_$i" name="scraper_keep" value="$i" checked>""" +
+                """<label for="scraper_keep_$i">${escapeHtml(LanConfigServer.safeUrlLabel(url))} <span class="status">keep</span></label></div>""" +
+                """<input type="text" name="scraper_replace_$i" placeholder="Replace this addon (paste a new URL)" autocomplete="off"></div>"""
+        }
+        val homeCacheRow = singleUrlRowHtml("home_cache_url", creds.homeCacheServerUrl, "http://192.168.4.50:8780")
+        val smartLightsRow = singleUrlRowHtml("smart_lights_webhook", creds.smartLightsWebhookUrl, "http://homeassistant.local:8123/api/webhook/movie_night")
+        val watchPartyRelayRow = singleUrlRowHtml("watch_party_relay", creds.watchPartyRelayUrl, "https://ntfy.sh")
+        val familySkipListRow = singleUrlRowHtml(
+            "family_skip_list_url", currentSkipListUrl, "https://example.com/movie.edl or .json", inputType = "url"
+        )
         val familySkipListStatus = if (currentSkipListUrl.isNotBlank()) "Connected" else "Not set"
         val regionValue = escapeHtml(creds.watchRegion)
         val currentSubLang = creds.preferredSubtitleLang.lowercase()
@@ -178,14 +186,18 @@ internal object LanConfigHtmlPages {
                 </div>
                 $banner
                 <form method="POST" action="/save">
+                  <input type="hidden" name="revision" value="$revision">
+                  <input type="hidden" name="scraper_list_present" value="1">
                   <div class="rd-box">
                     <label>1. Real-Debrid API Key (Direct Paste) <span class="status">${statusLabel(creds.rdAccessToken)}</span></label>
                     <input type="password" name="rd_api_key" placeholder="Paste key from real-debrid.com/apitoken" autocomplete="off">
                     <div class="field-hint">Streams 4K HDR movies with zero buffering. All profiles on your home Wi-Fi can share one key. Just don't stream from two different Wi-Fi/VPN networks at the same time.</div>
 
                     <label style="margin-top:16px;">2. Addon Links (Stream Sources) <span class="status">${if (creds.scraperBaseUrls.isEmpty()) "None" else "${creds.scraperBaseUrls.size} Active ✓"}</span></label>
-                    <textarea name="scraper_urls" rows="4" placeholder="https://addon-1.example.com&#10;https://addon-2.example.com">$scraperValue</textarea>
-                    <div class="field-hint">Paste 2–3 Stremio-compatible addon URLs (one per line). GlassPlayer queries all of them in parallel so if one is slow or uncached, another finds an instant 4K stream automatically.</div>
+                    $scraperRows
+                    <label style="margin-top:10px;">Add addon links</label>
+                    <textarea name="scraper_urls" rows="4" placeholder="https://addon-1.example.com&#10;https://addon-2.example.com"></textarea>
+                    <div class="field-hint">Saved addon links are hidden because they can contain private tokens. Untick one to remove it, or paste a new URL to replace it. Paste 2–3 Stremio-compatible addon URLs (one per line) to add more. GlassPlayer queries all of them in parallel so if one is slow or uncached, another finds an instant 4K stream automatically.</div>
                   </div>
 
                   <button type="submit">Save to TV</button>
@@ -247,7 +259,7 @@ internal object LanConfigHtmlPages {
                     </div>
 
                     <label>Family Safe Mode Skip-List URL (.edl or .json) <span class="status">$familySkipListStatus</span></label>
-                    <input type="url" name="family_skip_list_url" value="$familySkipListValue" placeholder="https://example.com/movie.edl or .json (leave blank to clear)" autocomplete="off">
+                    $familySkipListRow
                     <div class="field-hint">Public https:// URL only. Used when Auto-Skip Marked Explicit Scenes is enabled on your TV.</div>
 
                     <label>Backup Real-Debrid API Key <span class="status">${statusLabel(backupRdApiKey)}</span></label>
@@ -258,11 +270,11 @@ internal object LanConfigHtmlPages {
                   <details style="margin-top:10px;padding:12px;border-radius:12px;background:rgba(255,255,255,0.03);border:1px solid rgba(255,255,255,0.09);">
                     <summary style="cursor:pointer;font-size:13px;font-weight:600;color:#c7d0dd;">Advanced (Smart Lights, Watch Party Relay, Home Cache)</summary>
                     <label>Smart Lights Webhook URL (Home Assistant / Hue / Govee)</label>
-                    <input type="text" name="smart_lights_webhook" value="$smartLightsValue" placeholder="http://homeassistant.local:8123/api/webhook/movie_night" autocomplete="off">
+                    $smartLightsRow
                     <label>Custom Watch Party Relay URL (defaults to https://ntfy.sh)</label>
-                    <input type="text" name="watch_party_relay" value="$watchPartyRelayValue" placeholder="https://ntfy.sh" autocomplete="off">
+                    $watchPartyRelayRow
                     <label>Home Cache Server URL (Optional LAN / NAS)</label>
-                    <input type="text" name="home_cache_url" value="$homeCacheValue" placeholder="http://192.168.4.50:8780" autocomplete="off">
+                    $homeCacheRow
                   </details>
                 </form>
 
@@ -1115,6 +1127,48 @@ internal object LanConfigHtmlPages {
             </div>
         """.trimIndent()
     }
+
+    /**
+     * One write-only single-valued URL setting: when set, shows only its safe label plus a
+     * "remove" checkbox; the (blank) input replaces it. Blank input = keep the stored value.
+     */
+    private fun singleUrlRowHtml(field: String, stored: String, placeholder: String, inputType: String = "text"): String {
+        val current = if (stored.isBlank()) {
+            ""
+        } else {
+            """<div class="field-hint">Saved: ${escapeHtml(LanConfigServer.safeUrlLabel(stored))} (hidden — it may contain a private token)</div>""" +
+                """<div class="check-row"><input type="checkbox" id="${field}_clear" name="${field}_clear" value="1"><label for="${field}_clear">Remove the saved URL</label></div>"""
+        }
+        val hint = if (stored.isBlank()) placeholder else "Paste a new URL to replace the saved one"
+        return current + """<input type="$inputType" name="$field" value="" placeholder="${escapeHtml(hint)}" autocomplete="off">"""
+    }
+
+    /** Page shown when /save is refused (stale form, unknown/duplicate entry, placeholder value). */
+    fun renderSaveRejectedHtml(message: String): String = """
+        <!doctype html>
+        <html lang="en">
+        <head>
+          <meta charset="utf-8">
+          <meta name="viewport" content="width=device-width,initial-scale=1">
+          <title>GlassPlayer TV Setup</title>
+          <style>
+            :root { color-scheme: dark; }
+            body { margin: 0; padding: 24px; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; background: #0a0c10; color: #f2f5fa; }
+            .card { max-width: 440px; margin: 48px auto 0; padding: 26px; border-radius: 18px; background: rgba(255,255,255,0.06); border: 1px solid rgba(255,255,255,0.12); }
+            h1 { margin: 0 0 10px; font-size: 20px; font-weight: 600; }
+            p { margin: 0 0 14px; font-size: 14px; color: #fecaca; line-height: 1.5; }
+            a { color: #7dd3fc; }
+          </style>
+        </head>
+        <body>
+          <div class="card">
+            <h1>Not saved</h1>
+            <p>${escapeHtml(message)}</p>
+            <a href="/">Reload setup page</a>
+          </div>
+        </body>
+        </html>
+    """.trimIndent()
 
     internal fun statusLabel(secret: String?): String = when {
         secret.isNullOrBlank() -> "Not set"

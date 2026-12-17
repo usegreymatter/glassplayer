@@ -7,13 +7,20 @@ import java.net.URLEncoder
 
 /** Persistence seam for [PinAttemptLimiter]; holds counters/timestamps only, never a PIN or hash. */
 internal interface PinLockoutStore {
+    /** Stored text, or null when nothing was ever stored. Throws when the store exists but cannot be read. */
     fun load(): String?
     fun save(serialized: String)
+
+    /** False when a lockout could not be persisted (the limiter then fails closed on load). */
+    fun isWritable(): Boolean = true
 }
 
 /** File-backed store; atomic replace (write temp, then rename). */
 internal class FilePinLockoutStore(private val file: File) : PinLockoutStore {
-    override fun load(): String? = runCatching { if (file.isFile) file.readText() else null }.getOrNull()
+    // Unreadable content THROWS (not null): "nothing stored" and "cannot tell" must stay distinguishable.
+    override fun load(): String? = if (file.isFile) file.readText() else null
+
+    override fun isWritable(): Boolean = file.parentFile?.let { it.isDirectory && it.canWrite() } ?: false
 
     override fun save(serialized: String) {
         val tmp = File(file.parentFile, file.name + ".tmp")
@@ -69,12 +76,20 @@ internal class PinAttemptLimiter(
     private val states = HashMap<String, State>()
     private var loaded = false
 
+    /**
+     * Fail closed: when the lockout store is corrupt, unreadable or unwritable the real attempt
+     * history is unknown, so EVERY profile is treated as locked for [baseLockMs] from load time
+     * (never as unlocked, which would let an attacker reset the budget by damaging the file).
+     */
+    private var failClosed = false
+    private var failClosedUntilMs = 0L
+
     /** Remaining lockout for [profileId] in ms, 0 when attempts are allowed. */
     @Synchronized
     fun remainingLockMs(profileId: String): Long {
         ensureLoaded()
-        val s = states[profileId] ?: return 0L
-        return remaining(s)
+        val s = states[profileId] ?: return failClosedLeft()
+        return maxOf(remaining(s), failClosedLeft())
     }
 
     /** Runs [verify] unless [profileId] is locked; records the result. */
@@ -82,7 +97,7 @@ internal class PinAttemptLimiter(
     fun attempt(profileId: String, verify: () -> Boolean): Outcome {
         ensureLoaded()
         val state = states.getOrPut(profileId) { State() }
-        val left = remaining(state)
+        val left = maxOf(remaining(state), failClosedLeft())
         if (left > 0L) return Outcome(verified = false, lockedForMs = left)
         if (verify()) {
             states.remove(profileId)
@@ -118,19 +133,32 @@ internal class PinAttemptLimiter(
     private fun ensureLoaded() {
         if (loaded) return
         loaded = true
-        val raw = runCatching { store?.load() }.getOrNull() ?: return
+        val st = store ?: return
         val monoNow = clock()
         val wallNow = wallClock()
-        for (line in raw.lines()) {
+        val raw = try {
+            if (!st.isWritable()) throw java.io.IOException("lockout store not writable")
+            st.load() ?: return // nothing ever stored: a genuinely fresh install
+        } catch (_: Throwable) {
+            lockAllForBaseWindow(monoNow)
+            return
+        }
+        val lines = raw.lines()
+        var corrupt = lines.firstOrNull() != "v1"
+        for (line in lines.drop(1)) {
+            if (line.isEmpty()) continue
             val parts = line.split('\t')
-            if (parts.size != 6) continue
-            val id = runCatching { URLDecoder.decode(parts[0], "UTF-8") }.getOrNull() ?: continue
-            val failures = parts[1].toIntOrNull() ?: continue
-            val lockouts = parts[2].toIntOrNull() ?: continue
-            val duration = parts[3].toLongOrNull() ?: continue
-            val atWall = parts[4].toLongOrNull() ?: continue
-            val atMono = parts[5].toLongOrNull() ?: continue
-            if (failures < 0 || lockouts < 0 || duration < 0L || id.isEmpty()) continue
+            if (parts.size != 6) { corrupt = true; continue }
+            val id = runCatching { URLDecoder.decode(parts[0], "UTF-8") }.getOrNull()
+            val failures = parts[1].toIntOrNull()
+            val lockouts = parts[2].toIntOrNull()
+            val duration = parts[3].toLongOrNull()
+            val atWall = parts[4].toLongOrNull()
+            val atMono = parts[5].toLongOrNull()
+            if (id == null || failures == null || lockouts == null || duration == null ||
+                atWall == null || atMono == null ||
+                failures < 0 || lockouts < 0 || duration < 0L || id.isEmpty()
+            ) { corrupt = true; continue }
             val s = State()
             s.failures = failures
             s.lockouts = lockouts
@@ -152,7 +180,16 @@ internal class PinAttemptLimiter(
             }
             states[id] = s
         }
+        if (corrupt) lockAllForBaseWindow(monoNow)
     }
+
+    private fun lockAllForBaseWindow(monoNow: Long) {
+        failClosed = true
+        failClosedUntilMs = monoNow + baseLockMs
+    }
+
+    private fun failClosedLeft(): Long =
+        if (failClosed) (failClosedUntilMs - clock()).coerceAtLeast(0L) else 0L
 
     private fun persist() {
         val st = store ?: return

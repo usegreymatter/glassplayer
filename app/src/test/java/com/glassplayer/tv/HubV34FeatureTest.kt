@@ -450,7 +450,7 @@ class HubV34FeatureTest {
             // 2. POST /save persists rd_backup_api_key
             val (saveCode, _) = httpPostForm(
                 "$base/save",
-                "rd_api_key=MAIN_KEY_123&rd_backup_api_key=BACKUP_KEY_456"
+                "revision=0&rd_api_key=MAIN_KEY_123&rd_backup_api_key=BACKUP_KEY_456"
             )
             assertEquals(200, saveCode)
             assertEquals("MAIN_KEY_123", creds.getCredentials().rdAccessToken)
