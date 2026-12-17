@@ -31,29 +31,37 @@ object WatchNextPublisher {
         }
 
     /**
-     * Syncs the user's recent Continue Watching entries into Google TV / Projectivy Watch Next.
+     * Full reconcile for [profileId]: publishes its recent Continue Watching and removes every
+     * other Watch Next row of this app (other profiles, legacy ids), even when [entries] is empty.
      */
-    fun syncAllContinueWatching(context: Context, entries: List<WatchProgressEntry>): Int {
-        var published = 0
-        entries
-            .asSequence()
-            .filter { !it.isCompleted && it.positionMs > 0L }
-            .sortedByDescending { it.updatedAtMs }
-            .take(MAX_SYNC_ENTRIES)
-            .forEach { entry ->
-                if (publishWatchNext(context, entry)) published++
+    fun syncAllContinueWatching(context: Context, profileId: String, entries: List<WatchProgressEntry>): Int {
+        val selected = WatchNextPlan.select(entries)
+        runCatching {
+            val appContext = context.applicationContext
+            val existing = existingPrograms(appContext)
+            val plan = WatchNextPlan.reconcile(
+                selected.map { WatchNextPlan.providerId(profileId, it.mediaType, it.tmdbId) },
+                existing.keys
+            )
+            plan.remove.forEach { id ->
+                existing[id]?.let {
+                    appContext.contentResolver.delete(TvContractCompat.buildWatchNextProgramUri(it), null, null)
+                }
             }
+        }
+        var published = 0
+        selected.forEach { if (publishWatchNext(context, profileId, it)) published++ }
         return published
     }
 
     @SuppressLint("RestrictedApi")
-    fun publishWatchNext(context: Context, entry: WatchProgressEntry): Boolean = runCatching {
+    fun publishWatchNext(context: Context, profileId: String, entry: WatchProgressEntry): Boolean = runCatching {
         if (entry.isCompleted) {
-            return@runCatching removeWatchNext(context, entry.tmdbId, entry.mediaType)
+            return@runCatching removeWatchNext(context, profileId, entry.tmdbId, entry.mediaType)
         }
         val appContext = context.applicationContext
         val resolver = appContext.contentResolver
-        val providerId = buildInternalProviderId(entry.mediaType, entry.tmdbId)
+        val providerId = WatchNextPlan.providerId(profileId, entry.mediaType, entry.tmdbId)
 
         val builder = WatchNextProgram.Builder()
             .setType(
@@ -98,15 +106,20 @@ object WatchNextPublisher {
         runCatching { Log.w(TAG, "publishWatchNext failed: ${err.message}") }
     }.getOrDefault(false)
 
-    fun removeWatchNext(context: Context, tmdbId: Int, mediaType: String): Boolean = runCatching {
+    fun removeWatchNext(context: Context, profileId: String, tmdbId: Int, mediaType: String): Boolean = runCatching {
         val appContext = context.applicationContext
-        val providerId = buildInternalProviderId(mediaType, tmdbId)
+        val providerId = WatchNextPlan.providerId(profileId, mediaType, tmdbId)
         val existingId = findExistingProgramId(appContext, providerId) ?: return@runCatching true
         val uri = TvContractCompat.buildWatchNextProgramUri(existingId)
         appContext.contentResolver.delete(uri, null, null) > 0
     }.getOrDefault(false)
 
-    private fun findExistingProgramId(context: Context, internalProviderId: String): Long? {
+    private fun findExistingProgramId(context: Context, internalProviderId: String): Long? =
+        existingPrograms(context)[internalProviderId]
+
+    /** internalProviderId -> row id for every Watch Next row this app owns. */
+    private fun existingPrograms(context: Context): Map<String, Long> {
+        val out = HashMap<String, Long>()
         val projection = arrayOf(
             TvContractCompat.WatchNextPrograms._ID,
             TvContractCompat.WatchNextPrograms.COLUMN_INTERNAL_PROVIDER_ID
@@ -120,13 +133,12 @@ object WatchNextPublisher {
         )?.use { cursor ->
             val idIdx = cursor.getColumnIndex(TvContractCompat.WatchNextPrograms._ID)
             val providerIdx = cursor.getColumnIndex(TvContractCompat.WatchNextPrograms.COLUMN_INTERNAL_PROVIDER_ID)
-            if (idIdx < 0 || providerIdx < 0) return null
+            if (idIdx < 0 || providerIdx < 0) return out
             while (cursor.moveToNext()) {
-                if (cursor.getString(providerIdx) == internalProviderId) {
-                    return cursor.getLong(idIdx)
-                }
+                val pid = cursor.getString(providerIdx) ?: continue
+                out[pid] = cursor.getLong(idIdx)
             }
         }
-        return null
+        return out
     }
 }

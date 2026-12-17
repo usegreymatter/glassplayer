@@ -937,7 +937,7 @@ class HubViewModel(context: Context) {
     fun removeContinueWatching(tmdbId: Int, mediaType: String) {
         scope.launch(Dispatchers.IO) {
             watchProgressStore.removeTitleProgress(tmdbId, mediaType)
-            WatchNextPublisher.removeWatchNext(appContext, tmdbId, mediaType)
+            WatchNextPublisher.removeWatchNext(appContext, _activeProfile.value.id, tmdbId, mediaType)
             val cw = watchProgressStore.getContinueWatching()
             val watched = computeWatchedKeys()
             withContext(Dispatchers.Main.immediate) {
@@ -951,7 +951,7 @@ class HubViewModel(context: Context) {
     fun removeFromContinueWatching(meta: MediaItemMeta) {
         scope.launch(Dispatchers.IO) {
             watchProgressStore.removeTitleProgress(meta.tmdbId, meta.mediaType)
-            WatchNextPublisher.removeWatchNext(appContext, meta.tmdbId, meta.mediaType)
+            WatchNextPublisher.removeWatchNext(appContext, _activeProfile.value.id, meta.tmdbId, meta.mediaType)
             val cw = watchProgressStore.getContinueWatching()
             val watched = computeWatchedKeys()
             withContext(Dispatchers.Main.immediate) {
@@ -972,7 +972,7 @@ class HubViewModel(context: Context) {
     fun markAsWatched(meta: MediaItemMeta) {
         scope.launch(Dispatchers.IO) {
             watchProgressStore.markTitleWatched(meta)
-            WatchNextPublisher.removeWatchNext(appContext, meta.tmdbId, meta.mediaType)
+            WatchNextPublisher.removeWatchNext(appContext, _activeProfile.value.id, meta.tmdbId, meta.mediaType)
             val cw = watchProgressStore.getContinueWatching()
             val watched = computeWatchedKeys()
             withContext(Dispatchers.Main.immediate) {
@@ -994,6 +994,7 @@ class HubViewModel(context: Context) {
 
     fun refreshContinueWatchingAndCreds() {
         val gen = profileGeneration.get()
+        val watchNextProfileId = _activeProfile.value.id
         continueWatchingRefreshJob?.cancel()
         continueWatchingRefreshJob = scope.launch(Dispatchers.IO) {
             val creds = keyStore.getCredentials()
@@ -1003,9 +1004,8 @@ class HubViewModel(context: Context) {
             val hidden = watchProgressStore.getHiddenKeys()
             val watched = computeWatchedKeys()
             if (profileGeneration.get() != gen) return@launch
-            if (cw.isNotEmpty()) {
-                WatchNextPublisher.syncAllContinueWatching(appContext, cw)
-            }
+            // Full reconcile (also when empty) so another profile's rows never linger.
+            WatchNextPublisher.syncAllContinueWatching(appContext, watchNextProfileId, cw)
             withContext(Dispatchers.Main.immediate) {
                 if (profileGeneration.get() != gen) return@withContext
                 _watchlist.value = wl
