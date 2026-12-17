@@ -1467,6 +1467,13 @@ class MainActivity : ComponentActivity() {
                     else -> null
                 }
             }
+            // Paused Frame caption (w500 logo, S/E or year/runtime, top-3 cast); logo is prefetched now so pausing never hits the network.
+            val pauseCaption = remember(hubSession) {
+                hubSession?.let { s ->
+                    buildPauseCaption(s.meta?.logoUrl("w500"), s.season, s.episode, s.episodeTitle, s.meta?.year, s.meta?.runtimeMin, s.castMembers.map { it.name })
+                }
+            }
+            LaunchedEffect(pauseCaption?.logoUrl) { prefetchPauseLogo(this@MainActivity, pauseCaption?.logoUrl) }
             TheatricalLaunchOverlay(
                 visible = !isEngineSwitching && uiState.isBuffering && uiState.videoWidth == 0 && uiState.errorMessage.isNullOrBlank(),
                 backdropUrl = hubSession?.meta?.backdropUrl("w1280"),
@@ -1748,7 +1755,8 @@ class MainActivity : ComponentActivity() {
                 watchPartyRoomCode = vmWatchPartyRoomCode.roomCode,
                 isInPictureInPicture = isInPipMode,
                 panicSkipSeconds = prefs.panicSkipSeconds,
-                tvSafeAreaDp = prefs.tvSafeAreaDp
+                tvSafeAreaDp = prefs.tvSafeAreaDp,
+                pauseCaption = pauseCaption
             )
         }
     }

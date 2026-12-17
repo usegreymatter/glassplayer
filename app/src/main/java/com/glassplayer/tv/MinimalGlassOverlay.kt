@@ -188,7 +188,8 @@ fun MinimalGlassOverlay(
     stillWatchingTitle: String = "",
     panicSkipSeconds: Int = 45,
     isInPictureInPicture: Boolean = false,
-    tvSafeAreaDp: Int = 0
+    tvSafeAreaDp: Int = 0,
+    pauseCaption: PauseCaption? = null
 ) {
     if (isInPictureInPicture) {
         LaunchedEffect(Unit) { onChromeVisibilityChanged(false) }
@@ -690,6 +691,22 @@ fun MinimalGlassOverlay(
     }
     val isCompactWidth = LocalConfiguration.current.screenWidthDp < 600
     val use24h = remember(context) { android.text.format.DateFormat.is24HourFormat(context) }
+
+    // Paused Frame: idle time walks HUD -> pure frame -> drift -> gallery; any key/touch restores the HUD.
+    var lastInputAt by remember { mutableLongStateOf(SystemClock.elapsedRealtime()) }
+    var pauseStage by remember { mutableStateOf(PauseStage.Hud) }
+    var pauseRemaining by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(state.isPaused, activeSheet, lastInputAt, state.errorMessage) {
+        pauseStage = PauseStage.Hud
+        if (!state.isPaused || activeSheet != ActiveSheet.NONE || state.errorMessage != null) return@LaunchedEffect
+        while (true) {
+            val next = pauseStageFor(pauseIdleMs(SystemClock.elapsedRealtime(), lastInputAt))
+            if (next != pauseStage) { pauseStage = next; if (next != PauseStage.Hud) hudVisible = false }
+            val remMs = ((state.durationSec - positionSec()) / state.playbackSpeed.coerceAtLeast(0.1) * 1000.0).toLong()
+            pauseRemaining = if (state.durationSec > 0.0) formatRemainingLine(remMs, System.currentTimeMillis(), use24h) else null
+            delay(500)
+        }
+    }
     val isTv = remember(context) {
         val pm = context.packageManager
         pm.hasSystemFeature(PackageManager.FEATURE_LEANBACK) ||
@@ -797,6 +814,7 @@ fun MinimalGlassOverlay(
     fun bumpHud() {
         if (isTouchLocked) return
         hudVisible = true
+        lastInputAt = SystemClock.elapsedRealtime(); pauseStage = PauseStage.Hud
         interactionNonce++
     }
 
@@ -1096,6 +1114,8 @@ fun MinimalGlassOverlay(
                 }
 
                 if (keyEvent.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
+                lastInputAt = SystemClock.elapsedRealtime()
+                if (pauseStage != PauseStage.Hud) { pauseStage = PauseStage.Hud; hudVisible = true }
                 onUserInteraction?.invoke()
                 if (stillWatchingShown) {
                     when (keyEvent.key) {
@@ -1921,6 +1941,8 @@ fun MinimalGlassOverlay(
             ComposeSubtitles(state = state, liftForHud = hudVisible, isCompactWidth = isCompactWidth)
         }
 
+        PausedFrameOverlay(pauseStage, pauseCaption, state.title, pauseRemaining, if (isTv) tvSafeAreaDp else 0)
+
         // Outer HUD container with optional TV overscan safe-area inset
         Box(
             modifier = Modifier
@@ -2048,22 +2070,12 @@ fun MinimalGlassOverlay(
         AnimatedVisibility(
             visible = hudVisible && !isTouchLocked,
             enter = fadeIn(tween(180)),
-            exit = fadeOut(tween(200)),
+            exit = fadeOut(tween(if (pauseStage != PauseStage.Hud) 900 else 200)), // calm 900 ms fade into the pure frame
             modifier = Modifier.fillMaxSize()
         ) {
             Box(modifier = Modifier.fillMaxSize()) {
-                // Top soft obsidian vignette
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(190.dp)
-                        .align(Alignment.TopCenter)
-                        .background(
-                            Brush.verticalGradient(
-                                colors = listOf(Color.Black.copy(alpha = 0.78f), Color.Transparent)
-                            )
-                        )
-                )
+                // Top shaped vignette (<=40% over 140 dp, nothing at frame centre)
+                Box(Modifier.fillMaxSize().pausedTopVignette())
 
                 // Top-left Title + Monochrome Badges
                 Column(
@@ -2123,18 +2135,8 @@ fun MinimalGlassOverlay(
                     }
                 }
 
-                // Bottom soft obsidian vignette
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(250.dp)
-                        .align(Alignment.BottomCenter)
-                        .background(
-                            Brush.verticalGradient(
-                                colors = listOf(Color.Transparent, Color.Black.copy(alpha = 0.85f))
-                            )
-                        )
-                )
+                // Bottom-left radial + 120 dp bottom band (replaces the flat 250 dp band)
+                Box(Modifier.fillMaxSize().pausedBottomVignette())
 
                 // Bottom Timeline + Glass Pills
                 Column(
@@ -2433,7 +2435,8 @@ fun MinimalGlassOverlay(
 
         // Amazon Prime-style X-Ray Cast Strip when paused (clean, zero clutter)
         AnimatedVisibility(
-            visible = state.isPaused && !hudVisible && activeSheet == ActiveSheet.NONE && castMembers.isNotEmpty(),
+            visible = state.isPaused && !hudVisible && activeSheet == ActiveSheet.NONE && castMembers.isNotEmpty() &&
+                pauseStage == PauseStage.Hud, // pure frame shows the plain-text cast line instead
             enter = fadeIn(),
             exit = fadeOut(),
             modifier = Modifier
@@ -3085,8 +3088,8 @@ internal fun formatTime(seconds: Double): String {
 private val EndsAt12h = DateTimeFormatter.ofPattern("h:mm a")
 private val EndsAt24h = DateTimeFormatter.ofPattern("HH:mm")
 
-private fun formatEndsAt(remainingSec: Double, use24h: Boolean): String =
-    LocalTime.now().plusSeconds(remainingSec.toLong()).format(if (use24h) EndsAt24h else EndsAt12h)
+internal fun formatEndsAt(remainingSec: Double, use24h: Boolean, now: LocalTime = LocalTime.now()): String =
+    now.plusSeconds(remainingSec.toLong()).format(if (use24h) EndsAt24h else EndsAt12h)
 
 /**
  * Progressive hold-to-scrub step curve for TV D-pad Left/Right holds (0 buffering storms).
