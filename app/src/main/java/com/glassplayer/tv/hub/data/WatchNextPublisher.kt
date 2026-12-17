@@ -34,30 +34,56 @@ object WatchNextPublisher {
      * Full reconcile for [profileId]: publishes its recent Continue Watching and removes every
      * other Watch Next row of this app (other profiles, legacy ids), even when [entries] is empty.
      */
-    fun syncAllContinueWatching(context: Context, profileId: String, entries: List<WatchProgressEntry>): Int {
+    /** Every provider mutation runs under this lock so a stale writer can never interleave a reconcile. */
+    private val providerLock = Any()
+
+    /**
+     * [isStillCurrent] is evaluated INSIDE the serialized operation; a write whose captured
+     * profile/generation went stale while waiting for the lock is skipped.
+     */
+    fun syncAllContinueWatching(
+        context: Context,
+        profileId: String,
+        entries: List<WatchProgressEntry>,
+        isStillCurrent: () -> Boolean = { true }
+    ): Int = synchronized(providerLock) {
+        if (!isStillCurrent()) return@synchronized 0
         val selected = WatchNextPlan.select(entries)
         runCatching {
             val appContext = context.applicationContext
-            val existing = existingPrograms(appContext)
-            val plan = WatchNextPlan.reconcile(
+            val plan = WatchNextPlan.reconcileRows(
                 selected.map { WatchNextPlan.providerId(profileId, it.mediaType, it.tmdbId) },
-                existing.keys
+                existingRows(appContext)
             )
-            plan.remove.forEach { id ->
-                existing[id]?.let {
-                    appContext.contentResolver.delete(TvContractCompat.buildWatchNextProgramUri(it), null, null)
-                }
+            plan.deleteRowIds.forEach {
+                appContext.contentResolver.delete(TvContractCompat.buildWatchNextProgramUri(it), null, null)
             }
         }
         var published = 0
-        selected.forEach { if (publishWatchNext(context, profileId, it)) published++ }
-        return published
+        selected.forEach { if (publishWatchNext(context, profileId, it, isStillCurrent)) published++ }
+        published
     }
 
     @SuppressLint("RestrictedApi")
-    fun publishWatchNext(context: Context, profileId: String, entry: WatchProgressEntry): Boolean = runCatching {
+    fun publishWatchNext(
+        context: Context,
+        profileId: String,
+        entry: WatchProgressEntry,
+        isStillCurrent: () -> Boolean = { true }
+    ): Boolean = synchronized(providerLock) {
+        if (!isStillCurrent()) return@synchronized false
+        publishLocked(context, profileId, entry, isStillCurrent)
+    }
+
+    @SuppressLint("RestrictedApi")
+    private fun publishLocked(
+        context: Context,
+        profileId: String,
+        entry: WatchProgressEntry,
+        isStillCurrent: () -> Boolean
+    ): Boolean = runCatching {
         if (entry.isCompleted) {
-            return@runCatching removeWatchNext(context, profileId, entry.tmdbId, entry.mediaType)
+            return@runCatching removeWatchNext(context, profileId, entry.tmdbId, entry.mediaType, isStillCurrent)
         }
         val appContext = context.applicationContext
         val resolver = appContext.contentResolver
@@ -95,7 +121,9 @@ object WatchNextPublisher {
         }
 
         val values = builder.build().toContentValues()
-        val existingId = findExistingProgramId(appContext, providerId)
+        val matching = existingRows(appContext).filter { it.first == providerId }.map { it.second }.sorted()
+        val existingId = matching.firstOrNull()
+        matching.drop(1).forEach { resolver.delete(TvContractCompat.buildWatchNextProgramUri(it), null, null) }
         if (existingId != null) {
             val uri = TvContractCompat.buildWatchNextProgramUri(existingId)
             resolver.update(uri, values, null, null) > 0
@@ -106,20 +134,28 @@ object WatchNextPublisher {
         runCatching { Log.w(TAG, "publishWatchNext failed: ${err.message}") }
     }.getOrDefault(false)
 
-    fun removeWatchNext(context: Context, profileId: String, tmdbId: Int, mediaType: String): Boolean = runCatching {
-        val appContext = context.applicationContext
-        val providerId = WatchNextPlan.providerId(profileId, mediaType, tmdbId)
-        val existingId = findExistingProgramId(appContext, providerId) ?: return@runCatching true
-        val uri = TvContractCompat.buildWatchNextProgramUri(existingId)
-        appContext.contentResolver.delete(uri, null, null) > 0
-    }.getOrDefault(false)
+    fun removeWatchNext(
+        context: Context,
+        profileId: String,
+        tmdbId: Int,
+        mediaType: String,
+        isStillCurrent: () -> Boolean = { true }
+    ): Boolean = synchronized(providerLock) {
+        if (!isStillCurrent()) return@synchronized false
+        runCatching {
+            val appContext = context.applicationContext
+            val providerId = WatchNextPlan.providerId(profileId, mediaType, tmdbId)
+            val ids = existingRows(appContext).filter { it.first == providerId }.map { it.second }
+            ids.fold(true) { ok, id ->
+                val deleted = appContext.contentResolver.delete(TvContractCompat.buildWatchNextProgramUri(id), null, null) > 0
+                ok && deleted
+            }
+        }.getOrDefault(false)
+    }
 
-    private fun findExistingProgramId(context: Context, internalProviderId: String): Long? =
-        existingPrograms(context)[internalProviderId]
-
-    /** internalProviderId -> row id for every Watch Next row this app owns. */
-    private fun existingPrograms(context: Context): Map<String, Long> {
-        val out = HashMap<String, Long>()
+    /** (internalProviderId, row id) for every Watch Next row this app owns; duplicates are retained. */
+    private fun existingRows(context: Context): List<Pair<String, Long>> {
+        val out = ArrayList<Pair<String, Long>>()
         val projection = arrayOf(
             TvContractCompat.WatchNextPrograms._ID,
             TvContractCompat.WatchNextPrograms.COLUMN_INTERNAL_PROVIDER_ID
@@ -136,7 +172,7 @@ object WatchNextPublisher {
             if (idIdx < 0 || providerIdx < 0) return out
             while (cursor.moveToNext()) {
                 val pid = cursor.getString(providerIdx) ?: continue
-                out[pid] = cursor.getLong(idIdx)
+                out += pid to cursor.getLong(idIdx)
             }
         }
         return out

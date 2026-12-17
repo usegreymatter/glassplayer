@@ -245,6 +245,121 @@ class LanKeyExportConfirmationTest {
         }
     }
 
+    // ---- credential-bearing URLs, cookie renewal, monotonic clock ----
+
+    private val secretAddon = "https://addon.example.com/realdebrid=TOKEN123abcSECRET/manifest.json"
+    private val plainAddon = "https://plain.example.com"
+    private val secretHook = "http://ha.local:8123/api/webhook/SECRETHOOK987"
+
+    private fun serverWithUrls(): LanConfigServer = LanConfigServer(
+        keyStore = Store(
+            HubCredentials(
+                rdAccessToken = "RD_SECRET",
+                scraperBaseUrls = listOf(secretAddon, plainAddon),
+                smartLightsWebhookUrl = secretHook
+            )
+        ),
+        port = 0,
+        keyExportConfirmation = gate(),
+        clock = { now.get() }
+    )
+
+    @Test
+    fun export_withoutApproval_omitsCredentialBearingUrls_butKeepsPlainOnes() {
+        val server = serverWithUrls()
+        val http = OkHttpClient()
+        try {
+            server.start()
+            for (query in listOf("", "?includeKeys=1")) {
+                val (c, body) = get(http, server, query)
+                assertEquals(200, c)
+                assertFalse(body.contains("TOKEN123abcSECRET"))
+                assertFalse(body.contains("SECRETHOOK987"))
+                val j = JSONObject(body)
+                assertEquals(1, j.getJSONArray("scraperUrls").length())
+                assertEquals(plainAddon, j.getJSONArray("scraperUrls").getString(0))
+                assertEquals("", j.getString("smartLightsWebhook"))
+                assertEquals(2, j.getInt("credentialUrlsOmitted"))
+            }
+            server.keyExportConfirmation.requestApproval()
+            val code = server.keyExportConfirmation.approve()!!
+            val (_, approved) = get(http, server, "?includeKeys=1&confirm=$code")
+            assertTrue(approved.contains("TOKEN123abcSECRET"))
+            assertTrue(approved.contains("SECRETHOOK987"))
+        } finally {
+            server.stop()
+        }
+    }
+
+    @Test
+    fun setupPage_doesNotEchoCredentialBearingUrls_andPlaceholdersRoundTrip() {
+        val server = serverWithUrls()
+        val http = OkHttpClient()
+        try {
+            server.start()
+            val page = http.newCall(
+                Request.Builder()
+                    .url("http://127.0.0.1:${server.boundPort}/")
+                    .header("X-GlassPlayer-Token", server.sessionToken)
+                    .get().build()
+            ).execute().use { it.body!!.string() }
+            assertFalse(page.contains("TOKEN123abcSECRET"))
+            assertFalse(page.contains("SECRETHOOK987"))
+            assertTrue(page.contains("https://plain.example.com"))
+            assertTrue(page.contains("[redacted]"))
+        } finally {
+            server.stop()
+        }
+        val placeholder = LanConfigServer.urlDisplayValue(secretHook)
+        assertFalse(placeholder.contains("SECRETHOOK987"))
+        assertTrue(LanConfigServer.isRedactedPlaceholderOf(placeholder, secretHook))
+        assertFalse(LanConfigServer.isRedactedPlaceholderOf("http://other.local/x", secretHook))
+        assertEquals(listOf(secretAddon), LanConfigServer.redactedPlaceholders(listOf(secretAddon, plainAddon))
+            [LanConfigServer.urlDisplayValue(secretAddon)])
+        assertFalse(LanConfigServer.isCredentialBearingUrl(plainAddon))
+    }
+
+    @Test
+    fun sessionCookie_isRenewedOnCookieAuthenticatedRequests() {
+        val server = newServer()
+        val http = OkHttpClient()
+        try {
+            server.start()
+            fun page(headers: Map<String, String>, path: String): List<String> =
+                http.newCall(
+                    Request.Builder().url("http://127.0.0.1:${server.boundPort}$path")
+                        .apply { headers.forEach { (k, v) -> header(k, v) } }.get().build()
+                ).execute().use { it.headers("Set-Cookie") }
+
+            val first = page(emptyMap(), "/?token=${server.sessionToken}")
+            assertTrue(first.any { it.startsWith("gp_session=") && it.contains("Max-Age=") })
+
+            now.addAndGet(20 * 60_000L)
+            val cookie = mapOf("Cookie" to "gp_session=${server.sessionToken}")
+            val renewed = page(cookie, "/")
+            assertTrue("cookie must be re-issued while in use", renewed.any { it.startsWith("gp_session=") })
+
+            now.addAndGet(11 * 60_000L) // 31 min after the QR scan, 11 after last use
+            assertTrue(page(cookie, "/").any { it.startsWith("gp_session=") })
+        } finally {
+            server.stop()
+        }
+    }
+
+    @Test
+    fun defaultClocks_areMonotonic_notWallClock() {
+        val a = com.glassplayer.tv.hub.data.MonotonicClock.nowMs()
+        val b = com.glassplayer.tv.hub.data.MonotonicClock.nowMs()
+        assertTrue(b >= a)
+        // Expiry follows the injected elapsed-time source, never System.currentTimeMillis.
+        val t = AtomicLong(5_000L)
+        val g = LanKeyExportConfirmation(clock = { t.get() })
+        g.requestApproval()
+        val code = g.approve()!!
+        t.set(5_000L + LanKeyExportConfirmation.MAX_TTL_MS)
+        assertFalse(g.consume(code))
+    }
+
     @Test
     fun setupSession_slidesWhileInUse() {
         val server = newServer()

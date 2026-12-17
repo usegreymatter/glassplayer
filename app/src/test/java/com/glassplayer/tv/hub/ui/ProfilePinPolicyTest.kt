@@ -32,18 +32,31 @@ class ProfilePinPolicyTest {
         assertTrue(ProfilePinPolicy.authorize(true, " 1234 ", verifyCorrect))
     }
 
-    @Test fun deepLinkDeferredWhenPickerShowingAndProfileProtected() {
+    @Test fun deepLinkDeferredWhenProtectedProfileNotAuthenticated() {
         assertEquals(
             ProfilePinPolicy.DeepLinkDecision.DEFER_UNTIL_PROFILE_UNLOCKED,
-            ProfilePinPolicy.deepLinkDecision(pickerShowing = true, activeProfileHasPin = true)
+            ProfilePinPolicy.deepLinkDecision(launchAuthenticated = false, activeProfileHasPin = true)
         )
+    }
+
+    @Test fun deepLinkStillDeferredAfterPickerDismissal_noPickerStateInput() {
+        // Picker visibility is not an input: dismissing it leaves launchAuthenticated=false.
+        val authenticated = ProfilePinPolicy.initialLaunchAuthenticated(activeProfileHasPin = true)
+        assertFalse(authenticated)
+        assertEquals(
+            ProfilePinPolicy.DeepLinkDecision.DEFER_UNTIL_PROFILE_UNLOCKED,
+            ProfilePinPolicy.deepLinkDecision(authenticated, activeProfileHasPin = true)
+        )
+        assertFalse(ProfilePinPolicy.shouldQueueDeferred(pickerShowing = false))
+        assertTrue(ProfilePinPolicy.shouldQueueDeferred(pickerShowing = true))
     }
 
     @Test fun deepLinkOpensNowOtherwise() {
         val open = ProfilePinPolicy.DeepLinkDecision.OPEN_NOW
         assertEquals(open, ProfilePinPolicy.deepLinkDecision(true, false))
-        assertEquals(open, ProfilePinPolicy.deepLinkDecision(false, true))
+        assertEquals(open, ProfilePinPolicy.deepLinkDecision(true, true))
         assertEquals(open, ProfilePinPolicy.deepLinkDecision(false, false))
+        assertTrue(ProfilePinPolicy.initialLaunchAuthenticated(activeProfileHasPin = false))
     }
 
     @Test fun pendingLinkDroppedWhenPickerClosedWithoutUnlockingProtectedProfile() {

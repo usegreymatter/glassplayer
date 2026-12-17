@@ -41,7 +41,7 @@ fun LanKeyExportBanner(viewModel: HubViewModel, modifier: Modifier = Modifier) {
     }
     // Lazily applies expiry so the banner disappears on its own after the TTL.
     LaunchedEffect(s) {
-        delay((expiresAt - System.currentTimeMillis()).coerceAtLeast(0L) + 250L)
+        delay((expiresAt - com.glassplayer.tv.hub.data.MonotonicClock.nowMs()).coerceAtLeast(0L) + 250L)
         viewModel.expireLanKeyExport()
     }
 
@@ -67,8 +67,9 @@ fun LanKeyExportBanner(viewModel: HubViewModel, modifier: Modifier = Modifier) {
                     color = Color(0xCCFFFFFF), fontSize = 13.sp
                 )
                 Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    BannerButton("Approve", Modifier.focusRequester(focus)) { viewModel.approveLanKeyExport() }
-                    BannerButton("Deny", Modifier) { viewModel.denyLanKeyExport() }
+                    BannerButton("Approve", Modifier) { viewModel.approveLanKeyExport() }
+                    // Default focus is Deny so a stray remote OK press can never authorize an export.
+                    BannerButton("Deny", Modifier.focusRequester(focus)) { viewModel.denyLanKeyExport() }
                 }
             }
             is LanKeyExportConfirmation.State.Approved -> {

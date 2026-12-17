@@ -141,6 +141,7 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         hideSystemUi()
+        lifecycle.addObserver(voiceAliasResumeObserver)
         renderIntent(intent)
     }
 
@@ -159,28 +160,74 @@ class MainActivity : ComponentActivity() {
         return vm.currentRoute.value == HubRoute.Profiles || vm.showProfilePickerOnLaunch.value
     }
 
+    /** Bumped on every pause so a queued alias launch from an earlier foreground is invalidated. */
+    private var voiceAliasEpoch = 0
+
+    private fun decideVoiceAlias(nowMs: Long): VoiceAliasDecision = VoiceAliasGuard.decide(
+        isForeground = isVoiceAliasForeground(),
+        pickerLocked = isProfilePickerBlocking(),
+        nowMs = nowMs,
+        lastStartMs = lastStarVoiceIntentElapsedMs.takeIf { it > 0L }
+    )
+
+    /** Cold-start path (NavHost): same RESUMED/picker/debounce guard; a not-yet-resumed launch is deferred. */
+    private fun coldStartVoiceAliasAllowed(): Boolean {
+        val nowMs = android.os.SystemClock.elapsedRealtime()
+        return when (decideVoiceAlias(nowMs)) {
+            VoiceAliasDecision.START -> {
+                lastStarVoiceIntentElapsedMs = nowMs
+                deferredVoiceAliasAtMs = null
+                true
+            }
+            VoiceAliasDecision.DEFER_UNTIL_RESUMED -> {
+                deferredVoiceAliasAtMs = nowMs
+                false
+            }
+            VoiceAliasDecision.DROP -> false
+        }
+    }
+
     private fun handleVoiceAliasLaunch(deferredSinceMs: Long?) {
         val nowMs = android.os.SystemClock.elapsedRealtime()
-        val decision = VoiceAliasGuard.decide(
-            isForeground = isVoiceAliasForeground(),
-            pickerLocked = isProfilePickerBlocking(),
-            nowMs = nowMs,
-            lastStartMs = lastStarVoiceIntentElapsedMs.takeIf { it > 0L }
-        )
-        when (decision) {
+        when (decideVoiceAlias(nowMs)) {
             VoiceAliasDecision.DROP -> deferredVoiceAliasAtMs = null
             VoiceAliasDecision.DEFER_UNTIL_RESUMED -> deferredVoiceAliasAtMs = deferredSinceMs ?: nowMs
             VoiceAliasDecision.START -> {
                 deferredVoiceAliasAtMs = null
+                val previousStampMs = lastStarVoiceIntentElapsedMs
                 lastStarVoiceIntentElapsedMs = nowMs
+                val requestEpoch = voiceAliasEpoch
                 window.decorView.post {
+                    // Re-check at the actual launch boundary: pause, picker or another launch may have intervened.
+                    if (!VoiceAliasGuard.shouldLaunchAtBoundary(
+                            isResumed = isVoiceAliasForeground(),
+                            pickerLocked = isProfilePickerBlocking(),
+                            requestEpoch = requestEpoch,
+                            currentEpoch = voiceAliasEpoch,
+                            requestStampMs = nowMs,
+                            currentStampMs = lastStarVoiceIntentElapsedMs
+                        )
+                    ) return@post
                     val launcher = activeHubVoiceLauncher
                     if (launcher != null) {
                         launcher.invoke()
                     } else {
+                        // Hub not composed yet: hand over to the cold-start path, which re-applies the guard.
+                        lastStarVoiceIntentElapsedMs = previousStampMs
                         pendingVoiceLaunchState.value = true
-                        activeHubViewModel?.prepareAndLaunchSystemVoice()
                     }
+                }
+            }
+        }
+    }
+
+    /** Consumes a deferred alias only once the lifecycle has really reached RESUMED (after onResume returns). */
+    private val voiceAliasResumeObserver = androidx.lifecycle.LifecycleEventObserver { _, event ->
+        if (event == androidx.lifecycle.Lifecycle.Event.ON_RESUME) {
+            deferredVoiceAliasAtMs?.let { since ->
+                deferredVoiceAliasAtMs = null
+                if (VoiceAliasGuard.isDeferredFresh(since, android.os.SystemClock.elapsedRealtime())) {
+                    handleVoiceAliasLaunch(deferredSinceMs = since)
                 }
             }
         }
@@ -410,14 +457,7 @@ class MainActivity : ComponentActivity() {
                         onConsumeDeepLink = { pendingDeepLinkState.value = null },
                         initialVoiceLaunch = initialVoiceLaunch,
                         onConsumeVoiceLaunch = { pendingVoiceLaunchState.value = false },
-                        voiceAliasLaunchAllowed = {
-                            VoiceAliasGuard.decide(
-                                isForeground = lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.STARTED),
-                                pickerLocked = isProfilePickerBlocking(),
-                                nowMs = android.os.SystemClock.elapsedRealtime(),
-                                lastStartMs = null
-                            ) == VoiceAliasDecision.START
-                        },
+                        voiceAliasLaunchAllowed = { coldStartVoiceAliasAllowed() },
                         onRegisterVoiceLauncher = { launcher -> activeHubVoiceLauncher = launcher },
                         renderPlayer = { session, voiceOverlayVisible, pendingSceneSeekSec, externalSkipSegments, onlineSubtitles, isSearchingOnlineSubtitles, onConsumeSceneSeek, onVoiceFromPlayer, onProgressSnapshot, onSwitchSource, onPlayNextEpisode, onSearchOnlineSubtitles, onSelectOnlineSubtitle, onUserTrackChoiceChanged, onEngineHandoffProvider, onSubDelayChanged, superpowers, onExitPlayer ->
                             PlayerScreen(
@@ -1671,16 +1711,12 @@ class MainActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         activeHubViewModel?.startLanConfigServer()
-        deferredVoiceAliasAtMs?.let { since ->
-            deferredVoiceAliasAtMs = null
-            if (VoiceAliasGuard.isDeferredFresh(since, android.os.SystemClock.elapsedRealtime())) {
-                handleVoiceAliasLaunch(deferredSinceMs = since)
-            }
-        }
+        // Deferred voice aliases are consumed by voiceAliasResumeObserver (ON_RESUME fires after onResume returns).
     }
 
     override fun onPause() {
         super.onPause()
+        voiceAliasEpoch++ // invalidate any queued alias launch
         val inPip = isInPipMode || (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N && isInPictureInPictureMode)
         if (!inPip) {
             activeEngine?.setPaused(true)

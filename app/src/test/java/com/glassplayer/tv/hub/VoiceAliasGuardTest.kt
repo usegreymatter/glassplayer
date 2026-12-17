@@ -50,6 +50,24 @@ class VoiceAliasGuardTest {
     }
 
     @Test
+    fun boundary_launchesOnlyWhenResumedUnlockedAndRequestStillCurrent() {
+        assertTrue(VoiceAliasGuard.shouldLaunchAtBoundary(true, false, 3, 3, 500L, 500L))
+        assertFalse("not resumed", VoiceAliasGuard.shouldLaunchAtBoundary(false, false, 3, 3, 500L, 500L))
+        assertFalse("picker opened", VoiceAliasGuard.shouldLaunchAtBoundary(true, true, 3, 3, 500L, 500L))
+        assertFalse("paused since queued", VoiceAliasGuard.shouldLaunchAtBoundary(true, false, 3, 4, 500L, 500L))
+        assertFalse("another launch claimed debounce stamp", VoiceAliasGuard.shouldLaunchAtBoundary(true, false, 3, 3, 500L, 900L))
+    }
+
+    @Test
+    fun deferredAlias_afterResume_startsWhenFresh_andExpiresOtherwise() {
+        // Guard is evaluated again once ON_RESUME has really been reached (isForeground = true).
+        val deferredAt = 1_000L
+        assertTrue(VoiceAliasGuard.isDeferredFresh(deferredAt, 1_500L))
+        assertEquals(VoiceAliasDecision.START, VoiceAliasGuard.decide(true, false, 1_500L, null))
+        assertFalse(VoiceAliasGuard.isDeferredFresh(deferredAt, deferredAt + VoiceAliasGuard.DEFER_TTL_MS + 1))
+    }
+
+    @Test
     fun deferredLaunch_honouredOnlyWhenFresh() {
         assertTrue(VoiceAliasGuard.isDeferredFresh(deferredAtMs = 1_000L, nowMs = 2_000L))
         assertTrue(VoiceAliasGuard.isDeferredFresh(1_000L, 1_000L + VoiceAliasGuard.DEFER_TTL_MS))

@@ -434,6 +434,11 @@ class HubViewModel(context: Context) {
     )
     val activeProfile: StateFlow<UserProfile> = _activeProfile.asStateFlow()
 
+    /** True only after a PIN-verified switch, or while the active profile has no PIN. Not tied to picker visibility. */
+    @Volatile
+    internal var launchAuthenticated: Boolean = true
+        private set
+
     private val _showProfilePickerOnLaunch = MutableStateFlow(false)
     val showProfilePickerOnLaunch: StateFlow<Boolean> = _showProfilePickerOnLaunch.asStateFlow()
 
@@ -509,6 +514,7 @@ class HubViewModel(context: Context) {
         _profiles.value = loadedProfiles
         _activeProfile.value = active
         watchProgressStore.setActiveProfileId(active.id)
+        launchAuthenticated = ProfilePinPolicy.initialLaunchAuthenticated(active.hasPin)
         if (loadedProfiles.size > 1) {
             _showProfilePickerOnLaunch.value = true
             navigateTo(HubRoute.Profiles)
@@ -599,12 +605,15 @@ class HubViewModel(context: Context) {
     fun openDeepLink(mediaType: String, tmdbId: Int) {
         val normalized = if (mediaType.equals("tv", ignoreCase = true)) "tv" else "movie"
         if (ProfilePinPolicy.deepLinkDecision(
-                pickerShowing = _showProfilePickerOnLaunch.value,
+                launchAuthenticated = launchAuthenticated,
                 activeProfileHasPin = _activeProfile.value.hasPin
             ) == ProfilePinPolicy.DeepLinkDecision.DEFER_UNTIL_PROFILE_UNLOCKED
         ) {
-            // Never bypass the PIN-gated launch picker; apply after a profile is unlocked.
-            pendingDeepLink = normalized to tmdbId
+            // Never bypass the PIN gate, even after the picker was dismissed. Queue only while
+            // the picker can still unlock it; otherwise drop.
+            pendingDeepLink = if (ProfilePinPolicy.shouldQueueDeferred(_showProfilePickerOnLaunch.value)) {
+                normalized to tmdbId
+            } else null
             return
         }
         _showProfilePickerOnLaunch.value = false
@@ -684,6 +693,7 @@ class HubViewModel(context: Context) {
             }
         }
         val switched = profileStore.setActiveProfile(target.id) ?: return false
+        launchAuthenticated = true // PIN (if any) was verified above
         profileGeneration.incrementAndGet()
         cancelProfileScopedJobs()
         watchProgressStore.setActiveProfileId(switched.id)
@@ -773,6 +783,8 @@ class HubViewModel(context: Context) {
         }
         _profiles.value = profileStore.getProfiles()
         _activeProfile.value = profileStore.getActiveProfile()
+        // The caller was authorized above; keep the launch authenticated if this is the active profile.
+        if (_activeProfile.value.id == profileId) launchAuthenticated = true
         return true
     }
 
@@ -799,8 +811,10 @@ class HubViewModel(context: Context) {
         clearNextEpisodePrefetchCaches()
         _profiles.value = profileStore.getProfiles()
         _activeProfile.value = active
+        launchAuthenticated = ProfilePinPolicy.initialLaunchAuthenticated(active.hasPin)
         refreshHome()
         refreshCredentials()
+        refreshContinueWatchingAndCreds() // reconciles Watch Next for the new active profile
         showToast("Profile deleted · Active: ${active.name}")
         return true
     }
@@ -935,9 +949,13 @@ class HubViewModel(context: Context) {
     }
 
     fun removeContinueWatching(tmdbId: Int, mediaType: String) {
+        val gen = profileGeneration.get()
+        val profileId = _activeProfile.value.id
         scope.launch(Dispatchers.IO) {
             watchProgressStore.removeTitleProgress(tmdbId, mediaType)
-            WatchNextPublisher.removeWatchNext(appContext, _activeProfile.value.id, tmdbId, mediaType)
+            WatchNextPublisher.removeWatchNext(appContext, profileId, tmdbId, mediaType) {
+                profileGeneration.get() == gen && _activeProfile.value.id == profileId
+            }
             val cw = watchProgressStore.getContinueWatching()
             val watched = computeWatchedKeys()
             withContext(Dispatchers.Main.immediate) {
@@ -949,9 +967,13 @@ class HubViewModel(context: Context) {
     }
 
     fun removeFromContinueWatching(meta: MediaItemMeta) {
+        val gen = profileGeneration.get()
+        val profileId = _activeProfile.value.id
         scope.launch(Dispatchers.IO) {
             watchProgressStore.removeTitleProgress(meta.tmdbId, meta.mediaType)
-            WatchNextPublisher.removeWatchNext(appContext, _activeProfile.value.id, meta.tmdbId, meta.mediaType)
+            WatchNextPublisher.removeWatchNext(appContext, profileId, meta.tmdbId, meta.mediaType) {
+                profileGeneration.get() == gen && _activeProfile.value.id == profileId
+            }
             val cw = watchProgressStore.getContinueWatching()
             val watched = computeWatchedKeys()
             withContext(Dispatchers.Main.immediate) {
@@ -970,9 +992,13 @@ class HubViewModel(context: Context) {
     }
 
     fun markAsWatched(meta: MediaItemMeta) {
+        val gen = profileGeneration.get()
+        val profileId = _activeProfile.value.id
         scope.launch(Dispatchers.IO) {
             watchProgressStore.markTitleWatched(meta)
-            WatchNextPublisher.removeWatchNext(appContext, _activeProfile.value.id, meta.tmdbId, meta.mediaType)
+            WatchNextPublisher.removeWatchNext(appContext, profileId, meta.tmdbId, meta.mediaType) {
+                profileGeneration.get() == gen && _activeProfile.value.id == profileId
+            }
             val cw = watchProgressStore.getContinueWatching()
             val watched = computeWatchedKeys()
             withContext(Dispatchers.Main.immediate) {
@@ -1005,7 +1031,9 @@ class HubViewModel(context: Context) {
             val watched = computeWatchedKeys()
             if (profileGeneration.get() != gen) return@launch
             // Full reconcile (also when empty) so another profile's rows never linger.
-            WatchNextPublisher.syncAllContinueWatching(appContext, watchNextProfileId, cw)
+            WatchNextPublisher.syncAllContinueWatching(appContext, watchNextProfileId, cw) {
+                profileGeneration.get() == gen && _activeProfile.value.id == watchNextProfileId
+            }
             withContext(Dispatchers.Main.immediate) {
                 if (profileGeneration.get() != gen) return@withContext
                 _watchlist.value = wl

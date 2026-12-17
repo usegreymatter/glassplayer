@@ -1818,16 +1818,18 @@ fun HubViewModel.recordPlaybackProgress(
         percentOnly = false
     )
     val gen = profileGeneration.get()
+    val watchNextProfileId = _activeProfile.value.id // captured at call time, never re-read later
+    val stillCurrent = { profileGeneration.get() == gen && _activeProfile.value.id == watchNextProfileId }
     scope.launch(Dispatchers.IO) {
         if (profileGeneration.get() != gen) return@launch
         watchProgressStore.upsertProgress(entry)
         lastProgressEntry = entry
         if (entry.isCompleted || ended) {
             lastWatchNextPosMs = null
-            WatchNextPublisher.removeWatchNext(appContext, _activeProfile.value.id, entry.tmdbId, entry.mediaType)
+            WatchNextPublisher.removeWatchNext(appContext, watchNextProfileId, entry.tmdbId, entry.mediaType, stillCurrent)
         } else if (com.glassplayer.tv.shouldPublishWatchNext(lastWatchNextPosMs, entry.positionMs)) {
             lastWatchNextPosMs = entry.positionMs
-            WatchNextPublisher.publishWatchNext(appContext, _activeProfile.value.id, entry)
+            WatchNextPublisher.publishWatchNext(appContext, watchNextProfileId, entry, stillCurrent)
         }
         val cw = watchProgressStore.getContinueWatching()
         val watched = computeWatchedKeys()

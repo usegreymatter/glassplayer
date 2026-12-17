@@ -42,4 +42,30 @@ object WatchNextPlan {
             upsert = desired.distinct()
         )
     }
+
+    data class RowReconcile(
+        /** Provider row ids to delete: every unwanted row plus duplicate rows of desired ids. */
+        val deleteRowIds: Set<Long>,
+        /** Provider ids to insert or update for the active profile. */
+        val upsert: List<String>
+    )
+
+    /**
+     * Row-level reconcile. [existingRows] is every (providerId, rowId) the provider holds, so
+     * several rows may share one provider id. Rows with an unwanted id are all deleted; for a
+     * desired id the lowest row id is kept (to be updated) and the other duplicates are deleted.
+     */
+    fun reconcileRows(desired: List<String>, existingRows: List<Pair<String, Long>>): RowReconcile {
+        val want = desired.toSet()
+        val delete = HashSet<Long>()
+        val keptFor = HashMap<String, Long>()
+        existingRows.sortedBy { it.second }.forEach { (pid, rowId) ->
+            when {
+                pid !in want -> delete += rowId
+                pid !in keptFor -> keptFor[pid] = rowId
+                else -> delete += rowId
+            }
+        }
+        return RowReconcile(deleteRowIds = delete, upsert = desired.distinct())
+    }
 }

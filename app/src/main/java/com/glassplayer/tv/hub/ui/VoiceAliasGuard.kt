@@ -25,6 +25,20 @@ object VoiceAliasGuard {
         else -> VoiceAliasDecision.START
     }
 
+    /**
+     * Final check at the actual launch boundary (inside the posted runnable). A request is stale
+     * if the activity paused (epoch bumped), another launch claimed the shared debounce stamp,
+     * the picker opened, or the activity is no longer RESUMED.
+     */
+    fun shouldLaunchAtBoundary(
+        isResumed: Boolean,
+        pickerLocked: Boolean,
+        requestEpoch: Int,
+        currentEpoch: Int,
+        requestStampMs: Long,
+        currentStampMs: Long
+    ): Boolean = isResumed && !pickerLocked && requestEpoch == currentEpoch && requestStampMs == currentStampMs
+
     /** A deferred launch is honoured on resume only if it is recent. */
     fun isDeferredFresh(deferredAtMs: Long, nowMs: Long): Boolean =
         nowMs - deferredAtMs in 0..DEFER_TTL_MS

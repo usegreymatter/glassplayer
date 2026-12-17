@@ -57,6 +57,25 @@ class WatchNextPlanTest {
     }
 
     @Test
+    fun reconcileRows_deletesEveryDuplicateOfUnwantedId() {
+        val dad = WatchNextPlan.providerId("dad", "movie", 1)
+        val rows = listOf(dad to 10L, dad to 11L, dad to 12L)
+        val plan = WatchNextPlan.reconcileRows(emptyList(), rows)
+        assertEquals(setOf(10L, 11L, 12L), plan.deleteRowIds)
+        assertTrue(plan.upsert.isEmpty())
+    }
+
+    @Test
+    fun reconcileRows_dedupesDesiredKeepingLowestRow_andDeletesOthers() {
+        val kid = WatchNextPlan.providerId("kid", "movie", 1)
+        val dad = WatchNextPlan.providerId("dad", "movie", 1)
+        val rows = listOf(kid to 22L, kid to 20L, dad to 21L, "movie:1" to 23L, kid to 24L)
+        val plan = WatchNextPlan.reconcileRows(listOf(kid), rows)
+        assertEquals(setOf(21L, 22L, 23L, 24L), plan.deleteRowIds)
+        assertEquals(listOf(kid), plan.upsert)
+    }
+
+    @Test
     fun reconcile_emptyHistory_removesEverything() {
         val existing = listOf(WatchNextPlan.providerId("dad", "movie", 1), "tv:5")
         val plan = WatchNextPlan.reconcile(emptyList(), existing)

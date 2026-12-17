@@ -51,7 +51,7 @@ class LanConfigServer(
     private val onSaveFamilySkipListUrl: ((String) -> Unit)? = null,
     /** On-TV approval gate for `includeKeys=1`; the TV UI observes [LanKeyExportConfirmation.state]. */
     val keyExportConfirmation: LanKeyExportConfirmation = LanKeyExportConfirmation(),
-    private val clock: () -> Long = System::currentTimeMillis,
+    private val clock: () -> Long = MonotonicClock::nowMs,
     private val sessionTtlMs: Long = SESSION_TTL_MS
 ) {
     @Volatile
@@ -258,7 +258,9 @@ class LanConfigServer(
                 val hasValidQueryToken = tokensMatch(suppliedQueryToken)
                 val hasValidHeaderToken = tokensMatch(headers["x-glassplayer-token"]?.trim())
                 val hasValidSession = hasValidCookie || hasValidHeaderToken || hasValidQueryToken
-                val setSessionCookie = requireSessionToken && hasValidQueryToken && !hasValidCookie
+                // Renew the browser cookie together with the server's sliding expiry so /save still
+                // works after the first Max-Age window of active use.
+                val setSessionCookie = requireSessionToken && (hasValidQueryToken || hasValidCookie)
                 val sessionCookieHeader = if (setSessionCookie) {
                     "gp_session=$sessionToken; Path=/; Max-Age=${sessionTtlMs / 1000L}; HttpOnly; SameSite=Strict"
                 } else null
@@ -319,7 +321,15 @@ class LanConfigServer(
                                 .map { it.trim() }
                                 .filter { it.isNotEmpty() }
                             val validUrls = ArrayList<String>(rawEntries.size)
+                            // The setup page shows credential-bearing addon URLs as redacted
+                            // placeholders; an untouched placeholder keeps the stored URL.
+                            val hiddenByPlaceholder = redactedPlaceholders(keyStore.getCredentials().scraperBaseUrls)
                             for (entry in rawEntries) {
+                                val restored = hiddenByPlaceholder[entry]?.removeFirstOrNull()
+                                if (restored != null) {
+                                    validUrls.add(restored)
+                                    continue
+                                }
                                 val normalized = normalizeAddonInputUrl(entry)
                                 if (normalized != null) {
                                     validUrls.add(normalized)
@@ -371,13 +381,21 @@ class LanConfigServer(
                         params["preferred_audio_lang"]?.trim()?.takeIf { it.isNotEmpty() }?.let { audioLang ->
                             keyStore.setPreferredAudioLang(audioLang)
                         }
-                        if (params.containsKey("home_cache_url")) {
+                        // An untouched redacted placeholder (credential-bearing URL) leaves the stored value alone.
+                        val storedCreds = keyStore.getCredentials()
+                        if (params.containsKey("home_cache_url") &&
+                            !isRedactedPlaceholderOf(params["home_cache_url"], storedCreds.homeCacheServerUrl)
+                        ) {
                             keyStore.setHomeCacheServerUrl(params["home_cache_url"].orEmpty().trim())
                         }
-                        if (params.containsKey("smart_lights_webhook")) {
+                        if (params.containsKey("smart_lights_webhook") &&
+                            !isRedactedPlaceholderOf(params["smart_lights_webhook"], storedCreds.smartLightsWebhookUrl)
+                        ) {
                             keyStore.setSmartLightsWebhookUrl(params["smart_lights_webhook"].orEmpty().trim())
                         }
-                        if (params.containsKey("watch_party_relay")) {
+                        if (params.containsKey("watch_party_relay") &&
+                            !isRedactedPlaceholderOf(params["watch_party_relay"], storedCreds.watchPartyRelayUrl)
+                        ) {
                             keyStore.setWatchPartyRelayUrl(params["watch_party_relay"].orEmpty().trim())
                         }
                         var invalidSkipListUrl = false
@@ -403,7 +421,8 @@ class LanConfigServer(
                                 saved = true,
                                 invalidAddonCount = invalidAddonCount,
                                 invalidSkipListUrl = invalidSkipListUrl
-                            )
+                            ),
+                            setCookie = sessionCookieHeader
                         )
                     }
                     method == "GET" && path == "/order" -> {
@@ -713,7 +732,16 @@ class LanConfigServer(
                         }
                         val creds = keyStore.getCredentials()
                         val scraperArray = JSONArray()
-                        creds.scraperBaseUrls.forEach { scraperArray.put(it) }
+                        // URLs can embed credentials (addon tokens, webhook secrets): without approval
+                        // they are omitted entirely, same as the API keys.
+                        fun exportUrl(u: String): String = if (keysApproved || !isCredentialBearingUrl(u)) u else ""
+                        var omittedUrlFields = 0
+                        creds.scraperBaseUrls.forEach {
+                            if (exportUrl(it).isEmpty()) omittedUrlFields++ else scraperArray.put(it)
+                        }
+                        listOf(creds.homeCacheServerUrl, creds.smartLightsWebhookUrl, creds.watchPartyRelayUrl).forEach {
+                            if (it.isNotEmpty() && exportUrl(it).isEmpty()) omittedUrlFields++
+                        }
                         val backupJson = JSONObject()
                             .put("schema", "glassplayer-setup-v1")
                             .put("keysIncluded", keysApproved)
@@ -722,9 +750,10 @@ class LanConfigServer(
                             .put("preferredSubtitleLang", creds.preferredSubtitleLang)
                             .put("preferredAudioLang", creds.preferredAudioLang)
                             .put("tvSupportsDolbyVision", creds.tvSupportsDolbyVision)
-                            .put("homeCacheUrl", creds.homeCacheServerUrl)
-                            .put("smartLightsWebhook", creds.smartLightsWebhookUrl)
-                            .put("watchPartyRelay", creds.watchPartyRelayUrl)
+                            .put("homeCacheUrl", exportUrl(creds.homeCacheServerUrl))
+                            .put("smartLightsWebhook", exportUrl(creds.smartLightsWebhookUrl))
+                            .put("watchPartyRelay", exportUrl(creds.watchPartyRelayUrl))
+                        if (omittedUrlFields > 0) backupJson.put("credentialUrlsOmitted", omittedUrlFields)
                         keyExportStatus?.let { backupJson.put("keyExport", it) }
                         if (keysApproved) {
                             creds.rdAccessToken?.takeIf { it.isNotBlank() }?.let { backupJson.put("rdApiKey", it) }
@@ -1065,6 +1094,31 @@ class LanConfigServer(
         /** Idle TTL of the phone setup session (sliding; refreshed by each authorized request). */
         const val SESSION_TTL_MS = 30L * 60L * 1000L
         const val EXPORT_CONFIRM_HEADER = "x-glassplayer-export-confirm"
+
+        /**
+         * True when the URL carries something [FlightRecorder.redact] would strip (userinfo, query,
+         * path tokens). Such URLs may embed credentials, so they never leave the TV unapproved.
+         */
+        internal fun isCredentialBearingUrl(raw: String): Boolean {
+            val t = raw.trim()
+            return t.isNotEmpty() && FlightRecorder.redact(t) != t
+        }
+
+        /** What the setup page shows for a stored URL: the value itself, or a redacted placeholder. */
+        internal fun urlDisplayValue(raw: String): String =
+            if (isCredentialBearingUrl(raw)) FlightRecorder.redact(raw.trim()) else raw
+
+        /** placeholder -> stored credential-bearing URLs (in order), so an untouched placeholder restores them. */
+        internal fun redactedPlaceholders(urls: List<String>): Map<String, MutableList<String>> {
+            val out = HashMap<String, MutableList<String>>()
+            urls.filter { isCredentialBearingUrl(it) }
+                .forEach { out.getOrPut(FlightRecorder.redact(it.trim())) { ArrayList() }.add(it) }
+            return out
+        }
+
+        internal fun isRedactedPlaceholderOf(submitted: String?, stored: String): Boolean =
+            submitted != null && isCredentialBearingUrl(stored) &&
+                submitted.trim() == FlightRecorder.redact(stored.trim())
 
         private fun newSessionToken(): String {
             val bytes = ByteArray(16)

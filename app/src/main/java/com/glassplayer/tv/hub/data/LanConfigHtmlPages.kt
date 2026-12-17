@@ -69,10 +69,11 @@ internal object LanConfigHtmlPages {
         invalidAddonCount: Int = 0,
         invalidSkipListUrl: Boolean = false
     ): String {
-        val scraperValue = escapeHtml(creds.scraperBaseUrls.joinToString("\n"))
-        val homeCacheValue = escapeHtml(creds.homeCacheServerUrl)
-        val smartLightsValue = escapeHtml(creds.smartLightsWebhookUrl)
-        val watchPartyRelayValue = escapeHtml(creds.watchPartyRelayUrl)
+        // Credential-bearing URLs (tokens, userinfo, webhook secrets) are shown as redacted placeholders.
+        val scraperValue = escapeHtml(creds.scraperBaseUrls.joinToString("\n") { LanConfigServer.urlDisplayValue(it) })
+        val homeCacheValue = escapeHtml(LanConfigServer.urlDisplayValue(creds.homeCacheServerUrl))
+        val smartLightsValue = escapeHtml(LanConfigServer.urlDisplayValue(creds.smartLightsWebhookUrl))
+        val watchPartyRelayValue = escapeHtml(LanConfigServer.urlDisplayValue(creds.watchPartyRelayUrl))
         val familySkipListValue = escapeHtml(currentSkipListUrl)
         val familySkipListStatus = if (currentSkipListUrl.isNotBlank()) "Connected" else "Not set"
         val regionValue = escapeHtml(creds.watchRegion)

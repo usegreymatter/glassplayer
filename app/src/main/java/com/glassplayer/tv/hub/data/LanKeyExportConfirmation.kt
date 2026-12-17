@@ -6,6 +6,11 @@ import kotlinx.coroutines.flow.asStateFlow
 import java.security.MessageDigest
 import java.security.SecureRandom
 
+/** Monotonic milliseconds (not affected by wall-clock changes); JVM-safe. For security deadlines only. */
+object MonotonicClock {
+    fun nowMs(): Long = System.nanoTime() / 1_000_000L
+}
+
 /**
  * Explicit on-TV confirmation gate for LAN `/api/export-setup?includeKeys=1`.
  *
@@ -17,7 +22,7 @@ import java.security.SecureRandom
  * Pure JVM (injectable clock) so it is unit-testable without Android or sockets.
  */
 class LanKeyExportConfirmation(
-    private val clock: () -> Long = System::currentTimeMillis,
+    private val clock: () -> Long = MonotonicClock::nowMs,
     ttlMs: Long = MAX_TTL_MS,
     private val random: SecureRandom = SecureRandom()
 ) {

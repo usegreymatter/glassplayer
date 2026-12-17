@@ -24,12 +24,20 @@ internal object ProfilePinPolicy {
     enum class DeepLinkDecision { OPEN_NOW, DEFER_UNTIL_PROFILE_UNLOCKED }
 
     /**
-     * A deep link must not skip the launch profile picker when the profile it would open under
-     * is PIN-protected. In that case it is deferred until a profile is unlocked via the picker.
+     * A deep link must not open under a PIN-protected active profile that was never unlocked this
+     * launch. [launchAuthenticated] is independent of picker visibility: it is true only after a
+     * successful PIN-verified switch (or when the active profile has no PIN), so dismissing the
+     * picker never unlocks the profile.
      */
-    fun deepLinkDecision(pickerShowing: Boolean, activeProfileHasPin: Boolean): DeepLinkDecision =
-        if (pickerShowing && activeProfileHasPin) DeepLinkDecision.DEFER_UNTIL_PROFILE_UNLOCKED
+    fun deepLinkDecision(launchAuthenticated: Boolean, activeProfileHasPin: Boolean): DeepLinkDecision =
+        if (activeProfileHasPin && !launchAuthenticated) DeepLinkDecision.DEFER_UNTIL_PROFILE_UNLOCKED
         else DeepLinkDecision.OPEN_NOW
+
+    /** Initial value of the launch-authenticated flag: only an unprotected active profile. */
+    fun initialLaunchAuthenticated(activeProfileHasPin: Boolean): Boolean = !activeProfileHasPin
+
+    /** A deferred link is kept only while the picker can still unlock it; otherwise it is dropped. */
+    fun shouldQueueDeferred(pickerShowing: Boolean): Boolean = pickerShowing
 
     /**
      * Whether a deferred deep link may be applied once the picker closes. Closing the picker
