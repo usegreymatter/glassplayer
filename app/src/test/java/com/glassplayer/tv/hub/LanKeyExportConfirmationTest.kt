@@ -278,7 +278,8 @@ class LanKeyExportConfirmationTest {
                 val j = JSONObject(body)
                 assertEquals(1, j.getJSONArray("scraperUrls").length())
                 assertEquals(plainAddon, j.getJSONArray("scraperUrls").getString(0))
-                assertEquals("", j.getString("smartLightsWebhook"))
+                // Was asserting "" (which importers read as "clear the webhook"); now the field is omitted.
+                assertFalse(j.has("smartLightsWebhook"))
                 assertEquals(2, j.getInt("credentialUrlsOmitted"))
             }
             server.keyExportConfirmation.requestApproval()

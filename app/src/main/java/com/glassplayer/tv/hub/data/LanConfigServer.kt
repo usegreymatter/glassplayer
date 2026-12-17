@@ -399,7 +399,9 @@ class LanConfigServer(
                             keyStore.setWatchPartyRelayUrl(params["watch_party_relay"].orEmpty().trim())
                         }
                         var invalidSkipListUrl = false
-                        if (params.containsKey("family_skip_list_url")) {
+                        if (params.containsKey("family_skip_list_url") &&
+                            !isRedactedPlaceholderOf(params["family_skip_list_url"], currentFamilySkipListUrl())
+                        ) {
                             val validatedSkipUrl = validateFamilySkipListUrl(params["family_skip_list_url"].orEmpty())
                             if (validatedSkipUrl != null) {
                                 saveFamilySkipListUrl(validatedSkipUrl)
@@ -655,12 +657,17 @@ class LanConfigServer(
                         )
                     }
                     method == "GET" && path == "/api/sync" -> {
+                        // Same TV-approval policy as /api/export-setup: no approval, no credential-bearing URLs.
+                        val (syncApproved, _) = evaluateKeyApproval(queryParamsForAuth, headers)
                         val creds = keyStore.getCredentials()
                         val scraperArray = JSONArray()
-                        creds.scraperBaseUrls.forEach { scraperArray.put(it) }
-                        val syncJson = JSONObject()
-                            .put("scraperUrls", scraperArray)
-                            .put("homeCacheUrl", creds.homeCacheServerUrl)
+                        creds.scraperBaseUrls.forEach { u ->
+                            disclosableUrlOrNull(u, syncApproved)?.let { scraperArray.put(it) }
+                        }
+                        val syncJson = JSONObject().put("scraperUrls", scraperArray)
+                        disclosableUrlOrNull(creds.homeCacheServerUrl, syncApproved)?.let {
+                            syncJson.put("homeCacheUrl", it)
+                        }
                         writeResponse(
                             output,
                             200,
@@ -712,35 +719,16 @@ class LanConfigServer(
                         )
                     }
                     method == "GET" && path == "/api/export-setup" -> {
-                        val includeKeys = queryParamsForAuth["includeKeys"] == "1" ||
-                            queryParamsForAuth["includeKeys"].equals("true", ignoreCase = true)
-                        // Keys only leave the TV with a separate, one-time, on-TV approved code.
-                        // Without it the export still succeeds, just WITHOUT keys.
-                        val confirmCode = queryParamsForAuth["confirm"]?.trim()
-                            ?: headers[EXPORT_CONFIRM_HEADER]?.trim()
-                        var keyExportStatus: String? = null
-                        val keysApproved = if (!includeKeys) {
-                            false
-                        } else if (!confirmCode.isNullOrEmpty()) {
-                            keyExportConfirmation.consume(confirmCode).also { ok ->
-                                if (!ok) keyExportStatus = "invalid_confirmation"
-                            }
-                        } else {
-                            keyExportConfirmation.requestApproval()
-                            keyExportStatus = "approval_required"
-                            false
-                        }
+                        val (keysApproved, keyExportStatus) = evaluateKeyApproval(queryParamsForAuth, headers)
                         val creds = keyStore.getCredentials()
                         val scraperArray = JSONArray()
                         // URLs can embed credentials (addon tokens, webhook secrets): without approval
-                        // they are omitted entirely, same as the API keys.
-                        fun exportUrl(u: String): String = if (keysApproved || !isCredentialBearingUrl(u)) u else ""
+                        // they are omitted entirely (field absent, never ""), same as the API keys,
+                        // so importing the backup elsewhere cannot be mistaken for "clear this value".
                         var omittedUrlFields = 0
                         creds.scraperBaseUrls.forEach {
-                            if (exportUrl(it).isEmpty()) omittedUrlFields++ else scraperArray.put(it)
-                        }
-                        listOf(creds.homeCacheServerUrl, creds.smartLightsWebhookUrl, creds.watchPartyRelayUrl).forEach {
-                            if (it.isNotEmpty() && exportUrl(it).isEmpty()) omittedUrlFields++
+                            val u = disclosableUrlOrNull(it, keysApproved)
+                            if (u == null) omittedUrlFields++ else scraperArray.put(u)
                         }
                         val backupJson = JSONObject()
                             .put("schema", "glassplayer-setup-v1")
@@ -750,9 +738,14 @@ class LanConfigServer(
                             .put("preferredSubtitleLang", creds.preferredSubtitleLang)
                             .put("preferredAudioLang", creds.preferredAudioLang)
                             .put("tvSupportsDolbyVision", creds.tvSupportsDolbyVision)
-                            .put("homeCacheUrl", exportUrl(creds.homeCacheServerUrl))
-                            .put("smartLightsWebhook", exportUrl(creds.smartLightsWebhookUrl))
-                            .put("watchPartyRelay", exportUrl(creds.watchPartyRelayUrl))
+                        listOf(
+                            "homeCacheUrl" to creds.homeCacheServerUrl,
+                            "smartLightsWebhook" to creds.smartLightsWebhookUrl,
+                            "watchPartyRelay" to creds.watchPartyRelayUrl
+                        ).forEach { (field, value) ->
+                            val u = disclosableUrlOrNull(value, keysApproved)
+                            if (u != null) backupJson.put(field, u) else omittedUrlFields++
+                        }
                         if (omittedUrlFields > 0) backupJson.put("credentialUrlsOmitted", omittedUrlFields)
                         keyExportStatus?.let { backupJson.put("keyExport", it) }
                         if (keysApproved) {
@@ -786,7 +779,11 @@ class LanConfigServer(
                                 """{"ok":false,"message":"Invalid GlassPlayer backup file."}"""
                             )
                         } else {
-                            val scraperUrls = if (json.has("scraperUrls")) {
+                            // A backup without keys (keysIncluded != true) never carried secret-bearing
+                            // values: absent OR empty ("" / [] from older builds) must not wipe stored ones.
+                            val backupHasKeys = json.optBoolean("keysIncluded", false)
+                            val storedForImport = keyStore.getCredentials()
+                            val importedScraper = if (json.has("scraperUrls")) {
                                 val arr = json.optJSONArray("scraperUrls")
                                 buildList {
                                     if (arr != null) {
@@ -797,6 +794,19 @@ class LanConfigServer(
                                     }
                                 }.distinct()
                             } else null
+                            val scraperUrls = when {
+                                importedScraper == null -> null
+                                backupHasKeys -> importedScraper
+                                importedScraper.isEmpty() -> null
+                                // Key-less: take the plain URLs, keep stored credential-bearing addons.
+                                else -> (storedForImport.scraperBaseUrls.filter { isCredentialBearingUrl(it) } + importedScraper).distinct()
+                            }
+                            /** Value to write for a URL field, or null to leave the stored one untouched. */
+                            fun importedUrl(field: String): String? {
+                                if (!json.has(field) || json.isNull(field)) return null
+                                val v = json.optString(field).trim()
+                                return if (v.isEmpty() && !backupHasKeys) null else v
+                            }
 
                             json.optString("rdApiKey").trim().takeIf { it.isNotEmpty() }?.let {
                                 keyStore.setRdApiKey(it)
@@ -825,15 +835,9 @@ class LanConfigServer(
                             json.optString("preferredAudioLang").trim().takeIf { it.isNotEmpty() }?.let {
                                 keyStore.setPreferredAudioLang(it)
                             }
-                            if (json.has("homeCacheUrl")) {
-                                keyStore.setHomeCacheServerUrl(json.optString("homeCacheUrl").trim())
-                            }
-                            if (json.has("smartLightsWebhook")) {
-                                keyStore.setSmartLightsWebhookUrl(json.optString("smartLightsWebhook").trim())
-                            }
-                            if (json.has("watchPartyRelay")) {
-                                keyStore.setWatchPartyRelayUrl(json.optString("watchPartyRelay").trim())
-                            }
+                            importedUrl("homeCacheUrl")?.let { keyStore.setHomeCacheServerUrl(it) }
+                            importedUrl("smartLightsWebhook")?.let { keyStore.setSmartLightsWebhookUrl(it) }
+                            importedUrl("watchPartyRelay")?.let { keyStore.setWatchPartyRelayUrl(it) }
                             val updated = keyStore.getCredentials()
                             onConfigSaved?.invoke(updated)
                             writeResponse(
@@ -897,6 +901,22 @@ class LanConfigServer(
                 }
             }
         }
+    }
+
+    /**
+     * Single TV-approval decision for every companion response that can carry credentials.
+     * Keys/credential-bearing URLs leave the TV only with `includeKeys=1` plus a one-time, on-TV
+     * approved code; otherwise the response is built WITHOUT them. Returns (approved, status).
+     */
+    private fun evaluateKeyApproval(params: Map<String, String>, headers: Map<String, String>): Pair<Boolean, String?> {
+        val includeKeys = params["includeKeys"] == "1" || params["includeKeys"].equals("true", ignoreCase = true)
+        if (!includeKeys) return false to null
+        val confirmCode = params["confirm"]?.trim() ?: headers[EXPORT_CONFIRM_HEADER]?.trim()
+        if (!confirmCode.isNullOrEmpty()) {
+            return if (keyExportConfirmation.consume(confirmCode)) true to null else false to "invalid_confirmation"
+        }
+        keyExportConfirmation.requestApproval()
+        return false to "approval_required"
     }
 
     private fun checkDeadline(deadlineNs: Long) {
@@ -1104,9 +1124,20 @@ class LanConfigServer(
             return t.isNotEmpty() && FlightRecorder.redact(t) != t
         }
 
+        /**
+         * THE disclosure policy for any URL leaving the TV toward a companion. Approved, or not
+         * credential-bearing: the URL itself. Otherwise the redacted placeholder (forms), which
+         * [isRedactedPlaceholderOf] / [redactedPlaceholders] map back to the stored value on /save.
+         */
+        internal fun disclosableUrl(url: String, keysApproved: Boolean): String =
+            if (keysApproved || !isCredentialBearingUrl(url)) url else FlightRecorder.redact(url.trim())
+
+        /** JSON variant of [disclosableUrl]: null (omit the field) instead of a placeholder. */
+        internal fun disclosableUrlOrNull(url: String, keysApproved: Boolean): String? =
+            if (keysApproved || !isCredentialBearingUrl(url)) url else null
+
         /** What the setup page shows for a stored URL: the value itself, or a redacted placeholder. */
-        internal fun urlDisplayValue(raw: String): String =
-            if (isCredentialBearingUrl(raw)) FlightRecorder.redact(raw.trim()) else raw
+        internal fun urlDisplayValue(raw: String): String = disclosableUrl(raw, keysApproved = false)
 
         /** placeholder -> stored credential-bearing URLs (in order), so an untouched placeholder restores them. */
         internal fun redactedPlaceholders(urls: List<String>): Map<String, MutableList<String>> {

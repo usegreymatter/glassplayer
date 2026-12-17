@@ -203,7 +203,8 @@ class SecurityAndHardeningStressTest {
                     .build()
             ).execute().use { resp ->
                 assertEquals(200, resp.code)
-                assertTrue(resp.body!!.string().contains("addon.example.com"))
+                // M6: /api/sync omits credential-bearing addon URLs without on-TV approval.
+                assertFalse(resp.body!!.string().contains("secret-token-123"))
             }
 
             // 3. DNS-rebinding attack with external Host header -> 403 Forbidden even WITH valid token

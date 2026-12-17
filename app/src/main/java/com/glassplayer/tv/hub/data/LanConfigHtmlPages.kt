@@ -74,7 +74,8 @@ internal object LanConfigHtmlPages {
         val homeCacheValue = escapeHtml(LanConfigServer.urlDisplayValue(creds.homeCacheServerUrl))
         val smartLightsValue = escapeHtml(LanConfigServer.urlDisplayValue(creds.smartLightsWebhookUrl))
         val watchPartyRelayValue = escapeHtml(LanConfigServer.urlDisplayValue(creds.watchPartyRelayUrl))
-        val familySkipListValue = escapeHtml(currentSkipListUrl)
+        // Signed skip-list URLs (query/token) are shown as the redacted placeholder too.
+        val familySkipListValue = escapeHtml(LanConfigServer.disclosableUrl(currentSkipListUrl, keysApproved = false))
         val familySkipListStatus = if (currentSkipListUrl.isNotBlank()) "Connected" else "Not set"
         val regionValue = escapeHtml(creds.watchRegion)
         val currentSubLang = creds.preferredSubtitleLang.lowercase()
