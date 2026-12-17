@@ -79,7 +79,8 @@ object FlightRecorder {
     private var crashHandlerInstalled: Boolean = false
 
     // Redaction regexes compiled once
-    private val URL_REGEX = Regex("""(?i)\b(https?://)([^/\s"'<>?#]+)([^\s"'<>]*)""")
+    private val URL_REGEX = Regex("""(?i)\b(https?://)([^/\s"'<>?#]+)(\S*)""")
+    private const val URL_TRAILING_PUNCT = ")],.;}\"'<>"
     private val BEARER_REGEX = Regex("""(?i)\bBearer\s+[A-Za-z0-9._~+/=-]+""")
     private val OPENAI_KEY_REGEX = Regex("""\bsk-[A-Za-z0-9_-]{12,}\b""")
     private val SENSITIVE_KV_REGEX = Regex(
@@ -305,8 +306,12 @@ object FlightRecorder {
         s = URL_REGEX.replace(s) { m ->
             val scheme = m.groupValues[1]
             val host = m.groupValues[2].substringAfterLast('@') // strip any userinfo@
-            val rest = m.groupValues[3]
-            if (rest.isEmpty() || rest == "/") "$scheme$host" else "$scheme$host/[redacted]"
+            // A URL is a run of non-whitespace: apostrophes etc. inside the path/query must not end
+            // it early (that would leak the remainder). Only trailing sentence punctuation is kept.
+            val whole = m.groupValues[3]
+            val rest = whole.trimEnd { it in URL_TRAILING_PUNCT }
+            val trailing = whole.substring(rest.length)
+            if (rest.isEmpty() || rest == "/") "$scheme$host$trailing" else "$scheme$host/[redacted]$trailing"
         }
         s = JSON_SECRET_REGEX.replace(s) { m -> "${m.groupValues[1]}[redacted]" }
         s = ESCAPED_JSON_SECRET_REGEX.replace(s) { m -> "${m.groupValues[1]}[redacted]" }

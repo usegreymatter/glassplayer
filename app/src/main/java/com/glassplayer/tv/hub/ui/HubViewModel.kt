@@ -844,6 +844,14 @@ class HubViewModel(context: Context) {
         _profiles.value = profileStore.getProfiles()
         _activeProfile.value = active
         launchAuthenticated = ProfilePinPolicy.initialLaunchAuthenticated(active.hasPin)
+        if (ProfilePinPolicy.mustRelockAfterActiveChange(active.hasPin, launchAuthenticated)) {
+            // Deletion auto-activated a PIN-protected profile nobody unlocked: re-show the picker and
+            // drop every earlier route so Back can never reach the locked profile's screens.
+            _showProfilePickerOnLaunch.value = true
+            backStack.clear()
+            backStack.add(HubRoute.Profiles)
+            _currentRoute.value = HubRoute.Profiles
+        }
         refreshHome()
         refreshCredentials()
         refreshContinueWatchingAndCreds() // reconciles Watch Next for the new active profile

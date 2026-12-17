@@ -9,6 +9,17 @@ class ProfilePinPolicyTest {
 
     private val verifyCorrect: (String) -> Boolean = { it == "1234" }
 
+    @Test fun relockWhenNewActiveHasPinAndIsNotAuthenticated() {
+        assertTrue(ProfilePinPolicy.mustRelockAfterActiveChange(true, false))
+        assertFalse(ProfilePinPolicy.mustRelockAfterActiveChange(true, true))
+        assertFalse(ProfilePinPolicy.mustRelockAfterActiveChange(false, false))
+        assertFalse(ProfilePinPolicy.mustRelockAfterActiveChange(false, true))
+        // deleteProfile derives the flag via initialLaunchAuthenticated: a PIN profile is always relocked
+        assertTrue(
+            ProfilePinPolicy.mustRelockAfterActiveChange(true, ProfilePinPolicy.initialLaunchAuthenticated(true))
+        )
+    }
+
     @Test fun noPinProfileNeedsNoPin() {
         assertTrue(ProfilePinPolicy.authorize(false, null, verifyCorrect))
     }

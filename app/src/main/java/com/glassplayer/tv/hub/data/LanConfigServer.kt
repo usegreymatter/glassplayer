@@ -1121,7 +1121,27 @@ class LanConfigServer(
          */
         internal fun isCredentialBearingUrl(raw: String): Boolean {
             val t = raw.trim()
-            return t.isNotEmpty() && FlightRecorder.redact(t) != t
+            if (t.isEmpty()) return false
+            // Fail closed: anything that is not a plain, parsable scheme://host[/] is treated as
+            // credential-bearing (quotes, whitespace/control chars, query, fragment, userinfo, path).
+            if (t.any { it == '\'' || it == '"' || it == '?' || it == '#' || it == '@' || it.isWhitespace() || it.isISOControl() }) return true
+            val m = DISCLOSURE_URL_REGEX.matchEntire(t) ?: return true
+            val rest = m.groupValues[3]
+            return !(rest.isEmpty() || rest == "/")
+        }
+
+        private val DISCLOSURE_URL_REGEX = Regex("""(?i)(https?://)([^/?#\s'"<>@]+)(.*)""", RegexOption.DOT_MATCHES_ALL)
+        private val PLACEHOLDER_HEAD_REGEX = Regex("""(?i)(https?://)(?:[^/?#\s'"<>]*@)?([^/?#\s'"<>@]+)""")
+
+        /**
+         * Structural, fail-closed placeholder: scheme + host only, everything after the authority
+         * dropped whatever characters it contains. Unparsable input -> a fixed "[redacted]".
+         */
+        internal fun redactedPlaceholder(raw: String): String {
+            val t = raw.trim()
+            val m = PLACEHOLDER_HEAD_REGEX.find(t)
+            if (m == null || m.range.first != 0) return "[redacted]"
+            return "${m.groupValues[1]}${m.groupValues[2]}/[redacted]"
         }
 
         /**
@@ -1130,7 +1150,7 @@ class LanConfigServer(
          * [isRedactedPlaceholderOf] / [redactedPlaceholders] map back to the stored value on /save.
          */
         internal fun disclosableUrl(url: String, keysApproved: Boolean): String =
-            if (keysApproved || !isCredentialBearingUrl(url)) url else FlightRecorder.redact(url.trim())
+            if (keysApproved || !isCredentialBearingUrl(url)) url else redactedPlaceholder(url)
 
         /** JSON variant of [disclosableUrl]: null (omit the field) instead of a placeholder. */
         internal fun disclosableUrlOrNull(url: String, keysApproved: Boolean): String? =
@@ -1143,13 +1163,13 @@ class LanConfigServer(
         internal fun redactedPlaceholders(urls: List<String>): Map<String, MutableList<String>> {
             val out = HashMap<String, MutableList<String>>()
             urls.filter { isCredentialBearingUrl(it) }
-                .forEach { out.getOrPut(FlightRecorder.redact(it.trim())) { ArrayList() }.add(it) }
+                .forEach { out.getOrPut(redactedPlaceholder(it)) { ArrayList() }.add(it) }
             return out
         }
 
         internal fun isRedactedPlaceholderOf(submitted: String?, stored: String): Boolean =
             submitted != null && isCredentialBearingUrl(stored) &&
-                submitted.trim() == FlightRecorder.redact(stored.trim())
+                submitted.trim() == redactedPlaceholder(stored)
 
         private fun newSessionToken(): String {
             val bytes = ByteArray(16)

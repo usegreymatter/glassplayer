@@ -144,6 +144,52 @@ class BackupRoundTripPreserveTest {
     }
 
     @Test
+    fun apostropheUrls_neverLeakUnapproved_andPlaceholderRoundTrips() {
+        val quotedSkip = "https://example.test/kid's/list.json?sig=SECRET456"
+        val quotedAddon = "https://example.test/it's/TOKEN123/manifest.json"
+        // Structural placeholder: scheme + host only, regardless of characters in the remainder.
+        for (u in listOf(quotedSkip, quotedAddon, "https://example.test/a b\"c<d>?x=SECRET456")) {
+            assertTrue(LanConfigServer.isCredentialBearingUrl(u))
+            val p = LanConfigServer.disclosableUrl(u, keysApproved = false)
+            assertEquals("https://example.test/[redacted]", p)
+            assertTrue(LanConfigServer.isRedactedPlaceholderOf(p, u))
+        }
+        assertEquals("[redacted]", LanConfigServer.redactedPlaceholder("not a url 'SECRET456"))
+        assertTrue(LanConfigServer.isCredentialBearingUrl("not a url 'SECRET456"))
+
+        val store = Store(HubCredentials(scraperBaseUrls = listOf(quotedAddon, "https://plain.example.test")))
+        val saved = StringBuilder()
+        val s = LanConfigServer(
+            keyStore = store,
+            port = 0,
+            keyExportConfirmation = LanKeyExportConfirmation(clock = { now.get() }),
+            familySkipListUrlProvider = { if (saved.isEmpty()) quotedSkip else saved.toString() },
+            onSaveFamilySkipListUrl = { saved.clear(); saved.append(it) },
+            clock = { now.get() }
+        )
+        val http = OkHttpClient()
+        try {
+            s.start()
+            for (body in listOf(call(http, s, "/"), call(http, s, "/api/sync"), call(http, s, "/api/export-setup"))) {
+                assertFalse(body.contains("SECRET456"))
+                assertFalse(body.contains("TOKEN123"))
+            }
+            // Untouched placeholders (skip list + addon textarea) keep the stored values.
+            val ph = java.net.URLEncoder.encode("https://example.test/[redacted]", "UTF-8")
+            val form = "family_skip_list_url=$ph&scraper_urls=$ph"
+            http.newCall(
+                Request.Builder().url("http://127.0.0.1:${s.boundPort}/save")
+                    .header("X-GlassPlayer-Token", s.sessionToken)
+                    .post(form.toRequestBody("application/x-www-form-urlencoded".toMediaType())).build()
+            ).execute().use { it.body!!.string() }
+            assertEquals("", saved.toString())
+            assertTrue(store.creds.scraperBaseUrls.contains(quotedAddon) || store.creds.scraperBaseUrls == listOf(quotedAddon, "https://plain.example.test"))
+        } finally {
+            s.stop()
+        }
+    }
+
+    @Test
     fun setupForm_withoutApproval_hidesSignedFamilySkipUrl_andPlaceholderRoundTrips() {
         val store = configured()
         val saved = StringBuilder()

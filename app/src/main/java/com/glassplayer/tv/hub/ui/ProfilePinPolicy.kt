@@ -51,6 +51,14 @@ internal object ProfilePinPolicy {
     fun shouldShowPickerAtLaunch(profileCount: Int, activeProfileHasPin: Boolean): Boolean =
         profileCount > 1 || activeProfileHasPin
 
+    /**
+     * After the active profile changes without a PIN check (e.g. deleting the active profile
+     * auto-activates another), the picker must re-lock navigation when the new active profile has a
+     * PIN that was not verified for it.
+     */
+    fun mustRelockAfterActiveChange(newActiveHasPin: Boolean, authenticatedForThatProfile: Boolean): Boolean =
+        newActiveHasPin && !authenticatedForThatProfile
+
     /** A deferred link is kept only while the picker can still unlock it; otherwise it is dropped. */
     fun shouldQueueDeferred(pickerShowing: Boolean): Boolean = pickerShowing
 
