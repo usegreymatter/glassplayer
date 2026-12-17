@@ -404,7 +404,7 @@ class MainActivity : ComponentActivity() {
                     android.util.Log.w("GlassPlayerStartup", "Off-thread HubViewModel failed; building on main", e)
                 }
             ).also { hubHolder = it }
-            hubStartupPending = holder.current == null
+            hubStartupPending = activeHubViewModel == null
             holder.start()
         } else {
             hubStartupPending = false
@@ -422,6 +422,13 @@ class MainActivity : ComponentActivity() {
                         java.util.concurrent.atomic.AtomicReference<LivePlayerBridge?>(null)
                     }
                     LaunchedEffect(Unit) { splashHold = false }
+                    val extHubHolder = hubHolder
+                    LaunchedEffect(mediaUrl) {
+                        // A VM that finishes building during external playback must not start a second LAN server.
+                        if (extHubHolder != null) {
+                            extHubHolder.state.collect { it?.stopLanConfigServer() }
+                        }
+                    }
                     DisposableEffect(mediaUrl) {
                         val existingHub = activeHubViewModel
                         if (existingHub == null) {
@@ -509,6 +516,8 @@ class MainActivity : ComponentActivity() {
                     if (hubViewModel != null) {
                     DisposableEffect(hubViewModel) {
                         activeHubViewModel = hubViewModel
+                        // Idempotent: resumes the hub LAN server after an external-player -> hub round trip.
+                        hubViewModel.startLanConfigServer()
                         hubStartupPending = false
                         splashHold = false
                         pendingStarVoiceIntent?.let { pending ->

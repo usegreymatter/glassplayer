@@ -41,15 +41,19 @@ class HubViewModelHolder<T : Any>(
             started = true
         }
         return scope.launch {
+            if (isDestroyed()) return@launch
             val built = try {
-                withContext(buildContext) { factory() }
+                factory()
             } catch (e: Throwable) {
                 onBuildFailed(e)
+                if (isDestroyed()) return@launch
                 withContext(fallbackContext) { factory() }
             }
             publish(built)
         }
     }
+
+    private fun isDestroyed(): Boolean = synchronized(lock) { destroyed }
 
     private fun publish(built: T) {
         val closeNow = synchronized(lock) {
