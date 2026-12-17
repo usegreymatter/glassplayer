@@ -13,6 +13,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -216,6 +217,26 @@ internal fun BoxScope.SpatialCinemaStageHome(
         if (deck.isLazyRemote && state.spatialDeckItems[deck.deckKey].isNullOrEmpty()) {
             onLoadSpatialDeck?.invoke(deck.deckKey, false)
         }
+    }
+
+    // Warm the adjacent decks (next first): first posters + first backdrop, so the next tab switch
+    // paints from memory cache instead of flashing empty cards. Bounded; superseded on fast switching.
+    LaunchedEffect(resolvedActiveDeck, availableDecks, state.trendingMovies, state.trendingShows, state.spatialDeckItems) {
+        val idx = availableDecks.indexOf(resolvedActiveDeck)
+        if (idx < 0) return@LaunchedEffect
+        delay(120L) // fast tab scrolling: only the deck we settle on gets warmed
+        val rows = PrefetchPlan.adjacentDeckIndices(idx, availableDecks.size).mapNotNull { i ->
+            when (val d = availableDecks[i]) {
+                SpatialDeckKind.TRENDING_MOVIES -> state.trendingMovies
+                SpatialDeckKind.TRENDING_SHOWS -> state.trendingShows
+                else -> if (d.isLazyRemote) state.spatialDeckItems[d.deckKey] else null
+            }?.takeIf { it.isNotEmpty() }
+        }
+        prefetchPosters(
+            context,
+            PrefetchPlan.firstPosterUrls(rows.flatMap { r -> r.take(6).map { it.posterUrl("w500") } }, 8)
+        )
+        rows.firstOrNull()?.firstOrNull()?.let { prefetchBackdrop(context, it.backdropUrl("w1280")) }
     }
 
     // Update Hero backdrop automatically as soon as a lazy deck finishes loading its first page
@@ -731,7 +752,8 @@ internal fun BoxScope.SpatialCinemaStageHome(
                             val items = state.spatialDeckItems[deckKey].orEmpty()
                             val isLoadingDeck = state.spatialDeckLoadingKey == deckKey
                             if (items.isEmpty() && isLoadingDeck) {
-                                item(key = "loading_$deckKey") {
+                                // Calm skeleton row matching the final card layout (136x204, same gap).
+                                items(7, key = { "loading_${deckKey}_$it" }) { slot ->
                                     Box(
                                         modifier = Modifier
                                             .width(136.dp)
@@ -741,11 +763,13 @@ internal fun BoxScope.SpatialCinemaStageHome(
                                             .border(1.dp, palette.borderSubtle, RoundedCornerShape(14.dp)),
                                         contentAlignment = Alignment.Center
                                     ) {
-                                        CircularProgressIndicator(
-                                            color = palette.textPrimary,
-                                            strokeWidth = 2.dp,
-                                            modifier = Modifier.size(24.dp)
-                                        )
+                                        if (slot == 0) {
+                                            CircularProgressIndicator(
+                                                color = palette.textPrimary,
+                                                strokeWidth = 2.dp,
+                                                modifier = Modifier.size(24.dp)
+                                            )
+                                        }
                                     }
                                 }
                             } else if (items.isEmpty()) {
@@ -840,26 +864,43 @@ private fun BoxScope.SpatialStageBackdropLayer(
     val context = LocalContext.current
 
     // 100% Full-Bleed Living Backdrop with 200ms crossfade & capped w1280 decode
-    Crossfade(
-        targetState = debouncedBackdropUrl,
-        animationSpec = tween(200),
-        label = "spatial_hero_backdrop",
-        modifier = Modifier.fillMaxSize()
-    ) { backdropUrl ->
-        val backdropRequest = rememberOptimizedImageRequest(
-            context = context,
-            url = backdropUrl,
-            widthDp = 960.dp,
-            heightDp = 540.dp,
-            highQuality = true,
-            crossfadeMs = 0
-        )
+    // The previously loaded backdrop stays underneath until the new one has decoded, then the new one
+    // fades in over it: no black gap while a not-yet-cached backdrop loads on a tab switch.
+    var loadedUrl by remember { mutableStateOf<String?>(null) }
+    val previousRequest = rememberOptimizedImageRequest(
+        context = context,
+        url = loadedUrl,
+        widthDp = 960.dp,
+        heightDp = 540.dp,
+        highQuality = true,
+        crossfadeMs = 0
+    )
+    val backdropRequest = rememberOptimizedImageRequest(
+        context = context,
+        url = debouncedBackdropUrl,
+        widthDp = 960.dp,
+        heightDp = 540.dp,
+        highQuality = true,
+        crossfadeMs = 200
+    )
+    Box(modifier = Modifier.fillMaxSize()) {
+        if (previousRequest != null && loadedUrl != debouncedBackdropUrl) {
+            AsyncImage(
+                model = previousRequest,
+                contentDescription = null,
+                contentScale = ContentScale.Crop,
+                alignment = Alignment.TopCenter,
+                modifier = Modifier.fillMaxSize()
+            )
+        }
         if (backdropRequest != null) {
+            val requestedUrl = debouncedBackdropUrl
             AsyncImage(
                 model = backdropRequest,
                 contentDescription = hero?.title,
                 contentScale = ContentScale.Crop,
                 alignment = Alignment.TopCenter,
+                onSuccess = { loadedUrl = requestedUrl },
                 modifier = Modifier.fillMaxSize()
             )
         }
