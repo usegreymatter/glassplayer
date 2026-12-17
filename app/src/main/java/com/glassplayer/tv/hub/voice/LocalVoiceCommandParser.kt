@@ -20,7 +20,10 @@ sealed interface LocalVoiceCommand {
     data object OpenSearch : LocalVoiceCommand
     data class PlayTitle(val query: String) : LocalVoiceCommand
     data class SearchQuery(val query: String) : LocalVoiceCommand
-    /** Said during playback: neither a player command nor a request to go somewhere else. */
+    /**
+     * A player control we cannot carry out, or an unknown phrase said during playback. It gets a
+     * hint and never a title lookup.
+     */
     data object UnsupportedInPlayer : LocalVoiceCommand
 }
 
@@ -85,6 +88,42 @@ object LocalVoiceCommandParser {
         "go forward"
     )
 
+    private val CONTROL_WORDS = setOf(
+        "louder", "quieter", "softer", "volume", "mute", "unmute", "pause", "unpause", "resume",
+        "stop", "continue", "skip", "rewind", "forward", "faster", "slower", "brighter", "darker",
+        "subtitle", "subtitles", "caption", "captions"
+    )
+
+    // Words that can surround a control word without turning the phrase into a title
+    private val CONTROL_FILLERS = setOf(
+        "play", "it", "this", "that", "the", "a", "an", "please", "can", "could", "would", "you", "just",
+        "make", "turn", "put", "set", "get", "give", "me", "my", "change", "switch", "enable", "disable",
+        "show", "hide", "go", "jump", "up", "down", "on", "off", "back", "ahead", "fast", "again", "now",
+        "bit", "little", "some", "more", "much", "too", "even", "way", "less", "lot", "slightly", "really",
+        "so", "still", "very", "far", "tad", "notch", "kind", "sort", "movie", "video", "episode", "playback", "sound",
+        "audio", "language", "closed", "intro", "credits", "recap", "part", "to", "in", "by", "for",
+        "with", "of", "and", "is", "at", "percent", "second", "seconds", "minute", "minutes",
+        "arabic", "english", "french", "spanish", "german", "italian", "japanese", "korean", "turkish",
+        "hindi", "chinese"
+    )
+
+    private val ADJUSTMENT_PREFIXES = listOf("make it ", "turn it ", "turn up ", "turn down ")
+
+    private val NON_WORD_REGEX = Regex("""[^a-z0-9\s-]""")
+
+    /**
+     * True when the whole utterance is a player control ("play it louder", "volume up"). A title that
+     * merely contains a control word ("play Louder Than Bombs") is not, and neither is a scene jump.
+     */
+    fun isPlayerControlPhrase(transcript: String): Boolean {
+        val words = transcript.lowercase().replace(NON_WORD_REGEX, " ").trim().split(WHITESPACE_REGEX)
+        val phrase = words.joinToString(" ")
+        if (phrase.startsWith("skip to ") || phrase.startsWith("jump to ")) return false
+        return words.any { it in CONTROL_WORDS } && words.all {
+            it in CONTROL_WORDS || it in CONTROL_FILLERS || it in NUMBER_WORDS || it.toIntOrNull() != null
+        }
+    }
+
     fun parse(
         transcript: String,
         isInPlayer: Boolean,
@@ -143,6 +182,13 @@ object LocalVoiceCommandParser {
 
             "open search", "go to search" ->
                 return LocalVoiceCommand.OpenSearch
+        }
+
+        // A control we have no command for must not reach a title lookup, here or in the Smart Brain.
+        // With nothing playing there is nothing to control, so "play Mute" stays a title request.
+        val unknownControl = isInPlayer && isPlayerControlPhrase(norm)
+        if (unknownControl || (isInPlayer && ADJUSTMENT_PREFIXES.any { norm.startsWith(it) })) {
+            return LocalVoiceCommand.UnsupportedInPlayer
         }
 
         // 3. Free Tier 1 mode (no OpenAI key): play/watch -> PlayTitle (unless actor filmography query), anything else -> SearchQuery

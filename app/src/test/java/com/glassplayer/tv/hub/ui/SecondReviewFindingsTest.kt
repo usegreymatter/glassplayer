@@ -225,12 +225,13 @@ class SecondReviewFindingsTest {
 
     @Test
     fun playItLouderKeepsPlayingWhenNothingMatches() = runBlocking {
-        val command = inPlayer("play it louder") as LocalVoiceCommand.PlayTitle
+        // Never even looked up now; a lookup for it would still open nothing
+        assertEquals(LocalVoiceCommand.UnsupportedInPlayer, inPlayer("play it louder"))
         listOf(emptyList(), listOf(title("Louder Than Bombs"))).forEach { results ->
             var opened = false
             var hinted = false
             openOnlyOnMatch(
-                lookup = { voiceTitleMatch(command.query, results) },
+                lookup = { voiceTitleMatch("it louder", results) },
                 stillPlaying = { true },
                 open = { opened = true },
                 reject = { hinted = true }
@@ -314,7 +315,7 @@ class SecondReviewFindingsTest {
         val query = "horror movies from the 1990s"
         assertEquals(TranscriptRoute.Search(query, query), spoken(query))
         assertEquals(TranscriptRoute.SmartBrain, spoken(query, tmdb = false))
-        assertEquals(TranscriptRoute.SmartBrain, spoken(query, inPlayer = true))
+        assertEquals(TranscriptRoute.Command(LocalVoiceCommand.SearchQuery(query)), spoken(query, inPlayer = true))
         assertEquals(TranscriptRoute.SmartBrain, spoken("movies like Interstellar"))
     }
 }

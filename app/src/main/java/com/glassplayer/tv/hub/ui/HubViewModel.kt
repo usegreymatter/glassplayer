@@ -247,6 +247,7 @@ class HubViewModel(context: Context) {
     internal var traktPollJob: Job? = null
     internal var cloudOrderPollJob: Job? = null
     internal var voiceCaptureJob: Job? = null
+    internal var voiceTranscriptJob: Job? = null
     internal val networkRecovery = NetworkRecovery()
     internal val playbackGeneration = PlaybackGeneration()
     /** The viewer's current resolve. Replacing or clearing it drops any pending auto-reconnect. */
@@ -525,6 +526,7 @@ class HubViewModel(context: Context) {
         val route = if (target is HubRoute.Player) {
             val previous = (backStack.lastOrNull() as? HubRoute.Player)?.session
             if (playbackGeneration.isAlreadyBound(previous, target.session)) return
+            if (previous != null) cancelPendingVoiceLookups() // asked over the playback being replaced
             HubRoute.Player(playbackGeneration.bind(previous, target.session))
         } else {
             target
@@ -2024,10 +2026,8 @@ class HubViewModel(context: Context) {
                         isLoadingMore = false
                     )
                 }
-                if (results.isEmpty() &&
-                    smartBrain &&
-                    trimmed.split(Regex("\\s+")).size >= 3
-                ) {
+                val wasDiscovery = pagination is SearchPaginationSource.Discovery
+                if (fallsBackToSmartBrain(trimmed, results.isEmpty(), smartBrain, wasDiscovery)) {
                     processVoiceTranscript(trimmed, null)
                 }
             } catch (ce: CancellationException) {

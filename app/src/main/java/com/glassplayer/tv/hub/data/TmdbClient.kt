@@ -1301,7 +1301,7 @@ class TmdbClient(
         private const val MAX_RESPONSE_BYTES = 4L * 1024L * 1024L
 
         private val PERSON_LEADING_SEARCH_VERB_REGEX = Regex(
-            """^(?:please\s+)?(?:can\s+you\s+)?(?:show\s+me|find\s+me|give\s+me|get\s+me|search\s+for|look\s+up|what\s+are|find|search|list)\s+""",
+            """^(?:please\s+)?(?:can\s+you\s+)?(?:show\s+me|find\s+me|give\s+me|get\s+me|search\s+for|look\s+up|what\s+are|recommend(?:\s+me)?|suggest(?:\s+me)?|find|search|list)\s+""",
             RegexOption.IGNORE_CASE
         )
         private val PERSON_LEADING_INTENT_REGEX = Regex(

@@ -167,10 +167,13 @@ class VoiceSessionController(
 
     /**
      * Processes one spoken utterance, maintaining conversation history within [sessionTtlMs].
+     * With [playerLive], a player control is never looked up or played as a title. Returns
+     * [VoiceSessionState.Superseded] if a newer request or [reset] overtook this one.
      */
     suspend fun handleTranscript(
         transcript: String,
-        activeMovieContext: ActiveMovieContext? = null
+        activeMovieContext: ActiveMovieContext? = null,
+        playerLive: Boolean = true
     ): VoiceSessionState {
         val myGen = generation.incrementAndGet()
         val cleanTranscript = transcript.trim()
@@ -187,6 +190,12 @@ class VoiceSessionController(
                 )
                 _state.value = clarifying
                 return clarifying
+            }
+            // Never a title: handled before intent parsing and any lookup
+            if (playerLive && LocalVoiceCommandParser.isPlayerControlPhrase(cleanTranscript)) {
+                val hint = VoiceSessionState.Clarifying(CONTROL_HINT, now + sessionTtlMs)
+                _state.value = hint
+                return hint
             }
             _state.value = VoiceSessionState.Processing(cleanTranscript)
             lastInteractionMs = now
@@ -205,7 +214,7 @@ class VoiceSessionController(
         } catch (ce: CancellationException) {
             throw ce
         } catch (e: Throwable) {
-            if (generation.get() != myGen) return _state.value
+            if (generation.get() != myGen) return VoiceSessionState.Superseded
             // Graceful local fallback when OpenAI intent parsing fails (e.g. invalid key, rate limit,
             // or network outage): try local disambiguation or direct TMDB title lookup before failing.
             val fallbackState = try {
@@ -223,7 +232,9 @@ class VoiceSessionController(
                             now,
                             myGen
                         )
-                        if (candidateState is VoiceSessionState.ResolvedPlay ||
+                        // A guess made without the intent model auto-plays only the title asked for
+                        if (candidateState is VoiceSessionState.ResolvedPlay &&
+                            isRequestedTitle(candidateState.candidate.title, fallbackQuery) ||
                             candidateState is VoiceSessionState.Disambiguating
                         ) {
                             candidateState
@@ -241,13 +252,25 @@ class VoiceSessionController(
             }
             val resolved = fallbackState ?: VoiceSessionState.Error(e.message ?: "Voice intent parsing failed")
             synchronized(stateLock) {
-                if (generation.get() != myGen) return _state.value
+                if (generation.get() != myGen) return VoiceSessionState.Superseded
                 _state.value = resolved
             }
             return resolved
         }
 
-        if (generation.get() != myGen) return _state.value
+        if (generation.get() != myGen) return VoiceSessionState.Superseded
+
+        // The intent model can still turn a control into a title; stop it before any lookup
+        if (playerLive && intent is VoiceIntent.PlayTitle &&
+            LocalVoiceCommandParser.isPlayerControlPhrase(intent.query)
+        ) {
+            val hint = VoiceSessionState.Clarifying(CONTROL_HINT, now + sessionTtlMs)
+            synchronized(stateLock) {
+                if (generation.get() != myGen) return VoiceSessionState.Superseded
+                _state.value = hint
+            }
+            return hint
+        }
 
         val nextState = try {
             when (intent) {
@@ -270,12 +293,12 @@ class VoiceSessionController(
         } catch (ce: CancellationException) {
             throw ce
         } catch (e: Throwable) {
-            if (generation.get() != myGen) return _state.value
+            if (generation.get() != myGen) return VoiceSessionState.Superseded
             VoiceSessionState.Error(e.message ?: "Voice request failed")
         }
 
         synchronized(stateLock) {
-            if (generation.get() != myGen) return _state.value
+            if (generation.get() != myGen) return VoiceSessionState.Superseded
             _state.value = nextState
         }
         return nextState
@@ -311,7 +334,7 @@ class VoiceSessionController(
             animatedHint = intent.animatedHint
         )
 
-        if (generation.get() != myGen) return _state.value
+        if (generation.get() != myGen) return VoiceSessionState.Superseded
 
         if (rawResults.isEmpty()) {
             val msg = "I couldn't find \"${intent.query}\". Try another title."
@@ -588,6 +611,8 @@ class VoiceSessionController(
 
     companion object {
         const val SESSION_TTL_MS = 30_000L
+        internal const val CONTROL_HINT =
+            "I can't do that by voice. Try pause, resume, rewind or subtitles on."
         const val MAX_DISAMBIGUATION_CANDIDATES = 4
         const val MAX_HISTORY_TURNS = 10
 
@@ -604,6 +629,13 @@ class VoiceSessionController(
 
         private fun stripLeadingArticle(normalized: String): String =
             normalized.replace(LEADING_ARTICLE_REGEX, "").trim()
+
+        private fun isRequestedTitle(title: String, query: String): Boolean {
+            val wanted = stripLeadingArticle(normalizeTitle(query))
+            if (wanted.isEmpty()) return false
+            return matchesExactOrSubtitle(title, wanted) ||
+                stripLeadingArticle(normalizeTitle(title)).startsWith("$wanted ")
+        }
 
         private fun matchesExactOrSubtitle(title: String, normQuery: String): Boolean {
             if (normQuery.isEmpty()) return false

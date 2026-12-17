@@ -544,6 +544,7 @@ fun HubViewModel.startVoiceCapture(
     if (resolvedSrt != null) activePlayerSrtPath = resolvedSrt
 
     voiceCaptureJob?.cancel()
+    voiceTranscriptJob?.cancel()
     openAiSttFailed = false
 
     if (!openAiUsable()) {
@@ -734,7 +735,8 @@ fun HubViewModel.handleFallbackSpeechTranscript(
     // The recognizer may be standing in for a failing OpenAI: don't send the command back there.
     val openAiUsable = openAiUsable() && !openAiSttFailed
     openAiSttFailed = false
-    scope.launch {
+    voiceTranscriptJob?.cancel()
+    voiceTranscriptJob = scope.launch {
         dispatchVoiceTranscript(transcript, resolvedMovie, openAiUsable)
     }
 }
@@ -837,7 +839,9 @@ private fun HubViewModel.executeLocalVoiceCommand(cmd: LocalVoiceCommand, openAi
             navigateTo(HubRoute.Search)
             showToast("Search")
         }
-        LocalVoiceCommand.UnsupportedInPlayer -> showToast("Command not supported while playing")
+        LocalVoiceCommand.UnsupportedInPlayer -> showToast(
+            if (onScreenSession() != null) "Command not supported while playing" else "Nothing is playing to control"
+        )
         is LocalVoiceCommand.SearchQuery -> {
             val open = {
                 _activeBrowseHeading.value = null
@@ -877,15 +881,19 @@ private fun HubViewModel.executeLocalVoiceCommand(cmd: LocalVoiceCommand, openAi
 
 private fun <T : Any> HubViewModel.lookUpDuringPlayback(lookup: suspend () -> T?, open: (T) -> Unit) {
     searchJob?.cancel()
+    val boundTo = onScreenSession()?.playbackId
     searchJob = scope.launch {
         openOnlyOnMatch(
             lookup = lookup,
-            stillPlaying = { _currentRoute.value is HubRoute.Player },
+            stillPlaying = { onScreenSession() != null && !playbackReplaced(boundTo, onScreenSession()) },
             open = open,
             reject = { showToast("Command not supported while playing") }
         )
     }
 }
+
+private fun HubViewModel.onScreenSession(): HubPlaybackSession? =
+    (_currentRoute.value as? HubRoute.Player)?.session
 
 /** Runs [open], which leaves the player, only once [lookup] has found something. */
 internal suspend fun <T : Any> openOnlyOnMatch(
@@ -956,9 +964,43 @@ internal fun HubViewModel.dismissVoiceImpl() {
     openAiSttFailed = false
     voiceAudioCapture.stop()
     voiceCaptureJob?.cancel()
+    voiceTranscriptJob?.cancel()
     scope.launch(Dispatchers.Main.immediate) { destroyAndroidSpeechRecognizer() }
     _voiceAmplitude.value = 0f
     voiceController.reset()
+}
+
+/** Drops every voice request still being heard or looked up; answer cards already shown stay. */
+internal fun HubViewModel.cancelPendingVoiceLookups() {
+    cancelVoiceWork(listOf(searchJob, voiceCaptureJob, voiceTranscriptJob), voiceController.state.value) {
+        voiceAudioCapture.stop()
+        scope.launch(Dispatchers.Main.immediate) { destroyAndroidSpeechRecognizer() }
+        _voiceAmplitude.value = 0f
+        voiceController.reset()
+    }
+}
+
+internal fun cancelVoiceWork(jobs: List<Job?>, state: VoiceSessionState, abandonSession: () -> Unit) {
+    jobs.forEach { it?.cancel() }
+    if (state is VoiceSessionState.Listening || state is VoiceSessionState.Processing) abandonSession()
+}
+
+/**
+ * Hands [answer] to [handle] unless it is out of date. An overtaken request touches nothing; an answer
+ * for a playback that is gone only clears its own state.
+ */
+internal fun deliverVoiceAnswer(
+    answer: VoiceSessionState,
+    playbackGone: Boolean,
+    controller: VoiceSessionController,
+    handle: (VoiceSessionState) -> Unit
+) {
+    if (answer == VoiceSessionState.Superseded) return
+    if (playbackGone) {
+        if (controller.state.value == answer) controller.reset()
+        return
+    }
+    handle(answer)
 }
 
 internal fun HubViewModel.selectDisambiguationCandidateImpl(index: Int) {
@@ -1024,8 +1066,15 @@ internal suspend fun HubViewModel.processVoiceTranscript(
     transcript: String,
     activeMovie: ActiveMovieContext?
 ) {
-    val nextState = voiceController.handleTranscript(transcript, activeMovie)
-    handleVoiceResolution(nextState)
+    val boundTo = onScreenSession()?.playbackId
+    val playerLive = livePlayerBridge != null || onScreenSession() != null
+    val nextState = voiceController.handleTranscript(transcript, activeMovie, playerLive)
+    deliverVoiceAnswer(
+        answer = nextState,
+        playbackGone = playbackReplaced(boundTo, onScreenSession()),
+        controller = voiceController,
+        handle = { handleVoiceResolution(it) }
+    )
 }
 
 private fun HubViewModel.handleVoiceResolution(state: VoiceSessionState) {
@@ -1209,8 +1258,14 @@ internal fun planTranscriptRoute(
     }
     // Discovery can filter this itself, so an OpenAI failure cannot lose it
     val clean = transcript.trim()
-    if (!hasLivePlayer && !isInPlayer && planCatalogSearch(clean, hasTmdbKey) is CatalogSearchPlan.Genre) {
-        return TranscriptRoute.Search(clean, clean)
+    val overPlayer = hasLivePlayer || isInPlayer
+    if ((openAiUsable || !overPlayer) && planCatalogSearch(clean, hasTmdbKey) is CatalogSearchPlan.Genre) {
+        // Over a player, the search command leaves it only once discovery has found something
+        return if (overPlayer) {
+            TranscriptRoute.Command(LocalVoiceCommand.SearchQuery(clean))
+        } else {
+            TranscriptRoute.Search(clean, clean)
+        }
     }
     return if (openAiUsable) TranscriptRoute.SmartBrain else TranscriptRoute.Drop
 }

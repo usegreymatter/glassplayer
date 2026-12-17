@@ -25,10 +25,17 @@ internal fun planCatalogSearch(cleanQuery: String, hasTmdbKey: Boolean): Catalog
 
 /**
  * Whether a submitted query goes to OpenAI before the catalog. A genre request that discovery can
- * filter goes to TMDB first, so a failing OpenAI cannot lose it; OpenAI still gets it on no results.
+ * filter goes to TMDB first, so a failing OpenAI cannot lose it.
  */
 internal fun usesSmartBrainFirst(query: String, smartBrain: Boolean, hasTmdbKey: Boolean): Boolean =
     smartBrain &&
         isNaturalLanguageVoiceQuery(query) &&
         !TmdbClient.hasPersonIntentPhrasing(query) &&
         planCatalogSearch(query, hasTmdbKey) !is CatalogSearchPlan.Genre
+
+/**
+ * Whether an empty catalog answer is worth asking OpenAI about. An empty filtered discovery is a real
+ * answer: the request was understood and nothing matches it.
+ */
+internal fun fallsBackToSmartBrain(query: String, noResults: Boolean, smartBrain: Boolean, wasDiscovery: Boolean): Boolean =
+    noResults && smartBrain && !wasDiscovery && query.trim().split(Regex("\\s+")).size >= 3

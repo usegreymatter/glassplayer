@@ -22,6 +22,7 @@ private const val PLAY_FOCUS_DWELL_MS = 800L
 private const val HOME_CACHE_LOOKUP_TIMEOUT_MS = 1_500L
 private const val LOCAL_CACHE_SOURCE_LABEL = "Local Cache"
 private const val MAX_PLACEHOLDER_AUTO_SKIPS = 5
+private const val SUBTITLE_WAIT_MS = 1_500L
 
 private fun warmMediaKey(meta: MediaItemMeta, season: Int?, episode: Int?): String =
     "${meta.mediaType}:${meta.tmdbId}:${season ?: 0}:${episode ?: 0}"
@@ -433,7 +434,8 @@ internal fun HubViewModel.smartPlay(
                         episode = targetEpisode,
                         episodeTitle = episodeTitle,
                         pendingSceneQuery = pendingSceneQuery,
-                        preResolvedStream = cloudFallback
+                        preResolvedStream = cloudFallback,
+                        deadline = deadline
                     )
                     return@launch
                 }
@@ -1303,6 +1305,8 @@ fun HubViewModel.warmUpNextEpisodeStream(session: HubPlaybackSession) {
 fun HubViewModel.playNextEpisode(currentSession: HubPlaybackSession, exitOnFailure: Boolean = false) {
     val meta = currentSession.meta ?: return
     val next = currentSession.nextEpisode ?: return
+    // Newer than any voice request still being looked up, so that one must not start over it
+    cancelPendingVoiceLookups()
     val key = nextEpisodePrefetchKey(meta, next)
     val preResolvedDeferred = prefetchedNextResolved.remove(key)
     val preScraped = prefetchedNextStreams.remove(key)
@@ -1335,7 +1339,8 @@ fun HubViewModel.playNextEpisode(currentSession: HubPlaybackSession, exitOnFailu
                         episode = next.episodeNumber,
                         episodeTitle = next.title,
                         pendingSceneQuery = null,
-                        preResolvedStream = preResolved
+                        preResolvedStream = preResolved,
+                        deadline = deadline
                     )
                     return@launch
                 }
@@ -1444,7 +1449,8 @@ internal suspend fun HubViewModel.resolveAndLaunch(
         ?.second
 
     // Launch subtitle search on viewModel scope (NOT a child of coroutineScope) so a slow
-    // blocking OkHttp call never stalls player launch, Cancel, or error reporting beyond 1.5s.
+    // blocking OkHttp call never stalls player launch, Cancel, or error reporting beyond
+    // SUBTITLE_WAIT_MS, nor past the resolve deadline.
     val subDeferred = if (cachedSub != null) {
         null
     } else {
@@ -1469,6 +1475,8 @@ internal suspend fun HubViewModel.resolveAndLaunch(
         }
     }
     val resolveStartNs = System.nanoTime()
+    // One budget for the resolve and the subtitle wait that follows it
+    val budget = deadline ?: if (preResolvedStream == null) ResolveDeadline() else null
     val (resolved, subFile) = try {
         val rdResult = if (preResolvedStream != null) {
             preResolvedStream
@@ -1490,7 +1498,7 @@ internal suspend fun HubViewModel.resolveAndLaunch(
             } else {
                 null
             }
-            (deadline ?: ResolveDeadline()).run {
+            checkNotNull(budget).run {
                 val reused = reusable?.let { warm ->
                     runCatching { warm.await() }
                         .onFailure { if (it is CancellationException) throw it }
@@ -1533,15 +1541,7 @@ internal suspend fun HubViewModel.resolveAndLaunch(
             "resolve_ok",
             "title=${meta.title.take(36)} source=${rdResult.rankedStream.stream.source} badges=${rdResult.rankedStream.badges.take(3).joinToString(",")} candidates=${candidates.size} ms=$resolveMs"
         )
-        val downloadedSub = cachedSub ?: if (subDeferred != null) {
-            val awaited = withTimeoutOrNull(1_500L) { subDeferred.await() }
-            if (awaited == null) {
-                subDeferred.cancel()
-            }
-            awaited
-        } else {
-            null
-        }
+        val downloadedSub = cachedSub ?: subDeferred?.let { awaitWithinBudget(it, budget, SUBTITLE_WAIT_MS) }
         rdResult to downloadedSub
     } catch (t: Throwable) {
         subDeferred?.cancel()

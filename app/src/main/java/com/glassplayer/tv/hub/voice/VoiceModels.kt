@@ -133,6 +133,8 @@ data class SceneCandidate(
 
 sealed interface VoiceSessionState {
     data object Idle : VoiceSessionState
+    /** Returned to a caller whose request was overtaken; never published as the session state. */
+    data object Superseded : VoiceSessionState
     data object Listening : VoiceSessionState
     data class Processing(val transcript: String? = null) : VoiceSessionState
 

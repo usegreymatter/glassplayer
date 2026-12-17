@@ -1,8 +1,8 @@
 # GlassPlayer v8.9.0 audit fixes — summary (packet v890-r1)
 
 Branch hermes/v8.9.0-audit-fixes (base origin/main 2f956ae, v8.8.4). Local commits only; not pushed.
-Status: **BLOCKED at review gate (r1c)** — r1 MAJORs 1–7 fixed in source (r1c); the r1c Codex re-review found 0 BLOCKER / 4 new MAJOR (below). Not pushed. Do not push/merge until resolved or accepted by Yousef.
-Builder: Claude (Sonnet). Reviewer: Codex (OpenAI). Tests: 329 baseline -> 395 (debug and release), 0 failures. assembleDebug and assembleRelease both build (no keystore needed locally).
+Status: **BLOCKED at review gate (r1e)** — gradle green (445 tests debug and release, 0 fail, assembleRelease OK). Codex re-review after the 1 fix round: R1 FIXED, R3 FIXED, R2 OPEN (MAJOR: "play it a touch louder" still reaches title lookup; word-list guard), R4 OPEN (MAJOR: external Google speech result has no saved playbackId, can route an old utterance onto new playback), Regression A OPEN (MAJOR: Smart Brain request in searchJob survives a new capture and can start playback before the newer transcript), MINOR: exact titles that are control words (e.g. "Play Mute") rejected during playback. Not pushed. Do not push/merge until resolved or accepted by Yousef.
+Builder: Claude (Sonnet). Reviewer: Codex (OpenAI). Tests: 329 baseline -> 445 (debug and release), 0 failures. On-TV checks still needed (engine switch, voice during playback, Next Episode timeout).
 
 ## Per-item status (implemented + unit-tested)
 - 1a MPV teardown: destroy/detach outside mpvLock, idempotent release (NativeTeardown.kt). removeObserver also moved outside the lock (bytecode showed it would still deadlock).
@@ -47,3 +47,12 @@ Review round 1 (6 MAJOR) fixed; re-review round 2 left 0 BLOCKER / 4 MAJOR — B
 Minor backlog: key rejection compares raw strings (quoted vs unquoted key).
 Needs on-TV check: Wi-Fi drop reconnect (same-URL retry), voice during playback, Next Episode timeout.
 r1d: MPV switch ANR (F2) — mpv callbacks now only enqueue to NativeEventWorker; getPositionMs is lock/JNI-free. Not compiled or tested by builder; needs on-TV engine-switch check.
+
+## r1e: R1 and R3 fixed; R2, R4 and 1 new MAJOR still open after the review cap (gradle green, 445 tests)
+- v8.9.1 BACKLOG: replace the control-phrase word list with an intent-first path (R2); save playbackId before launching the Google speech activity and compare on return (R4); supersede the searchJob Smart Brain request on a new capture (Regression A); exact-title-is-control-word during playback (MINOR).
+- R1: cloud-fallback and prefetched Next Episode branches pass the deadline to resolveAndLaunch; the subtitle wait is capped by 1.5 s and by what is left of the deadline (a subtitle already downloaded is still used).
+- R2: whole-utterance control phrases get a hint and no title lookup, in the parser and in VoiceSessionController; the parse-failure fallback auto-plays only a title that matches the request.
+- R3: "recommend"/"suggest" are stripped like other search verbs; an empty filtered discovery no longer goes to Smart Brain.
+- R4: Next Episode and any replacement playback cancel searchJob; in-player lookups and Smart Brain answers are dropped if playbackId changed.
+- Changed expectation: SecondReviewFindingsTest "play it louder" now parses as UnsupportedInPlayer (was PlayTitle); its no-open checks are kept.
+- Limits: control phrases are an English word list; a title made only of those words (e.g. "Pause") cannot be started by voice; other wording during playback still relies on Smart Brain. ViewModel wiring is covered by source assertions only.

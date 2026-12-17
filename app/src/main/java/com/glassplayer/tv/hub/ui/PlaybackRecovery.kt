@@ -14,6 +14,7 @@ import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 
 /**
  * The automatic reconnect after a playback error. It never cancels what the viewer asked for: it
@@ -123,6 +124,21 @@ internal suspend fun <T> ResolveDeadline?.bound(block: suspend () -> T): T =
     if (this == null) block() else this.run { Boxed(block()) }.value
 
 private class Boxed<T>(val value: T)
+
+/**
+ * What [pending] yields within [maxWaitMs] and what is left of [deadline], else null. A value that has
+ * already arrived is taken even on a spent budget; one that has not is cancelled.
+ */
+internal suspend fun <T : Any> awaitWithinBudget(pending: Deferred<T?>, deadline: ResolveDeadline?, maxWaitMs: Long): T? {
+    val waitMs = minOf(maxWaitMs, deadline?.remainingMs() ?: maxWaitMs)
+    val value = if (pending.isCompleted) pending.await() else withTimeoutOrNull(waitMs) { pending.await() }
+    if (value == null) pending.cancel()
+    return value
+}
+
+/** True once the playback a request was made over is no longer on screen. Null: made outside the player. */
+internal fun playbackReplaced(boundPlaybackId: Long?, onScreen: HubPlaybackSession?): Boolean =
+    boundPlaybackId != null && onScreen?.playbackId != boundPlaybackId
 
 /** Same stream attempt, even if the session around it has since gained episode or cast details. */
 internal fun isSamePlayback(current: MediaRequest, failed: MediaRequest): Boolean =
