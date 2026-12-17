@@ -449,11 +449,22 @@ internal fun HubViewModel.refreshTasteDnaAsync(creds: HubCredentials) {
 
         if (finishedTitles.size + watchlistTitles.size < 2) return@launch
 
+        val home = _homeState.value
+        val cachedHome = runCatching { watchProgressStore.loadHomeCache()?.let { decodeHomeCacheJson(it) } }.getOrNull()
+        val hiddenTitleList = HiddenTitles.resolve(
+            hidden,
+            allEntries.map { Triple(it.mediaType, it.tmdbId, it.title) } +
+                wl.map { Triple(it.mediaType, it.tmdbId, it.title) } +
+                (home.trendingMovies + home.trendingShows + home.providerPicks +
+                    cachedHome?.trending.orEmpty() + cachedHome?.movies.orEmpty() + cachedHome?.shows.orEmpty())
+                    .map { Triple(it.mediaType, it.tmdbId, it.title) }
+        )
+
         val dna = openAiClient.generateTasteDnaRecommendations(
             finishedTitles = finishedTitles,
             abandonedTitles = abandonedTitles,
             watchlistTitles = watchlistTitles,
-            hiddenTitles = emptyList()
+            hiddenTitles = hiddenTitleList
         ).getOrNull() ?: return@launch
 
         val resolved = coroutineScope {
