@@ -2087,7 +2087,7 @@ fun MinimalGlassOverlay(
                         )
                             .filter { it.isNotBlank() }
                             .forEach { badge ->
-                                GlassBadge(text = badge)
+                                HudQualityLabel(text = badge)
                             }
                     }
                 }
@@ -2976,6 +2976,19 @@ internal fun GlassBadge(text: String) {
             letterSpacing = 0.8.sp
         )
     }
+}
+
+/** Quiet text-only HUD quality label (no fill, no border); soft shadow keeps it legible over video. */
+@Composable
+private fun HudQualityLabel(text: String) {
+    Text(
+        text = text,
+        color = Color.White.copy(alpha = 0.72f),
+        fontSize = 14.sp,
+        fontWeight = FontWeight.Medium,
+        letterSpacing = 0.6.sp,
+        style = TextStyle(shadow = Shadow(Color(0x99000000), Offset(0f, 1f), 4f))
+    )
 }
 
 @Composable
