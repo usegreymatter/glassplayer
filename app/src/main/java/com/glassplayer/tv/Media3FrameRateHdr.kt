@@ -15,9 +15,9 @@ internal fun frameRateHdrOf(context: Context, format: Format): Pair<ContentHdrTy
             format.sampleMimeType,
             format.codecs,
             displayDv = { displaySupportsDolbyVision(context) },
-            decoderDv = { DolbyVisionCapability.decoderSupportsProfile(it) }
+            decoders = MediaCodecDecoderCapability
         )
-        return ContentHdrType.DV to (decision == DvDecision.PLAY_HEVC_BASE)
+        return ContentHdrType.DV to (decision == DvDecision.PLAY_BASE_LAYER)
     }
     val type = when (format.colorInfo?.colorTransfer) {
         C.COLOR_TRANSFER_ST2084 -> ContentHdrType.HDR10

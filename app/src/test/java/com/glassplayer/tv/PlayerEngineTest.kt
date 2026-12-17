@@ -140,7 +140,7 @@ class PlayerEngineTest {
     ) = unsupportedMediaReason(
         video, audio, langs,
         displaySupportsDolbyVision = { display },
-        decoderSupportsDolbyVision = { decoder }
+        decoders = DecoderCapability { _, _, _ -> decoder }
     )
 
     @Test fun onlyDolbyVisionProfile5HandsOffToMpvOnNonDvDisplay() {

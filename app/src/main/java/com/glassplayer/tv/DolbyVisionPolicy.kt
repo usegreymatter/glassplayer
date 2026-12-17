@@ -1,45 +1,59 @@
 package com.glassplayer.tv
 
+import androidx.media3.common.MimeTypes
+
 /** Outcome of the single Dolby Vision playback decision. */
 internal enum class DvDecision {
-    /** Display AND a decoder both support this DV profile: play DV natively in Media3. */
+    /** Display AND a decoder support this exact (profile, level): play DV natively in Media3. */
     PLAY_DV_NATIVE,
 
-    /** DV unsupported but the track has a compatible HEVC base layer (P7, P8.x): play it in Media3 as HDR10/HLG. */
-    PLAY_HEVC_BASE,
+    /** DV unsupported but the profile has a base layer a decoder handles: play it as HDR10/HLG. */
+    PLAY_BASE_LAYER,
 
-    /** DV unsupported and no compatible base layer (P5): hand off to MPV. */
+    /** Anything else (no base layer, no decoder, unparseable codecs): hand off to MPV. */
     HANDOFF_MPV
 }
 
+/** [base] is the base-layer codec when [decision] is PLAY_BASE_LAYER, else NONE. */
+internal data class DvRoute(val decision: DvDecision, val base: DvBase = DvBase.NONE) {
+    /** Mime whose decoders a renderer may offer for this DV track, or null (none). */
+    val decoderMime: String?
+        get() = when (decision) {
+            DvDecision.PLAY_DV_NATIVE -> MimeTypes.VIDEO_DOLBY_VISION
+            DvDecision.PLAY_BASE_LAYER -> base.mime
+            DvDecision.HANDOFF_MPV -> null
+        }
+}
+
 internal object DolbyVisionPolicy {
-    /** Profile 5 has no backward-compatible base layer. Every other DV profile we handle does. */
-    private const val PROFILE_NO_BASE_LAYER = 5
-
     /**
-     * Single source of truth. DV support = display supports DV AND a decoder supports the profile.
+     * THE decision, used by the renderer, unsupportedMediaReason and the HUD alike. Unparseable
+     * profile/level never assumes support: it goes to MPV.
      */
-    fun decide(profile: Int, displayDv: Boolean, decoderDv: Boolean): DvDecision = when {
-        displayDv && decoderDv -> DvDecision.PLAY_DV_NATIVE
-        profile == PROFILE_NO_BASE_LAYER -> DvDecision.HANDOFF_MPV
-        else -> DvDecision.PLAY_HEVC_BASE
+    fun route(codecs: String?, displayDv: Boolean, decoders: DecoderCapability): DvRoute {
+        val profile = parseProfile(codecs)
+        val level = parseLevel(codecs)
+        if (profile == null || level == null) return DvRoute(DvDecision.HANDOFF_MPV)
+        if (displayDv && decoders.supports(MimeTypes.VIDEO_DOLBY_VISION, profile, level)) {
+            return DvRoute(DvDecision.PLAY_DV_NATIVE)
+        }
+        val base = dvBaseLayer(profile)
+        val baseMime = base.mime
+        if (baseMime != null && decoders.supports(baseMime, 0, 0)) {
+            return DvRoute(DvDecision.PLAY_BASE_LAYER, base)
+        }
+        return DvRoute(DvDecision.HANDOFF_MPV)
     }
 
-    /**
-     * Parses a codecs string such as "dvhe.07.06", "dvh1.08.04", "dvav.09.03" into the DV profile
-     * number. Returns null if the string is not a DV codec string.
-     */
-    fun parseProfile(codecs: String?): Int? {
-        val first = codecs.orEmpty().trim().lowercase().split(',').first().trim()
-        val m = DV_CODEC.matchEntire(first) ?: return null
-        return m.groupValues[1].toIntOrNull()
-    }
+    /** "dvhe.07.06", "dvh1.08.04", "dvav.09.03", "dav1.10.09" -> DV profile number, else null. */
+    fun parseProfile(codecs: String?): Int? =
+        DV_CODEC.matchEntire(firstCodec(codecs))?.groupValues?.get(1)?.toIntOrNull()
 
     /** Level from the codecs string (e.g. "dvhe.08.06" -> 6), or null. */
-    fun parseLevel(codecs: String?): Int? {
-        val first = codecs.orEmpty().trim().lowercase().split(',').first().trim()
-        return DV_CODEC.matchEntire(first)?.groupValues?.get(2)?.toIntOrNull()
-    }
+    fun parseLevel(codecs: String?): Int? =
+        DV_CODEC.matchEntire(firstCodec(codecs))?.groupValues?.get(2)?.toIntOrNull()
+
+    private fun firstCodec(codecs: String?) = codecs.orEmpty().trim().lowercase().split(',').first().trim()
 
     private val DV_CODEC = Regex("""(?:dvhe|dvh1|dvav|dva1|dav1)\.(\d{1,2})\.(\d{1,2})""")
 }

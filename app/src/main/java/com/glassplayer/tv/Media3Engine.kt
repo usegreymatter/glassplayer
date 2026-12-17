@@ -478,7 +478,7 @@ class Media3Engine(
                 format.sampleMimeType,
                 format.codecs,
                 { displaySupportsDolbyVision(context) },
-                { DolbyVisionCapability.decoderSupportsProfile(it) }
+                MediaCodecDecoderCapability
             )
             val hdr = dvHdrBadge(dvDecision, color?.colorTransfer)
             Log.i(TAG, "Video format: ${format.sampleMimeType} ${format.codecs} ${format.width}x${format.height} @${format.frameRate} color=$color")
@@ -714,7 +714,7 @@ class Media3Engine(
             audioTracks = audioTracks,
             preferredLanguages = preferredLanguages,
             displaySupportsDolbyVision = { displaySupportsDolbyVision(context) },
-            decoderSupportsDolbyVision = { DolbyVisionCapability.decoderSupportsProfile(it) }
+            decoders = MediaCodecDecoderCapability
         ) ?: return false
         triggerFallback(reason, clearAudioChoice = hasUnsupportedPreferredAudio(audioTracks, preferredLanguages))
         return true
@@ -1128,17 +1128,17 @@ internal fun displaySupportsDolbyVision(context: Context): Boolean =
     TvProfile.current(context).supportsDolbyVision
 
 /**
- * Decision for a Dolby Vision video track via [DolbyVisionPolicy]; null when the track is not DV.
- * An unparseable DV codecs string is treated as Profile 5 (no known-safe base layer).
+ * Decision for a Dolby Vision video track via [DolbyVisionPolicy.route]; null when the track is not DV.
+ * An unparseable DV codecs string routes to MPV (never assumed supported).
  */
 internal fun dolbyVisionDecision(
     sampleMimeType: String?,
     codecs: String?,
     displayDv: () -> Boolean,
-    decoderDv: (Int) -> Boolean
+    decoders: DecoderCapability
 ): DvDecision? {
     if (sampleMimeType != MimeTypes.VIDEO_DOLBY_VISION) return null
-    return dvDecisionForCodecs(codecs, displayDv(), decoderDv)
+    return DolbyVisionPolicy.route(codecs, displayDv(), decoders).decision
 }
 
 internal fun isCommentaryAudio(label: String?, roleFlags: Int): Boolean =
@@ -1162,7 +1162,7 @@ internal fun unsupportedMediaReason(
     audioTracks: List<AudioTrackProbe>,
     preferredLanguages: Set<String>,
     displaySupportsDolbyVision: () -> Boolean,
-    decoderSupportsDolbyVision: (Int) -> Boolean = { true }
+    decoders: DecoderCapability = MediaCodecDecoderCapability
 ): String? {
     if (videoTracks.isNotEmpty() && videoTracks.none { it.supported }) {
         return "no supported video decoder"
@@ -1173,10 +1173,10 @@ internal fun unsupportedMediaReason(
             activeOrOnlyVideo.sampleMimeType,
             activeOrOnlyVideo.codecs,
             displaySupportsDolbyVision,
-            decoderSupportsDolbyVision
+            decoders
         ) == DvDecision.HANDOFF_MPV
     ) {
-        return "Dolby Vision P5 has no HDR10 base layer; needs mpv tone-mapping"
+        return "Dolby Vision has no decodable native/base-layer path; needs mpv"
     }
     if (audioTracks.isNotEmpty()) {
         if (audioTracks.none { it.supported }) {
