@@ -61,6 +61,8 @@ import com.glassplayer.tv.hub.ui.GlassHubNavHost
 import com.glassplayer.tv.hub.ui.HubPlaybackSession
 import com.glassplayer.tv.hub.ui.HubRoute
 import com.glassplayer.tv.hub.ui.HubViewModel
+import com.glassplayer.tv.hub.ui.VoiceAliasDecision
+import com.glassplayer.tv.hub.ui.VoiceAliasGuard
 import com.glassplayer.tv.hub.ui.isDedicatedVoiceHardwareKeyCode
 import com.glassplayer.tv.hub.ui.scrobbleLifecycle
 import com.glassplayer.tv.hub.ui.stageNextProgress
@@ -147,12 +149,29 @@ class MainActivity : ComponentActivity() {
     private fun isVoiceLauncherIntent(intent: Intent?): Boolean =
         isVoiceLauncherComponent(intent?.component?.className)
 
-    override fun onNewIntent(intent: Intent) {
-        super.onNewIntent(intent)
-        setIntent(intent)
-        if (isVoiceLauncherIntent(intent)) {
-            val nowMs = android.os.SystemClock.elapsedRealtime()
-            if ((nowMs - lastStarVoiceIntentElapsedMs) >= 600L) {
+    private var deferredVoiceAliasAtMs: Long? = null
+
+    private fun isVoiceAliasForeground(): Boolean =
+        lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED)
+
+    private fun isProfilePickerBlocking(): Boolean {
+        val vm = activeHubViewModel ?: return false
+        return vm.currentRoute.value == HubRoute.Profiles || vm.showProfilePickerOnLaunch.value
+    }
+
+    private fun handleVoiceAliasLaunch(deferredSinceMs: Long?) {
+        val nowMs = android.os.SystemClock.elapsedRealtime()
+        val decision = VoiceAliasGuard.decide(
+            isForeground = isVoiceAliasForeground(),
+            pickerLocked = isProfilePickerBlocking(),
+            nowMs = nowMs,
+            lastStartMs = lastStarVoiceIntentElapsedMs.takeIf { it > 0L }
+        )
+        when (decision) {
+            VoiceAliasDecision.DROP -> deferredVoiceAliasAtMs = null
+            VoiceAliasDecision.DEFER_UNTIL_RESUMED -> deferredVoiceAliasAtMs = deferredSinceMs ?: nowMs
+            VoiceAliasDecision.START -> {
+                deferredVoiceAliasAtMs = null
                 lastStarVoiceIntentElapsedMs = nowMs
                 window.decorView.post {
                     val launcher = activeHubVoiceLauncher
@@ -164,6 +183,14 @@ class MainActivity : ComponentActivity() {
                     }
                 }
             }
+        }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        if (isVoiceLauncherIntent(intent)) {
+            handleVoiceAliasLaunch(deferredSinceMs = null)
             return
         }
         val deepLink = parseGlassDeepLink(intent.dataString)
@@ -383,6 +410,14 @@ class MainActivity : ComponentActivity() {
                         onConsumeDeepLink = { pendingDeepLinkState.value = null },
                         initialVoiceLaunch = initialVoiceLaunch,
                         onConsumeVoiceLaunch = { pendingVoiceLaunchState.value = false },
+                        voiceAliasLaunchAllowed = {
+                            VoiceAliasGuard.decide(
+                                isForeground = lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.STARTED),
+                                pickerLocked = isProfilePickerBlocking(),
+                                nowMs = android.os.SystemClock.elapsedRealtime(),
+                                lastStartMs = null
+                            ) == VoiceAliasDecision.START
+                        },
                         onRegisterVoiceLauncher = { launcher -> activeHubVoiceLauncher = launcher },
                         renderPlayer = { session, voiceOverlayVisible, pendingSceneSeekSec, externalSkipSegments, onlineSubtitles, isSearchingOnlineSubtitles, onConsumeSceneSeek, onVoiceFromPlayer, onProgressSnapshot, onSwitchSource, onPlayNextEpisode, onSearchOnlineSubtitles, onSelectOnlineSubtitle, onUserTrackChoiceChanged, onEngineHandoffProvider, onSubDelayChanged, superpowers, onExitPlayer ->
                             PlayerScreen(
@@ -1636,6 +1671,12 @@ class MainActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         activeHubViewModel?.startLanConfigServer()
+        deferredVoiceAliasAtMs?.let { since ->
+            deferredVoiceAliasAtMs = null
+            if (VoiceAliasGuard.isDeferredFresh(since, android.os.SystemClock.elapsedRealtime())) {
+                handleVoiceAliasLaunch(deferredSinceMs = since)
+            }
+        }
     }
 
     override fun onPause() {

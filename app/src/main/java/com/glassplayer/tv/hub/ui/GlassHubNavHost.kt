@@ -243,6 +243,7 @@ fun GlassHubNavHost(
     onConsumeDeepLink: () -> Unit = {},
     initialVoiceLaunch: Boolean = false,
     onConsumeVoiceLaunch: () -> Unit = {},
+    voiceAliasLaunchAllowed: () -> Boolean = { true },
     onRegisterVoiceLauncher: ((() -> Unit)?) -> Unit = {},
     renderPlayer: @Composable (
         session: HubPlaybackSession,
@@ -415,7 +416,8 @@ fun GlassHubNavHost(
     LaunchedEffect(initialVoiceLaunch) {
         if (initialVoiceLaunch) {
             onConsumeVoiceLaunch()
-            latestLaunchVoice()
+            // Alias cold start: skip while the (PIN) profile picker is up or the app is not visible.
+            if (voiceAliasLaunchAllowed()) latestLaunchVoice()
         }
     }
 
