@@ -398,9 +398,16 @@ class Media3Engine(
                         player.setSeekParameters(SeekParameters(SCRUB_SNAP_TOLERANCE_US, 0L))
                     }
                 }
-                Player.STATE_ENDED -> _state.update { it.copy(hasEnded = true, isBuffering = false) }
+                Player.STATE_ENDED -> {
+                    frameRateMatcher.cancelProof()
+                    _state.update { it.copy(hasEnded = true, isBuffering = false) }
+                }
                 Player.STATE_IDLE -> Unit
             }
+        }
+
+        override fun onIsPlayingChanged(isPlaying: Boolean) {
+            frameRateMatcher.setPlaying(isPlaying)
         }
 
         override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
@@ -456,6 +463,7 @@ class Media3Engine(
 
         override fun onPlayerError(error: PlaybackException) {
             Log.e(TAG, "PlaybackException ${error.errorCodeName} (${error.errorCode})", error)
+            frameRateMatcher.cancelProof()
             FlightRecorder.error(
                 FlightRecorder.Category.PLAYBACK,
                 "media3_error",
@@ -836,7 +844,7 @@ class Media3Engine(
      */
     private fun applyFormatSignals(c: EvidenceSignals, isFinal: Boolean) {
         fun known(t: Transfer) = t != Transfer.ABSENT && t != Transfer.UNSPECIFIED
-        val informative = c.nativeDv || known(c.containerTransfer) || known(c.bitstreamTransfer)
+        val informative = c.nativeDv || c.lumaBitDepth == 8 || known(c.containerTransfer) || known(c.bitstreamTransfer)
         if (informative || (isFinal && !formatEvidenceReady)) {
             signals = signals.copy(
                 containerTransfer = c.containerTransfer,

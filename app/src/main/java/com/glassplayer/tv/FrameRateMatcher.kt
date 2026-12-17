@@ -90,7 +90,9 @@ internal class FrameRateMatcher(
     private val context: Context,
     private val prefs: PlayerPrefs,
     surfaceProvider: () -> Surface?,
-    private val onHold: (Boolean) -> Unit
+    private val onHold: (Boolean) -> Unit,
+    /** Media3 renders PQ for real; Mpv tone-maps to SDR so its switches prove nothing about PQ HDMI renegotiation. */
+    private val canLearnHdrProof: Boolean = true
 ) {
     private val surfaceOf = surfaceProvider
     private val switcher = DisplayModeSwitcher(
@@ -104,7 +106,13 @@ internal class FrameRateMatcher(
     private val proof = HdrSwitchProofTracker(
         SwitchClock { SystemClock.elapsedRealtime() },
         HandlerSwitchScheduler()
-    ) { prefs.hdrSwitchPrefs.learnHdrSwitchProven(displayKey) }
+    ) { key -> prefs.hdrSwitchPrefs.learnHdrSwitchProven(key) }
+
+    /** Engine playback state (frames really advancing); only playing time counts toward the HDR proof. */
+    fun setPlaying(isPlaying: Boolean) = proof.setPlaying(isPlaying)
+
+    /** Playback error / end of stream: abandon the HDR proof window (display is left alone). */
+    fun cancelProof() = proof.cancel()
 
     fun apply(
         rawFps: Float,
@@ -121,7 +129,11 @@ internal class FrameRateMatcher(
             prefs.hdrSwitchPrefs.isHdrSwitchProven(displayKey)
         )
         val policy = decision.policy
-        proof.onOverrideChanged(override)
+        // Proof stays armed only while the exact arming conditions hold; any other evaluation (late HDR10+
+        // evidence, leaving ALWAYS, override change) cancels. A Skipped outcome under the same conditions keeps it.
+        val provable = canLearnHdrProof && override == TitleFrameRateOverride.ON && policy == FrameRatePolicy.ALWAYS &&
+            evidence == ContentHdrEvidence.PQ_NO_HDR10PLUS_EVIDENCE_POSSIBLE
+        if (!provable) proof.cancel()
         // A later evaluation that is no longer ALWAYS must not leave an earlier switch's hold up.
         if (policy != FrameRatePolicy.ALWAYS) {
             token++
@@ -138,6 +150,7 @@ internal class FrameRateMatcher(
                     applySurfaceFrameRate(surface, target)
                 } else {
                     val mine = ++token
+                    val switchedKey = displayKey
                     switcher.switchTo(
                         target,
                         onWait = { if (mine == token) onHold(true) },
@@ -145,7 +158,7 @@ internal class FrameRateMatcher(
                             Log.i(TAG, "frame-rate switch fps=$fps target=$target -> $outcome")
                             if (mine == token) {
                                 onHold(false)
-                                proof.onOutcome(outcome, evidence == ContentHdrEvidence.PQ_NO_HDR10PLUS_EVIDENCE_POSSIBLE, override)
+                                if (provable) proof.onOutcome(outcome, true, override, switchedKey)
                             }
                         }
                     )

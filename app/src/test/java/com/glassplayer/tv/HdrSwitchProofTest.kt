@@ -52,6 +52,7 @@ class HdrSwitchProofTest {
     private class Fake : SwitchScheduler {
         var now = 0L
         var proven = 0
+        var key = ""
         private var task: (() -> Unit)? = null
         private var due = 0L
         override fun schedule(delayMs: Long, task: () -> Unit): () -> Unit {
@@ -64,24 +65,47 @@ class HdrSwitchProofTest {
         }
     }
 
-    private fun tracker(f: Fake) = HdrSwitchProofTracker(SwitchClock { f.now }, f) { f.proven++ }
+    private fun tracker(f: Fake) = HdrSwitchProofTracker(SwitchClock { f.now }, f) { key -> f.proven++; f.key = key }
     private val switched = SwitchOutcome.Switched(900)
     private val on = TitleFrameRateOverride.ON
 
     @Test
     fun provesAfterTenMinutesButNotNine() {
-        val nine = Fake(); val t9 = tracker(nine)
+        val nine = Fake(); val t9 = tracker(nine); t9.setPlaying(true)
         t9.onOutcome(switched, true, on); nine.advanceMin(9); t9.check()
         assertEquals(0, nine.proven)
-        val ten = Fake(); val t10 = tracker(ten)
-        t10.onOutcome(switched, true, on); ten.advanceMin(10)
+        val ten = Fake(); val t10 = tracker(ten); t10.setPlaying(true)
+        t10.onOutcome(switched, true, on, "d1"); ten.advanceMin(10)
         assertEquals(1, ten.proven)
+        assertEquals("display key bound at switch time", "d1", ten.key)
+    }
+
+    @Test
+    fun onlyPlayingTimeCountsAndPauseResumeSums() {
+        val f = Fake(); val t = tracker(f); t.setPlaying(true)
+        t.onOutcome(switched, true, on)
+        f.advanceMin(1); t.setPlaying(false)
+        f.advanceMin(9); t.check()          // 10 min wall, 1 min played
+        assertEquals(0, f.proven)
+        t.setPlaying(true); f.advanceMin(8); t.check()   // 9 min total
+        assertEquals(0, f.proven)
+        f.advanceMin(1)                      // 10 min total -> timer fires
+        assertEquals(1, f.proven)
+    }
+
+    @Test
+    fun notPlayingAtSwitchCountsFromFirstPlay() {
+        val f = Fake(); val t = tracker(f)
+        t.onOutcome(switched, true, on); f.advanceMin(30); t.check()
+        assertEquals(0, f.proven)
+        t.setPlaying(true); f.advanceMin(10)
+        assertEquals(1, f.proven)
     }
 
     @Test
     fun offOrAutoBeforeTenMinutesCancels() {
         for (next in listOf(TitleFrameRateOverride.OFF, TitleFrameRateOverride.AUTO)) {
-            val f = Fake(); val t = tracker(f)
+            val f = Fake(); val t = tracker(f); t.setPlaying(true)
             t.onOutcome(switched, true, on); f.advanceMin(5)
             t.onOverrideChanged(next); f.advanceMin(20); t.check()
             assertEquals("$next", 0, f.proven)
@@ -90,7 +114,7 @@ class HdrSwitchProofTest {
 
     @Test
     fun releaseCancelsAndNonSwitchedOrNonPqOrNonOnNeverStart() {
-        val f = Fake(); val t = tracker(f)
+        val f = Fake(); val t = tracker(f); t.setPlaying(true)
         t.onOutcome(switched, true, on); f.advanceMin(3); t.cancel(); f.advanceMin(30); t.check()
         assertEquals(0, f.proven)
         for ((o, pq, ov) in listOf(
@@ -99,7 +123,7 @@ class HdrSwitchProofTest {
             Triple(switched, false, on),
             Triple(switched, true, TitleFrameRateOverride.AUTO)
         )) {
-            val g = Fake(); val tt = tracker(g)
+            val g = Fake(); val tt = tracker(g); tt.setPlaying(true)
             tt.onOutcome(o, pq, ov); g.advanceMin(30); tt.check()
             assertEquals("$o $pq $ov", 0, g.proven)
         }

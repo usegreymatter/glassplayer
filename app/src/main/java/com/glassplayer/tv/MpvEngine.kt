@@ -108,7 +108,7 @@ class MpvEngine(
     @Volatile private var cacheBuffering = false
     @Volatile private var lastApplyHadDuration = false
     // G1: same policy + switch logic as Media3 (frameRateDecision is the only decider, incl. global/per-title Off).
-    private val frameRateMatcher = FrameRateMatcher(context, prefs, { currentSurface }, ::onFrameRateHold)
+    private val frameRateMatcher = FrameRateMatcher(context, prefs, { currentSurface }, ::onFrameRateHold, canLearnHdrProof = false)
 
     private val _state = MutableStateFlow(
         PlayerUiState(
