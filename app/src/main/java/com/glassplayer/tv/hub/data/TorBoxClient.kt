@@ -146,6 +146,10 @@ class TorBoxClient(
                     season = season,
                     episode = episode
                 )
+                if (chosenFile == null && EpisodeFileMatcher.isEpisodeRequest(season, episode)) {
+                    lastFailure = "TorBox stream ${index + 1} has no file for S${season}E${episode}."
+                    continue
+                }
                 val fileId = chosenFile?.id ?: 0
                 val downloadUrl = requestDownloadLink(apiKey, torrentId, fileId)
                 val unrestricted = RdUnrestrictedLink(
@@ -443,8 +447,9 @@ class TorBoxClient(
             stremioFileIdx = stremioFileIdx,
             season = season,
             episode = episode
-        ) ?: return files.maxByOrNull { it.bytes }
-        return files.getOrNull(matchedOneBased - 1) ?: files.maxByOrNull { it.bytes }
+        ) ?: return if (EpisodeFileMatcher.isEpisodeRequest(season, episode)) null else files.maxByOrNull { it.bytes }
+        return files.getOrNull(matchedOneBased - 1)
+            ?: if (EpisodeFileMatcher.isEpisodeRequest(season, episode)) null else files.maxByOrNull { it.bytes }
     }
 
     private fun parseTorBoxFiles(arr: JSONArray?): List<TorBoxFileEntry> {

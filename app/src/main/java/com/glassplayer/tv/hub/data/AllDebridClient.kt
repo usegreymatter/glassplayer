@@ -151,9 +151,16 @@ class AllDebridClient(
                     stremioFileIdx = stream.fileIdx,
                     season = season,
                     episode = episode
-                ) ?: linkItems.first()
+                )
+                if (chosen == null && EpisodeFileMatcher.isEpisodeRequest(season, episode)) {
+                    lastFailure = "AllDebrid stream ${index + 1} has no file for S${season}E${episode}."
+                    deleteTorrent(uploaded.id)
+                    uploadedMagnetId = null
+                    continue
+                }
+                val chosenItem = chosen ?: linkItems.first()
 
-                val unlocked = unlockLink(apiKey, chosen.link, chosen.filename, chosen.size)
+                val unlocked = unlockLink(apiKey, chosenItem.link, chosenItem.filename, chosenItem.size)
                 synchronized(resolvedStreamCache) {
                     resolvedStreamCache[cacheKey] = CachedStreamEntry(unlocked, uploaded.id, System.currentTimeMillis())
                 }
@@ -498,8 +505,9 @@ class AllDebridClient(
             stremioFileIdx = stremioFileIdx,
             season = season,
             episode = episode
-        ) ?: return items.maxByOrNull { it.size }
-        return items.getOrNull(matchedOneBased - 1) ?: items.maxByOrNull { it.size }
+        ) ?: return if (EpisodeFileMatcher.isEpisodeRequest(season, episode)) null else items.maxByOrNull { it.size }
+        return items.getOrNull(matchedOneBased - 1)
+            ?: if (EpisodeFileMatcher.isEpisodeRequest(season, episode)) null else items.maxByOrNull { it.size }
     }
 
     private fun parseMagnetToTorrent(obj: JSONObject): RdTorrent {

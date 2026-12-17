@@ -147,7 +147,11 @@ class PremiumizeClient(
                         stremioFileIdx = stream.fileIdx,
                         season = season,
                         episode = episode
-                    ) ?: contentItems.first()
+                    ) ?: if (EpisodeFileMatcher.isEpisodeRequest(season, episode)) {
+                        throw DebridException(404, false, "Premiumize stream ${index + 1} has no file for S${season}E${episode}.")
+                    } else {
+                        contentItems.first()
+                    }
                     val url = chosen.link.ifBlank { chosen.streamLink.orEmpty() }
                     if (url.isBlank()) {
                         throw DebridException(502, false, "Premiumize directdl returned an empty file URL.")
@@ -481,8 +485,9 @@ class PremiumizeClient(
             stremioFileIdx = stremioFileIdx,
             season = season,
             episode = episode
-        ) ?: return items.maxByOrNull { it.size }
-        return items.getOrNull(matchedOneBased - 1) ?: items.maxByOrNull { it.size }
+        ) ?: return if (EpisodeFileMatcher.isEpisodeRequest(season, episode)) null else items.maxByOrNull { it.size }
+        return items.getOrNull(matchedOneBased - 1)
+            ?: if (EpisodeFileMatcher.isEpisodeRequest(season, episode)) null else items.maxByOrNull { it.size }
     }
 
     private fun parseTransfer(obj: JSONObject): RdTorrent {

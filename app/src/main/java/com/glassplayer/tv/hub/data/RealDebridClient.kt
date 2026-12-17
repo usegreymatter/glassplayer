@@ -583,11 +583,24 @@ class RealDebridClient(
                             )
                         } else null
                         val selectedFiles = existingInfo.files.filter { it.selected }
-                        val hasTargetSelected = targetFileId == null ||
-                            selectedFiles.isEmpty() ||
-                            selectedFiles.any { it.id == targetFileId }
-                        if (hasTargetSelected) {
-                            val chosenLink = pickTargetLink(existingInfo, targetFileId)
+                        val isEpisodeRequest = EpisodeFileMatcher.isEpisodeRequest(season, episode)
+                        val hasTargetSelected = if (isEpisodeRequest) {
+                            // TV: a confident episode file is mandatory and must already be selected.
+                            targetFileId != null && selectedFiles.any { it.id == targetFileId }
+                        } else {
+                            targetFileId == null ||
+                                selectedFiles.isEmpty() ||
+                                selectedFiles.any { it.id == targetFileId }
+                        }
+                        val existingLink = if (!hasTargetSelected) {
+                            null
+                        } else if (isEpisodeRequest) {
+                            pickEpisodeLink(existingInfo, targetFileId, trustSingleLink = false)
+                        } else {
+                            pickTargetLink(existingInfo, targetFileId)
+                        }
+                        if (existingLink != null) {
+                            val chosenLink: String = existingLink
                             val unrestricted = unrestrictLink(chosenLink)
                             synchronized(resolvedStreamCache) {
                                 val entry = CachedUnrestrictedStream(unrestricted, existingId, System.currentTimeMillis())
@@ -618,7 +631,14 @@ class RealDebridClient(
                     waitAttempts++
                 }
 
+                val isTvRequest = EpisodeFileMatcher.isEpisodeRequest(season, episode)
                 var selectedTargetFileId: Int? = null
+                if (isTvRequest && info.files.isEmpty()) {
+                    lastFailure = "Stream ${index + 1}: file list unavailable, cannot verify S${season}E${episode}."
+                    deleteTorrent(torrentId)
+                    addedTorrentId = null
+                    continue
+                }
                 if (info.files.isNotEmpty()) {
                     val targetFileId = matchTargetFileId(
                         files = info.files,
@@ -629,6 +649,12 @@ class RealDebridClient(
                         episode = episode
                     )
                     selectedTargetFileId = targetFileId
+                    if (isTvRequest && targetFileId == null) {
+                        lastFailure = "Stream ${index + 1} has no file for S${season}E${episode}."
+                        deleteTorrent(torrentId)
+                        addedTorrentId = null
+                        continue
+                    }
                     if (targetFileId != null) {
                         selectFiles(torrentId, listOf(targetFileId))
                     } else {
@@ -646,7 +672,17 @@ class RealDebridClient(
 
                 // Cached torrents transition immediately to "downloaded" with non-empty links
                 if (info.status.equals("downloaded", ignoreCase = true) && info.links.isNotEmpty()) {
-                    val chosenLink = pickTargetLink(info, selectedTargetFileId)
+                    val chosenLink = if (isTvRequest) {
+                        pickEpisodeLink(info, selectedTargetFileId, trustSingleLink = true)
+                    } else {
+                        pickTargetLink(info, selectedTargetFileId)
+                    }
+                    if (chosenLink == null) {
+                        lastFailure = "Stream ${index + 1}: could not map S${season}E${episode} to a link."
+                        deleteTorrent(torrentId)
+                        addedTorrentId = null
+                        continue
+                    }
                     val unrestricted = unrestrictLink(chosenLink)
                     invalidateTorrentsCache()
                     synchronized(resolvedStreamCache) {
@@ -696,6 +732,19 @@ class RealDebridClient(
             t.isSingleIpError || t.httpCode == 401 || t.errorCode == 8 || t.httpCode == 429 || t.errorCode == 34 ||
                 isProviderOutage(t.httpCode, t.errorCode)
         else -> t is IOException
+    }
+
+    /**
+     * Strict link mapping for TV requests: only returns the link that belongs to [targetFileId],
+     * never "the first link". [trustSingleLink] covers a torrent where we selected only the target file.
+     */
+    private fun pickEpisodeLink(info: RdTorrent, targetFileId: Int?, trustSingleLink: Boolean): String? {
+        if (targetFileId == null) return null
+        if (trustSingleLink && info.links.size == 1) return info.links.first()
+        val selectedFiles = info.files.filter { it.selected }
+        if (selectedFiles.isEmpty() || selectedFiles.size != info.links.size) return null
+        val idx = selectedFiles.indexOfFirst { it.id == targetFileId }
+        return info.links.getOrNull(idx)
     }
 
     private fun pickTargetLink(info: RdTorrent, selectedTargetFileId: Int?): String {
@@ -1026,6 +1075,18 @@ class RealDebridClient(
         ): Int? {
             if (files.isEmpty()) return null
 
+            // TV request: only files that confidently belong to the requested SxxEyy are candidates.
+            // Filename / fileIdx / size hints are applied INSIDE that pool, never before it, and there
+            // is no largest-file fallback: no confident match means null (callers fail the candidate).
+            val isEpisodeRequest = EpisodeFileMatcher.isEpisodeRequest(season, episode)
+            val pool: List<RdTorrentFile> = if (isEpisodeRequest) {
+                val matches = EpisodeFileMatcher.findMatches(files, season ?: 0, episode ?: 0) { it.path }
+                if (matches.isEmpty()) return null
+                matches
+            } else {
+                files
+            }
+
             val cleanTargetName = targetFilename
                 ?.substringAfterLast('/')
                 ?.substringAfterLast('\\')
@@ -1034,7 +1095,7 @@ class RealDebridClient(
 
             // 1. Exact basename match
             if (cleanTargetName != null) {
-                val nameMatches = files.filter { file ->
+                val nameMatches = pool.filter { file ->
                     val base = file.path.substringAfterLast('/').substringAfterLast('\\').trim()
                     base.equals(cleanTargetName, ignoreCase = true)
                 }
@@ -1047,7 +1108,7 @@ class RealDebridClient(
                 }
             }
 
-            val videoFiles = files.filter { isVideoPath(it.path) }.ifEmpty { files }
+            val videoFiles = pool.filter { isVideoPath(it.path) }.ifEmpty { pool }
 
             // 2. Exact 1-based Stremio fileIdx + 1 (checked BEFORE 1% size tolerance to avoid mis-picking similarly sized episodes)
             if (stremioFileIdx != null && stremioFileIdx >= 0) {
@@ -1055,20 +1116,7 @@ class RealDebridClient(
                 videoFiles.firstOrNull { it.id == oneBased }?.let { return it.id }
             }
 
-            // 3. Season/Episode regex match for season packs when filename/fileIdx didn't match
-            if (season != null && episode != null && season > 0 && episode > 0) {
-                val seRegex = Regex(
-                    """(?i)(?:^|[^a-z0-9])(?:s0?$season\s*[.\-_ ]*e0?$episode|${season}x0?$episode)(?:[^0-9]|$)"""
-                )
-                val epMatches = videoFiles.filter { seRegex.containsMatchIn(it.path) }
-                if (epMatches.isNotEmpty()) {
-                    return if (targetSizeBytes != null && targetSizeBytes > 0L) {
-                        epMatches.minByOrNull { abs(it.bytes - targetSizeBytes) }?.id
-                    } else {
-                        epMatches.maxByOrNull { it.bytes }?.id
-                    }
-                }
-            }
+            // 3. (TV) Season/episode matching already happened above via EpisodeFileMatcher (the pool).
 
             // 4. Size match within 1% tolerance
             if (targetSizeBytes != null && targetSizeBytes > 0L) {
@@ -1079,7 +1127,7 @@ class RealDebridClient(
                 }
             }
 
-            // 5. Largest video file fallback
+            // 5. Largest file fallback (movies; for TV the pool only holds files of the requested episode)
             return videoFiles.maxByOrNull { it.bytes }?.id
         }
 
