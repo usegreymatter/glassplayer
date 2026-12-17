@@ -61,11 +61,12 @@ internal fun selectedDefaultDurationNs(durationsNs: Map<Long, Long>, selectedFor
 
 /**
  * Accumulates the presentation timestamps (microseconds) of consecutively RENDERED frames and reports the rate
- * once [MIN_FRAMES] frames past the first [DISCARD_US] after a start/seek span a clean run. Thread safe: reset() runs on
- * the main thread, add() on the playback thread.
- * A non-increasing timestamp or a gap > 1.5x the running mean spacing (a dropped/skipped frame, a seek) restarts the window.
- * The discard window is anchored to the first frame of a CONTINUOUS run: a backward step or a gap > [SEEK_GAP_US]
- * (a seek, or a stale pre-seek frame that landed after reset()) re-seeds it, so a stale seed can never shorten or stall the discard.
+ * once [MIN_FRAMES] frames past the first [DISCARD_US] after a start/seek span a clean run.
+ * Threading contract: the engine calls reset() and add() on the SAME (playback) thread, so every stale pre-seek frame
+ * is ordered before the reset and the first frame after reset() seeds the discard window, for forward and backward seeks alike.
+ * (@Synchronized is only a cheap guard for tests/other callers.)
+ * A non-increasing timestamp or a gap > 1.5x the running mean spacing (a dropped/skipped frame) restarts the window;
+ * a strictly backward step re-seeds the discard window.
  */
 class PtsFrameRateMeter {
     private var firstPts = Long.MIN_VALUE
@@ -95,7 +96,7 @@ class PtsFrameRateMeter {
     fun add(ptsUs: Long): Float? {
         val prev = lastSeen
         lastSeen = ptsUs
-        if (firstPts == Long.MIN_VALUE || (prev != Long.MIN_VALUE && (ptsUs <= prev || ptsUs - prev > SEEK_GAP_US))) {
+        if (firstPts == Long.MIN_VALUE || (prev != Long.MIN_VALUE && ptsUs < prev)) {
             firstPts = ptsUs
             restartAt(Long.MIN_VALUE)
         }
@@ -133,7 +134,22 @@ class PtsFrameRateMeter {
         const val MIN_FRAMES = 240
         const val MAX_FRAMES = 2_400
         const val DISCARD_US = 2_000_000L
-        /** No real frame interval (>= 2 fps) or run of dropped frames reaches this; a larger step is a seek. */
-        const val SEEK_GAP_US = 500_000L
     }
 }
+
+/**
+ * May the display decision run for a known rate? A per-title ON/OFF decision never depends on HDR evidence
+ * (see [frameRateDecision]), so only AUTO has to wait for the container/decoder format evidence.
+ */
+internal fun canApplyFrameRate(override: TitleFrameRateOverride, formatEvidenceReady: Boolean, fps: Float): Boolean =
+    fps > 0f && (override != TitleFrameRateOverride.AUTO || formatEvidenceReady)
+
+/** True when [formatEvidenceReady] just flipped to true while a rate is already known: the pending decision must be replayed. */
+internal fun shouldReplayOnEvidenceReady(wasReady: Boolean, nowReady: Boolean, detectedFps: Float): Boolean =
+    !wasReady && nowReady && detectedFps > 0f
+
+/**
+ * Queues the meter reset on the thread that feeds the meter ([post] = the playback looper), so a stale pre-seek frame
+ * is always processed BEFORE the reset and the first frame after it seeds the discard window.
+ */
+internal fun postMeterReset(post: (Runnable) -> Unit, meter: PtsFrameRateMeter) = post(Runnable { meter.reset() })

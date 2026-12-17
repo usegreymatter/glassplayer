@@ -378,7 +378,6 @@ class MpvEngine(
                     "video-params/w" to MPVLib.MPV_FORMAT_INT64,
                     "video-params/h" to MPVLib.MPV_FORMAT_INT64,
                     "frame-drop-count" to MPVLib.MPV_FORMAT_INT64,
-                    "video-params/primaries" to MPVLib.MPV_FORMAT_STRING,
                     "video-params/gamma" to MPVLib.MPV_FORMAT_STRING,
                     "video-codec" to MPVLib.MPV_FORMAT_STRING,
                     "hwdec-current" to MPVLib.MPV_FORMAT_STRING,
@@ -1165,7 +1164,7 @@ class MpvEngine(
         if (released || !isInitialized) return
         when (property) {
             "aid", "sid" -> refreshCoalesced.request()
-            "video-params/gamma", "video-params/primaries" -> hdrBadgeCoalesced.request()
+            "video-params/gamma" -> hdrBadgeCoalesced.request()
             "video-codec" -> _state.update { it.copy(videoCodec = value.uppercase().take(12)) }
             "hwdec-current" -> _state.update { it.copy(decoderName = value.ifBlank { "software" }) }
             "audio-codec-name" -> _state.update { it.copy(audioBadge = audioBadgeFor(value)) }
@@ -1222,7 +1221,7 @@ class MpvEngine(
     private fun updateHdrBadge() {
         if (released || !isInitialized) return
         val gamma = MPVLib.getPropertyString("video-params/gamma")?.lowercase().orEmpty()
-        val badge = mpvHdrChip(gamma)
+        val badge = mpvHdrChip(gamma, request.hdrTag)
         _state.update { it.copy(hdrBadge = badge) }
         val signals = EvidenceSignals(containerTransfer = transferOfMpvGamma(gamma))
         if (signals != mpvSignals) {

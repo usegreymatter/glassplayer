@@ -16,5 +16,5 @@ internal fun hdrChipOf(evidence: ContentHdrEvidence, hdrTag: ContentHdrTag = Con
 }
 
 /** MPV chip: libmpv `video-params/gamma` -> evidence -> the one [hdrChipOf] (pq/st2084 -> HDR10, hlg -> HLG, else ""). */
-internal fun mpvHdrChip(gamma: String?): String =
-    hdrChipOf(evidenceOf(EvidenceSignals(containerTransfer = transferOfMpvGamma(gamma))))
+internal fun mpvHdrChip(gamma: String?, hdrTag: ContentHdrTag = ContentHdrTag.UNKNOWN): String =
+    hdrChipOf(evidenceOf(EvidenceSignals(containerTransfer = transferOfMpvGamma(gamma))), hdrTag)

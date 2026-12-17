@@ -224,24 +224,43 @@ class FrameRateMeasureTest {
 
     // ---- PTS meter: seek race (stale pre-seek frame lands after reset) ----
 
-    @Test fun staleFrameAfterResetDoesNotShortenTheDiscardOnForwardSeek() {
-        val meter = PtsFrameRateMeter()
-        for (i in 0 until 100) meter.add(ptsUs(i, 24.0))
-        meter.reset()
-        meter.add(ptsUs(101, 24.0)) // stale pre-seek frame lands after reset and seeds the window
-        val base = 3_600_000_000L
-        for (i in 0 until 48 + 239) assertNull(meter.add(base + ptsUs(i, 24.0)))
-        assertNotNull(meter.add(base + ptsUs(48 + 239, 24.0)))
+    /** Models the playback looper: posted tasks run in order, interleaved with frames fed on the same "thread". */
+    private class FakeLooper {
+        val queue = ArrayDeque<Runnable>()
+        fun post(r: Runnable) { queue.addLast(r) }
+        fun drain() { while (queue.isNotEmpty()) queue.removeFirst().run() }
     }
 
-    @Test fun staleFrameAfterResetDoesNotStallTheMeterOnBackwardSeek() {
+    /** Seek from [fromUs] to [toUs]: one stale frame at the old position is already in flight when the reset is posted. */
+    private fun assertDiscardIsAFull2sAfterSeek(fromUs: Long, toUs: Long) {
         val meter = PtsFrameRateMeter()
-        val old = 3_600_000_000L
-        for (i in 0 until 100) meter.add(old + ptsUs(i, 24.0))
-        meter.reset()
-        meter.add(old + ptsUs(101, 24.0)) // stale frame from the old (later) position
-        for (i in 0 until 48 + 239) assertNull(meter.add(ptsUs(i, 24.0)))
-        assertEquals(24.0f, meter.add(ptsUs(48 + 239, 24.0))!!, 0f)
+        val looper = FakeLooper()
+        for (i in 0 until 100) meter.add(fromUs + ptsUs(i, 24.0))
+        postMeterReset(looper::post, meter)       // main thread: onPositionDiscontinuity(SEEK)
+        meter.add(fromUs + ptsUs(100, 24.0))      // playback thread: stale frame, ordered BEFORE the reset
+        looper.drain()                            // playback thread runs the reset
+        for (i in 0 until 48 + 239) assertNull("frame $i", meter.add(toUs + ptsUs(i, 24.0)))
+        assertEquals(24.0f, meter.add(toUs + ptsUs(48 + 239, 24.0))!!, 0f)
+    }
+
+    @Test fun forwardSeekDiscardsAFull2sFromTheFirstPostResetFrame() =
+        assertDiscardIsAFull2sAfterSeek(0L, 3_600_000_000L)
+
+    @Test fun shortForwardSeekOf400msDiscardsAFull2s() {
+        // 400 ms was below the old 500 ms SEEK_GAP heuristic and was missed.
+        val from = 0L
+        assertDiscardIsAFull2sAfterSeek(from, from + ptsUs(100, 24.0) + 400_000L)
+    }
+
+    @Test fun backwardSeekDiscardsAFull2sFromTheFirstPostResetFrame() =
+        assertDiscardIsAFull2sAfterSeek(3_600_000_000L, 0L)
+
+    @Test fun resetIsDeferredToThePostedThreadNotRunInline() {
+        val meter = PtsFrameRateMeter()
+        val looper = FakeLooper()
+        for (i in 0 until 60) meter.add(ptsUs(i, 24.0))
+        postMeterReset(looper::post, meter)
+        assertEquals(1, looper.queue.size) // nothing reset on the caller's thread
     }
 
     @Test fun backwardSeekWithoutResetReseedsTheDiscard() {
@@ -254,14 +273,39 @@ class FrameRateMeasureTest {
 
     // ---- override replay: the first fps to arrive applies the current override ----
 
-    @Test fun overrideSetBeforeFpsKnownIsAppliedWhenFpsArrives() {
+    @Test fun overrideOnOrOffAppliesWithoutEvidenceButAutoWaits() {
+        for (o in listOf(TitleFrameRateOverride.ON, TitleFrameRateOverride.OFF)) {
+            assertTrue(canApplyFrameRate(o, formatEvidenceReady = false, fps = 23.976f))
+            assertTrue(canApplyFrameRate(o, formatEvidenceReady = true, fps = 23.976f))
+        }
+        assertTrue(!canApplyFrameRate(TitleFrameRateOverride.AUTO, false, 23.976f))
+        assertTrue(canApplyFrameRate(TitleFrameRateOverride.AUTO, true, 23.976f))
+    }
+
+    @Test fun unknownFpsNeverApplies() {
+        for (o in TitleFrameRateOverride.values()) for (ready in listOf(false, true)) {
+            assertTrue(!canApplyFrameRate(o, ready, 0f))
+        }
+    }
+
+    @Test fun overrideSetBeforeFpsAndEvidenceAppliesTheMomentFpsArrives() {
+        // ON chosen first; fps (DefaultDuration) arrives while evidence is not ready: the gate is open, the latch (0f, null) fires.
+        assertTrue(canApplyFrameRate(TitleFrameRateOverride.ON, false, 23.976f))
+        assertTrue(shouldReapplyFrameRate(23.976f, 0f, ContentHdrEvidence.UNKNOWN, null))
+        // once applied it is latched; late evidence or a changed rate re-runs the decision.
         val ev = ContentHdrEvidence.PQ_NO_HDR10PLUS_EVIDENCE_POSSIBLE
-        // setFrameRateOverride resets the latch to (0f, null) while no fps is known; no apply happens yet.
-        assertTrue(shouldReapplyFrameRate(23.976f, 0f, ev, null))
-        // the same rate and evidence once applied is latched ...
         assertTrue(!shouldReapplyFrameRate(23.976f, 23.976f, ev, ev))
-        // ... but late evidence or a changed rate re-runs the decision.
         assertTrue(shouldReapplyFrameRate(23.976f, 23.976f, ContentHdrEvidence.HLG, ev))
         assertTrue(shouldReapplyFrameRate(24f, 23.976f, ev, ev))
+    }
+
+    @Test fun evidenceReadyFlipReplaysAKnownRateExactlyOnce() {
+        // trace B: DefaultDuration (23.976) arrived first; applyFormatSignals then flips ready.
+        assertTrue(shouldReplayOnEvidenceReady(wasReady = false, nowReady = true, detectedFps = 23.976f))
+        assertTrue(!shouldReplayOnEvidenceReady(true, true, 23.976f))   // already ready: no replay
+        assertTrue(!shouldReplayOnEvidenceReady(false, false, 23.976f)) // still not ready
+        assertTrue(!shouldReplayOnEvidenceReady(false, true, 0f))       // no fps yet: the fps arrival applies it
+        // and the replayed call passes the AUTO gate that previously dropped it
+        assertTrue(canApplyFrameRate(TitleFrameRateOverride.AUTO, true, 23.976f))
     }
 }

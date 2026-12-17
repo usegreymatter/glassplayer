@@ -1946,7 +1946,7 @@ fun MinimalGlassOverlay(
             ComposeSubtitles(state = state, liftForHud = hudVisible, isCompactWidth = isCompactWidth)
         }
 
-        PausedFrameOverlay(pauseStage, pauseCaption, state.title, pauseRemaining, if (isTv) tvSafeAreaDp else 0)
+        PausedFrameOverlay(pauseStage, pauseCaption, state.title, pauseRemaining, if (isTv) tvSafeAreaDp else 0, hdrBadge = state.hdrBadge)
 
         // Outer HUD container with optional TV overscan safe-area inset
         Box(

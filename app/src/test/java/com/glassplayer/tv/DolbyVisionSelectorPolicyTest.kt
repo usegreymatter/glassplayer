@@ -38,4 +38,11 @@ class DolbyVisionSelectorPolicyTest {
         assertEquals("", mpvHdrChip(""))
         assertEquals("", mpvHdrChip(null))
     }
+
+    @Test fun mpvChipHonoursTheHub10PlusTag() {
+        assertEquals("HDR10+", mpvHdrChip("pq", ContentHdrTag.HDR10_PLUS))
+        assertEquals("HDR10", mpvHdrChip("pq", ContentHdrTag.UNKNOWN))
+        assertEquals("HLG", mpvHdrChip("hlg", ContentHdrTag.HDR10_PLUS))
+        assertEquals("", mpvHdrChip("bt.1886", ContentHdrTag.HDR10_PLUS))
+    }
 }

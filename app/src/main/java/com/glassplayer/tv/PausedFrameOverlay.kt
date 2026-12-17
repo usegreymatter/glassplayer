@@ -241,7 +241,9 @@ fun PausedFrameOverlay(
     remainingLine: String?,
     insetDp: Int = 0,
     oledDimEnabled: Boolean = false,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    /** The HDR chip ("HDR10", "HDR10+", "HLG", "Dolby Vision"); blank = nothing drawn. */
+    hdrBadge: String = ""
 ) {
     val fade = tween<Float>(FADE_MS, easing = LinearOutSlowInEasing)
     val vignette by animateFloatAsState(vignetteStrengthFor(stage), fade, label = "pauseVignette")
@@ -299,6 +301,10 @@ fun PausedFrameOverlay(
                     Text(title, color = CaptionInk, fontSize = 30.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
                 caption?.episodeLine?.let { Text(it, color = CaptionInk.copy(alpha = 0.78f), fontSize = 16.sp) }
+                // Quiet chip line (start-aligned, so it mirrors under RTL like the title and episode lines).
+                if (hdrBadge.isNotBlank()) {
+                    Text(hdrBadge, color = CaptionInk.copy(alpha = 0.66f), fontSize = 13.sp, fontWeight = FontWeight.Medium, maxLines = 1)
+                }
                 remainingLine?.let {
                     Text(it, color = CaptionInk.copy(alpha = 0.60f), style = TextStyle(fontSize = 14.sp, fontFeatureSettings = "tnum"))
                 }

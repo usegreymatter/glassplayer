@@ -147,7 +147,7 @@ class Media3Engine(
     private val mainHandler = Handler(Looper.getMainLooper())
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
 
-    private var released = false
+    @Volatile private var released = false
     private var fallbackTriggered = false
     private var firstReady = false
     private val engineCreatedElapsedMs = SystemClock.elapsedRealtime()
@@ -179,7 +179,7 @@ class Media3Engine(
     /** Media3 Format.id of the selected video track (= Matroska TrackNumber) and the probed DefaultDurations to match it with. */
     @Volatile private var selectedVideoFormatId: String? = null
     private var probedVideoDurationsNs: Map<Long, Long> = emptyMap()
-    /** Rate from rendered sample PTS spans (never wall-clock); fed on the playback thread, guarded by itself. */
+    /** Rate from rendered sample PTS spans (never wall-clock); add() AND reset() both run on the playback thread. */
     private val ptsMeter = PtsFrameRateMeter()
     private var bitrateFromFormat = false
     private val transferredBytes = java.util.concurrent.atomic.AtomicLong(0L)
@@ -559,7 +559,7 @@ class Media3Engine(
                 bitrateBaseBytes = transferredBytes.get()
                 bitrateBaseMs = maxOf(newPosition.positionMs, player.bufferedPosition)
                 // First 2 s after a seek are discarded and the PTS window restarts.
-                ptsMeter.reset()
+                postMeterReset({ r -> Handler(player.playbackLooper).post(r) }, ptsMeter)
             }
         }
     }
@@ -810,7 +810,7 @@ class Media3Engine(
         detectedFrameRate = normalized
         _state.update { it.copy(videoFrameRate = normalized) }
         val surface = attachedSurface
-        if (!formatEvidenceReady) return
+        if (!canApplyFrameRate(frameRateOverride, formatEvidenceReady, normalized)) return
         // Re-evaluate when the rate OR the evidence changed: a latched rate must not mask late evidence.
         if (surface != null && shouldReapplyFrameRate(normalized, lastAppliedFrameRate, frameRateEvidence, lastAppliedEvidence)) {
             lastAppliedFrameRate = normalized
@@ -850,8 +850,11 @@ class Media3Engine(
                 lumaBitDepth = c.lumaBitDepth
             )
         }
+        val wasReady = formatEvidenceReady
         if (informative || isFinal) formatEvidenceReady = true
         recomputeFrameRateEvidence()
+        // A rate that arrived before the evidence (DefaultDuration, PTS) was only stored: apply it now.
+        if (shouldReplayOnEvidenceReady(wasReady, formatEvidenceReady, detectedFrameRate)) updateVideoFrameRate(detectedFrameRate)
     }
 
     /** Decoder output MediaFormat signals (transfer, HDR10+ info present): PQ/HLG/HDR10+ only, never SDR; main thread. */
@@ -883,7 +886,7 @@ class Media3Engine(
      */
     private fun reevaluateFrameRateForDuration() {
         if (released || appliedWithDuration) return
-        if (attachedSurface == null || detectedFrameRate <= 0f || !formatEvidenceReady) return
+        if (attachedSurface == null || !canApplyFrameRate(frameRateOverride, formatEvidenceReady, detectedFrameRate)) return
         val dur = player.duration
         if (dur == C.TIME_UNSET || dur <= 0L) return
         lastAppliedFrameRate = detectedFrameRate
@@ -910,7 +913,7 @@ class Media3Engine(
         if (released) return
         attachedSurface = surface
         player.setVideoSurface(surface)
-        if (detectedFrameRate > 0f && formatEvidenceReady) {
+        if (canApplyFrameRate(frameRateOverride, formatEvidenceReady, detectedFrameRate)) {
             lastAppliedFrameRate = detectedFrameRate
             applyFrameRateMatch(detectedFrameRate)
         }
