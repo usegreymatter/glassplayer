@@ -50,6 +50,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.TextUnit
@@ -661,6 +662,7 @@ fun HubTitleLogoOrText(
             maxLines = 2,
             overflow = TextOverflow.Ellipsis,
             lineHeight = fallbackLineHeight,
+            textAlign = TextAlign.Start,
             modifier = modifier
         )
     }

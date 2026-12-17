@@ -1090,7 +1090,9 @@ private fun SpatialHeroInfo(
     ) {
         HubTitleLogoOrText(
             title = meta.title,
-            logoUrl = if (meta.logoPath != null) meta.logoUrl("w300") else null,
+            // Text title, not the TMDB logo: stacked logo artwork bakes in its own per-line
+            // alignment (e.g. "YOU CAN SEE" indented over "EVERYTHING"), so one start edge needs text.
+            logoUrl = null,
             maxWidth = 440.dp,
             maxHeight = 88.dp,
             fallbackFontSize = 44.sp,

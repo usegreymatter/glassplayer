@@ -1534,7 +1534,7 @@ private fun HeroSpotlightSection(
     ) {
         HubTitleLogoOrText(
             title = meta.title,
-            logoUrl = if (meta.logoPath != null) meta.logoUrl("w300") else null,
+            logoUrl = null, // text title: one start edge (stacked logo art has baked-in per-line alignment)
             maxWidth = 360.dp,
             maxHeight = 72.dp,
             fallbackFontSize = 34.sp,
