@@ -41,6 +41,7 @@ data class TvProfile(
         const val ENCODING_DTS = 7
         const val ENCODING_DTS_HD = 8
         const val ENCODING_DOLBY_TRUEHD = 14
+        const val ENCODING_DTS_HD_MA = 29 // API 34
         const val ENCODING_E_AC3_JOC = 18
 
         /** Canonical, stable order of passthrough format names. */
@@ -71,7 +72,7 @@ data class TvProfile(
                     ENCODING_AC3 -> "ac3"
                     ENCODING_E_AC3, ENCODING_E_AC3_JOC -> "eac3"
                     ENCODING_DTS -> "dts"
-                    ENCODING_DTS_HD -> "dts-hd"
+                    ENCODING_DTS_HD, ENCODING_DTS_HD_MA -> "dts-hd"
                     ENCODING_DOLBY_TRUEHD -> "truehd"
                     else -> null
                 }
@@ -93,14 +94,42 @@ data class TvProfile(
         @Volatile
         private var listenerRegistered = false
 
-        /** Cached profile, re-read after any display change. Never throws. */
+        @Volatile
+        private var generation = 0
+
+        @Synchronized
+        private fun invalidate() {
+            generation++
+            cached = null
+        }
+
+        /** Cached profile, re-read after any display or audio-route change. Never throws. */
         fun current(context: Context): TvProfile {
             cached?.let { return it }
             registerListenerOnce(context)
+            val gen = generation
             val fresh = read(context)
-            if (fresh.known) cached = fresh
+            if (fresh.known) {
+                synchronized(this) { if (gen == generation) cached = fresh }
+            }
             return fresh
         }
+
+        /** Passthrough formats read fresh from the live audio route (never cached). */
+        fun readAcceptedPassthrough(context: Context): Set<String> =
+            runCatching { readPassthrough(context.applicationContext) }.getOrDefault(emptySet())
+
+        /**
+         * Pure decision: API 33+ direct profiles are authoritative (empty stays empty);
+         * the HDMI EDID/legacy scan is only used below API 33.
+         */
+        fun resolvePassthroughEncodings(
+            sdkInt: Int,
+            directProfileEncodings: Collection<Int>,
+            legacyHdmiEncodings: () -> Collection<Int>
+        ): Set<String> =
+            if (sdkInt >= Build.VERSION_CODES.TIRAMISU) passthroughFormatsFrom(directProfileEncodings)
+            else passthroughFormatsFrom(legacyHdmiEncodings())
 
         @Synchronized
         private fun registerListenerOnce(context: Context) {
@@ -109,10 +138,17 @@ data class TvProfile(
                 val dm = context.applicationContext.getSystemService(Context.DISPLAY_SERVICE) as? DisplayManager
                     ?: return
                 dm.registerDisplayListener(object : DisplayManager.DisplayListener {
-                    override fun onDisplayAdded(displayId: Int) { cached = null }
-                    override fun onDisplayRemoved(displayId: Int) { cached = null }
-                    override fun onDisplayChanged(displayId: Int) { cached = null }
+                    override fun onDisplayAdded(displayId: Int) { invalidate() }
+                    override fun onDisplayRemoved(displayId: Int) { invalidate() }
+                    override fun onDisplayChanged(displayId: Int) { invalidate() }
                 }, Handler(Looper.getMainLooper()))
+                runCatching {
+                    val am = context.applicationContext.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
+                    am?.registerAudioDeviceCallback(object : android.media.AudioDeviceCallback() {
+                        override fun onAudioDevicesAdded(addedDevices: Array<out AudioDeviceInfo>?) { invalidate() }
+                        override fun onAudioDevicesRemoved(removedDevices: Array<out AudioDeviceInfo>?) { invalidate() }
+                    }, Handler(Looper.getMainLooper()))
+                }
                 listenerRegistered = true
             }
         }
@@ -169,21 +205,18 @@ data class TvProfile(
             if (am == null) {
                 emptySet()
             } else {
-                var encodings: List<Int> = emptyList()
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                val direct: List<Int> = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
                     val attrs = AudioAttributes.Builder()
                         .setUsage(AudioAttributes.USAGE_MEDIA)
                         .setContentType(AudioAttributes.CONTENT_TYPE_MOVIE)
                         .build()
-                    encodings = am.getDirectProfilesForAttributes(attrs).map { it.format }
-                }
-                if (passthroughFormatsFrom(encodings).isEmpty()) {
-                    // Pre-API-33 (or empty direct profiles): encodings advertised by HDMI output routes.
-                    encodings = am.getDevices(AudioManager.GET_DEVICES_OUTPUTS)
+                    am.getDirectProfilesForAttributes(attrs).map { it.format }
+                } else emptyList()
+                resolvePassthroughEncodings(Build.VERSION.SDK_INT, direct) {
+                    am.getDevices(AudioManager.GET_DEVICES_OUTPUTS)
                         .filter { isHdmi(it.type) }
                         .flatMap { it.encodings.toList() }
                 }
-                passthroughFormatsFrom(encodings)
             }
         } catch (_: Throwable) {
             emptySet()

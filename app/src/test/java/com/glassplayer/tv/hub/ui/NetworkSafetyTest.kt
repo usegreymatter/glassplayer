@@ -108,6 +108,23 @@ class NetworkSafetyTest {
     }
 
     @Test
+    fun retryIsEdgeTriggered_validatedToValidatedChurnDoesNotFire() {
+        assertTrue(shouldFireRetry(true, 10_000L, -1L, 3_000L, true, previouslyValidated = false))
+        assertFalse(shouldFireRetry(true, 20_000L, 10_000L, 3_000L, true, previouslyValidated = true))
+    }
+
+    @Test
+    fun retryFiresAgainAfterLossThenValidated() {
+        // lost -> wasValidated reset to false -> next validated is a fresh edge (past throttle)
+        assertTrue(shouldFireRetry(true, 20_000L, 10_000L, 3_000L, true, previouslyValidated = false))
+    }
+
+    @Test
+    fun retryEdgeStillThrottled() {
+        assertFalse(shouldFireRetry(true, 11_000L, 10_000L, 3_000L, true, previouslyValidated = false))
+    }
+
+    @Test
     fun retryFiresAtElapsedRealtimeZeroOffsetWithoutPriorRetry() {
         assertTrue(shouldFireRetry(true, 500L, -1L, 3_000L, true))
     }

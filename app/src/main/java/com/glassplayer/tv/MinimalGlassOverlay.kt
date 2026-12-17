@@ -2085,7 +2085,7 @@ fun MinimalGlassOverlay(
                     )
                     Spacer(modifier = Modifier.height(if (isCompactWidth) 6.dp else 10.dp))
                     val hudContext = LocalContext.current
-                    val fpsBadge = formatFrameRateBadge(state.videoFrameRate, TvProfile.currentRefreshHz(hudContext))
+                    val fpsBadge = formatFrameRateBadge(state.videoFrameRate, TvProfile.current(hudContext).currentRefreshHz)
                     val surroundBadge = when {
                         state.audioBadge.contains("ATMOS", ignoreCase = true) -> "Dolby Atmos"
                         state.audioBadge.contains("5.1") || state.audioBadge.contains("7.1") ||

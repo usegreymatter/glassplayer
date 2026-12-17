@@ -77,12 +77,16 @@ class ConnectivityRetry(
     private val mainHandler by lazy { Handler(Looper.getMainLooper()) }
     private var callback: ConnectivityManager.NetworkCallback? = null
     private var lastRetryAtMs = NEVER_RETRIED
+    private var wasValidated = false
 
     @Synchronized
     private fun maybeRetry(validated: Boolean) {
+        if (callback == null) return
+        val was = wasValidated
+        wasValidated = validated
         runCatching {
             val now = SystemClock.elapsedRealtime()
-            if (!shouldFireRetry(validated, now, lastRetryAtMs, MIN_RETRY_INTERVAL_MS, shouldRetry())) return
+            if (!shouldFireRetry(validated, now, lastRetryAtMs, MIN_RETRY_INTERVAL_MS, shouldRetry(), was)) return
             lastRetryAtMs = now
             mainHandler.post { runCatching { retry() } }
         }
@@ -103,6 +107,10 @@ class ConnectivityRetry(
                     maybeRetry(validated)
                 }
 
+                override fun onLost(network: Network) {
+                    maybeRetry(false)
+                }
+
                 override fun onCapabilitiesChanged(network: Network, networkCapabilities: NetworkCapabilities) {
                     maybeRetry(networkCapabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED))
                 }
@@ -116,6 +124,7 @@ class ConnectivityRetry(
     fun stop() {
         val cb = callback ?: return
         callback = null
+        wasValidated = false
         runCatching {
             val cm = appContext.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
             cm?.unregisterNetworkCallback(cb)
@@ -137,8 +146,9 @@ fun shouldFireRetry(
     nowMs: Long,
     lastRetryAtMs: Long,
     minIntervalMs: Long,
-    shouldRetry: Boolean
+    shouldRetry: Boolean,
+    previouslyValidated: Boolean = false
 ): Boolean {
-    if (!validated || !shouldRetry) return false
+    if (!validated || !shouldRetry || previouslyValidated) return false
     return lastRetryAtMs < 0L || nowMs - lastRetryAtMs >= minIntervalMs
 }

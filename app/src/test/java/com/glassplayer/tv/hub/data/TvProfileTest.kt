@@ -87,6 +87,36 @@ class TvProfileTest {
     }
 
     @Test
+    fun dtsHdMaApi34MapsToDtsHd() {
+        assertEquals(listOf("dts-hd"), TvProfile.passthroughFormatsFrom(listOf(TvProfile.ENCODING_DTS_HD_MA)).toList())
+    }
+
+    @Test
+    fun api33Plus_emptyDirectProfilesIsAuthoritative_noEdidFallback() {
+        var legacyCalled = false
+        val r = TvProfile.resolvePassthroughEncodings(33, emptyList()) {
+            legacyCalled = true
+            listOf(TvProfile.ENCODING_AC3, TvProfile.ENCODING_E_AC3)
+        }
+        assertTrue(r.isEmpty())
+        assertFalse(legacyCalled)
+    }
+
+    @Test
+    fun api33Plus_usesDirectProfiles() {
+        val r = TvProfile.resolvePassthroughEncodings(34, listOf(TvProfile.ENCODING_AC3)) { emptyList() }
+        assertEquals(listOf("ac3"), r.toList())
+    }
+
+    @Test
+    fun belowApi33_usesHdmiEdidFormats() {
+        val r = TvProfile.resolvePassthroughEncodings(32, emptyList()) {
+            listOf(TvProfile.ENCODING_E_AC3, TvProfile.ENCODING_AC3)
+        }
+        assertEquals(listOf("ac3", "eac3"), r.toList())
+    }
+
+    @Test
     fun dolbyVisionDecision_unknownDisplayIsNotDv() {
         // displaySupportsDolbyVision(context) = TvProfile.current(context).supportsDolbyVision;
         // a null/unreadable display yields UNKNOWN.
