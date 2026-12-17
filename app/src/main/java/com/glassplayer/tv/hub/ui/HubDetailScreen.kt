@@ -39,6 +39,7 @@ import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil3.compose.AsyncImage
@@ -744,6 +745,12 @@ fun HubDetailScreen(
             // Cast & Director Row (above Similar Titles)
             val castList = state.details?.cast.orEmpty()
             val directorName = state.details?.director?.takeIf { it.isNotBlank() }
+            // While the full TMDB payload is still loading, hold each section's slot with a calm
+            // skeleton (same item key) so the page does not pop in all at once.
+            val detailsPending = state.isLoadingDetails && state.details == null
+            if (detailsPending) {
+                item(key = "cast_row") { DetailSectionSkeleton(title = "Cast", itemWidth = 96.dp, itemHeight = 96.dp, round = true) }
+            }
             if (castList.isNotEmpty() || directorName != null) {
                 item(key = "cast_row") {
                     DetailCastSection(
@@ -758,6 +765,9 @@ fun HubDetailScreen(
             val similarList = (state.details?.recommendations.orEmpty() + state.details?.similar.orEmpty())
                 .distinctBy { it.tmdbId }
                 .take(16)
+            if (detailsPending) {
+                item(key = "similar_row") { DetailSectionSkeleton(title = "More Like This", itemWidth = 142.dp, itemHeight = 212.dp, round = false) }
+            }
             if (similarList.isNotEmpty()) {
                 item(key = "similar_row") {
                     DetailSimilarSection(
@@ -967,5 +977,29 @@ private fun DetailCompactGlassBackButton(
             tint = contentColor,
             modifier = Modifier.size(19.dp)
         )
+    }
+}
+
+/** Non-focusable placeholder row for a Detail section whose data is still loading. */
+@Composable
+private fun DetailSectionSkeleton(title: String, itemWidth: Dp, itemHeight: Dp, round: Boolean) {
+    val palette = hubThemePalette(LocalHubThemeMode.current)
+    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Text(
+            text = title,
+            color = palette.textMuted,
+            fontSize = 18.sp,
+            fontWeight = FontWeight.SemiBold
+        )
+        Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+            repeat(6) {
+                Box(
+                    modifier = Modifier
+                        .size(width = itemWidth, height = itemHeight)
+                        .clip(if (round) CircleShape else RoundedCornerShape(14.dp))
+                        .background(palette.surface.copy(alpha = 0.55f))
+                )
+            }
+        }
     }
 }
