@@ -53,6 +53,18 @@ class MemoryBudgetCacheTest {
     }
 
     @Test
+    fun failedProbeIsNotCachedAndIsRetried() {
+        val calls = AtomicInteger()
+        assertEquals(null, DisplayCapabilities.memoizedMemoryBudget { calls.incrementAndGet(); null })
+        assertEquals(null, DisplayCapabilities.memoizedMemoryBudget { calls.incrementAndGet(); null })
+        assertEquals(2, calls.get())
+        // A later successful probe is cached and ends further probing.
+        assertSame(budget, DisplayCapabilities.memoizedMemoryBudget { calls.incrementAndGet(); budget })
+        assertSame(budget, DisplayCapabilities.memoizedMemoryBudget { calls.incrementAndGet(); null })
+        assertEquals(3, calls.get())
+    }
+
+    @Test
     fun publicEntryPointKeepsSignatureAndGoesThroughCache() {
         val dir = listOf(File("src/main"), File("app/src/main")).first { it.exists() }
         val src = File(dir, "java/com/glassplayer/tv/hub/data/DisplayCapabilities.kt").readText()

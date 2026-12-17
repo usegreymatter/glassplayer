@@ -191,10 +191,13 @@ object DisplayCapabilities {
     @Volatile
     private var cachedMemoryBudget: DeviceMemoryBudget? = null
 
-    /** Computes [compute] at most once per process (double-checked, thread-safe). */
-    internal fun memoizedMemoryBudget(compute: () -> DeviceMemoryBudget): DeviceMemoryBudget =
+    /**
+     * Caches the first non-null result of [compute] for the process (double-checked, thread-safe).
+     * A null result means the probe failed: nothing is cached, so the next call retries.
+     */
+    internal fun memoizedMemoryBudget(compute: () -> DeviceMemoryBudget?): DeviceMemoryBudget? =
         cachedMemoryBudget ?: synchronized(this) {
-            cachedMemoryBudget ?: compute().also { cachedMemoryBudget = it }
+            cachedMemoryBudget ?: compute()?.also { cachedMemoryBudget = it }
         }
 
     internal fun resetMemoryBudgetCacheForTest() {
@@ -206,9 +209,14 @@ object DisplayCapabilities {
      * flag cannot change while the app runs, and callers hit this per prefetch/focus (an IPC each time).
      */
     fun currentMemoryBudget(context: Context): DeviceMemoryBudget =
-        memoizedMemoryBudget { computeCurrentMemoryBudget(context) }
+        memoizedMemoryBudget { computeCurrentMemoryBudget(context) } ?: fallbackMemoryBudget()
 
-    private fun computeCurrentMemoryBudget(context: Context): DeviceMemoryBudget = try {
+    /** Conservative 3 GB budget, returned (never cached) when the RAM probe is unavailable or throws. */
+    private fun fallbackMemoryBudget(): DeviceMemoryBudget =
+        computeMemoryBudgetFromTotalRam(totalRamMb = 3_072L, isLowRamDevice = false)
+
+    /** Returns null when the probe fails so the fallback is not cached. */
+    private fun computeCurrentMemoryBudget(context: Context): DeviceMemoryBudget? = try {
         val am = context.applicationContext.getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager
         val isLowRam = am?.isLowRamDevice == true
         val memInfo = ActivityManager.MemoryInfo()
@@ -222,9 +230,9 @@ object DisplayCapabilities {
                 computeMemoryBudget(maxHeapMb = runtimeMaxMb.coerceAtLeast(128), isLowRamDevice = isLowRam)
             }
         } else {
-            computeMemoryBudgetFromTotalRam(totalRamMb = 3_072L, isLowRamDevice = false)
+            null
         }
     } catch (_: Throwable) {
-        computeMemoryBudgetFromTotalRam(totalRamMb = 3_072L, isLowRamDevice = false)
+        null
     }
 }
