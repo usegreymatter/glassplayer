@@ -6,14 +6,14 @@ plugins {
 
 android {
     namespace = "com.glassplayer.tv"
-    compileSdk = 35
+    compileSdk = 36
 
     defaultConfig {
         applicationId = "com.glassplayer.tv"
         minSdk = 26
         targetSdk = 35
-        versionCode = 103
-        versionName = "8.9.8"
+        versionCode = 104
+        versionName = "8.9.9"
 
         ndk {
             abiFilters += listOf("arm64-v8a", "armeabi-v7a")
@@ -70,7 +70,7 @@ dependencies {
     testImplementation("org.json:json:20240303")
     implementation("dev.jdtech.mpv:libmpv:0.5.1")
 
-    val media3 = "1.5.1"
+    val media3 = "1.10.1"
     implementation("androidx.media3:media3-exoplayer:$media3")
     implementation("androidx.media3:media3-exoplayer-hls:$media3")
     implementation("androidx.media3:media3-exoplayer-dash:$media3")
