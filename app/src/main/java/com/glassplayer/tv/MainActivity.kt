@@ -73,6 +73,7 @@ import com.glassplayer.tv.hub.voice.MediaKind
 import com.glassplayer.tv.hub.voice.VoiceSessionState
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -144,11 +145,20 @@ class MainActivity : ComponentActivity() {
     @Volatile
     private var splashHold = true
 
+    /** True while hub content is composed but its view model is not yet published. */
+    private var hubStartupPending = false
+
+    /** ACTION_MAIN received during that window; replayed once the view model is ready. */
+    private var pendingStarVoiceIntent: Intent? = null
+
+    private val splashHandler = Handler(android.os.Looper.getMainLooper())
+    private val splashSafetyRunnable = Runnable { splashHold = false }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         val splash = installSplashScreen()
         splash.setKeepOnScreenCondition { splashHold }
         // Safety net: never hold the splash if the hub never reports ready.
-        Handler(android.os.Looper.getMainLooper()).postDelayed({ splashHold = false }, 2500L)
+        splashHandler.postDelayed(splashSafetyRunnable, 2500L)
         super.onCreate(savedInstanceState)
         hideSystemUi()
         lifecycle.addObserver(voiceAliasResumeObserver)
@@ -259,29 +269,18 @@ class MainActivity : ComponentActivity() {
         // while GlassPlayer is already in the foreground delivers ACTION_MAIN with null data
         // without calling onStop(). Trigger GlassPlayer's Voice Mic cleanly without tearing down
         // playback or recreating Compose content.
-        if (intent.action == Intent.ACTION_MAIN && intent.data == null && activeHubViewModel != null) {
+        if (intent.action == Intent.ACTION_MAIN && intent.data == null) {
             val vm = activeHubViewModel
-            val route = vm?.currentRoute?.value
-            val nowMs = android.os.SystemClock.elapsedRealtime()
-            val launchedFromHistory = (intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY) != 0
-            if (isActivityStarted &&
-                !launchedFromHistory &&
-                vm != null &&
-                route != HubRoute.Profiles &&
-                vm.voiceState.value == VoiceSessionState.Idle &&
-                (nowMs - lastStarVoiceIntentElapsedMs) >= 600L
-            ) {
-                lastStarVoiceIntentElapsedMs = nowMs
-                window.decorView.post {
-                    val launcher = activeHubVoiceLauncher
-                    if (launcher != null) {
-                        launcher.invoke()
-                    } else {
-                        vm.prepareAndLaunchSystemVoice()
-                    }
-                }
+            if (vm != null) {
+                handleStarVoiceIntent(intent, vm)
+                return
             }
-            return
+            if (hubStartupPending) {
+                // Hub view model is still being built off-thread: replay once it is ready instead of
+                // re-running setContent (which would cancel the build) and losing the voice request.
+                pendingStarVoiceIntent = intent
+                return
+            }
         }
         pendingSourceSwitchHandoff = null
         activeEngine?.let { old ->
@@ -290,6 +289,29 @@ class MainActivity : ComponentActivity() {
         }
         activeEngine = null
         renderIntent(intent)
+    }
+
+    /** ACTION_MAIN (Star button) while the hub is up: trigger the Voice Mic without touching playback. */
+    private fun handleStarVoiceIntent(intent: Intent, vm: HubViewModel) {
+        val route = vm.currentRoute.value
+        val nowMs = android.os.SystemClock.elapsedRealtime()
+        val launchedFromHistory = (intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY) != 0
+        if (isActivityStarted &&
+            !launchedFromHistory &&
+            route != HubRoute.Profiles &&
+            vm.voiceState.value == VoiceSessionState.Idle &&
+            (nowMs - lastStarVoiceIntentElapsedMs) >= 600L
+        ) {
+            lastStarVoiceIntentElapsedMs = nowMs
+            window.decorView.post {
+                val launcher = activeHubVoiceLauncher
+                if (launcher != null) {
+                    launcher.invoke()
+                } else {
+                    vm.prepareAndLaunchSystemVoice()
+                }
+            }
+        }
     }
 
     private fun hideSystemUi() {
@@ -328,6 +350,7 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun renderIntent(intent: Intent?) {
+        hubStartupPending = false
         val isVoiceDeepLink = isVoiceLauncherIntent(intent)
         if (isVoiceDeepLink) {
             pendingVoiceLaunchState.value = true
@@ -458,20 +481,33 @@ class MainActivity : ComponentActivity() {
                     // main thread before the first frame: build it on Default while the splash is held.
                     // If off-thread construction fails for any reason, fall back to the old main-thread build.
                     val hubVmState = produceState<HubViewModel?>(initialValue = null) {
-                        value = try {
-                            withContext(Dispatchers.Default) { HubViewModel(applicationContext) }
+                        hubStartupPending = true
+                        val built = try {
+                            // NonCancellable: a cancelled withContext would drop the finished VM on the floor
+                            // (never closed). Let construction finish, then close it ourselves if we were cancelled.
+                            withContext(Dispatchers.Default + NonCancellable) { HubViewModel(applicationContext) }
                         } catch (e: CancellationException) {
                             throw e
                         } catch (e: Throwable) {
                             android.util.Log.w("GlassPlayerStartup", "Off-thread HubViewModel failed; building on main", e)
                             HubViewModel(applicationContext)
                         }
+                        if (!isActive) {
+                            built.close()
+                            throw CancellationException("HubViewModel build cancelled")
+                        }
+                        value = built
                     }
                     val hubViewModel = hubVmState.value
                     if (hubViewModel != null) {
                     DisposableEffect(hubViewModel) {
                         activeHubViewModel = hubViewModel
+                        hubStartupPending = false
                         splashHold = false
+                        pendingStarVoiceIntent?.let { pending ->
+                            pendingStarVoiceIntent = null
+                            handleStarVoiceIntent(pending, hubViewModel)
+                        }
                         onDispose {
                             if (activeHubViewModel === hubViewModel) activeHubViewModel = null
                             hubViewModel.close()
@@ -1826,6 +1862,8 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onDestroy() {
+        splashHandler.removeCallbacks(splashSafetyRunnable)
+        pendingStarVoiceIntent = null
         activeHubVoiceLauncher = null
         pendingSourceSwitchHandoff = null
         activeEngine?.let { old ->

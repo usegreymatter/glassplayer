@@ -51,7 +51,10 @@ class TmdbDiskCache(
             val f = fileFor(cacheKey)
             val tmp = File(dir, f.name + ".tmp")
             tmp.writeText("${clock()}\n$body", Charsets.UTF_8)
-            if (!tmp.renameTo(f)) { f.delete(); tmp.renameTo(f) }
+            if (!tmp.renameTo(f)) {
+                f.delete()
+                if (!tmp.renameTo(f)) tmp.delete()
+            }
             f.setLastModified(clock())
             trim()
         }

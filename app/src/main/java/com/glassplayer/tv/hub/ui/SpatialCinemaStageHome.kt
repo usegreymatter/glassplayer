@@ -842,6 +842,8 @@ internal fun BoxScope.SpatialCinemaStageHome(
     }
 }
 
+private const val BACKDROP_CROSSFADE_MS = 200L
+
 @Composable
 private fun BoxScope.SpatialStageBackdropLayer(
     hero: MediaItemMeta?,
@@ -867,6 +869,21 @@ private fun BoxScope.SpatialStageBackdropLayer(
     // The previously loaded backdrop stays underneath until the new one has decoded, then the new one
     // fades in over it: no black gap while a not-yet-cached backdrop loads on a tab switch.
     var loadedUrl by remember { mutableStateOf<String?>(null) }
+    // decodedUrl flips when the new image is ready (crossfade starts); loadedUrl (the layer kept
+    // underneath) only follows once the fade has finished, so the old backdrop never drops early.
+    var decodedUrl by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(decodedUrl) {
+        val decoded = decodedUrl ?: return@LaunchedEffect
+        kotlinx.coroutines.delay(BACKDROP_CROSSFADE_MS + 40L)
+        loadedUrl = decoded
+    }
+    LaunchedEffect(debouncedBackdropUrl) {
+        // Hero without a backdrop: clear the retained layer instead of showing a stale one forever.
+        if (debouncedBackdropUrl == null) {
+            decodedUrl = null
+            loadedUrl = null
+        }
+    }
     val previousRequest = rememberOptimizedImageRequest(
         context = context,
         url = loadedUrl,
@@ -881,10 +898,10 @@ private fun BoxScope.SpatialStageBackdropLayer(
         widthDp = 960.dp,
         heightDp = 540.dp,
         highQuality = true,
-        crossfadeMs = 200
+        crossfadeMs = BACKDROP_CROSSFADE_MS.toInt()
     )
     Box(modifier = Modifier.fillMaxSize()) {
-        if (previousRequest != null && loadedUrl != debouncedBackdropUrl) {
+        if (previousRequest != null && debouncedBackdropUrl != null && loadedUrl != debouncedBackdropUrl) {
             AsyncImage(
                 model = previousRequest,
                 contentDescription = null,
@@ -900,7 +917,7 @@ private fun BoxScope.SpatialStageBackdropLayer(
                 contentDescription = hero?.title,
                 contentScale = ContentScale.Crop,
                 alignment = Alignment.TopCenter,
-                onSuccess = { loadedUrl = requestedUrl },
+                onSuccess = { decodedUrl = requestedUrl },
                 modifier = Modifier.fillMaxSize()
             )
         }

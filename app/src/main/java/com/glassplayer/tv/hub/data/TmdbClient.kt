@@ -1039,8 +1039,11 @@ class TmdbClient(
             }
             val parsed = JSONObject(body)
             if (!servedStale) diskCache?.put(cacheKey, body)
-            synchronized(responseCache) {
-                responseCache[cacheKey] = CacheEntry(body, System.currentTimeMillis())
+            // Stale-if-error bodies must not be memoised as fresh: the next call should retry the network.
+            if (!servedStale) {
+                synchronized(responseCache) {
+                    responseCache[cacheKey] = CacheEntry(body, System.currentTimeMillis())
+                }
             }
             newDeferred.complete(body)
             parsed

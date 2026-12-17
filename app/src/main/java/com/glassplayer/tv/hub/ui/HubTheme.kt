@@ -612,8 +612,9 @@ fun prefetchPosters(context: Context, urls: List<String?>, widthDp: Int = 136, h
     val app = context.applicationContext
     val density = app.resources.displayMetrics.density
     val isCompactRam = DisplayCapabilities.currentMemoryBudget(app).isCompact
-    val w = ((widthDp * density).toInt().coerceAtLeast(1) * 3 / 2).coerceIn(1, if (isCompactRam) 360 else 500)
-    val h = ((heightDp * density).toInt().coerceAtLeast(1) * 3 / 2).coerceIn(1, if (isCompactRam) 540 else 750)
+    // Same rounding as rememberOptimizedImageRequest (Dp.roundToPx) so memory-cache keys match.
+    val w = (kotlin.math.round(widthDp * density).toInt().coerceAtLeast(1) * 3 / 2).coerceIn(1, if (isCompactRam) 360 else 500)
+    val h = (kotlin.math.round(heightDp * density).toInt().coerceAtLeast(1) * 3 / 2).coerceIn(1, if (isCompactRam) 540 else 750)
     posterPrefetcher.replace(urls) { url ->
         val request = ImageRequest.Builder(app)
             .data(url)
