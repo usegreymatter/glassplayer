@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -40,6 +41,8 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -313,7 +316,10 @@ internal fun BoxScope.PlayerActiveSheetHost(
             .align(if (isCompactWidth) Alignment.Center else Alignment.CenterEnd)
             .padding(
                 start = if (isCompactWidth) 12.dp else 0.dp,
-                end = if (isCompactWidth) 12.dp else 52.dp
+                end = if (isCompactWidth) 12.dp else 52.dp,
+                // TV: keep the sheet above the bottom HUD buttons (Audio/Settings stay visible and reachable).
+                top = if (isCompactWidth) 0.dp else 24.dp,
+                bottom = if (isCompactWidth) 0.dp else 96.dp
             )
     ) {
         val sheetShape = RoundedCornerShape(24.dp)
@@ -1495,13 +1501,6 @@ private fun PlayerSettingsSheetContent(
     onBumpHud: () -> Unit,
     onCloseSheet: (() -> Unit)? = null
 ) {
-    val quickFixCardShape = RoundedCornerShape(16.dp)
-    val quickFixBorder = Brush.verticalGradient(
-        listOf(
-            accent.copy(alpha = 0.42f),
-            Color.White.copy(alpha = 0.08f)
-        )
-    )
     val quickFixEngineIdx = 0
     val quickFixVersionIdx = 1
     val quickFixAudioIdx = 2
@@ -1525,13 +1524,9 @@ private fun PlayerSettingsSheetContent(
             focusIndex = listFocusIndex
         ) {
             item(key = "settings-quick-fix") {
+                // No outer card: rows sit directly on the sheet surface (no box inside a box).
                 Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(quickFixCardShape)
-                        .background(Color(0x1EFFFFFF))
-                        .border(1.dp, quickFixBorder, quickFixCardShape)
-                        .padding(14.dp),
+                    modifier = Modifier.fillMaxWidth(),
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     Row(
@@ -1785,7 +1780,25 @@ internal fun GlassSheetList(focusIndex: Int, content: LazyListScope.() -> Unit) 
     LaunchedEffect(focusIndex) {
         listState.animateScrollToItem((focusIndex - 2).coerceAtLeast(0))
     }
-    LazyColumn(state = listState, verticalArrangement = Arrangement.spacedBy(8.dp), content = content)
+    val canScrollForward by remember { derivedStateOf { listState.canScrollForward } }
+    Box {
+        LazyColumn(
+            state = listState,
+            contentPadding = PaddingValues(bottom = 16.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+            content = content
+        )
+        // Bottom fade = "more rows below" cue; the last row is never hard-clipped at the sheet edge.
+        if (canScrollForward) {
+            Box(
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .fillMaxWidth()
+                    .height(32.dp)
+                    .background(Brush.verticalGradient(listOf(Color.Transparent, Color(0xE60D1119))))
+            )
+        }
+    }
 }
 
 @Composable
