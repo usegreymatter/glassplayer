@@ -122,3 +122,30 @@ Not compiled or run in the builder session: Bash was limited to simple commands 
 - The phone config page shows "Off", and saving unrelated settings keeps Off.
 - TorBox with the file list temporarily unavailable: the torrent stays in the account.
 - Per-show subtitle language stored as `ara` or `en-US` resolves correctly.
+
+## Round S (v8.9.4, versionCode 98)
+
+Security/privacy round. Not pushed. Items 4-6 were written in a session that could not run git or gradle, so they are uncompiled and untested until the CTO runs gradle.
+
+### What changed
+1. **S1, no URLs in Logcat.** `switchEngine()` no longer logs the full `EngineHandoff`. It logs only fields redacted through `FlightRecorder`'s existing redaction.
+2. **S2, profile PIN.** Changing or removing a PIN, and deleting a PIN-protected profile, need the current PIN (constant-time compare, decision in `ProfilePinPolicy`). Deep links respect the launch profile picker. Kids profiles are unchanged.
+3. **S3, LAN key export.** `/api/export-setup?includeKeys=1` returns keys only after a one-time on-TV confirmation (SecureRandom token, TTL of 2 minutes or less, single use). Without it the export succeeds with no keys. Setup sessions now expire.
+4. **S4, Watch Next per profile.** Provider IDs are `profile:<profileId>:<type>:<tmdbId>` (`WatchNextPlan.providerId`). `syncAllContinueWatching(context, profileId, entries)` is now a full reconcile. It deletes every row the active profile doesn't want (other profiles, legacy `movie:101` ids, stale rows) and publishes the active profile's top 8, even when its history is empty. It runs from `refreshContinueWatchingAndCreds`, so profile switch and delete reconcile. `publishWatchNext` and `removeWatchNext` now take the profile id. Pure logic is in `WatchNextPlan.kt`.
+5. **S5, voice alias guard.** The exported `.VoiceLauncherActivity` alias goes through `VoiceAliasGuard.decide`. It is dropped while the profile picker is showing (route `Profiles` or `showProfilePickerOnLaunch`) and when it repeats within 600 ms. It is deferred when the activity isn't resumed, then honoured in `onResume` only if it is under 3 s old. Cold start goes through the new `voiceAliasLaunchAllowed` gate in `GlassHubNavHost` (visible and picker not showing). The `onNewIntent` ACTION_MAIN Star path is untouched.
+6. **Version.** 8.9.4 / 98.
+
+### Tests
+- New: `WatchNextPlanTest` (id derivation, select/cap, reconcile diff, empty history), `VoiceAliasGuardTest` (foreground, deferred, picker, debounce, TTL).
+- Existing `MinimalistThemeAndLayoutTest` still asserts the legacy two-argument `buildInternalProviderId`, which is kept.
+- Items 1-3 carry their own tests in their commits.
+
+### Master Chief should verify on the emulator
+- Two profiles A and B. Play a title in A to get Continue Watching, then switch to B. A's row disappears from the Google TV Watch Next row. B with empty history shows none. Switching back to A restores A's row.
+- Delete the active profile. The previous profile's rows are gone.
+- Legacy rows from 8.9.3 (`movie:101`) are removed on the first Home refresh.
+- Launch the Voice alias with the profile picker showing: the mic does not open. Launch it from Home in the foreground: the mic opens once. Fire it twice quickly: one capture.
+- The Star button (ACTION_MAIN while in the foreground) still opens the Voice Mic on Home.
+- Logcat during an engine switch shows no `http`/`https` URL or query string.
+- Changing, removing or deleting a PIN-protected profile asks for the current PIN. The wrong PIN is refused.
+- `includeKeys=1` without the TV confirmation exports without keys. Pasting keys from the phone to the TV still works.
