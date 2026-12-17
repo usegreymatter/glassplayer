@@ -318,7 +318,7 @@ class Media3Engine(
                     }
                 }
                 Player.STATE_READY -> {
-                    _state.update { it.copy(isBuffering = false, errorMessage = null, errorCode = null) }
+                    _state.update { it.copy(isBuffering = false, hasEnded = false, errorMessage = null, errorCode = null) }
                     if (!firstReady) {
                         firstReady = true
                         val ttffMs = (SystemClock.elapsedRealtime() - engineCreatedElapsedMs).coerceAtLeast(0L)
@@ -767,7 +767,13 @@ class Media3Engine(
 
     override fun togglePlayPause() {
         if (released) return
-        if (player.playbackState == Player.STATE_ENDED) player.seekTo(0)
+        if (shouldResumePlayAfterEndedSeek(player.playbackState == Player.STATE_ENDED)) {
+            // Replay after the end: seek to 0 and keep playing (toggling would leave playWhenReady=false).
+            player.seekTo(0)
+            player.playWhenReady = true
+            _state.update { it.copy(hasEnded = false, positionSec = 0.0) }
+            return
+        }
         player.playWhenReady = !player.playWhenReady
     }
 
@@ -787,7 +793,7 @@ class Media3Engine(
         val clamped = if (durSec > 0) seconds.coerceIn(0.0, durSec) else seconds.coerceAtLeast(0.0)
         Log.i(TAG, "seek -> ${"%.1f".format(clamped)} s")
         player.seekTo((clamped * 1000).toLong())
-        _state.update { it.copy(positionSec = clamped) }
+        _state.update { it.copy(positionSec = clamped, hasEnded = false) }
     }
 
     override fun selectAudioTrack(trackId: Int) = selectTrack(C.TRACK_TYPE_AUDIO, trackId)

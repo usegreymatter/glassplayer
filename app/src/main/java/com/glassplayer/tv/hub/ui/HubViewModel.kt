@@ -25,6 +25,8 @@ import java.util.concurrent.atomic.AtomicLong
 data class HubPlaybackSession(
     val request: MediaRequest,
     val startPosMs: Long = 0L,
+    /** Resume point from a percent-only (Trakt) entry; applied once the real duration is known. */
+    val resumeFraction: Float? = null,
     val meta: MediaItemMeta? = null,
     val season: Int? = null,
     val episode: Int? = null,
@@ -264,6 +266,11 @@ class HubViewModel(context: Context) {
         openAiKeyRejection.isUsable(keyStore.getCredentials().openAiApiKey)
     private var homeRefreshJob: Job? = null
     private var traktSyncJob: Job? = null
+    // Trakt scrobble state machine + Watch Next change tracking (see PlaybackPolicy.kt)
+    internal var lastScrobbleAction: com.glassplayer.tv.ScrobbleAction? = null
+    internal var lastScrobbleKey: String? = null
+    internal var lastWatchNextPosMs: Long? = null
+    internal var lastProgressEntry: WatchProgressEntry? = null
     private var continueWatchingRefreshJob: Job? = null
     private var heroLogoJob: Job? = null
     private var providerLoadJob: Job? = null
@@ -1084,7 +1091,7 @@ class HubViewModel(context: Context) {
                             val local = watchProgressStore.getEntry(
                                 entry.tmdbId, entry.mediaType, entry.season, entry.episode
                             )
-                            if (local == null || entry.updatedAtMs > local.updatedAtMs) {
+                            if (shouldAcceptTraktEntry(local, entry)) {
                                 watchProgressStore.upsertProgress(entry)
                             }
                         }

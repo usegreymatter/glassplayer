@@ -481,6 +481,8 @@ class MpvEngine(
             val durSec = _state.value.durationSec
             val clamped = if (durSec > 0.0) safeSec.coerceIn(0.0, durSec) else safeSec
             MPVLib.command(arrayOf("seek", clamped.toString(), "absolute+keyframes"))
+            // A successful seek after the end restarts playback; never leave the ended flag stuck.
+            _state.update { if (it.hasEnded) it.copy(hasEnded = false) else it }
         }
     }
 
@@ -1106,6 +1108,8 @@ class MpvEngine(
         when (property) {
             "eof-reached" -> if (value && !released && fileLoadedSuccessfully) {
                 _state.update { it.copy(hasEnded = true, isBuffering = false) }
+            } else if (!value) {
+                _state.update { if (it.hasEnded) it.copy(hasEnded = false) else it }
             }
             "pause" -> _state.update { it.copy(isPaused = value) }
             "paused-for-cache" -> _state.update { it.copy(isBuffering = value) }

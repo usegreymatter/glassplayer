@@ -62,6 +62,7 @@ import com.glassplayer.tv.hub.ui.HubPlaybackSession
 import com.glassplayer.tv.hub.ui.HubRoute
 import com.glassplayer.tv.hub.ui.HubViewModel
 import com.glassplayer.tv.hub.ui.isDedicatedVoiceHardwareKeyCode
+import com.glassplayer.tv.hub.ui.scrobbleLifecycle
 import com.glassplayer.tv.hub.ui.shouldHandleVoiceShortcutKey
 import com.glassplayer.tv.hub.voice.ActiveMovieContext
 import com.glassplayer.tv.hub.voice.MediaKind
@@ -880,7 +881,10 @@ class MainActivity : ComponentActivity() {
         val effectiveNextLabel = nextEpisodeLabel ?: hubSession?.upNextLabel
         val effectivePlayNext: (() -> Unit)? = onPlayNextEpisode?.let { playNext ->
             {
-                onProgressSnapshot?.invoke(engine.getPositionMs(), engine.getDurationMs(), true)
+                val posMs = engine.getPositionMs()
+                val durMs = engine.getDurationMs()
+                // Manual Next mid-episode must not mark it watched; only past the completion threshold.
+                onProgressSnapshot?.invoke(posMs, durMs, nextPressMarksComplete(posMs, durMs, engine.state.value.hasEnded))
                 playNext()
             }
         }
@@ -1118,6 +1122,16 @@ class MainActivity : ComponentActivity() {
             }
         }
 
+        // Percent-only resume (Trakt): convert to ms only now that the real duration is known.
+        var fractionResumeApplied by remember(request) { mutableStateOf(false) }
+        LaunchedEffect(request, uiState.durationSec) {
+            val fraction = hubSession?.resumeFraction ?: return@LaunchedEffect
+            if (fractionResumeApplied || uiState.durationSec <= 10.0) return@LaunchedEffect
+            fractionResumeApplied = true
+            val targetMs = com.glassplayer.tv.hub.data.resumePositionForFraction(fraction, engine.getDurationMs())
+            if (targetMs > 0L) engine.seekAbsolute(targetMs / 1000.0)
+        }
+
         // Periodic watch-progress snapshot every 15s while playing in Hub mode
         LaunchedEffect(engine, hubSession) {
             if (hubSession == null || onProgressSnapshot == null) return@LaunchedEffect
@@ -1125,9 +1139,27 @@ class MainActivity : ComponentActivity() {
                 delay(15_000)
                 val dur = engine.getDurationMs()
                 val pos = engine.getPositionMs()
-                if (dur > 0L && pos > 0L) {
+                if (shouldSaveOnProgressTick(engine.state.value.isPaused, pos, dur)) {
                     onProgressSnapshot(pos, dur, false)
                 }
+            }
+        }
+
+        // Trakt scrobble lifecycle: start/resume, pause, stop on end/exit (never from the 15 s tick).
+        val scrobbleSession by rememberUpdatedState(hubSession)
+        LaunchedEffect(engine, uiState.isPaused, uiState.hasEnded, uiState.videoWidth > 0) {
+            val session = scrobbleSession ?: return@LaunchedEffect
+            val event = when {
+                uiState.hasEnded -> ScrobbleEvent.ENDED
+                uiState.isPaused -> ScrobbleEvent.PAUSED
+                uiState.videoWidth > 0 -> ScrobbleEvent.PLAYING
+                else -> return@LaunchedEffect
+            }
+            activeHubViewModel?.scrobbleLifecycle(session, event, engine.getPositionMs(), engine.getDurationMs())
+        }
+        DisposableEffect(request) {
+            onDispose {
+                scrobbleSession?.let { activeHubViewModel?.scrobbleLifecycle(it, ScrobbleEvent.EXIT, 0L, 0L) }
             }
         }
 

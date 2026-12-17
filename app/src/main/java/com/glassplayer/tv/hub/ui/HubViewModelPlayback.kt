@@ -1560,9 +1560,8 @@ internal suspend fun HubViewModel.resolveAndLaunch(
         triple to delaySec
     }
     val (saved, showTrackPref, tvSupportsDv) = ioTriple
-    val resumeMs = if (saved != null && !saved.isCompleted && saved.positionMs > 15_000L) {
-        saved.positionMs
-    } else 0L
+    val resumePlan = planResume(saved, 15_000L)
+    val resumeMs = resumePlan.startPosMs
 
     val detailSnapshot = _detailState.value
     val cachedNextEp = if (meta.isTv && season != null && episode != null) {
@@ -1618,6 +1617,7 @@ internal suspend fun HubViewModel.resolveAndLaunch(
             externalSubtitles = externalSubs
         ),
         startPosMs = resumeMs,
+        resumeFraction = resumePlan.fraction,
         meta = meta,
         season = season,
         episode = episode,
@@ -1736,7 +1736,7 @@ fun HubViewModel.recordPlaybackProgress(
     val effectivePos = if (ended) durationMs else positionMs
     // Never wipe a saved resume position with 00:00 if the user exited during initial buffering
     // or before the player's resume seek settled.
-    if (!ended && session.startPosMs > 15_000L && effectivePos < 10_000L) {
+    if (!ended && (session.startPosMs > 15_000L || session.resumeFraction != null) && effectivePos < 10_000L) {
         return
     }
     val entry = WatchProgressEntry(
@@ -1757,9 +1757,12 @@ fun HubViewModel.recordPlaybackProgress(
     scope.launch(Dispatchers.IO) {
         if (profileGeneration.get() != gen) return@launch
         watchProgressStore.upsertProgress(entry)
+        lastProgressEntry = entry
         if (entry.isCompleted || ended) {
+            lastWatchNextPosMs = null
             WatchNextPublisher.removeWatchNext(appContext, entry.tmdbId, entry.mediaType)
-        } else {
+        } else if (com.glassplayer.tv.shouldPublishWatchNext(lastWatchNextPosMs, entry.positionMs)) {
+            lastWatchNextPosMs = entry.positionMs
             WatchNextPublisher.publishWatchNext(appContext, entry)
         }
         val cw = watchProgressStore.getContinueWatching()
@@ -1770,12 +1773,46 @@ fun HubViewModel.recordPlaybackProgress(
             _watchedKeys.value = watched
             _homeState.update { it.copy(continueWatching = cw, credentials = creds) }
         }
+    }
+}
+
+/**
+ * Trakt scrobble lifecycle: `start` on play/resume, `pause` on a real pause, `stop` on end/exit
+ * (Trakt marks watched >= 80 % on stop). Driven by player state changes, never by the 15 s tick.
+ * [posMs]/[durMs] <= 0 fall back to the last saved progress entry for this session.
+ */
+internal fun HubViewModel.scrobbleLifecycle(
+    session: HubPlaybackSession,
+    event: com.glassplayer.tv.ScrobbleEvent,
+    posMs: Long,
+    durMs: Long
+) {
+    val meta = session.meta ?: return
+    val key = "${meta.mediaType}:${meta.tmdbId}:${session.season}:${session.episode}"
+    if (lastScrobbleKey != key) {
+        lastScrobbleKey = key
+        lastScrobbleAction = null
+    }
+    val action = com.glassplayer.tv.decideScrobbleAction(event, lastScrobbleAction) ?: return
+    lastScrobbleAction = action
+    val saved = lastProgressEntry?.takeIf { it.tmdbId == meta.tmdbId && it.season == session.season && it.episode == session.episode }
+    val dur = if (durMs > 0L) durMs else saved?.durationMs ?: 0L
+    val pos = if (durMs > 0L) posMs else saved?.positionMs ?: 0L
+    val entry = WatchProgressEntry(
+        tmdbId = meta.tmdbId,
+        imdbId = meta.imdbId,
+        mediaType = meta.mediaType,
+        title = meta.title,
+        season = session.season,
+        episode = session.episode,
+        positionMs = pos,
+        durationMs = dur
+    )
+    val gen = profileGeneration.get()
+    scope.launch(Dispatchers.IO) {
+        val creds = keyStore.getCredentials()
         if (creds.hasTraktAuth && profileGeneration.get() == gen) {
-            watchProgressStore.scrobbleToTrakt(
-                action = if (ended) "stop" else "pause",
-                entry = entry,
-                creds = creds
-            )
+            watchProgressStore.scrobbleToTrakt(action = action.wire, entry = entry, creds = creds)
         }
     }
 }

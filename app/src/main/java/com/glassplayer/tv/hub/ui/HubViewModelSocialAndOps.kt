@@ -569,11 +569,7 @@ private suspend fun HubViewModel.buildCloudPlaybackSession(
     val savedEntry = withContext(Dispatchers.IO) {
         watchProgressStore.getEntry(matchedMeta.tmdbId, matchedMeta.mediaType, season, episode)
     }
-    val startPosMs = if (savedEntry != null && !savedEntry.isCompleted && savedEntry.positionMs > 5_000L) {
-        savedEntry.positionMs
-    } else {
-        0L
-    }
+    val resumePlan = planResume(savedEntry, 5_000L)
     val displayTitle = if (matchedMeta.isTv && season != null && episode != null) {
         "${matchedMeta.title} · S${season.toString().padStart(2, '0')}E${episode.toString().padStart(2, '0')}"
     } else {
@@ -587,7 +583,8 @@ private suspend fun HubViewModel.buildCloudPlaybackSession(
         meta = matchedMeta,
         season = season,
         episode = episode,
-        startPosMs = startPosMs
+        startPosMs = resumePlan.startPosMs,
+        resumeFraction = resumePlan.fraction
     )
 }
 
@@ -1109,7 +1106,7 @@ internal suspend fun HubViewModel.syncTraktNowImpl() {
                     entry.season,
                     entry.episode
                 )
-                if (existing == null || entry.progressPercent > existing.progressPercent) {
+                if (shouldAcceptTraktEntry(existing, entry)) {
                     watchProgressStore.upsertProgress(entry)
                     mergedProgress++
                 }

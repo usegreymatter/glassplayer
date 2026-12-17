@@ -199,8 +199,10 @@ class TraktClient(
             val item = arr.optJSONObject(i) ?: continue
             val type = item.optString("type")
             val progress = item.optDouble("progress", 0.0)
-            val syntheticDuration = 100_000L
+            // Percent-only: Trakt has no real duration (see TraktProgress.kt). Never fabricate `now`.
+            val syntheticDuration = TRAKT_PERCENT_ONLY_DURATION_MS
             val syntheticPos = ((progress / 100.0) * syntheticDuration).toLong()
+            val pausedAtMs = parseTraktPausedAtMs(item.optString("paused_at")) ?: 0L
             if (type == "movie") {
                 val movie = item.optJSONObject("movie") ?: continue
                 val ids = movie.optJSONObject("ids") ?: continue
@@ -213,7 +215,7 @@ class TraktClient(
                     title = movie.optString("title", "Movie"),
                     positionMs = syntheticPos,
                     durationMs = syntheticDuration,
-                    updatedAtMs = System.currentTimeMillis()
+                    updatedAtMs = pausedAtMs
                 )
             } else if (type == "episode") {
                 val show = item.optJSONObject("show") ?: continue
@@ -231,7 +233,7 @@ class TraktClient(
                     episodeTitle = ep.optString("title").takeIf { it.isNotBlank() && it != "null" },
                     positionMs = syntheticPos,
                     durationMs = syntheticDuration,
-                    updatedAtMs = System.currentTimeMillis()
+                    updatedAtMs = pausedAtMs
                 )
             }
         }
