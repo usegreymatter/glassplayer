@@ -1,8 +1,8 @@
 # GlassPlayer v8.9.0 audit fixes — summary (packet v890-r1)
 
 Branch hermes/v8.9.0-audit-fixes (base origin/main 2f956ae, v8.8.4). Local commits only; not pushed.
-Status: **BLOCKED at review gate (r1e)** — gradle green (445 tests debug and release, 0 fail, assembleRelease OK). Codex re-review after the 1 fix round: R1 FIXED, R3 FIXED, R2 OPEN (MAJOR: "play it a touch louder" still reaches title lookup; word-list guard), R4 OPEN (MAJOR: external Google speech result has no saved playbackId, can route an old utterance onto new playback), Regression A OPEN (MAJOR: Smart Brain request in searchJob survives a new capture and can start playback before the newer transcript), MINOR: exact titles that are control words (e.g. "Play Mute") rejected during playback. Not pushed. Do not push/merge until resolved or accepted by Yousef.
-Builder: Claude (Sonnet). Reviewer: Codex (OpenAI). Tests: 329 baseline -> 445 (debug and release), 0 failures. On-TV checks still needed (engine switch, voice during playback, Next Episode timeout).
+Status: **v8.9.0 READY — all emulator gates pass; review residuals in v8.9.1 backlog**. Not pushed.
+Builder: Claude (Sonnet). Reviewer: Codex (OpenAI). Tests: 329 baseline -> 464 (debug and release, 0 failures); testDebugUnitTest testReleaseUnitTest assembleRelease green. Real-TV checks still needed (see "Emulator proof").
 
 ## Per-item status (implemented + unit-tested)
 - 1a MPV teardown: destroy/detach outside mpvLock, idempotent release (NativeTeardown.kt). removeObserver also moved outside the lock (bytecode showed it would still deadlock).
@@ -49,10 +49,59 @@ Needs on-TV check: Wi-Fi drop reconnect (same-URL retry), voice during playback,
 r1d: MPV switch ANR (F2) — mpv callbacks now only enqueue to NativeEventWorker; getPositionMs is lock/JNI-free. Not compiled or tested by builder; needs on-TV engine-switch check.
 
 ## r1e: R1 and R3 fixed; R2, R4 and 1 new MAJOR still open after the review cap (gradle green, 445 tests)
-- v8.9.1 BACKLOG: replace the control-phrase word list with an intent-first path (R2); save playbackId before launching the Google speech activity and compare on return (R4); supersede the searchJob Smart Brain request on a new capture (Regression A); exact-title-is-control-word during playback (MINOR).
+- Open items moved to "v8.9.1 backlog"; the new MAJOR (Regression A) is addressed in r1f.
 - R1: cloud-fallback and prefetched Next Episode branches pass the deadline to resolveAndLaunch; the subtitle wait is capped by 1.5 s and by what is left of the deadline (a subtitle already downloaded is still used).
 - R2: whole-utterance control phrases get a hint and no title lookup, in the parser and in VoiceSessionController; the parse-failure fallback auto-plays only a title that matches the request.
 - R3: "recommend"/"suggest" are stripped like other search verbs; an empty filtered discovery no longer goes to Smart Brain.
 - R4: Next Episode and any replacement playback cancel searchJob; in-player lookups and Smart Brain answers are dropped if playbackId changed.
 - Changed expectation: SecondReviewFindingsTest "play it louder" now parses as UnsupportedInPlayer (was PlayTitle); its no-open checks are kept.
 - Limits: control phrases are an English word list; a title made only of those words (e.g. "Pause") cannot be started by voice; other wording during playback still relies on Smart Brain. ViewModel wiring is covered by source assertions only.
+
+## r1f (packet v890-r1f): committed; gradle green (464 tests), emulator gates pass
+Review: 1 fix round + 1 re-review left 0 BLOCKER / 2 MAJOR / 1 MINOR; accepted into v8.9.1 backlog by Master Chief on the emulator proof below.
+1. MPV stream options are `MPV_STREAM_LAVF_OPTIONS`; `reconnect_at_eof` removed.
+2. New MpvLifecycle.kt: one serial owner thread for native lifecycle calls, with a 5 s stall watchdog (`mpv_lifecycle_stall`).
+3. MpvEngine create, attach, detach, recover, surface size, external audio and destroy run on that owner. `mpvLock` is not held across native calls in them.
+4. A new voice capture (including the TV retry path) cancels `searchJob` and clears the search spinner. This also cancels a typed search or browse load still in flight.
+5. Tests: MpvLifecycleTest.kt (new) and 2 added to ThirdReviewFindingsTest.kt.
+Beyond the design: `released` checks on the unlocked main-thread setters; init re-reads surface and audio delay changed while it ran; init is skipped if the surface is already gone.
+Check on the emulator: surface detach is now asynchronous, so `surfaceDestroyed` can return before mpv has let go of the surface (watch for EGL errors on exit and engine switch); a stalled native call is reported, not interrupted, and later MPV work queues behind it.
+
+## v8.9.1 backlog
+r1f (accepted open):
+- MAJOR: surface recreation with the same Surface object; reconcile compares identity only, so a stale native attachment can stay (MpvEngine.kt ~339-434). Needs a surface generation counter.
+- MAJOR: external-audio selection check-to-command race; a newer selection can land between the check and audio-add, and label/URL are republished unconditionally. Needs serialised selection with stale-completion invalidation.
+- MINOR: a late init audio-delay write can overwrite a newer live adjustment.
+- Remaining main-thread native setters in MpvEngine: seek, pause, speed, track select, delays, sub add/clear, language preference, setProp settings. Startup external-audio replay on the event worker. Stale search results visible after voice cancel.
+
+r1d (4 startup-race MAJORs + 1 MINOR):
+- M1: FILE_LOADED queued/resume seek can land after a newer user seek (epoch check and command not atomic; MpvEngine.kt:416,919,928).
+- M2: startup external-audio replay `audio-add select` started before a user track choice can still win when the remote open finishes (MpvEngine.kt:431,962).
+- M3: one shared trackChoiceEpoch, so a subtitle choice during startup skips the external audio restore (MpvEngine.kt:502,897,962). Fix: separate audio and subtitle epochs.
+- M4: queued FILE_LOADED handler clears isBuffering after a newer paused-for-cache=true (MpvEngine.kt:869,912,1039).
+- m1 (MINOR): HDR badge publish not covered by refreshSeq.
+- Note: replay downgrade uses sub-add flag "auto", not "cached"; mpv "cached" may still select. Check against the mpv manual.
+
+r1e:
+- R2 (MAJOR): "play it a touch louder" still reaches title lookup; replace the control-phrase word list with an intent-first path.
+- R4 (MAJOR): the external Google speech result has no saved playbackId; save it before launching and compare on return.
+- MINOR: exact titles that are control words (e.g. "Play Mute") are rejected during playback.
+
+r1b MINORs: gate hubVmForFlows on hubSession != null so external playback never reads outgoing Hub state (transient first-frame only); guard test is regex-level; franchise list hand-written; genre discovery needs a TMDB key; transcription retry on 429/502/503 inside the 10 s deadline; files over 500 lines (HubViewModelPlayback.kt, AllDebridClient.kt); ViewModel wiring has no JVM test (no Robolectric).
+
+## Emulator proof (Master Chief, 2026-12-17, Android 14 Google TV emulator, r1f working tree)
+All 13 gates PASS (versionCode 94, versionName 8.9.0). G6 was ANR + killed on v8.8.4 and every earlier v8.9.0 build.
+| Gate | Result |
+|---|---|
+| G6 engine swap | 20/20 switches, 0 ANR, alive, 53 s |
+| G11 Home -> external link | 0 crashes |
+| G3 monkey | 10,000 random presses, 0 crash, 0 ANR |
+| G7 screen-on | only while playing (home 0, player 1, after exit 0) |
+| G8 voice link | voice link gone, detail link OK |
+| G2 cold start | median 166 ms (max 206 ms) |
+| G4 Home jank | 1.88% p99 38 ms (baseline 6.4% / 53 ms) |
+| G5 memory | +1 MB over 10 cycles |
+| G9 H.264 | plays |
+| G1 first run | PASS |
+
+Needs real-TV check: HDR10+/DV, refresh-rate switching, real debrid streams, AllDebrid v4.1, voice on Google TV Streamer.
