@@ -1,107 +1,131 @@
 package com.glassplayer.tv
 
 import androidx.media3.common.C
-import androidx.media3.common.Format
 
 /**
  * What we positively KNOW about the pixels the display will receive. Anything we merely guessed is [UNKNOWN];
- * a missing/absent colour description is never SDR.
+ * a missing/unspecified colour description is never SDR. Verdicts are produced ONLY by [evidenceOf].
  */
 enum class ContentHdrEvidence {
-    /** Explicit colour info (container or decoder output) says a non-PQ, non-HLG transfer. */
+    /** An explicit colour description (container or bitstream) says a non-PQ, non-HLG transfer. */
     SDR_CONFIRMED,
     HLG,
 
     /** Dolby Vision decoded natively (display sees DV). */
     DV,
 
-    /** PQ transfer (HDR10, or DV via its HDR10 base) that has NOT been bitstream-scanned: HDR10+ is possible. */
+    /** PQ transfer (HDR10, or DV via its HDR10 base) that has NOT been fully bitstream-scanned: HDR10+ is possible. */
     PQ_NO_HDR10PLUS_EVIDENCE_POSSIBLE,
 
     /** PQ and the HEVC bitstream scan (or decoder output) positively saw HDR10+ dynamic metadata. */
     PQ_HDR10PLUS_PRESENT,
 
-    /** PQ and the HEVC bitstream scan completed (SPS read, >= 48 AUs / 2 s) without any HDR10+ SEI. */
+    /** PQ and the HEVC bitstream scan COMPLETED (>= [HevcStreamScanner.MIN_ACCESS_UNITS] consecutive AUs) without any HDR10+ SEI. */
     PQ_HDR10PLUS_ABSENT,
 
-    /** No explicit colour evidence yet. */
+    /** No explicit colour evidence. */
     UNKNOWN
 }
 
-/** Evidence from a Media3 colour transfer; null / [Format.NO_VALUE] (colour info absent or unspecified) = UNKNOWN. */
-fun evidenceFromColorTransfer(transfer: Int?): ContentHdrEvidence = when (transfer) {
-    null, Format.NO_VALUE -> ContentHdrEvidence.UNKNOWN
-    C.COLOR_TRANSFER_ST2084 -> ContentHdrEvidence.PQ_NO_HDR10PLUS_EVIDENCE_POSSIBLE
-    C.COLOR_TRANSFER_HLG -> ContentHdrEvidence.HLG
-    else -> ContentHdrEvidence.SDR_CONFIRMED
+/** What one source says about the transfer function. Raw signal, never a verdict. */
+enum class Transfer {
+    /** An explicit non-PQ, non-HLG transfer was signalled. */
+    SDR_EXPLICIT,
+    PQ,
+    HLG,
+
+    /** The source carries a transfer field but it says "unspecified" / unknown / default. */
+    UNSPECIFIED,
+
+    /** The source carries no colour description (or could not be read). */
+    ABSENT
 }
 
-/** Evidence from libmpv `video-params/gamma`; empty/"auto"/unrecognised = UNKNOWN (never assume SDR). */
-fun evidenceFromMpvGamma(gamma: String?): ContentHdrEvidence {
-    val g = gamma?.trim()?.lowercase().orEmpty()
+/** HDR10+ (ST 2094-40) SEI observation. [SCANNED_NONE] says nothing else; the AU count lives in [EvidenceSignals.scanAuCount]. */
+enum class Hdr10PlusSei { SEEN, SCANNED_NONE, NOT_SCANNED }
+
+enum class ScanOutcome { COMPLETE, TIMEOUT, ERROR, SKIPPED }
+
+/** All raw inputs of the evidence verdict. */
+data class EvidenceSignals(
+    val containerTransfer: Transfer = Transfer.ABSENT,
+    val bitstreamTransfer: Transfer = Transfer.ABSENT,
+    val decoderTransfer: Transfer = Transfer.ABSENT,
+    val hdr10Plus: Hdr10PlusSei = Hdr10PlusSei.NOT_SCANNED,
+    val scan: ScanOutcome = ScanOutcome.SKIPPED,
+    val scanAuCount: Int = 0,
+    val nativeDv: Boolean = false
+)
+
+/**
+ * THE only place a [ContentHdrEvidence] verdict is constructed. Total over [EvidenceSignals].
+ * - native DV -> DV; an HDR10+ SEI sighting is sticky and wins over everything else.
+ * - Decoder output is never positive evidence for SDR (codecs default "unspecified" to SDR_VIDEO); it may only add PQ/HLG.
+ * - SDR_CONFIRMED needs an explicit SDR from the container or the bitstream and no PQ/HLG anywhere; conflicts -> UNKNOWN.
+ * - PQ is ABSENT only after a COMPLETE scan of >= [HevcStreamScanner.MIN_ACCESS_UNITS] AUs that saw no SEI; otherwise "possible".
+ */
+fun evidenceOf(s: EvidenceSignals): ContentHdrEvidence {
+    if (s.nativeDv) return ContentHdrEvidence.DV
+    if (s.hdr10Plus == Hdr10PlusSei.SEEN) return ContentHdrEvidence.PQ_HDR10PLUS_PRESENT
+    val all = listOf(s.containerTransfer, s.bitstreamTransfer, s.decoderTransfer)
+    val pq = Transfer.PQ in all
+    val hlg = Transfer.HLG in all
+    val sdr = s.containerTransfer == Transfer.SDR_EXPLICIT || s.bitstreamTransfer == Transfer.SDR_EXPLICIT
     return when {
-        g.isEmpty() || g == "auto" -> ContentHdrEvidence.UNKNOWN
-        g.contains("pq") || g.contains("st2084") -> ContentHdrEvidence.PQ_NO_HDR10PLUS_EVIDENCE_POSSIBLE
-        g.contains("hlg") -> ContentHdrEvidence.HLG
-        g in MPV_SDR_GAMMAS -> ContentHdrEvidence.SDR_CONFIRMED
+        (pq && (hlg || sdr)) || (hlg && sdr) -> ContentHdrEvidence.UNKNOWN
+        pq ->
+            if (s.scan == ScanOutcome.COMPLETE && s.hdr10Plus == Hdr10PlusSei.SCANNED_NONE &&
+                s.scanAuCount >= HevcStreamScanner.MIN_ACCESS_UNITS
+            ) ContentHdrEvidence.PQ_HDR10PLUS_ABSENT else ContentHdrEvidence.PQ_NO_HDR10PLUS_EVIDENCE_POSSIBLE
+        hlg -> ContentHdrEvidence.HLG
+        sdr -> ContentHdrEvidence.SDR_CONFIRMED
         else -> ContentHdrEvidence.UNKNOWN
     }
 }
 
-/** Evidence from a finished [HevcStreamScanner] result; no result (timeout / failure) = UNKNOWN. HDR10+ SEI always wins. */
-fun evidenceFromScan(result: HevcScanResult?): ContentHdrEvidence = when {
-    result == null -> ContentHdrEvidence.UNKNOWN
-    result.hdr10Plus -> ContentHdrEvidence.PQ_HDR10PLUS_PRESENT
-    else -> when (result.transfer) {
-        HevcTransfer.SDR -> ContentHdrEvidence.SDR_CONFIRMED
-        HevcTransfer.HLG -> ContentHdrEvidence.HLG
-        HevcTransfer.PQ -> ContentHdrEvidence.PQ_HDR10PLUS_ABSENT
-        HevcTransfer.UNKNOWN -> ContentHdrEvidence.UNKNOWN
+// ---- source adapters: raw ints/strings -> Transfer (no verdicts) ---------------------------------------------
+
+/** Media3 `C.COLOR_TRANSFER_*`; null (no colorInfo) = ABSENT, [C.COLOR_TRANSFER_SDR]/SRGB/GAMMA_2_2 explicit SDR, everything else UNSPECIFIED. */
+fun transferOfMedia3(transfer: Int?): Transfer = when (transfer) {
+    null -> Transfer.ABSENT
+    C.COLOR_TRANSFER_ST2084 -> Transfer.PQ
+    C.COLOR_TRANSFER_HLG -> Transfer.HLG
+    C.COLOR_TRANSFER_SDR, C.COLOR_TRANSFER_SRGB, C.COLOR_TRANSFER_GAMMA_2_2 -> Transfer.SDR_EXPLICIT
+    else -> Transfer.UNSPECIFIED
+}
+
+/** MediaCodec output `KEY_COLOR_TRANSFER` (3 = SDR_VIDEO is the codec default and carries no information); missing key = ABSENT. */
+fun transferOfDecoderOutput(colorTransfer: Int?): Transfer = when (colorTransfer) {
+    null -> Transfer.ABSENT
+    6 -> Transfer.PQ
+    7 -> Transfer.HLG
+    else -> Transfer.UNSPECIFIED
+}
+
+/** libmpv `video-params/gamma`; only an explicit gamma name is SDR_EXPLICIT, empty/"auto"/unknown = UNSPECIFIED. */
+fun transferOfMpvGamma(gamma: String?): Transfer {
+    val g = gamma?.trim()?.lowercase().orEmpty()
+    return when {
+        g.contains("pq") || g.contains("st2084") -> Transfer.PQ
+        g.contains("hlg") -> Transfer.HLG
+        g in MPV_SDR_GAMMAS -> Transfer.SDR_EXPLICIT
+        else -> Transfer.UNSPECIFIED
     }
 }
 
-/**
- * Evidence from the decoder's output MediaFormat (KEY_COLOR_TRANSFER, KEY_HDR10_PLUS_INFO present).
- * HDR10+ info present is positive; a PQ transfer alone cannot prove absence, so it stays unscanned PQ.
- */
-fun evidenceFromDecoderOutput(colorTransfer: Int?, hdr10PlusInfoPresent: Boolean): ContentHdrEvidence =
-    if (hdr10PlusInfoPresent) ContentHdrEvidence.PQ_HDR10PLUS_PRESENT else evidenceFromColorTransfer(colorTransfer)
-
-/**
- * The one combine rule. Precedence: container colorInfo > bitstream scan > decoder output.
- * - Native DV stays DV.
- * - A positive HDR10+ sighting (scan or decoder output) wins over any non-DV container verdict:
- *   it can only block ALWAYS, never lift it (fail closed).
- * - Otherwise a container SDR/HLG verdict stands.
- * - Container PQ is "unscanned PQ" until the scan reports PRESENT/ABSENT.
- * - Container UNKNOWN takes the scan, then the decoder output, else stays UNKNOWN.
- * [scan] / [decoderOut] are null when that source never reported (timeout, non-HEVC, no scanner).
- */
-fun combineHdrEvidence(
-    container: ContentHdrEvidence,
-    scan: ContentHdrEvidence?,
-    decoderOut: ContentHdrEvidence?
-): ContentHdrEvidence {
-    if (container == ContentHdrEvidence.DV) return container
-    if (scan == ContentHdrEvidence.PQ_HDR10PLUS_PRESENT || decoderOut == ContentHdrEvidence.PQ_HDR10PLUS_PRESENT) {
-        return ContentHdrEvidence.PQ_HDR10PLUS_PRESENT
-    }
-    return when (container) {
-        ContentHdrEvidence.PQ_NO_HDR10PLUS_EVIDENCE_POSSIBLE ->
-            if (scan == ContentHdrEvidence.PQ_HDR10PLUS_ABSENT) ContentHdrEvidence.PQ_HDR10PLUS_ABSENT else container
-        ContentHdrEvidence.UNKNOWN -> when {
-            scan != null && scan != ContentHdrEvidence.UNKNOWN -> scan
-            decoderOut != null && decoderOut != ContentHdrEvidence.UNKNOWN -> decoderOut
-            else -> ContentHdrEvidence.UNKNOWN
-        }
-        else -> container
-    }
+/** HEVC SPS VUI transfer_characteristics; null (no VUI / colour description / parse failure) = ABSENT. Primaries never imply SDR. */
+fun transferOfSpsCode(code: Int?): Transfer = when (code) {
+    null -> Transfer.ABSENT
+    1, 6, 14, 15 -> Transfer.SDR_EXPLICIT
+    16 -> Transfer.PQ
+    18 -> Transfer.HLG
+    else -> Transfer.UNSPECIFIED
 }
 
 /** True for HEVC elementary streams: plain HEVC, or Dolby Vision profiles whose base layer is HEVC (dvhe/dvh1). */
 fun isHevcBitstream(sampleMimeType: String?, codecs: String?): Boolean =
     sampleMimeType == "video/hevc" ||
-        (sampleMimeType == "video/dolby-vision" && codecs?.startsWith("dvh") == true)
+        (sampleMimeType == "video/dolby-vision" && codecs?.trim()?.lowercase()?.startsWith("dvh") == true)
 
 /**
  * Whether the bitstream scan can change the verdict: HEVC with unknown colour (it may reveal SDR/PQ), or
@@ -118,4 +142,4 @@ fun hevcScanNeeded(
     else -> false
 }
 
-private val MPV_SDR_GAMMAS = setOf("bt.1886", "srgb", "gamma1.8", "gamma2.0", "gamma2.2", "gamma2.4", "gamma2.6", "gamma2.8", "prophoto", "linear")
+private val MPV_SDR_GAMMAS = setOf("bt.1886", "srgb", "gamma1.8", "gamma2.0", "gamma2.2", "gamma2.4", "gamma2.6", "gamma2.8", "prophoto")

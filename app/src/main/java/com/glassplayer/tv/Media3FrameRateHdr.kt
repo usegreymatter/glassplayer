@@ -7,12 +7,12 @@ import androidx.media3.common.MimeTypes
 import androidx.media3.common.util.UnstableApi
 
 /**
- * Evidence about the pixels the display will receive for a selected video [format].
- * DV via its HDR10 base is PQ; native DV is DV; otherwise only explicit colour info counts
- * (absent colour info = UNKNOWN, never SDR).
+ * Raw container-side signals for a selected video [format] (only `containerTransfer` / `nativeDv` are set; no verdict).
+ * DV via its HDR10 base reads as a PQ transfer; native DV sets `nativeDv`; otherwise only the explicit colour info counts
+ * (absent colour info = ABSENT, unspecified = UNSPECIFIED, never SDR).
  */
 @OptIn(UnstableApi::class)
-internal fun frameRateEvidenceOf(context: Context, format: Format): ContentHdrEvidence {
+internal fun containerSignalsOf(context: Context, format: Format): EvidenceSignals {
     if (format.sampleMimeType == MimeTypes.VIDEO_DOLBY_VISION) {
         val decision = dolbyVisionDecision(
             format.sampleMimeType,
@@ -20,8 +20,8 @@ internal fun frameRateEvidenceOf(context: Context, format: Format): ContentHdrEv
             displayDv = { displaySupportsDolbyVision(context) },
             decoders = MediaCodecDecoderCapability
         )
-        return if (decision == DvDecision.PLAY_BASE_LAYER) ContentHdrEvidence.PQ_NO_HDR10PLUS_EVIDENCE_POSSIBLE
-        else ContentHdrEvidence.DV
+        return if (decision == DvDecision.PLAY_BASE_LAYER) EvidenceSignals(containerTransfer = Transfer.PQ)
+        else EvidenceSignals(nativeDv = true)
     }
-    return evidenceFromColorTransfer(format.colorInfo?.colorTransfer)
+    return EvidenceSignals(containerTransfer = transferOfMedia3(format.colorInfo?.colorTransfer))
 }

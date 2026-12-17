@@ -79,7 +79,8 @@ class MpvEngine(
     @Volatile private var detectedFrameRate: Float = 0f
     @Volatile private var lastAppliedFps: Float = 0f
     /** From libmpv video-params/gamma; UNKNOWN until reported (never assumed SDR). */
-    @Volatile private var mpvEvidence: ContentHdrEvidence = ContentHdrEvidence.UNKNOWN
+    /** Latest raw colour signal from libmpv; the verdict is always [evidenceOf] of it. */
+    @Volatile private var mpvSignals = EvidenceSignals()
     @Volatile private var lastAppliedEvidence: ContentHdrEvidence? = null
     @Volatile private var allAudio: List<MediaTrack> = emptyList()
     @Volatile private var allSubs: List<MediaTrack> = emptyList()
@@ -1169,7 +1170,7 @@ class MpvEngine(
 
     private fun applyCinemaFrameRate(fps: Float) {
         if (!prefs.autoFrameRateMatch) return
-        val evidence = mpvEvidence
+        val evidence = evidenceOf(mpvSignals)
         // Re-evaluate when the rate OR the evidence changed (late gamma must not be masked by the latch).
         if (kotlin.math.abs(fps - lastAppliedFps) < 0.005f && evidence == lastAppliedEvidence) return
         if (currentSurface == null) return
@@ -1207,9 +1208,9 @@ class MpvEngine(
         val primaries = MPVLib.getPropertyString("video-params/primaries")?.lowercase().orEmpty()
         val badge = mpvHdrBadge(gamma, primaries, hdrOutputActive = false)
         _state.update { it.copy(hdrBadge = badge) }
-        val evidence = evidenceFromMpvGamma(gamma)
-        if (evidence != mpvEvidence) {
-            mpvEvidence = evidence
+        val signals = EvidenceSignals(containerTransfer = transferOfMpvGamma(gamma))
+        if (signals != mpvSignals) {
+            mpvSignals = signals
             val fps = detectedFrameRate
             if (fps > 0f) mainScope.launch { applyCinemaFrameRate(fps) }
         }

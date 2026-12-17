@@ -72,7 +72,8 @@ internal object HevcTestStreams {
         interRps: Boolean = false,
         longTerm: Boolean = false,
         aspect255: Boolean = false,
-        maxSubLayersMinus1: Int = 0
+        maxSubLayersMinus1: Int = 0,
+        primaries: Int = 9
     ): ByteArray {
         val w = BitWriter()
         w.u(4, 0).u(3, maxSubLayersMinus1).u(1, 1)
@@ -116,7 +117,7 @@ internal object HevcTestStreams {
             w.flag(false) // overscan_info_present_flag
             if (transfer != null) {
                 w.flag(true).u(3, 5).u(1, 0).flag(true) // video_signal_type, format 5, limited range, colour desc present
-                w.u(8, 9).u(8, transfer).u(8, 9)
+                w.u(8, primaries).u(8, transfer).u(8, 9)
             } else {
                 w.flag(false)
             }
@@ -154,6 +155,9 @@ internal object HevcTestStreams {
 
     /** A non-IRAP slice NAL (type 1). */
     fun slice(size: Int = 64): ByteArray = byteArrayOf(0x02, 0x01) + ByteArray(size) { (it % 200 + 4).toByte() }
+
+    /** An IDR_W_RADL slice NAL (type 19): the IRAP that starts a scanner run. */
+    fun idr(size: Int = 64): ByteArray = byteArrayOf(0x26, 0x01) + ByteArray(size) { (it % 200 + 4).toByte() }
 
     fun annexB(vararg nals: ByteArray, fourByte: Boolean = true): ByteArray {
         val out = ByteArrayOutputStream()

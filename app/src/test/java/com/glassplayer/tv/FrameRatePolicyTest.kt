@@ -83,8 +83,8 @@ class FrameRatePolicyTest {
 
     @Test
     fun containerNullOnHdr10PlusTvIsSeamlessOnly() {
-        // null container colour info -> UNKNOWN (never SDR)
-        val ev = evidenceFromColorTransfer(null)
+        // null container colour info -> ABSENT -> UNKNOWN (never SDR)
+        val ev = evidenceOf(EvidenceSignals(containerTransfer = transferOfMedia3(null)))
         assertEquals(UNKNOWN, ev)
         assertEquals(SEAMLESS_ONLY, policy(ev, hdr10PlusTv))
         assertEquals(SEAMLESS_ONLY, policy(ev, film))
@@ -137,23 +137,41 @@ class FrameRatePolicyTest {
 
     @Test
     fun colorTransferEvidenceTable() {
-        assertEquals(UNKNOWN, evidenceFromColorTransfer(null))
-        assertEquals(UNKNOWN, evidenceFromColorTransfer(androidx.media3.common.Format.NO_VALUE))
-        assertEquals(PQ_NO_HDR10PLUS_EVIDENCE_POSSIBLE, evidenceFromColorTransfer(androidx.media3.common.C.COLOR_TRANSFER_ST2084))
-        assertEquals(HLG, evidenceFromColorTransfer(androidx.media3.common.C.COLOR_TRANSFER_HLG))
-        assertEquals(SDR_CONFIRMED, evidenceFromColorTransfer(androidx.media3.common.C.COLOR_TRANSFER_SDR))
+        fun ev(t: Int?) = evidenceOf(EvidenceSignals(containerTransfer = transferOfMedia3(t)))
+        assertEquals(Transfer.ABSENT, transferOfMedia3(null))
+        assertEquals(Transfer.UNSPECIFIED, transferOfMedia3(androidx.media3.common.Format.NO_VALUE))
+        assertEquals(Transfer.UNSPECIFIED, transferOfMedia3(androidx.media3.common.C.COLOR_TRANSFER_LINEAR))
+        assertEquals(UNKNOWN, ev(null))
+        assertEquals(UNKNOWN, ev(androidx.media3.common.Format.NO_VALUE))
+        assertEquals(PQ_NO_HDR10PLUS_EVIDENCE_POSSIBLE, ev(androidx.media3.common.C.COLOR_TRANSFER_ST2084))
+        assertEquals(HLG, ev(androidx.media3.common.C.COLOR_TRANSFER_HLG))
+        assertEquals(SDR_CONFIRMED, ev(androidx.media3.common.C.COLOR_TRANSFER_SDR))
+        assertEquals(SDR_CONFIRMED, ev(androidx.media3.common.C.COLOR_TRANSFER_SRGB))
     }
 
     @Test
     fun mpvGammaEvidenceTable() {
-        assertEquals(UNKNOWN, evidenceFromMpvGamma(null))
-        assertEquals(UNKNOWN, evidenceFromMpvGamma(""))
-        assertEquals(UNKNOWN, evidenceFromMpvGamma("auto"))
-        assertEquals(UNKNOWN, evidenceFromMpvGamma("weird"))
-        assertEquals(PQ_NO_HDR10PLUS_EVIDENCE_POSSIBLE, evidenceFromMpvGamma("pq"))
-        assertEquals(HLG, evidenceFromMpvGamma("hlg"))
-        assertEquals(SDR_CONFIRMED, evidenceFromMpvGamma("bt.1886"))
-        assertEquals(SDR_CONFIRMED, evidenceFromMpvGamma("srgb"))
+        fun ev(g: String?) = evidenceOf(EvidenceSignals(containerTransfer = transferOfMpvGamma(g)))
+        assertEquals(UNKNOWN, ev(null))
+        assertEquals(UNKNOWN, ev(""))
+        assertEquals(UNKNOWN, ev("auto"))
+        assertEquals(UNKNOWN, ev("weird"))
+        assertEquals(UNKNOWN, ev("linear"))
+        assertEquals(PQ_NO_HDR10PLUS_EVIDENCE_POSSIBLE, ev("pq"))
+        assertEquals(HLG, ev("hlg"))
+        assertEquals(SDR_CONFIRMED, ev("bt.1886"))
+        assertEquals(SDR_CONFIRMED, ev("srgb"))
+    }
+
+    @Test
+    fun decoderOutputTransferIsNeverPositiveSdrEvidence() {
+        // KEY_COLOR_TRANSFER 3 (SDR_VIDEO) is the codec default for "unspecified": no information
+        for (code in listOf(null, 0, 1, 2, 3, 4)) {
+            assertEquals("code $code", UNKNOWN, evidenceOf(EvidenceSignals(decoderTransfer = transferOfDecoderOutput(code))))
+        }
+        assertEquals(Transfer.PQ, transferOfDecoderOutput(6))
+        assertEquals(Transfer.HLG, transferOfDecoderOutput(7))
+        assertEquals(HLG, evidenceOf(EvidenceSignals(decoderTransfer = transferOfDecoderOutput(7))))
     }
 
     @Test

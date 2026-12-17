@@ -1,10 +1,9 @@
 package com.glassplayer.tv
 
-/** Transfer function as read from an HEVC SPS VUI colour description (or UNKNOWN when it is absent/unparseable). */
-enum class HevcTransfer { SDR, PQ, HLG, UNKNOWN }
+import kotlin.math.abs
 
-/** What the bitstream scan positively saw: the SPS transfer and whether an HDR10+ (ST 2094-40) SEI was present. */
-data class HevcScanResult(val transfer: HevcTransfer, val hdr10Plus: Boolean)
+/** Raw outcome of the bitstream scan: SPS transfer, HDR10+ SEI observation, how the scan ended and how many AUs it counted. No verdict. */
+data class HevcScanResult(val transfer: Transfer, val hdr10Plus: Hdr10PlusSei, val outcome: ScanOutcome, val auCount: Int)
 
 /**
  * Pure (no Android) HEVC bitstream probe. It reads only what the frame-rate guard needs:
@@ -25,12 +24,8 @@ object HevcBitstreamProbe {
     /** ITU-T T.35 prefix of an HDR10+ SEI payload: country, provider, oriented code, application id. */
     private val HDR10_PLUS_T35 = intArrayOf(0xB5, 0x00, 0x3C, 0x00, 0x01, 0x04)
 
-    fun transferFromCode(code: Int?): HevcTransfer = when (code) {
-        1, 6, 14, 15 -> HevcTransfer.SDR
-        16 -> HevcTransfer.PQ
-        18 -> HevcTransfer.HLG
-        else -> HevcTransfer.UNKNOWN
-    }
+    /** The probe only ever sees the first [SAMPLE_WINDOW] bytes of an access unit (prefix NALs come first). */
+    const val SAMPLE_WINDOW = 16 * 1024
 
     fun nalType(nal: ByteArray): Int = if (nal.isEmpty()) -1 else (nal[0].toInt() shr 1) and 0x3F
 
@@ -91,6 +86,38 @@ object HevcBitstreamProbe {
     /** NAL units of one access unit: Annex-B when [lengthSize] == [ANNEX_B], else length-prefixed. */
     fun splitNals(sample: ByteArray, lengthSize: Int): List<ByteArray> =
         if (lengthSize == ANNEX_B) splitAnnexB(sample) else splitLengthPrefixed(sample, lengthSize)
+
+    /**
+     * True when [d] is a consistent chain of [lengthSize]-byte-prefixed NALs covering the whole buffer (a last NAL may
+     * overshoot only when the buffer is a full [SAMPLE_WINDOW], i.e. cut by the probe).
+     */
+    fun lengthChainValid(d: ByteArray, lengthSize: Int): Boolean {
+        if (lengthSize !in 1..4) return false
+        var i = 0
+        var nals = 0
+        while (i < d.size) {
+            if (i + lengthSize > d.size) return false
+            var len = 0L
+            for (k in 0 until lengthSize) len = (len shl 8) or (d[i + k].toLong() and 0xFF)
+            i += lengthSize
+            if (len < 2) return false
+            nals++
+            if (i + len > d.size) return d.size >= SAMPLE_WINDOW
+            i += len.toInt()
+        }
+        return nals > 0
+    }
+
+    /**
+     * NAL units of one sample whose framing is not trusted: [ANNEX_B] forces start codes; otherwise a valid length-prefix
+     * chain wins (so `00 00 01 xx` is read as a length when the chain proves it), then Annex-B, then lenient length-prefixed.
+     */
+    fun splitSample(sample: ByteArray, lengthSize: Int): List<ByteArray> = when {
+        lengthSize == ANNEX_B -> splitAnnexB(sample)
+        lengthChainValid(sample, lengthSize) -> splitLengthPrefixed(sample, lengthSize)
+        looksLikeAnnexB(sample) -> splitAnnexB(sample)
+        else -> splitLengthPrefixed(sample, lengthSize)
+    }
 
     /** NAL units out of codec initialization data: hvcC blobs (arrays of NALs) or Annex-B blobs. */
     fun nalsFromConfig(initializationData: List<ByteArray>): List<ByteArray> {
@@ -355,75 +382,105 @@ object HevcBitstreamProbe {
 }
 
 /**
- * Feeds access units (one [feed] per sample) and decides after [minAccessUnits] AUs or [minStreamUs] of stream
- * time, or immediately once the answer cannot change (SDR/HLG transfer known, or an HDR10+ SEI seen).
- * Thread-safe (renderer thread feeds, main thread may read). Never throws.
+ * Feeds access units (one [feed] per sample). COUNT-BASED only: COMPLETE needs [minAccessUnits] CONSECUTIVE access
+ * units from one contiguous run that STARTS at an IRAP (NAL types 16..21; earlier AUs are not counted). The run restarts
+ * on a flagged discontinuity, a large PTS jump (seek/resume; ordinary B-frame reordering stays far below
+ * [MAX_PTS_JUMP_US]) and on [reset]. It settles immediately, with no wait, once the SPS says explicit SDR/HLG or an
+ * HDR10+ SEI is seen. A seen SEI and the parsed transfer are sticky across [reset].
+ * Thread-safe (renderer thread feeds, main thread may read/reset). Never throws.
  */
-class HevcStreamScanner(
-    private val minAccessUnits: Int = MIN_ACCESS_UNITS,
-    private val minStreamUs: Long = MIN_STREAM_US
-) {
-    private var transfer = HevcTransfer.UNKNOWN
-    private var hdr10Plus = false
-    private var accessUnits = 0
-    private var firstUs = -1L
+class HevcStreamScanner(private val minAccessUnits: Int = MIN_ACCESS_UNITS) {
+    private var transfer = Transfer.ABSENT
+    private var seen = false
+    private var auCount = 0
+    private var inRun = false
     private var lastUs = -1L
     private var decided: HevcScanResult? = null
 
-    /** Parses the SPS carried in codec initialization data (hvcC or Annex-B). */
+    /** Parses the SPS carried in codec initialization data (hvcC or Annex-B) FIRST: explicit SDR/HLG settles here. */
     @Synchronized
     fun feedConfig(initializationData: List<ByteArray>) {
         try {
             consume(HevcBitstreamProbe.nalsFromConfig(initializationData))
             decide()
         } catch (e: Exception) {
-            // malformed config: stay UNKNOWN
+            // malformed config: transfer stays as parsed so far
         }
     }
 
-    /** One access unit. [lengthSize] = [HevcBitstreamProbe.ANNEX_B] or the NAL length-field size. Returns the result once decided. */
+    /**
+     * One access unit. [lengthSize] = [HevcBitstreamProbe.ANNEX_B] or the NAL length-field size (framing is validated, see
+     * [HevcBitstreamProbe.splitSample]). [discontinuity] restarts the run. Returns the result once decided.
+     */
     @Synchronized
-    fun feed(sample: ByteArray, lengthSize: Int, timeUs: Long): HevcScanResult? {
+    fun feed(sample: ByteArray, lengthSize: Int, timeUs: Long, discontinuity: Boolean = false): HevcScanResult? {
         decided?.let { return it }
+        if (discontinuity || (timeUs >= 0L && lastUs >= 0L && abs(timeUs - lastUs) > MAX_PTS_JUMP_US)) restartRun()
+        if (timeUs >= 0L) lastUs = timeUs
         try {
-            consume(HevcBitstreamProbe.splitNals(sample, lengthSize))
+            val nals = HevcBitstreamProbe.splitSample(sample, lengthSize)
+            consume(nals)
+            if (inRun) {
+                auCount++
+            } else if (nals.any { HevcBitstreamProbe.nalType(it) in NAL_IRAP_FIRST..NAL_IRAP_LAST }) {
+                inRun = true
+                auCount = 1
+            }
         } catch (e: Exception) {
-            // malformed sample: counts as an AU, contributes nothing
-        }
-        accessUnits++
-        if (timeUs >= 0L) {
-            if (firstUs < 0L) firstUs = timeUs
-            lastUs = timeUs
+            decided = snapshot(ScanOutcome.ERROR)
+            return decided
         }
         return decide()
+    }
+
+    /** Restarts the consecutive-AU run (seek / resume / stream change). Keeps the sticky SEEN flag and the parsed transfer. */
+    @Synchronized
+    fun reset() {
+        restartRun()
+        lastUs = -1L
+        decided = null
     }
 
     @Synchronized
     fun result(): HevcScanResult? = decided
 
+    /** What is known right now, ended with [outcome] (engine timeout -> TIMEOUT). Carries no verdict. */
+    @Synchronized
+    fun snapshot(outcome: ScanOutcome): HevcScanResult =
+        HevcScanResult(transfer, if (seen) Hdr10PlusSei.SEEN else Hdr10PlusSei.NOT_SCANNED, outcome, auCount)
+
+    private fun restartRun() {
+        inRun = false
+        auCount = 0
+    }
+
     private fun consume(nals: List<ByteArray>) {
         for (nal in nals) {
             when (HevcBitstreamProbe.nalType(nal)) {
                 HevcBitstreamProbe.NAL_SPS ->
-                    if (transfer == HevcTransfer.UNKNOWN) {
-                        transfer = HevcBitstreamProbe.transferFromCode(HevcBitstreamProbe.spsTransferCode(nal))
+                    if (transfer == Transfer.ABSENT || transfer == Transfer.UNSPECIFIED) {
+                        transfer = transferOfSpsCode(HevcBitstreamProbe.spsTransferCode(nal))
                     }
                 HevcBitstreamProbe.NAL_PREFIX_SEI ->
-                    if (!hdr10Plus && HevcBitstreamProbe.isHdr10PlusSei(nal)) hdr10Plus = true
+                    if (!seen && HevcBitstreamProbe.isHdr10PlusSei(nal)) seen = true
             }
         }
     }
 
     private fun decide(): HevcScanResult? {
         decided?.let { return it }
-        val settled = hdr10Plus || transfer == HevcTransfer.SDR || transfer == HevcTransfer.HLG
-        val enough = accessUnits >= minAccessUnits || (firstUs >= 0L && lastUs - firstUs >= minStreamUs)
-        if (settled || enough) decided = HevcScanResult(transfer, hdr10Plus)
+        decided = when {
+            seen || transfer == Transfer.SDR_EXPLICIT || transfer == Transfer.HLG -> snapshot(ScanOutcome.COMPLETE)
+            auCount >= minAccessUnits -> HevcScanResult(transfer, Hdr10PlusSei.SCANNED_NONE, ScanOutcome.COMPLETE, auCount)
+            else -> null
+        }
         return decided
     }
 
     companion object {
         const val MIN_ACCESS_UNITS = 48
-        const val MIN_STREAM_US = 2_000_000L
+        const val MAX_PTS_JUMP_US = 5_000_000L
+        private const val NAL_IRAP_FIRST = 16
+        private const val NAL_IRAP_LAST = 21
     }
 }

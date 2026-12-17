@@ -26,11 +26,12 @@ class HevcBitstreamProbeTest {
 
     @Test
     fun transferMappingTable() {
-        for (c in listOf(1, 6, 14, 15)) assertEquals("code $c", HevcTransfer.SDR, HevcBitstreamProbe.transferFromCode(c))
-        assertEquals(HevcTransfer.PQ, HevcBitstreamProbe.transferFromCode(16))
-        assertEquals(HevcTransfer.HLG, HevcBitstreamProbe.transferFromCode(18))
-        for (c in listOf(0, 2, 4, 5, 8, 17, 19, 255)) assertEquals("code $c", HevcTransfer.UNKNOWN, HevcBitstreamProbe.transferFromCode(c))
-        assertEquals(HevcTransfer.UNKNOWN, HevcBitstreamProbe.transferFromCode(null))
+        for (c in listOf(1, 6, 14, 15)) assertEquals("code $c", Transfer.SDR_EXPLICIT, transferOfSpsCode(c))
+        assertEquals(Transfer.PQ, transferOfSpsCode(16))
+        assertEquals(Transfer.HLG, transferOfSpsCode(18))
+        // 2 = unspecified; every other code is not an explicit SDR/PQ/HLG claim
+        for (c in listOf(0, 2, 4, 5, 8, 17, 19, 255)) assertEquals("code $c", Transfer.UNSPECIFIED, transferOfSpsCode(c))
+        assertEquals(Transfer.ABSENT, transferOfSpsCode(null))
     }
 
     @Test
@@ -89,6 +90,8 @@ class HevcBitstreamProbeTest {
             HevcBitstreamProbe.isHdr10PlusSei(b)
             HevcBitstreamProbe.splitAnnexB(b)
             HevcBitstreamProbe.splitLengthPrefixed(b, 4)
+            HevcBitstreamProbe.splitSample(b, 4)
+            HevcBitstreamProbe.splitSample(b, HevcBitstreamProbe.ANNEX_B)
             HevcBitstreamProbe.nalsFromConfig(listOf(b))
         }
         assertNull(code(ByteArray(0)))
@@ -164,6 +167,25 @@ class HevcBitstreamProbeTest {
         assertTrue(HevcBitstreamProbe.splitLengthPrefixed(byteArrayOf(0, 0, 0, 0, 1, 2), 4).isEmpty())
     }
 
+    @Test
+    fun sampleFramingPrefersAProvenLengthChainOverAStartCodeLookalike() {
+        // A 4-byte length 0x00000140 (320) reads like "00 00 01 40 ..." but the chain covers the buffer exactly:
+        // it IS length-prefixed and must not be split as Annex-B.
+        val nal = byteArrayOf(0x40, 0x01) + ByteArray(318) { (it % 100 + 5).toByte() }
+        val sample = HevcTestStreams.lengthPrefixed(4, nal)
+        assertEquals(0x00.toByte(), sample[0]); assertEquals(0x01.toByte(), sample[2])
+        assertTrue(HevcBitstreamProbe.looksLikeAnnexB(sample))
+        assertTrue(HevcBitstreamProbe.lengthChainValid(sample, 4))
+        val nals = HevcBitstreamProbe.splitSample(sample, 4)
+        assertEquals(1, nals.size)
+        assertArrayEquals(nal, nals[0])
+        // a real Annex-B buffer is not a valid 4-byte chain and is split by start codes
+        val annexB = HevcTestStreams.annexB(HevcTestStreams.sps(T_PQ), HevcTestStreams.idr())
+        assertFalse(HevcBitstreamProbe.lengthChainValid(annexB, 4))
+        assertEquals(2, HevcBitstreamProbe.splitSample(annexB, 4).size)
+        assertEquals(2, HevcBitstreamProbe.splitSample(annexB, HevcBitstreamProbe.ANNEX_B).size)
+    }
+
     // ---- hvcC / initializationData --------------------------------------------------------------
 
     @Test
@@ -189,95 +211,137 @@ class HevcBitstreamProbeTest {
     // ---- HevcStreamScanner ----------------------------------------------------------------------
 
     private val auUs = 41_708L
+    private val annexB = HevcBitstreamProbe.ANNEX_B
 
     private fun au(vararg nals: ByteArray) = HevcTestStreams.annexB(*nals)
 
+    /** An IRAP-started access unit with a PQ SPS in front (no VUI sei). */
+    private fun pqIdrAu() = au(HevcTestStreams.sps(T_PQ), HevcTestStreams.idr())
+
+    private fun result(transfer: Transfer, sei: Hdr10PlusSei, outcome: ScanOutcome, n: Int) = HevcScanResult(transfer, sei, outcome, n)
+
     @Test
-    fun scannerDecidesPqWithoutHdr10PlusAfter48AccessUnits() {
+    fun scannerCompletesPqWithoutHdr10PlusAfter48ConsecutiveAusFromAnIrap() {
         val s = HevcStreamScanner()
-        assertNull(s.feed(au(HevcTestStreams.sps(T_PQ), HevcTestStreams.slice()), HevcBitstreamProbe.ANNEX_B, 0))
-        for (i in 1 until 47) assertNull("AU $i", s.feed(au(HevcTestStreams.otherSei(), HevcTestStreams.slice()), HevcBitstreamProbe.ANNEX_B, i * auUs))
-        val r = s.feed(au(HevcTestStreams.slice()), HevcBitstreamProbe.ANNEX_B, 47 * auUs)
-        assertEquals(HevcScanResult(HevcTransfer.PQ, false), r)
-        assertEquals(ContentHdrEvidence.PQ_HDR10PLUS_ABSENT, evidenceFromScan(r))
+        assertNull(s.feed(pqIdrAu(), annexB, 0))
+        for (i in 1 until 47) assertNull("AU $i", s.feed(au(HevcTestStreams.otherSei(), HevcTestStreams.slice()), annexB, i * auUs))
+        val r = s.feed(au(HevcTestStreams.slice()), annexB, 47 * auUs)
+        assertEquals(result(Transfer.PQ, Hdr10PlusSei.SCANNED_NONE, ScanOutcome.COMPLETE, 48), r)
+        assertEquals(ContentHdrEvidence.PQ_HDR10PLUS_ABSENT, evidenceOf(EvidenceSignals(bitstreamTransfer = r!!.transfer, hdr10Plus = r.hdr10Plus, scan = r.outcome, scanAuCount = r.auCount)))
         assertEquals(r, s.result())
     }
 
     @Test
-    fun scannerDecidesAfterTwoSecondsOfStreamTime() {
+    fun scannerDoesNotCountAusBeforeTheFirstIrapOrUseTimestampSpans() {
         val s = HevcStreamScanner()
-        assertNull(s.feed(au(HevcTestStreams.sps(T_PQ), HevcTestStreams.slice()), HevcBitstreamProbe.ANNEX_B, 1_000_000))
-        assertNull(s.feed(au(HevcTestStreams.slice()), HevcBitstreamProbe.ANNEX_B, 2_999_999))
-        val r = s.feed(au(HevcTestStreams.slice()), HevcBitstreamProbe.ANNEX_B, 3_000_000)
-        assertEquals(HevcScanResult(HevcTransfer.PQ, false), r)
+        s.feedConfig(listOf(HevcTestStreams.hvcC(4, HevcTestStreams.sps(T_PQ))))
+        // 100 non-IRAP AUs over a long time: nothing counted, no timestamp-based completion
+        for (i in 0 until 100) assertNull(s.feed(au(HevcTestStreams.slice()), annexB, 1_000_000L + i * 1_000_000L / 2))
+        assertNull(s.feed(au(HevcTestStreams.idr()), annexB, 10_000_000L))
+        for (i in 1 until 47) assertNull(s.feed(au(HevcTestStreams.slice()), annexB, 10_000_000L + i * auUs))
+        assertEquals(48, s.feed(au(HevcTestStreams.slice()), annexB, 10_000_000L + 47 * auUs)?.auCount)
     }
 
     @Test
     fun scannerSeesHdr10PlusSeiImmediately() {
         val s = HevcStreamScanner()
-        val r = s.feed(au(HevcTestStreams.sps(T_PQ), HevcTestStreams.hdr10PlusSei(), HevcTestStreams.slice()), HevcBitstreamProbe.ANNEX_B, 0)
-        assertEquals(HevcScanResult(HevcTransfer.PQ, true), r)
-        assertEquals(ContentHdrEvidence.PQ_HDR10PLUS_PRESENT, evidenceFromScan(r))
+        val r = s.feed(au(HevcTestStreams.sps(T_PQ), HevcTestStreams.hdr10PlusSei(), HevcTestStreams.slice()), annexB, 0)
+        assertEquals(Hdr10PlusSei.SEEN, r?.hdr10Plus)
+        assertEquals(ScanOutcome.COMPLETE, r?.outcome)
+        assertEquals(Transfer.PQ, r?.transfer)
     }
 
     @Test
     fun scannerHandlesLengthPrefixedSamples() {
         val s = HevcStreamScanner()
-        val sample = HevcTestStreams.lengthPrefixed(4, HevcTestStreams.sps(T_PQ), HevcTestStreams.hdr10PlusSei(), HevcTestStreams.slice())
-        assertEquals(HevcScanResult(HevcTransfer.PQ, true), s.feed(sample, 4, 0))
+        val sample = HevcTestStreams.lengthPrefixed(4, HevcTestStreams.sps(T_PQ), HevcTestStreams.hdr10PlusSei(), HevcTestStreams.idr())
+        assertEquals(Hdr10PlusSei.SEEN, s.feed(sample, 4, 0)?.hdr10Plus)
         val s2 = HevcStreamScanner()
-        val sample2 = HevcTestStreams.lengthPrefixed(2, HevcTestStreams.sps(T_PQ), HevcTestStreams.slice())
+        val sample2 = HevcTestStreams.lengthPrefixed(2, HevcTestStreams.sps(T_PQ), HevcTestStreams.idr())
         for (i in 0 until 47) assertNull(s2.feed(sample2, 2, i * auUs))
-        assertEquals(HevcScanResult(HevcTransfer.PQ, false), s2.feed(sample2, 2, 47 * auUs))
+        assertEquals(result(Transfer.PQ, Hdr10PlusSei.SCANNED_NONE, ScanOutcome.COMPLETE, 48), s2.feed(sample2, 2, 47 * auUs))
     }
 
     @Test
-    fun scannerSettlesSdrAndHlgWithoutWaiting() {
-        val sdr = HevcStreamScanner().feed(au(HevcTestStreams.sps(T_BT709), HevcTestStreams.slice()), HevcBitstreamProbe.ANNEX_B, 0)
-        assertEquals(HevcScanResult(HevcTransfer.SDR, false), sdr)
-        assertEquals(ContentHdrEvidence.SDR_CONFIRMED, evidenceFromScan(sdr))
-        val hlg = HevcStreamScanner().feed(au(HevcTestStreams.sps(T_HLG)), HevcBitstreamProbe.ANNEX_B, 0)
-        assertEquals(ContentHdrEvidence.HLG, evidenceFromScan(hlg))
+    fun scannerSettlesExplicitSdrAndHlgWithoutWaiting() {
+        val sdr = HevcStreamScanner().feed(au(HevcTestStreams.sps(T_BT709), HevcTestStreams.slice()), annexB, 0)
+        assertEquals(Transfer.SDR_EXPLICIT, sdr?.transfer)
+        assertEquals(ScanOutcome.COMPLETE, sdr?.outcome)
+        val hlg = HevcStreamScanner().feed(au(HevcTestStreams.sps(T_HLG)), annexB, 0)
+        assertEquals(Transfer.HLG, hlg?.transfer)
     }
 
     @Test
-    fun scannerReadsTheSpsFromHvcCConfig() {
+    fun scannerReadsTheSpsFromHvcCConfigFirst() {
         val s = HevcStreamScanner()
         s.feedConfig(listOf(HevcTestStreams.hvcC(4, HevcTestStreams.sps(T_HLG))))
-        assertEquals(HevcScanResult(HevcTransfer.HLG, false), s.result())
+        assertEquals(Transfer.HLG, s.result()?.transfer)
         val pq = HevcStreamScanner()
         pq.feedConfig(listOf(HevcTestStreams.hvcC(4, HevcTestStreams.sps(T_PQ))))
         assertNull("PQ from config still needs the SEI scan", pq.result())
-        // SPS known from config, then no SEI in 48 AUs -> PQ, HDR10+ absent
+        // SPS known from config, then no SEI in 48 AUs from an IRAP -> PQ, scanned none
         var r: HevcScanResult? = null
-        for (i in 0 until 48) r = pq.feed(au(HevcTestStreams.slice()), HevcBitstreamProbe.ANNEX_B, i * auUs)
-        assertEquals(HevcScanResult(HevcTransfer.PQ, false), r)
+        for (i in 0 until 48) r = pq.feed(au(HevcTestStreams.idr()), annexB, i * auUs)
+        assertEquals(result(Transfer.PQ, Hdr10PlusSei.SCANNED_NONE, ScanOutcome.COMPLETE, 48), r)
     }
 
     @Test
-    fun scannerWithoutAnySpsOrWithGarbageEndsUnknownAndNeverThrows() {
+    fun scannerUnspecifiedOrMissingSpsCompletesWithoutAColourClaim() {
         val noSps = HevcStreamScanner()
         var r: HevcScanResult? = null
-        for (i in 0 until 48) r = noSps.feed(au(HevcTestStreams.slice()), HevcBitstreamProbe.ANNEX_B, i * auUs)
-        assertEquals(HevcScanResult(HevcTransfer.UNKNOWN, false), r)
-        assertEquals(ContentHdrEvidence.UNKNOWN, evidenceFromScan(r))
+        for (i in 0 until 48) r = noSps.feed(au(HevcTestStreams.idr()), annexB, i * auUs)
+        assertEquals(result(Transfer.ABSENT, Hdr10PlusSei.SCANNED_NONE, ScanOutcome.COMPLETE, 48), r)
+        assertEquals(ContentHdrEvidence.UNKNOWN, evidenceOf(EvidenceSignals(bitstreamTransfer = r!!.transfer, hdr10Plus = r.hdr10Plus, scan = r.outcome, scanAuCount = r.auCount)))
 
+        val unspec = HevcStreamScanner()
+        unspec.feedConfig(listOf(HevcTestStreams.hvcC(4, HevcTestStreams.sps(2))))
+        for (i in 0 until 48) r = unspec.feed(au(HevcTestStreams.idr()), annexB, i * auUs)
+        assertEquals(Transfer.UNSPECIFIED, r?.transfer)
+        assertEquals(ContentHdrEvidence.UNKNOWN, evidenceOf(EvidenceSignals(bitstreamTransfer = r!!.transfer, hdr10Plus = r.hdr10Plus, scan = r.outcome, scanAuCount = r.auCount)))
+    }
+
+    @Test
+    fun scannerNeverThrowsOnGarbageAndSnapshotCarriesNoVerdict() {
         val rnd = java.util.Random(11)
         val garbage = HevcStreamScanner()
         for (i in 0 until 60) {
             val b = ByteArray(rnd.nextInt(300))
             rnd.nextBytes(b)
-            garbage.feed(b, if (i % 2 == 0) HevcBitstreamProbe.ANNEX_B else 4, -1)
+            garbage.feed(b, if (i % 2 == 0) annexB else 4, -1)
         }
-        assertNotNull(garbage.result())
         garbage.feedConfig(listOf(byteArrayOf(1, 2, 3)))
+        val snap = garbage.snapshot(ScanOutcome.TIMEOUT)
+        assertEquals(ScanOutcome.TIMEOUT, snap.outcome)
+        assertNotNull(snap)
+        assertEquals(ContentHdrEvidence.UNKNOWN, evidenceOf(EvidenceSignals(bitstreamTransfer = snap.transfer, hdr10Plus = snap.hdr10Plus, scan = snap.outcome, scanAuCount = snap.auCount)))
     }
 
     @Test
     fun scannerIgnoresUnsetTimestampsButStillCountsAccessUnits() {
         val s = HevcStreamScanner()
         var r: HevcScanResult? = null
-        for (i in 0 until 48) r = s.feed(au(HevcTestStreams.slice()), HevcBitstreamProbe.ANNEX_B, Long.MIN_VALUE + 1)
+        for (i in 0 until 48) r = s.feed(au(HevcTestStreams.idr()), annexB, -1)
         assertNotNull(r)
+    }
+
+    @Test
+    fun resetRestartsTheRunButKeepsStickyStateAndTimestampJumpsAreDiscontinuities() {
+        val s = HevcStreamScanner()
+        s.feedConfig(listOf(HevcTestStreams.hvcC(4, HevcTestStreams.sps(T_PQ))))
+        for (i in 0 until 47) assertNull(s.feed(au(HevcTestStreams.idr()), annexB, i * auUs))
+        s.reset() // seek: the 47 AUs no longer count
+        assertNull(s.feed(au(HevcTestStreams.idr()), annexB, 0))
+        // +30 min timestamp jump = a seek the player did not announce: run restarts
+        assertNull(s.feed(au(HevcTestStreams.slice()), annexB, 30L * 60_000_000L))
+        for (i in 1 until 46) assertNull(s.feed(au(HevcTestStreams.slice()), annexB, 30L * 60_000_000L + i * auUs))
+        assertNull("after the jump the run restarted and non-IRAP AUs are not counted", s.result())
+        // a flagged discontinuity also restarts it, and a non-IRAP AU after it is not counted
+        s.feed(au(HevcTestStreams.slice()), annexB, 30L * 60_000_000L + 100 * auUs, discontinuity = true)
+        assertNull(s.result())
+        // sticky SEEN survives reset
+        val seen = HevcStreamScanner()
+        assertNotNull(seen.feed(au(HevcTestStreams.hdr10PlusSei(), HevcTestStreams.idr()), annexB, 0))
+        seen.reset()
+        assertEquals(Hdr10PlusSei.SEEN, seen.feed(au(HevcTestStreams.idr()), annexB, 0)?.hdr10Plus)
     }
 }

@@ -14,9 +14,9 @@ import androidx.media3.exoplayer.mediacodec.MediaCodecSelector
 import androidx.media3.exoplayer.video.MediaCodecVideoRenderer
 import androidx.media3.exoplayer.video.VideoRendererEventListener
 
-/** Receives the leading bytes of each queued video access unit (renderer thread). */
+/** Receives the leading bytes of each queued video access unit (renderer thread); [firstSample] flags a stream start / seek discontinuity. */
 internal fun interface HevcSampleProbe {
-    fun onSample(data: ByteArray, timeUs: Long)
+    fun onSample(data: ByteArray, timeUs: Long, firstSample: Boolean)
 }
 
 /**
@@ -41,7 +41,7 @@ internal class DvAwareVideoRenderer(
     @Volatile var sampleProbe: HevcSampleProbe? = null
 
     /** Decoder-output colour evidence (KEY_COLOR_TRANSFER / KEY_HDR10_PLUS_INFO); called on the renderer thread. */
-    @Volatile var outputEvidenceListener: ((ContentHdrEvidence) -> Unit)? = null
+    @Volatile var outputEvidenceListener: ((Transfer, Boolean) -> Unit)? = null
 
     override fun onQueueInputBuffer(buffer: DecoderInputBuffer) {
         super.onQueueInputBuffer(buffer)
@@ -50,11 +50,11 @@ internal class DvAwareVideoRenderer(
             val data = buffer.data ?: return
             if (buffer.isEndOfStream || !data.hasRemaining()) return
             val view = data.duplicate()
-            val bytes = ByteArray(minOf(view.remaining(), PROBE_BYTES))
+            val bytes = ByteArray(minOf(view.remaining(), HevcBitstreamProbe.SAMPLE_WINDOW))
             view.get(bytes)
-            probe.onSample(bytes, buffer.timeUs)
+            probe.onSample(bytes, buffer.timeUs, buffer.isFirstSample)
         } catch (e: Exception) {
-            sampleProbe = null // a broken probe must never disturb playback; the engine's timeout resolves to UNKNOWN
+            sampleProbe = null // a broken probe must never disturb playback; the engine's timeout ends the scan as TIMEOUT
         }
     }
 
@@ -65,7 +65,7 @@ internal class DvAwareVideoRenderer(
         try {
             val transfer = if (mediaFormat.containsKey(MediaFormat.KEY_COLOR_TRANSFER)) mediaFormat.getInteger(MediaFormat.KEY_COLOR_TRANSFER) else null
             val hdr10Plus = Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && mediaFormat.containsKey(MediaFormat.KEY_HDR10_PLUS_INFO)
-            listener(evidenceFromDecoderOutput(transfer, hdr10Plus))
+            listener(transferOfDecoderOutput(transfer), hdr10Plus)
         } catch (e: Exception) {
             // unreadable output format: no extra evidence
         }
@@ -98,9 +98,6 @@ internal class DvAwareVideoRenderer(
     }
 
     companion object {
-        /** Prefix NALs (SPS/VPS/PPS/SEI) sit at the start of the access unit; this is plenty and keeps the copy cheap. */
-        private const val PROBE_BYTES = 16 * 1024
-
         fun builder(
             context: Context,
             selector: MediaCodecSelector,

@@ -31,60 +31,68 @@ class FrameRateGuardTest {
         durationMs: Long = movie
     ) = frameRateDecision(FrameRateContent(fps, ev, durationMs, tag), tv, MatchFrameRateMode.MOVIES)
 
-    // ---- combine: container colorInfo > bitstream > decoder output --------------------------------
+    // ---- evidenceOf: the single verdict function over raw signals ----------------------------------
+
+    private fun sig(
+        container: Transfer = Transfer.ABSENT,
+        bitstream: Transfer = Transfer.ABSENT,
+        decoder: Transfer = Transfer.ABSENT,
+        sei: Hdr10PlusSei = Hdr10PlusSei.NOT_SCANNED,
+        scan: ScanOutcome = ScanOutcome.SKIPPED,
+        au: Int = 0,
+        dv: Boolean = false
+    ) = EvidenceSignals(container, bitstream, decoder, sei, scan, au, dv)
+
+    private val completeNone = sig(sei = Hdr10PlusSei.SCANNED_NONE, scan = ScanOutcome.COMPLETE, au = 48)
 
     @Test
-    fun containerVerdictsWinOverBitstreamAndDecoderOutput() {
-        for (c in listOf(SDR_CONFIRMED, HLG, DV, PQ_HDR10PLUS_ABSENT)) {
-            assertEquals(c, combineHdrEvidence(c, null, null))
-            assertEquals(c, combineHdrEvidence(c, SDR_CONFIRMED, HLG))
+    fun nativeDvIsDvAndNothingLiftsOrLowersIt() {
+        assertEquals(DV, evidenceOf(sig(dv = true)))
+        assertEquals(DV, evidenceOf(sig(container = Transfer.PQ, bitstream = Transfer.PQ, sei = Hdr10PlusSei.SEEN, dv = true)))
+    }
+
+    @Test
+    fun containerPqStaysPossibleUntilACompleteScanSawNoSei() {
+        val pq = sig(container = Transfer.PQ)
+        assertEquals(PQ_NO_HDR10PLUS_EVIDENCE_POSSIBLE, evidenceOf(pq))
+        for (o in listOf(ScanOutcome.TIMEOUT, ScanOutcome.ERROR, ScanOutcome.SKIPPED)) {
+            assertEquals("$o", PQ_NO_HDR10PLUS_EVIDENCE_POSSIBLE, evidenceOf(pq.copy(scan = o, hdr10Plus = Hdr10PlusSei.SCANNED_NONE, scanAuCount = 200)))
         }
-        assertEquals(DV, combineHdrEvidence(DV, PQ_HDR10PLUS_PRESENT, PQ_HDR10PLUS_PRESENT))
+        assertEquals("47 AUs", PQ_NO_HDR10PLUS_EVIDENCE_POSSIBLE, evidenceOf(completeNone.copy(containerTransfer = Transfer.PQ, scanAuCount = 47)))
+        assertEquals(PQ_HDR10PLUS_ABSENT, evidenceOf(completeNone.copy(containerTransfer = Transfer.PQ)))
+        assertEquals(PQ_HDR10PLUS_ABSENT, evidenceOf(completeNone.copy(bitstreamTransfer = Transfer.PQ)))
+        assertEquals(PQ_HDR10PLUS_PRESENT, evidenceOf(pq.copy(hdr10Plus = Hdr10PlusSei.SEEN)))
     }
 
     @Test
-    fun containerPqStaysUnscannedUntilTheScanReports() {
-        assertEquals(PQ_NO_HDR10PLUS_EVIDENCE_POSSIBLE, combineHdrEvidence(PQ_NO_HDR10PLUS_EVIDENCE_POSSIBLE, null, null))
-        // scan timed out / not HEVC / failed -> UNKNOWN or nothing: still unscanned PQ, never ABSENT
-        assertEquals(PQ_NO_HDR10PLUS_EVIDENCE_POSSIBLE, combineHdrEvidence(PQ_NO_HDR10PLUS_EVIDENCE_POSSIBLE, UNKNOWN, null))
-        assertEquals(PQ_NO_HDR10PLUS_EVIDENCE_POSSIBLE, combineHdrEvidence(PQ_NO_HDR10PLUS_EVIDENCE_POSSIBLE, null, PQ_NO_HDR10PLUS_EVIDENCE_POSSIBLE))
-        // a contradicting SDR/HLG scan does not override the container's PQ
-        assertEquals(PQ_NO_HDR10PLUS_EVIDENCE_POSSIBLE, combineHdrEvidence(PQ_NO_HDR10PLUS_EVIDENCE_POSSIBLE, SDR_CONFIRMED, null))
-        assertEquals(PQ_HDR10PLUS_ABSENT, combineHdrEvidence(PQ_NO_HDR10PLUS_EVIDENCE_POSSIBLE, PQ_HDR10PLUS_ABSENT, null))
-        assertEquals(PQ_HDR10PLUS_PRESENT, combineHdrEvidence(PQ_NO_HDR10PLUS_EVIDENCE_POSSIBLE, PQ_HDR10PLUS_PRESENT, null))
-    }
-
-    @Test
-    fun unknownContainerTakesBitstreamThenDecoderOutput() {
-        assertEquals(UNKNOWN, combineHdrEvidence(UNKNOWN, null, null))
-        assertEquals(UNKNOWN, combineHdrEvidence(UNKNOWN, UNKNOWN, UNKNOWN))
-        assertEquals(SDR_CONFIRMED, combineHdrEvidence(UNKNOWN, SDR_CONFIRMED, HLG))
-        assertEquals(PQ_HDR10PLUS_ABSENT, combineHdrEvidence(UNKNOWN, PQ_HDR10PLUS_ABSENT, SDR_CONFIRMED))
-        assertEquals(HLG, combineHdrEvidence(UNKNOWN, null, HLG))
-        assertEquals(HLG, combineHdrEvidence(UNKNOWN, UNKNOWN, HLG))
+    fun conflictsAndUnspecifiedFailClosed() {
+        assertEquals(UNKNOWN, evidenceOf(sig()))
+        assertEquals(UNKNOWN, evidenceOf(sig(container = Transfer.UNSPECIFIED, bitstream = Transfer.UNSPECIFIED, decoder = Transfer.UNSPECIFIED)))
+        // SDR vs PQ / HLG vs PQ / SDR vs HLG across any sources: no verdict
+        assertEquals(UNKNOWN, evidenceOf(sig(container = Transfer.SDR_EXPLICIT, bitstream = Transfer.PQ)))
+        assertEquals(UNKNOWN, evidenceOf(sig(container = Transfer.SDR_EXPLICIT, decoder = Transfer.PQ)))
+        assertEquals(UNKNOWN, evidenceOf(sig(container = Transfer.HLG, bitstream = Transfer.SDR_EXPLICIT)))
+        assertEquals(SDR_CONFIRMED, evidenceOf(sig(container = Transfer.SDR_EXPLICIT, decoder = Transfer.UNSPECIFIED)))
+        assertEquals(SDR_CONFIRMED, evidenceOf(sig(bitstream = Transfer.SDR_EXPLICIT)))
+        assertEquals(HLG, evidenceOf(sig(bitstream = Transfer.HLG)))
     }
 
     @Test
     fun positiveHdr10PlusSightingAlwaysBlocksEvenAgainstSdrContainer() {
-        for (c in listOf(SDR_CONFIRMED, HLG, UNKNOWN, PQ_HDR10PLUS_ABSENT, PQ_NO_HDR10PLUS_EVIDENCE_POSSIBLE)) {
-            assertEquals("scan over $c", PQ_HDR10PLUS_PRESENT, combineHdrEvidence(c, PQ_HDR10PLUS_PRESENT, null))
-            assertEquals("decoder over $c", PQ_HDR10PLUS_PRESENT, combineHdrEvidence(c, PQ_HDR10PLUS_ABSENT, PQ_HDR10PLUS_PRESENT))
+        for (t in Transfer.entries) {
+            assertEquals("container $t", PQ_HDR10PLUS_PRESENT, evidenceOf(sig(container = t, sei = Hdr10PlusSei.SEEN)))
+            assertEquals("bitstream $t", PQ_HDR10PLUS_PRESENT, evidenceOf(sig(bitstream = t, sei = Hdr10PlusSei.SEEN)))
         }
     }
 
     @Test
-    fun scanAndDecoderOutputMapToEvidence() {
-        assertEquals(UNKNOWN, evidenceFromScan(null))
-        assertEquals(UNKNOWN, evidenceFromScan(HevcScanResult(HevcTransfer.UNKNOWN, false)))
-        assertEquals(PQ_HDR10PLUS_ABSENT, evidenceFromScan(HevcScanResult(HevcTransfer.PQ, false)))
-        assertEquals(PQ_HDR10PLUS_PRESENT, evidenceFromScan(HevcScanResult(HevcTransfer.PQ, true)))
-        assertEquals(PQ_HDR10PLUS_PRESENT, evidenceFromScan(HevcScanResult(HevcTransfer.UNKNOWN, true)))
-        assertEquals(SDR_CONFIRMED, evidenceFromScan(HevcScanResult(HevcTransfer.SDR, false)))
-        assertEquals(HLG, evidenceFromScan(HevcScanResult(HevcTransfer.HLG, false)))
-        assertEquals(PQ_HDR10PLUS_PRESENT, evidenceFromDecoderOutput(androidx.media3.common.C.COLOR_TRANSFER_ST2084, true))
-        assertEquals(PQ_NO_HDR10PLUS_EVIDENCE_POSSIBLE, evidenceFromDecoderOutput(androidx.media3.common.C.COLOR_TRANSFER_ST2084, false))
-        assertEquals(HLG, evidenceFromDecoderOutput(androidx.media3.common.C.COLOR_TRANSFER_HLG, false))
-        assertEquals(UNKNOWN, evidenceFromDecoderOutput(null, false))
+    fun hevcScanResultMapsToSignalsWithoutAVerdict() {
+        // a result is raw data; only evidenceOf turns it into evidence
+        val r = HevcScanResult(Transfer.PQ, Hdr10PlusSei.SCANNED_NONE, ScanOutcome.COMPLETE, 48)
+        assertEquals(PQ_HDR10PLUS_ABSENT, evidenceOf(sig(bitstream = r.transfer, sei = r.hdr10Plus, scan = r.outcome, au = r.auCount)))
+        val timedOut = HevcScanResult(Transfer.PQ, Hdr10PlusSei.NOT_SCANNED, ScanOutcome.TIMEOUT, 12)
+        assertEquals(PQ_NO_HDR10PLUS_EVIDENCE_POSSIBLE, evidenceOf(sig(bitstream = timedOut.transfer, sei = timedOut.hdr10Plus, scan = timedOut.outcome, au = timedOut.auCount)))
+        assertEquals(UNKNOWN, evidenceOf(sig(bitstream = Transfer.UNSPECIFIED, sei = Hdr10PlusSei.SCANNED_NONE, scan = ScanOutcome.COMPLETE, au = 48)))
     }
 
     @Test
@@ -112,7 +120,7 @@ class FrameRateGuardTest {
     fun duneBaseLayerWithoutHdr10PlusSeiGets23976OnAnHdr10PlusDisplay() {
         val display = tv(true, 23.976f, 24f, 29.97f, 30f, 59.94f, 60f)
         // DV P7/P8.1 base layer -> unscanned PQ; the scan found no HDR10+ SEI -> ABSENT -> ALWAYS at 23.976
-        val evidence = combineHdrEvidence(PQ_NO_HDR10PLUS_EVIDENCE_POSSIBLE, PQ_HDR10PLUS_ABSENT, null)
+        val evidence = evidenceOf(completeNone.copy(containerTransfer = Transfer.PQ))
         val d = decide(evidence, display)
         assertEquals(ALWAYS, d.policy)
         assertFalse(d.hdrBlocked)
@@ -125,7 +133,7 @@ class FrameRateGuardTest {
     @Test
     fun untaggedHdr10PlusRemuxIsSeamlessOnlyOnceTheScanSeesIt() {
         val display = tv(true, 23.976f, 24f, 60f)
-        val evidence = combineHdrEvidence(PQ_NO_HDR10PLUS_EVIDENCE_POSSIBLE, PQ_HDR10PLUS_PRESENT, null)
+        val evidence = evidenceOf(sig(container = Transfer.PQ, sei = Hdr10PlusSei.SEEN, scan = ScanOutcome.COMPLETE, au = 3))
         val d = decide(evidence, display, tag = ContentHdrTag.UNKNOWN)
         assertEquals(SEAMLESS_ONLY, d.policy)
         assertTrue(d.hdrBlocked)
