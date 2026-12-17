@@ -1,6 +1,7 @@
 package com.glassplayer.tv
 
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.locks.ReentrantReadWriteLock
 import kotlin.concurrent.thread
 
@@ -28,6 +29,50 @@ internal fun runNativeTeardown(
     for (step in listOf(removeObserver, detachSurface, destroy)) {
         runCatching(step).onFailure(onError)
     }
+}
+
+/**
+ * Like [runGatedDestroy] but never defers: blocks the caller until no reader of [gate] is left, so
+ * the destroy cannot escape the caller's queue. `lock()` keeps waiting through an interrupt and
+ * leaves the interrupt flag set.
+ */
+internal fun runOwnedDestroy(
+    gate: ReentrantReadWriteLock,
+    destroy: () -> Unit,
+    onError: (Throwable) -> Unit = {}
+) {
+    val write = gate.writeLock()
+    write.lock()
+    try {
+        runCatching(destroy).onFailure(onError)
+    } finally {
+        write.unlock()
+    }
+}
+
+/** Creates the singleton native handle, unless [live] says the previous one was never destroyed. */
+internal fun createOwnedHandle(live: AtomicBoolean, create: () -> Unit): Boolean {
+    if (live.get()) return false
+    create()
+    live.set(true)
+    return true
+}
+
+/** [live] is cleared only when [destroy] returns, so a throwing destroy never permits a create. */
+internal fun destroyOwnedHandle(live: AtomicBoolean, destroy: () -> Unit) {
+    destroy()
+    live.set(false)
+}
+
+internal enum class SurfaceFix { KEEP, ATTACH_CURRENT, DETACH }
+
+/** What init must do when [current] may have moved on from the surface it [attached]. */
+internal fun <S : Any> reconcileSurface(attached: S?, current: S?, isValid: (S) -> Boolean): SurfaceFix = when {
+    current == null -> SurfaceFix.DETACH
+    current === attached -> SurfaceFix.KEEP
+    isValid(current) -> SurfaceFix.ATTACH_CURRENT
+    attached == null -> SurfaceFix.DETACH
+    else -> SurfaceFix.KEEP
 }
 
 /**

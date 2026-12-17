@@ -316,6 +316,33 @@ class ThirdReviewFindingsTest {
     }
 
     @Test
+    fun aSupersededSearchRequestNeverStartsPlayback() = runBlocking {
+        val answer = CompletableDeferred<Unit>()
+        var played = 0
+        val pending = launch(start = CoroutineStart.UNDISPATCHED) {
+            answer.await()
+            played++
+        }
+        assertNull(supersede(pending))
+        answer.complete(Unit)
+        pending.join()
+        assertTrue(pending.isCancelled)
+        assertEquals(0, played)
+        assertNull(supersede(null))
+    }
+
+    @Test
+    fun aNewVoiceCaptureSupersedesThePendingSearch() {
+        val voice = source("HubViewModelVoiceAndAi.kt")
+        val start = voice.substringAfter("fun HubViewModel.startVoiceCapture(")
+            .substringBefore("launchHeadlessSpeechFallback()")
+        assertTrue(start.contains("supersedeSearchRequest()"))
+        val retry = voice.substringAfter("fun HubViewModel.retryVoiceCapture()").substringBefore("startVoiceCapture(")
+        assertTrue(retry.contains("supersedeSearchRequest()"))
+        assertTrue(voice.contains("searchJob = supersede(searchJob)"))
+    }
+
+    @Test
     fun nextEpisodeAndReplacementCancelThePendingLookup() {
         val nextEpisode = source("HubViewModelPlayback.kt")
             .substringAfter("fun HubViewModel.playNextEpisode(")

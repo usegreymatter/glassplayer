@@ -8,6 +8,7 @@ import com.glassplayer.tv.hub.data.DisplayCapabilities
 import com.glassplayer.tv.hub.data.FlightRecorder
 import com.glassplayer.tv.hub.data.SecureKeyStore
 import dev.jdtech.mpv.MPVLib
+import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicLong
 import java.util.concurrent.locks.ReentrantReadWriteLock
@@ -16,6 +17,10 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
+
+// No reconnect_at_eof: it made ffmpeg reconnect forever at the real end of a stream
+internal const val MPV_STREAM_LAVF_OPTIONS =
+    "reconnect=1,reconnect_streamed=1,reconnect_on_network_error=1,reconnect_delay_max=5"
 
 /**
  * libmpv compatibility engine: exotic codecs/containers, ASS/SSA styling, Dolby Vision tone-mapping.
@@ -31,8 +36,8 @@ class MpvEngine(
 
     companion object {
         private const val TAG = "GlassPlayerMPV"
-        /** Bumped per successful `MPVLib.create`, so a late destroy never hits a newer singleton. */
-        private val nativeGeneration = AtomicInteger()
+        /** True from a successful `MPVLib.create` until `MPVLib.destroy()` has returned. */
+        private val liveNativeHandle = AtomicBoolean()
     }
 
     override val engineName = ENGINE_MPV
@@ -130,17 +135,15 @@ class MpvEngine(
         if (released) return
         currentSurface = surface
         var shouldStartInit = false
+        var live = false
+        // Short lock, no native inside: this is the main thread
         synchronized(mpvLock) {
             if (released) return
             if (isInitialized) {
                 pendingSurface = null
-                MPVLib.attachSurface(surface)
-                runCatching { MPVLib.setPropertyString("vo", "gpu") }
-                pendingSurfaceSize?.let { (w, h) ->
-                    runCatching { MPVLib.setPropertyString("android-surface-size", "${w}x$h") }
-                }
+                live = true
             } else {
-                // Always store pendingSurface so initMpv() attaches it right after MPVLib.init()
+                // Always store pendingSurface so initMpv() picks it up
                 pendingSurface = surface
                 if (!initStarted) {
                     initStarted = true
@@ -148,7 +151,12 @@ class MpvEngine(
                 }
             }
         }
-        if (isInitialized) {
+        if (live) {
+            MpvLifecycle.shared.post("attachSurface", onError = { Log.w(TAG, "attachSurface warning", it) }) {
+                if (!released && isInitialized && surface.isValid && currentSurface === surface) {
+                    attachSurfaceNative(surface)
+                }
+            }
             if (detectedFrameRate > 0f) {
                 applyCinemaFrameRate(detectedFrameRate)
             }
@@ -162,19 +170,54 @@ class MpvEngine(
                 synchronized(mpvLock) { initStarted = false }
                 return@launch
             }
-            initMpv(activeSurface, fontsDir, caBundle)
+            MpvLifecycle.shared.post("create", onError = { Log.e(TAG, "MPV create op failed", it) }) {
+                initMpv(fontsDir, caBundle)
+            }
         }
     }
 
-    private fun initMpv(surface: Surface, fontsDir: String?, caBundle: String?) {
+    /** Runs on the lifecycle thread. */
+    private fun attachSurfaceNative(surface: Surface) {
+        MPVLib.attachSurface(surface)
+        runCatching { MPVLib.setPropertyString("vo", "gpu") }
+        pendingSurfaceSize?.let { (w, h) ->
+            runCatching { MPVLib.setPropertyString("android-surface-size", "${w}x$h") }
+        }
+    }
+
+    /** Runs on the lifecycle thread. */
+    private fun detachSurfaceNative() {
         try {
-            synchronized(mpvLock) {
-                if (released) {
+            MPVLib.setPropertyString("vo", "null")
+            MPVLib.detachSurface()
+        } catch (e: Exception) {
+            Log.w(TAG, "detachSurface warning", e)
+        }
+    }
+
+    /** Runs on the lifecycle thread. `mpvLock` is never held across a native call here. */
+    private fun initMpv(fontsDir: String?, caBundle: String?) {
+        try {
+            run {
+                synchronized(mpvLock) {
+                    // Queued behind another op, so the surface or the engine may be gone by now
+                    if (released || currentSurface == null) {
+                        initStarted = false
+                        return
+                    }
+                }
+                if (!createOwnedHandle(liveNativeHandle) { MPVLib.create(context) }) {
+                    FlightRecorder.error(
+                        FlightRecorder.Category.PLAYBACK,
+                        "mpv_init_refused",
+                        "previous native instance was never destroyed"
+                    )
                     initStarted = false
+                    _state.update {
+                        it.copy(isBuffering = false, errorMessage = "Player init error: restart the app to use this engine")
+                    }
                     return
                 }
-                MPVLib.create(context)
-                nativeGeneration.incrementAndGet()
                 nativeCreated = true
 
                 // Fast, zero-glitch GPU + zero-copy MediaCodec pipeline for Google TV Streamer
@@ -218,8 +261,9 @@ class MpvEngine(
                 MPVLib.setOptionString("ao", if (passthrough) "audiotrack" else "aaudio,audiotrack,opensles")
                 MPVLib.setOptionString("audio-spdif", if (passthrough) "ac3,eac3,dts,dts-hd,truehd" else "")
                 MPVLib.setOptionString("sub-delay", startHandoff.subDelaySec.toString())
-                val initialAudioDelay = pendingAudioDelaySec ?: startHandoff.audioDelaySec
-                pendingAudioDelaySec = null
+                val initialAudioDelay = synchronized(mpvLock) {
+                    pendingAudioDelaySec.also { pendingAudioDelaySec = null }
+                } ?: startHandoff.audioDelaySec
                 if (kotlin.math.abs(initialAudioDelay) > 0.001) {
                     MPVLib.setOptionString("audio-delay", initialAudioDelay.toString())
                 }
@@ -245,7 +289,7 @@ class MpvEngine(
                 MPVLib.setOptionString("demuxer-readahead-secs", "60")
                 Log.i(TAG, "MPV init profile: tier=${memoryBudget.tierLabel} demuxer=${memoryBudget.mpvDemuxerMiB}MiB back=$backBufferSize clarity=${clarity.key}(${clarity.sharpenValue}) deband=yes")
                 MPVLib.setOptionString("network-timeout", "30")
-                MPVLib.setOptionString("stream-lavf-o", "reconnect=1,reconnect_streamed=1,reconnect_on_network_error=1,reconnect_at_eof=1,reconnect_delay_max=5")
+                MPVLib.setOptionString("stream-lavf-o", MPV_STREAM_LAVF_OPTIONS)
 
                 // libmpv on Android has no fontconfig, so libass needs an explicit fonts dir AND a real
                 // font family name ("Roboto") because the default "sans-serif" fails fontselect completely.
@@ -291,13 +335,13 @@ class MpvEngine(
                 }
 
                 MPVLib.init()
-                val targetSurface = (pendingSurface ?: currentSurface ?: surface).takeIf { it.isValid } ?: surface
-                pendingSurface = null
-                MPVLib.attachSurface(targetSurface)
-                runCatching { MPVLib.setPropertyString("vo", "gpu") }
-                pendingSurfaceSize?.let { (w, h) ->
-                    runCatching { MPVLib.setPropertyString("android-surface-size", "${w}x$h") }
+                // currentSurface is the latest truth; the one that started init may be destroyed by now
+                val targetSurface = synchronized(mpvLock) {
+                    val latest = (currentSurface ?: pendingSurface)?.takeIf { it.isValid }
+                    pendingSurface = null
+                    latest
                 }
+                targetSurface?.let { attachSurfaceNative(it) }
                 MPVLib.addObserver(this)
 
                 listOf(
@@ -323,11 +367,29 @@ class MpvEngine(
                     "video-bitrate" to MPVLib.MPV_FORMAT_DOUBLE
                 ).forEach { (name, format) -> MPVLib.observeProperty(name, format) }
 
-                isInitialized = true
+                // Surface and delay changes made while init ran unlocked are picked up here
+                var lateDelaySec: Double? = null
+                // One locked decision: from here on attachSurface/detachSurface post their own ops
+                val (surfaceFix, latestSurface) = synchronized(mpvLock) {
+                    isInitialized = true
+                    lateDelaySec = pendingAudioDelaySec.also { pendingAudioDelaySec = null }
+                    pendingSurface = null
+                    val current = currentSurface
+                    reconcileSurface(targetSurface, current) { it.isValid } to current
+                }
+                when (surfaceFix) {
+                    SurfaceFix.KEEP -> Unit
+                    SurfaceFix.DETACH -> detachSurfaceNative()
+                    SurfaceFix.ATTACH_CURRENT -> {
+                        if (targetSurface != null) detachSurfaceNative()
+                        latestSurface?.let { attachSurfaceNative(it) }
+                    }
+                }
+                lateDelaySec?.let { setProp("audio-delay", it.toString()) }
 
                 applyAspect(_state.value.aspectMode)
 
-                if (request.url.isNotBlank() && !hasLoadedFile) {
+                if (!released && request.url.isNotBlank() && !hasLoadedFile) {
                     hasLoadedFile = true
                     MPVLib.command(arrayOf("loadfile", request.url, "replace"))
                 }
@@ -354,9 +416,10 @@ class MpvEngine(
     override fun onSurfaceSizeChanged(width: Int, height: Int) {
         if (width <= 0 || height <= 0) return
         pendingSurfaceSize = width to height
-        synchronized(mpvLock) {
-            if (released || !isInitialized) return
-            setProp("android-surface-size", "${width}x$height")
+        if (released) return
+        // Posted even during init: it then runs right after the create op
+        MpvLifecycle.shared.post("surfaceSize", onError = { Log.w(TAG, "surface size warning", it) }) {
+            if (!released) setProp("android-surface-size", "${width}x$height")
         }
     }
 
@@ -365,50 +428,43 @@ class MpvEngine(
         lastAppliedFps = 0f
         currentSurface = null
         pendingSurface = null
-        synchronized(mpvLock) {
-            if (released || !isInitialized) return
-            try {
-                MPVLib.setPropertyString("vo", "null")
-                MPVLib.detachSurface()
-            } catch (e: Exception) {
-                Log.w(TAG, "detachSurface warning", e)
-            }
+        // While init runs, initMpv() sees currentSurface == null and detaches itself
+        if (!synchronized(mpvLock) { !released && isInitialized }) return
+        MpvLifecycle.shared.post("detachSurface", onError = { Log.w(TAG, "detachSurface warning", it) }) {
+            if (!released && isInitialized) detachSurfaceNative()
         }
     }
 
     /**
      * Silent black-screen watchdog recovery: tears down any wedged EGL window surface (`vo=null` +
      * detach) and re-attaches the live Surface with `vo=gpu` + `android-surface-size`.
+     * True means the recovery was queued.
      */
     fun recoverVideoSurface(): Boolean {
         val surface = currentSurface?.takeIf { it.isValid } ?: return false
-        return synchronized(mpvLock) {
-            if (released || !isInitialized) return@synchronized false
+        if (released || !isInitialized) return false
+        return MpvLifecycle.shared.post("recoverVideoSurface", onError = { Log.w(TAG, "surface recovery warning", it) }) {
+            if (released || !isInitialized || !surface.isValid || currentSurface !== surface) return@post
             Log.w(TAG, "Black-screen watchdog: re-attaching surface and re-applying vo=gpu")
             FlightRecorder.playback("black_screen_watchdog", "engine=MPV recovering surface", FlightRecorder.Level.WARN)
-            runCatching { MPVLib.setPropertyString("vo", "null") }
-            runCatching { MPVLib.detachSurface() }
-            runCatching { MPVLib.attachSurface(surface) }
-            runCatching { MPVLib.setPropertyString("vo", "gpu") }
-            pendingSurfaceSize?.let { (w, h) ->
-                runCatching { MPVLib.setPropertyString("android-surface-size", "${w}x$h") }
-            }
-            true
+            detachSurfaceNative()
+            attachSurfaceNative(surface)
         }
     }
 
+    // `released` is checked because the destroy now runs off the main thread, after release() returns
     override fun togglePlayPause() {
-        if (!isInitialized) return
+        if (released || !isInitialized) return
         MPVLib.command(arrayOf("cycle", "pause"))
     }
 
     override fun setPaused(paused: Boolean) {
-        if (!isInitialized) return
+        if (released || !isInitialized) return
         MPVLib.setPropertyBoolean("pause", paused)
     }
 
     override fun seekRelative(seconds: Double) {
-        if (!isInitialized) return
+        if (released || !isInitialized) return
         seekEpoch.incrementAndGet()
         MPVLib.command(arrayOf("seek", seconds.toString(), "relative+keyframes"))
     }
@@ -446,30 +502,43 @@ class MpvEngine(
         }
     }
 
+    /** Blocks the calling (background) thread while the lifecycle thread does the native work. */
     override fun attachExternalAudio(url: String, label: String): Boolean {
-        if (url.isBlank()) return false
-        return synchronized(mpvLock) {
-            if (released || !isInitialized) return@synchronized false
-            trackChoiceEpoch.incrementAndGet()
-            try {
-                val cmd = if (label.isNotBlank()) {
-                    arrayOf("audio-add", url, "select", label)
-                } else {
-                    arrayOf("audio-add", url, "select")
-                }
-                MPVLib.command(cmd)
-                refreshTracksAndMetadata()
-                if (!allAudio.any { it.external }) {
-                    Log.w(TAG, "attachExternalAudio did not register an external track for ${redactedUrlHost(url)}")
-                    return@synchronized false
-                }
+        if (url.isBlank() || released) return false
+        val epoch = trackChoiceEpoch.get()
+        val cancelled = AtomicBoolean(false)
+        val attached = MpvLifecycle.shared.call("attachExternalAudio", 20_000L, false) {
+            // A timed-out or superseded request must not override a newer choice when its turn comes
+            if (cancelled.get() || trackChoiceEpoch.get() != epoch || released) return@call false
+            if (!isInitialized) return@call false
+            attachExternalAudioNative(url, label)
+        }
+        if (!attached) cancelled.set(true)
+        return attached
+    }
+
+    /** Runs on the lifecycle thread. */
+    private fun attachExternalAudioNative(url: String, label: String): Boolean {
+        trackChoiceEpoch.incrementAndGet()
+        return try {
+            val cmd = if (label.isNotBlank()) {
+                arrayOf("audio-add", url, "select", label)
+            } else {
+                arrayOf("audio-add", url, "select")
+            }
+            MPVLib.command(cmd)
+            refreshTracksAndMetadata()
+            if (!allAudio.any { it.external }) {
+                Log.w(TAG, "attachExternalAudio did not register an external track for ${redactedUrlHost(url)}")
+                false
+            } else {
                 currentExternalAudioUrl = url
                 currentExternalAudioLabel = label.ifBlank { "External Audio" }
                 true
-            } catch (e: Exception) {
-                Log.w(TAG, "attachExternalAudio failed for ${redactedUrlHost(url)}", e)
-                false
             }
+        } catch (e: Exception) {
+            Log.w(TAG, "attachExternalAudio failed for ${redactedUrlHost(url)}", e)
+            false
         }
     }
 
@@ -558,7 +627,7 @@ class MpvEngine(
     }
 
     override fun adjustSubDelay(deltaSec: Double) {
-        if (!isInitialized) return
+        if (released || !isInitialized) return
         val next = Math.round((_state.value.subDelaySec + deltaSec) * 10) / 10.0
         MPVLib.setPropertyDouble("sub-delay", next)
         _state.update { it.copy(subDelaySec = next) }
@@ -591,7 +660,7 @@ class MpvEngine(
         val next = toggledLanguages(_state.value.preferredLanguages, code)
         prefs.preferredLanguages = next
         _state.update { it.copy(preferredLanguages = next) }
-        if (isInitialized) {
+        if (!released && isInitialized) {
             // Affects future auto-selection; the audio/subtitle track playing now is untouched.
             MPVLib.setPropertyString("alang", langPreference(null, next, "und"))
             MPVLib.setPropertyString("slang", langPreference(null, next, null))
@@ -802,7 +871,7 @@ class MpvEngine(
 
     /** Sets an mpv property only when initialized; never lets a rejected value crash playback. */
     private fun setProp(name: String, value: String) {
-        if (!isInitialized) return
+        if (released || !isInitialized) return
         try {
             MPVLib.setPropertyString(name, value)
         } catch (e: Exception) {
@@ -834,33 +903,36 @@ class MpvEngine(
         tearDownNative()
     }
 
-    /** Destroys the native instance, if any. See [runNativeTeardown] for why this runs unlocked. */
-    private fun tearDownNative() = runNativeTeardown(
-        lock = mpvLock,
-        claim = {
-            val alive = nativeCreated || isInitialized
-            isInitialized = false
-            nativeCreated = false
-            alive
-        },
-        removeObserver = { MPVLib.removeObserver(this) },
-        detachSurface = { MPVLib.detachSurface() },
-        destroy = {
-            // A failed init can be retried via attachSurface, so its worker stays alive.
-            if (released) nativeWorker.shutdown()
-            runGatedDestroy(
-                gate = nativeGate,
-                generation = nativeGeneration.get(),
-                currentGeneration = { nativeGeneration.get() },
-                destroy = { MPVLib.destroy() },
-                tryMs = 1500,
-                onDeferred = { Log.w(TAG, "MPV worker still in native code; deferring destroy") },
-                onSkipped = { Log.w(TAG, "Deferred MPV destroy skipped: a newer engine owns the instance") },
-                onError = { Log.w(TAG, "Deferred MPV destroy failed", it) }
+    /**
+     * Queues the destroy of the native instance, if any. The claim happens when the op runs, so it
+     * sees an init that was still in flight. See [runNativeTeardown] for why this runs unlocked.
+     */
+    private fun tearDownNative() {
+        MpvLifecycle.shared.post("destroy", onError = { Log.w(TAG, "MPV destroy op failed", it) }) {
+            runNativeTeardown(
+                lock = mpvLock,
+                claim = {
+                    val alive = nativeCreated || isInitialized
+                    isInitialized = false
+                    nativeCreated = false
+                    alive
+                },
+                removeObserver = { MPVLib.removeObserver(this) },
+                detachSurface = { MPVLib.detachSurface() },
+                destroy = {
+                    // A failed init can be retried via attachSurface, so its worker stays alive.
+                    if (released) nativeWorker.shutdown()
+                    // Never deferred: a create queued behind this op must not run before destroy does
+                    runOwnedDestroy(
+                        gate = nativeGate,
+                        destroy = { destroyOwnedHandle(liveNativeHandle) { MPVLib.destroy() } },
+                        onError = { Log.w(TAG, "MPV destroy failed", it) }
+                    )
+                },
+                onError = { Log.w(TAG, "Error releasing MPV", it) }
             )
-        },
-        onError = { Log.w(TAG, "Error releasing MPV", it) }
-    )
+        }
+    }
 
     /** Runs on the libmpv event thread: hand off and return. */
     override fun event(eventId: Int) {

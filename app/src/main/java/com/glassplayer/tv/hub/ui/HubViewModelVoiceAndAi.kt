@@ -543,6 +543,7 @@ fun HubViewModel.startVoiceCapture(
     }
     if (resolvedSrt != null) activePlayerSrtPath = resolvedSrt
 
+    supersedeSearchRequest()
     voiceCaptureJob?.cancel()
     voiceTranscriptJob?.cancel()
     openAiSttFailed = false
@@ -698,6 +699,7 @@ fun HubViewModel.retryVoiceCapture() {
     val hasOpenAiKey = openAiUsable()
     val isAndroidTv = appContext.packageManager.hasSystemFeature(android.content.pm.PackageManager.FEATURE_LEANBACK)
     if (isAndroidTv && !hasOpenAiKey) {
+        supersedeSearchRequest()
         voiceAudioCapture.stop()
         voiceCaptureJob?.cancel()
         scope.launch(Dispatchers.Main.immediate) { destroyAndroidSpeechRecognizer() }
@@ -711,6 +713,19 @@ fun HubViewModel.retryVoiceCapture() {
         chapters = activePlayerChapters,
         srtPath = activePlayerSrtPath
     )
+}
+
+/** A new capture overtakes the pending search or Smart Brain request, so it cannot start playback later. */
+private fun HubViewModel.supersedeSearchRequest() {
+    searchJob = supersede(searchJob)
+    // A cancelled search never clears its own spinner
+    _searchState.update { it.copy(isSearching = false) }
+}
+
+/** Cancels [job]; returns the new value for the field that held it. */
+internal fun supersede(job: Job?): Job? {
+    job?.cancel()
+    return null
 }
 
 internal fun HubViewModel.stopVoiceCaptureImpl() {

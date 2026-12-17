@@ -184,9 +184,13 @@ class MpvEventThreadTest {
     @Test
     fun mpvEngine_destroyIsGatedAgainstWorkerJobs() {
         val destroy = source("MpvEngine.kt").substringAfter("destroy = {").substringBefore("Error releasing MPV")
-        assertTrue(destroy.contains("runGatedDestroy("))
+        assertTrue(destroy.contains("runOwnedDestroy("))
         assertTrue(destroy.contains("gate = nativeGate"))
         assertFalse(destroy.contains("shutdownAndAwait(300)"))
+        val owned = source("NativeTeardown.kt").substringAfter("internal fun runOwnedDestroy(")
+            .substringBefore("internal fun createOwnedHandle(")
+        assertTrue(owned.contains("gate.writeLock()"))
+        assertTrue(owned.contains("write.lock()"))
 
         // Default arguments contain braces, so bodies() cannot be used on this signature
         val helper = source("NativeTeardown.kt").substringAfter("internal fun runGatedDestroy(")
