@@ -586,20 +586,55 @@ fun rememberOptimizedImageRequest(
  */
 fun prefetchBackdrop(context: Context, backdropUrl: String?) {
     val validUrl = backdropUrl?.takeIf { it.isNotBlank() } ?: return
-    val isCompactRam = DisplayCapabilities.currentMemoryBudget(context).isCompact
-    val targetWidth = if (isCompactRam) 960 else 1280
-    val targetHeight = if (isCompactRam) 540 else 720
-    val request = ImageRequest.Builder(context)
-        .data(validUrl)
-        .size(targetWidth, targetHeight)
-        .precision(Precision.EXACT)
-        .scale(Scale.FILL)
-        .allowRgb565(false)
-        .memoryCachePolicy(CachePolicy.ENABLED)
-        .diskCachePolicy(CachePolicy.ENABLED)
-        .build()
-    SingletonImageLoader.get(context).enqueue(request)
+    val app = context.applicationContext
+    backdropPrefetcher.submit(validUrl) { url ->
+        val isCompactRam = DisplayCapabilities.currentMemoryBudget(app).isCompact
+        val request = ImageRequest.Builder(app)
+            .data(url)
+            .size(if (isCompactRam) 960 else 1280, if (isCompactRam) 540 else 720)
+            .precision(Precision.EXACT)
+            .scale(Scale.FILL)
+            .allowRgb565(false)
+            .memoryCachePolicy(CachePolicy.ENABLED)
+            .diskCachePolicy(CachePolicy.ENABLED)
+            .build()
+        SingletonImageLoader.get(app).enqueue(request).asPrefetchHandle()
+    }
 }
+
+/**
+ * Warms the first posters of a row the user is about to enter (next/previous deck) at the same
+ * decode geometry [rememberOptimizedImageRequest] uses for a [widthDp] x [heightDp] card, so the
+ * first paint after a tab switch is a memory-cache hit instead of an empty card. Bounded and
+ * superseded by the next call (fast tab scrolling cancels the stale row).
+ */
+fun prefetchPosters(context: Context, urls: List<String?>, widthDp: Int = 136, heightDp: Int = 204) {
+    val app = context.applicationContext
+    val density = app.resources.displayMetrics.density
+    val isCompactRam = DisplayCapabilities.currentMemoryBudget(app).isCompact
+    val w = ((widthDp * density).toInt().coerceAtLeast(1) * 3 / 2).coerceIn(1, if (isCompactRam) 360 else 500)
+    val h = ((heightDp * density).toInt().coerceAtLeast(1) * 3 / 2).coerceIn(1, if (isCompactRam) 540 else 750)
+    posterPrefetcher.replace(urls) { url ->
+        val request = ImageRequest.Builder(app)
+            .data(url)
+            .size(w, h)
+            .precision(Precision.EXACT)
+            .scale(Scale.FILL)
+            .allowRgb565(false)
+            .memoryCachePolicy(CachePolicy.ENABLED)
+            .diskCachePolicy(CachePolicy.ENABLED)
+            .build()
+        SingletonImageLoader.get(app).enqueue(request).asPrefetchHandle()
+    }
+}
+
+private fun coil3.request.Disposable.asPrefetchHandle() = object : PrefetchHandle {
+    override val isActive: Boolean get() = !this@asPrefetchHandle.isDisposed
+    override fun cancel() = this@asPrefetchHandle.dispose()
+}
+
+private val backdropPrefetcher = ImagePrefetchScheduler(maxInFlight = 3)
+private val posterPrefetcher = ImagePrefetchScheduler(maxInFlight = 8)
 
 /**
  * Renders an official TMDB transparent PNG logo when available, falling back cleanly

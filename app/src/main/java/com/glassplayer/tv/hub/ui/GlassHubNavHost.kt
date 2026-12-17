@@ -705,6 +705,8 @@ private fun HomeRouteHost(
         onMarkWatched = viewModel::markAsWatched,
         onRefresh = viewModel::refreshHome,
         onWarmHomeItem = { meta ->
+            // Detail opens with its backdrop already in the image cache.
+            prefetchBackdrop(context, meta.backdropUrl("w1280"))
             val cwEntry = viewModel.homeState.value.continueWatching.firstOrNull {
                 it.tmdbId == meta.tmdbId && it.mediaType.equals(meta.mediaType, ignoreCase = true)
             }
