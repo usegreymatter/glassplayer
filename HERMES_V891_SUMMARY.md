@@ -210,3 +210,25 @@ The companion page sent redacted values to the browser and `/save` accepted them
 
 ### Tests
 `LanConfigWriteOnlyUrlsTest` (new), `PinAttemptLimiterTest` (corrupt/unwritable/missing/file store). Existing assertions changed because they encoded the removed mechanism: `corruptStoreIsIgnored` (now fail-closed), `LanConfigUrlDisclosureTest` (placeholder strings -> labels), `BackupRoundTripPreserveTest` apostrophe/skip-list tests and `LanKeyExportConfirmationTest.setupPage_...` (placeholder round-trip -> keep IDs / blank-keeps), `HubE2eIntegrationTest.cleanShellDefaultScrapersEmptyAndLanConfigClearsAddons` (empty `scraper_urls` no longer clears; omitting keep IDs does). Existing `/save` posts in the other suites gained `revision=0`.
+
+## Round U1 — "feel instant" (v8.9.5, versionCode 99)
+
+Not pushed. Gradle run by the CTO.
+
+### Items
+1. **TMDB disk cache** — bounded disk cache with TTL + stale-if-error; API key kept out of cache keys.
+2. **No blank flashes on tab switch** — the Spatial hero backdrop keeps the last decoded backdrop underneath until the new one has decoded, then fades in over it (no black gap); lazy decks show a 7-card skeleton row (136x204, same gap) instead of a single spinner card; adjacent decks are warmed (item 3) so most switches paint from memory cache.
+3. **Prefetch** — `ImagePrefetchScheduler` (pure, unit-tested): bounded in flight (3 backdrops, 8 posters), oldest cancelled on fast scroll, row-level `replace` cancels the stale row. `prefetchBackdrop` now goes through it; new `prefetchPosters` warms the first posters of the next/previous deck at the card's decode geometry (same Coil singleton loader, memory + disk cache). `onWarmHomeItem` also warms the Detail backdrop.
+4. **Detail fast first paint** — Detail already seeds title/backdrop/Play from the card meta; the Cast and More Like This sections now hold their slot with a skeleton (same LazyColumn key) until the TMDB payload lands, so there is no whole-page pop-in. The single `append_to_response` call was not split (disk cache from item 1 covers re-opens).
+5. **Cast photos** — root cause fixed (Cinemeta `app_extras` photos; `profilePath` was always null).
+6. **Startup** — AndroidX SplashScreen; `HubViewModel` built off main.
+7. **Search** — top-anchored "No results for …" / empty-state clear of the keyboard.
+8. **Version** — 8.9.5 / 99.
+
+### MC emulator checks
+- Home → focus the Trending Shows tab: cards show posters at once (or the skeleton), hero backdrop never goes black; title and backdrop settle together.
+- Hold RIGHT across a row and across tabs: no stale poster/backdrop pop-in after stopping; no jank regression (gfxinfo p99 ≤ 26 ms).
+- Open a lazy deck (genre / streaming tab) on a cold cache: skeleton row, then posters.
+- Open Detail from a card: title, backdrop, Play immediately; Cast / More Like This skeleton, then content in place.
+- Cold start twice (second is cache-warm): splash, then Home; offline relaunch still paints cached rails.
+- Search: empty state and "No results for …" visible above the keyboard.
