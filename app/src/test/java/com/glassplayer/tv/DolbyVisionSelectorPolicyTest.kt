@@ -1,6 +1,5 @@
 package com.glassplayer.tv
 
-import com.glassplayer.tv.hub.data.mpvHdrBadge
 import org.junit.Assert.assertEquals
 import org.junit.Test
 
@@ -31,7 +30,12 @@ class DolbyVisionSelectorPolicyTest {
         assertEquals("", chip(EvidenceSignals(containerTransfer = Transfer.PQ, bitstreamTransfer = Transfer.HLG)))
     }
 
-    @Test fun mpvToneMappedHdrShowsHdrToSdr() {
-        assertEquals("HDR→SDR", mpvHdrBadge("pq", "bt.2020", false))
+    @Test fun mpvGammaMapsThroughTheSingleChip() {
+        assertEquals("HDR10", mpvHdrChip("pq"))
+        assertEquals("HDR10", mpvHdrChip("st2084"))
+        assertEquals("HLG", mpvHdrChip("hlg"))
+        assertEquals("", mpvHdrChip("bt.1886"))
+        assertEquals("", mpvHdrChip(""))
+        assertEquals("", mpvHdrChip(null))
     }
 }

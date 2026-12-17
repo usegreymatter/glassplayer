@@ -25,25 +25,4 @@ class PlaybackBadgesTest {
     fun frameRate_contentOnlyWhenDisplayUnknown() {
         assertEquals("23.976 content", formatFrameRateBadge(23.976f, 0f))
     }
-
-    @Test
-    fun mpvHdr_pqAndHlgAreToneMappedToSdr() {
-        assertEquals("HDR→SDR", mpvHdrBadge("pq", "bt.2020", false))
-        assertEquals("HDR→SDR", mpvHdrBadge("st2084", "", false))
-        assertEquals("HLG→SDR", mpvHdrBadge("hlg", "bt.2020", false))
-    }
-
-    @Test
-    fun mpvHdr_nonHdrIsBlank() {
-        assertEquals("", mpvHdrBadge("bt.1886", "bt.709", false))
-        assertEquals("", mpvHdrBadge("", "", false))
-        assertEquals("", mpvHdrBadge("bt.1886", "bt.2020", false))
-    }
-
-    @Test
-    fun mpvHdr_activeHdrOutputKeepsNativeLabels() {
-        assertEquals("HDR10", mpvHdrBadge("pq", "bt.2020", true))
-        assertEquals("HLG", mpvHdrBadge("hlg", "bt.2020", true))
-        assertEquals("HDR", mpvHdrBadge("", "bt.2020", true))
-    }
 }

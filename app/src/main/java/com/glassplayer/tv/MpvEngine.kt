@@ -8,7 +8,6 @@ import com.glassplayer.tv.hub.data.DisplayCapabilities
 import com.glassplayer.tv.hub.data.FlightRecorder
 import com.glassplayer.tv.hub.data.SecureKeyStore
 import com.glassplayer.tv.hub.data.TvProfile
-import com.glassplayer.tv.hub.data.mpvHdrBadge
 import com.glassplayer.tv.hub.data.mpvSpdifList
 import dev.jdtech.mpv.MPVLib
 import java.util.concurrent.atomic.AtomicBoolean
@@ -1176,7 +1175,7 @@ class MpvEngine(
     private fun applyCinemaFrameRate(fps: Float) {
         val evidence = evidenceOf(mpvSignals)
         // Re-evaluate when the rate OR the evidence changed (late gamma must not be masked by the latch).
-        if (kotlin.math.abs(fps - lastAppliedFps) < 0.005f && evidence == lastAppliedEvidence) return
+        if (!shouldReapplyFrameRate(fps, lastAppliedFps, evidence, lastAppliedEvidence)) return
         if (currentSurface == null) return
         lastAppliedFps = fps
         lastAppliedEvidence = evidence
@@ -1223,8 +1222,7 @@ class MpvEngine(
     private fun updateHdrBadge() {
         if (released || !isInitialized) return
         val gamma = MPVLib.getPropertyString("video-params/gamma")?.lowercase().orEmpty()
-        val primaries = MPVLib.getPropertyString("video-params/primaries")?.lowercase().orEmpty()
-        val badge = mpvHdrBadge(gamma, primaries, hdrOutputActive = false)
+        val badge = mpvHdrChip(gamma)
         _state.update { it.copy(hdrBadge = badge) }
         val signals = EvidenceSignals(containerTransfer = transferOfMpvGamma(gamma))
         if (signals != mpvSignals) {

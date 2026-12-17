@@ -199,4 +199,69 @@ class FrameRateMeasureTest {
         assertEquals(50.0f, FrameRateSnap.fromDefaultDurationNs(parsed.getValue(4L))!!, 0f)
         assertTrue(MkvProbe.videoDefaultDurationsOf(ByteArray(3)).isEmpty())
     }
+
+    // ---- Format.id <-> Matroska TrackNumber ----
+
+    @Test fun formatIdPicksTheMatchingVideoTrackNotTheFirst() {
+        val tracks = el(
+            byteArrayOf(0x16, 0x54, 0xAE.toByte(), 0x6B),
+            track(1, 1, 41_708_333L) + track(2, 2, 21_333_333L) + track(7, 1, 20_000_000L)
+        )
+        val durations = MkvProbe.videoDefaultDurationsOf(tracks)
+        assertEquals(23.976f, FrameRateSnap.fromDefaultDurationNs(selectedDefaultDurationNs(durations, "1")!!)!!, 0f)
+        assertEquals(50.0f, FrameRateSnap.fromDefaultDurationNs(selectedDefaultDurationNs(durations, "7")!!)!!, 0f)
+        assertNull(selectedDefaultDurationNs(durations, "2")) // an audio track number is not a video track
+    }
+
+    @Test fun nonNumericOrUnknownIdAmongSeveralYieldsNone() {
+        val durations = mapOf(1L to 41_708_333L, 7L to 20_000_000L)
+        assertNull(selectedDefaultDurationNs(durations, "video-1"))
+        assertNull(selectedDefaultDurationNs(durations, "9"))
+        assertNull(selectedDefaultDurationNs(durations, ""))
+        assertEquals(20_000_000L, selectedDefaultDurationNs(mapOf(7L to 20_000_000L), null)) // lone track, no selection yet
+        assertNull(selectedDefaultDurationNs(durations, null)) // ambiguous without a selection
+    }
+
+    // ---- PTS meter: seek race (stale pre-seek frame lands after reset) ----
+
+    @Test fun staleFrameAfterResetDoesNotShortenTheDiscardOnForwardSeek() {
+        val meter = PtsFrameRateMeter()
+        for (i in 0 until 100) meter.add(ptsUs(i, 24.0))
+        meter.reset()
+        meter.add(ptsUs(101, 24.0)) // stale pre-seek frame lands after reset and seeds the window
+        val base = 3_600_000_000L
+        for (i in 0 until 48 + 239) assertNull(meter.add(base + ptsUs(i, 24.0)))
+        assertNotNull(meter.add(base + ptsUs(48 + 239, 24.0)))
+    }
+
+    @Test fun staleFrameAfterResetDoesNotStallTheMeterOnBackwardSeek() {
+        val meter = PtsFrameRateMeter()
+        val old = 3_600_000_000L
+        for (i in 0 until 100) meter.add(old + ptsUs(i, 24.0))
+        meter.reset()
+        meter.add(old + ptsUs(101, 24.0)) // stale frame from the old (later) position
+        for (i in 0 until 48 + 239) assertNull(meter.add(ptsUs(i, 24.0)))
+        assertEquals(24.0f, meter.add(ptsUs(48 + 239, 24.0))!!, 0f)
+    }
+
+    @Test fun backwardSeekWithoutResetReseedsTheDiscard() {
+        val meter = PtsFrameRateMeter()
+        val old = 3_600_000_000L
+        for (i in 0 until 400) meter.add(old + ptsUs(i, 24.0))
+        for (i in 0 until 48 + 239) assertNull(meter.add(ptsUs(i, 24.0)))
+        assertNotNull(meter.add(ptsUs(48 + 239, 24.0)))
+    }
+
+    // ---- override replay: the first fps to arrive applies the current override ----
+
+    @Test fun overrideSetBeforeFpsKnownIsAppliedWhenFpsArrives() {
+        val ev = ContentHdrEvidence.PQ_NO_HDR10PLUS_EVIDENCE_POSSIBLE
+        // setFrameRateOverride resets the latch to (0f, null) while no fps is known; no apply happens yet.
+        assertTrue(shouldReapplyFrameRate(23.976f, 0f, ev, null))
+        // the same rate and evidence once applied is latched ...
+        assertTrue(!shouldReapplyFrameRate(23.976f, 23.976f, ev, ev))
+        // ... but late evidence or a changed rate re-runs the decision.
+        assertTrue(shouldReapplyFrameRate(23.976f, 23.976f, ContentHdrEvidence.HLG, ev))
+        assertTrue(shouldReapplyFrameRate(24f, 23.976f, ev, ev))
+    }
 }

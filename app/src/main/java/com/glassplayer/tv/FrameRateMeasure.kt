@@ -44,19 +44,41 @@ object FrameRateSnap {
 }
 
 /**
+ * Shared latch: (re)run the display decision when the rate OR the evidence differs from the last applied pair.
+ * Override changes reset the pair to (0f, null), so the first fps that arrives afterwards (Format, DefaultDuration,
+ * PTS or mpv container-fps) always applies the CURRENT per-title override.
+ */
+internal fun shouldReapplyFrameRate(
+    fps: Float, lastFps: Float, evidence: ContentHdrEvidence, lastEvidence: ContentHdrEvidence?
+): Boolean = abs(fps - lastFps) >= 0.005f || evidence != lastEvidence
+
+/**
+ * DefaultDuration (ns) of the selected video track: Media3 `Format.id` is the Matroska TrackNumber as text.
+ * No selection yet -> the only declared track; a non-numeric / unknown id among several -> null (never borrow another track's rate).
+ */
+internal fun selectedDefaultDurationNs(durationsNs: Map<Long, Long>, selectedFormatId: String?): Long? =
+    if (selectedFormatId == null) durationsNs.values.singleOrNull() else selectedFormatId.toLongOrNull()?.let { durationsNs[it] }
+
+/**
  * Accumulates the presentation timestamps (microseconds) of consecutively RENDERED frames and reports the rate
- * once [MIN_FRAMES] frames past the first [DISCARD_US] after a start/seek span a clean run. Not thread safe: callers synchronise.
+ * once [MIN_FRAMES] frames past the first [DISCARD_US] after a start/seek span a clean run. Thread safe: reset() runs on
+ * the main thread, add() on the playback thread.
  * A non-increasing timestamp or a gap > 1.5x the running mean spacing (a dropped/skipped frame, a seek) restarts the window.
+ * The discard window is anchored to the first frame of a CONTINUOUS run: a backward step or a gap > [SEEK_GAP_US]
+ * (a seek, or a stale pre-seek frame that landed after reset()) re-seeds it, so a stale seed can never shorten or stall the discard.
  */
 class PtsFrameRateMeter {
     private var firstPts = Long.MIN_VALUE
+    private var lastSeen = Long.MIN_VALUE
     private var windowStart = Long.MIN_VALUE
     private var last = Long.MIN_VALUE
     private var count = 0
     private var minDelta = Long.MAX_VALUE
 
+    @Synchronized
     fun reset() {
         firstPts = Long.MIN_VALUE
+        lastSeen = Long.MIN_VALUE
         restartAt(Long.MIN_VALUE)
         count = 0
     }
@@ -69,8 +91,14 @@ class PtsFrameRateMeter {
     }
 
     /** Feeds one rendered frame; returns the snapped rate once ready (null while collecting or when the rate is not a known one). */
+    @Synchronized
     fun add(ptsUs: Long): Float? {
-        if (firstPts == Long.MIN_VALUE) firstPts = ptsUs
+        val prev = lastSeen
+        lastSeen = ptsUs
+        if (firstPts == Long.MIN_VALUE || (prev != Long.MIN_VALUE && (ptsUs <= prev || ptsUs - prev > SEEK_GAP_US))) {
+            firstPts = ptsUs
+            restartAt(Long.MIN_VALUE)
+        }
         if (ptsUs < firstPts + DISCARD_US) return null
         if (last != Long.MIN_VALUE) {
             val delta = ptsUs - last
@@ -105,5 +133,7 @@ class PtsFrameRateMeter {
         const val MIN_FRAMES = 240
         const val MAX_FRAMES = 2_400
         const val DISCARD_US = 2_000_000L
+        /** No real frame interval (>= 2 fps) or run of dropped frames reaches this; a larger step is a seek. */
+        const val SEEK_GAP_US = 500_000L
     }
 }

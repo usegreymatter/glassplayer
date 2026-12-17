@@ -15,18 +15,3 @@ fun formatFrameRateBadge(contentFps: Float, displayHz: Float): String {
     if (!displayHz.isFinite() || displayHz <= 0f) return content
     return "$content · TV ${trimmedHz(displayHz)} Hz"
 }
-
-/**
- * MPV HDR badge. PQ/HLG content that is not output as HDR is being tone-mapped to SDR, so say so.
- * Wide-gamut BT.2020 SDR is not HDR and gets no badge unless HDR output is active.
- */
-fun mpvHdrBadge(gamma: String, primaries: String, hdrOutputActive: Boolean): String {
-    val g = gamma.lowercase()
-    val p = primaries.lowercase()
-    return when {
-        g.contains("pq") || g.contains("st2084") -> if (hdrOutputActive) "HDR10" else "HDR→SDR"
-        g.contains("hlg") -> if (hdrOutputActive) "HLG" else "HLG→SDR"
-        p.contains("bt.2020") && hdrOutputActive -> "HDR"
-        else -> ""
-    }
-}

@@ -559,7 +559,7 @@ class Media3Engine(
                 bitrateBaseBytes = transferredBytes.get()
                 bitrateBaseMs = maxOf(newPosition.positionMs, player.bufferedPosition)
                 // First 2 s after a seek are discarded and the PTS window restarts.
-                synchronized(ptsMeter) { ptsMeter.reset() }
+                ptsMeter.reset()
             }
         }
     }
@@ -675,7 +675,7 @@ class Media3Engine(
      */
     private fun onFramePts(presentationTimeUs: Long) {
         if (fpsFromFormat || declaredFpsApplied || ptsFpsApplied || released) return
-        val fps = synchronized(ptsMeter) { ptsMeter.add(presentationTimeUs) } ?: return
+        val fps = ptsMeter.add(presentationTimeUs) ?: return
         mainHandler.post {
             if (released || fpsFromFormat || declaredFpsApplied || ptsFpsApplied) return@post
             ptsFpsApplied = true
@@ -688,8 +688,7 @@ class Media3Engine(
     /** Matroska DefaultDuration of the selected video track = the declared rate (same authority as Format.frameRate). */
     private fun applyDeclaredDefaultDuration(durationsNs: Map<Long, Long>) {
         if (released || fpsFromFormat || declaredFpsApplied || durationsNs.isEmpty()) return
-        val selectedId = selectedVideoFormatId
-        val ns = (if (selectedId == null) durationsNs.values.singleOrNull() else selectedId.toLongOrNull()?.let { durationsNs[it] })
+        val ns = selectedDefaultDurationNs(durationsNs, selectedVideoFormatId)
             ?: return // the selected track declares none (or its id is unknown among several): never borrow another track's rate
         val fps = FrameRateSnap.fromDefaultDurationNs(ns) ?: return
         declaredFpsApplied = true
@@ -813,9 +812,7 @@ class Media3Engine(
         val surface = attachedSurface
         if (!formatEvidenceReady) return
         // Re-evaluate when the rate OR the evidence changed: a latched rate must not mask late evidence.
-        if (surface != null && (kotlin.math.abs(normalized - lastAppliedFrameRate) >= 0.005f ||
-                frameRateEvidence != lastAppliedEvidence)
-        ) {
+        if (surface != null && shouldReapplyFrameRate(normalized, lastAppliedFrameRate, frameRateEvidence, lastAppliedEvidence)) {
             lastAppliedFrameRate = normalized
             applyFrameRateMatch(normalized)
         }

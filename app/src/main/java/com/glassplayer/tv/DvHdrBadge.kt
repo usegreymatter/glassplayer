@@ -5,7 +5,7 @@ package com.glassplayer.tv
  * (container colorInfo, SPS VUI and decoder output merged by [evidenceOf]), never from container colorInfo alone:
  * PQ -> "HDR10"; PQ + HDR10+ (decoder info or hub tag) -> "HDR10+"; HLG -> "HLG"; DV on a DV decoder -> "Dolby Vision".
  * A DV file played through its HEVC base layer is PQ/HLG to the display, so it never claims DV.
- * No/unknown/SDR evidence -> "". MPV (tone-mapped to SDR) uses [com.glassplayer.tv.hub.data.mpvHdrBadge] ("HDR→SDR").
+ * No/unknown/SDR evidence -> "". MPV derives its evidence from `video-params/gamma` ([mpvHdrChip]) and uses this same chip.
  */
 internal fun hdrChipOf(evidence: ContentHdrEvidence, hdrTag: ContentHdrTag = ContentHdrTag.UNKNOWN): String = when (evidence) {
     ContentHdrEvidence.DV -> "Dolby Vision"
@@ -14,3 +14,7 @@ internal fun hdrChipOf(evidence: ContentHdrEvidence, hdrTag: ContentHdrTag = Con
     ContentHdrEvidence.HLG -> "HLG"
     ContentHdrEvidence.SDR_CONFIRMED, ContentHdrEvidence.UNKNOWN -> ""
 }
+
+/** MPV chip: libmpv `video-params/gamma` -> evidence -> the one [hdrChipOf] (pq/st2084 -> HDR10, hlg -> HLG, else ""). */
+internal fun mpvHdrChip(gamma: String?): String =
+    hdrChipOf(evidenceOf(EvidenceSignals(containerTransfer = transferOfMpvGamma(gamma))))
