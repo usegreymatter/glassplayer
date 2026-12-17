@@ -156,7 +156,10 @@ class Media3Engine(
     private var attachedSurface: Surface? = null
     private var detectedFrameRate: Float = 0f
     private var lastAppliedFrameRate: Float = 0f
-    private var frameRateHdr: Pair<ContentHdrType, Boolean> = ContentHdrType.SDR to false
+    /** Positive HDR evidence for the frame-rate policy; UNKNOWN until explicit colour info / decoder format arrives. */
+    private var frameRateEvidence: ContentHdrEvidence = ContentHdrEvidence.UNKNOWN
+    private var frameRateEvidenceReady = false
+    private var lastAppliedEvidence: ContentHdrEvidence? = null
     private var frameRateHold = false
     private var appliedWithDuration = false
     private var preHoldVolume = -1f
@@ -397,7 +400,12 @@ class Media3Engine(
                         .firstOrNull { group.isTrackSelected(it) }
                         ?.let { group.getTrackFormat(it) }
                 }
-            videoFormat?.let { frameRateHdr = frameRateHdrOf(context, it) }
+            // Container colour info absent = UNKNOWN: do not evaluate/latch the policy on it (decoder format follows).
+            val containerEvidence = videoFormat?.let { frameRateEvidenceOf(context, it) }
+            if (containerEvidence != null && containerEvidence != ContentHdrEvidence.UNKNOWN) {
+                frameRateEvidence = containerEvidence
+                frameRateEvidenceReady = true
+            }
             val videoFps = videoFormat?.frameRate
             if (videoFps != null && videoFps > 0f) {
                 updateVideoFrameRate(videoFps)
@@ -486,9 +494,14 @@ class Media3Engine(
                 "video_format",
                 "engine=Media3 ${format.width}x${format.height} hdr=${hdr.ifBlank { "SDR" }} codec=${videoCodecLabel(format)} fps=${"%.2f".format(format.frameRate)}"
             )
-            frameRateHdr = frameRateHdrOf(context, format)
-            if (format.frameRate > 0f) {
-                updateVideoFrameRate(format.frameRate)
+            // Decoder input format is the final evidence (UNKNOWN stays UNKNOWN -> seamless-only, fail closed).
+            val decoderEvidence = frameRateEvidenceOf(context, format)
+            if (decoderEvidence != ContentHdrEvidence.UNKNOWN || !frameRateEvidenceReady) frameRateEvidence = decoderEvidence
+            frameRateEvidenceReady = true
+            // Fall back to the rate already detected so late evidence still triggers a re-evaluation.
+            val evalFps = format.frameRate.takeIf { f -> f > 0f } ?: detectedFrameRate
+            if (evalFps > 0f) {
+                updateVideoFrameRate(evalFps)
             }
             _state.update {
                 it.copy(
@@ -781,7 +794,11 @@ class Media3Engine(
         _state.update { it.copy(videoFrameRate = normalized) }
         if (!prefs.autoFrameRateMatch) return
         val surface = attachedSurface
-        if (surface != null && kotlin.math.abs(normalized - lastAppliedFrameRate) >= 0.005f) {
+        if (!frameRateEvidenceReady) return
+        // Re-evaluate when the rate OR the evidence changed: a latched rate must not mask late evidence.
+        if (surface != null && (kotlin.math.abs(normalized - lastAppliedFrameRate) >= 0.005f ||
+                frameRateEvidence != lastAppliedEvidence)
+        ) {
             lastAppliedFrameRate = normalized
             applyFrameRateMatch(normalized)
         }
@@ -790,7 +807,8 @@ class Media3Engine(
     private fun applyFrameRateMatch(fps: Float) {
         val durMs = player.duration.takeIf { it != C.TIME_UNSET && it > 0L } ?: 0L
         appliedWithDuration = durMs > 0L
-        frameRateMatcher.apply(fps, frameRateHdr.first, durMs, frameRateHdr.second, request.hdrTag)
+        lastAppliedEvidence = frameRateEvidence
+        frameRateMatcher.apply(fps, frameRateEvidence, durMs, request.hdrTag)
     }
 
     /**
@@ -799,7 +817,7 @@ class Media3Engine(
      */
     private fun reevaluateFrameRateForDuration() {
         if (released || appliedWithDuration || !prefs.autoFrameRateMatch) return
-        if (attachedSurface == null || detectedFrameRate <= 0f) return
+        if (attachedSurface == null || detectedFrameRate <= 0f || !frameRateEvidenceReady) return
         val dur = player.duration
         if (dur == C.TIME_UNSET || dur <= 0L) return
         lastAppliedFrameRate = detectedFrameRate
@@ -825,7 +843,7 @@ class Media3Engine(
         if (released) return
         attachedSurface = surface
         player.setVideoSurface(surface)
-        if (prefs.autoFrameRateMatch && detectedFrameRate > 0f) {
+        if (prefs.autoFrameRateMatch && detectedFrameRate > 0f && frameRateEvidenceReady) {
             lastAppliedFrameRate = detectedFrameRate
             applyFrameRateMatch(detectedFrameRate)
         }
@@ -836,6 +854,7 @@ class Media3Engine(
         frameRateMatcher.restoreAndReset(attachedSurface)
         attachedSurface = null
         lastAppliedFrameRate = 0f
+        lastAppliedEvidence = null
         appliedWithDuration = false
         player.clearVideoSurface()
     }

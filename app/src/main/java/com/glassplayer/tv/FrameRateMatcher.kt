@@ -95,18 +95,22 @@ internal class FrameRateMatcher(
 
     fun apply(
         rawFps: Float,
-        hdrType: ContentHdrType,
+        evidence: ContentHdrEvidence,
         durationMs: Long,
-        dvPlayedAsHdr10Base: Boolean,
         hdrTag: ContentHdrTag = ContentHdrTag.UNKNOWN
     ) {
         val fps = normalizeCinemaFrameRate(rawFps) ?: return
         val surface = surfaceOf() ?: return
         val policy = frameRatePolicy(
-            FrameRateContent(fps, hdrType, durationMs, dvPlayedAsHdr10Base, hdrTag),
+            FrameRateContent(fps, evidence, durationMs, hdrTag),
             TvProfile.current(context),
             prefs.frameRateMode
         )
+        // A later evaluation that is no longer ALWAYS must not leave an earlier switch's hold up.
+        if (policy != FrameRatePolicy.ALWAYS) {
+            token++
+            onHold(false)
+        }
         when (policy) {
             FrameRatePolicy.OFF -> Unit
             FrameRatePolicy.SEAMLESS_ONLY -> applySurfaceFrameRate(surface, fps)

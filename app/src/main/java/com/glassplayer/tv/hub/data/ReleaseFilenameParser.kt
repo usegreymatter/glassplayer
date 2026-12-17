@@ -27,7 +27,6 @@ private val RES_1080_REGEX = Regex("""(?i)\b1080[pi]\b""")
 private val RES_720_REGEX = Regex("""(?i)\b720p\b""")
 private val RES_480_REGEX = Regex("""(?i)\b(480p|576p|SD)\b""")
 
-private val HDR10_PLUS_REGEX = Regex("""(?i)\bHDR10\+|HDR10Plus\b|\bHDR10P\b""")
 private val HDR10_REGEX = Regex("""(?i)\bHDR10?\b""")
 private val DV_REGEX = Regex("""(?i)\b(DV|DoVi|Dolby[\s-]?Vision)\b""")
 
@@ -132,7 +131,7 @@ fun parseReleaseFilename(raw: String): ParsedReleaseFilename {
         else -> null
     }
 
-    val hasHdr10Plus = HDR10_PLUS_REGEX.containsMatchIn(spaced)
+    val hasHdr10Plus = com.glassplayer.tv.isHdr10PlusText(spaced)
     val hasHdr10 = HDR10_REGEX.containsMatchIn(spaced)
     val hasDv = DV_REGEX.containsMatchIn(spaced)
     val hdrTag = when {

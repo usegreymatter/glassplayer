@@ -27,38 +27,22 @@ enum class MatchFrameRateMode(val key: String, val label: String) {
     }
 }
 
-/** HDR flavour of the pixels the display will actually receive. */
-enum class ContentHdrType { SDR, HDR10, HLG, HDR10_PLUS, DV }
-
-/**
- * @param dvPlayedAsHdr10Base only meaningful for [ContentHdrType.DV]: true when the DV file is decoded
- * through its HDR10-compatible HEVC base layer (the display sees plain HDR10), false for native DV / unknown.
- */
 data class FrameRateContent(
     val fps: Float,
-    val hdrType: ContentHdrType,
+    val evidence: ContentHdrEvidence,
     val durationMs: Long,
-    val dvPlayedAsHdr10Base: Boolean = false,
     val hdrTag: ContentHdrTag = ContentHdrTag.UNKNOWN
 )
 
 /**
- * Hub-owned HDR knowledge that Media3 `Format` cannot carry (HDR10+ dynamic metadata looks like plain HDR10).
- * [HDR10_PLUS]: release/stream explicitly HDR10+. [PLAIN_HDR]: release explicitly HDR10/DV without HDR10+.
+ * Hub-owned knowledge that Media3 `Format` cannot carry. [HDR10_PLUS]: release/stream explicitly HDR10+.
+ * It is an extra SEAMLESS_ONLY signal only: it can block ALWAYS, never enable it.
  */
-enum class ContentHdrTag { UNKNOWN, HDR10_PLUS, PLAIN_HDR }
-
-private val HDR10_PLUS_TEXT_REGEX = Regex("(?i)(?:^|[^A-Za-z0-9])(HDR10\\+|HDR10Plus|HDR10P)(?:$|[^A-Za-z0-9])")
+enum class ContentHdrTag { UNKNOWN, HDR10_PLUS }
 
 /** Derives the [ContentHdrTag] from the scraper/parser hdr tag and any free-text (title, filename, url). */
-fun contentHdrTagOf(hdrTag: String?, vararg texts: String?): ContentHdrTag {
-    val tag = hdrTag?.trim()?.uppercase()
-    if (tag in setOf("HDR10+", "HDR10PLUS", "HDR10P") ||
-        texts.any { it != null && HDR10_PLUS_TEXT_REGEX.containsMatchIn(it) }
-    ) return ContentHdrTag.HDR10_PLUS
-    if (tag in setOf("HDR10", "DV", "HDR+DV")) return ContentHdrTag.PLAIN_HDR
-    return ContentHdrTag.UNKNOWN
-}
+fun contentHdrTagOf(hdrTag: String?, vararg texts: String?): ContentHdrTag =
+    if (isHdr10PlusText(hdrTag) || texts.any { isHdr10PlusText(it) }) ContentHdrTag.HDR10_PLUS else ContentHdrTag.UNKNOWN
 
 object FrameRatePolicyRules {
     const val MIN_ALWAYS_DURATION_MS = 20L * 60_000L
@@ -77,13 +61,13 @@ object FrameRatePolicyRules {
 /**
  * The single frame-rate policy decision.
  *
+ * INVARIANT: ALWAYS needs positive evidence that the content is not HDR10+ on an HDR10+-capable display
+ * (HDR10+ renegotiation flashes black on Samsung); unknown = SEAMLESS_ONLY.
  * - OFF pref -> OFF; SEAMLESS_ONLY pref -> SEAMLESS_ONLY.
- * - MOVIES: ALWAYS only for SDR/HDR10/HLG (a DV file counts as HDR10 only when played via its base layer),
- *   with duration >= 20 min and an exact/integer-multiple display mode. HDR10+ is always SEAMLESS_ONLY
- *   (Samsung HDCP renegotiation flashes black): content tagged [ContentHdrTag.HDR10_PLUS] by the hub, and
- *   (conservatively) any untagged PQ/HDR10 content on a TV that supports HDR10+, since Media3 `Format` cannot
- *   distinguish HDR10+ from HDR10. Only [ContentHdrTag.PLAIN_HDR] lifts that suspicion.
- *   Everything else is SEAMLESS_ONLY.
+ * - MOVIES: hub tag HDR10_PLUS -> SEAMLESS_ONLY. Then by [ContentHdrEvidence]:
+ *   SDR_CONFIRMED / HLG -> eligible; PQ -> eligible only when the display does NOT report HDR10+;
+ *   native DV / UNKNOWN -> SEAMLESS_ONLY. Eligible content gets ALWAYS with duration >= 20 min and an
+ *   exact/integer-multiple display mode, otherwise SEAMLESS_ONLY.
  */
 fun frameRatePolicy(
     content: FrameRateContent,
@@ -96,28 +80,13 @@ fun frameRatePolicy(
         MatchFrameRateMode.MOVIES -> Unit
     }
     if (content.hdrTag == ContentHdrTag.HDR10_PLUS) return FrameRatePolicy.SEAMLESS_ONLY
-    val effectiveHdr = when (content.hdrType) {
-        ContentHdrType.DV -> if (content.dvPlayedAsHdr10Base) ContentHdrType.HDR10 else return FrameRatePolicy.SEAMLESS_ONLY
-        else -> content.hdrType
+    val eligible = when (content.evidence) {
+        ContentHdrEvidence.SDR_CONFIRMED, ContentHdrEvidence.HLG -> true
+        ContentHdrEvidence.PQ_NO_HDR10PLUS_EVIDENCE_POSSIBLE -> !tvProfile.supportsHdr10Plus
+        ContentHdrEvidence.DV, ContentHdrEvidence.UNKNOWN -> false
     }
-    // Media3 Format cannot show HDR10+; on an HDR10+ capable TV an untagged PQ stream may be HDR10+ -> be conservative.
-    if ((effectiveHdr == ContentHdrType.HDR10 || effectiveHdr == ContentHdrType.HDR10_PLUS) &&
-        content.hdrTag != ContentHdrTag.PLAIN_HDR && tvProfile.supportsHdr10Plus
-    ) return FrameRatePolicy.SEAMLESS_ONLY
-    val eligibleHdr = effectiveHdr == ContentHdrType.SDR ||
-        effectiveHdr == ContentHdrType.HDR10 ||
-        effectiveHdr == ContentHdrType.HLG
-    return if (eligibleHdr &&
+    return if (eligible &&
         content.durationMs >= FrameRatePolicyRules.MIN_ALWAYS_DURATION_MS &&
         FrameRatePolicyRules.hasMatchingRate(content.fps, tvProfile.refreshRatesHz)
     ) FrameRatePolicy.ALWAYS else FrameRatePolicy.SEAMLESS_ONLY
-}
-
-/** Maps the engine HDR badge text ("DV", "HDR10", "HLG", anything else = SDR) to [ContentHdrType]. */
-fun contentHdrTypeFromBadge(badge: String?): ContentHdrType = when (badge?.trim()?.uppercase()) {
-    "DV" -> ContentHdrType.DV
-    "HDR10" -> ContentHdrType.HDR10
-    "HDR10+", "HDR10PLUS" -> ContentHdrType.HDR10_PLUS
-    "HLG" -> ContentHdrType.HLG
-    else -> ContentHdrType.SDR
 }

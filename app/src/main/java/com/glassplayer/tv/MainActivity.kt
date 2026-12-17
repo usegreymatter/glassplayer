@@ -372,14 +372,15 @@ class MainActivity : ComponentActivity() {
 
         android.util.Log.i("GlassPlayerIntent", "Extra keys: ${intent?.extras?.keySet().orEmpty()}")
 
-        val title = listOf(
+        val rawTitles = listOf(
             intent?.getStringExtra("title"),
             intent?.getStringExtra(Intent.EXTRA_TITLE),
             intent?.getStringExtra("name"),
             intent?.getStringExtra("filename"),
             intent?.getStringExtra("video_title"),
             intent?.getStringExtra("org.videolan.vlc.title")
-        ).map { cleanTitle(it) }.firstOrNull { it.isNotBlank() }.orEmpty()
+        )
+        val title = rawTitles.map { cleanTitle(it) }.firstOrNull { it.isNotBlank() }.orEmpty()
 
         @Suppress("DEPRECATION")
         val startPosMs = (intent?.extras?.get("position") as? Number)?.toLong()?.coerceAtLeast(0L) ?: 0L
@@ -419,7 +420,7 @@ class MainActivity : ComponentActivity() {
                     val request = remember(mediaUrl) {
                         MediaRequest(
                             mediaUrl, title, mimeType, safeSubs,
-                            hdrTag = contentHdrTagOf(null, mediaUrl, title)
+                            hdrTag = contentHdrTagOf(null, mediaUrl, *rawTitles.toTypedArray())
                         )
                     }
                     val extBridgeRef = remember(mediaUrl) {

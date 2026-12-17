@@ -2,14 +2,17 @@ package com.glassplayer.tv
 
 import android.content.Context
 import androidx.annotation.OptIn
-import androidx.media3.common.C
 import androidx.media3.common.Format
 import androidx.media3.common.MimeTypes
 import androidx.media3.common.util.UnstableApi
 
-/** HDR type the display will receive for a selected video [format], plus whether a DV file is played via its HDR10 base. */
+/**
+ * Evidence about the pixels the display will receive for a selected video [format].
+ * DV via its HDR10 base is PQ; native DV is DV; otherwise only explicit colour info counts
+ * (absent colour info = UNKNOWN, never SDR).
+ */
 @OptIn(UnstableApi::class)
-internal fun frameRateHdrOf(context: Context, format: Format): Pair<ContentHdrType, Boolean> {
+internal fun frameRateEvidenceOf(context: Context, format: Format): ContentHdrEvidence {
     if (format.sampleMimeType == MimeTypes.VIDEO_DOLBY_VISION) {
         val decision = dolbyVisionDecision(
             format.sampleMimeType,
@@ -17,12 +20,8 @@ internal fun frameRateHdrOf(context: Context, format: Format): Pair<ContentHdrTy
             displayDv = { displaySupportsDolbyVision(context) },
             decoders = MediaCodecDecoderCapability
         )
-        return ContentHdrType.DV to (decision == DvDecision.PLAY_BASE_LAYER)
+        return if (decision == DvDecision.PLAY_BASE_LAYER) ContentHdrEvidence.PQ_NO_HDR10PLUS_EVIDENCE_POSSIBLE
+        else ContentHdrEvidence.DV
     }
-    val type = when (format.colorInfo?.colorTransfer) {
-        C.COLOR_TRANSFER_ST2084 -> ContentHdrType.HDR10
-        C.COLOR_TRANSFER_HLG -> ContentHdrType.HLG
-        else -> ContentHdrType.SDR
-    }
-    return type to false
+    return evidenceFromColorTransfer(format.colorInfo?.colorTransfer)
 }

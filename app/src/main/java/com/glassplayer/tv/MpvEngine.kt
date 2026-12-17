@@ -78,6 +78,9 @@ class MpvEngine(
     private var lastPosUpdateMs: Long = 0L
     @Volatile private var detectedFrameRate: Float = 0f
     @Volatile private var lastAppliedFps: Float = 0f
+    /** From libmpv video-params/gamma; UNKNOWN until reported (never assumed SDR). */
+    @Volatile private var mpvEvidence: ContentHdrEvidence = ContentHdrEvidence.UNKNOWN
+    @Volatile private var lastAppliedEvidence: ContentHdrEvidence? = null
     @Volatile private var allAudio: List<MediaTrack> = emptyList()
     @Volatile private var allSubs: List<MediaTrack> = emptyList()
     private val addedSubtitles = java.util.concurrent.CopyOnWriteArrayList<ExternalSubtitleSpec>(
@@ -1166,18 +1169,15 @@ class MpvEngine(
 
     private fun applyCinemaFrameRate(fps: Float) {
         if (!prefs.autoFrameRateMatch) return
-        if (kotlin.math.abs(fps - lastAppliedFps) < 0.005f) return
+        val evidence = mpvEvidence
+        // Re-evaluate when the rate OR the evidence changed (late gamma must not be masked by the latch).
+        if (kotlin.math.abs(fps - lastAppliedFps) < 0.005f && evidence == lastAppliedEvidence) return
         if (currentSurface == null) return
         lastAppliedFps = fps
+        lastAppliedEvidence = evidence
         val durMs = (_state.value.durationSec * 1000.0).toLong().coerceAtLeast(0L)
         lastApplyHadDuration = durMs > 0L
-        frameRateMatcher.apply(
-            fps,
-            contentHdrTypeFromBadge(_state.value.hdrBadge),
-            durMs,
-            dvPlayedAsHdr10Base = false,
-            hdrTag = request.hdrTag
-        )
+        frameRateMatcher.apply(fps, evidence, durMs, request.hdrTag)
     }
 
     /** Loading screen + mute while an app-driven display mode switch is in flight (<= 3 s). */
@@ -1207,6 +1207,12 @@ class MpvEngine(
         val primaries = MPVLib.getPropertyString("video-params/primaries")?.lowercase().orEmpty()
         val badge = mpvHdrBadge(gamma, primaries, hdrOutputActive = false)
         _state.update { it.copy(hdrBadge = badge) }
+        val evidence = evidenceFromMpvGamma(gamma)
+        if (evidence != mpvEvidence) {
+            mpvEvidence = evidence
+            val fps = detectedFrameRate
+            if (fps > 0f) mainScope.launch { applyCinemaFrameRate(fps) }
+        }
     }
 
     private fun refreshTracksAndMetadata() {

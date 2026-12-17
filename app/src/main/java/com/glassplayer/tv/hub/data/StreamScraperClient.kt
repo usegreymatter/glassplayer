@@ -326,7 +326,6 @@ class StreamScraperClient(
         private val RES_720 = Regex("\\b(720p|HD)\\b", RegexOption.IGNORE_CASE)
         private val RES_480 = Regex("\\b(480p|SD|DVDRip)\\b", RegexOption.IGNORE_CASE)
 
-        private val HDR10_PLUS_REGEX = Regex("(?i)(?:^|[^A-Za-z0-9])(HDR10\\+|HDR10Plus|HDR10P)(?:$|[^A-Za-z0-9])")
         private val DV_REGEX = Regex("(?i)(?:^|[^A-Za-z0-9])(DV|DoVi|Dolby[.\\s-]?Vision)(?:$|[^A-Za-z0-9])")
         private val HDR10_REGEX = Regex("(?i)(?:^|[^A-Za-z0-9])(HDR10|HDR)(?:$|[^A-Za-z0-9])")
 
@@ -428,7 +427,7 @@ class StreamScraperClient(
                 else -> null
             }
 
-            val hasHdr10Plus = HDR10_PLUS_REGEX.containsMatchIn(combined)
+            val hasHdr10Plus = com.glassplayer.tv.isHdr10PlusText(combined)
             val hasDv = DV_REGEX.containsMatchIn(combined)
             val hasHdr10 = HDR10_REGEX.containsMatchIn(combined)
 
