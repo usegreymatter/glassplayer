@@ -45,12 +45,18 @@ class TmdbClient(
     private val baseUrl: String = BASE_URL,
     httpClient: OkHttpClient? = null,
     cinemetaBaseUrl: String = CinemetaFallback.DEFAULT_BASE_URL,
-    private val todayProvider: () -> LocalDate = { LocalDate.now() }
+    private val todayProvider: () -> LocalDate = { LocalDate.now() },
+    private val diskCache: TmdbDiskCache? = null
 ) {
-    constructor(keyStore: SecureKeyStore) : this({ keyStore.getTmdbApiKey() })
+    constructor(keyStore: SecureKeyStore) : this(
+        apiKeyProvider = { keyStore.getTmdbApiKey() },
+        diskCache = HubHttpClient.tmdbCacheDir?.let { TmdbDiskCache(it) }
+    )
 
     private val client: OkHttpClient = (httpClient ?: HubHttpClient.shared)
         .newBuilder()
+        // OkHttp's own cache stays off for TMDB on purpose: it would persist the request URL (which carries
+        // `api_key` for v3 keys). Persistence is handled by [diskCache], keyed without credentials.
         .cache(null)
         .connectTimeout(CONNECT_TIMEOUT_MS.toLong(), TimeUnit.MILLISECONDS)
         .readTimeout(READ_TIMEOUT_MS.toLong(), TimeUnit.MILLISECONDS)
@@ -83,6 +89,7 @@ class TmdbClient(
         synchronized(logoCache) {
             logoCache.clear()
         }
+        diskCache?.clear()
     }
 
     suspend fun trending(
@@ -949,6 +956,8 @@ class TmdbClient(
         }
     }
 
+    private class TmdbHttpException(message: String, val code: Int) : IOException(message)
+
     private suspend fun getJson(path: String, queryParams: Map<String, String> = emptyMap()): JSONObject {
         val rawKey = apiKeyProvider()?.trim()
             ?.takeIf { it.isNotEmpty() }
@@ -980,6 +989,16 @@ class TmdbClient(
         }
 
         return try {
+            diskCache?.getFresh(cacheKey)?.let { diskBody ->
+                val fromDisk = runCatching { JSONObject(diskBody) }.getOrNull()
+                if (fromDisk != null) {
+                    synchronized(responseCache) {
+                        responseCache[cacheKey] = CacheEntry(diskBody, System.currentTimeMillis())
+                    }
+                    newDeferred.complete(diskBody)
+                    return fromDisk
+                }
+            }
             val isBearer = rawKey.startsWith("eyJ") && rawKey.count { it == '.' } >= 2
             val params = LinkedHashMap(queryParams)
             if (!isBearer) {
@@ -998,17 +1017,28 @@ class TmdbClient(
                 reqBuilder.header("Authorization", "Bearer $rawKey")
             }
 
-            val body = client.newCall(reqBuilder.build()).execute().use { resp ->
-                val text = if (resp.body == null) "" else resp.peekBody(MAX_RESPONSE_BYTES).string()
-                if (!resp.isSuccessful) {
-                    throw IOException("TMDB HTTP ${resp.code}: ${text.take(200)}")
+            var servedStale = false
+            val body = try {
+                client.newCall(reqBuilder.build()).execute().use { resp ->
+                    val text = if (resp.body == null) "" else resp.peekBody(MAX_RESPONSE_BYTES).string()
+                    if (!resp.isSuccessful) {
+                        throw TmdbHttpException("TMDB HTTP ${resp.code}: ${text.take(200)}", resp.code)
+                    }
+                    text
                 }
-                text
+            } catch (e: IOException) {
+                // Stale-if-error: offline / 5xx / 429 -> serve the last good disk copy rather than failing.
+                val retryable = e !is TmdbHttpException || e.code >= 500 || e.code == 429
+                val stale = if (retryable) diskCache?.getStale(cacheKey) else null
+                if (stale == null) throw e
+                servedStale = true
+                stale
             }
             if (body.isBlank()) {
                 throw IOException("TMDB returned empty response for $path")
             }
             val parsed = JSONObject(body)
+            if (!servedStale) diskCache?.put(cacheKey, body)
             synchronized(responseCache) {
                 responseCache[cacheKey] = CacheEntry(body, System.currentTimeMillis())
             }

@@ -47,8 +47,14 @@ object HubHttpClient {
      * Initializes the 20 MiB HTTP disk cache in [cacheDir]/hub_http_cache while preserving
      * the shared [ConnectionPool] and [okhttp3.Dispatcher]. Safe to call from `Application.onCreate()`.
      */
+    /** Directory for [TmdbDiskCache] (credential-free TMDB JSON). Set by [init]; null before init / in unit tests. */
+    @Volatile
+    var tmdbCacheDir: File? = null
+        private set
+
     @Synchronized
     fun init(cacheDir: File): OkHttpClient {
+        tmdbCacheDir = File(cacheDir, "tmdb_json_cache")
         if (_shared.cache != null) return _shared
         val httpCacheDir = File(cacheDir, CACHE_DIR_NAME)
         if (!httpCacheDir.exists()) {
