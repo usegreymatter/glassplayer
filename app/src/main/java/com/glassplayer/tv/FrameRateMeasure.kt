@@ -14,6 +14,14 @@ object FrameRateSnap {
     /** Container-declared rates are exact: allow only float noise (0.02 %, well under the 0.1 % 23.976/24 gap). */
     const val DECLARED_REL_TOLERANCE = 2e-4
 
+    /** Raw (decoder/legacy) rates carry measurement noise: nearest table entry within 0.5 %, else null. */
+    const val RAW_REL_TOLERANCE = 5e-3
+
+    /** Rates that may get ALWAYS in Auto/MOVIES (they judder on a 60 Hz family output); 29.97/30/59.94/60 never do. */
+    val ALWAYS_FAMILY: Set<Float> = setOf(23.976f, 24f, 25f, 47.952f, 48f, 50f)
+
+    fun isAlwaysFamily(fps: Float): Boolean = ALWAYS_FAMILY.any { abs(it - fps) <= 0.01f }
+
     /** Timestamps are quantised to 1 ms; a span has up to 1 ms error, x1.5 safety. */
     const val PTS_ERROR_SEC = 1.5e-3
 
@@ -45,12 +53,19 @@ class PtsFrameRateMeter {
     private var windowStart = Long.MIN_VALUE
     private var last = Long.MIN_VALUE
     private var count = 0
+    private var minDelta = Long.MAX_VALUE
 
     fun reset() {
         firstPts = Long.MIN_VALUE
-        windowStart = Long.MIN_VALUE
-        last = Long.MIN_VALUE
+        restartAt(Long.MIN_VALUE)
         count = 0
+    }
+
+    private fun restartAt(ptsUs: Long) {
+        windowStart = ptsUs
+        last = ptsUs
+        count = if (ptsUs == Long.MIN_VALUE) 0 else 1
+        minDelta = Long.MAX_VALUE
     }
 
     /** Feeds one rendered frame; returns the snapped rate once ready (null while collecting or when the rate is not a known one). */
@@ -59,13 +74,19 @@ class PtsFrameRateMeter {
         if (ptsUs < firstPts + DISCARD_US) return null
         if (last != Long.MIN_VALUE) {
             val delta = ptsUs - last
-            val gap = delta <= 0L || (count >= 3 && delta * (count - 1) > 1.5 * (last - windowStart))
-            if (gap) {
-                windowStart = ptsUs
-                last = ptsUs
-                count = 1
+            if (delta <= 0L || (minDelta != Long.MAX_VALUE && delta > 1.5 * minDelta)) {
+                restartAt(ptsUs) // non-increasing, or a gap against the smallest spacing seen (works from the very first interval)
                 return null
             }
+            if (minDelta != Long.MAX_VALUE && delta * 1.5 < minDelta) {
+                // Everything before was spaced wider than this: those earlier intervals were gaps. Keep only the last frame.
+                restartAt(last)
+                minDelta = delta
+                last = ptsUs
+                count = 2
+                return null
+            }
+            if (delta < minDelta) minDelta = delta
         } else {
             windowStart = ptsUs
         }

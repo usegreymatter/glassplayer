@@ -9,8 +9,9 @@ import java.net.URL
 
 /**
  * Media3's Matroska extractor drops chapters and the segment title. This probe reads them with at
- * most two small ranged reads (head + SeekHead target), so Skip Intro/Credits and the Chapters sheet
- * work on the Media3 engine too. Blocking: call from an IO thread. Returns null for non-Matroska input.
+ * a few small ranged reads (64 KiB head, then one SeekHead-targeted read per missing Chapters/Info/Tracks
+ * element, each with at most one continuation read, plus at most one 192 KiB head continuation: typically 1-4
+ * requests, worst case 14), so Skip Intro/Credits and the Chapters sheet work on the Media3 engine too. Blocking: call from an IO thread. Returns null for non-Matroska input.
  */
 object MkvProbe {
     data class Result(

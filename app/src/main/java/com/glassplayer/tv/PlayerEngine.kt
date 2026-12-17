@@ -581,25 +581,11 @@ fun cleanTitle(raw: String?): String {
 internal fun titleFromUrl(url: String): String = cleanTitle(android.net.Uri.parse(url).lastPathSegment)
 
 /**
- * Validates and snaps raw container/decoder frame rates to canonical cinema/broadcast values.
- * Returns `null` for non-finite, non-positive, or out-of-range (`< 15f` or `> 120f`) values.
+ * Snaps a raw container/decoder frame rate to the single [FrameRateSnap] table (nearest rate, 0.5 % window).
+ * Returns `null` for non-finite/non-positive values and for rates not in the table (never a guess).
  */
-fun normalizeCinemaFrameRate(rawFps: Float): Float? {
-    if (!rawFps.isFinite() || rawFps < 15f || rawFps > 120f) return null
-    return when {
-        rawFps in 23.95f..23.99f -> 23.976f
-        rawFps in 23.991f..24.05f -> 24.0f
-        rawFps in 24.95f..25.05f -> 25.0f
-        rawFps in 29.94f..29.99f -> 29.97f
-        rawFps in 29.991f..30.05f -> 30.0f
-        rawFps in 47.90f..47.98f -> 47.952f
-        rawFps in 47.981f..48.10f -> 48.0f
-        rawFps in 49.70f..50.30f -> 50.0f
-        rawFps in 59.90f..59.98f -> 59.94f
-        rawFps in 59.981f..60.10f -> 60.0f
-        else -> rawFps
-    }
-}
+fun normalizeCinemaFrameRate(rawFps: Float): Float? =
+    FrameRateSnap.snap(rawFps.toDouble(), FrameRateSnap.RAW_REL_TOLERANCE)
 
 /**
  * Deliberately seamless-only (owner decision): a non-seamless HDMI mode switch makes a Samsung HDR10+

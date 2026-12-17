@@ -159,7 +159,7 @@ fun frameRateDecision(
             !tvProfile.supportsHdr10Plus || unlocked
         ContentHdrEvidence.DV, ContentHdrEvidence.UNKNOWN -> false
     }
-    val always = eligible &&
+    val always = eligible && FrameRateSnap.isAlwaysFamily(content.fps) &&
         content.durationMs >= FrameRatePolicyRules.MIN_ALWAYS_DURATION_MS &&
         FrameRatePolicyRules.hasMatchingRate(content.fps, tvProfile.refreshRatesHz)
     return FrameRateDecision(

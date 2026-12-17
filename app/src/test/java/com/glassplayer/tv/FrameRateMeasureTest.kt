@@ -111,6 +111,67 @@ class FrameRateMeasureTest {
         assertEquals(FrameRatePolicy.SEAMLESS_ONLY, decision.policy)
     }
 
+    // ---- fix round: scope-4 gate, early gaps, one snap table, DV 8.4 ----
+
+    @Test fun ntscAndIntegerSixtyFamilyNeverGetAlwaysInAuto() {
+        val tv = tv(24f, 25f, 30f, 50f, 60f, 29.97f, 59.94f)
+        for (fps in listOf(29.97f, 30f, 59.94f, 60f)) {
+            val d = frameRateDecision(FrameRateContent(fps, ContentHdrEvidence.SDR_CONFIRMED, 21 * 60_000L), tv, MatchFrameRateMode.MOVIES)
+            assertEquals("fps=$fps", FrameRatePolicy.SEAMLESS_ONLY, d.policy)
+        }
+        for (fps in listOf(23.976f, 24f, 25f, 47.952f, 48f, 50f)) {
+            val d = frameRateDecision(
+                FrameRateContent(fps, ContentHdrEvidence.SDR_CONFIRMED, 21 * 60_000L),
+                tv(23.976f, 24f, 25f, 47.952f, 48f, 50f, 60f), MatchFrameRateMode.MOVIES
+            )
+            assertEquals("fps=$fps", FrameRatePolicy.ALWAYS, d.policy)
+        }
+    }
+
+    @Test fun dropAtFirstFramesDoesNotPoisonTheWindow() {
+        for (k in listOf(1, 2, 3, 49, 50, 51)) {
+            val meter = PtsFrameRateMeter()
+            var result: Float? = null
+            for (i in 0 until 1200) {
+                if (i == k) continue
+                val r = meter.add(ptsUs(i, 24.0))
+                if (r != null && result == null) result = r
+            }
+            assertEquals("drop at $k", 24.0f, result!!, 0f)
+        }
+    }
+
+    @Test fun dropAtFrame49On23976StaysExact() {
+        val meter = PtsFrameRateMeter()
+        var result: Float? = null
+        for (i in 0 until 1200) {
+            if (i == 49) continue
+            val r = meter.add(ptsUs(i, 24000.0 / 1001.0))
+            if (r != null && result == null) result = r
+        }
+        assertEquals(23.976f, result!!, 0f)
+    }
+
+    @Test fun normalizeUsesTheSingleSnapTable() {
+        assertEquals(24.0f, normalizeCinemaFrameRate(23.99f)!!, 0f)
+        assertEquals(60.0f, normalizeCinemaFrameRate(59.98f)!!, 0f)
+        assertEquals(48.0f, normalizeCinemaFrameRate(47.98f)!!, 0f)
+        assertEquals(59.94f, normalizeCinemaFrameRate(59.94f)!!, 0f)
+        assertEquals(29.97f, normalizeCinemaFrameRate(29.97f)!!, 0f)
+        assertNull(normalizeCinemaFrameRate(37.0f))
+        assertNull(normalizeCinemaFrameRate(0f))
+        assertNull(normalizeCinemaFrameRate(Float.NaN))
+    }
+
+    @Test fun dolbyVisionProfile84BaseLayerIsHlg() {
+        assertEquals(Transfer.HLG, dvBaseLayerTransfer(androidx.media3.common.C.COLOR_TRANSFER_HLG))
+        assertEquals(Transfer.PQ, dvBaseLayerTransfer(androidx.media3.common.C.COLOR_TRANSFER_ST2084))
+        assertEquals(Transfer.PQ, dvBaseLayerTransfer(null))
+        val evidence = evidenceOf(EvidenceSignals(containerTransfer = dvBaseLayerTransfer(androidx.media3.common.C.COLOR_TRANSFER_HLG)))
+        assertEquals(ContentHdrEvidence.HLG, evidence)
+        assertEquals("HLG", hdrChipOf(evidence))
+    }
+
     // ---- MkvProbe: DefaultDuration of the video track ----
 
     private fun el(id: ByteArray, payload: ByteArray): ByteArray = id + byteArrayOf((0x80 or payload.size).toByte()) + payload
