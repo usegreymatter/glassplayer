@@ -531,17 +531,21 @@ fun HubBadge(
 /** Decode geometry (pixels) chosen for an image request. */
 internal data class ImageDecodeSize(val width: Int, val height: Int)
 
+private val TmdbSizeSegment = Regex("/t/p/(?:w\\d+|h\\d+|original)/")
+
 /**
- * Full-bleed (Spatial hero / screensaver / launch overlay) URL. High tier upgrades TMDB
- * `/w1280/` and `/w780/` backdrops to `/w1920/`; Compact tier and non-TMDB URLs are unchanged.
- * Pure so it is unit-testable; both [rememberOptimizedImageRequest] and [prefetchBackdrop] use it,
- * which keeps their Coil cache keys identical.
+ * SINGLE OWNER of the full-bleed (Spatial hero / screensaver / launch overlay) URL decision.
+ * Normalizes ANY TMDB size (w780/w1280/w1920/original) into an ordered candidate list:
+ * Compact -> [w1280]; High -> [w1920, w1280] minus [knownBad] (never empty; w1280 is the floor).
+ * Non-TMDB URLs -> [url]. Display, prefetch and the failure listener only walk this list.
  */
-internal fun fullBleedPrimaryUrl(url: String?, isCompact: Boolean, knownBad: BoundedUrlSet = FailedW1920Urls): String? {
-    if (url.isNullOrBlank() || isCompact) return url
-    val up = url.replace("/w1280/", "/w1920/").replace("/w780/", "/w1920/")
-    // A w1920 already known to fail goes straight to w1280 so every path shares one cache key.
-    return if (knownBad.contains(up)) fullBleedFallbackUrl(up) ?: up else up
+internal fun backdropCandidates(inputUrl: String?, isCompact: Boolean, knownBad: BoundedUrlSet = FailedW1920Urls): List<String> {
+    if (inputUrl.isNullOrBlank()) return emptyList()
+    if (!inputUrl.contains("image.tmdb.org") || !TmdbSizeSegment.containsMatchIn(inputUrl)) return listOf(inputUrl)
+    fun at(size: String) = TmdbSizeSegment.replace(inputUrl, "/t/p/$size/")
+    val floor = at("w1280")
+    if (isCompact) return listOf(floor)
+    return listOf(at("w1920"), floor).filterNot { knownBad.contains(it) }.ifEmpty { listOf(floor) }
 }
 
 /** Small bounded, thread-safe URL set (evicts an arbitrary entry at [cap]). */
@@ -557,10 +561,6 @@ internal class BoundedUrlSet(private val cap: Int) {
 
 /** w1920 URLs that failed to load (undocumented TMDB size); shared by requests and prefetch. */
 internal val FailedW1920Urls = BoundedUrlSet(64)
-
-/** w1920 is not an officially documented TMDB size: this is the mandatory w1280 fallback URL. */
-internal fun fullBleedFallbackUrl(primaryUrl: String?): String? =
-    primaryUrl?.takeIf { it.contains("/w1920/") }?.replace("/w1920/", "/w1280/")
 
 /** Decode size for a full-bleed backdrop: 1920x1080 on High tier, 960x540 on Compact. */
 internal fun fullBleedDecodeSize(isCompact: Boolean): ImageDecodeSize =
@@ -636,12 +636,12 @@ fun rememberOptimizedImageRequest(
     val isCompactRam = remember(context) { DisplayCapabilities.currentMemoryBudget(context).isCompact }
     val rawWidthPx = with(density) { widthDp.roundToPx().coerceAtLeast(1) }
     val rawHeightPx = with(density) { heightDp.roundToPx().coerceAtLeast(1) }
-    val primaryUrl = remember(url, fullBleed, isCompactRam) {
-        if (fullBleed) fullBleedPrimaryUrl(url, isCompactRam) else url
+    val candidates = remember(url, fullBleed, isCompactRam) {
+        if (fullBleed) backdropCandidates(url, isCompactRam) else listOfNotNull(url)
     }
-    val fallbackUrl = remember(primaryUrl, fullBleed) { if (fullBleed) fullBleedFallbackUrl(primaryUrl) else null }
-    var primaryFailed by remember(primaryUrl) { mutableStateOf(false) }
-    val effectiveUrl = if (primaryFailed && fallbackUrl != null) fallbackUrl else primaryUrl
+    var failures by remember(candidates) { mutableStateOf(0) }
+    val index = failures.coerceAtMost((candidates.size - 1).coerceAtLeast(0))
+    val effectiveUrl = candidates.getOrNull(index)
     val size = optimizedDecodeSize(
         url = url,
         rawWidthPx = rawWidthPx,
@@ -653,8 +653,8 @@ fun rememberOptimizedImageRequest(
     )
     val widthPx = size.width
     val heightPx = size.height
-    val watchPrimary = fallbackUrl != null && !primaryFailed
-    return remember(context, effectiveUrl, widthPx, heightPx, crossfadeMs, watchPrimary) {
+    val hasNext = index < candidates.lastIndex
+    return remember(context, effectiveUrl, widthPx, heightPx, crossfadeMs, hasNext) {
         effectiveUrl?.takeIf { it.isNotBlank() }?.let { validUrl ->
             val builder = ImageRequest.Builder(context)
                 .data(validUrl)
@@ -665,11 +665,11 @@ fun rememberOptimizedImageRequest(
                 .crossfade(crossfadeMs)
                 .memoryCachePolicy(CachePolicy.ENABLED)
                 .diskCachePolicy(CachePolicy.ENABLED)
-            if (watchPrimary) {
+            if (hasNext) {
                 builder.listener(object : ImageRequest.Listener {
                     override fun onError(request: ImageRequest, result: ErrorResult) {
                         FailedW1920Urls.add(validUrl)
-                        primaryFailed = true
+                        failures = index + 1
                     }
                 })
             }
@@ -709,10 +709,9 @@ fun prefetchBackdrop(context: Context, backdropUrl: String?, fullBleed: Boolean 
 }
 
 /**
- * Scheduler-side logic of [prefetchBackdrop] (Coil-free, unit-tested). Every request, including the
- * w1920 -> w1280 fallback, goes through [scheduler] so it is deduped by key, counted against
- * maxInFlight and cancellable. On a primary failure the URL is recorded in [knownBad] and the SAME
- * entry point is re-entered; [fullBleedPrimaryUrl] then resolves it to the w1280 URL.
+ * Scheduler-side logic of [prefetchBackdrop] (Coil-free, unit-tested). Walks [backdropCandidates];
+ * every request, including a fallback (= next candidate), goes through [scheduler] so it is deduped
+ * by key, counted against maxInFlight and cancellable. The last candidate has no failure listener.
  */
 internal fun submitBackdropPrefetch(
     scheduler: ImagePrefetchScheduler,
@@ -722,15 +721,15 @@ internal fun submitBackdropPrefetch(
     knownBad: BoundedUrlSet = FailedW1920Urls,
     enqueue: (url: String, onError: (() -> Unit)?) -> PrefetchHandle,
 ) {
-    val raw = backdropUrl?.takeIf { it.isNotBlank() } ?: return
-    val url = (if (fullBleed) fullBleedPrimaryUrl(raw, isCompact, knownBad) else raw) ?: return
-    // Key includes fullBleed so 1280x720 and 1920x1080 prefetches of one URL don't dedupe each other.
-    scheduler.submit(if (fullBleed) "$url|fb" else url) {
-        val hasFallback = fullBleed && fullBleedFallbackUrl(url) != null
-        enqueue(url, if (hasFallback) {
-            { knownBad.add(url); submitBackdropPrefetch(scheduler, raw, true, isCompact, knownBad, enqueue) }
-        } else null)
+    val list = if (fullBleed) backdropCandidates(backdropUrl, isCompact, knownBad) else listOfNotNull(backdropUrl?.takeIf { it.isNotBlank() })
+    fun submitAt(i: Int) {
+        val url = list.getOrNull(i) ?: return
+        // Key includes fullBleed so 1280x720 and 1920x1080 prefetches of one URL don't dedupe each other.
+        scheduler.submit(if (fullBleed) "$url|fb" else url) {
+            enqueue(url, if (i < list.lastIndex) ({ knownBad.add(url); submitAt(i + 1) }) else null)
+        }
     }
+    submitAt(0)
 }
 
 /**

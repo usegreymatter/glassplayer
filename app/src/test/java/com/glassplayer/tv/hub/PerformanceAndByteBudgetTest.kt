@@ -7,8 +7,7 @@ import com.glassplayer.tv.hub.data.cinemetaPosterUpgrade
 import com.glassplayer.tv.hub.ui.CONTINUE_WATCHING_MAX_DECODE_WIDTH_PX
 import com.glassplayer.tv.hub.ui.ImageDecodeSize
 import com.glassplayer.tv.hub.ui.fullBleedDecodeSize
-import com.glassplayer.tv.hub.ui.fullBleedFallbackUrl
-import com.glassplayer.tv.hub.ui.fullBleedPrimaryUrl
+import com.glassplayer.tv.hub.ui.backdropCandidates
 import com.glassplayer.tv.hub.ui.optimizedDecodeSize
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertSame
@@ -52,8 +51,8 @@ class PerformanceAndByteBudgetTest {
     fun launchOverlayAndFullBleedPrefetch_shareUrlAndDecodeKey() {
         // Launch overlay and prefetchBackdrop(fullBleed = true) both go through these two functions.
         for (compact in listOf(false, true)) {
-            val launchUrl = fullBleedPrimaryUrl(w1280, compact)
-            val prefetchUrl = fullBleedPrimaryUrl(w1280, compact)
+            val launchUrl = backdropCandidates(w1280, compact)
+            val prefetchUrl = backdropCandidates(w1280, compact)
             assertEquals(prefetchUrl, launchUrl)
             assertEquals(
                 fullBleedDecodeSize(compact),
@@ -66,15 +65,13 @@ class PerformanceAndByteBudgetTest {
     fun fullBleed_decodeSizes_highAndCompact() {
         assertEquals(ImageDecodeSize(1920, 1080), fullBleedDecodeSize(false))
         assertEquals(ImageDecodeSize(960, 540), fullBleedDecodeSize(true))
-        assertEquals("https://image.tmdb.org/t/p/w1920/backdrop.jpg", fullBleedPrimaryUrl(w1280, false))
-        assertEquals(w1280, fullBleedPrimaryUrl(w1280, true))
+        assertEquals("https://image.tmdb.org/t/p/w1920/backdrop.jpg", backdropCandidates(w1280, false).first())
+        assertEquals(listOf(w1280), backdropCandidates(w1280, true))
     }
 
     @Test
     fun fullBleed_w1920FallsBackToW1280() {
-        val primary = fullBleedPrimaryUrl(w1280, false)
-        assertEquals(w1280, fullBleedFallbackUrl(primary))
-        assertEquals(null, fullBleedFallbackUrl(w1280))
+        assertEquals(w1280, backdropCandidates(w1280, false).last())
     }
 
     @Test
