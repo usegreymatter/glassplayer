@@ -93,11 +93,17 @@ internal class FrameRateMatcher(
     )
     private var token = 0
 
-    fun apply(rawFps: Float, hdrType: ContentHdrType, durationMs: Long, dvPlayedAsHdr10Base: Boolean) {
+    fun apply(
+        rawFps: Float,
+        hdrType: ContentHdrType,
+        durationMs: Long,
+        dvPlayedAsHdr10Base: Boolean,
+        hdrTag: ContentHdrTag = ContentHdrTag.UNKNOWN
+    ) {
         val fps = normalizeCinemaFrameRate(rawFps) ?: return
         val surface = surfaceOf() ?: return
         val policy = frameRatePolicy(
-            FrameRateContent(fps, hdrType, durationMs, dvPlayedAsHdr10Base),
+            FrameRateContent(fps, hdrType, durationMs, dvPlayedAsHdr10Base, hdrTag),
             TvProfile.current(context),
             prefs.frameRateMode
         )

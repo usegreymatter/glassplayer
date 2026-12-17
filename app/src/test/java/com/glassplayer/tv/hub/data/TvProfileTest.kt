@@ -75,7 +75,7 @@ class TvProfileTest {
             TvProfile.passthroughFormatsFrom(listOf(TvProfile.ENCODING_E_AC3, 2, TvProfile.ENCODING_AC3)).toList()
         )
         assertEquals(
-            listOf("ac3", "eac3", "dts", "dts-hd", "truehd"),
+            listOf("ac3", "eac3", "eac3-joc", "dts", "dts-hd", "truehd"),
             TvProfile.passthroughFormatsFrom(
                 listOf(
                     TvProfile.ENCODING_DOLBY_TRUEHD, TvProfile.ENCODING_DTS_HD, TvProfile.ENCODING_DTS,
@@ -84,6 +84,28 @@ class TvProfileTest {
             ).toList()
         )
         assertTrue(TvProfile.passthroughFormatsFrom(listOf(2, 4)).isEmpty())
+    }
+
+    @Test
+    fun atmosSink_jocEncodingEmitsEac3JocAndCore() {
+        assertEquals(
+            listOf("ac3", "eac3", "eac3-joc"),
+            TvProfile.passthroughFormatsFrom(listOf(TvProfile.ENCODING_E_AC3_JOC, TvProfile.ENCODING_AC3)).toList()
+        )
+        // Sink reporting only plain E-AC-3 never claims Atmos.
+        assertEquals(listOf("eac3"), TvProfile.passthroughFormatsFrom(listOf(TvProfile.ENCODING_E_AC3)).toList())
+    }
+
+    @Test
+    fun atmosSink_flowsThroughResolverAndMpvList() {
+        val jocSink = TvProfile.passthroughFormatsFrom(listOf(TvProfile.ENCODING_E_AC3_JOC, TvProfile.ENCODING_AC3))
+        val auto = PassthroughResolver.resolve(PassthroughMode.AUTO, jocSink, false, false, 0)
+        assertEquals(setOf("ac3", "eac3", "eac3-joc"), auto)
+        assertEquals("ac3,eac3", mpvSpdifList(true, auto))
+        val coreSink = TvProfile.passthroughFormatsFrom(listOf(TvProfile.ENCODING_E_AC3))
+        val coreAuto = PassthroughResolver.resolve(PassthroughMode.AUTO, coreSink, false, false, 0)
+        assertEquals(setOf("eac3"), coreAuto)
+        assertEquals("eac3", mpvSpdifList(true, coreAuto))
     }
 
     @Test

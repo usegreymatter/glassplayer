@@ -115,7 +115,9 @@ data class MediaRequest(
     val externalAudioUrl: String? = null,
     val externalAudioLabel: String? = null,
     /** Bumped on an automatic retry so an identical URL still counts as a new request. */
-    val retryAttempt: Int = 0
+    val retryAttempt: Int = 0,
+    /** Hub-known HDR flavour (HDR10+ is invisible to Media3 Format); feeds [frameRatePolicy]. */
+    val hdrTag: ContentHdrTag = ContentHdrTag.UNKNOWN
 )
 
 data class MediaTrack(

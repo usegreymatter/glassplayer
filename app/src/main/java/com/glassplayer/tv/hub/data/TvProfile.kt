@@ -44,7 +44,10 @@ data class TvProfile(
         const val ENCODING_DTS_HD_MA = 29 // API 34
         const val ENCODING_E_AC3_JOC = 18
 
-        /** Canonical, stable order of passthrough format names. */
+        /** Sink key for E-AC-3 + JOC (Dolby Atmos). Not an mpv name: [mpvSpdifList] maps it to "eac3". */
+        const val ATMOS_PASSTHROUGH_KEY = "eac3-joc"
+
+        /** Canonical, stable order of mpv-valid passthrough format names (excludes [ATMOS_PASSTHROUGH_KEY]). */
         val PASSTHROUGH_ORDER: List<String> = listOf("ac3", "eac3", "dts", "dts-hd", "truehd")
 
         val UNKNOWN = TvProfile(
@@ -67,17 +70,24 @@ data class TvProfile(
                 .sorted()
 
         fun passthroughFormatsFrom(encodings: Collection<Int>): Set<String> {
-            val names = encodings.mapNotNull {
+            val names = encodings.flatMap {
                 when (it) {
-                    ENCODING_AC3 -> "ac3"
-                    ENCODING_E_AC3, ENCODING_E_AC3_JOC -> "eac3"
-                    ENCODING_DTS -> "dts"
-                    ENCODING_DTS_HD, ENCODING_DTS_HD_MA -> "dts-hd"
-                    ENCODING_DOLBY_TRUEHD -> "truehd"
-                    else -> null
+                    ENCODING_AC3 -> listOf("ac3")
+                    ENCODING_E_AC3 -> listOf("eac3")
+                    // A JOC (Atmos) sink also carries the E-AC-3 core; report both so Atmos is only claimed when real.
+                    ENCODING_E_AC3_JOC -> listOf("eac3", ATMOS_PASSTHROUGH_KEY)
+                    ENCODING_DTS -> listOf("dts")
+                    ENCODING_DTS_HD, ENCODING_DTS_HD_MA -> listOf("dts-hd")
+                    ENCODING_DOLBY_TRUEHD -> listOf("truehd")
+                    else -> emptyList()
                 }
             }.toSet()
-            return PASSTHROUGH_ORDER.filter { it in names }.toCollection(LinkedHashSet())
+            val out = LinkedHashSet<String>()
+            for (key in PASSTHROUGH_ORDER) {
+                if (key in names) out.add(key)
+                if (key == "eac3" && ATMOS_PASSTHROUGH_KEY in names) out.add(ATMOS_PASSTHROUGH_KEY)
+            }
+            return out
         }
 
         /** Mirrors [DisplayCapabilities.resolveDolbyVisionSupport] for HDR10+. */

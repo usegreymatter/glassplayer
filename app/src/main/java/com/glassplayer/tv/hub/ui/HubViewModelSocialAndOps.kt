@@ -553,6 +553,10 @@ private suspend fun HubViewModel.buildCloudPlaybackSession(
         episode = primaryParsed.episode ?: fallbackParsed?.episode
     )
 
+    val cloudHdrTag = com.glassplayer.tv.contentHdrTagOf(
+        effectiveParsed.hdrTag, primaryFilename, fallbackFilename
+    )
+
     val matchedMeta = if (effectiveParsed.title.length >= 2) {
         withTimeoutOrNull(CLOUD_META_LOOKUP_TIMEOUT_MS) {
             withContext(Dispatchers.IO) {
@@ -569,7 +573,8 @@ private suspend fun HubViewModel.buildCloudPlaybackSession(
         return HubPlaybackSession(
             request = MediaRequest(
                 url = directUrl,
-                title = effectiveParsed.title.ifBlank { primaryFilename }
+                title = effectiveParsed.title.ifBlank { primaryFilename },
+                hdrTag = cloudHdrTag
             )
         )
     }
@@ -588,7 +593,8 @@ private suspend fun HubViewModel.buildCloudPlaybackSession(
     return HubPlaybackSession(
         request = MediaRequest(
             url = directUrl,
-            title = displayTitle
+            title = displayTitle,
+            hdrTag = cloudHdrTag
         ),
         meta = matchedMeta,
         season = season,

@@ -417,7 +417,10 @@ class MainActivity : ComponentActivity() {
                 if (mediaUrl.isNotBlank()) {
                     // External Player Mode (Stremio, Kodi, File Managers via ACTION_VIEW) — 100% intact
                     val request = remember(mediaUrl) {
-                        MediaRequest(mediaUrl, title, mimeType, safeSubs)
+                        MediaRequest(
+                            mediaUrl, title, mimeType, safeSubs,
+                            hdrTag = contentHdrTagOf(null, mediaUrl, title)
+                        )
                     }
                     val extBridgeRef = remember(mediaUrl) {
                         java.util.concurrent.atomic.AtomicReference<LivePlayerBridge?>(null)

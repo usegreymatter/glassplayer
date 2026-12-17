@@ -790,7 +790,7 @@ class Media3Engine(
     private fun applyFrameRateMatch(fps: Float) {
         val durMs = player.duration.takeIf { it != C.TIME_UNSET && it > 0L } ?: 0L
         appliedWithDuration = durMs > 0L
-        frameRateMatcher.apply(fps, frameRateHdr.first, durMs, frameRateHdr.second)
+        frameRateMatcher.apply(fps, frameRateHdr.first, durMs, frameRateHdr.second, request.hdrTag)
     }
 
     /**

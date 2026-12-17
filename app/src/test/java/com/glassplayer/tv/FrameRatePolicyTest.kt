@@ -23,8 +23,50 @@ class FrameRatePolicyTest {
         val tv: TvProfile,
         val mode: MatchFrameRateMode,
         val expect: FrameRatePolicy,
-        val dvBase: Boolean = false
+        val dvBase: Boolean = false,
+        val tag: ContentHdrTag = ContentHdrTag.UNKNOWN
     )
+
+    private val hdr10PlusTv = TvProfile.UNKNOWN.copy(
+        known = true,
+        hdrTypes = setOf(com.glassplayer.tv.hub.data.DisplayCapabilities.HDR_TYPE_HDR10_PLUS),
+        refreshRatesHz = listOf(24f, 48f, 60f)
+    )
+    private val tagCases = listOf(
+        Case("tag HDR10+ with HDR10 format", 24f, HDR10, movie, film, MatchFrameRateMode.MOVIES, SEAMLESS_ONLY, tag = ContentHdrTag.HDR10_PLUS),
+        Case("tag HDR10+ with SDR format", 24f, SDR, movie, film, MatchFrameRateMode.MOVIES, SEAMLESS_ONLY, tag = ContentHdrTag.HDR10_PLUS),
+        Case("tag HDR10+ with DV base", 24f, DV, movie, film, MatchFrameRateMode.MOVIES, SEAMLESS_ONLY, dvBase = true, tag = ContentHdrTag.HDR10_PLUS),
+        Case("untagged HDR10 on HDR10+ tv", 24f, HDR10, movie, hdr10PlusTv, MatchFrameRateMode.MOVIES, SEAMLESS_ONLY),
+        Case("PLAIN_HDR HDR10 on HDR10+ tv", 24f, HDR10, movie, hdr10PlusTv, MatchFrameRateMode.MOVIES, ALWAYS, tag = ContentHdrTag.PLAIN_HDR),
+        Case("untagged HDR10 on tv without HDR10+", 24f, HDR10, movie, film, MatchFrameRateMode.MOVIES, ALWAYS),
+        Case("untagged SDR on HDR10+ tv", 24f, SDR, movie, hdr10PlusTv, MatchFrameRateMode.MOVIES, ALWAYS),
+        Case("untagged HLG on HDR10+ tv", 24f, HLG, movie, hdr10PlusTv, MatchFrameRateMode.MOVIES, ALWAYS),
+        Case("DV base + PLAIN_HDR on HDR10+ tv", 24f, DV, movie, hdr10PlusTv, MatchFrameRateMode.MOVIES, ALWAYS, dvBase = true, tag = ContentHdrTag.PLAIN_HDR),
+        Case("DV base untagged on HDR10+ tv", 24f, DV, movie, hdr10PlusTv, MatchFrameRateMode.MOVIES, SEAMLESS_ONLY, dvBase = true)
+    )
+
+    @Test
+    fun hdrTagPolicyTable() {
+        for (c in tagCases) {
+            val got = frameRatePolicy(FrameRateContent(c.fps, c.hdr, c.durationMs, c.dvBase, c.tag), c.tv, c.mode)
+            assertEquals(c.name, c.expect, got)
+        }
+    }
+
+    @Test
+    fun contentHdrTagOfTable() {
+        assertEquals(ContentHdrTag.HDR10_PLUS, contentHdrTagOf("HDR10P"))
+        assertEquals(ContentHdrTag.HDR10_PLUS, contentHdrTagOf("HDR10Plus"))
+        assertEquals(ContentHdrTag.HDR10_PLUS, contentHdrTagOf("HDR10+"))
+        assertEquals(ContentHdrTag.HDR10_PLUS, contentHdrTagOf(null, "Movie.2160p.HDR10P.mkv"))
+        assertEquals(ContentHdrTag.HDR10_PLUS, contentHdrTagOf("HDR10", "Movie 2160p HDR10+ x265"))
+        assertEquals(ContentHdrTag.PLAIN_HDR, contentHdrTagOf("HDR10"))
+        assertEquals(ContentHdrTag.PLAIN_HDR, contentHdrTagOf("DV"))
+        assertEquals(ContentHdrTag.PLAIN_HDR, contentHdrTagOf("HDR+DV", "Movie.mkv"))
+        assertEquals(ContentHdrTag.UNKNOWN, contentHdrTagOf(null))
+        assertEquals(ContentHdrTag.UNKNOWN, contentHdrTagOf(null, null, "Movie.HDR10.mkv"))
+        assertEquals(ContentHdrTag.UNKNOWN, contentHdrTagOf(null, "Movie.HDR10Pro.mkv"))
+    }
 
     private val cases = listOf(
         Case("pref OFF wins", 23.976f, SDR, movie, ntsc, MatchFrameRateMode.OFF, OFF),

@@ -21,7 +21,37 @@ class AudioRouteLineTest {
     fun atmos_bitstreamToTv() {
         assertEquals(
             "Source: Atmos 5.1 -> Output: TV (Dolby Atmos bitstream)",
-            line("eac3", 6, AudioOutputClass.TV_SPEAKERS, setOf("eac3", "ac3"), 8, title = "English Atmos")
+            line("eac3", 6, AudioOutputClass.TV_SPEAKERS, setOf("ac3", "eac3", "eac3-joc"), 8, title = "English Atmos")
+        )
+    }
+
+    @Test
+    fun atmosTrack_eac3OnlySink_bitstreamsCoreAndDoesNotClaimAtmos() {
+        assertEquals(
+            "Source: Atmos 5.1 -> Output: TV (Dolby Digital Plus bitstream)",
+            line("eac3", 6, AudioOutputClass.TV_SPEAKERS, setOf("ac3", "eac3"), 8, title = "English Atmos")
+        )
+    }
+
+    @Test
+    fun atmosTrack_sinkReportingJoc_viaRealMapping_claimsAtmos() {
+        val sink = com.glassplayer.tv.hub.data.TvProfile.passthroughFormatsFrom(
+            listOf(com.glassplayer.tv.hub.data.TvProfile.ENCODING_E_AC3_JOC, com.glassplayer.tv.hub.data.TvProfile.ENCODING_AC3)
+        )
+        assertEquals(
+            "Source: Atmos 5.1 -> Output: TV (Dolby Atmos bitstream)",
+            line("eac3-joc", 6, AudioOutputClass.TV_SPEAKERS, sink, 8)
+        )
+    }
+
+    @Test
+    fun atmosTrack_sinkReportingOnlyEac3_viaRealMapping_isCoreNotAtmos() {
+        val sink = com.glassplayer.tv.hub.data.TvProfile.passthroughFormatsFrom(
+            listOf(com.glassplayer.tv.hub.data.TvProfile.ENCODING_E_AC3)
+        )
+        assertEquals(
+            "Source: Atmos 5.1 -> Output: TV (Dolby Digital Plus bitstream)",
+            line("eac3-joc", 6, AudioOutputClass.TV_SPEAKERS, sink, 8)
         )
     }
 

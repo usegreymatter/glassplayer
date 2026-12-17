@@ -1171,7 +1171,13 @@ class MpvEngine(
         lastAppliedFps = fps
         val durMs = (_state.value.durationSec * 1000.0).toLong().coerceAtLeast(0L)
         lastApplyHadDuration = durMs > 0L
-        frameRateMatcher.apply(fps, ContentHdrType.SDR, durMs, dvPlayedAsHdr10Base = false)
+        frameRateMatcher.apply(
+            fps,
+            contentHdrTypeFromBadge(_state.value.hdrBadge),
+            durMs,
+            dvPlayedAsHdr10Base = false,
+            hdrTag = request.hdrTag
+        )
     }
 
     /** Loading screen + mute while an app-driven display mode switch is in flight (<= 3 s). */

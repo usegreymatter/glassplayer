@@ -1019,7 +1019,8 @@ fun HubViewModel.switchPlaybackSource(
             val updatedSession = currentSession.copy(
                 request = currentSession.request.copy(
                     url = resolved.unrestrictedLink.downloadUrl,
-                    mimeType = resolved.unrestrictedLink.mimeType
+                    mimeType = resolved.unrestrictedLink.mimeType,
+                    hdrTag = resolved.contentHdrTag()
                 ),
                 startPosMs = livePositionMs,
                 resumeFraction = com.glassplayer.tv.resumeFractionForReplacement(currentSession.resumeFraction, livePositionMs),
@@ -1115,7 +1116,8 @@ internal fun HubViewModel.onSuspectedPlaceholderClipImpl(streamUrl: String, dura
                 val updatedSession = currentSession.copy(
                     request = currentSession.request.copy(
                         url = resolved.unrestrictedLink.downloadUrl,
-                        mimeType = resolved.unrestrictedLink.mimeType
+                        mimeType = resolved.unrestrictedLink.mimeType,
+                        hdrTag = resolved.contentHdrTag()
                     ),
                     startPosMs = currentSession.startPosMs.coerceAtLeast(0L),
                     activeSourceId = candidateId,
@@ -1186,7 +1188,8 @@ internal fun HubViewModel.onPlaybackNetworkErrorImpl(
                     retried.copy(
                         request = retried.request.copy(
                             url = resolved.unrestrictedLink.downloadUrl,
-                            mimeType = resolved.unrestrictedLink.mimeType
+                            mimeType = resolved.unrestrictedLink.mimeType,
+                            hdrTag = resolved.contentHdrTag()
                         ),
                         activeSourceId = rankedSourceId(resolved.rankedStream),
                         resolvedProvider = resolved.providerName
@@ -1702,7 +1705,8 @@ internal suspend fun HubViewModel.resolveAndLaunch(
             url = resolved.unrestrictedLink.downloadUrl,
             title = displayTitle,
             mimeType = resolved.unrestrictedLink.mimeType,
-            externalSubtitles = externalSubs
+            externalSubtitles = externalSubs,
+            hdrTag = resolved.contentHdrTag()
         ),
         startPosMs = resumeMs,
         resumeFraction = resumePlan.fraction,
@@ -2023,6 +2027,12 @@ private suspend fun HubViewModel.tryResolveFromDebridCloudFallback(
         ),
         torrentId = match.id
     )
+}
+
+/** Single hub-owned derivation of the HDR10+ knowledge Media3/MPV cannot read from the stream itself. */
+internal fun ResolvedStreamResult.contentHdrTag(): com.glassplayer.tv.ContentHdrTag {
+    val s = rankedStream.stream
+    return com.glassplayer.tv.contentHdrTagOf(s.hdrTag, s.title, s.filename, unrestrictedLink.filename)
 }
 
 internal fun rankedSourceId(ranked: RankedStream): String {
