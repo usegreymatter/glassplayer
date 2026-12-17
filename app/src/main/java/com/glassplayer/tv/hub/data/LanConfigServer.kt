@@ -295,17 +295,19 @@ class LanConfigServer(
                         writeResponse(output, 200, "OK", "application/json; charset=utf-8", """{"status":"ok"}""")
                     }
                     method == "GET" && (path == "/" || path == "/index.html") -> {
+                        // Credentials + revision are read together under the writers' lock, rendered outside it.
+                        val snap = synchronized(saveLock) { snapshotForForm() }
                         writeResponse(
                             output,
                             200,
                             "OK",
                             "text/html; charset=utf-8",
                             LanConfigHtmlPages.renderFormHtml(
-                                creds = keyStore.getCredentials(),
-                                backupRdApiKey = keyStore.getBackupRdApiKey(),
-                                currentSkipListUrl = currentFamilySkipListUrl(),
+                                creds = snap.creds,
+                                backupRdApiKey = snap.backupRdApiKey,
+                                currentSkipListUrl = snap.skipListUrl,
                                 saved = false,
-                                revision = keyStore.getConfigRevision()
+                                revision = snap.revision
                             ),
                             setCookie = sessionCookieHeader
                         )
@@ -314,10 +316,16 @@ class LanConfigServer(
                         val body = readBody(input, headers, deadlineNs)
                         val pairs = parseFormPairs(body)
                         // One lock: validate EVERYTHING before writing anything, and two saves cannot interleave.
+                        // The revision check, the plan (which reads the stored list) and the writes share this one
+                        // lock with GET snapshots and /api/import-setup; the post-save snapshot is taken inside it too.
+                        var snap: FormSnapshot? = null
                         val result = synchronized(saveLock) {
                             when (val plan = planSave(pairs)) {
                                 is SavePlan.Rejected -> plan
-                                is SavePlan.Accepted -> plan.also { applySave(it, parseFormUrlEncoded(body)) }
+                                is SavePlan.Accepted -> plan.also {
+                                    applySave(it, parseFormUrlEncoded(body))
+                                    snap = snapshotForForm()
+                                }
                             }
                         }
                         when (result) {
@@ -330,20 +338,21 @@ class LanConfigServer(
                                 noStore = true
                             )
                             is SavePlan.Accepted -> {
-                                onConfigSaved?.invoke(keyStore.getCredentials())
+                                val saved = snap!!
+                                onConfigSaved?.invoke(saved.creds)
                                 writeResponse(
                                     output,
                                     200,
                                     "OK",
                                     "text/html; charset=utf-8",
                                     LanConfigHtmlPages.renderFormHtml(
-                                        creds = keyStore.getCredentials(),
-                                        backupRdApiKey = keyStore.getBackupRdApiKey(),
-                                        currentSkipListUrl = currentFamilySkipListUrl(),
+                                        creds = saved.creds,
+                                        backupRdApiKey = saved.backupRdApiKey,
+                                        currentSkipListUrl = saved.skipListUrl,
                                         saved = true,
                                         invalidAddonCount = result.invalidAddonCount,
                                         invalidSkipListUrl = result.invalidSkipListUrl,
-                                        revision = keyStore.getConfigRevision()
+                                        revision = saved.revision
                                     ),
                                     setCookie = sessionCookieHeader
                                 )
@@ -705,6 +714,8 @@ class LanConfigServer(
                             // A backup without keys (keysIncluded != true) never carried secret-bearing
                             // values: absent OR empty ("" / [] from older builds) must not wipe stored ones.
                             val backupHasKeys = json.optBoolean("keysIncluded", false)
+                            // Same lock as /save: the stored-list merge and every write below are one critical section.
+                            val (updated, newRevision) = synchronized(saveLock) {
                             val storedForImport = keyStore.getCredentials()
                             val importedScraper = if (json.has("scraperUrls")) {
                                 val arr = json.optJSONArray("scraperUrls")
@@ -761,14 +772,18 @@ class LanConfigServer(
                             importedUrl("homeCacheUrl")?.let { keyStore.setHomeCacheServerUrl(it) }
                             importedUrl("smartLightsWebhook")?.let { keyStore.setSmartLightsWebhookUrl(it) }
                             importedUrl("watchPartyRelay")?.let { keyStore.setWatchPartyRelayUrl(it) }
-                            val updated = keyStore.getCredentials()
+                            // A restore always invalidates every open form, even if only key fields changed.
+                            keyStore.bumpConfigRevision()
+                            keyStore.getCredentials() to keyStore.getConfigRevision()
+                            }
                             onConfigSaved?.invoke(updated)
                             writeResponse(
                                 output,
                                 200,
                                 "OK",
                                 "application/json; charset=utf-8",
-                                """{"ok":true,"message":"Setup restored to this TV."}"""
+                                """{"ok":true,"revision":$newRevision,"message":"Setup restored to this TV. Reload the companion page before entering more keys."}""",
+                                noStore = true
                             )
                         }
                     }
@@ -843,7 +858,27 @@ class LanConfigServer(
     //   scraper_urls=<urls>            add new entries (appended)
     //   <field>=<url> / <field>_clear=1  replace / clear a single-valued URL; blank = keep
 
+    /**
+     * The ONE lock for the revision and the settings it protects: /save (validate+plan+apply),
+     * /api/import-setup (apply) and form snapshots all hold it, so a revision can never be checked
+     * against data another writer is changing.
+     */
     private val saveLock = Any()
+
+    /** Credentials and the revision they were read at; always taken under [saveLock]. */
+    private class FormSnapshot(
+        val creds: HubCredentials,
+        val backupRdApiKey: String?,
+        val skipListUrl: String,
+        val revision: Long
+    )
+
+    private fun snapshotForForm() = FormSnapshot(
+        creds = keyStore.getCredentials(),
+        backupRdApiKey = keyStore.getBackupRdApiKey(),
+        skipListUrl = currentFamilySkipListUrl(),
+        revision = keyStore.getConfigRevision()
+    )
 
     private sealed class SavePlan {
         class Rejected(val status: Int, val statusText: String, val message: String) : SavePlan()

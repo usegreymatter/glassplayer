@@ -352,7 +352,12 @@ internal object LanConfigHtmlPages {
                         body: txt
                       });
                     }).then(function(r) { return r.json(); })
-                      .then(function(j) { st.textContent = j.message || (j.ok ? 'Restored!' : 'Failed.'); })
+                      .then(function(j) {
+                        st.textContent = j.message || (j.ok ? 'Restored!' : 'Failed.');
+                        // The restore bumped the config revision and changed the URL lists this page shows. Do NOT
+                        // adopt the new revision into this stale form (its list IDs may now point elsewhere): reload.
+                        if (j.ok) setTimeout(function() { window.location.reload(); }, 1500);
+                      })
                       .catch(function() { st.textContent = 'Restore failed. Scan the TV QR code first.'; });
                   }
                 </script>

@@ -9,6 +9,7 @@ import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.net.URLEncoder
@@ -26,8 +27,10 @@ class LanConfigWriteOnlyUrlsTest {
 
     /** In-memory store that applies URL writes and bumps a revision like SecureKeyStore does. */
     private class Store(initial: HubCredentials) : CredentialStore {
-        var creds = initial
-        var rev = 0L
+        @Volatile var creds = initial
+        @Volatile var rev = 0L
+        /** Test hook: runs inside a home-cache write (i.e. while the server holds its lock), before it applies. */
+        @Volatile var onHomeCacheWrite: (() -> Unit)? = null
         override fun getCredentials(): HubCredentials = creds
         override fun saveRdClientCreds(clientId: String, clientSecret: String) {}
         override fun saveRdTokens(accessToken: String, refreshToken: String, expiresInSec: Long) {}
@@ -43,7 +46,10 @@ class LanConfigWriteOnlyUrlsTest {
             if (scraperUrls != null) { creds = creds.copy(scraperBaseUrls = scraperUrls); rev++ }
         }
         override fun setSmartLightsWebhookUrl(url: String) { creds = creds.copy(smartLightsWebhookUrl = url); rev++ }
-        override fun setHomeCacheServerUrl(url: String) { creds = creds.copy(homeCacheServerUrl = url); rev++ }
+        override fun setHomeCacheServerUrl(url: String) {
+            onHomeCacheWrite?.invoke()
+            creds = creds.copy(homeCacheServerUrl = url); rev++
+        }
         override fun setWatchPartyRelayUrl(url: String) { creds = creds.copy(watchPartyRelayUrl = url); rev++ }
     }
 
@@ -254,6 +260,101 @@ class LanConfigWriteOnlyUrlsTest {
             assertEquals("", skipSaved.toString())
         } finally {
             s.stop()
+        }
+    }
+
+    // ---- one synchronization boundary: revision check + data ----
+
+    private fun importSetup(s: LanConfigServer, json: String): Pair<Int, String> =
+        http.newCall(
+            Request.Builder().url("http://127.0.0.1:${s.boundPort}/api/import-setup")
+                .header("X-GlassPlayer-Token", s.sessionToken)
+                .post(json.toRequestBody("application/json".toMediaType())).build()
+        ).execute().use { it.code to it.body!!.string() }
+
+    private fun importJson(homeCache: String) =
+        """{"schema":"glassplayer-setup-v1","keysIncluded":true,"homeCacheUrl":"$homeCache"}"""
+
+    /** Runs [block] on a thread; returns a latch (released when done) and the result holder. */
+    private fun <T> async(block: () -> T): Pair<java.util.concurrent.CountDownLatch, java.util.concurrent.atomic.AtomicReference<Result<T>>> {
+        val done = java.util.concurrent.CountDownLatch(1)
+        val out = java.util.concurrent.atomic.AtomicReference<Result<T>>()
+        Thread { out.set(runCatching(block)); done.countDown() }.apply { isDaemon = true }.start()
+        return done to out
+    }
+
+    @Test
+    fun importSetup_and_save_areMutuallyExclusive_andGetWaitsForBoth() {
+        val store = Store(HubCredentials())
+        withServer(store) { s ->
+            val entered = java.util.concurrent.CountDownLatch(1)
+            val release = java.util.concurrent.CountDownLatch(1)
+            val first = java.util.concurrent.atomic.AtomicBoolean(true)
+            store.onHomeCacheWrite = {
+                if (first.getAndSet(false)) { entered.countDown(); release.await(10, java.util.concurrent.TimeUnit.SECONDS) }
+            }
+            // /save is now parked INSIDE its critical section (in a store write).
+            val (saveDone, saveOut) = async { post(s, "revision=0&home_cache_url=${enc("http://save.example:1")}") }
+            assertTrue(entered.await(5, java.util.concurrent.TimeUnit.SECONDS))
+
+            val (importDone, importOut) = async { importSetup(s, importJson("http://imported.example:2")) }
+            val (getDone, getOut) = async { get(s, "/") }
+            // Neither may proceed while the save holds the lock: nothing applied, no page rendered.
+            assertFalse(importDone.await(600, java.util.concurrent.TimeUnit.MILLISECONDS))
+            assertFalse(getDone.await(100, java.util.concurrent.TimeUnit.MILLISECONDS))
+            assertEquals("", store.creds.homeCacheServerUrl)
+
+            release.countDown()
+            assertTrue(saveDone.await(5, java.util.concurrent.TimeUnit.SECONDS))
+            assertTrue(importDone.await(5, java.util.concurrent.TimeUnit.SECONDS))
+            assertTrue(getDone.await(5, java.util.concurrent.TimeUnit.SECONDS))
+            assertEquals(200, saveOut.get().getOrThrow().first)
+            assertEquals(200, importOut.get().getOrThrow().first)
+            // Save then import, never interleaved: the imported value wins.
+            assertEquals("http://imported.example:2", store.creds.homeCacheServerUrl)
+            // Snapshot pairing: the GET and the import contend for the same lock, so the GET may run
+            // after /save but before the import (acquisition order is not deterministic). Its revision
+            // must therefore be a coherent snapshot: past the parked /save (> 0) and never ahead of the store.
+            val page = getOut.get().getOrThrow()
+            val pageRev = Regex("""name="revision" value="(\d+)"""").find(page)?.groupValues?.get(1)?.toLong()
+            assertNotNull("page must carry a revision field", pageRev)
+            assertTrue("GET rendered before parked /save finished: rev=$pageRev", pageRev!! > 0)
+            assertTrue("GET revision $pageRev ahead of store ${store.rev}", pageRev <= store.rev)
+        }
+    }
+
+    @Test
+    fun saveFormPreparedBeforeImport_isRejected409_andImportedValueKept() {
+        val store = Store(HubCredentials(homeCacheServerUrl = "http://old.example:1"))
+        withServer(store) { s ->
+            val preparedRevision = store.rev
+            val (code, _) = importSetup(s, importJson("http://imported.example:2"))
+            assertEquals(200, code)
+            assertTrue(store.rev > preparedRevision)
+            val (saveCode, body) = post(s, "revision=$preparedRevision&home_cache_url=${enc("http://stale.example:3")}&rd_api_key=SHOULD_NOT_STORE")
+            assertEquals(409, saveCode)
+            assertTrue(body.contains("Not saved"))
+            assertEquals("http://imported.example:2", store.creds.homeCacheServerUrl)
+            assertFalse(store.creds.rdAccessToken == "SHOULD_NOT_STORE")
+        }
+    }
+
+    @Test
+    fun importSuccess_reportsFreshRevision_andReloadNote_evenForKeyOnlyRestore() {
+        val store = Store(HubCredentials())
+        withServer(store) { s ->
+            val before = store.rev
+            // Key-only backup: no URL setter runs, yet open forms must still be invalidated.
+            val (code, body) = importSetup(s, """{"schema":"glassplayer-setup-v1","keysIncluded":true,"rdApiKey":"RD_X"}""")
+            assertEquals(200, code)
+            assertTrue(store.rev > before)
+            val j = org.json.JSONObject(body)
+            assertEquals(store.rev, j.getLong("revision"))
+            assertTrue(j.getString("message").contains("Reload"))
+            // A form rendered before the restore is stale; a fresh one carries the new revision.
+            assertEquals(409, post(s, "revision=$before").first)
+            assertTrue(get(s, "/").contains("""name="revision" value="${store.rev}""""))
+            assertEquals(200, post(s, "revision=${store.rev}").first)
         }
     }
 
