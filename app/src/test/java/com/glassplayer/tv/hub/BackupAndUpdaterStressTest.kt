@@ -138,10 +138,27 @@ class BackupAndUpdaterStressTest {
             assertFalse(safeJson.has("tmdbKey"))
             assertEquals("GB", safeJson.getString("watchRegion"))
 
-            // 3. Authorized full export (?includeKeys=1) includes keys for cloning own 2nd TV
-            val fullBackup = http.newCall(
+            // 3a. includeKeys=1 on the normal session alone still returns NO keys (and asks for TV approval)
+            val unapproved = http.newCall(
                 Request.Builder()
                     .url("$base1/api/export-setup?includeKeys=1")
+                    .header("X-GlassPlayer-Token", tv1Server.sessionToken)
+                    .get()
+                    .build()
+            ).execute().use { resp ->
+                assertEquals(200, resp.code)
+                JSONObject(resp.body!!.string())
+            }
+            assertFalse(unapproved.has("rdApiKey"))
+            assertFalse(unapproved.has("tmdbKey"))
+            assertFalse(unapproved.getBoolean("keysIncluded"))
+            assertEquals("approval_required", unapproved.getString("keyExport"))
+
+            // 3b. After explicit on-TV approval the one-time code unlocks keys for cloning own 2nd TV
+            val code = tv1Server.keyExportConfirmation.approve()!!
+            val fullBackup = http.newCall(
+                Request.Builder()
+                    .url("$base1/api/export-setup?includeKeys=1&confirm=$code")
                     .header("X-GlassPlayer-Token", tv1Server.sessionToken)
                     .get()
                     .build()

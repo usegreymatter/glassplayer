@@ -1,0 +1,101 @@
+package com.glassplayer.tv.hub.ui
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.glassplayer.tv.hub.data.LanKeyExportConfirmation
+import kotlinx.coroutines.delay
+
+/**
+ * Small TV banner for the LAN "export API keys" confirmation. Hidden unless a phone asked for keys.
+ * Shows Approve/Deny, then the one-time code (never logged) the user types on the phone.
+ */
+@Composable
+fun LanKeyExportBanner(viewModel: HubViewModel, modifier: Modifier = Modifier) {
+    val state by viewModel.lanKeyExportState.collectAsState()
+    val s = state
+    if (s is LanKeyExportConfirmation.State.Idle) return
+
+    val expiresAt = when (s) {
+        is LanKeyExportConfirmation.State.AwaitingApproval -> s.expiresAtMs
+        is LanKeyExportConfirmation.State.Approved -> s.expiresAtMs
+        else -> 0L
+    }
+    // Lazily applies expiry so the banner disappears on its own after the TTL.
+    LaunchedEffect(s) {
+        delay((expiresAt - System.currentTimeMillis()).coerceAtLeast(0L) + 250L)
+        viewModel.expireLanKeyExport()
+    }
+
+    val shape = RoundedCornerShape(16.dp)
+    Column(
+        modifier = modifier
+            .clip(shape)
+            .background(HubTokens.GlassFillFocused)
+            .border(1.dp, Color(0x77FFFFFF), shape)
+            .padding(horizontal = 24.dp, vertical = 14.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        when (s) {
+            is LanKeyExportConfirmation.State.AwaitingApproval -> {
+                val focus = androidx.compose.runtime.remember { FocusRequester() }
+                LaunchedEffect(Unit) { runCatching { focus.requestFocus() } }
+                Text(
+                    "A phone wants to export your API keys",
+                    color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.SemiBold
+                )
+                Text(
+                    "Approve only if this was you. Expires in 2 minutes.",
+                    color = Color(0xCCFFFFFF), fontSize = 13.sp
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    BannerButton("Approve", Modifier.focusRequester(focus)) { viewModel.approveLanKeyExport() }
+                    BannerButton("Deny", Modifier) { viewModel.denyLanKeyExport() }
+                }
+            }
+            is LanKeyExportConfirmation.State.Approved -> {
+                Text(
+                    "Enter this code on your phone", color = Color.White,
+                    fontSize = 16.sp, fontWeight = FontWeight.SemiBold
+                )
+                Text(s.code, color = Color.White, fontSize = 32.sp, fontWeight = FontWeight.Bold)
+                BannerButton("Cancel", Modifier) { viewModel.denyLanKeyExport() }
+            }
+            else -> Unit
+        }
+    }
+}
+
+@Composable
+private fun BannerButton(label: String, modifier: Modifier, onClick: () -> Unit) {
+    val shape = RoundedCornerShape(999.dp)
+    Text(
+        text = label,
+        color = Color.White,
+        fontSize = 14.sp,
+        fontWeight = FontWeight.Medium,
+        modifier = modifier
+            .clip(shape)
+            .border(1.dp, Color(0x99FFFFFF), shape)
+            .clickable(onClick = onClick)
+            .padding(horizontal = 22.dp, vertical = 8.dp)
+    )
+}

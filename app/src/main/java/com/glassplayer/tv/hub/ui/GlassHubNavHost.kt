@@ -623,6 +623,14 @@ fun GlassHubNavHost(
             }
         )
 
+        // On-TV confirmation for LAN API-key export (hidden unless a phone requested keys)
+        LanKeyExportBanner(
+            viewModel = viewModel,
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .padding(bottom = 40.dp)
+        )
+
         // Isolated leaf host for Top-Center Glass Toast
         ToastOverlayHost(
             viewModel = viewModel,

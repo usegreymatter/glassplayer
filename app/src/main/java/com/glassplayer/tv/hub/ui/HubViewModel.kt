@@ -244,6 +244,13 @@ class HubViewModel(context: Context) {
     internal var androidSpeechRecognizer: SpeechRecognizer? = null
 
     internal var lanConfigServer: LanConfigServer? = null
+    /** On-TV approval gate for LAN key export; survives LAN server restarts. */
+    internal val lanKeyExportConfirmation = com.glassplayer.tv.hub.data.LanKeyExportConfirmation()
+    val lanKeyExportState: kotlinx.coroutines.flow.StateFlow<com.glassplayer.tv.hub.data.LanKeyExportConfirmation.State>
+        get() = lanKeyExportConfirmation.state
+    fun approveLanKeyExport(): String? = lanKeyExportConfirmation.approve()
+    fun denyLanKeyExport() = lanKeyExportConfirmation.deny()
+    fun expireLanKeyExport() { lanKeyExportConfirmation.currentState() }
     internal var lanServerJob: Job? = null
     internal var rdPollJob: Job? = null
     internal var traktPollJob: Job? = null

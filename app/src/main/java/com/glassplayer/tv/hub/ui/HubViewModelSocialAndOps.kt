@@ -926,7 +926,8 @@ internal fun HubViewModel.startLanConfigServerImpl() {
                     else -> Result.failure(IllegalArgumentException("Unsupported Watch Party action"))
                 }
             },
-            requireSessionToken = true
+            requireSessionToken = true,
+            keyExportConfirmation = lanKeyExportConfirmation
         )
         try {
             val url = server.start()

@@ -301,12 +301,24 @@ internal object LanConfigHtmlPages {
                       })
                       .catch(function(e) { st.textContent = e.message; });
                   }
-                  function downloadBackup() {
-                    var inc = document.getElementById('backup_include_keys').checked ? '1' : '0';
+                  function downloadBackup(code, skipKeys) {
+                    var wantKeys = document.getElementById('backup_include_keys').checked && !skipKeys;
                     var st = document.getElementById('backup_status');
-                    fetch('/api/export-setup?includeKeys=' + inc)
+                    var url = '/api/export-setup?includeKeys=' + (wantKeys ? '1' : '0') +
+                      (code ? '&confirm=' + encodeURIComponent(code) : '');
+                    fetch(url)
                       .then(function(r) { if (!r.ok) throw new Error('Scan the TV QR code first.'); return r.text(); })
                       .then(function(txt) {
+                        if (wantKeys) {
+                          var parsed = {};
+                          try { parsed = JSON.parse(txt); } catch (e) {}
+                          if (!parsed.keysIncluded) {
+                            var entered = window.prompt('Keys need approval on the TV. Press Approve on the TV, then type the code it shows here. Cancel downloads the backup without keys.');
+                            if (entered && entered.trim()) { downloadBackup(entered.trim(), false); }
+                            else { downloadBackup('', true); }
+                            return;
+                          }
+                        }
                         var a = document.createElement('a');
                         a.href = 'data:application/json;charset=utf-8,' + encodeURIComponent(txt);
                         a.download = 'glassplayer-setup.json';

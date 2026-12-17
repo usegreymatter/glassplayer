@@ -48,13 +48,19 @@ class LanConfigServer(
     private val onWatchPartyCommand: ((action: String, roomCode: String?) -> Result<String>)? = null,
     private val requireSessionToken: Boolean = true,
     private val familySkipListUrlProvider: (() -> String)? = null,
-    private val onSaveFamilySkipListUrl: ((String) -> Unit)? = null
+    private val onSaveFamilySkipListUrl: ((String) -> Unit)? = null,
+    /** On-TV approval gate for `includeKeys=1`; the TV UI observes [LanKeyExportConfirmation.state]. */
+    val keyExportConfirmation: LanKeyExportConfirmation = LanKeyExportConfirmation(),
+    private val clock: () -> Long = System::currentTimeMillis,
+    private val sessionTtlMs: Long = SESSION_TTL_MS
 ) {
-    val sessionToken: String = run {
-        val bytes = ByteArray(16)
-        SecureRandom().nextBytes(bytes)
-        bytes.joinToString("") { "%02x".format(it) }
-    }
+    @Volatile
+    var sessionToken: String = newSessionToken()
+        private set
+
+    /** Sliding idle expiry of [sessionToken]; every successful auth extends it. */
+    @Volatile
+    private var sessionExpiresAtMs: Long = clock() + sessionTtlMs
     private val pickVotes = ConcurrentHashMap<Int, MutableSet<String>>()
     @Volatile
     private var pickMatchedId: Int? = null
@@ -87,7 +93,18 @@ class LanConfigServer(
     val isRunning: Boolean get() = running.get()
     val boundPort: Int get() = serverSocket?.localPort ?: port
 
+    /** Rotates the session token if the idle TTL has lapsed so a freshly shown QR is always valid. */
+    @Synchronized
+    private fun ensureFreshSession() {
+        val now = clock()
+        if (now > sessionExpiresAtMs) {
+            sessionToken = newSessionToken()
+            sessionExpiresAtMs = now + sessionTtlMs
+        }
+    }
+
     fun localUrl(): String {
+        ensureFreshSession()
         val ip = findLocalIpv4Address() ?: "127.0.0.1"
         return if (requireSessionToken) {
             "http://$ip:$boundPort/?token=$sessionToken"
@@ -243,7 +260,7 @@ class LanConfigServer(
                 val hasValidSession = hasValidCookie || hasValidHeaderToken || hasValidQueryToken
                 val setSessionCookie = requireSessionToken && hasValidQueryToken && !hasValidCookie
                 val sessionCookieHeader = if (setSessionCookie) {
-                    "gp_session=$sessionToken; Path=/; HttpOnly; SameSite=Strict"
+                    "gp_session=$sessionToken; Path=/; Max-Age=${sessionTtlMs / 1000L}; HttpOnly; SameSite=Strict"
                 } else null
 
                 // 3. Enforce session token on mutating POSTs and sensitive GET /api/* routes when requireSessionToken is enabled
@@ -678,11 +695,28 @@ class LanConfigServer(
                     method == "GET" && path == "/api/export-setup" -> {
                         val includeKeys = queryParamsForAuth["includeKeys"] == "1" ||
                             queryParamsForAuth["includeKeys"].equals("true", ignoreCase = true)
+                        // Keys only leave the TV with a separate, one-time, on-TV approved code.
+                        // Without it the export still succeeds, just WITHOUT keys.
+                        val confirmCode = queryParamsForAuth["confirm"]?.trim()
+                            ?: headers[EXPORT_CONFIRM_HEADER]?.trim()
+                        var keyExportStatus: String? = null
+                        val keysApproved = if (!includeKeys) {
+                            false
+                        } else if (!confirmCode.isNullOrEmpty()) {
+                            keyExportConfirmation.consume(confirmCode).also { ok ->
+                                if (!ok) keyExportStatus = "invalid_confirmation"
+                            }
+                        } else {
+                            keyExportConfirmation.requestApproval()
+                            keyExportStatus = "approval_required"
+                            false
+                        }
                         val creds = keyStore.getCredentials()
                         val scraperArray = JSONArray()
                         creds.scraperBaseUrls.forEach { scraperArray.put(it) }
                         val backupJson = JSONObject()
                             .put("schema", "glassplayer-setup-v1")
+                            .put("keysIncluded", keysApproved)
                             .put("scraperUrls", scraperArray)
                             .put("watchRegion", creds.watchRegion)
                             .put("preferredSubtitleLang", creds.preferredSubtitleLang)
@@ -691,7 +725,8 @@ class LanConfigServer(
                             .put("homeCacheUrl", creds.homeCacheServerUrl)
                             .put("smartLightsWebhook", creds.smartLightsWebhookUrl)
                             .put("watchPartyRelay", creds.watchPartyRelayUrl)
-                        if (includeKeys) {
+                        keyExportStatus?.let { backupJson.put("keyExport", it) }
+                        if (keysApproved) {
                             creds.rdAccessToken?.takeIf { it.isNotBlank() }?.let { backupJson.put("rdApiKey", it) }
                             creds.torBoxApiKey.takeIf { it.isNotBlank() }?.let { backupJson.put("torBoxApiKey", it) }
                             creds.allDebridApiKey.takeIf { it.isNotBlank() }?.let { backupJson.put("allDebridApiKey", it) }
@@ -905,10 +940,14 @@ class LanConfigServer(
 
     private fun tokensMatch(candidate: String?): Boolean {
         if (candidate.isNullOrEmpty()) return false
-        return MessageDigest.isEqual(
+        val now = clock()
+        if (now > sessionExpiresAtMs) return false
+        val ok = MessageDigest.isEqual(
             candidate.toByteArray(StandardCharsets.UTF_8),
             sessionToken.toByteArray(StandardCharsets.UTF_8)
         )
+        if (ok) sessionExpiresAtMs = now + sessionTtlMs
+        return ok
     }
 
     private fun isAllowedHostHeader(headers: Map<String, String>): Boolean {
@@ -1023,6 +1062,15 @@ class LanConfigServer(
 
     companion object {
         const val DEFAULT_PORT = 8765
+        /** Idle TTL of the phone setup session (sliding; refreshed by each authorized request). */
+        const val SESSION_TTL_MS = 30L * 60L * 1000L
+        const val EXPORT_CONFIRM_HEADER = "x-glassplayer-export-confirm"
+
+        private fun newSessionToken(): String {
+            val bytes = ByteArray(16)
+            SecureRandom().nextBytes(bytes)
+            return bytes.joinToString("") { "%02x".format(it) }
+        }
         private const val MAX_BODY_BYTES = 64 * 1024
         private const val MAX_LINE_BYTES = 8 * 1024
         private const val MAX_HEADERS = 64
