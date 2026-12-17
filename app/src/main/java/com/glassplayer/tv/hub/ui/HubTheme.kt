@@ -72,6 +72,7 @@ import com.google.zxing.qrcode.QRCodeWriter
 import java.net.URLEncoder
 import java.util.Locale
 import kotlin.math.abs
+import kotlin.math.roundToInt
 
 enum class HubThemeMode(val key: String, val label: String) {
     PURE_OLED("oled", "Pure OLED"),
@@ -613,8 +614,8 @@ fun prefetchPosters(context: Context, urls: List<String?>, widthDp: Int = 136, h
     val density = app.resources.displayMetrics.density
     val isCompactRam = DisplayCapabilities.currentMemoryBudget(app).isCompact
     // Same rounding as rememberOptimizedImageRequest (Dp.roundToPx) so memory-cache keys match.
-    val w = (kotlin.math.round(widthDp * density).toInt().coerceAtLeast(1) * 3 / 2).coerceIn(1, if (isCompactRam) 360 else 500)
-    val h = (kotlin.math.round(heightDp * density).toInt().coerceAtLeast(1) * 3 / 2).coerceIn(1, if (isCompactRam) 540 else 750)
+    val w = ((widthDp * density).roundToInt().coerceAtLeast(1) * 3 / 2).coerceIn(1, if (isCompactRam) 360 else 500)
+    val h = ((heightDp * density).roundToInt().coerceAtLeast(1) * 3 / 2).coerceIn(1, if (isCompactRam) 540 else 750)
     posterPrefetcher.replace(urls) { url ->
         val request = ImageRequest.Builder(app)
             .data(url)

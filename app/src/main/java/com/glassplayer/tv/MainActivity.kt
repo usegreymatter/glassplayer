@@ -71,9 +71,7 @@ import com.glassplayer.tv.hub.ui.shouldHandleVoiceShortcutKey
 import com.glassplayer.tv.hub.voice.ActiveMovieContext
 import com.glassplayer.tv.hub.voice.MediaKind
 import com.glassplayer.tv.hub.voice.VoiceSessionState
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -87,11 +85,13 @@ import kotlin.math.roundToInt
 // Stand-ins so PlayerScreen can collect the same flows whether or not the Hub is alive.
 private val NoHubStreams: StateFlow<List<ScraperStream>> = MutableStateFlow(emptyList())
 private val NoHubWatchParty: StateFlow<WatchPartyState> = MutableStateFlow(WatchPartyState())
+private val NoHubViewModel: StateFlow<HubViewModel?> = MutableStateFlow(null)
 
 class MainActivity : ComponentActivity() {
 
     private var activeEngine: PlayerEngine? = null
     private var activeHubViewModel: HubViewModel? = null
+    private var hubHolder: HubViewModelHolder<HubViewModel>? = null
     private var isActivityStarted: Boolean = false
     private var lastStarVoiceIntentElapsedMs: Long = 0L
     private var activeHubVoiceLauncher: (() -> Unit)? = null
@@ -350,7 +350,7 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun renderIntent(intent: Intent?) {
-        hubStartupPending = false
+        pendingStarVoiceIntent = null
         val isVoiceDeepLink = isVoiceLauncherIntent(intent)
         if (isVoiceDeepLink) {
             pendingVoiceLaunchState.value = true
@@ -393,6 +393,23 @@ class MainActivity : ComponentActivity() {
         val safeSubs = subs.distinct().filter { isAllowedExternalMediaUri(it) }
         val mimeType = intent?.type
 
+        if (mediaUrl.isBlank()) {
+            // Hub mode: the holder is activity-scoped and survives re-renders; start() is once-only.
+            // Store/profile/keystore I/O in HubViewModel's initialisers is built off the main thread
+            // while the splash is held, with a main-thread fallback if that fails.
+            val holder = hubHolder ?: HubViewModelHolder(
+                factory = { HubViewModel(applicationContext) },
+                close = { it.close() },
+                onBuildFailed = { e ->
+                    android.util.Log.w("GlassPlayerStartup", "Off-thread HubViewModel failed; building on main", e)
+                }
+            ).also { hubHolder = it }
+            hubStartupPending = holder.current == null
+            holder.start()
+        } else {
+            hubStartupPending = false
+        }
+
         val launchKey = Any()
         setContent {
             key(launchKey) {
@@ -407,6 +424,10 @@ class MainActivity : ComponentActivity() {
                     LaunchedEffect(Unit) { splashHold = false }
                     DisposableEffect(mediaUrl) {
                         val existingHub = activeHubViewModel
+                        if (existingHub == null) {
+                            // The hub VM may outlive its composition (holder-owned): free the LAN port first.
+                            hubHolder?.current?.stopLanConfigServer()
+                        }
                         val server = if (existingHub == null) {
                             runCatching {
                                 LanConfigServer(
@@ -480,25 +501,11 @@ class MainActivity : ComponentActivity() {
                     // Store/profile/keystore file I/O in HubViewModel's initialisers must not run on the
                     // main thread before the first frame: build it on Default while the splash is held.
                     // If off-thread construction fails for any reason, fall back to the old main-thread build.
-                    val hubVmState = produceState<HubViewModel?>(initialValue = null) {
-                        hubStartupPending = true
-                        val built = try {
-                            // NonCancellable: a cancelled withContext would drop the finished VM on the floor
-                            // (never closed). Let construction finish, then close it ourselves if we were cancelled.
-                            withContext(Dispatchers.Default + NonCancellable) { HubViewModel(applicationContext) }
-                        } catch (e: CancellationException) {
-                            throw e
-                        } catch (e: Throwable) {
-                            android.util.Log.w("GlassPlayerStartup", "Off-thread HubViewModel failed; building on main", e)
-                            HubViewModel(applicationContext)
-                        }
-                        if (!isActive) {
-                            built.close()
-                            throw CancellationException("HubViewModel build cancelled")
-                        }
-                        value = built
-                    }
-                    val hubViewModel = hubVmState.value
+                    // The activity-scoped holder is the sole owner of the VM's lifetime (builds, closes);
+                    // composition only observes it.
+                    val holder = hubHolder
+                    val observedHubViewModel by (holder?.state ?: NoHubViewModel).collectAsState()
+                    val hubViewModel = observedHubViewModel
                     if (hubViewModel != null) {
                     DisposableEffect(hubViewModel) {
                         activeHubViewModel = hubViewModel
@@ -509,8 +516,8 @@ class MainActivity : ComponentActivity() {
                             handleStarVoiceIntent(pending, hubViewModel)
                         }
                         onDispose {
+                            // Never close here: HubViewModelHolder is the only owner of the lifetime.
                             if (activeHubViewModel === hubViewModel) activeHubViewModel = null
-                            hubViewModel.close()
                         }
                     }
                     GlassHubNavHost(
@@ -1864,6 +1871,9 @@ class MainActivity : ComponentActivity() {
     override fun onDestroy() {
         splashHandler.removeCallbacks(splashSafetyRunnable)
         pendingStarVoiceIntent = null
+        hubHolder?.destroy()
+        hubHolder = null
+        activeHubViewModel = null
         activeHubVoiceLauncher = null
         pendingSourceSwitchHandoff = null
         activeEngine?.let { old ->

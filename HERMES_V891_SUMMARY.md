@@ -232,3 +232,13 @@ Not pushed. Gradle run by the CTO.
 - Open Detail from a card: title, backdrop, Play immediately; Cast / More Like This skeleton, then content in place.
 - Cold start twice (second is cache-warm): splash, then Home; offline relaunch still paints cached rails.
 - Search: empty state and "No results for …" visible above the keyboard.
+
+## Round U1b — single owner for HubViewModel lifetime
+
+**Root cause:** the VM had two owners — `produceState` built it and a later `DisposableEffect` closed it — so cancellation, activity destroy or `onNewIntent` in the gap dropped a finished VM unclosed.
+
+**Design:** new `HubViewModelHolder<T>` (activity-scoped, never-cancelled `SupervisorJob` scope) builds (Default, then Main fallback with `onBuildFailed` logged), publishes via `StateFlow`, and is the only closer. `destroy()` is idempotent and closes exactly once, including a build that lands after destroy. `MainActivity` creates/starts it in `renderIntent` (hub mode only), composition just `collectAsState()`s it, the `DisposableEffect` only nulls `activeHubViewModel` (never closes), and `onDestroy` calls `hubHolder.destroy()`. `renderIntent` clears `pendingStarVoiceIntent` and sets `hubStartupPending` from holder state; the pending-Star replay still fires once when the VM becomes ready. External-player mode stops a surviving hub VM's LAN config server before starting its own.
+
+**Backlog items:** (1) single-owner holder (above); (2) stale `pendingStarVoiceIntent` cleared on re-render; (3) LAN port clash guard in external-player mode; (4) `prefetchPosters` uses `(dp * density).roundToInt()` (same numeric result).
+
+**Tests:** `HubViewModelHolderTest` — destroy while build pending (1 close, current null); destroy after build (1 close); first factory throws → fallback used, `onBuildFailed` once, closes once; repeated destroy / second start / start after destroy → no double close, no rebuild. Not run (Gradle run by the CTO).
