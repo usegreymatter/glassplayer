@@ -976,6 +976,7 @@ class MainActivity : ComponentActivity() {
             hubViewModel = activeHubViewModel,
             preferredShowAudioLang = preferredShowAudioLang,
             preferredShowSubsOff = preferredShowSubsOff,
+            preferredShowSubLang = preferredShowSubLang,
             onAutoRescueMissingSubtitles = onAutoRescueMissingSubtitles,
             onExternalSrtResolved = { activeExternalSrtFile = it },
             onShowToast = { msg ->

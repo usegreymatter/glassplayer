@@ -143,7 +143,9 @@ data class ShowTrackPreference(
     val tmdbId: Int,
     val audioLang: String? = null,
     val subtitleLang: String? = null,
-    val subtitlesOff: Boolean = false
+    val subtitlesOff: Boolean = false,
+    /** "movie" / "tv"; blank = legacy record saved before media type was tracked. */
+    val mediaType: String = ""
 )
 
 data class ScraperStream(

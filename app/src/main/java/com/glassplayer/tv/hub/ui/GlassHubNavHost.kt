@@ -1029,8 +1029,8 @@ private fun PlayerRouteHost(
             { viewModel.searchOnlineSubtitlesForActiveSession() },
             viewModel::downloadOnlineSubtitle,
             { audioLang, subLang, subsOff ->
-                current.session.meta?.tmdbId?.let { tmdbId ->
-                    viewModel.saveShowTrackPreference(tmdbId, audioLang, subLang, subsOff)
+                current.session.meta?.let { m ->
+                    viewModel.saveShowTrackPreference(m.tmdbId, audioLang, subLang, subsOff, m.mediaType)
                 }
             },
             viewModel::setEngineHandoffProvider,

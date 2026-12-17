@@ -50,7 +50,7 @@ class WatchProgressStore(
     private var watchlistLoaded = false
     private val radarItems = LinkedHashMap<String, QualityRadarItem>()
     private var radarLoaded = false
-    private val showTrackPrefs = LinkedHashMap<Int, ShowTrackPreference>()
+    private val showTrackPrefs = LinkedHashMap<String, ShowTrackPreference>()
     private var showTrackPrefsLoaded = false
     private val subtitleDelays = LinkedHashMap<String, Double>()
     private var subtitleDelaysLoaded = false
@@ -391,14 +391,24 @@ class WatchProgressStore(
     @Synchronized
     fun saveShowTrackPreference(pref: ShowTrackPreference) {
         ensureShowTrackPrefsLoaded()
-        showTrackPrefs[pref.tmdbId] = pref
+        val normalized = pref.copy(mediaType = normalizeTrackPrefMediaType(pref.mediaType))
+        showTrackPrefs[showTrackPrefKey(normalized.tmdbId, normalized.mediaType)] = normalized
         persistShowTrackPrefsLocked()
     }
 
+    /**
+     * Looks up the pref for ([mediaType], [tmdbId]); movie 123 and show 123 are distinct. Falls back to a
+     * legacy (pre-mediaType) record for the id so existing preferences are not lost; the next save writes
+     * the typed key.
+     */
     @Synchronized
-    fun getShowTrackPreference(tmdbId: Int): ShowTrackPreference? {
+    fun getShowTrackPreference(tmdbId: Int, mediaType: String = ""): ShowTrackPreference? {
         ensureShowTrackPrefsLoaded()
-        return showTrackPrefs[tmdbId]
+        val type = normalizeTrackPrefMediaType(mediaType)
+        if (type.isNotEmpty()) {
+            showTrackPrefs[showTrackPrefKey(tmdbId, type)]?.let { return it }
+        }
+        return showTrackPrefs[showTrackPrefKey(tmdbId, "")]
     }
 
     // --- Per-Movie / Episode Subtitle Sync Offset Memory ---
@@ -541,7 +551,8 @@ class WatchProgressStore(
         val parsed = decodeShowTrackPrefsJson(raw)
         showTrackPrefs.clear()
         for (pref in parsed) {
-            showTrackPrefs[pref.tmdbId] = pref
+            val normalized = pref.copy(mediaType = normalizeTrackPrefMediaType(pref.mediaType))
+            showTrackPrefs[showTrackPrefKey(normalized.tmdbId, normalized.mediaType)] = normalized
         }
     }
 
@@ -770,6 +781,18 @@ class WatchProgressStore(
             }
         }
 
+        /** "movie" / "tv" (aliases accepted), anything else = "" (legacy / unknown). */
+        internal fun normalizeTrackPrefMediaType(raw: String?): String =
+            when (raw?.trim()?.lowercase()) {
+                "movie", "film" -> "movie"
+                "tv", "show", "series" -> "tv"
+                else -> ""
+            }
+
+        /** Storage key: media type + TMDB id; blank type = legacy key. */
+        internal fun showTrackPrefKey(tmdbId: Int, mediaType: String): String =
+            "${normalizeTrackPrefMediaType(mediaType)}:$tmdbId"
+
         internal fun encodeShowTrackPrefsJson(items: List<ShowTrackPreference>): String {
             val sb = StringBuilder()
             sb.append('[')
@@ -777,6 +800,7 @@ class WatchProgressStore(
                 if (idx > 0) sb.append(',')
                 sb.append('{')
                 sb.append("\"tmdbId\":").append(p.tmdbId)
+                sb.append(",\"mediaType\":").append(jsonStr(p.mediaType))
                 sb.append(",\"audioLang\":").append(jsonStr(p.audioLang))
                 sb.append(",\"subtitleLang\":").append(jsonStr(p.subtitleLang))
                 sb.append(",\"subtitlesOff\":").append(p.subtitlesOff)
@@ -794,6 +818,7 @@ class WatchProgressStore(
                 val tmdbId = (map["tmdbId"] as? Number)?.toInt() ?: return@mapNotNull null
                 ShowTrackPreference(
                     tmdbId = tmdbId,
+                    mediaType = (map["mediaType"] as? String).orEmpty(),
                     audioLang = map["audioLang"] as? String,
                     subtitleLang = map["subtitleLang"] as? String,
                     subtitlesOff = (map["subtitlesOff"] as? Boolean) ?: false

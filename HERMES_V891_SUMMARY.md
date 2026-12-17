@@ -73,3 +73,25 @@ New: `P1bFixRoundTest` (4 tests), `hub/data/P1bPercentOnlyTest` (5 tests). Not r
 - Next at ~95 % then quick back/exit does not overwrite newer progress.
 - Trakt-pulled percent resume still seeks to that percent.
 - A real file with exactly 100.000 s duration is not treated as percent-only.
+
+## Round P2 (v8.9.3, versionCode 97)
+
+### Changes
+1. **RD cache keys.** `RealDebridClient` separates cache key namespaces: `idx:` (file index) and `id:` (file id), so the two can no longer collide.
+2. **`EpisodeFileMatcher`.** TV requests require an `SxxEyy` match across RD, TorBox, AllDebrid and Premiumize. There is no largest-file or first-link fallback. A candidate with no matching file fails, so the next source is tried. Movies are unchanged. Known limit: absolute-numbered anime (no `SxxEyy`) goes unmatched.
+3. **Subtitle Off persists (`SubtitlePrefs.kt`).** The `off` choice is stored and survives relaunch.
+4. **Auto-download toggle and warm cache.** The toggle is respected through a single read path, `subtitleFetchLangOrNull()`. The warm cache key now includes language and episode. Known gap: choosing Off inside the player only sets `PlayerPrefs`, not the hub store.
+5. **ZIP extraction.** Subtitle ZIPs are extracted episode-aware and keep the `ass`/`ssa`/`vtt`/`srt` extension.
+6. **Per-show track prefs.** Keyed by `mediaType + tmdbId`, with a fallback to the legacy key. A show's subtitle language beats the global one.
+
+### Tests
+New: `P2RdCacheKeyTest`, `EpisodeFileMatcherTest`, `SubtitlePrefsTest`, `SubtitleZipAndTrackPrefTest`. testDebugUnitTest + testReleaseUnitTest + assembleRelease green locally.
+
+### Master Chief should verify on emulator
+- Play S1E2 from a season-pack source: the correct episode plays, or the next source is tried.
+- An episode with no matching file skips to the next source.
+- Set subtitles Off, relaunch, and let next-episode prefetch run: no subs appear.
+- Switch EN to AR: Arabic is loaded.
+- A multi-episode subtitle ZIP gives the right episode's subtitle.
+- Movie 123 and show 123 prefs stay independent.
+- Existing saved per-show prefs still restore.

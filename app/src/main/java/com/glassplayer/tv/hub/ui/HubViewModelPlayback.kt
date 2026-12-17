@@ -905,7 +905,7 @@ internal fun HubViewModel.downloadOnlineSubtitleImpl(
                 "_s${session.season}e${session.episode}"
             } else ""
             runCatching {
-                subtitleClient.downloadCandidate(candidate, "$baseKey$epSuffix")
+                subtitleClient.downloadCandidate(candidate, "$baseKey$epSuffix", session?.season, session?.episode)
             }.getOrNull()
         }
         if (file != null && file.exists()) {
@@ -1606,7 +1606,7 @@ internal suspend fun HubViewModel.resolveAndLaunch(
         val creds = keyStore.getCredentials()
         val triple = Triple(
             watchProgressStore.getEntry(meta.tmdbId, meta.mediaType, season, episode),
-            watchProgressStore.getShowTrackPreference(meta.tmdbId),
+            watchProgressStore.getShowTrackPreference(meta.tmdbId, meta.mediaType),
             effectiveDolbyVisionSupport(creds)
         )
         val delaySec = subDelayKey?.let { watchProgressStore.getSubtitleDelay(it) } ?: 0.0
@@ -1907,12 +1907,14 @@ fun HubViewModel.saveShowTrackPreference(
     tmdbId: Int,
     audioLang: String?,
     subLang: String?,
-    subsOff: Boolean
+    subsOff: Boolean,
+    mediaType: String = ""
 ) {
     scope.launch(Dispatchers.IO) {
         watchProgressStore.saveShowTrackPreference(
             ShowTrackPreference(
                 tmdbId = tmdbId,
+                mediaType = mediaType,
                 audioLang = audioLang,
                 subtitleLang = subLang,
                 subtitlesOff = subsOff

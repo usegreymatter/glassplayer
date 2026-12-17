@@ -109,17 +109,17 @@ class SubtitleDownloadClient(
 
     suspend fun downloadSubDlZipAndExtract(
         candidate: SubtitleCandidate,
-        cacheKey: String
+        cacheKey: String,
+        season: Int? = null,
+        episode: Int? = null
     ): File? = withContext(Dispatchers.IO) {
         val safeKey = sanitizeFilename(cacheKey)
         val safeLang = sanitizeFilename(candidate.language.lowercase().ifBlank { "en" })
         val outFile = resolveSafeCacheFile("${safeKey}_${safeLang}.srt") ?: return@withContext null
-        if (outFile.exists() && outFile.length() > 64) {
-            return@withContext outFile
-        }
+        findCachedSubtitle(outFile)?.let { return@withContext it }
         if (!isAllowedSubDlUrl(candidate.downloadUrl)) return@withContext null
         val bytes = httpGetBytes(candidate.downloadUrl, ::isAllowedSubDlUrl) ?: return@withContext null
-        extractFirstSubtitleFromZip(bytes, outFile)
+        extractSubtitleFromZip(bytes, outFile, season, episode)
     }
 
     suspend fun searchOpenSubtitles(
@@ -241,7 +241,7 @@ class SubtitleDownloadClient(
 
         val rankedSubdl = rankSubtitleCandidates(subdlCandidates)
         for (candidate in rankedSubdl.take(3)) {
-            val file = runCatching { downloadSubDlZipAndExtract(candidate, cacheKey) }.getOrNull()
+            val file = runCatching { downloadSubDlZipAndExtract(candidate, cacheKey, season, episode) }.getOrNull()
             if (file != null && file.exists()) {
                 FlightRecorder.subtitle("download_ok", "provider=SubDL lang=$effectiveLang candidates=${subdlCandidates.size}")
                 return file
@@ -359,15 +359,15 @@ class SubtitleDownloadClient(
      */
     suspend fun downloadCandidate(
         candidate: OnlineSubtitleCandidate,
-        cacheKey: String
+        cacheKey: String,
+        season: Int? = null,
+        episode: Int? = null
     ): File? = withContext(Dispatchers.IO) {
         val safeKey = sanitizeFilename(cacheKey)
         val safeLang = sanitizeFilename(candidate.language.lowercase().ifBlank { "en" })
         val safeId = sanitizeFilename(candidate.id.ifBlank { candidate.downloadUrl.hashCode().toString() })
         val outFile = resolveSafeCacheFile("${safeKey}_${safeLang}_${safeId}.srt") ?: return@withContext null
-        if (outFile.exists() && outFile.length() > 64) {
-            return@withContext outFile
-        }
+        findCachedSubtitle(outFile)?.let { return@withContext it }
 
         if (candidate.source.equals("OpenSubtitles", ignoreCase = true)) {
             val fileId = candidate.id.toIntOrNull() ?: return@withContext null
@@ -382,11 +382,12 @@ class SubtitleDownloadClient(
         if (!isAllowedSubDlUrl(candidate.downloadUrl)) return@withContext null
         val res = httpGetBytesWithMeta(candidate.downloadUrl, ::isAllowedSubDlUrl) ?: return@withContext null
         val bytes = res.bytes
-        extractFirstSubtitleFromZip(bytes, outFile) ?: run {
+        val isZip = bytes.size >= 2 && bytes[0] == 'P'.code.toByte() && bytes[1] == 'K'.code.toByte()
+        if (isZip) return@withContext extractSubtitleFromZip(bytes, outFile, season, episode)
+        extractSubtitleFromZip(bytes, outFile, season, episode) ?: run {
             // Fallback if server returned raw .srt/.vtt bytes instead of a zip archive;
             // reject HTML error pages (e.g. Cloudflare 403/502) so they are never cached as .srt.
             if (bytes.size >= 4 &&
-                !(bytes[0] == 'P'.code.toByte() && bytes[1] == 'K'.code.toByte()) &&
                 !isHtmlResponse(res.contentType, bytes)
             ) {
                 outFile.parentFile?.mkdirs()
@@ -585,8 +586,79 @@ class SubtitleDownloadClient(
          * Extracts the first `.srt` (or `.vtt`/`.ass` fallback) entry from a zip byte payload.
          * Guards against zip-slip by writing strictly to [destFile] and caps total entries and extracted size at 5 MiB.
          */
-        fun extractFirstSubtitleFromZip(zipBytes: ByteArray, destFile: File): File? {
-            var fallbackBytes: ByteArray? = null
+        fun extractFirstSubtitleFromZip(zipBytes: ByteArray, destFile: File): File? =
+            extractSubtitleFromZip(zipBytes, destFile, null, null)
+
+        private val SUBTITLE_EXTENSIONS = listOf("srt", "ass", "ssa", "vtt")
+
+        /** Lower-case subtitle extension of [name] (one of srt/ass/ssa/vtt) or null. */
+        internal fun subtitleExtensionOf(name: String): String? {
+            val ext = name.substringAfterLast('.', "").lowercase()
+            return ext.takeIf { it in SUBTITLE_EXTENSIONS }
+        }
+
+        private val SXXEYY_REGEX = Regex("(?i)(?<![a-z0-9])s(\\d{1,2})[ ._-]?e(\\d{1,3})(?!\\d)")
+        private val NXNN_REGEX = Regex("(?i)(?<![a-z0-9])(\\d{1,2})x(\\d{2,3})(?![a-z0-9])")
+        private val EONLY_REGEX = Regex("(?i)(?<![a-z0-9])e(?:p(?:isode)?)?[ ._-]?(\\d{1,3})(?![a-z0-9])")
+
+        /**
+         * Parses an episode marker from the file name (directories ignored). Returns
+         * (season or null when only an episode number is present, episode) or null if none.
+         */
+        internal fun parseEpisodeMarker(entryName: String): Pair<Int?, Int>? {
+            val base = entryName.substringAfterLast('/').substringAfterLast('\\')
+            SXXEYY_REGEX.find(base)?.let {
+                return it.groupValues[1].toInt() to it.groupValues[2].toInt()
+            }
+            NXNN_REGEX.find(base)?.let {
+                return it.groupValues[1].toInt() to it.groupValues[2].toInt()
+            }
+            EONLY_REGEX.find(base)?.let {
+                return null to it.groupValues[1].toInt()
+            }
+            return null
+        }
+
+        /**
+         * Pure selector: returns the index into [names] of the subtitle entry to extract, or null.
+         * Without a requested episode the best format wins (srt > ass/ssa > vtt, then archive order).
+         * With a requested episode only entries whose marker matches are eligible; if no entry carries any
+         * episode marker and the archive holds exactly one subtitle, that one is accepted. Otherwise null
+         * (ambiguous multi-episode archive is rejected rather than guessed).
+         */
+        internal fun pickSubtitleEntryIndex(names: List<String>, season: Int?, episode: Int?): Int? {
+            val candidates = names.indices.filter { subtitleExtensionOf(names[it]) != null }
+            if (candidates.isEmpty()) return null
+            fun rank(i: Int): Int = when (subtitleExtensionOf(names[i])) {
+                "srt" -> 0
+                "ass", "ssa" -> 1
+                else -> 2
+            }
+            val ordered = candidates.sortedWith(compareBy({ rank(it) }, { it }))
+            if (episode == null) return ordered.first()
+            val markers = candidates.associateWith { parseEpisodeMarker(names[it]) }
+            val matching = ordered.filter { i ->
+                val m = markers[i] ?: return@filter false
+                m.second == episode && (m.first == null || season == null || m.first == season)
+            }
+            if (matching.isNotEmpty()) return matching.first()
+            if (candidates.size == 1 && markers[candidates.first()] == null) return candidates.first()
+            return null
+        }
+
+        /**
+         * Extracts the subtitle for ([season], [episode]) from a zip payload, preserving the real format:
+         * the result is [destFile] with its extension replaced by the entry's (srt/ass/ssa/vtt) so Media3/MPV
+         * detect the format. Same zip-slip / size / entry caps as before.
+         */
+        fun extractSubtitleFromZip(
+            zipBytes: ByteArray,
+            destFile: File,
+            season: Int?,
+            episode: Int?
+        ): File? {
+            val names = ArrayList<String>()
+            val datas = ArrayList<ByteArray>()
             var totalDecompressed = 0
             var entryCount = 0
             try {
@@ -594,29 +666,19 @@ class SubtitleDownloadClient(
                     var entry = zis.nextEntry
                     while (entry != null) {
                         entryCount++
-                        if (entryCount > MAX_ZIP_ENTRIES) {
-                            return null
-                        }
+                        if (entryCount > MAX_ZIP_ENTRIES) return null
                         if (!entry.isDirectory) {
-                            val name = entry.name.lowercase()
+                            val name = entry.name
                             val remaining = MAX_SUBTITLE_BYTES - totalDecompressed
-                            if (remaining <= 0) {
-                                return null
-                            }
-                            if (name.endsWith(".srt")) {
+                            if (remaining <= 0) return null
+                            if (subtitleExtensionOf(name) != null) {
                                 val data = readBounded(zis, remaining) ?: return null
                                 totalDecompressed += data.size
                                 if (totalDecompressed > MAX_SUBTITLE_BYTES) return null
                                 if (data.isNotEmpty()) {
-                                    destFile.parentFile?.mkdirs()
-                                    destFile.writeBytes(data)
-                                    return destFile
+                                    names.add(name)
+                                    datas.add(data)
                                 }
-                            } else if (fallbackBytes == null && (name.endsWith(".vtt") || name.endsWith(".ass"))) {
-                                val data = readBounded(zis, remaining) ?: return null
-                                totalDecompressed += data.size
-                                if (totalDecompressed > MAX_SUBTITLE_BYTES) return null
-                                fallbackBytes = data
                             } else {
                                 val skipped = drainBounded(zis, remaining) ?: return null
                                 totalDecompressed += skipped
@@ -630,11 +692,21 @@ class SubtitleDownloadClient(
             } catch (_: IOException) {
                 return null
             }
-            val fb = fallbackBytes ?: return null
-            if (fb.isEmpty()) return null
-            destFile.parentFile?.mkdirs()
-            destFile.writeBytes(fb)
-            return destFile
+            val idx = pickSubtitleEntryIndex(names, season, episode) ?: return null
+            val ext = subtitleExtensionOf(names[idx]) ?: return null
+            val target = File(destFile.parentFile, destFile.nameWithoutExtension + "." + ext)
+            target.parentFile?.mkdirs()
+            target.writeBytes(datas[idx])
+            return target
+        }
+
+        /** Returns an already-cached subtitle for [base] under any supported extension. */
+        internal fun findCachedSubtitle(base: File): File? {
+            for (ext in SUBTITLE_EXTENSIONS) {
+                val f = File(base.parentFile, base.nameWithoutExtension + "." + ext)
+                if (f.exists() && f.length() > 64) return f
+            }
+            return null
         }
 
         private val FORCED_OR_PARTIAL_RELEASE_REGEX = Regex(

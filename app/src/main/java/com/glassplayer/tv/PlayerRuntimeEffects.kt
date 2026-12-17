@@ -242,6 +242,13 @@ internal fun resolveLocalSrtFile(rawUriOrPath: String?): File? {
  * 2) Subtitles: reads [PlayerPrefs.preferredSubtitleLanguage] (`"off"` leaves subs off); matches
  *    embedded subtitle tracks first, or auto-fetches an external `.srt` when enabled.
  */
+/**
+ * Language the automatic subtitle effect should use: a restored per-show subtitle language wins over the
+ * global preference; blank show language falls back to global. Result is trimmed and lower-cased.
+ */
+internal fun effectiveAutoSubtitleLang(showLang: String?, globalLang: String): String =
+    showLang?.trim()?.lowercase()?.takeIf { it.isNotEmpty() } ?: globalLang.trim().lowercase()
+
 @Composable
 internal fun PlayerAutoTrackSelectionEffect(
     request: MediaRequest,
@@ -253,6 +260,7 @@ internal fun PlayerAutoTrackSelectionEffect(
     hubViewModel: HubViewModel?,
     preferredShowAudioLang: String?,
     preferredShowSubsOff: Boolean,
+    preferredShowSubLang: String? = null,
     onAutoRescueMissingSubtitles: ((preferredLang: String, onLoaded: (uri: String, label: String, lang: String?) -> Unit) -> Unit)?,
     onExternalSrtResolved: (File) -> Unit,
     onShowToast: (String) -> Unit
@@ -293,9 +301,10 @@ internal fun PlayerAutoTrackSelectionEffect(
         request,
         hasSubtitleTracks,
         durationReady,
-        preferredShowSubsOff
+        preferredShowSubsOff,
+        preferredShowSubLang
     ) {
-        val prefLang = prefs.preferredSubtitleLanguage.trim().lowercase()
+        val prefLang = effectiveAutoSubtitleLang(preferredShowSubLang, prefs.preferredSubtitleLanguage)
         if (preferredShowSubsOff || prefLang == "off") {
             if (hasSubtitleTracks && !autoSubsOffApplied) {
                 autoSubsOffApplied = true
