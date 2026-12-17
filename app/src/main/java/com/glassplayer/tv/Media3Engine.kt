@@ -158,6 +158,10 @@ class Media3Engine(
     private var lastAppliedFrameRate: Float = 0f
     private var frameRateHdr: Pair<ContentHdrType, Boolean> = ContentHdrType.SDR to false
     private var frameRateHold = false
+    private var appliedWithDuration = false
+    // DV profile of the selected video track (set once tracks are known) + the decoder the selector last handed out.
+    @Volatile private var dvProfileHint: Int? = null
+    @Volatile private var lastDvChoice: DvDecoderChoice? = null
     private var preHoldVolume = -1f
     // G1: policy-driven display mode matching; holds the loading screen (and mutes) during an ALWAYS switch.
     private val frameRateMatcher = FrameRateMatcher(context, prefs, { attachedSurface }, ::onFrameRateHold)
@@ -201,7 +205,7 @@ class Media3Engine(
             preferredLanguages = prefs.preferredLanguages,
             nightMode = prefs.nightMode,
             dialogueBoost = prefs.dialogueBoost || prefs.nightMode,
-            audioPassthrough = resolvePassthroughFormats(context, prefs).isNotEmpty(),
+            audioPassthrough = AudioDspGate.passthroughActive(resolvePassthroughFormats(context, prefs)),
             passthroughMode = prefs.passthroughMode,
             isPaused = startHandoff.isPaused,
             subDelaySec = startHandoff.subDelaySec,
@@ -239,7 +243,7 @@ class Media3Engine(
                 enableFloatOutput: Boolean,
                 enableAudioTrackPlaybackParams: Boolean
             ): DefaultAudioSink {
-                val passthrough = resolvePassthroughFormats(context, prefs).isNotEmpty()
+                val passthrough = AudioDspGate.passthroughActive(resolvePassthroughFormats(context, prefs))
                 // In 1.5.1 a context enables route detection and overrides explicit capabilities.
                 // The no-context builder defaults to PCM-only capabilities.
                 val builder = if (passthrough) DefaultAudioSink.Builder(context) else DefaultAudioSink.Builder()
@@ -271,7 +275,9 @@ class Media3Engine(
         }
             .setMediaCodecSelector(
                 DolbyVisionCapability.codecSelector(
-                    displayDv = { displaySupportsDolbyVision(context) }
+                    displayDv = { displaySupportsDolbyVision(context) },
+                    profileHint = { dvProfileHint },
+                    onChoice = { lastDvChoice = it }
                 )
             )
             .setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_PREFER)
@@ -329,6 +335,7 @@ class Media3Engine(
                 }
                 Player.STATE_READY -> {
                     _state.update { it.copy(isBuffering = frameRateHold, hasEnded = false, errorMessage = null, errorCode = null) }
+                    reevaluateFrameRateForDuration()
                     if (!firstReady) {
                         firstReady = true
                         val ttffMs = (SystemClock.elapsedRealtime() - engineCreatedElapsedMs).coerceAtLeast(0L)
@@ -403,6 +410,9 @@ class Media3Engine(
 
         override fun onMediaMetadataChanged(mediaMetadata: MediaMetadata) = refreshTitle()
 
+        override fun onTimelineChanged(timeline: androidx.media3.common.Timeline, reason: Int) =
+            reevaluateFrameRateForDuration()
+
         override fun onPlayerError(error: PlaybackException) {
             Log.e(TAG, "PlaybackException ${error.errorCodeName} (${error.errorCode})", error)
             FlightRecorder.error(
@@ -446,12 +456,13 @@ class Media3Engine(
             decoderReuseEvaluation: DecoderReuseEvaluation?
         ) {
             val color = format.colorInfo
-            val hdr = when {
-                format.sampleMimeType == MimeTypes.VIDEO_DOLBY_VISION -> "DV"
-                color?.colorTransfer == C.COLOR_TRANSFER_ST2084 -> "HDR10"
-                color?.colorTransfer == C.COLOR_TRANSFER_HLG -> "HLG"
-                else -> ""
-            }
+            val dvDecision = dolbyVisionDecision(
+                format.sampleMimeType,
+                format.codecs,
+                { displaySupportsDolbyVision(context) },
+                { DolbyVisionCapability.decoderSupportsProfile(it) }
+            )
+            val hdr = dvHdrBadge(dvDecision, color?.colorTransfer)
             Log.i(TAG, "Video format: ${format.sampleMimeType} ${format.codecs} ${format.width}x${format.height} @${format.frameRate} color=$color")
             FlightRecorder.playback(
                 "video_format",
@@ -680,13 +691,31 @@ class Media3Engine(
         val preferredLanguages = _state.value.preferredLanguages
         val videoTracks = videoProbes(tracks)
         val audioTracks = audioProbes(tracks)
+        val activeVideo = videoTracks.firstOrNull { it.selected } ?: videoTracks.singleOrNull()
+        if (activeVideo?.sampleMimeType == MimeTypes.VIDEO_DOLBY_VISION) {
+            dvProfileHint = DolbyVisionPolicy.parseProfile(activeVideo.codecs) ?: 5
+        }
         val reason = unsupportedMediaReason(
             videoTracks = videoTracks,
             audioTracks = audioTracks,
             preferredLanguages = preferredLanguages,
             displaySupportsDolbyVision = { displaySupportsDolbyVision(context) },
             decoderSupportsDolbyVision = { DolbyVisionCapability.decoderSupportsProfile(it) }
-        ) ?: return false
+        ) ?: run {
+            // The selector may have picked a decoder before the profile was known; if that contradicts
+            // DolbyVisionPolicy, MPV is the safe path (never a wrong-family decoder).
+            val decision = dolbyVisionDecision(
+                activeVideo?.sampleMimeType,
+                activeVideo?.codecs,
+                { displaySupportsDolbyVision(context) },
+                { DolbyVisionCapability.decoderSupportsProfile(it) }
+            )
+            if (decision != null && DolbyVisionSelectorPolicy.contradicts(lastDvChoice, decision)) {
+                triggerFallback("Dolby Vision decoder choice contradicts policy ($decision vs $lastDvChoice)")
+                return true
+            }
+            return false
+        }
         triggerFallback(reason, clearAudioChoice = hasUnsupportedPreferredAudio(audioTracks, preferredLanguages))
         return true
     }
@@ -760,7 +789,21 @@ class Media3Engine(
 
     private fun applyFrameRateMatch(fps: Float) {
         val durMs = player.duration.takeIf { it != C.TIME_UNSET && it > 0L } ?: 0L
+        appliedWithDuration = durMs > 0L
         frameRateMatcher.apply(fps, frameRateHdr.first, durMs, frameRateHdr.second)
+    }
+
+    /**
+     * frameRatePolicy depends on duration (short clips stay seamless-only). If the rate was applied
+     * before the duration was known, re-evaluate once it is (STATE_READY / timeline change).
+     */
+    private fun reevaluateFrameRateForDuration() {
+        if (released || appliedWithDuration || !prefs.autoFrameRateMatch) return
+        if (attachedSurface == null || detectedFrameRate <= 0f) return
+        val dur = player.duration
+        if (dur == C.TIME_UNSET || dur <= 0L) return
+        lastAppliedFrameRate = detectedFrameRate
+        applyFrameRateMatch(detectedFrameRate)
     }
 
     /** Loading screen + silence while an app-driven display mode switch is in flight (<= 3 s). */
@@ -790,10 +833,10 @@ class Media3Engine(
 
     override fun detachSurface() {
         if (released) return
-        frameRateMatcher.restore()
-        resetSurfaceFrameRate(attachedSurface)
+        frameRateMatcher.restoreAndReset(attachedSurface)
         attachedSurface = null
         lastAppliedFrameRate = 0f
+        appliedWithDuration = false
         player.clearVideoSurface()
     }
 
@@ -1034,9 +1077,8 @@ class Media3Engine(
 
     override fun release() {
         if (released) return
-        frameRateMatcher.restore()
+        frameRateMatcher.restoreAndReset(attachedSurface)
         released = true
-        resetSurfaceFrameRate(attachedSurface)
         attachedSurface = null
         lastAppliedFrameRate = 0f
         scope.cancel()

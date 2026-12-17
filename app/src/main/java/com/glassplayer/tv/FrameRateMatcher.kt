@@ -105,7 +105,8 @@ internal class FrameRateMatcher(
             FrameRatePolicy.OFF -> Unit
             FrameRatePolicy.SEAMLESS_ONLY -> applySurfaceFrameRate(surface, fps)
             FrameRatePolicy.ALWAYS ->
-                if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) {
+                // CHANGE_FRAME_RATE_ALWAYS needs API 31; on API 30 only seamless hints exist, so never mute/hold.
+                if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) {
                     applySurfaceFrameRate(surface, fps)
                 } else {
                     val mine = ++token
@@ -122,10 +123,19 @@ internal class FrameRateMatcher(
     }
 
     /** Playback stop/release/surface loss: abandon any wait and restore the display's own mode. */
-    fun restore() {
+    fun restore(): Boolean {
         token++
-        switcher.restore()
+        val restored = switcher.restore()
         onHold(false)
+        return restored
+    }
+
+    /**
+     * Single exit path for both engines: restore() is the final word on [surface]. The seamless-only
+     * reset is only issued when no explicit restore was (it would otherwise clobber that vote).
+     */
+    fun restoreAndReset(surface: Surface?) {
+        if (!restore()) resetSurfaceFrameRate(surface)
     }
 
     private companion object { const val TAG = "FrameRateMatcher" }

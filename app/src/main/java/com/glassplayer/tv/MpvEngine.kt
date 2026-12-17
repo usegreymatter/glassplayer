@@ -99,6 +99,7 @@ class MpvEngine(
     @Volatile private var probeResult: MkvProbe.Result? = null
     private val prefs = PlayerPrefs(context)
     @Volatile private var frameRateHold = false
+    @Volatile private var cacheBuffering = false
     @Volatile private var lastApplyHadDuration = false
     // G1: same policy + switch logic as Media3; mpv output is tone-mapped SDR, so HDR gating never blocks it.
     private val frameRateMatcher = FrameRateMatcher(context, prefs, { currentSurface }, ::onFrameRateHold)
@@ -116,7 +117,7 @@ class MpvEngine(
             preferredLanguages = prefs.preferredLanguages,
             nightMode = prefs.nightMode,
             dialogueBoost = prefs.dialogueBoost || prefs.nightMode,
-            audioPassthrough = resolvePassthroughFormats(context, prefs).isNotEmpty(),
+            audioPassthrough = AudioDspGate.passthroughActive(resolvePassthroughFormats(context, prefs)),
             passthroughMode = prefs.passthroughMode,
             isPaused = startHandoff.isPaused,
             subDelaySec = startHandoff.subDelaySec,
@@ -437,8 +438,7 @@ class MpvEngine(
     }
 
     override fun detachSurface() {
-        frameRateMatcher.restore()
-        resetSurfaceFrameRate(currentSurface)
+        frameRateMatcher.restoreAndReset(currentSurface)
         lastAppliedFps = 0f
         currentSurface = null
         pendingSurface = null
@@ -911,8 +911,7 @@ class MpvEngine(
         }
         mainScope.cancel()
         probeScope.cancel()
-        frameRateMatcher.restore()
-        resetSurfaceFrameRate(currentSurface)
+        frameRateMatcher.restoreAndReset(currentSurface)
         lastAppliedFps = 0f
         currentSurface = null
         pendingSurface = null
@@ -956,7 +955,9 @@ class MpvEngine(
         if (released || !isInitialized) return
         // Needs no native call, and queued behind slow jobs it could erase newer buffering state
         if (eventId == playbackRestartEvent) {
-            _state.update { it.copy(isBuffering = false) }
+            // Playback (re)started: the cache stall is over, but a frame-rate hold may still be in flight.
+            cacheBuffering = false
+            refreshBuffering()
             return
         }
         nativeWorker.post(onError = { Log.w(TAG, "mpv event handler failed", it) }) {
@@ -1133,7 +1134,7 @@ class MpvEngine(
                 _state.update { if (it.hasEnded) it.copy(hasEnded = false) else it }
             }
             "pause" -> _state.update { it.copy(isPaused = value) }
-            "paused-for-cache" -> _state.update { it.copy(isBuffering = value || frameRateHold) }
+            "paused-for-cache" -> { cacheBuffering = value; refreshBuffering() }
         }
     }
 
@@ -1177,8 +1178,21 @@ class MpvEngine(
     private fun onFrameRateHold(hold: Boolean) {
         if (released || hold == frameRateHold) return
         frameRateHold = hold
-        if (isInitialized) runCatching { MPVLib.setPropertyBoolean("mute", hold) }
-        _state.update { if (hold) it.copy(isBuffering = true) else it.copy(isBuffering = false) }
+        // Same gate as every other MPVLib call: destroy() holds the write lock. Main thread must not block on it.
+        val read = nativeGate.readLock()
+        if (read.tryLock()) {
+            try {
+                if (!released && isInitialized) runCatching { MPVLib.setPropertyBoolean("mute", hold) }
+            } finally {
+                read.unlock()
+            }
+        }
+        refreshBuffering()
+    }
+
+    /** Buffering is derived, never overwritten: cache stall OR a frame-rate switch in flight. */
+    private fun refreshBuffering() {
+        _state.update { it.copy(isBuffering = cacheBuffering || frameRateHold) }
     }
 
     private fun updateHdrBadge() {

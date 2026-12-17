@@ -40,10 +40,21 @@ internal object DolbyVisionCapability {
     @OptIn(UnstableApi::class)
     fun codecSelector(
         displayDv: () -> Boolean,
-        anyDecoderDv: () -> Boolean = ::anyDecoderSupportsDolbyVision
+        anyDecoderDv: () -> Boolean = ::anyDecoderSupportsDolbyVision,
+        decoderSupports: (Int) -> Boolean = ::decoderSupportsProfile,
+        profileHint: () -> Int? = { null },
+        onChoice: (DvDecoderChoice) -> Unit = {}
     ): MediaCodecSelector = MediaCodecSelector { mimeType, secure, tunneling ->
-        val dvNative = displayDv() && anyDecoderDv()
-        val effective = if (mimeType == MimeTypes.VIDEO_DOLBY_VISION && !dvNative) MimeTypes.VIDEO_H265 else mimeType
-        MediaCodecSelector.DEFAULT.getDecoderInfos(effective, secure, tunneling)
+        if (mimeType != MimeTypes.VIDEO_DOLBY_VISION) {
+            MediaCodecSelector.DEFAULT.getDecoderInfos(mimeType, secure, tunneling)
+        } else {
+            val choice = DolbyVisionSelectorPolicy.choose(profileHint(), displayDv(), decoderSupports, anyDecoderDv())
+            onChoice(choice)
+            when (choice) {
+                DvDecoderChoice.DV -> MediaCodecSelector.DEFAULT.getDecoderInfos(mimeType, secure, tunneling)
+                DvDecoderChoice.HEVC -> MediaCodecSelector.DEFAULT.getDecoderInfos(MimeTypes.VIDEO_H265, secure, tunneling)
+                DvDecoderChoice.NONE -> emptyList()
+            }
+        }
     }
 }

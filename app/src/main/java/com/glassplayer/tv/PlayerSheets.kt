@@ -1722,7 +1722,9 @@ private fun PlayerSettingsSheetContent(
                     PlayerSetting.AUTO_SKIP_INTRO ->
                         (if (state.autoSkipIntro) "On (Automatic)" else "Off (Show Button)") to state.autoSkipIntro
                     PlayerSetting.DIALOGUE_BOOST -> when {
-                        state.audioPassthrough -> "Off (Passthrough)" to false
+                        // Only explicit ON blocks the DSP; AUTO drops to PCM when Dialogue Boost is enabled.
+                        state.passthroughMode == com.glassplayer.tv.hub.data.PassthroughMode.ON &&
+                            state.audioPassthrough -> "Off (Passthrough On)" to false
                         state.dialogueBoost -> "On" to true
                         else -> "Off" to false
                     }

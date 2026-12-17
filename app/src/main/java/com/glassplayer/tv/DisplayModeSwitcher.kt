@@ -79,7 +79,11 @@ class DisplayModeSwitcher(
         val p = Pending(clock.nowMs(), onDone)
         pending = p
         onWait()
-        p.unregister = host.listenForDisplayChange { finish(p, switched = true) }
+        // Unrelated onDisplayChanged callbacks (HDR dataspace, ALLM...) must not end the wait: only a
+        // callback after which the active mode really matches [fps] is the switch we are waiting for.
+        p.unregister = host.listenForDisplayChange {
+            if (host.currentRateMatches(fps)) finish(p, switched = true)
+        }
         val budget = waitBudgetMs()
         p.cancelTimer = scheduler.schedule(budget) { finish(p, switched = false) }
         active = true
@@ -94,7 +98,9 @@ class DisplayModeSwitcher(
         if (pending === p) pending = null
         val elapsed = (clock.nowMs() - p.startMs).coerceAtLeast(0L)
         if (switched) {
-            store.putSwitchMs(host.displayKey, elapsed.coerceAtMost(MAX_WAIT_MS))
+            if (elapsed >= MIN_PLAUSIBLE_SWITCH_MS) {
+                store.putSwitchMs(host.displayKey, elapsed.coerceAtMost(MAX_WAIT_MS))
+            }
             p.onDone(SwitchOutcome.Switched(elapsed))
         } else {
             p.onDone(SwitchOutcome.TimedOut(elapsed))
@@ -111,21 +117,29 @@ class DisplayModeSwitcher(
         p.onDone(SwitchOutcome.Skipped)
     }
 
-    /** Exit/stop: abandon any wait and give the display back (setFrameRate(0f)). Idempotent. */
-    fun restore() {
+    /**
+     * Exit/stop: abandon any wait and give the display back (setFrameRate(0f)). Idempotent.
+     * Returns true when an explicit restore was issued (the caller must then NOT vote again on the same surface).
+     */
+    fun restore(): Boolean {
         cancelPending()
         if (active) {
             active = false
             host.restoreDefault()
+            return true
         }
+        return false
     }
 
     companion object {
         const val MAX_WAIT_MS = 3_000L
         const val MIN_WAIT_MS = 500L
 
+        /** A real HDMI mode switch never completes faster than this; shorter measurements are noise and are not stored. */
+        const val MIN_PLAUSIBLE_SWITCH_MS = 200L
+
         fun waitBudgetFor(measuredMs: Long?): Long =
-            if (measuredMs == null || measuredMs <= 0L) MAX_WAIT_MS
+            if (measuredMs == null || measuredMs < MIN_PLAUSIBLE_SWITCH_MS) MAX_WAIT_MS
             else (measuredMs * 3 / 2 + 300L).coerceIn(MIN_WAIT_MS, MAX_WAIT_MS)
     }
 }

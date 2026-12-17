@@ -1058,10 +1058,17 @@ class MainActivity : ComponentActivity() {
 
         fun toggleNightMode() {
             val next = !engine.state.value.nightMode
-            val ptMode = prefs.passthroughMode
-            // AUTO re-resolves on engine restart (Late-Night forces PCM); ON keeps passthrough, so no restart.
-            if (ptMode != PassthroughMode.ON &&
-                ((engine.engineName == ENGINE_MEDIA3 && !prefs.dialogueBoost) || ptMode == PassthroughMode.AUTO)
+            // Shared rule (AudioDspGate): restart whenever the sink must change; explicit ON + active
+            // passthrough keeps the bitstream (only Dim Subs applies, and the sheet says so).
+            val before = resolvePassthroughFormats(this@MainActivity, prefs)
+            val after = resolvePassthroughFormats(this@MainActivity, prefs, lateNight = next)
+            if (AudioDspGate.lateNightNeedsRestart(
+                    isMedia3 = engine.engineName == ENGINE_MEDIA3,
+                    mode = prefs.passthroughMode,
+                    dialogueBoost = prefs.dialogueBoost,
+                    resolvedBefore = before,
+                    resolvedAfter = after
+                )
             ) {
                 prefs.nightMode = next
                 switchEngine(engine.engineName, engine.handoff(), SettingsFocusPolicy.lateNightToast(next))
@@ -1627,7 +1634,14 @@ class MainActivity : ComponentActivity() {
                                 }
                             )
                             cleaned to next.label
-                        } else if (engine.engineName == ENGINE_MEDIA3 && prefs.passthroughMode != PassthroughMode.ON) {
+                        } else if (engine.engineName == ENGINE_MEDIA3 &&
+                            AudioDspGate.dspBlocked(prefs.passthroughMode, resolvePassthroughFormats(this@MainActivity, prefs))
+                        ) {
+                            // Explicit ON is bitstreaming: say so instead of silently doing nothing.
+                            engineToast = "Dialogue Boost needs PCM: set Passthrough to Auto or Off"
+                            engineToastNonce++
+                            return@MinimalGlassOverlay
+                        } else if (engine.engineName == ENGINE_MEDIA3) {
                             val next = !prefs.dialogueBoost
                             prefs.dialogueBoost = next
                             engine.handoff() to (if (next) "On" else "Off")

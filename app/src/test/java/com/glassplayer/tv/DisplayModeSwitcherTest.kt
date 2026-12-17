@@ -57,6 +57,7 @@ class DisplayModeSwitcherTest {
         assertEquals(listOf(23.976f), host.requested)
         assertEquals(1, waits)
         clock.now = 1_200
+        host.matches = true
         host.fireChange()
         assertEquals(listOf<SwitchOutcome>(SwitchOutcome.Switched(1_200)), outcomes)
         assertEquals(1_200L, store.m["0_FakeTV"])
@@ -83,15 +84,52 @@ class DisplayModeSwitcherTest {
         sched.advance(1); assertEquals(1, outcomes.size)
         assertEquals(3_000L, DisplayModeSwitcher.waitBudgetFor(null))
         assertEquals(3_000L, DisplayModeSwitcher.waitBudgetFor(9_999))
-        assertEquals(DisplayModeSwitcher.MIN_WAIT_MS, DisplayModeSwitcher.waitBudgetFor(10))
+        assertEquals(675L, DisplayModeSwitcher.waitBudgetFor(250))
+        // implausibly short stored times (poisoned data) are ignored -> full wait
+        assertEquals(3_000L, DisplayModeSwitcher.waitBudgetFor(10))
+        assertEquals(3_000L, DisplayModeSwitcher.waitBudgetFor(199))
     }
 
     @Test
     fun outcomeDeliveredExactlyOnce() {
         start()
         clock.now = 500
+        host.matches = true
         host.fireChange(); host.fireChange(); sched.advance(5_000)
         assertEquals(1, outcomes.size)
+    }
+
+    @Test
+    fun unrelatedDisplayChangeDoesNotEndWaitOrRecordTime() {
+        start()
+        clock.now = 50
+        host.fireChange() // still 60 Hz: not our switch
+        assertTrue(outcomes.isEmpty())
+        assertTrue(store.m.isEmpty())
+        assertEquals(1, sched.pending())
+        clock.now = 1_800
+        host.matches = true
+        host.fireChange()
+        assertEquals(listOf<SwitchOutcome>(SwitchOutcome.Switched(1_800)), outcomes)
+        assertEquals(1_800L, store.m["0_FakeTV"])
+    }
+
+    @Test
+    fun implausiblyFastMatchedSwitchIsNotStored() {
+        start()
+        clock.now = 80
+        host.matches = true
+        host.fireChange()
+        assertEquals(listOf<SwitchOutcome>(SwitchOutcome.Switched(80)), outcomes)
+        assertTrue(store.m.isEmpty())
+    }
+
+    @Test
+    fun restoreReportsWhetherItIssuedAnExplicitVote() {
+        assertEquals(false, sw.restore())
+        start()
+        assertEquals(true, sw.restore())
+        assertEquals(false, sw.restore())
     }
 
     @Test
@@ -126,7 +164,7 @@ class DisplayModeSwitcherTest {
         start(25f)
         assertEquals(listOf(23.976f, 25f), host.requested)
         assertEquals(SwitchOutcome.Skipped, outcomes[0])
-        clock.now = 700; host.fireChange()
+        clock.now = 700; host.matches = true; host.fireChange()
         assertEquals(2, outcomes.size)
         assertEquals(SwitchOutcome.Switched(700), outcomes[1])
     }
