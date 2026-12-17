@@ -278,7 +278,11 @@ class MpvEngine(
                 }
                 MPVLib.setOptionString("pause", if (startHandoff.isPaused) "yes" else "no")
                 MPVLib.setOptionString("audio-buffer", "0.5")
-                MPVLib.setOptionString("audio-channels", "auto")
+                // Follow the sink's reported channel capability (stereo TV -> stereo), not a fixed layout.
+                MPVLib.setOptionString(
+                    "audio-channels",
+                    AudioRouteLine.mpvAudioChannels(AudioRouteLine.currentSinkMaxChannels(context))
+                )
                 MPVLib.setOptionString("ad-lavc-threads", "2")
                 val initialSubLang = startHandoff.subLang
                     ?: prefs.preferredSubtitleLanguage.takeUnless { it.equals("off", ignoreCase = true) }

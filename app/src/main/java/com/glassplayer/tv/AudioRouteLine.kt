@@ -1,0 +1,146 @@
+package com.glassplayer.tv
+
+import android.content.Context
+import android.media.AudioDeviceInfo
+import android.media.AudioManager
+
+/** Pure helpers for the honest "Source -> Output" line and sink-driven channel layout. */
+object AudioRouteLine {
+
+    private fun isAtmos(codec: String, title: String): Boolean {
+        val c = codec.lowercase()
+        return c.contains("joc") || c.contains("atmos") || title.contains("atmos", ignoreCase = true)
+    }
+
+    /** Candidate passthrough-set keys for a track; empty = not bitstreamable by the resolver. */
+    fun passthroughKeys(codec: String, title: String = ""): List<String> {
+        val c = codec.lowercase().replace("_", "-")
+        return when {
+            c.contains("truehd") || c.contains("true-hd") || c.contains("mlp") -> listOf("truehd")
+            c.contains("eac3") || c.contains("e-ac-3") ->
+                if (isAtmos(codec, title)) listOf("eac3-joc", "eac3") else listOf("eac3")
+            c.contains("ac3") || c.contains("ac-3") -> listOf("ac3")
+            c.contains("dts-hd") || c.contains("dtshd") || c.contains("dts-ma") -> listOf("dts-hd")
+            c.contains("dts") -> listOf("dts")
+            else -> emptyList()
+        }
+    }
+
+    fun channelLabel(channels: Int): String = when {
+        channels <= 0 -> ""
+        channels == 1 -> "mono"
+        channels == 2 -> "stereo"
+        channels == 6 -> "5.1"
+        channels == 8 -> "7.1"
+        else -> "${channels}ch"
+    }
+
+    private fun formatName(codec: String, title: String): String {
+        val c = codec.lowercase().replace("_", "-")
+        val atmos = isAtmos(codec, title)
+        return when {
+            c.contains("truehd") || c.contains("true-hd") -> if (atmos) "Atmos (TrueHD)" else "TrueHD"
+            c.contains("eac3") || c.contains("e-ac-3") -> if (atmos) "Atmos" else "Dolby Digital Plus"
+            c.contains("ac3") || c.contains("ac-3") -> "Dolby Digital"
+            c.contains("dts-hd") || c.contains("dtshd") || c.contains("dts-ma") -> "DTS-HD"
+            c.contains("dts") -> "DTS"
+            c.contains("aac") || c.contains("mp4a") -> "AAC"
+            c.contains("opus") -> "Opus"
+            c.contains("flac") -> "FLAC"
+            codec.isBlank() -> "Audio"
+            else -> codec.uppercase()
+        }
+    }
+
+    fun sourceLabel(codec: String, channels: Int, title: String = ""): String =
+        listOf(formatName(codec, title), channelLabel(channels)).filter { it.isNotEmpty() }.joinToString(" ")
+
+    private fun bitstreamName(codec: String, title: String): String {
+        val c = codec.lowercase()
+        return when {
+            isAtmos(codec, title) -> "Dolby Atmos"
+            c.contains("truehd") -> "Dolby TrueHD"
+            c.contains("eac3") -> "Dolby Digital Plus"
+            c.contains("ac3") -> "Dolby Digital"
+            else -> formatName(codec, title)
+        }
+    }
+
+    /**
+     * [sinkMaxChannels] 0 = unknown. [passthrough] is the PassthroughResolver result (empty = PCM).
+     * Bitstream only when the set holds this track's format; otherwise PCM at min(source, sink) channels.
+     */
+    fun format(
+        codec: String,
+        channels: Int,
+        title: String,
+        outputClass: AudioOutputClass,
+        passthrough: Set<String>,
+        sinkMaxChannels: Int
+    ): String {
+        val source = sourceLabel(codec, channels, title)
+        val bitstream = passthroughKeys(codec, title).any { it in passthrough }
+        val output = if (bitstream) {
+            "${outputName(outputClass, bitstream = true)} (${bitstreamName(codec, title)} bitstream)"
+        } else {
+            val out = when {
+                sinkMaxChannels > 0 && channels > 0 -> minOf(channels, sinkMaxChannels)
+                sinkMaxChannels > 0 -> sinkMaxChannels
+                else -> channels
+            }
+            val label = channelLabel(out)
+            val detail = when {
+                label.isEmpty() -> "PCM"
+                label == "stereo" || label == "mono" -> label
+                else -> "$label PCM"
+            }
+            "${outputName(outputClass, bitstream = false)} ($detail)"
+        }
+        return "Source: $source -> Output: $output"
+    }
+
+    private fun outputName(cls: AudioOutputClass, bitstream: Boolean): String = when (cls) {
+        AudioOutputClass.TV_SPEAKERS -> if (bitstream) "TV" else "TV speakers"
+        AudioOutputClass.SOUNDBAR_ARC -> "Soundbar"
+        AudioOutputClass.RECEIVER_EARC -> "Receiver"
+        AudioOutputClass.BLUETOOTH -> "Bluetooth"
+        AudioOutputClass.USB -> "USB audio"
+        AudioOutputClass.WIRED_HEADPHONES -> "Headphones"
+        AudioOutputClass.UNKNOWN -> "Audio output"
+    }
+
+    /** Max PCM channels a sink reports: highest of channelCounts and bit-counts of channelMasks. 0 = unknown. */
+    fun sinkMaxChannels(channelCounts: IntArray, channelMasks: IntArray): Int =
+        maxOf(
+            channelCounts.maxOrNull() ?: 0,
+            channelMasks.maxOfOrNull { Integer.bitCount(it) } ?: 0
+        )
+
+    /** mpv `audio-channels` value following the sink; unknown (0) keeps "auto". */
+    fun mpvAudioChannels(sinkMaxChannels: Int): String = when {
+        sinkMaxChannels <= 0 -> "auto"
+        sinkMaxChannels == 1 -> "mono"
+        sinkMaxChannels < 6 -> "stereo"
+        sinkMaxChannels < 8 -> "5.1"
+        else -> "7.1"
+    }
+
+    // ---- Android readers (thin; logic above is pure) ----
+
+    private fun outputs(context: Context): List<AudioDeviceInfo> = runCatching {
+        (context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager)
+            ?.getDevices(AudioManager.GET_DEVICES_OUTPUTS)?.toList()
+    }.getOrNull().orEmpty()
+
+    fun currentClass(context: Context): AudioOutputClass =
+        AudioOutputClass.classify(outputs(context).map { it.type }, cecPresent = false)
+
+    /** Max channels of the device(s) that make up the active route; 0 = unknown. */
+    fun currentSinkMaxChannels(context: Context): Int {
+        val devices = outputs(context)
+        val active = AudioOutputClass.classify(devices.map { it.type }, cecPresent = false)
+        return devices
+            .filter { AudioOutputClass.classify(listOf(it.type), cecPresent = false) == active }
+            .maxOfOrNull { sinkMaxChannels(it.channelCounts, it.channelMasks) } ?: 0
+    }
+}

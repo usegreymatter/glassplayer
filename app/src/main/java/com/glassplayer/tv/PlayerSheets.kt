@@ -955,6 +955,30 @@ private fun AudioSyncSheetContent(
                 )
             }
         }
+        val routeContext = LocalContext.current
+        val routeTrack = state.audioTracks.firstOrNull { it.selected }
+        val routeLine = remember(routeTrack, audioOutputBadge) {
+            routeTrack?.let {
+                AudioRouteLine.format(
+                    codec = it.codec,
+                    channels = it.channels,
+                    title = it.title,
+                    outputClass = AudioRouteLine.currentClass(routeContext),
+                    passthrough = resolvePassthroughFormats(routeContext, PlayerPrefs(routeContext)),
+                    sinkMaxChannels = AudioRouteLine.currentSinkMaxChannels(routeContext)
+                )
+            }
+        }
+        if (routeLine != null) {
+            Spacer(modifier = Modifier.height(6.dp))
+            Text(
+                text = routeLine,
+                color = Color.White.copy(alpha = 0.7f),
+                fontSize = 11.sp,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
         Spacer(modifier = Modifier.height(12.dp))
         val currentDelayMs = Math.round(state.audioDelaySec * 1000.0).toInt()
         GlassSheetList(focusIndex = sheetFocusIndex) {

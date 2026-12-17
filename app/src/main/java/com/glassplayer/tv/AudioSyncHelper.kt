@@ -1,7 +1,6 @@
 package com.glassplayer.tv
 
 import android.content.Context
-import android.media.AudioDeviceInfo
 import android.media.AudioManager
 import kotlin.math.roundToInt
 
@@ -28,7 +27,7 @@ object AudioSyncHelper {
 
     /**
      * Detects the highest-priority connected audio output route.
-     * Priority: Bluetooth (A2DP/SCO/BLE) > HDMI / ARC / eARC > USB Audio > Wired Headphones > TV Speakers.
+     * Priority: Bluetooth (A2DP/SCO/BLE) > eARC / ARC (plain HDMI alone is the TV itself, not a soundbar) > USB Audio > Wired Headphones > TV Speakers.
      * Falls back safely to [AudioOutputType.TV_SPEAKERS] if the audio service is unavailable.
      */
     fun detectOutputType(context: Context): AudioOutputType {
@@ -46,41 +45,8 @@ object AudioSyncHelper {
      * Pure classification of [AudioDeviceInfo] type codes into an [AudioOutputType].
      * Exposed separately so output priority rules can be unit-tested on JVM.
      */
-    fun classifyOutputDeviceTypes(deviceTypes: Iterable<Int>): AudioOutputType {
-        var hasBluetooth = false
-        var hasHdmi = false
-        var hasUsb = false
-        var hasWiredHeadphones = false
-
-        for (type in deviceTypes) {
-            when (type) {
-                AudioDeviceInfo.TYPE_BLUETOOTH_A2DP,
-                AudioDeviceInfo.TYPE_BLUETOOTH_SCO,
-                AudioDeviceInfo.TYPE_BLE_HEADSET,
-                AudioDeviceInfo.TYPE_BLE_SPEAKER,
-                AudioDeviceInfo.TYPE_BLE_BROADCAST -> hasBluetooth = true
-
-                AudioDeviceInfo.TYPE_HDMI,
-                AudioDeviceInfo.TYPE_HDMI_ARC,
-                AudioDeviceInfo.TYPE_HDMI_EARC -> hasHdmi = true
-
-                AudioDeviceInfo.TYPE_USB_HEADSET,
-                AudioDeviceInfo.TYPE_USB_DEVICE,
-                AudioDeviceInfo.TYPE_USB_ACCESSORY -> hasUsb = true
-
-                AudioDeviceInfo.TYPE_WIRED_HEADPHONES,
-                AudioDeviceInfo.TYPE_WIRED_HEADSET -> hasWiredHeadphones = true
-            }
-        }
-
-        return when {
-            hasBluetooth -> AudioOutputType.BLUETOOTH
-            hasHdmi -> AudioOutputType.HDMI_AVR
-            hasUsb -> AudioOutputType.USB_AUDIO
-            hasWiredHeadphones -> AudioOutputType.WIRED_HEADPHONES
-            else -> AudioOutputType.TV_SPEAKERS
-        }
-    }
+    fun classifyOutputDeviceTypes(deviceTypes: Iterable<Int>, cecPresent: Boolean = false): AudioOutputType =
+        AudioOutputClass.classify(deviceTypes, cecPresent).toOutputType()
 
     /**
      * Clamps [delayMs] to [[MIN_DELAY_MS], [MAX_DELAY_MS]] and rounds to the nearest [stepMs] increment.
