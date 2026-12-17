@@ -40,6 +40,27 @@ internal object LanConfigHtmlPages {
         </html>
     """.trimIndent()
 
+    /**
+     * `<option>` list for the subtitle-language select. Always offers "Off", and keeps a stored value that is
+     * not in the supported list selectable, so saving unrelated settings never silently rewrites the preference.
+     */
+    internal fun subtitleLangOptionsHtml(currentSubLang: String): String {
+        val current = currentSubLang.trim().lowercase()
+        val supported = LanConfigServer.SUPPORTED_SUB_LANGS
+        val entries = buildList {
+            add(SUBTITLE_PREF_OFF to "Off (no subtitles)")
+            addAll(supported)
+            if (current.isNotEmpty() && current != SUBTITLE_PREF_OFF && supported.none { it.first == current }) {
+                add(current to current.uppercase())
+            }
+        }
+        return entries.joinToString("\n") { (code, label) ->
+            val sel = if (code == current) " selected" else ""
+            val text = if (code == SUBTITLE_PREF_OFF) escapeHtml(label) else "${escapeHtml(label)} (${escapeHtml(code)})"
+            """<option value="${escapeHtml(code)}"$sel>$text</option>"""
+        }
+    }
+
     fun renderFormHtml(
         creds: HubCredentials,
         backupRdApiKey: String?,
@@ -75,10 +96,7 @@ internal object LanConfigHtmlPages {
                     """<div class="banner">Saved to GlassPlayer TV. Ready to watch — you can return to your TV now.</div>"""
             }
         } else ""
-        val subOptions = LanConfigServer.SUPPORTED_SUB_LANGS.joinToString("\n") { (code, label) ->
-            val sel = if (code == currentSubLang) " selected" else ""
-            """<option value="$code"$sel>${escapeHtml(label)} ($code)</option>"""
-        }
+        val subOptions = subtitleLangOptionsHtml(currentSubLang)
 
         return """
             <!doctype html>

@@ -95,3 +95,30 @@ New: `P2RdCacheKeyTest`, `EpisodeFileMatcherTest`, `SubtitlePrefsTest`, `Subtitl
 - A multi-episode subtitle ZIP gives the right episode's subtitle.
 - Movie 123 and show 123 prefs stay independent.
 - Existing saved per-show prefs still restore.
+
+## Round P2b (review-2 fixes R2-1..R2-6 + minors)
+
+Not compiled or run in the builder session: Bash was limited to simple commands and gradle was denied. Run the tests below before trusting this.
+
+### What changed
+- **Matcher corpus first.** `EpisodeFileMatcherCorpusTest` is a table-driven test with 70+ rows. Failing rows are named in the assertion message.
+- **R2-1.** A range-looking folder marker (`S01E01-E24`), even one wider than `MAX_RANGE_SPAN`, is now a pack. It is never read as a single episode, and files inside use their own number (`01.mkv`, `E03.mkv`).
+- **R2-2.** An explicit season in the basename (`Show.Season.1.E03`) is parsed and beats the folder season. A conflicting season is rejected, and the single-file fallback no longer accepts it. Flattened `E01.mkv`/`E02.mkv` files in a "Show S01" folder match.
+- **R2-3.** `4x03` and `2024.1x02` are kept. The year-prefix lookbehind bug is fixed. A single-digit decimal prefix (`DDP5.1x265`) and the codec numbers 264/265 are excluded. The aspect rule is documented on `findNxM`: only the unpadded forms `16x9`, `4x3` and `21x9` are skipped. Resolutions never match.
+- **R2-4.** `PremiumizeClient.filenameFromUrl` strips the query and fragment, then percent-decodes as UTF-8. `+` stays literal and malformed escapes fall back to the raw name.
+- **R2-5.** `normalizeSubtitlePref` now delegates to `LanguageCodes.normalize`, so `ara` becomes `ar` and `en-US` becomes `en`. The existing assertion that `"eng"` is rejected is replaced, because `eng` now maps to `en`.
+- **R2-6.** The debrid cloud fallback no longer takes `links.firstOrNull()` for an episode request. New pure helpers in `ReleaseFilenameParser.kt`: `findReadyCloudTorrentCandidates` and `selectCloudLinkForRequest`. They map files to links by `linkIndex`, or by selected-file order when the counts agree. `tryResolveFromDebridCloudFallback` fetches the details of each candidate, verifies the episode, and skips packs it cannot verify.
+- **LAN page.** The subtitle select offers "Off". A stored value that isn't in the list stays selectable, so saving other settings no longer rewrites it.
+- **TorBox.** A freshly created torrent is deleted only when files were listed and none matched. If the file list is empty or the fetch failed, the torrent is kept and the candidate is skipped.
+
+### Tests
+- New: `EpisodeFileMatcherCorpusTest` and `RoundP2bTest`, which covers URL decoding, cloud link selection, the TorBox delete rule and the LAN options.
+- Extended: `SubtitlePrefsTest`.
+
+### Master Chief should verify
+- `./gradlew testDebugUnitTest` is green, especially the corpus test. A failing row names itself.
+- Premiumize location-only response with a `%20`-encoded filename for the wrong episode: the stream is skipped.
+- Cloud fallback for S1E2 from a pack plays E02, not the first file. A pack that can't be verified is skipped.
+- The phone config page shows "Off", and saving unrelated settings keeps Off.
+- TorBox with the file list temporarily unavailable: the torrent stays in the account.
+- Per-show subtitle language stored as `ara` or `en-US` resolves correctly.

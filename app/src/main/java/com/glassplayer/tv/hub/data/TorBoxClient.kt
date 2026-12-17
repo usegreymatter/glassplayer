@@ -148,8 +148,13 @@ class TorBoxClient(
                 )
                 if (chosenFile == null && EpisodeFileMatcher.isEpisodeRequest(season, episode)) {
                     lastFailure = "TorBox stream ${index + 1} has no file for S${season}E${episode}."
-                    // Don't leave the freshly created, unusable torrent behind in the user's account.
-                    runCatching { deleteTorrent(torrentId) }
+                    // Only delete when the file list was actually retrieved and none matched. An empty list means
+                    // metadata is (temporarily) unavailable: the torrent may well hold the episode, so keep it.
+                    if (shouldDeleteTorrentAfterNoMatch(files.size)) {
+                        runCatching { deleteTorrent(torrentId) }
+                    } else {
+                        lastFailure = "TorBox stream ${index + 1}: file list unavailable, cannot verify S${season}E${episode}."
+                    }
                     continue
                 }
                 val fileId = chosenFile?.id ?: 0
@@ -586,6 +591,9 @@ class TorBoxClient(
     }
 
     companion object {
+        /** Delete a just-created torrent only when files were listed (non-empty) and none matched the episode. */
+        internal fun shouldDeleteTorrentAfterNoMatch(listedFileCount: Int): Boolean = listedFileCount > 0
+
         const val DEFAULT_BASE_URL = "https://api.torbox.app/v1/api"
         private const val CONNECT_TIMEOUT_MS = 10_000L
         private const val READ_TIMEOUT_MS = 20_000L
