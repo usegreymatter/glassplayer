@@ -88,7 +88,7 @@ class MpvEngine(
             ?: request.externalAudioLabel?.takeIf { it.isNotBlank() }
 
     private val cleanInitialTitle = cleanTitle(request.title)
-    private val probeScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val probeScope = CoroutineScope(SupervisorJob() + Dispatchers.IO + com.glassplayer.tv.hub.ui.networkSafeExceptionHandler())
     private val mainScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val prepDeferred: Deferred<Pair<String?, String?>> = probeScope.async {
         prepareSubtitleFontsDir() to prepareCaBundlePath()

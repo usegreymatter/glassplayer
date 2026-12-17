@@ -187,7 +187,7 @@ data class HubSettingsUiState(
  */
 class HubViewModel(context: Context) {
     internal val appContext = context.applicationContext
-    internal val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    internal val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate + networkSafeExceptionHandler())
 
     /** Sleep timer mode + deadline; outlives player-session hand-offs (Next Episode / Change Source). */
     val sleepTimerClock = com.glassplayer.tv.SleepTimerClock()
@@ -506,6 +506,8 @@ class HubViewModel(context: Context) {
     val tasteDnaItems: StateFlow<List<MediaItemMeta>> = _tasteDnaItems.asStateFlow()
 
 
+    private var connectivityRetry: ConnectivityRetry? = null
+
     internal val voiceDelegate: VoiceHubDelegate = createVoiceHubDelegate()
 
     val voiceController = VoiceSessionController(
@@ -526,6 +528,11 @@ class HubViewModel(context: Context) {
             navigateTo(HubRoute.Profiles)
         }
         refreshHome()
+        connectivityRetry = ConnectivityRetry(
+            appContext,
+            shouldRetry = { _homeState.value.hasNetworkError },
+            retry = { refreshHome() }
+        ).also { it.start() }
         checkForAppUpdate(forceRefresh = false)
         // Keep Phone Companion / LAN server lightly reachable for /remote & /play
         startLanConfigServer()
@@ -1244,10 +1251,12 @@ class HubViewModel(context: Context) {
 
             _homeState.update { it.copy(isLoadingHome = true, hasNetworkError = false, errorMessage = null) }
             try {
-                val moviesDeferred = async(Dispatchers.IO) { tmdbClient.trending("movie", "week", kidsMode = isKids) }
-                val showsDeferred = async(Dispatchers.IO) { tmdbClient.trending("tv", "week", kidsMode = isKids) }
-                val movies = moviesDeferred.await().filterNot { isMetaHidden(it, _hiddenKeys.value) }
-                val shows = showsDeferred.await().filterNot { isMetaHidden(it, _hiddenKeys.value) }
+                val (movies0, shows0) = awaitBoth(
+                    { tmdbClient.trending("movie", "week", kidsMode = isKids) },
+                    { tmdbClient.trending("tv", "week", kidsMode = isKids) }
+                )
+                val movies = movies0.filterNot { isMetaHidden(it, _hiddenKeys.value) }
+                val shows = shows0.filterNot { isMetaHidden(it, _hiddenKeys.value) }
                 if (profileGeneration.get() != gen) return@launch
                 _homeState.update { state ->
                     state.copy(
@@ -2769,6 +2778,8 @@ class HubViewModel(context: Context) {
     }
 
     fun close() {
+        connectivityRetry?.stop()
+        connectivityRetry = null
         cloudOrderPollJob?.cancel()
         homeRefreshJob?.cancel()
         traktSyncJob?.cancel()
