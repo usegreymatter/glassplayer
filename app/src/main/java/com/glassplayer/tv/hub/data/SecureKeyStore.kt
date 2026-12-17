@@ -128,10 +128,7 @@ class SecureKeyStore(context: Context) : CredentialStore {
             ?.takeIf { it.length == 2 }
             ?: DEFAULT_WATCH_REGION
 
-        val subLang = prefs.getString(KEY_PREFERRED_SUB_LANG, DEFAULT_SUB_LANG)
-            ?.trim()
-            ?.lowercase()
-            ?.takeIf { it.length == 2 }
+        val subLang = normalizeSubtitlePref(prefs.getString(KEY_PREFERRED_SUB_LANG, DEFAULT_SUB_LANG))
             ?: DEFAULT_SUB_LANG
 
         val audioLang = prefs.getString(KEY_PREFERRED_AUDIO_LANG, DEFAULT_AUDIO_LANG)
@@ -347,8 +344,8 @@ class SecureKeyStore(context: Context) : CredentialStore {
 
     @Synchronized
     fun setPreferredSubtitleLang(lang: String) {
-        val clean = lang.trim().lowercase()
-        if (clean.length == 2 && clean.all { it in 'a'..'z' }) {
+        val clean = normalizeSubtitlePref(lang)
+        if (clean != null) {
             prefs.edit().putString(KEY_PREFERRED_SUB_LANG, clean).apply()
             cachedCredentials = null
         }

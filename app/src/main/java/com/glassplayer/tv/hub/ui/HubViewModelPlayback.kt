@@ -27,6 +27,17 @@ private const val SUBTITLE_WAIT_MS = 1_500L
 private fun warmMediaKey(meta: MediaItemMeta, season: Int?, episode: Int?): String =
     "${meta.mediaType}:${meta.tmdbId}:${season ?: 0}:${episode ?: 0}"
 
+/** Warmed-subtitle cache key; includes language so an EN->AR switch never serves the old file. */
+private fun warmSubKey(meta: MediaItemMeta, season: Int?, episode: Int?, lang: String): String =
+    warmedSubtitleKey(meta.mediaType, meta.tmdbId, season, episode, lang)
+
+/**
+ * The single read path for prefetch/launch subtitle language: the hub key store preference plus
+ * the auto-download toggle. Null means "do not fetch" (off, invalid, or auto-download disabled).
+ */
+private fun HubViewModel.subtitleFetchLangOrNull(): String? =
+    effectiveSubtitleFetchLang(keyStore.getPreferredSubtitleLang(), playerPrefs.autoDownloadSubtitles)
+
 private fun streamCandidateKey(ranked: RankedStream?): String? =
     ranked?.stream?.let { it.infoHash.lowercase().ifBlank { it.directUrl.orEmpty() } }?.takeIf { it.isNotBlank() }
 
@@ -54,7 +65,6 @@ internal fun HubViewModel.cancelDetailWarmUp() {
  */
 internal fun HubViewModel.warmDetailReadOnly(meta: MediaItemMeta, season: Int?, episode: Int?) {
     warmDetailReadOnlyJob?.cancel()
-    val key = warmMediaKey(meta, season, episode)
     warmDetailReadOnlyJob = scope.launch(Dispatchers.IO) {
         val effectiveImdbId = if (!meta.imdbId.isNullOrBlank()) {
             meta.imdbId
@@ -83,13 +93,11 @@ internal fun HubViewModel.warmDetailReadOnly(meta: MediaItemMeta, season: Int?, 
             fetched
         }
 
+        val preferredLang = subtitleFetchLangOrNull() ?: return@launch
+        val subKey = warmSubKey(meta, season, episode, preferredLang)
         val nowMs = System.currentTimeMillis()
-        val cached = warmedSubtitleCache[key]
+        val cached = warmedSubtitleCache[subKey]
         if (cached != null && nowMs - cached.first < WARMED_SUBTITLE_TTL_MS && cached.second.exists()) {
-            return@launch
-        }
-        val preferredLang = keyStore.getPreferredSubtitleLang().trim().lowercase()
-        if (preferredLang.isBlank() || preferredLang == "off") {
             return@launch
         }
         val downloaded = runCatching {
@@ -104,7 +112,7 @@ internal fun HubViewModel.warmDetailReadOnly(meta: MediaItemMeta, season: Int?, 
             )
         }.getOrNull()
         if (downloaded != null && downloaded.exists()) {
-            warmedSubtitleCache[key] = System.currentTimeMillis() to downloaded
+            warmedSubtitleCache[subKey] = System.currentTimeMillis() to downloaded
         }
     }
 }
@@ -1250,9 +1258,9 @@ fun HubViewModel.onPlaybackProgressTick(session: HubPlaybackSession, posMs: Long
                 prefetchedNextStreams[key] = ranked
             }
 
-            val preferredSubLang = creds.preferredSubtitleLang.trim().lowercase()
-            if (preferredSubLang.isNotBlank() && preferredSubLang != "off") {
-                val subKey = warmMediaKey(resolvedMeta, next.seasonNumber, next.episodeNumber)
+            val preferredSubLang = subtitleFetchLangOrNull()
+            if (preferredSubLang != null) {
+                val subKey = warmSubKey(resolvedMeta, next.seasonNumber, next.episodeNumber, preferredSubLang)
                 val existingSub = warmedSubtitleCache[subKey]
                 val nowMs = System.currentTimeMillis()
                 if (existingSub == null || nowMs - existingSub.first >= WARMED_SUBTITLE_TTL_MS || !existingSub.second.exists()) {
@@ -1487,19 +1495,21 @@ internal suspend fun HubViewModel.resolveAndLaunch(
     playFocusDwellJob = null
 
     val mediaKey = warmMediaKey(meta, season, episode)
-    val cachedSub = warmedSubtitleCache[mediaKey]
+    // Read the subtitle preference once; off / auto-download disabled => no cache hit, no fetch.
+    val subFetchLang = subtitleFetchLangOrNull()
+    val subCacheKey = subFetchLang?.let { warmSubKey(meta, season, episode, it) }
+    val cachedSub = subCacheKey?.let { warmedSubtitleCache[it] }
         ?.takeIf { System.currentTimeMillis() - it.first < WARMED_SUBTITLE_TTL_MS && it.second.exists() }
         ?.second
 
     // Launch subtitle search on viewModel scope (NOT a child of coroutineScope) so a slow
     // blocking OkHttp call never stalls player launch, Cancel, or error reporting beyond
     // SUBTITLE_WAIT_MS, nor past the resolve deadline.
-    val subDeferred = if (cachedSub != null) {
+    val subDeferred = if (cachedSub != null || subFetchLang == null || subCacheKey == null) {
         null
     } else {
         scope.async(Dispatchers.IO) {
-            val preferredLang = keyStore.getPreferredSubtitleLang().trim().lowercase()
-            if (preferredLang.isBlank() || preferredLang == "off") return@async null
+            val preferredLang = subFetchLang
             runCatching {
                 subtitleClient.searchAndDownloadBestSubtitle(
                     imdbId = meta.imdbId,
@@ -1512,7 +1522,7 @@ internal suspend fun HubViewModel.resolveAndLaunch(
                 )
             }.getOrNull()?.also { file ->
                 if (file.exists()) {
-                    warmedSubtitleCache[mediaKey] = System.currentTimeMillis() to file
+                    warmedSubtitleCache[subCacheKey] = System.currentTimeMillis() to file
                 }
             }
         }
