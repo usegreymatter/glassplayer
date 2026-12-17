@@ -319,7 +319,7 @@ fun HubLibraryScreen(
                             )
                             LibraryCountBadge(count = displayedItems.size, isLight = palette.isLight)
                             Text(
-                                text = "· Hold OK for options",
+                                text = "· $HUB_LONG_PRESS_HINT",
                                 color = palette.textMuted,
                                 fontSize = 12.sp,
                                 fontWeight = FontWeight.Medium,

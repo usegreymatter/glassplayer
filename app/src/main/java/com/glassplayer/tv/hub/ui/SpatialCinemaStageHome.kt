@@ -398,6 +398,15 @@ internal fun BoxScope.SpatialCinemaStageHome(
             .zIndex(3f)
     )
 
+    // Footer hint lives in the bottom safe-area gutter, never in the tab row (U1 overlap fix).
+    if (!hasUsedLongPress) {
+        HubLongPressHint(
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .padding(bottom = 2.dp)
+        )
+    }
+
     // 4. Lower Stage: Pinned Lower-Left Hero Info + Visible Deck Tabs + Single Depth-of-Field Carousel
     Column(
         modifier = Modifier
@@ -502,14 +511,6 @@ internal fun BoxScope.SpatialCinemaStageHome(
                                 )
                         )
                     }
-                }
-                if (!hasUsedLongPress) {
-                    Text(
-                        text = "Hold OK for options",
-                        color = palette.textMuted.copy(alpha = if (palette.isLight) 0.90f else 0.72f),
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.Medium
-                    )
                 }
             }
 

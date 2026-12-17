@@ -572,7 +572,7 @@ fun HubHomeScreen(
                 item(key = "continue_watching") {
                     RailSectionHeader(
                         title = "Continue Watching",
-                        trailing = if (!hasUsedLongPress) "Hold OK for options" else null
+                        trailing = if (!hasUsedLongPress) HUB_LONG_PRESS_HINT else null
                     )
                     LazyRow(
                         contentPadding = PaddingValues(horizontal = horizontalInset, vertical = 10.dp),
@@ -732,7 +732,7 @@ fun HubHomeScreen(
                 item(key = "trending_movies") {
                     RailSectionHeader(
                         title = "Trending Movies",
-                        trailing = if (!hasUsedLongPress && filteredContinueWatching.isEmpty() && filteredWatchlist.isEmpty()) "Hold OK on any title for options" else null
+                        trailing = if (!hasUsedLongPress && filteredContinueWatching.isEmpty() && filteredWatchlist.isEmpty()) HUB_LONG_PRESS_HINT else null
                     )
                     MediaPosterRail(
                         items = state.trendingMovies,
@@ -787,12 +787,7 @@ fun HubHomeScreen(
                             .padding(top = 24.dp, bottom = 8.dp),
                         contentAlignment = Alignment.Center
                     ) {
-                        Text(
-                            text = "Hold OK on any title for options",
-                            color = palette.textMuted.copy(alpha = 0.72f),
-                            fontSize = 12.sp,
-                            fontWeight = FontWeight.Medium
-                        )
+                        HubLongPressHint()
                     }
                 }
             }
