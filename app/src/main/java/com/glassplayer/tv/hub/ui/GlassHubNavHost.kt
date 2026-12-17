@@ -942,8 +942,11 @@ private fun SettingsRouteHost(
             viewModel.createProfile(name, colorHex, isKids)
         },
         onToggleActiveKidsMode = { viewModel.toggleProfileKidsMode(activeProfile.id) },
-        onSetActiveProfilePin = { pin -> viewModel.setProfilePin(activeProfile.id, pin) },
-        onDeleteActiveProfile = { viewModel.deleteProfile(activeProfile.id) },
+        onSetActiveProfilePin = { pin, currentPin ->
+            viewModel.setProfilePin(activeProfile.id, pin, currentPin)
+        },
+        onVerifyActiveProfilePin = { pin -> viewModel.verifyProfilePin(activeProfile.id, pin) },
+        onDeleteActiveProfile = { currentPin -> viewModel.deleteProfile(activeProfile.id, currentPin) },
         onRecheckAddons = viewModel::checkAddonsHealth,
         onCheckForUpdate = { viewModel.checkForAppUpdate(forceRefresh = true) },
         onInstallUpdate = { viewModel.downloadAndInstallUpdate(context) }

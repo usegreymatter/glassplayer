@@ -66,6 +66,8 @@ private enum class SettingsCategory(
     ACCOUNTS_ADDONS("Services & Addons", "Multi-Debrid, Trakt & sources", Icons.Rounded.CloudQueue)
 }
 
+private enum class PinGate { CHANGE, REMOVE, DELETE }
+
 @OptIn(ExperimentalComposeUiApi::class, ExperimentalLayoutApi::class)
 @Composable
 fun HubSettingsScreen(
@@ -112,8 +114,9 @@ fun HubSettingsScreen(
     onOpenProfilePicker: () -> Unit = {},
     onCreateProfile: (name: String, avatarColorHex: Long, isKids: Boolean) -> Unit = { _, _, _ -> },
     onToggleActiveKidsMode: () -> Unit = {},
-    onSetActiveProfilePin: (String?) -> Unit = {},
-    onDeleteActiveProfile: () -> Unit = {},
+    onSetActiveProfilePin: (newPin: String?, currentPin: String?) -> Unit = { _, _ -> },
+    onVerifyActiveProfilePin: (String) -> Boolean = { false },
+    onDeleteActiveProfile: (currentPin: String?) -> Unit = {},
     onRecheckAddons: () -> Unit = {},
     onCheckForUpdate: () -> Unit = {},
     onInstallUpdate: () -> Unit = {}
@@ -155,6 +158,9 @@ fun HubSettingsScreen(
     var showCreateProfileModal by remember { mutableStateOf(false) }
     var hadCreateProfileModal by remember { mutableStateOf(false) }
     var showSetPinModal by remember { mutableStateOf(false) }
+    var pinGate by remember { mutableStateOf<PinGate?>(null) }
+    var pinGateError by remember { mutableStateOf<String?>(null) }
+    var verifiedCurrentPin by remember { mutableStateOf<String?>(null) }
     var hadSetPinModal by remember { mutableStateOf(false) }
 
     LaunchedEffect(Unit) {
@@ -244,10 +250,16 @@ fun HubSettingsScreen(
                 leftSidebarFocus = activeSidebarFocus,
                 onOpenCreateProfile = { showCreateProfileModal = true },
                 onOpenProfilePicker = onOpenProfilePicker,
-                onOpenSetPin = { showSetPinModal = true },
-                onRemovePin = { onSetActiveProfilePin(null) },
+                onOpenSetPin = {
+                    if (activeProfile?.hasPin == true) pinGate = PinGate.CHANGE else showSetPinModal = true
+                },
+                onRemovePin = {
+                    if (activeProfile?.hasPin == true) pinGate = PinGate.REMOVE else onSetActiveProfilePin(null, null)
+                },
                 onToggleActiveKidsMode = onToggleActiveKidsMode,
-                onDeleteActiveProfile = onDeleteActiveProfile
+                onDeleteActiveProfile = {
+                    if (activeProfile?.hasPin == true) pinGate = PinGate.DELETE else onDeleteActiveProfile(null)
+                }
             )
 
             SettingsCategory.ACCOUNTS_ADDONS -> AccountsAddonsPane(
@@ -595,10 +607,47 @@ fun HubSettingsScreen(
                 },
                 subtitle = "Choose a 4-digit PIN to lock this profile.",
                 onSubmitPin = { entered ->
-                    onSetActiveProfilePin(entered)
+                    onSetActiveProfilePin(entered, verifiedCurrentPin)
+                    verifiedCurrentPin = null
                     showSetPinModal = false
                 },
-                onDismiss = { showSetPinModal = false }
+                onDismiss = {
+                    verifiedCurrentPin = null
+                    showSetPinModal = false
+                }
+            )
+        }
+
+        val gate = pinGate
+        if (gate != null && activeProfile != null) {
+            PinEntryModal(
+                title = when (gate) {
+                    PinGate.CHANGE -> "Enter current PIN to change it"
+                    PinGate.REMOVE -> "Enter current PIN to remove it"
+                    PinGate.DELETE -> "Enter PIN to delete ${activeProfile.name}"
+                },
+                subtitle = "Current 4-digit PIN for ${activeProfile.name}.",
+                errorMessage = pinGateError,
+                onSubmitPin = { entered ->
+                    if (!onVerifyActiveProfilePin(entered)) {
+                        pinGateError = "Incorrect PIN"
+                    } else {
+                        pinGate = null
+                        pinGateError = null
+                        when (gate) {
+                            PinGate.CHANGE -> {
+                                verifiedCurrentPin = entered
+                                showSetPinModal = true
+                            }
+                            PinGate.REMOVE -> onSetActiveProfilePin(null, entered)
+                            PinGate.DELETE -> onDeleteActiveProfile(entered)
+                        }
+                    }
+                },
+                onDismiss = {
+                    pinGate = null
+                    pinGateError = null
+                }
             )
         }
     }

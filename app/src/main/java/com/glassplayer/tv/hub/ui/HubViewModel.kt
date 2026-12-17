@@ -591,6 +591,15 @@ class HubViewModel(context: Context) {
 
     fun openDeepLink(mediaType: String, tmdbId: Int) {
         val normalized = if (mediaType.equals("tv", ignoreCase = true)) "tv" else "movie"
+        if (ProfilePinPolicy.deepLinkDecision(
+                pickerShowing = _showProfilePickerOnLaunch.value,
+                activeProfileHasPin = _activeProfile.value.hasPin
+            ) == ProfilePinPolicy.DeepLinkDecision.DEFER_UNTIL_PROFILE_UNLOCKED
+        ) {
+            // Never bypass the PIN-gated launch picker; apply after a profile is unlocked.
+            pendingDeepLink = normalized to tmdbId
+            return
+        }
         _showProfilePickerOnLaunch.value = false
         navigateTo(
             HubRoute.Detail(
@@ -603,6 +612,16 @@ class HubViewModel(context: Context) {
         )
     }
 
+    private var pendingDeepLink: Pair<String, Int>? = null
+
+    private fun applyPendingDeepLink(switchedViaPicker: Boolean) {
+        val link = pendingDeepLink ?: return
+        pendingDeepLink = null
+        if (ProfilePinPolicy.applyPendingAfterPickerClose(switchedViaPicker, _activeProfile.value.hasPin)) {
+            openDeepLink(link.first, link.second)
+        }
+    }
+
     // --- Multi-Profile, PIN Lock & Kids Mode ---
 
     fun dismissProfilePickerOnLaunch() {
@@ -612,6 +631,7 @@ class HubViewModel(context: Context) {
                 navigateTo(HubRoute.Home)
             }
         }
+        applyPendingDeepLink(switchedViaPicker = false)
     }
 
     fun verifyProfilePin(profileId: String, pin: String): Boolean {
@@ -689,6 +709,7 @@ class HubViewModel(context: Context) {
         refreshHome()
         refreshCredentials()
         showToast("Switched to ${switched.name}")
+        applyPendingDeepLink(switchedViaPicker = true)
         return true
     }
 
@@ -728,11 +749,11 @@ class HubViewModel(context: Context) {
 
     fun setProfilePin(profileId: String, pin4Digits: String?, currentPin: String? = null): Boolean {
         val target = profileStore.getProfiles().firstOrNull { it.id == profileId }
-        if (target != null && target.hasPin && (target.isKids || currentPin != null)) {
-            if (currentPin == null || !verifyProfilePin(target.id, currentPin)) {
-                showToast("Enter current 4-digit PIN first")
-                return false
-            }
+        if (target != null &&
+            !ProfilePinPolicy.authorize(target.hasPin, currentPin) { verifyProfilePin(target.id, it) }
+        ) {
+            showToast("Enter current 4-digit PIN first")
+            return false
         }
         if (pin4Digits.isNullOrBlank()) {
             profileStore.clearPin(profileId)
@@ -750,11 +771,11 @@ class HubViewModel(context: Context) {
 
     fun deleteProfile(profileId: String, currentPin: String? = null): Boolean {
         val target = profileStore.getProfiles().firstOrNull { it.id == profileId }
-        if (target != null && target.hasPin && (target.isKids || currentPin != null)) {
-            if (currentPin == null || !verifyProfilePin(target.id, currentPin)) {
-                showToast("Enter 4-digit PIN to delete this profile")
-                return false
-            }
+        if (target != null &&
+            !ProfilePinPolicy.authorize(target.hasPin, currentPin) { verifyProfilePin(target.id, it) }
+        ) {
+            showToast("Enter 4-digit PIN to delete this profile")
+            return false
         }
         val deleted = profileStore.deleteProfile(profileId)
         if (!deleted) {
