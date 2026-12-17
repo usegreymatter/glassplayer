@@ -170,3 +170,21 @@ Not pushed. Gradle (debug + release unit tests, assembleRelease) run by the CTO.
 - Launch with a PIN profile as active: picker shows, "Continue as" asks for the PIN, Back does not open Home. Also with a single PIN profile.
 - 5 wrong PINs lock for 30 s with a message; a correct PIN during the lock is refused.
 - Switch profile during playback: the old profile's progress does not appear in the new profile's Continue Watching.
+
+## Round S-c (no version bump)
+
+Not pushed. Gradle run by the CTO.
+
+### What changed
+1. **M6b, userinfo leak in the URL placeholder.** `LanConfigServer.redactedPlaceholder` now parses the URL with `java.net.URI`: http/https only, userinfo (everything before the last `@`) discarded, host must be a strict hostname or IP literal with an optional numeric port. Output is `scheme://host[:port]/[redacted]`; anything unparsable (quotes, spaces, control chars, no scheme, other schemes) becomes `[redacted]`. The old regex that could print `https://SECRET:p/[redacted]` is gone. `/save` placeholder mapping is unchanged.
+2. **M1b, PIN bypass closed at one choke point.** `HubViewModel.navigateTo` refuses every route except `Profiles` while the active profile has a PIN that was not verified this launch (`ProfilePinPolicy.isRouteAllowed`, exhaustive over `HubRoute`) and re-raises the picker. This covers voice "go home", LAN `/play`, deep links, auto-play and UI callers. `navigateBack` also refuses to reveal a non-picker route while locked.
+3. **Lockout survives relaunch.** `PinAttemptLimiter` persists failure count, lockout count and lock timestamps (no PIN, no hash) via `FilePinLockoutStore` (`files/pin_lockout.v1`, atomic write). Restore is fail closed: elapsed = min(monotonic, wall) when the monotonic clock did not reset, wall only after a reboot, never negative. A rewound wall clock cannot shorten a lock; a corrupt file is ignored.
+4. **Watchlist, radar and hidden writers are profile-guarded.** `addToWatchlist`, `removeFromWatchlist`, `addRadarItem`, `removeRadarItem`, `hideItem`, `unhideItem` take `expectedProfileId` and return false without writing on a mismatch. Callers capture the id before going to IO; a rejected toggle does not publish a stale list; the Trakt watchlist merge stops when the profile changed.
+
+### Tests
+`LanConfigUrlDisclosureTest` (new, hostile URL table), `ProfilePinPolicyTest` (every route), `PinAttemptLimiterTest` (persistence), `WatchProgressStoreProfileGuardTest` (six writers). `BackupRoundTripPreserveTest.apostropheUrls_...`: the input with a space, quote and angle brackets now expects the fixed `[redacted]` (it is not a valid URI) instead of `https://example.test/[redacted]`; the apostrophe cases are unchanged.
+
+### Master Chief should verify on the emulator
+- With a PIN profile active and locked at the launch picker, the voice command "go home" is refused: the picker stays and Home does not open.
+- Enter 5 wrong PINs, force-stop the app and relaunch: the profile is still locked with a countdown, and the 5-attempt budget did not reset.
+- Companion setup page with an addon URL like `https://user:pw@host/addon` (no TV approval) shows `https://host/[redacted]` only, and saving the form unchanged keeps the stored URL.

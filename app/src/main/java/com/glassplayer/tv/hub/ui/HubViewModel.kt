@@ -547,6 +547,11 @@ class HubViewModel(context: Context) {
     }
 
     fun navigateTo(target: HubRoute) {
+        // Single PIN choke point: every caller (voice, LAN, deep link, UI, auto-play) lands here.
+        if (!ProfilePinPolicy.isRouteAllowed(target, _activeProfile.value.hasPin, launchAuthenticated)) {
+            _showProfilePickerOnLaunch.value = true
+            return
+        }
         if (backStack.lastOrNull() == target) return
         val route = if (target is HubRoute.Player) {
             val previous = (backStack.lastOrNull() as? HubRoute.Player)?.session
@@ -672,7 +677,9 @@ class HubViewModel(context: Context) {
         return true
     }
 
-    private val pinAttemptLimiter = PinAttemptLimiter()
+    private val pinAttemptLimiter = PinAttemptLimiter(
+        store = FilePinLockoutStore(File(appContext.filesDir, "pin_lockout.v1"))
+    )
 
     /** Remaining PIN lockout for a profile in ms (0 = not locked). */
     fun pinLockoutRemainingMs(profileId: String): Long = pinAttemptLimiter.remainingLockMs(profileId)
@@ -866,9 +873,10 @@ class HubViewModel(context: Context) {
 
     fun hideFromDiscovery(tmdbId: Int, mediaType: String) {
         val gen = profileGeneration.get()
+        val writeProfileId = _activeProfile.value.id // captured on the calling thread
         scope.launch(Dispatchers.IO) {
             if (profileGeneration.get() != gen) return@launch
-            watchProgressStore.hideItem(tmdbId, mediaType)
+            if (!watchProgressStore.hideItem(tmdbId, mediaType, writeProfileId)) return@launch
             val updatedHidden = watchProgressStore.getHiddenKeys()
             withContext(Dispatchers.Main.immediate) {
                 if (profileGeneration.get() != gen) return@withContext
@@ -903,6 +911,14 @@ class HubViewModel(context: Context) {
             !ProfilePinPolicy.canDismissPicker(_activeProfile.value.hasPin, launchAuthenticated)
         ) {
             return false // system Back must not open Home under a locked PIN profile
+        }
+        // Back must never reveal a non-picker route while the active profile is locked.
+        if (!ProfilePinPolicy.isRouteAllowed(
+                backStack[backStack.lastIndex - 1], _activeProfile.value.hasPin, launchAuthenticated
+            )
+        ) {
+            _showProfilePickerOnLaunch.value = true
+            return false
         }
         val popped = backStack.removeAt(backStack.lastIndex)
         if (popped is HubRoute.Player) {
@@ -953,13 +969,15 @@ class HubViewModel(context: Context) {
                 state
             }
         }
+        val writeProfileId = _activeProfile.value.id // captured on the calling thread
         scope.launch(Dispatchers.IO) {
             val exists = watchProgressStore.isInWatchlist(item.tmdbId, item.mediaType)
-            if (exists) {
-                watchProgressStore.removeFromWatchlist(item.tmdbId, item.mediaType)
+            val applied = if (exists) {
+                watchProgressStore.removeFromWatchlist(item.tmdbId, item.mediaType, writeProfileId)
             } else {
-                watchProgressStore.addToWatchlist(item)
+                watchProgressStore.addToWatchlist(item, writeProfileId)
             }
+            if (!applied) return@launch // profile switched meanwhile: never publish a stale list
             val updated = watchProgressStore.getWatchlist()
             withContext(Dispatchers.Main.immediate) {
                 _watchlist.value = updated

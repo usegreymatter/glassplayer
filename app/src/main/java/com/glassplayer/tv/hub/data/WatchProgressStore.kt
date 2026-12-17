@@ -325,19 +325,23 @@ class WatchProgressStore(
     // --- Watchlist ("My List") Persistence ---
 
     @Synchronized
-    fun addToWatchlist(item: WatchlistItem) {
+    fun addToWatchlist(item: WatchlistItem, expectedProfileId: String? = null): Boolean {
+        if (!profileMatches(expectedProfileId)) return false
         ensureWatchlistLoaded()
         val key = watchlistKey(item.tmdbId, item.mediaType)
         watchlist[key] = item
         persistWatchlistLocked()
+        return true
     }
 
     @Synchronized
-    fun removeFromWatchlist(tmdbId: Int, mediaType: String) {
+    fun removeFromWatchlist(tmdbId: Int, mediaType: String, expectedProfileId: String? = null): Boolean {
+        if (!profileMatches(expectedProfileId)) return false
         ensureWatchlistLoaded()
         if (watchlist.remove(watchlistKey(tmdbId, mediaType)) != null) {
             persistWatchlistLocked()
         }
+        return true
     }
 
     @Synchronized
@@ -355,18 +359,22 @@ class WatchProgressStore(
     // --- Quality Radar ("Watch for 4K / Clean HD") Persistence ---
 
     @Synchronized
-    fun addRadarItem(item: QualityRadarItem) {
+    fun addRadarItem(item: QualityRadarItem, expectedProfileId: String? = null): Boolean {
+        if (!profileMatches(expectedProfileId)) return false
         ensureRadarLoaded()
         radarItems[watchlistKey(item.tmdbId, item.mediaType)] = item
         persistRadarLocked()
+        return true
     }
 
     @Synchronized
-    fun removeRadarItem(tmdbId: Int, mediaType: String) {
+    fun removeRadarItem(tmdbId: Int, mediaType: String, expectedProfileId: String? = null): Boolean {
+        if (!profileMatches(expectedProfileId)) return false
         ensureRadarLoaded()
         if (radarItems.remove(watchlistKey(tmdbId, mediaType)) != null) {
             persistRadarLocked()
         }
+        return true
     }
 
     @Synchronized
@@ -454,19 +462,23 @@ class WatchProgressStore(
     // --- Hidden / "Not Interested" Items ---
 
     @Synchronized
-    fun hideItem(tmdbId: Int, mediaType: String) {
+    fun hideItem(tmdbId: Int, mediaType: String, expectedProfileId: String? = null): Boolean {
+        if (!profileMatches(expectedProfileId)) return false
         ensureHiddenLoaded()
         if (hiddenKeys.add(watchlistKey(tmdbId, mediaType))) {
             persistHiddenLocked()
         }
+        return true
     }
 
     @Synchronized
-    fun unhideItem(tmdbId: Int, mediaType: String) {
+    fun unhideItem(tmdbId: Int, mediaType: String, expectedProfileId: String? = null): Boolean {
+        if (!profileMatches(expectedProfileId)) return false
         ensureHiddenLoaded()
         if (hiddenKeys.remove(watchlistKey(tmdbId, mediaType))) {
             persistHiddenLocked()
         }
+        return true
     }
 
     @Synchronized

@@ -1,5 +1,7 @@
 package com.glassplayer.tv.hub.ui
 
+import com.glassplayer.tv.MediaRequest
+import com.glassplayer.tv.hub.data.MediaItemMeta
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -97,5 +99,52 @@ class ProfilePinPolicyTest {
         assertFalse(ProfilePinPolicy.shouldShowPickerAtLaunch(profileCount = 1, activeProfileHasPin = false))
         assertTrue(ProfilePinPolicy.shouldShowPickerAtLaunch(profileCount = 2, activeProfileHasPin = false))
         assertTrue(ProfilePinPolicy.shouldShowPickerAtLaunch(profileCount = 3, activeProfileHasPin = true))
+    }
+
+    private val sampleMeta = MediaItemMeta(tmdbId = 1, mediaType = "movie", title = "T")
+
+    /** Every HubRoute variant; the exhaustive `when` below fails to compile when a route is added. */
+    private val allRoutes: List<HubRoute> = listOf(
+        HubRoute.Home,
+        HubRoute.Library,
+        HubRoute.Search,
+        HubRoute.Detail(sampleMeta),
+        HubRoute.PosterGrid(title = "G", subtitle = "S", items = listOf(sampleMeta)),
+        HubRoute.Cloud,
+        HubRoute.Settings,
+        HubRoute.Profiles,
+        HubRoute.Player(HubPlaybackSession(request = MediaRequest(url = "http://x/v.mkv", title = "T")))
+    )
+
+    @Suppress("unused")
+    private fun routeKindExhaustive(r: HubRoute): Int = when (r) {
+        HubRoute.Home -> 0
+        HubRoute.Library -> 1
+        HubRoute.Search -> 2
+        is HubRoute.Detail -> 3
+        is HubRoute.PosterGrid -> 4
+        HubRoute.Cloud -> 5
+        HubRoute.Settings -> 6
+        HubRoute.Profiles -> 7
+        is HubRoute.Player -> 8
+    }
+
+    @Test fun lockedPinProfile_allowsOnlyProfilesRoute() {
+        assertEquals(9, allRoutes.map(::routeKindExhaustive).toSet().size)
+        for (r in allRoutes) {
+            assertEquals(
+                "route $r",
+                r == HubRoute.Profiles,
+                ProfilePinPolicy.isRouteAllowed(r, activeProfileHasPin = true, launchAuthenticated = false)
+            )
+        }
+    }
+
+    @Test fun unlockedOrPinlessProfile_allowsEveryRoute() {
+        for (r in allRoutes) {
+            assertTrue(ProfilePinPolicy.isRouteAllowed(r, activeProfileHasPin = true, launchAuthenticated = true))
+            assertTrue(ProfilePinPolicy.isRouteAllowed(r, activeProfileHasPin = false, launchAuthenticated = false))
+            assertTrue(ProfilePinPolicy.isRouteAllowed(r, activeProfileHasPin = false, launchAuthenticated = true))
+        }
     }
 }

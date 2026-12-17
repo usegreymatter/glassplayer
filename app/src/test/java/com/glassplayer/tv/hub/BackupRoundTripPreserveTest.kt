@@ -148,12 +148,18 @@ class BackupRoundTripPreserveTest {
         val quotedSkip = "https://example.test/kid's/list.json?sig=SECRET456"
         val quotedAddon = "https://example.test/it's/TOKEN123/manifest.json"
         // Structural placeholder: scheme + host only, regardless of characters in the remainder.
-        for (u in listOf(quotedSkip, quotedAddon, "https://example.test/a b\"c<d>?x=SECRET456")) {
+        for (u in listOf(quotedSkip, quotedAddon)) {
             assertTrue(LanConfigServer.isCredentialBearingUrl(u))
             val p = LanConfigServer.disclosableUrl(u, keysApproved = false)
             assertEquals("https://example.test/[redacted]", p)
             assertTrue(LanConfigServer.isRedactedPlaceholderOf(p, u))
         }
+        // Not a valid URI (space, quote, angle brackets): fails closed to the fixed placeholder.
+        val unparsable = "https://example.test/a b\"c<d>?x=SECRET456"
+        assertTrue(LanConfigServer.isCredentialBearingUrl(unparsable))
+        val unparsablePlaceholder = LanConfigServer.disclosableUrl(unparsable, keysApproved = false)
+        assertEquals("[redacted]", unparsablePlaceholder)
+        assertTrue(LanConfigServer.isRedactedPlaceholderOf(unparsablePlaceholder, unparsable))
         assertEquals("[redacted]", LanConfigServer.redactedPlaceholder("not a url 'SECRET456"))
         assertTrue(LanConfigServer.isCredentialBearingUrl("not a url 'SECRET456"))
 

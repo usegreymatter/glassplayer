@@ -204,10 +204,11 @@ internal fun HubViewModel.toggleQualityRadarImpl(
     target: RadarTargetQuality = RadarTargetQuality.FOUR_K
 ) {
     val meta = detail.meta
+    val writeProfileId = _activeProfile.value.id // captured on the calling thread
     scope.launch(Dispatchers.IO) {
         val exists = watchProgressStore.isOnRadar(meta.tmdbId, meta.mediaType)
-        if (exists) {
-            watchProgressStore.removeRadarItem(meta.tmdbId, meta.mediaType)
+        val applied = if (exists) {
+            watchProgressStore.removeRadarItem(meta.tmdbId, meta.mediaType, writeProfileId)
         } else {
             watchProgressStore.addRadarItem(
                 QualityRadarItem(
@@ -218,9 +219,11 @@ internal fun HubViewModel.toggleQualityRadarImpl(
                     year = meta.year,
                     imdbId = meta.imdbId,
                     targetQuality = target
-                )
+                ),
+                writeProfileId
             )
         }
+        if (!applied) return@launch // profile switched meanwhile: never publish a stale list
         val updated = watchProgressStore.getRadarItems()
         withContext(Dispatchers.Main.immediate) {
             _radarItems.value = updated
@@ -240,8 +243,9 @@ internal fun HubViewModel.toggleQualityRadarImpl(
 }
 
 internal fun HubViewModel.removeRadarItemImpl(tmdbId: Int, mediaType: String) {
+    val writeProfileId = _activeProfile.value.id // captured on the calling thread
     scope.launch(Dispatchers.IO) {
-        watchProgressStore.removeRadarItem(tmdbId, mediaType)
+        if (!watchProgressStore.removeRadarItem(tmdbId, mediaType, writeProfileId)) return@launch
         val updated = watchProgressStore.getRadarItems()
         withContext(Dispatchers.Main.immediate) {
             _radarItems.value = updated
@@ -1086,15 +1090,17 @@ internal suspend fun HubViewModel.syncTraktNowImpl() {
             var addedWatchlist = 0
             for (item in remoteWatchlist) {
                 if (!watchProgressStore.isInWatchlist(item.tmdbId, item.mediaType)) {
-                    watchProgressStore.addToWatchlist(
+                    val added = watchProgressStore.addToWatchlist(
                         WatchlistItem(
                             tmdbId = item.tmdbId,
                             mediaType = item.mediaType,
                             title = item.title,
                             posterPath = item.posterPath,
                             year = item.year?.toString()
-                        )
+                        ),
+                        syncProfileId
                     )
+                    if (!added) break // profile switched mid-sync: stop writing into the wrong list
                     addedWatchlist++
                 }
             }

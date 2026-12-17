@@ -1131,17 +1131,26 @@ class LanConfigServer(
         }
 
         private val DISCLOSURE_URL_REGEX = Regex("""(?i)(https?://)([^/?#\s'"<>@]+)(.*)""", RegexOption.DOT_MATCHES_ALL)
-        private val PLACEHOLDER_HEAD_REGEX = Regex("""(?i)(https?://)(?:[^/?#\s'"<>]*@)?([^/?#\s'"<>@]+)""")
+        private val PLACEHOLDER_HOSTPORT_REGEX =
+            Regex("""(\[[0-9A-Fa-f:.]+\]|[A-Za-z0-9._-]+)(:[0-9]{1,5})?""")
 
         /**
-         * Structural, fail-closed placeholder: scheme + host only, everything after the authority
-         * dropped whatever characters it contains. Unparsable input -> a fixed "[redacted]".
+         * Structural, fail-closed placeholder: scheme + host[:port] only, everything after the
+         * authority dropped and userinfo (anything before the LAST '@') discarded. Anything that
+         * does not parse as a strict http(s) URI -> a fixed "[redacted]".
          */
         internal fun redactedPlaceholder(raw: String): String {
-            val t = raw.trim()
-            val m = PLACEHOLDER_HEAD_REGEX.find(t)
-            if (m == null || m.range.first != 0) return "[redacted]"
-            return "${m.groupValues[1]}${m.groupValues[2]}/[redacted]"
+            val uri = try {
+                java.net.URI(raw.trim())
+            } catch (_: java.net.URISyntaxException) {
+                return "[redacted]"
+            }
+            val scheme = uri.scheme?.lowercase()
+            if (scheme != "http" && scheme != "https") return "[redacted]"
+            val authority = uri.rawAuthority ?: return "[redacted]"
+            val hostPort = authority.substringAfterLast('@')
+            if (!PLACEHOLDER_HOSTPORT_REGEX.matches(hostPort)) return "[redacted]"
+            return "$scheme://$hostPort/[redacted]"
         }
 
         /**

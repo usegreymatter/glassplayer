@@ -59,6 +59,26 @@ internal object ProfilePinPolicy {
     fun mustRelockAfterActiveChange(newActiveHasPin: Boolean, authenticatedForThatProfile: Boolean): Boolean =
         newActiveHasPin && !authenticatedForThatProfile
 
+    /**
+     * THE navigation choke point decision: while the active profile has a PIN that was not verified
+     * this launch, only the profile picker may be shown. Exhaustive over [HubRoute] on purpose, so
+     * adding a route forces an explicit decision here.
+     */
+    fun isRouteAllowed(route: HubRoute, activeProfileHasPin: Boolean, launchAuthenticated: Boolean): Boolean {
+        val locked = activeProfileHasPin && !launchAuthenticated
+        return when (route) {
+            HubRoute.Profiles -> true
+            HubRoute.Home,
+            HubRoute.Library,
+            HubRoute.Search,
+            HubRoute.Cloud,
+            HubRoute.Settings,
+            is HubRoute.Detail,
+            is HubRoute.PosterGrid,
+            is HubRoute.Player -> !locked
+        }
+    }
+
     /** A deferred link is kept only while the picker can still unlock it; otherwise it is dropped. */
     fun shouldQueueDeferred(pickerShowing: Boolean): Boolean = pickerShowing
 

@@ -88,6 +88,130 @@ class PinAttemptLimiterTest {
         assertEquals(1L, limiter.remainingLockMs("a"))
     }
 
+    // ---- persistence across relaunch ----
+
+    private class MemStore(var data: String? = null) : PinLockoutStore {
+        override fun load(): String? = data
+        override fun save(serialized: String) { data = serialized }
+    }
+
+    private var wall = 1_700_000_000_000L
+    private val store = MemStore()
+
+    /** A "relaunched" limiter sharing the store; clocks are the test's current mono/wall values. */
+    private fun relaunch() = PinAttemptLimiter(clock = { now }, store = store, wallClock = { wall })
+
+    private fun persistent() = relaunch()
+
+    @Test fun lockoutSurvivesNewInstance() {
+        val a = persistent()
+        repeat(5) { a.attempt("p") { false } }
+        assertEquals(30_000L, a.remainingLockMs("p"))
+        now += 10_000L; wall += 10_000L
+        val b = relaunch()
+        assertEquals(20_000L, b.remainingLockMs("p"))
+        var called = false
+        val out = b.attempt("p") { called = true; true }
+        assertFalse(out.verified)
+        assertFalse(called)
+    }
+
+    @Test fun failureBudgetSurvivesNewInstance() {
+        val a = persistent()
+        repeat(4) { a.attempt("p") { false } }
+        val b = relaunch()
+        val fifth = b.attempt("p") { false }
+        assertEquals(30_000L, fifth.lockedForMs) // budget not reset by relaunch
+    }
+
+    @Test fun escalationSurvivesNewInstance() {
+        val a = persistent()
+        repeat(5) { a.attempt("p") { false } }
+        now += 30_000L; wall += 30_000L
+        val b = relaunch()
+        repeat(4) { b.attempt("p") { false } }
+        assertEquals(60_000L, b.attempt("p") { false }.lockedForMs)
+    }
+
+    @Test fun wallClockRewoundDoesNotShortenLock() {
+        val a = persistent()
+        repeat(5) { a.attempt("p") { false } }
+        now += 10_000L
+        wall -= 3_600_000L // user rewinds the clock
+        val b = relaunch()
+        assertEquals(30_000L, b.remainingLockMs("p"))
+    }
+
+    @Test fun wallClockForwardWithinBootDoesNotShortenLock() {
+        val a = persistent()
+        repeat(5) { a.attempt("p") { false } }
+        now += 10_000L
+        wall += 3_600_000L // clock jumped forward; monotonic clock wins
+        val b = relaunch()
+        assertEquals(20_000L, b.remainingLockMs("p"))
+    }
+
+    @Test fun lockExpiresAfterRealTimePasses() {
+        val a = persistent()
+        repeat(5) { a.attempt("p") { false } }
+        now += 30_000L; wall += 30_000L
+        val b = relaunch()
+        assertEquals(0L, b.remainingLockMs("p"))
+        assertTrue(b.attempt("p") { true }.verified)
+    }
+
+    @Test fun rebootWithResetMonotonicClockFallsBackToWallClock() {
+        val a = persistent()
+        repeat(5) { a.attempt("p") { false } }
+        val savedNow = now
+        now = savedNow - 500_000L // monotonic clock restarted lower after a reboot
+        wall += 10_000L
+        val b = relaunch()
+        assertEquals(20_000L, b.remainingLockMs("p"))
+    }
+
+    @Test fun corruptStoreIsIgnored() {
+        for (garbage in listOf("", "\u0000\u0001", "v1\nnot\tenough", "v1\na\tb\tc\td\te\tf\n", "%%%\t1\t1\t1\t1\t1", "v1\np\t-1\t0\t0\t0\t0\n")) {
+            val bad = PinAttemptLimiter(clock = { now }, store = MemStore(garbage), wallClock = { wall })
+            assertEquals(0L, bad.remainingLockMs("p"))
+            assertTrue(bad.attempt("p") { true }.verified)
+        }
+    }
+
+    @Test fun throwingStoreNeverCrashes() {
+        val boom = object : PinLockoutStore {
+            override fun load(): String? = throw IllegalStateException("x")
+            override fun save(serialized: String) = throw IllegalStateException("y")
+        }
+        val l = PinAttemptLimiter(clock = { now }, store = boom, wallClock = { wall })
+        repeat(5) { l.attempt("p") { false } }
+        assertEquals(30_000L, l.remainingLockMs("p"))
+    }
+
+    @Test fun successClearsPersistedState() {
+        val a = persistent()
+        repeat(4) { a.attempt("p") { false } }
+        assertTrue(a.attempt("p") { true }.verified)
+        val b = relaunch()
+        repeat(4) { b.attempt("p") { false } }
+        // Fresh budget and no escalation after a success: first lockout is the base 30 s again.
+        assertEquals(30_000L, b.attempt("p") { false }.lockedForMs)
+    }
+
+    @Test fun resetProfileClearsPersistedState() {
+        val a = persistent()
+        repeat(5) { a.attempt("p") { false } }
+        a.reset("p")
+        val b = relaunch()
+        assertEquals(0L, b.remainingLockMs("p"))
+    }
+
+    @Test fun persistedDataNeverContainsPin() {
+        val a = persistent()
+        a.attempt("p") { false }
+        assertFalse(store.data!!.contains("1234"))
+    }
+
     @Test fun messageRoundsUp() {
         assertEquals("Too many attempts. Try again in 1 s", PinAttemptLimiter.message(1L))
         assertEquals("Too many attempts. Try again in 30 s", PinAttemptLimiter.message(30_000L))
