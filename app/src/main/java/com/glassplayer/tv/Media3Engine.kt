@@ -243,10 +243,22 @@ class Media3Engine(
                 enableFloatOutput: Boolean,
                 enableAudioTrackPlaybackParams: Boolean
             ): DefaultAudioSink {
-                val passthrough = AudioDspGate.passthroughActive(resolvePassthroughFormats(context, prefs))
-                // In 1.5.1 a context enables route detection and overrides explicit capabilities.
-                // The no-context builder defaults to PCM-only capabilities.
-                val builder = if (passthrough) DefaultAudioSink.Builder(context) else DefaultAudioSink.Builder()
+                val resolved = resolvePassthroughFormats(context, prefs)
+                val passthrough = AudioDspGate.passthroughActive(resolved)
+                // A context-builder enables route detection and overrides explicit capabilities, so use the
+                // no-context builder (PCM-only default) and hand it system capabilities filtered to the
+                // resolved set: the same set mpv's audio-spdif list is built from.
+                val builder = DefaultAudioSink.Builder()
+                if (passthrough) {
+                    val system = androidx.media3.exoplayer.audio.AudioCapabilities
+                        .getCapabilities(context, AudioAttributes.DEFAULT, null)
+                    builder.setAudioCapabilities(
+                        androidx.media3.exoplayer.audio.AudioCapabilities(
+                            PassthroughEncodings.advertised(resolved) { system.supportsEncoding(it) },
+                            system.maxChannelCount
+                        )
+                    )
+                }
                 val dialogueBoostProcessor = DialogueBoostAudioProcessor().apply {
                     enabled = (prefs.dialogueBoost || prefs.nightMode) && !passthrough
                 }
@@ -1279,11 +1291,13 @@ private fun videoCodecLabel(f: Format): String = when (f.sampleMimeType) {
 private fun codecLabel(f: Format): String = when (
     if (f.sampleMimeType == MimeTypes.APPLICATION_MEDIA3_CUES) f.codecs else f.sampleMimeType
 ) {
-    MimeTypes.AUDIO_E_AC3, MimeTypes.AUDIO_E_AC3_JOC -> "EAC3"
+    MimeTypes.AUDIO_E_AC3 -> "EAC3"
+    MimeTypes.AUDIO_E_AC3_JOC -> "EAC3-JOC"
     MimeTypes.AUDIO_AC3 -> "AC3"
     MimeTypes.AUDIO_TRUEHD -> "TRUEHD"
     MimeTypes.AUDIO_AAC -> "AAC"
-    MimeTypes.AUDIO_DTS, MimeTypes.AUDIO_DTS_HD, MimeTypes.AUDIO_DTS_EXPRESS -> "DTS"
+    MimeTypes.AUDIO_DTS_HD -> "DTS-HD"
+    MimeTypes.AUDIO_DTS, MimeTypes.AUDIO_DTS_EXPRESS -> "DTS"
     MimeTypes.APPLICATION_SUBRIP -> "SRT"
     MimeTypes.TEXT_SSA -> "ASS"
     MimeTypes.TEXT_VTT -> "VTT"

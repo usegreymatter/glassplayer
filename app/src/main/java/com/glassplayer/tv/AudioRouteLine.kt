@@ -7,14 +7,18 @@ import android.media.AudioManager
 /** Pure helpers for the honest "Source -> Output" line and sink-driven channel layout. */
 object AudioRouteLine {
 
+    /** Canonical codec/set-key spelling: lowercase, '_' -> '-', "true-hd" -> "truehd". */
+    fun normalize(name: String): String =
+        name.lowercase().replace("_", "-").replace("true-hd", "truehd")
+
     private fun isAtmos(codec: String, title: String): Boolean {
-        val c = codec.lowercase()
+        val c = normalize(codec)
         return c.contains("joc") || c.contains("atmos") || title.contains("atmos", ignoreCase = true)
     }
 
     /** Candidate passthrough-set keys for a track; empty = not bitstreamable by the resolver. */
     fun passthroughKeys(codec: String, title: String = ""): List<String> {
-        val c = codec.lowercase().replace("_", "-")
+        val c = normalize(codec)
         return when {
             c.contains("truehd") || c.contains("true-hd") || c.contains("mlp") -> listOf("truehd")
             c.contains("eac3") || c.contains("e-ac-3") ->
@@ -36,7 +40,7 @@ object AudioRouteLine {
     }
 
     private fun formatName(codec: String, title: String): String {
-        val c = codec.lowercase().replace("_", "-")
+        val c = normalize(codec)
         val atmos = isAtmos(codec, title)
         return when {
             c.contains("truehd") || c.contains("true-hd") -> if (atmos) "Atmos (TrueHD)" else "TrueHD"
@@ -56,15 +60,16 @@ object AudioRouteLine {
         listOf(formatName(codec, title), channelLabel(channels)).filter { it.isNotEmpty() }.joinToString(" ")
 
     private fun bitstreamName(codec: String, title: String, passthrough: Set<String>): String {
-        val c = codec.lowercase()
+        val c = normalize(codec)
+        val eac3 = c.contains("eac3") || c.contains("e-ac-3")
         return when {
             // Atmos is only claimed when the sink accepts JOC; an E-AC-3-only sink gets the DD+ core.
             isAtmos(codec, title) && c.contains("truehd") -> "Dolby Atmos"
             isAtmos(codec, title) && "eac3-joc" in passthrough -> "Dolby Atmos"
             isAtmos(codec, title) && !c.contains("truehd") && "eac3" in passthrough -> "Dolby Digital Plus"
             c.contains("truehd") -> "Dolby TrueHD"
-            c.contains("eac3") -> "Dolby Digital Plus"
-            c.contains("ac3") -> "Dolby Digital"
+            eac3 -> "Dolby Digital Plus"
+            c.contains("ac3") || c.contains("ac-3") -> "Dolby Digital"
             else -> formatName(codec, title)
         }
     }
@@ -81,10 +86,11 @@ object AudioRouteLine {
         passthrough: Set<String>,
         sinkMaxChannels: Int
     ): String {
+        val set = passthrough.map { normalize(it) }.toSet()
         val source = sourceLabel(codec, channels, title)
-        val bitstream = passthroughKeys(codec, title).any { it in passthrough }
+        val bitstream = passthroughKeys(codec, title).any { it in set }
         val output = if (bitstream) {
-            "${outputName(outputClass, bitstream = true)} (${bitstreamName(codec, title, passthrough)} bitstream)"
+            "${outputName(outputClass, bitstream = true)} (${bitstreamName(codec, title, set)} bitstream)"
         } else {
             val out = when {
                 sinkMaxChannels > 0 && channels > 0 -> minOf(channels, sinkMaxChannels)
