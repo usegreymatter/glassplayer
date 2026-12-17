@@ -119,10 +119,18 @@ class PlayerPrefs(context: Context) {
         get() = prefs.getString(KEY_FAMILY_SKIP_LIST_URL, "")?.trim().orEmpty()
         set(v) = prefs.edit().putString(KEY_FAMILY_SKIP_LIST_URL, v.trim()).apply()
 
-    /** Match display refresh rate to 24Hz cinema content when supported by the TV. */
-    var autoFrameRateMatch: Boolean
-        get() = prefs.getBoolean(KEY_AUTO_FRAME_RATE_MATCH, true)
-        set(v) = prefs.edit().putBoolean(KEY_AUTO_FRAME_RATE_MATCH, v).apply()
+    private val frameRatePrefs = FrameRatePrefs(SharedPrefsKv(prefs))
+
+    /** "Match Frame Rate" setting (Movies by default); see [frameRatePolicy]. */
+    var frameRateMode: MatchFrameRateMode
+        get() = frameRatePrefs.mode
+        set(v) { frameRatePrefs.mode = v }
+
+    /** Measured per-display mode-switch times (keyed by display id/name). */
+    val displaySwitchTimes: SwitchTimeStore get() = frameRatePrefs
+
+    /** Any frame-rate hinting at all (false only when Match Frame Rate is Off). */
+    val autoFrameRateMatch: Boolean get() = frameRateMode != MatchFrameRateMode.OFF
 
     /** TV overscan edge safe margin in dp (0, 16, or 28). */
     var tvSafeAreaDp: Int
@@ -207,7 +215,6 @@ class PlayerPrefs(context: Context) {
         private const val KEY_FAMILY_MUTE_PROFANITY = "familyMuteProfanity"
         private const val KEY_FAMILY_AUTO_SKIP_EXPLICIT = "familyAutoSkipExplicit"
         private const val KEY_FAMILY_SKIP_LIST_URL = "familySkipListUrl"
-        private const val KEY_AUTO_FRAME_RATE_MATCH = "autoFrameRateMatch"
         private const val KEY_TV_SAFE_AREA_DP = "tvSafeAreaDp"
         private const val KEY_RELEASE_HINTS = "releaseHints"
         private const val KEY_RESUME_REWIND_SEC = "resumeRewindSec"

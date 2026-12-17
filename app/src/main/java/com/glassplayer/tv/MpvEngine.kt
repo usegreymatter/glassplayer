@@ -98,6 +98,10 @@ class MpvEngine(
     }
     @Volatile private var probeResult: MkvProbe.Result? = null
     private val prefs = PlayerPrefs(context)
+    @Volatile private var frameRateHold = false
+    @Volatile private var lastApplyHadDuration = false
+    // G1: same policy + switch logic as Media3; mpv output is tone-mapped SDR, so HDR gating never blocks it.
+    private val frameRateMatcher = FrameRateMatcher(context, prefs, { currentSurface }, ::onFrameRateHold)
 
     private val _state = MutableStateFlow(
         PlayerUiState(
@@ -428,6 +432,7 @@ class MpvEngine(
     }
 
     override fun detachSurface() {
+        frameRateMatcher.restore()
         resetSurfaceFrameRate(currentSurface)
         lastAppliedFps = 0f
         currentSurface = null
@@ -901,6 +906,7 @@ class MpvEngine(
         }
         mainScope.cancel()
         probeScope.cancel()
+        frameRateMatcher.restore()
         resetSurfaceFrameRate(currentSurface)
         lastAppliedFps = 0f
         currentSurface = null
@@ -987,7 +993,7 @@ class MpvEngine(
                     "first_frame",
                     "engine=MPV ttff=${ttffMs}ms title=${cleanTitle(request.title).take(40)}"
                 )
-                _state.update { it.copy(isBuffering = false, errorMessage = null) }
+                _state.update { it.copy(isBuffering = frameRateHold, errorMessage = null) }
                 // Apply any seek queued while MPV was initializing (e.g. voice scene jump),
                 // otherwise run the 1-shot resume safety net if the container ignored `start`.
                 if (released || !isInitialized) return
@@ -1093,7 +1099,13 @@ class MpvEngine(
                     _state.update { it.copy(positionSec = value) }
                 }
             }
-            "duration" -> _state.update { it.copy(durationSec = value) }
+            "duration" -> {
+                _state.update { it.copy(durationSec = value) }
+                // Policy needs the runtime; if the frame rate was evaluated before it was known, re-evaluate once.
+                if (value > 0.0 && detectedFrameRate > 0f && !lastApplyHadDuration) {
+                    mainScope.launch { lastAppliedFps = 0f; applyCinemaFrameRate(detectedFrameRate) }
+                }
+            }
             "demuxer-cache-duration" -> _state.update { it.copy(bufferedAheadSec = value.coerceAtLeast(0.0)) }
             "container-fps" -> {
                 val normalized = normalizeCinemaFrameRate(value.toFloat())
@@ -1116,7 +1128,7 @@ class MpvEngine(
                 _state.update { if (it.hasEnded) it.copy(hasEnded = false) else it }
             }
             "pause" -> _state.update { it.copy(isPaused = value) }
-            "paused-for-cache" -> _state.update { it.copy(isBuffering = value) }
+            "paused-for-cache" -> _state.update { it.copy(isBuffering = value || frameRateHold) }
         }
     }
 
@@ -1149,9 +1161,19 @@ class MpvEngine(
     private fun applyCinemaFrameRate(fps: Float) {
         if (!prefs.autoFrameRateMatch) return
         if (kotlin.math.abs(fps - lastAppliedFps) < 0.005f) return
-        val surface = currentSurface ?: return
+        if (currentSurface == null) return
         lastAppliedFps = fps
-        applySurfaceFrameRate(surface, fps)
+        val durMs = (_state.value.durationSec * 1000.0).toLong().coerceAtLeast(0L)
+        lastApplyHadDuration = durMs > 0L
+        frameRateMatcher.apply(fps, ContentHdrType.SDR, durMs, dvPlayedAsHdr10Base = false)
+    }
+
+    /** Loading screen + mute while an app-driven display mode switch is in flight (<= 3 s). */
+    private fun onFrameRateHold(hold: Boolean) {
+        if (released || hold == frameRateHold) return
+        frameRateHold = hold
+        if (isInitialized) runCatching { MPVLib.setPropertyBoolean("mute", hold) }
+        _state.update { if (hold) it.copy(isBuffering = true) else it.copy(isBuffering = false) }
     }
 
     private fun updateHdrBadge() {

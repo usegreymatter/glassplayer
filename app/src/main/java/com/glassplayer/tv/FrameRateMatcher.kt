@@ -1,0 +1,132 @@
+package com.glassplayer.tv
+
+import android.content.Context
+import android.hardware.display.DisplayManager
+import android.os.Build
+import android.os.Handler
+import android.os.Looper
+import android.os.SystemClock
+import android.util.Log
+import android.view.Display
+import android.view.Surface
+import com.glassplayer.tv.hub.data.TvProfile
+
+/** Real display/surface side effects for [DisplayModeSwitcher]. Main-thread only. */
+internal class AndroidDisplayModeHost(
+    context: Context,
+    private val surfaceProvider: () -> Surface?
+) : DisplayModeHost {
+    private val dm = context.applicationContext.getSystemService(Context.DISPLAY_SERVICE) as? DisplayManager
+    private val handler = Handler(Looper.getMainLooper())
+
+    private fun display(): Display? = dm?.getDisplay(Display.DEFAULT_DISPLAY)
+
+    override val displayKey: String
+        get() = display()?.let { "${it.displayId}_${it.name}" } ?: "default"
+
+    override fun currentRateMatches(fps: Float): Boolean {
+        val hz = display()?.mode?.refreshRate ?: return false
+        return FrameRatePolicyRules.hasMatchingRate(fps, listOf(hz))
+    }
+
+    override fun requestAlwaysSwitch(fps: Float) {
+        val surface = surfaceProvider()?.takeIf { it.isValid } ?: return
+        runCatching {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                surface.setFrameRate(fps, Surface.FRAME_RATE_COMPATIBILITY_FIXED_SOURCE, Surface.CHANGE_FRAME_RATE_ALWAYS)
+            } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                surface.setFrameRate(fps, Surface.FRAME_RATE_COMPATIBILITY_FIXED_SOURCE)
+            }
+        }
+    }
+
+    override fun restoreDefault() {
+        val surface = surfaceProvider()?.takeIf { it.isValid } ?: return
+        runCatching {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                surface.setFrameRate(0f, Surface.FRAME_RATE_COMPATIBILITY_DEFAULT, Surface.CHANGE_FRAME_RATE_ALWAYS)
+            } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                surface.setFrameRate(0f, Surface.FRAME_RATE_COMPATIBILITY_DEFAULT)
+            }
+        }
+    }
+
+    override fun listenForDisplayChange(onChanged: () -> Unit): () -> Unit {
+        val manager = dm ?: return {}
+        val listener = object : DisplayManager.DisplayListener {
+            override fun onDisplayAdded(displayId: Int) = Unit
+            override fun onDisplayRemoved(displayId: Int) = Unit
+            override fun onDisplayChanged(displayId: Int) {
+                if (displayId == Display.DEFAULT_DISPLAY) onChanged()
+            }
+        }
+        manager.registerDisplayListener(listener, handler)
+        return { manager.unregisterDisplayListener(listener) }
+    }
+}
+
+internal class HandlerSwitchScheduler(private val handler: Handler = Handler(Looper.getMainLooper())) : SwitchScheduler {
+    override fun schedule(delayMs: Long, task: () -> Unit): () -> Unit {
+        val r = Runnable { task() }
+        handler.postDelayed(r, delayMs)
+        return { handler.removeCallbacks(r) }
+    }
+}
+
+/**
+ * Engine-facing entry point shared by Media3Engine and MpvEngine: evaluates [frameRatePolicy] and
+ * either hints seamlessly, skips, or runs an app-driven switch while [onHold] keeps the loading screen up.
+ * Main-thread only.
+ */
+internal class FrameRateMatcher(
+    private val context: Context,
+    private val prefs: PlayerPrefs,
+    surfaceProvider: () -> Surface?,
+    private val onHold: (Boolean) -> Unit
+) {
+    private val surfaceOf = surfaceProvider
+    private val switcher = DisplayModeSwitcher(
+        AndroidDisplayModeHost(context, surfaceProvider),
+        SwitchClock { SystemClock.elapsedRealtime() },
+        HandlerSwitchScheduler(),
+        prefs.displaySwitchTimes
+    )
+    private var token = 0
+
+    fun apply(rawFps: Float, hdrType: ContentHdrType, durationMs: Long, dvPlayedAsHdr10Base: Boolean) {
+        val fps = normalizeCinemaFrameRate(rawFps) ?: return
+        val surface = surfaceOf() ?: return
+        val policy = frameRatePolicy(
+            FrameRateContent(fps, hdrType, durationMs, dvPlayedAsHdr10Base),
+            TvProfile.current(context),
+            prefs.frameRateMode
+        )
+        when (policy) {
+            FrameRatePolicy.OFF -> Unit
+            FrameRatePolicy.SEAMLESS_ONLY -> applySurfaceFrameRate(surface, fps)
+            FrameRatePolicy.ALWAYS ->
+                if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) {
+                    applySurfaceFrameRate(surface, fps)
+                } else {
+                    val mine = ++token
+                    switcher.switchTo(
+                        fps,
+                        onWait = { if (mine == token) onHold(true) },
+                        onDone = { outcome ->
+                            Log.i(TAG, "frame-rate switch fps=$fps -> $outcome")
+                            if (mine == token) onHold(false)
+                        }
+                    )
+                }
+        }
+    }
+
+    /** Playback stop/release/surface loss: abandon any wait and restore the display's own mode. */
+    fun restore() {
+        token++
+        switcher.restore()
+        onHold(false)
+    }
+
+    private companion object { const val TAG = "FrameRateMatcher" }
+}

@@ -156,6 +156,11 @@ class Media3Engine(
     private var attachedSurface: Surface? = null
     private var detectedFrameRate: Float = 0f
     private var lastAppliedFrameRate: Float = 0f
+    private var frameRateHdr: Pair<ContentHdrType, Boolean> = ContentHdrType.SDR to false
+    private var frameRateHold = false
+    private var preHoldVolume = -1f
+    // G1: policy-driven display mode matching; holds the loading screen (and mutes) during an ALWAYS switch.
+    private val frameRateMatcher = FrameRateMatcher(context, prefs, { attachedSurface }, ::onFrameRateHold)
     @Volatile private var subtitleDelayUs = Math.round(startHandoff.subDelaySec * 1_000_000)
     private var httpFilename: String? = null
     private var probedTitle: String? = null
@@ -322,7 +327,7 @@ class Media3Engine(
                     }
                 }
                 Player.STATE_READY -> {
-                    _state.update { it.copy(isBuffering = false, hasEnded = false, errorMessage = null, errorCode = null) }
+                    _state.update { it.copy(isBuffering = frameRateHold, hasEnded = false, errorMessage = null, errorCode = null) }
                     if (!firstReady) {
                         firstReady = true
                         val ttffMs = (SystemClock.elapsedRealtime() - engineCreatedElapsedMs).coerceAtLeast(0L)
@@ -359,13 +364,15 @@ class Media3Engine(
             if (checkUnsupportedMedia(tracks)) return
             selectPendingExternalSubtitleIfPresent(tracks)
             rebuildTracks(tracks)
-            val videoFps = tracks.groups
+            val videoFormat = tracks.groups
                 .firstOrNull { it.type == C.TRACK_TYPE_VIDEO && it.isSelected }
                 ?.let { group ->
                     (0 until group.length)
                         .firstOrNull { group.isTrackSelected(it) }
-                        ?.let { group.getTrackFormat(it).frameRate }
+                        ?.let { group.getTrackFormat(it) }
                 }
+            videoFormat?.let { frameRateHdr = frameRateHdrOf(context, it) }
+            val videoFps = videoFormat?.frameRate
             if (videoFps != null && videoFps > 0f) {
                 updateVideoFrameRate(videoFps)
             }
@@ -449,6 +456,7 @@ class Media3Engine(
                 "video_format",
                 "engine=Media3 ${format.width}x${format.height} hdr=${hdr.ifBlank { "SDR" }} codec=${videoCodecLabel(format)} fps=${"%.2f".format(format.frameRate)}"
             )
+            frameRateHdr = frameRateHdrOf(context, format)
             if (format.frameRate > 0f) {
                 updateVideoFrameRate(format.frameRate)
             }
@@ -745,7 +753,27 @@ class Media3Engine(
         val surface = attachedSurface
         if (surface != null && kotlin.math.abs(normalized - lastAppliedFrameRate) >= 0.005f) {
             lastAppliedFrameRate = normalized
-            applySurfaceFrameRate(surface, normalized)
+            applyFrameRateMatch(normalized)
+        }
+    }
+
+    private fun applyFrameRateMatch(fps: Float) {
+        val durMs = player.duration.takeIf { it != C.TIME_UNSET && it > 0L } ?: 0L
+        frameRateMatcher.apply(fps, frameRateHdr.first, durMs, frameRateHdr.second)
+    }
+
+    /** Loading screen + silence while an app-driven display mode switch is in flight (<= 3 s). */
+    private fun onFrameRateHold(hold: Boolean) {
+        if (released || hold == frameRateHold) return
+        frameRateHold = hold
+        if (hold) {
+            preHoldVolume = player.volume
+            player.volume = 0f
+            _state.update { it.copy(isBuffering = true) }
+        } else {
+            if (preHoldVolume >= 0f) player.volume = preHoldVolume
+            preHoldVolume = -1f
+            if (player.playbackState == Player.STATE_READY) _state.update { it.copy(isBuffering = false) }
         }
     }
 
@@ -755,12 +783,13 @@ class Media3Engine(
         player.setVideoSurface(surface)
         if (prefs.autoFrameRateMatch && detectedFrameRate > 0f) {
             lastAppliedFrameRate = detectedFrameRate
-            applySurfaceFrameRate(surface, detectedFrameRate)
+            applyFrameRateMatch(detectedFrameRate)
         }
     }
 
     override fun detachSurface() {
         if (released) return
+        frameRateMatcher.restore()
         resetSurfaceFrameRate(attachedSurface)
         attachedSurface = null
         lastAppliedFrameRate = 0f
@@ -1004,6 +1033,7 @@ class Media3Engine(
 
     override fun release() {
         if (released) return
+        frameRateMatcher.restore()
         released = true
         resetSurfaceFrameRate(attachedSurface)
         attachedSurface = null

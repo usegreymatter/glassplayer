@@ -23,6 +23,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.glassplayer.tv.MatchFrameRateMode
 import com.glassplayer.tv.PlayerPrefs
 import com.glassplayer.tv.hub.data.AppUpdateInfo
 import com.glassplayer.tv.hub.data.CinemaClarity
@@ -107,7 +108,7 @@ internal fun PlaybackAppPane(
     LaunchedEffect(playerPrefs, skipListUpdateTick) {
         familySkipListUrl = playerPrefs.familySkipListUrl
     }
-    var autoFrameRateMatch by remember(playerPrefs) { mutableStateOf(playerPrefs.autoFrameRateMatch) }
+    var frameRateMode by remember(playerPrefs) { mutableStateOf(playerPrefs.frameRateMode) }
     var tvSafeAreaDp by remember(playerPrefs) { mutableStateOf(playerPrefs.tvSafeAreaDp) }
 
     LazyColumn(
@@ -381,25 +382,41 @@ internal fun PlaybackAppPane(
             val activeMarginLabel = TV_SAFE_MARGIN_OPTIONS.firstOrNull { it.first == tvSafeAreaDp }?.second ?: "Off"
             SettingsRowSection(
                 title = "Cinema Display",
-                subtitle = "Keep movies smooth at 24Hz cinema cadence and prevent TV edges from clipping subtitles or menus."
+                subtitle = "Match Frame Rate: Movies switches the TV to the film's cadence for features (20+ min); Seamless only never blanks the screen. Also prevents TV edges from clipping subtitles or menus."
             ) {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    HubGlassPill(
-                        label = if (autoFrameRateMatch) {
-                            "Match 24Hz Cinema Frame Rate: On"
-                        } else {
-                            "Match 24Hz Cinema Frame Rate: Off"
-                        },
-                        icon = Icons.Rounded.Movie,
-                        selected = autoFrameRateMatch,
-                        accentBorder = if (autoFrameRateMatch) successColor.copy(alpha = 0.7f) else null,
-                        onClick = {
-                            val next = !autoFrameRateMatch
-                            autoFrameRateMatch = next
-                            playerPrefs.autoFrameRateMatch = next
-                        },
-                        modifier = Modifier.focusProperties { left = leftSidebarFocus }
+                    Text(
+                        text = "Match Frame Rate · ${frameRateMode.label}",
+                        color = palette.textMuted,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Medium
                     )
+
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        MatchFrameRateMode.entries.forEachIndexed { idx, mode ->
+                            val isSelected = frameRateMode == mode
+                            HubGlassPill(
+                                label = mode.label,
+                                icon = Icons.Rounded.Movie,
+                                selected = isSelected,
+                                primary = isSelected,
+                                onClick = {
+                                    frameRateMode = mode
+                                    playerPrefs.frameRateMode = mode
+                                },
+                                horizontalPadding = 14.dp,
+                                verticalPadding = 8.dp,
+                                modifier = if (idx == 0) {
+                                    Modifier.focusProperties { left = leftSidebarFocus }
+                                } else {
+                                    Modifier
+                                }
+                            )
+                        }
+                    }
 
                     Text(
                         text = "TV Edge Safe Margin · $activeMarginLabel",
