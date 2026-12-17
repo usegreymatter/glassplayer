@@ -25,7 +25,9 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.glassplayer.tv.HdrSwitchOwner
 import com.glassplayer.tv.MatchFrameRateMode
+import com.glassplayer.tv.currentDisplayKey
 import com.glassplayer.tv.PlayerPrefs
 import com.glassplayer.tv.hub.data.AppUpdateInfo
 import com.glassplayer.tv.hub.data.CinemaClarity
@@ -112,6 +114,8 @@ internal fun PlaybackAppPane(
     }
     var frameRateMode by remember(playerPrefs) { mutableStateOf(playerPrefs.frameRateMode) }
     var tvSafeAreaDp by remember(playerPrefs) { mutableStateOf(playerPrefs.tvSafeAreaDp) }
+    val displayKey = remember(context) { currentDisplayKey(context) }
+    var hdrOwner by remember(playerPrefs) { mutableStateOf(playerPrefs.hdrSwitchPrefs.getHdrSwitchOwner(displayKey)) }
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
@@ -424,6 +428,39 @@ internal fun PlaybackAppPane(
                                 onClick = {
                                     frameRateMode = mode
                                     playerPrefs.frameRateMode = mode
+                                },
+                                horizontalPadding = 14.dp,
+                                verticalPadding = 8.dp,
+                                modifier = if (idx == 0) {
+                                    Modifier.focusProperties { left = leftSidebarFocus }
+                                } else {
+                                    Modifier
+                                }
+                            )
+                        }
+                    }
+
+                    Text(
+                        text = "Smooth film motion for HDR on this TV · ${hdrOwner.label}",
+                        color = palette.textMuted,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Medium
+                    )
+
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        HdrSwitchOwner.entries.forEachIndexed { idx, owner ->
+                            val isSelected = hdrOwner == owner
+                            HubGlassPill(
+                                label = owner.label,
+                                icon = Icons.Rounded.Movie,
+                                selected = isSelected,
+                                primary = isSelected,
+                                onClick = {
+                                    hdrOwner = owner
+                                    playerPrefs.hdrSwitchPrefs.setHdrSwitchOwner(displayKey, owner)
                                 },
                                 horizontalPadding = 14.dp,
                                 verticalPadding = 8.dp,

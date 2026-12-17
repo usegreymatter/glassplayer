@@ -841,7 +841,8 @@ class Media3Engine(
             signals = signals.copy(
                 containerTransfer = c.containerTransfer,
                 bitstreamTransfer = c.bitstreamTransfer,
-                nativeDv = c.nativeDv
+                nativeDv = c.nativeDv,
+                lumaBitDepth = c.lumaBitDepth
             )
         }
         if (informative || isFinal) formatEvidenceReady = true

@@ -131,6 +131,9 @@ class PlayerPrefs(context: Context) {
     /** Measured per-display mode-switch times (keyed by display id/name). */
     val displaySwitchTimes: SwitchTimeStore get() = frameRatePrefs
 
+    /** Per-display HDR switch proof + owner tri-state (same display key as [displaySwitchTimes]). */
+    val hdrSwitchPrefs: FrameRatePrefs get() = frameRatePrefs
+
     /** Any frame-rate hinting at all (false only when Match Frame Rate is Off). */
     val autoFrameRateMatch: Boolean get() = frameRateMode != MatchFrameRateMode.OFF
 

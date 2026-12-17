@@ -11,6 +11,13 @@ import android.view.Display
 import android.view.Surface
 import com.glassplayer.tv.hub.data.TvProfile
 
+private fun currentDisplayKey(dm: DisplayManager?): String =
+    dm?.getDisplay(Display.DEFAULT_DISPLAY)?.let { "${it.displayId}_${it.name}" } ?: "default"
+
+/** Display identity shared by switch times and the HDR switch proof (also used by Settings). */
+fun currentDisplayKey(context: Context): String =
+    currentDisplayKey(context.applicationContext.getSystemService(Context.DISPLAY_SERVICE) as? DisplayManager)
+
 /** Real display/surface side effects for [DisplayModeSwitcher]. Main-thread only. */
 internal class AndroidDisplayModeHost(
     context: Context,
@@ -22,7 +29,7 @@ internal class AndroidDisplayModeHost(
     private fun display(): Display? = dm?.getDisplay(Display.DEFAULT_DISPLAY)
 
     override val displayKey: String
-        get() = display()?.let { "${it.displayId}_${it.name}" } ?: "default"
+        get() = currentDisplayKey(dm)
 
     override fun currentRateMatches(fps: Float): Boolean {
         val hz = display()?.mode?.refreshRate ?: return false
@@ -93,6 +100,11 @@ internal class FrameRateMatcher(
         prefs.displaySwitchTimes
     )
     private var token = 0
+    private val displayKey get() = currentDisplayKey(context)
+    private val proof = HdrSwitchProofTracker(
+        SwitchClock { SystemClock.elapsedRealtime() },
+        HandlerSwitchScheduler()
+    ) { prefs.hdrSwitchPrefs.learnHdrSwitchProven(displayKey) }
 
     fun apply(
         rawFps: Float,
@@ -104,8 +116,12 @@ internal class FrameRateMatcher(
         val fps = normalizeCinemaFrameRate(rawFps) ?: return null
         val surface = surfaceOf() ?: return null
         val tv = TvProfile.current(context)
-        val decision = frameRateDecision(FrameRateContent(fps, evidence, durationMs, hdrTag), tv, prefs.frameRateMode, override)
+        val decision = frameRateDecision(
+            FrameRateContent(fps, evidence, durationMs, hdrTag), tv, prefs.frameRateMode, override,
+            prefs.hdrSwitchPrefs.isHdrSwitchProven(displayKey)
+        )
         val policy = decision.policy
+        proof.onOverrideChanged(override)
         // A later evaluation that is no longer ALWAYS must not leave an earlier switch's hold up.
         if (policy != FrameRatePolicy.ALWAYS) {
             token++
@@ -127,7 +143,10 @@ internal class FrameRateMatcher(
                         onWait = { if (mine == token) onHold(true) },
                         onDone = { outcome ->
                             Log.i(TAG, "frame-rate switch fps=$fps target=$target -> $outcome")
-                            if (mine == token) onHold(false)
+                            if (mine == token) {
+                                onHold(false)
+                                proof.onOutcome(outcome, evidence == ContentHdrEvidence.PQ_NO_HDR10PLUS_EVIDENCE_POSSIBLE, override)
+                            }
                         }
                     )
                 }
@@ -139,6 +158,7 @@ internal class FrameRateMatcher(
     /** Playback stop/release/surface loss: abandon any wait and restore the display's own mode. */
     fun restore(): Boolean {
         token++
+        proof.cancel()
         val restored = switcher.restore()
         onHold(false)
         return restored
@@ -166,9 +186,12 @@ internal class FrameRateMatcher(
         next: TitleFrameRateOverride
     ) {
         val fps = normalizeCinemaFrameRate(rawFps)
+        proof.onOverrideChanged(next)
         val stillAlways = oldPolicy == FrameRatePolicy.ALWAYS && fps != null &&
-            frameRateDecision(FrameRateContent(fps, evidence, durationMs, hdrTag), TvProfile.current(context), prefs.frameRateMode, next)
-                .policy == FrameRatePolicy.ALWAYS
+            frameRateDecision(
+                FrameRateContent(fps, evidence, durationMs, hdrTag), TvProfile.current(context), prefs.frameRateMode, next,
+                prefs.hdrSwitchPrefs.isHdrSwitchProven(displayKey)
+            ).policy == FrameRatePolicy.ALWAYS
         if (!stillAlways) restoreAndReset(surface)
     }
 

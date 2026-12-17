@@ -58,6 +58,22 @@ class EvidenceLatticePropertyTest {
     }
 
     @Test
+    fun eightBitLumaIsSdrOnlyWhenNoTransferSignalExistsAnywhere_fullCartesianProduct() {
+        for (c in Transfer.entries) for (b in Transfer.entries) for (d in Transfer.entries) for (plus in listOf(false, true)) for (bits in listOf(null, 8, 10, 12)) {
+            val s = EvidenceSignals(c, b, d, plus, nativeDv = false, lumaBitDepth = bits)
+            val bare = EvidenceSignals(c, b, d, plus, nativeDv = false)
+            val unset = listOf(c, b, d).all { it == Transfer.ABSENT || it == Transfer.UNSPECIFIED }
+            if (bits == 8 && unset && !plus) {
+                assertEquals("$s", ContentHdrEvidence.SDR_CONFIRMED, evidenceOf(s))
+                assertEquals("$s", FrameRatePolicy.ALWAYS, policyOf(s))
+            } else {
+                // bit depth never changes any other verdict (explicit PQ/HLG/SDR/HDR10+ win; unknown or >8 stays as before)
+                assertEquals("$s", evidenceOf(bare), evidenceOf(s))
+            }
+        }
+    }
+
+    @Test
     fun nativeDvWinsOverEveryOtherSignal() {
         for (c in Transfer.entries) for (b in Transfer.entries) for (d in Transfer.entries) {
             assertEquals(ContentHdrEvidence.DV, evidenceOf(EvidenceSignals(c, b, d, true, nativeDv = true)))

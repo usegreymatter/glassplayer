@@ -55,6 +55,24 @@ class EvidenceScenarioTest {
     }
 
     @Test
+    fun sugahEightBitColorInfoWithEverythingUnsetIsSdrAndGets23976() {
+        // space/range/transfer unset (NO_VALUE), 8-bit luma/chroma: transfer reads UNSPECIFIED, bit depth is the only fact.
+        val s = EvidenceSignals(
+            containerTransfer = transferOfMedia3(androidx.media3.common.Format.NO_VALUE),
+            lumaBitDepth = 8
+        )
+        assertEquals(Transfer.UNSPECIFIED, s.containerTransfer)
+        assertEquals(ContentHdrEvidence.SDR_CONFIRMED, evidenceOf(s))
+        val d = frameRateDecision(
+            FrameRateContent(23.976f, evidenceOf(s), 150L * 60_000L), display.copy(refreshRatesHz = listOf(23.976f, 24f, 25f, 29.97f, 30f, 50f, 59.94f, 60f)),
+            MatchFrameRateMode.MOVIES
+        )
+        assertEquals(FrameRatePolicy.ALWAYS, d.policy)
+        // unknown depth stays UNKNOWN
+        assertEquals(ContentHdrEvidence.UNKNOWN, evidenceOf(s.copy(lumaBitDepth = null)))
+    }
+
+    @Test
     fun bt709PrimariesWithUnspecifiedTransferIsUnknown() {
         val t = spsTransfer(2, primaries = 1)
         assertEquals(Transfer.UNSPECIFIED, t)

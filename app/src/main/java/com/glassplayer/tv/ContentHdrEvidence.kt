@@ -47,7 +47,9 @@ data class EvidenceSignals(
     val bitstreamTransfer: Transfer = Transfer.ABSENT,
     val decoderTransfer: Transfer = Transfer.ABSENT,
     val decoderHdr10Plus: Boolean = false,
-    val nativeDv: Boolean = false
+    val nativeDv: Boolean = false,
+    /** Container luma bit depth (Media3 ColorInfo.lumaBitdepth; NO_VALUE -> null). 8 with no transfer anywhere = SDR. */
+    val lumaBitDepth: Int? = null
 )
 
 /**
@@ -55,6 +57,7 @@ data class EvidenceSignals(
  * - native DV -> DV; a decoder-reported HDR10+ info flag wins over everything else.
  * - Decoder output is never positive evidence for SDR (codecs default "unspecified" to SDR_VIDEO); it may only add PQ/HLG.
  * - SDR_CONFIRMED needs an explicit SDR from the container or the SPS VUI and no PQ/HLG anywhere; conflicts -> UNKNOWN.
+ * - 8-bit luma is SDR_CONFIRMED only when all three transfers (container, bitstream, decoder) are ABSENT/UNSPECIFIED.
  * - Any PQ is "HDR10+ possible"; unspecified / absent everywhere = UNKNOWN.
  */
 fun evidenceOf(s: EvidenceSignals): ContentHdrEvidence {
@@ -69,6 +72,8 @@ fun evidenceOf(s: EvidenceSignals): ContentHdrEvidence {
         pq -> ContentHdrEvidence.PQ_NO_HDR10PLUS_EVIDENCE_POSSIBLE
         hlg -> ContentHdrEvidence.HLG
         sdr -> ContentHdrEvidence.SDR_CONFIRMED
+        // Transfer unset everywhere: only an 8-bit stream is positively SDR (HDR needs >= 10 bit). Unknown/>8 stays UNKNOWN.
+        s.lumaBitDepth == 8 && all.all { it == Transfer.ABSENT || it == Transfer.UNSPECIFIED } -> ContentHdrEvidence.SDR_CONFIRMED
         else -> ContentHdrEvidence.UNKNOWN
     }
 }

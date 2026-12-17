@@ -29,6 +29,7 @@ internal fun containerSignalsOf(context: Context, format: Format): EvidenceSigna
     } else null
     return EvidenceSignals(
         containerTransfer = transferOfMedia3(format.colorInfo?.colorTransfer),
-        bitstreamTransfer = transferOfSpsCode(spsCode)
+        bitstreamTransfer = transferOfSpsCode(spsCode),
+        lumaBitDepth = format.colorInfo?.lumaBitdepth?.takeIf { it != Format.NO_VALUE && it > 0 }
     )
 }

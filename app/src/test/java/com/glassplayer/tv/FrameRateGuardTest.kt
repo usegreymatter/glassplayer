@@ -176,7 +176,7 @@ class FrameRateGuardTest {
         assertEquals("TV 60 Hz (HDR10+ — kept steady)", hud(23.976f, 60f, decide(PQ_HDR10PLUS_PRESENT, display)))
         assertEquals("TV 60 Hz (HDR10+ — kept steady)", hud(23.976f, 60f, decide(SDR_CONFIRMED, display, tag = ContentHdrTag.HDR10_PLUS)))
         assertEquals("TV 60 Hz (colour unknown — kept steady)", hud(23.976f, 60f, decide(UNKNOWN, display)))
-        assertEquals("TV 60 Hz (HDR10+ not ruled out — kept steady)", hud(23.976f, 60f, decide(PQ_NO_HDR10PLUS_EVIDENCE_POSSIBLE, display)))
+        assertEquals("TV 60 Hz (HDR: set Match frame rate On once)", hud(23.976f, 60f, decide(PQ_NO_HDR10PLUS_EVIDENCE_POSSIBLE, display)))
         assertEquals("TV 60 Hz (Dolby Vision — kept steady)", hud(23.976f, 60f, decide(DV, display)))
     }
 
