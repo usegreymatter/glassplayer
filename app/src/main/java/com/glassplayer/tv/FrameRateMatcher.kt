@@ -98,12 +98,13 @@ internal class FrameRateMatcher(
         rawFps: Float,
         evidence: ContentHdrEvidence,
         durationMs: Long,
-        hdrTag: ContentHdrTag = ContentHdrTag.UNKNOWN
+        hdrTag: ContentHdrTag = ContentHdrTag.UNKNOWN,
+        override: TitleFrameRateOverride = TitleFrameRateOverride.AUTO
     ): FrameRateDecision? {
         val fps = normalizeCinemaFrameRate(rawFps) ?: return null
         val surface = surfaceOf() ?: return null
         val tv = TvProfile.current(context)
-        val decision = frameRateDecision(FrameRateContent(fps, evidence, durationMs, hdrTag), tv, prefs.frameRateMode)
+        val decision = frameRateDecision(FrameRateContent(fps, evidence, durationMs, hdrTag), tv, prefs.frameRateMode, override)
         val policy = decision.policy
         // A later evaluation that is no longer ALWAYS must not leave an earlier switch's hold up.
         if (policy != FrameRatePolicy.ALWAYS) {

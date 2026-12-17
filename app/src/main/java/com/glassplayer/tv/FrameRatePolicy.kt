@@ -85,12 +85,31 @@ object FrameRatePolicyRules {
     }
 }
 
-/** One policy verdict plus what it was based on (drives the HUD line). [hdrBlocked]: the HDR10+ guard, not the display, decided. */
+/** Owner's per-title "Match frame rate" choice (persisted per title). Unknown key = [AUTO]. */
+enum class TitleFrameRateOverride(val key: String, val label: String) {
+    AUTO("auto", "Auto"),
+    ON("on", "On · $TITLE_FRAME_RATE_ON_NOTE"),
+    OFF("off", "Off");
+
+    fun next(): TitleFrameRateOverride = entries[(ordinal + 1) % entries.size]
+
+    companion object {
+        fun fromKey(key: String?): TitleFrameRateOverride = entries.firstOrNull { it.key == key } ?: AUTO
+    }
+}
+
+const val TITLE_FRAME_RATE_ON_NOTE = "May blank the screen for a second on some TVs"
+
+/**
+ * One policy verdict plus what it was based on (drives the HUD line). [hdrBlocked]: the HDR10+ guard, not the display, decided.
+ * [manual]: the owner's per-title On/Off decided.
+ */
 data class FrameRateDecision(
     val policy: FrameRatePolicy,
     val evidence: ContentHdrEvidence,
     val tagged: Boolean,
-    val hdrBlocked: Boolean
+    val hdrBlocked: Boolean,
+    val manual: Boolean = false
 )
 
 /**
@@ -98,25 +117,39 @@ data class FrameRateDecision(
  *
  * INVARIANT: ALWAYS needs positive evidence that the content is not HDR10+ on an HDR10+-capable display
  * (HDR10+ renegotiation flashes black on Samsung); unknown = SEAMLESS_ONLY.
+ * - Title [override] OFF -> OFF; ON -> ALWAYS when the display has a matching rate (no evidence/tag/duration/pref
+ *   checks: the owner decided), else SEAMLESS_ONLY; AUTO -> the rules below.
  * - OFF pref -> OFF; SEAMLESS_ONLY pref -> SEAMLESS_ONLY.
  * - MOVIES: hub tag HDR10_PLUS -> SEAMLESS_ONLY (a tag only blocks, never lifts). Then by [ContentHdrEvidence]:
- *   SDR_CONFIRMED / HLG / PQ_HDR10PLUS_ABSENT -> eligible; PQ_HDR10PLUS_PRESENT and unscanned PQ -> eligible only
- *   when the display does NOT report HDR10+; native DV / UNKNOWN -> SEAMLESS_ONLY. Eligible content gets ALWAYS with
+ *   SDR_CONFIRMED / HLG -> eligible; PQ_HDR10PLUS_PRESENT and PQ -> eligible only when the display does NOT
+ *   report HDR10+; native DV / UNKNOWN -> SEAMLESS_ONLY. Eligible content gets ALWAYS with
  *   duration >= 20 min and a usable display mode (exact/integer-multiple, or the NTSC/integer partner), otherwise SEAMLESS_ONLY.
  */
 fun frameRateDecision(
     content: FrameRateContent,
     tvProfile: TvProfile,
-    prefs: MatchFrameRateMode
+    prefs: MatchFrameRateMode,
+    override: TitleFrameRateOverride = TitleFrameRateOverride.AUTO
 ): FrameRateDecision {
     val tagged = content.hdrTag == ContentHdrTag.HDR10_PLUS
+    when (override) {
+        TitleFrameRateOverride.OFF -> return FrameRateDecision(FrameRatePolicy.OFF, content.evidence, tagged, false, manual = true)
+        TitleFrameRateOverride.ON -> {
+            val on = FrameRatePolicyRules.hasMatchingRate(content.fps, tvProfile.refreshRatesHz)
+            return FrameRateDecision(
+                if (on) FrameRatePolicy.ALWAYS else FrameRatePolicy.SEAMLESS_ONLY,
+                content.evidence, tagged, false, manual = true
+            )
+        }
+        TitleFrameRateOverride.AUTO -> Unit
+    }
     when (prefs) {
         MatchFrameRateMode.OFF -> return FrameRateDecision(FrameRatePolicy.OFF, content.evidence, tagged, false)
         MatchFrameRateMode.SEAMLESS_ONLY -> return FrameRateDecision(FrameRatePolicy.SEAMLESS_ONLY, content.evidence, tagged, false)
         MatchFrameRateMode.MOVIES -> Unit
     }
     val eligible = !tagged && when (content.evidence) {
-        ContentHdrEvidence.SDR_CONFIRMED, ContentHdrEvidence.HLG, ContentHdrEvidence.PQ_HDR10PLUS_ABSENT -> true
+        ContentHdrEvidence.SDR_CONFIRMED, ContentHdrEvidence.HLG -> true
         ContentHdrEvidence.PQ_NO_HDR10PLUS_EVIDENCE_POSSIBLE, ContentHdrEvidence.PQ_HDR10PLUS_PRESENT -> !tvProfile.supportsHdr10Plus
         ContentHdrEvidence.DV, ContentHdrEvidence.UNKNOWN -> false
     }

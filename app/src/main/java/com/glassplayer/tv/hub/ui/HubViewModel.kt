@@ -39,6 +39,7 @@ data class HubPlaybackSession(
     val rankedCandidates: List<RankedStream> = emptyList(),
     val initialPlaybackSpeed: Double = 1.0,
     val initialSubDelaySec: Double = 0.0,
+    val initialFrameRateOverride: com.glassplayer.tv.TitleFrameRateOverride = com.glassplayer.tv.TitleFrameRateOverride.AUTO,
     val castMembers: List<XRayCastMember> = emptyList(),
     val preferredShowAudioLang: String? = null,
     val preferredShowSubLang: String? = null,

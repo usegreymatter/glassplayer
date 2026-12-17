@@ -14,14 +14,11 @@ enum class ContentHdrEvidence {
     /** Dolby Vision decoded natively (display sees DV). */
     DV,
 
-    /** PQ transfer (HDR10, or DV via its HDR10 base) that has NOT been fully bitstream-scanned: HDR10+ is possible. */
+    /** PQ transfer (HDR10, or DV via its HDR10 base): HDR10+ cannot be ruled out statically. */
     PQ_NO_HDR10PLUS_EVIDENCE_POSSIBLE,
 
-    /** PQ and the HEVC bitstream scan (or decoder output) positively saw HDR10+ dynamic metadata. */
+    /** PQ and the decoder output format positively reported HDR10+ dynamic metadata. */
     PQ_HDR10PLUS_PRESENT,
-
-    /** PQ and the HEVC bitstream scan COMPLETED (>= [HevcStreamScanner.MIN_ACCESS_UNITS] consecutive AUs) without any HDR10+ SEI. */
-    PQ_HDR10PLUS_ABSENT,
 
     /** No explicit colour evidence. */
     UNKNOWN
@@ -41,42 +38,35 @@ enum class Transfer {
     ABSENT
 }
 
-/** HDR10+ (ST 2094-40) SEI observation. [SCANNED_NONE] says nothing else; the AU count lives in [EvidenceSignals.scanAuCount]. */
-enum class Hdr10PlusSei { SEEN, SCANNED_NONE, NOT_SCANNED }
-
-enum class ScanOutcome { COMPLETE, TIMEOUT, ERROR, SKIPPED }
-
-/** All raw inputs of the evidence verdict. */
+/**
+ * All raw inputs of the evidence verdict: container colorInfo, SPS VUI parsed once from the codec config
+ * ([bitstreamTransfer]), the decoder output format, and its HDR10+ info flag ([decoderHdr10Plus]).
+ */
 data class EvidenceSignals(
     val containerTransfer: Transfer = Transfer.ABSENT,
     val bitstreamTransfer: Transfer = Transfer.ABSENT,
     val decoderTransfer: Transfer = Transfer.ABSENT,
-    val hdr10Plus: Hdr10PlusSei = Hdr10PlusSei.NOT_SCANNED,
-    val scan: ScanOutcome = ScanOutcome.SKIPPED,
-    val scanAuCount: Int = 0,
+    val decoderHdr10Plus: Boolean = false,
     val nativeDv: Boolean = false
 )
 
 /**
  * THE only place a [ContentHdrEvidence] verdict is constructed. Total over [EvidenceSignals].
- * - native DV -> DV; an HDR10+ SEI sighting is sticky and wins over everything else.
+ * - native DV -> DV; a decoder-reported HDR10+ info flag wins over everything else.
  * - Decoder output is never positive evidence for SDR (codecs default "unspecified" to SDR_VIDEO); it may only add PQ/HLG.
- * - SDR_CONFIRMED needs an explicit SDR from the container or the bitstream and no PQ/HLG anywhere; conflicts -> UNKNOWN.
- * - PQ is ABSENT only after a COMPLETE scan of >= [HevcStreamScanner.MIN_ACCESS_UNITS] AUs that saw no SEI; otherwise "possible".
+ * - SDR_CONFIRMED needs an explicit SDR from the container or the SPS VUI and no PQ/HLG anywhere; conflicts -> UNKNOWN.
+ * - Any PQ is "HDR10+ possible"; unspecified / absent everywhere = UNKNOWN.
  */
 fun evidenceOf(s: EvidenceSignals): ContentHdrEvidence {
     if (s.nativeDv) return ContentHdrEvidence.DV
-    if (s.hdr10Plus == Hdr10PlusSei.SEEN) return ContentHdrEvidence.PQ_HDR10PLUS_PRESENT
+    if (s.decoderHdr10Plus) return ContentHdrEvidence.PQ_HDR10PLUS_PRESENT
     val all = listOf(s.containerTransfer, s.bitstreamTransfer, s.decoderTransfer)
     val pq = Transfer.PQ in all
     val hlg = Transfer.HLG in all
     val sdr = s.containerTransfer == Transfer.SDR_EXPLICIT || s.bitstreamTransfer == Transfer.SDR_EXPLICIT
     return when {
         (pq && (hlg || sdr)) || (hlg && sdr) -> ContentHdrEvidence.UNKNOWN
-        pq ->
-            if (s.scan == ScanOutcome.COMPLETE && s.hdr10Plus == Hdr10PlusSei.SCANNED_NONE &&
-                s.scanAuCount >= HevcStreamScanner.MIN_ACCESS_UNITS
-            ) ContentHdrEvidence.PQ_HDR10PLUS_ABSENT else ContentHdrEvidence.PQ_NO_HDR10PLUS_EVIDENCE_POSSIBLE
+        pq -> ContentHdrEvidence.PQ_NO_HDR10PLUS_EVIDENCE_POSSIBLE
         hlg -> ContentHdrEvidence.HLG
         sdr -> ContentHdrEvidence.SDR_CONFIRMED
         else -> ContentHdrEvidence.UNKNOWN
@@ -120,26 +110,6 @@ fun transferOfSpsCode(code: Int?): Transfer = when (code) {
     16 -> Transfer.PQ
     18 -> Transfer.HLG
     else -> Transfer.UNSPECIFIED
-}
-
-/** True for HEVC elementary streams: plain HEVC, or Dolby Vision profiles whose base layer is HEVC (dvhe/dvh1). */
-fun isHevcBitstream(sampleMimeType: String?, codecs: String?): Boolean =
-    sampleMimeType == "video/hevc" ||
-        (sampleMimeType == "video/dolby-vision" && codecs?.trim()?.lowercase()?.startsWith("dvh") == true)
-
-/**
- * Whether the bitstream scan can change the verdict: HEVC with unknown colour (it may reveal SDR/PQ), or
- * unscanned PQ on an HDR10+ display (it may reveal HDR10+ absent/present). Everything else is already settled.
- */
-fun hevcScanNeeded(
-    sampleMimeType: String?,
-    codecs: String?,
-    evidence: ContentHdrEvidence,
-    displaySupportsHdr10Plus: Boolean
-): Boolean = isHevcBitstream(sampleMimeType, codecs) && when (evidence) {
-    ContentHdrEvidence.UNKNOWN -> true
-    ContentHdrEvidence.PQ_NO_HDR10PLUS_EVIDENCE_POSSIBLE -> displaySupportsHdr10Plus
-    else -> false
 }
 
 private val MPV_SDR_GAMMAS = setOf("bt.1886", "srgb", "gamma1.8", "gamma2.0", "gamma2.2", "gamma2.4", "gamma2.6", "gamma2.8", "prophoto")

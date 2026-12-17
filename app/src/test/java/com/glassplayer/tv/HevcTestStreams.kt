@@ -3,7 +3,7 @@ package com.glassplayer.tv
 import java.io.ByteArrayOutputStream
 
 /**
- * Byte fixtures for the HEVC probe tests. No real media is needed: SPS NALs are synthesised with [BitWriter]
+ * Byte fixtures for the HEVC config probe tests. No real media is needed: SPS NALs are synthesised with [BitWriter]
  * following H.265 7.3.2.2 (profile_tier_level, ue(v) fields, st_ref_pic_set, VUI colour description), then
  * emulation-prevention bytes are inserted exactly like an encoder would.
  */
@@ -125,54 +125,10 @@ internal object HevcTestStreams {
         return escape(byteArrayOf(0x42, 0x01) + w.toBytes())
     }
 
-    /** Prefix SEI NAL (type 39) holding one message. */
-    fun sei(payloadType: Int, payload: ByteArray, before: ByteArray = ByteArray(0)): ByteArray {
-        val rbsp = ByteArrayOutputStream()
-        rbsp.write(before)
-        var t = payloadType
-        while (t >= 255) { rbsp.write(0xFF); t -= 255 }
-        rbsp.write(t)
-        var s = payload.size
-        while (s >= 255) { rbsp.write(0xFF); s -= 255 }
-        rbsp.write(s)
-        rbsp.write(payload)
-        rbsp.write(0x80)
-        return escape(byteArrayOf(0x4E, 0x01) + rbsp.toByteArray())
-    }
-
-    /** ST 2094-40 T.35 payload: B5 003C 0001 04 + version + body (contains 00 00 runs to exercise escaping). */
-    fun hdr10PlusPayload(country: Int = 0xB5, provider: Int = 0x003C, oriented: Int = 0x0001, appId: Int = 4): ByteArray =
-        byteArrayOf(
-            country.toByte(), (provider shr 8).toByte(), provider.toByte(),
-            (oriented shr 8).toByte(), oriented.toByte(), appId.toByte(), 0x01,
-            0x00, 0x00, 0x00, 0x7F, 0x00, 0x00, 0x01, 0x20, 0x10
-        )
-
-    fun hdr10PlusSei(): ByteArray = sei(4, hdr10PlusPayload())
-
-    /** An unrelated user-data-unregistered SEI (payloadType 5). */
-    fun otherSei(): ByteArray = sei(5, ByteArray(20) { it.toByte() })
-
-    /** A non-IRAP slice NAL (type 1). */
-    fun slice(size: Int = 64): ByteArray = byteArrayOf(0x02, 0x01) + ByteArray(size) { (it % 200 + 4).toByte() }
-
-    /** An IDR_W_RADL slice NAL (type 19): the IRAP that starts a scanner run. */
-    fun idr(size: Int = 64): ByteArray = byteArrayOf(0x26, 0x01) + ByteArray(size) { (it % 200 + 4).toByte() }
-
-    fun annexB(vararg nals: ByteArray, fourByte: Boolean = true): ByteArray {
+    fun annexB(vararg nals: ByteArray): ByteArray {
         val out = ByteArrayOutputStream()
         for (n in nals) {
-            if (fourByte) out.write(0)
-            out.write(0); out.write(0); out.write(1)
-            out.write(n)
-        }
-        return out.toByteArray()
-    }
-
-    fun lengthPrefixed(lengthSize: Int, vararg nals: ByteArray): ByteArray {
-        val out = ByteArrayOutputStream()
-        for (n in nals) {
-            for (k in lengthSize - 1 downTo 0) out.write((n.size shr (8 * k)) and 0xFF)
+            out.write(0); out.write(0); out.write(0); out.write(1)
             out.write(n)
         }
         return out.toByteArray()

@@ -86,8 +86,6 @@ class Media3Engine(
     companion object {
         private const val TAG = "GlassPlayerMedia3"
         private const val TRACK_ID_STRIDE = 1000
-        /** Longest the first frame-rate decision waits for the HEVC bitstream scan (same budget as a display switch). */
-        private const val HEVC_SCAN_TIMEOUT_MS = 3_000L
         private const val SCRUB_SNAP_TOLERANCE_US = 1_500_000L
         private const val MIN_BUFFER_BYTES = 48 * 1024 * 1024
         private const val LOW_RAM_MAX_BUFFER_BYTES = 64 * 1024 * 1024
@@ -158,23 +156,16 @@ class Media3Engine(
     private var attachedSurface: Surface? = null
     private var detectedFrameRate: Float = 0f
     private var lastAppliedFrameRate: Float = 0f
-    /** The latest RAW colour signals (container, bitstream scan, decoder output); no verdicts are stored here. */
+    /** The latest RAW colour signals (container, SPS VUI, decoder output); no verdicts are stored here. */
     private var signals = EvidenceSignals()
     /** HDR evidence for the frame-rate policy: always [evidenceOf] of [signals] (see [recomputeFrameRateEvidence]). */
     private var frameRateEvidence: ContentHdrEvidence = evidenceOf(signals)
     private var formatEvidenceReady = false
-    // HEVC bitstream scan (renderer input hook): the first policy decision waits for it, max HEVC_SCAN_TIMEOUT_MS.
-    private var scanStarted = false
-    private var scanPending = false
-    private var hevcScanner: HevcStreamScanner? = null
-    private var scanTimeout: Runnable? = null
-    private var videoRenderer: DvAwareVideoRenderer? = null
-    /** The policy waits for [formatEvidenceReady] AND any pending bitstream scan; there is no second decision path. */
-    private val frameRateEvidenceReady: Boolean get() = formatEvidenceReady && !scanPending
+    /** The owner's per-title "Match frame rate" choice; changing it re-applies the match immediately. */
+    private var frameRateOverride = startHandoff.frameRateOverride
     private var lastAppliedEvidence: ContentHdrEvidence? = null
     private var frameRateHold = false
     private var switchHold = false
-    private var scanHold = false
     private var appliedWithDuration = false
     private var preHoldVolume = -1f
     // G1: policy-driven display mode matching; holds the loading screen (and mutes) during an ALWAYS switch.
@@ -223,6 +214,7 @@ class Media3Engine(
             passthroughMode = prefs.passthroughMode,
             isPaused = startHandoff.isPaused,
             subDelaySec = startHandoff.subDelaySec,
+            frameRateOverride = startHandoff.frameRateOverride,
             audioDelaySec = 0.0,
             autoSkipIntro = prefs.autoSkipIntro,
             showStats = prefs.showStats,
@@ -307,7 +299,6 @@ class Media3Engine(
                         displayDv = { displaySupportsDolbyVision(context) }
                     )
                     renderer.outputEvidenceListener = { t, hdr10Plus -> mainHandler.post { onOutputSignals(t, hdr10Plus) } }
-                    videoRenderer = renderer
                     out[i] = renderer
                 }
             }
@@ -431,8 +422,6 @@ class Media3Engine(
                 }
             // Container colour info absent/unspecified is not evidence: do not latch the policy on it (decoder format follows).
             if (videoFormat != null) applyFormatSignals(containerSignalsOf(context, videoFormat), isFinal = false)
-            // Container colour is often absent / unscanned PQ: read the bitstream before the first policy decision.
-            if (videoFormat != null) maybeStartHevcScan(videoFormat)
             val videoFps = videoFormat?.frameRate
             if (videoFps != null && videoFps > 0f) {
                 updateVideoFrameRate(videoFps)
@@ -523,16 +512,10 @@ class Media3Engine(
             )
             // Decoder input format is the final container-side signal (nothing known stays UNKNOWN -> seamless-only, fail closed).
             applyFormatSignals(containerSignalsOf(context, format), isFinal = true)
-            maybeStartHevcScan(format)
             // Fall back to the rate already detected so late evidence still triggers a re-evaluation.
             val evalFps = format.frameRate.takeIf { f -> f > 0f } ?: detectedFrameRate
             if (evalFps > 0f) {
                 updateVideoFrameRate(evalFps)
-            }
-            // A scan that finished before the format evidence was ready kept the hold: decide (above), then release it.
-            if (scanHold && !scanPending) {
-                mainHandler.removeCallbacks(releaseScanHold)
-                releaseScanHold.run()
             }
             _state.update {
                 it.copy(
@@ -558,7 +541,6 @@ class Media3Engine(
             newPosition: Player.PositionInfo,
             reason: Int
         ) {
-            hevcScanner?.reset() // any discontinuity: the consecutive-AU run restarts
             if (reason == Player.DISCONTINUITY_REASON_SEEK) {
                 bitrateBaseBytes = transferredBytes.get()
                 bitrateBaseMs = maxOf(newPosition.positionMs, player.bufferedPosition)
@@ -824,9 +806,9 @@ class Media3Engine(
         val normalized = normalizeCinemaFrameRate(rawFps) ?: return
         detectedFrameRate = normalized
         _state.update { it.copy(videoFrameRate = normalized) }
-        if (!prefs.autoFrameRateMatch) return
+        if (!frameRateMatchActive()) return
         val surface = attachedSurface
-        if (!frameRateEvidenceReady) return
+        if (!formatEvidenceReady) return
         // Re-evaluate when the rate OR the evidence changed: a latched rate must not mask late evidence.
         if (surface != null && (kotlin.math.abs(normalized - lastAppliedFrameRate) >= 0.005f ||
                 frameRateEvidence != lastAppliedEvidence)
@@ -840,7 +822,7 @@ class Media3Engine(
         val durMs = player.duration.takeIf { it != C.TIME_UNSET && it > 0L } ?: 0L
         appliedWithDuration = durMs > 0L
         lastAppliedEvidence = frameRateEvidence
-        frameRateMatcher.apply(fps, frameRateEvidence, durMs, request.hdrTag)?.let { d ->
+        frameRateMatcher.apply(fps, frameRateEvidence, durMs, request.hdrTag, frameRateOverride)?.let { d ->
             _state.update { it.copy(frameRateDecision = d) }
         }
     }
@@ -855,114 +837,48 @@ class Media3Engine(
      * known ones and only mark the format evidence ready when [final] (the decoder input format).
      */
     private fun applyFormatSignals(c: EvidenceSignals, isFinal: Boolean) {
-        val informative = c.nativeDv || (c.containerTransfer != Transfer.ABSENT && c.containerTransfer != Transfer.UNSPECIFIED)
+        fun known(t: Transfer) = t != Transfer.ABSENT && t != Transfer.UNSPECIFIED
+        val informative = c.nativeDv || known(c.containerTransfer) || known(c.bitstreamTransfer)
         if (informative || (isFinal && !formatEvidenceReady)) {
-            signals = signals.copy(containerTransfer = c.containerTransfer, nativeDv = c.nativeDv)
+            signals = signals.copy(
+                containerTransfer = c.containerTransfer,
+                bitstreamTransfer = c.bitstreamTransfer,
+                nativeDv = c.nativeDv
+            )
         }
         if (informative || isFinal) formatEvidenceReady = true
         recomputeFrameRateEvidence()
     }
 
-    /** Folds a scan result into [signals]; a seen HDR10+ SEI is sticky across later results. */
-    private fun applyScanResult(r: HevcScanResult) {
-        signals = signals.copy(
-            bitstreamTransfer = r.transfer,
-            hdr10Plus = if (signals.hdr10Plus == Hdr10PlusSei.SEEN) Hdr10PlusSei.SEEN else r.hdr10Plus,
-            scan = r.outcome,
-            scanAuCount = r.auCount
-        )
-        recomputeFrameRateEvidence()
-    }
-
-    /** Re-run the (single) policy decision once evidence is ready; no-op while the scan is still pending. */
-    private fun reevaluateFrameRate() {
-        val fps = detectedFrameRate
-        if (fps > 0f) updateVideoFrameRate(fps)
-    }
-
-    /**
-     * Starts the HEVC bitstream scan when it can change the verdict ([hevcScanNeeded]). The first policy
-     * decision is held back (loading screen via [syncHold]) until the scan decides or [HEVC_SCAN_TIMEOUT_MS]
-     * passes; a timeout leaves the evidence as unscanned PQ / UNKNOWN, i.e. SEAMLESS_ONLY on an HDR10+ display.
-     */
-    private fun maybeStartHevcScan(format: Format) {
-        if (scanStarted || released || !prefs.autoFrameRateMatch) return
-        // The policy cannot change with the bitstream (mode fixed, or the hub tag already blocks ALWAYS): no scan, no hold.
-        if (prefs.frameRateMode != MatchFrameRateMode.MOVIES || request.hdrTag == ContentHdrTag.HDR10_PLUS) return
-        val renderer = videoRenderer ?: return
-        val hdr10PlusDisplay = TvProfile.current(context).supportsHdr10Plus
-        if (!hevcScanNeeded(format.sampleMimeType, format.codecs, frameRateEvidence, hdr10PlusDisplay)) return
-        scanStarted = true
-        val scanner = HevcStreamScanner()
-        scanner.feedConfig(format.initializationData) // config SPS first: explicit SDR/HLG settles here
-        scanner.result()?.let { settled ->
-            // No wait, no hold; the caller evaluates right after.
-            applyScanResult(settled)
-            Log.i(TAG, "HEVC scan: ${settled.outcome} au=${settled.auCount} (config SPS) -> evidence=$frameRateEvidence")
-            return
-        }
-        hevcScanner = scanner
-        scanPending = true
-        scanHold = true
-        syncHold()
-        val lengthSize = HevcBitstreamProbe.lengthSizeFromHvcC(format.initializationData)
-        renderer.sampleProbe = HevcSampleProbe { data, timeUs, firstSample ->
-            // Renderer thread. Framing (Annex-B vs length-prefixed) is validated per sample by the scanner.
-            val result = scanner.feed(data, lengthSize, timeUs, firstSample)
-            if (result != null) {
-                renderer.sampleProbe = null
-                mainHandler.post { finishHevcScan(scanner, result) }
-            }
-        }
-        val timeout = Runnable { finishHevcScan(scanner, scanner.snapshot(ScanOutcome.TIMEOUT)) }
-        scanTimeout = timeout
-        mainHandler.postDelayed(timeout, HEVC_SCAN_TIMEOUT_MS)
-    }
-
-    private fun finishHevcScan(scanner: HevcStreamScanner, result: HevcScanResult) {
-        if (released || scanner !== hevcScanner || !scanPending) return
-        scanPending = false
-        hevcScanner = null
-        videoRenderer?.sampleProbe = null
-        scanTimeout?.let { mainHandler.removeCallbacks(it) }
-        scanTimeout = null
-        applyScanResult(result)
-        Log.i(TAG, "HEVC scan: ${result.outcome} au=${result.auCount} sei=${result.hdr10Plus} transfer=${result.transfer} -> evidence=$frameRateEvidence")
-        FlightRecorder.playback("hdr_scan", "outcome=${result.outcome} au=${result.auCount} sei=${result.hdr10Plus} evidence=$frameRateEvidence")
-        // Decide first (it may start an ALWAYS switch hold), then drop the scan hold: no loading-screen flicker between them.
-        reevaluateFrameRate()
-        if (formatEvidenceReady) releaseScanHold.run()
-        else mainHandler.postDelayed(releaseScanHold, HEVC_SCAN_TIMEOUT_MS) // keep the hold until the decoder input format arrives, or timeout
-    }
-
-    /** Ends the scan hold after the decision was taken (decide first, so there is no flicker between hold and switch). */
-    private val releaseScanHold = Runnable {
-        if (!released) {
-            reevaluateFrameRate()
-            scanHold = false
-            syncHold()
-        }
-    }
-
-    /** Decoder output MediaFormat signals (transfer, HDR10+ info present): PQ/HLG/SEEN only, never SDR; main thread. */
+    /** Decoder output MediaFormat signals (transfer, HDR10+ info present): PQ/HLG/HDR10+ only, never SDR; main thread. */
     private fun onOutputSignals(transfer: Transfer, hdr10PlusInfo: Boolean) {
-        val next = signals.copy(
-            decoderTransfer = transfer,
-            hdr10Plus = if (hdr10PlusInfo) Hdr10PlusSei.SEEN else signals.hdr10Plus
-        )
+        val next = signals.copy(decoderTransfer = transfer, decoderHdr10Plus = signals.decoderHdr10Plus || hdr10PlusInfo)
         if (released || next == signals) return
         signals = next
         recomputeFrameRateEvidence()
-        if (formatEvidenceReady && !scanPending) reevaluateFrameRate()
+        if (formatEvidenceReady && detectedFrameRate > 0f) updateVideoFrameRate(detectedFrameRate)
     }
+
+    /** Owner's per-title choice (Settings sheet). Applies at once: restore the display, then re-run the one decision. */
+    private fun setFrameRateOverride(next: TitleFrameRateOverride) {
+        if (released || next == frameRateOverride) return
+        frameRateOverride = next
+        _state.update { it.copy(frameRateOverride = next) }
+        frameRateMatcher.restoreAndReset(attachedSurface)
+        lastAppliedFrameRate = 0f
+        lastAppliedEvidence = null
+        if (detectedFrameRate > 0f) updateVideoFrameRate(detectedFrameRate)
+    }
+
+    private fun frameRateMatchActive(): Boolean = prefs.autoFrameRateMatch || frameRateOverride == TitleFrameRateOverride.ON
 
     /**
      * frameRatePolicy depends on duration (short clips stay seamless-only). If the rate was applied
      * before the duration was known, re-evaluate once it is (STATE_READY / timeline change).
      */
     private fun reevaluateFrameRateForDuration() {
-        if (released || appliedWithDuration || !prefs.autoFrameRateMatch) return
-        if (attachedSurface == null || detectedFrameRate <= 0f || !frameRateEvidenceReady) return
+        if (released || appliedWithDuration || !frameRateMatchActive()) return
+        if (attachedSurface == null || detectedFrameRate <= 0f || !formatEvidenceReady) return
         val dur = player.duration
         if (dur == C.TIME_UNSET || dur <= 0L) return
         lastAppliedFrameRate = detectedFrameRate
@@ -976,9 +892,9 @@ class Media3Engine(
         syncHold()
     }
 
-    /** One hold state for both causes: an in-flight ALWAYS display switch ([switchHold]) or a pending HEVC scan ([scanHold]). */
+    /** Hold state: an in-flight ALWAYS display switch ([switchHold]). */
     private fun syncHold() {
-        val hold = switchHold || scanHold
+        val hold = switchHold
         if (released || hold == frameRateHold) return
         frameRateHold = hold
         if (hold) {
@@ -996,7 +912,7 @@ class Media3Engine(
         if (released) return
         attachedSurface = surface
         player.setVideoSurface(surface)
-        if (prefs.autoFrameRateMatch && detectedFrameRate > 0f && frameRateEvidenceReady) {
+        if (frameRateMatchActive() && detectedFrameRate > 0f && formatEvidenceReady) {
             lastAppliedFrameRate = detectedFrameRate
             applyFrameRateMatch(detectedFrameRate)
         }
@@ -1191,6 +1107,7 @@ class Media3Engine(
             }
             // ENGINE is swapped by MainActivity; the rest are MPV-only and never shown here
             PlayerSetting.SUB_DELAY -> adjustSubDelay(-cur.subDelaySec)
+            PlayerSetting.FRAME_RATE_OVERRIDE -> setFrameRateOverride(frameRateOverride.next())
             PlayerSetting.ENGINE, PlayerSetting.HWDEC -> Unit
         }
     }
@@ -1203,6 +1120,7 @@ class Media3Engine(
                 playbackSpeed = s.playbackSpeed,
                 isPaused = s.isPaused,
                 subDelaySec = s.subDelaySec,
+                frameRateOverride = frameRateOverride,
                 audioDelaySec = 0.0,
                 externalAudioUrl = startHandoff.externalAudioUrl ?: request.externalAudioUrl,
                 externalAudioLabel = startHandoff.externalAudioLabel ?: request.externalAudioLabel,
@@ -1229,6 +1147,7 @@ class Media3Engine(
             subLang = sub?.language,
             isPaused = !player.playWhenReady,
             subDelaySec = _state.value.subDelaySec,
+            frameRateOverride = frameRateOverride,
             audioDelaySec = 0.0,
             media3Overrides = player.trackSelectionParameters.overrides.values.toList(),
             subtitlesOff = textDisabled,

@@ -8,16 +8,10 @@ import androidx.annotation.OptIn
 import androidx.media3.common.Format
 import androidx.media3.common.MimeTypes
 import androidx.media3.common.util.UnstableApi
-import androidx.media3.decoder.DecoderInputBuffer
 import androidx.media3.exoplayer.mediacodec.MediaCodecInfo
 import androidx.media3.exoplayer.mediacodec.MediaCodecSelector
 import androidx.media3.exoplayer.video.MediaCodecVideoRenderer
 import androidx.media3.exoplayer.video.VideoRendererEventListener
-
-/** Receives the leading bytes of each queued video access unit (renderer thread); [firstSample] flags a stream start / seek discontinuity. */
-internal fun interface HevcSampleProbe {
-    fun onSample(data: ByteArray, timeUs: Long, firstSample: Boolean)
-}
 
 /**
  * Video renderer whose decoder lookup sees the whole [Format]. The mime-only [MediaCodecSelector]
@@ -33,30 +27,8 @@ internal class DvAwareVideoRenderer(
     private val decoders: DecoderCapability = MediaCodecDecoderCapability
 ) : MediaCodecVideoRenderer(builder) {
 
-    /**
-     * The ONE input-path hook for the HDR10+ frame-rate guard: while non-null, every queued access unit's leading
-     * bytes (prefix NALs: SPS / SEI come before the slices) are handed over on the renderer thread. The engine
-     * clears it once the scan is decided. Observation only: the buffer is never modified.
-     */
-    @Volatile var sampleProbe: HevcSampleProbe? = null
-
     /** Decoder-output colour evidence (KEY_COLOR_TRANSFER / KEY_HDR10_PLUS_INFO); called on the renderer thread. */
     @Volatile var outputEvidenceListener: ((Transfer, Boolean) -> Unit)? = null
-
-    override fun onQueueInputBuffer(buffer: DecoderInputBuffer) {
-        super.onQueueInputBuffer(buffer)
-        val probe = sampleProbe ?: return
-        try {
-            val data = buffer.data ?: return
-            if (buffer.isEndOfStream || !data.hasRemaining()) return
-            val view = data.duplicate()
-            val bytes = ByteArray(minOf(view.remaining(), HevcBitstreamProbe.SAMPLE_WINDOW))
-            view.get(bytes)
-            probe.onSample(bytes, buffer.timeUs, buffer.isFirstSample)
-        } catch (e: Exception) {
-            sampleProbe = null // a broken probe must never disturb playback; the engine's timeout ends the scan as TIMEOUT
-        }
-    }
 
     override fun onOutputFormatChanged(format: Format, mediaFormat: MediaFormat?) {
         super.onOutputFormatChanged(format, mediaFormat)

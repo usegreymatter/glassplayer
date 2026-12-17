@@ -10,6 +10,11 @@ import com.glassplayer.tv.hub.data.trimmedHz
  * Without a [decision] (engine has not decided yet / MPV) it falls back to [formatFrameRateBadge]. Blank when content fps is unknown.
  */
 fun frameRateHudLine(contentFps: Float, displayHz: Float, decision: FrameRateDecision?): String {
+    val line = frameRateHudBase(contentFps, displayHz, decision)
+    return if (decision?.manual == true && line.isNotEmpty()) "$line (manual)" else line
+}
+
+private fun frameRateHudBase(contentFps: Float, displayHz: Float, decision: FrameRateDecision?): String {
     if (decision == null) return formatFrameRateBadge(contentFps, displayHz)
     if (!contentFps.isFinite() || contentFps <= 0f) return ""
     val content = trimmedHz(contentFps)
@@ -31,6 +36,6 @@ private fun hdrReason(d: FrameRateDecision): String = when {
         ContentHdrEvidence.PQ_NO_HDR10PLUS_EVIDENCE_POSSIBLE -> "HDR10+ not ruled out"
         ContentHdrEvidence.DV -> "Dolby Vision"
         ContentHdrEvidence.UNKNOWN -> "colour unknown"
-        ContentHdrEvidence.SDR_CONFIRMED, ContentHdrEvidence.HLG, ContentHdrEvidence.PQ_HDR10PLUS_ABSENT -> "HDR"
+        ContentHdrEvidence.SDR_CONFIRMED, ContentHdrEvidence.HLG -> "HDR"
     }
 }

@@ -82,6 +82,8 @@ class MpvEngine(
     /** Latest raw colour signal from libmpv; the verdict is always [evidenceOf] of it. */
     @Volatile private var mpvSignals = EvidenceSignals()
     @Volatile private var lastAppliedEvidence: ContentHdrEvidence? = null
+    /** The owner's per-title "Match frame rate" choice; changing it re-applies the match immediately. */
+    @Volatile private var frameRateOverride = startHandoff.frameRateOverride
     @Volatile private var allAudio: List<MediaTrack> = emptyList()
     @Volatile private var allSubs: List<MediaTrack> = emptyList()
     private val addedSubtitles = java.util.concurrent.CopyOnWriteArrayList<ExternalSubtitleSpec>(
@@ -125,6 +127,7 @@ class MpvEngine(
             passthroughMode = prefs.passthroughMode,
             isPaused = startHandoff.isPaused,
             subDelaySec = startHandoff.subDelaySec,
+            frameRateOverride = startHandoff.frameRateOverride,
             audioDelaySec = startHandoff.audioDelaySec,
             autoSkipIntro = prefs.autoSkipIntro,
             showStats = prefs.showStats,
@@ -708,6 +711,7 @@ class MpvEngine(
                 _state.update { it.copy(subBrightness = next) }
             }
             PlayerSetting.SUB_DELAY -> adjustSubDelay(-_state.value.subDelaySec)
+            PlayerSetting.FRAME_RATE_OVERRIDE -> setFrameRateOverride(frameRateOverride.next())
             PlayerSetting.SPEED -> {
                 val next = PLAYBACK_SPEEDS.nextAfter { kotlin.math.abs(it - cur.playbackSpeed) < 0.05 }
                 setPlaybackSpeed(next)
@@ -757,6 +761,7 @@ class MpvEngine(
             subLang = sub?.lang?.takeIf { it.isNotBlank() },
             isPaused = s.isPaused,
             subDelaySec = s.subDelaySec,
+            frameRateOverride = frameRateOverride,
             audioDelaySec = s.audioDelaySec,
             mpvAudioId = audio?.id,
             mpvSubtitleId = sub?.id,
@@ -1169,7 +1174,7 @@ class MpvEngine(
     }
 
     private fun applyCinemaFrameRate(fps: Float) {
-        if (!prefs.autoFrameRateMatch) return
+        if (!prefs.autoFrameRateMatch && frameRateOverride != TitleFrameRateOverride.ON) return
         val evidence = evidenceOf(mpvSignals)
         // Re-evaluate when the rate OR the evidence changed (late gamma must not be masked by the latch).
         if (kotlin.math.abs(fps - lastAppliedFps) < 0.005f && evidence == lastAppliedEvidence) return
@@ -1178,7 +1183,18 @@ class MpvEngine(
         lastAppliedEvidence = evidence
         val durMs = (_state.value.durationSec * 1000.0).toLong().coerceAtLeast(0L)
         lastApplyHadDuration = durMs > 0L
-        frameRateMatcher.apply(fps, evidence, durMs, request.hdrTag)?.let { d -> _state.update { it.copy(frameRateDecision = d) } }
+        frameRateMatcher.apply(fps, evidence, durMs, request.hdrTag, frameRateOverride)?.let { d -> _state.update { it.copy(frameRateDecision = d) } }
+    }
+
+    /** Owner's per-title choice (Settings sheet). Applies at once: restore the display, then re-run the one decision. */
+    private fun setFrameRateOverride(next: TitleFrameRateOverride) {
+        if (released || next == frameRateOverride) return
+        frameRateOverride = next
+        _state.update { it.copy(frameRateOverride = next) }
+        frameRateMatcher.restoreAndReset(currentSurface)
+        lastAppliedFps = 0f
+        lastAppliedEvidence = null
+        if (detectedFrameRate > 0f) applyCinemaFrameRate(detectedFrameRate)
     }
 
     /** Loading screen + mute while an app-driven display mode switch is in flight (<= 3 s). */

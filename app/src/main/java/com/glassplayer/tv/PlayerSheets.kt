@@ -1714,6 +1714,7 @@ private fun PlayerSettingsSheetContent(
                     PlayerSetting.SUB_DELAY -> String.format(Locale.US, "%+.1fs", state.subDelaySec) to false
                     PlayerSetting.SPEED -> "${state.playbackSpeed}x" to false
                     PlayerSetting.ASPECT -> state.aspectMode to false
+                    PlayerSetting.FRAME_RATE_OVERRIDE -> state.frameRateOverride.label to false
                     PlayerSetting.HWDEC -> state.hwdecMode to false
                     PlayerSetting.AUDIO_PASSTHROUGH ->
                         (if (state.passthroughMode == com.glassplayer.tv.hub.data.PassthroughMode.AUTO) {

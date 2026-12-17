@@ -66,6 +66,7 @@ import com.glassplayer.tv.hub.ui.HubViewModel
 import com.glassplayer.tv.hub.ui.VoiceAliasDecision
 import com.glassplayer.tv.hub.ui.VoiceAliasGuard
 import com.glassplayer.tv.hub.ui.isDedicatedVoiceHardwareKeyCode
+import com.glassplayer.tv.hub.ui.saveFrameRateOverride
 import com.glassplayer.tv.hub.ui.scrobbleLifecycle
 import com.glassplayer.tv.hub.ui.stageNextProgress
 import com.glassplayer.tv.hub.ui.shouldHandleVoiceShortcutKey
@@ -568,6 +569,8 @@ class MainActivity : ComponentActivity() {
                                 onSelectOnlineSubtitle = onSelectOnlineSubtitle,
                                 initialPlaybackSpeed = session.initialPlaybackSpeed,
                                 initialSubDelaySec = session.initialSubDelaySec,
+                                initialFrameRateOverride = session.initialFrameRateOverride,
+                                onFrameRateOverrideChanged = { activeHubViewModel?.saveFrameRateOverride(session, it) },
                                 castMembers = session.castMembers,
                                 preferredShowAudioLang = session.preferredShowAudioLang,
                                 preferredShowSubLang = session.preferredShowSubLang,
@@ -628,6 +631,8 @@ class MainActivity : ComponentActivity() {
         onSelectOnlineSubtitle: ((OnlineSubtitleOption, onLoaded: (uri: String, label: String, lang: String?) -> Unit) -> Unit)? = null,
         initialPlaybackSpeed: Double = 1.0,
         initialSubDelaySec: Double = 0.0,
+        initialFrameRateOverride: TitleFrameRateOverride = TitleFrameRateOverride.AUTO,
+        onFrameRateOverrideChanged: ((TitleFrameRateOverride) -> Unit)? = null,
         castMembers: List<XRayCastMember> = emptyList(),
         preferredShowAudioLang: String? = null,
         preferredShowSubLang: String? = null,
@@ -675,6 +680,7 @@ class MainActivity : ComponentActivity() {
                     subLang = if (preferredShowSubsOff) null else preferredShowSubLang?.takeIf { it.isNotBlank() },
                     subtitlesOff = preferredShowSubsOff,
                     subDelaySec = initialSubDelaySec,
+                    frameRateOverride = initialFrameRateOverride,
                     audioDelaySec = savedOutputDelayMs / 1000.0,
                     externalAudioUrl = request.externalAudioUrl,
                     externalAudioLabel = request.externalAudioLabel
@@ -1653,6 +1659,9 @@ class MainActivity : ComponentActivity() {
                         switchEngine(engine.engineName, handoff, "${setting.label}: $valueLabel")
                     } else {
                         engine.cycleSetting(setting)
+                        if (setting == PlayerSetting.FRAME_RATE_OVERRIDE) {
+                            onFrameRateOverrideChanged?.invoke(engine.state.value.frameRateOverride)
+                        }
                     }
                 },
                 onToggleLanguage = { engine.togglePreferredLanguage(it) },

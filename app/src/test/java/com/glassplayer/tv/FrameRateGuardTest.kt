@@ -12,7 +12,7 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/** v8.9.10 "24 Hz for good": evidence combine, bitstream-informed policy table, nearest-rate matching, HUD line. */
+/** v8.9.10 "24 Hz for good": evidence combine, static-evidence policy table, nearest-rate matching, HUD line. */
 class FrameRateGuardTest {
 
     private val movie = 150L * 60_000L
@@ -37,31 +37,22 @@ class FrameRateGuardTest {
         container: Transfer = Transfer.ABSENT,
         bitstream: Transfer = Transfer.ABSENT,
         decoder: Transfer = Transfer.ABSENT,
-        sei: Hdr10PlusSei = Hdr10PlusSei.NOT_SCANNED,
-        scan: ScanOutcome = ScanOutcome.SKIPPED,
-        au: Int = 0,
+        plus: Boolean = false,
         dv: Boolean = false
-    ) = EvidenceSignals(container, bitstream, decoder, sei, scan, au, dv)
-
-    private val completeNone = sig(sei = Hdr10PlusSei.SCANNED_NONE, scan = ScanOutcome.COMPLETE, au = 48)
+    ) = EvidenceSignals(container, bitstream, decoder, plus, dv)
 
     @Test
     fun nativeDvIsDvAndNothingLiftsOrLowersIt() {
         assertEquals(DV, evidenceOf(sig(dv = true)))
-        assertEquals(DV, evidenceOf(sig(container = Transfer.PQ, bitstream = Transfer.PQ, sei = Hdr10PlusSei.SEEN, dv = true)))
+        assertEquals(DV, evidenceOf(sig(container = Transfer.PQ, bitstream = Transfer.PQ, plus = true, dv = true)))
     }
 
     @Test
-    fun containerPqStaysPossibleUntilACompleteScanSawNoSei() {
-        val pq = sig(container = Transfer.PQ)
-        assertEquals(PQ_NO_HDR10PLUS_EVIDENCE_POSSIBLE, evidenceOf(pq))
-        for (o in listOf(ScanOutcome.TIMEOUT, ScanOutcome.ERROR, ScanOutcome.SKIPPED)) {
-            assertEquals("$o", PQ_NO_HDR10PLUS_EVIDENCE_POSSIBLE, evidenceOf(pq.copy(scan = o, hdr10Plus = Hdr10PlusSei.SCANNED_NONE, scanAuCount = 200)))
-        }
-        assertEquals("47 AUs", PQ_NO_HDR10PLUS_EVIDENCE_POSSIBLE, evidenceOf(completeNone.copy(containerTransfer = Transfer.PQ, scanAuCount = 47)))
-        assertEquals(PQ_HDR10PLUS_ABSENT, evidenceOf(completeNone.copy(containerTransfer = Transfer.PQ)))
-        assertEquals(PQ_HDR10PLUS_ABSENT, evidenceOf(completeNone.copy(bitstreamTransfer = Transfer.PQ)))
-        assertEquals(PQ_HDR10PLUS_PRESENT, evidenceOf(pq.copy(hdr10Plus = Hdr10PlusSei.SEEN)))
+    fun pqIsAlwaysHdr10PlusPossibleUnlessTheDecoderReportedIt() {
+        assertEquals(PQ_NO_HDR10PLUS_EVIDENCE_POSSIBLE, evidenceOf(sig(container = Transfer.PQ)))
+        assertEquals(PQ_NO_HDR10PLUS_EVIDENCE_POSSIBLE, evidenceOf(sig(bitstream = Transfer.PQ)))
+        assertEquals(PQ_NO_HDR10PLUS_EVIDENCE_POSSIBLE, evidenceOf(sig(decoder = Transfer.PQ)))
+        assertEquals(PQ_HDR10PLUS_PRESENT, evidenceOf(sig(container = Transfer.PQ, plus = true)))
     }
 
     @Test
@@ -78,62 +69,29 @@ class FrameRateGuardTest {
     }
 
     @Test
-    fun positiveHdr10PlusSightingAlwaysBlocksEvenAgainstSdrContainer() {
+    fun decoderReportedHdr10PlusAlwaysBlocksEvenAgainstSdrContainer() {
         for (t in Transfer.entries) {
-            assertEquals("container $t", PQ_HDR10PLUS_PRESENT, evidenceOf(sig(container = t, sei = Hdr10PlusSei.SEEN)))
-            assertEquals("bitstream $t", PQ_HDR10PLUS_PRESENT, evidenceOf(sig(bitstream = t, sei = Hdr10PlusSei.SEEN)))
+            assertEquals("container $t", PQ_HDR10PLUS_PRESENT, evidenceOf(sig(container = t, plus = true)))
+            assertEquals("bitstream $t", PQ_HDR10PLUS_PRESENT, evidenceOf(sig(bitstream = t, plus = true)))
         }
-    }
-
-    @Test
-    fun hevcScanResultMapsToSignalsWithoutAVerdict() {
-        // a result is raw data; only evidenceOf turns it into evidence
-        val r = HevcScanResult(Transfer.PQ, Hdr10PlusSei.SCANNED_NONE, ScanOutcome.COMPLETE, 48)
-        assertEquals(PQ_HDR10PLUS_ABSENT, evidenceOf(sig(bitstream = r.transfer, sei = r.hdr10Plus, scan = r.outcome, au = r.auCount)))
-        val timedOut = HevcScanResult(Transfer.PQ, Hdr10PlusSei.NOT_SCANNED, ScanOutcome.TIMEOUT, 12)
-        assertEquals(PQ_NO_HDR10PLUS_EVIDENCE_POSSIBLE, evidenceOf(sig(bitstream = timedOut.transfer, sei = timedOut.hdr10Plus, scan = timedOut.outcome, au = timedOut.auCount)))
-        assertEquals(UNKNOWN, evidenceOf(sig(bitstream = Transfer.UNSPECIFIED, sei = Hdr10PlusSei.SCANNED_NONE, scan = ScanOutcome.COMPLETE, au = 48)))
-    }
-
-    @Test
-    fun scanIsOnlyNeededWhereItCanChangeTheVerdict() {
-        val hevc = "video/hevc"
-        assertTrue(hevcScanNeeded(hevc, null, UNKNOWN, displaySupportsHdr10Plus = false))
-        assertTrue(hevcScanNeeded(hevc, null, UNKNOWN, displaySupportsHdr10Plus = true))
-        assertTrue(hevcScanNeeded(hevc, null, PQ_NO_HDR10PLUS_EVIDENCE_POSSIBLE, displaySupportsHdr10Plus = true))
-        assertFalse("plain display treats PQ as eligible already", hevcScanNeeded(hevc, null, PQ_NO_HDR10PLUS_EVIDENCE_POSSIBLE, displaySupportsHdr10Plus = false))
-        for (settled in listOf(SDR_CONFIRMED, HLG, DV, PQ_HDR10PLUS_ABSENT, PQ_HDR10PLUS_PRESENT)) {
-            assertFalse("$settled", hevcScanNeeded(hevc, null, settled, displaySupportsHdr10Plus = true))
-        }
-        // non-HEVC: no scan, container evidence only
-        for (mime in listOf("video/avc", "video/x-vnd.on2.vp9", "video/av01", "video/mp4v-es", null)) {
-            assertFalse("$mime", hevcScanNeeded(mime, null, UNKNOWN, displaySupportsHdr10Plus = true))
-        }
-        // DV with an HEVC base layer (dvhe) is scanned, AVC-based DV (dvav) is not
-        assertTrue(hevcScanNeeded("video/dolby-vision", "dvhe.08.06", PQ_NO_HDR10PLUS_EVIDENCE_POSSIBLE, displaySupportsHdr10Plus = true))
-        assertFalse(hevcScanNeeded("video/dolby-vision", "dvav.09.06", PQ_NO_HDR10PLUS_EVIDENCE_POSSIBLE, displaySupportsHdr10Plus = true))
     }
 
     // ---- policy table -----------------------------------------------------------------------------
 
     @Test
-    fun duneBaseLayerWithoutHdr10PlusSeiGets23976OnAnHdr10PlusDisplay() {
-        val display = tv(true, 23.976f, 24f, 29.97f, 30f, 59.94f, 60f)
-        // DV P7/P8.1 base layer -> unscanned PQ; the scan found no HDR10+ SEI -> ABSENT -> ALWAYS at 23.976
-        val evidence = evidenceOf(completeNone.copy(containerTransfer = Transfer.PQ))
-        val d = decide(evidence, display)
-        assertEquals(ALWAYS, d.policy)
-        assertFalse(d.hdrBlocked)
-        assertEquals(23.976f, FrameRatePolicyRules.requestRateFor(23.976f, display.refreshRatesHz))
-        // before the scan decides (or if it times out) the same title is held steady
-        assertEquals(SEAMLESS_ONLY, decide(PQ_NO_HDR10PLUS_EVIDENCE_POSSIBLE, display).policy)
-        assertTrue(decide(PQ_NO_HDR10PLUS_EVIDENCE_POSSIBLE, display).hdrBlocked)
+    fun pqBaseLayerIsHeldSteadyOnAnHdr10PlusDisplayButMatchedOnAPlainOne() {
+        val hdr10Plus = tv(true, 23.976f, 24f, 29.97f, 30f, 59.94f, 60f)
+        val d = decide(PQ_NO_HDR10PLUS_EVIDENCE_POSSIBLE, hdr10Plus)
+        assertEquals(SEAMLESS_ONLY, d.policy)
+        assertTrue(d.hdrBlocked)
+        assertEquals(23.976f, FrameRatePolicyRules.requestRateFor(23.976f, hdr10Plus.refreshRatesHz))
+        assertEquals(ALWAYS, decide(PQ_NO_HDR10PLUS_EVIDENCE_POSSIBLE, tv(false, 23.976f, 60f)).policy)
     }
 
     @Test
-    fun untaggedHdr10PlusRemuxIsSeamlessOnlyOnceTheScanSeesIt() {
+    fun untaggedHdr10PlusRemuxIsSeamlessOnlyOnceTheDecoderReportsIt() {
         val display = tv(true, 23.976f, 24f, 60f)
-        val evidence = evidenceOf(sig(container = Transfer.PQ, sei = Hdr10PlusSei.SEEN, scan = ScanOutcome.COMPLETE, au = 3))
+        val evidence = evidenceOf(sig(container = Transfer.PQ, plus = true))
         val d = decide(evidence, display, tag = ContentHdrTag.UNKNOWN)
         assertEquals(SEAMLESS_ONLY, d.policy)
         assertTrue(d.hdrBlocked)
@@ -144,22 +102,21 @@ class FrameRateGuardTest {
     @Test
     fun hdrTagOnlyBlocksNeverLifts() {
         val display = tv(true, 23.976f, 24f)
-        // tag + positive ABSENT -> still blocked
-        assertEquals(SEAMLESS_ONLY, decide(PQ_HDR10PLUS_ABSENT, display, tag = ContentHdrTag.HDR10_PLUS).policy)
+        assertEquals(SEAMLESS_ONLY, decide(HLG, display, tag = ContentHdrTag.HDR10_PLUS).policy)
         assertEquals(SEAMLESS_ONLY, decide(SDR_CONFIRMED, display, tag = ContentHdrTag.HDR10_PLUS).policy)
-        // no tag + unknown / unscanned PQ -> still blocked (an absent tag proves nothing)
+        // no tag + unknown / PQ -> still blocked (an absent tag proves nothing)
         for (ev in listOf(UNKNOWN, PQ_NO_HDR10PLUS_EVIDENCE_POSSIBLE, DV, PQ_HDR10PLUS_PRESENT)) {
             assertEquals("$ev", SEAMLESS_ONLY, decide(ev, display, tag = ContentHdrTag.UNKNOWN).policy)
         }
-        assertEquals(ALWAYS, decide(PQ_HDR10PLUS_ABSENT, display).policy)
+        assertEquals(ALWAYS, decide(HLG, display).policy)
     }
 
     @Test
     fun alwaysStillNeedsTwentyMinutesAndAMatchingMode() {
         val display = tv(true, 23.976f, 24f)
-        assertEquals(SEAMLESS_ONLY, decide(PQ_HDR10PLUS_ABSENT, display, durationMs = 20L * 60_000L - 1).policy)
-        assertEquals(ALWAYS, decide(PQ_HDR10PLUS_ABSENT, display, durationMs = 20L * 60_000L).policy)
-        assertEquals(SEAMLESS_ONLY, decide(PQ_HDR10PLUS_ABSENT, tv(true, 60f)).policy)
+        assertEquals(SEAMLESS_ONLY, decide(SDR_CONFIRMED, display, durationMs = 20L * 60_000L - 1).policy)
+        assertEquals(ALWAYS, decide(SDR_CONFIRMED, display, durationMs = 20L * 60_000L).policy)
+        assertEquals(SEAMLESS_ONLY, decide(SDR_CONFIRMED, tv(true, 60f)).policy)
         // prefs still win
         assertEquals(OFF, frameRateDecision(FrameRateContent(23.976f, SDR_CONFIRMED, movie), display, MatchFrameRateMode.OFF).policy)
     }
@@ -206,7 +163,7 @@ class FrameRateGuardTest {
 
     @Test
     fun hudShowsTheMatchedRateInPlainWords() {
-        val d = decide(PQ_HDR10PLUS_ABSENT, tv(true, 23.976f, 60f))
+        val d = decide(SDR_CONFIRMED, tv(true, 23.976f, 60f))
         assertEquals("23.976 · TV 23.976 Hz", hud(23.976f, 23.976f, d))
         assertEquals("24 · TV 24 Hz", hud(24f, 24f, decide(SDR_CONFIRMED, tv(false, 24f), fps = 24f)))
         // 23.976 content running on the display's 24 Hz mode counts as matched

@@ -1027,7 +1027,8 @@ fun HubViewModel.switchPlaybackSource(
                 activeSourceId = source.id,
                 resolvedProvider = resolved.providerName,
                 initialPlaybackSpeed = liveHandoff?.playbackSpeed ?: currentSession.initialPlaybackSpeed,
-                initialSubDelaySec = liveHandoff?.subDelaySec ?: currentSession.initialSubDelaySec
+                initialSubDelaySec = liveHandoff?.subDelaySec ?: currentSession.initialSubDelaySec,
+                initialFrameRateOverride = liveHandoff?.frameRateOverride ?: currentSession.initialFrameRateOverride
             )
             navigateTo(HubRoute.Player(updatedSession))
             showToast("Switched source (${source.qualityBadge})")
@@ -1123,7 +1124,8 @@ internal fun HubViewModel.onSuspectedPlaceholderClipImpl(streamUrl: String, dura
                     activeSourceId = candidateId,
                     resolvedProvider = resolved.providerName,
                     initialPlaybackSpeed = liveHandoff?.playbackSpeed ?: currentSession.initialPlaybackSpeed,
-                    initialSubDelaySec = liveHandoff?.subDelaySec ?: currentSession.initialSubDelaySec
+                    initialSubDelaySec = liveHandoff?.subDelaySec ?: currentSession.initialSubDelaySec,
+                    initialFrameRateOverride = liveHandoff?.frameRateOverride ?: currentSession.initialFrameRateOverride
                 )
                 navigateTo(HubRoute.Player(updatedSession))
                 showToast("Switched source (${candidateSwitchable.qualityBadge})")
@@ -1640,7 +1642,7 @@ internal suspend fun HubViewModel.resolveAndLaunch(
     }
 
     val subDelayKey = subtitleDelayMediaKey(meta, season, episode)
-    val (ioTriple, savedSubDelaySec) = withContext(Dispatchers.IO) {
+    val (ioTriple, savedPrefs) = withContext(Dispatchers.IO) {
         val creds = keyStore.getCredentials()
         val triple = Triple(
             watchProgressStore.getEntry(meta.tmdbId, meta.mediaType, season, episode),
@@ -1648,8 +1650,12 @@ internal suspend fun HubViewModel.resolveAndLaunch(
             effectiveDolbyVisionSupport(creds)
         )
         val delaySec = subDelayKey?.let { watchProgressStore.getSubtitleDelay(it) } ?: 0.0
-        triple to delaySec
+        val rateOverride = com.glassplayer.tv.TitleFrameRateOverride.fromKey(
+            subDelayKey?.let { watchProgressStore.getFrameRateOverride(it) }
+        )
+        triple to (delaySec to rateOverride)
     }
+    val (savedSubDelaySec, savedFrameRateOverride) = savedPrefs
     val (saved, showTrackPref, tvSupportsDv) = ioTriple
     val resumePlan = planResume(saved, 15_000L, playerPrefs.resumeRewindSec * 1_000L)
     val resumeMs = resumePlan.startPosMs
@@ -1721,6 +1727,7 @@ internal suspend fun HubViewModel.resolveAndLaunch(
         activeSourceId = activeSourceId,
         rankedCandidates = topRanked,
         initialSubDelaySec = savedSubDelaySec,
+        initialFrameRateOverride = savedFrameRateOverride,
         castMembers = xRayCast,
         preferredShowAudioLang = showTrackPref?.audioLang,
         preferredShowSubLang = showTrackPref?.subtitleLang,
@@ -1942,6 +1949,13 @@ fun HubViewModel.saveSubtitleDelay(session: HubPlaybackSession, delaySec: Double
     val key = subtitleDelayMediaKey(session.meta, session.season, session.episode) ?: return
     scope.launch(Dispatchers.IO) {
         watchProgressStore.saveSubtitleDelay(key, delaySec)
+    }
+}
+
+fun HubViewModel.saveFrameRateOverride(session: HubPlaybackSession, choice: com.glassplayer.tv.TitleFrameRateOverride) {
+    val key = subtitleDelayMediaKey(session.meta, session.season, session.episode) ?: return
+    scope.launch(Dispatchers.IO) {
+        watchProgressStore.saveFrameRateOverride(key, choice.key)
     }
 }
 

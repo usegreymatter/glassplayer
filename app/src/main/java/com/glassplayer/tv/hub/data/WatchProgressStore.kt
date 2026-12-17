@@ -54,6 +54,9 @@ class WatchProgressStore(
     private var showTrackPrefsLoaded = false
     private val subtitleDelays = LinkedHashMap<String, Double>()
     private var subtitleDelaysLoaded = false
+    private val frameRateOverrides = LinkedHashMap<String, String>()
+    private var frameRateOverridesLoaded = false
+    private val frameRateOverridesFile: File get() = File(activeDir(), FRAME_RATE_OVERRIDES_FILE_NAME)
     private val hiddenKeys = LinkedHashSet<String>()
     private var hiddenLoaded = false
 
@@ -74,6 +77,8 @@ class WatchProgressStore(
         showTrackPrefsLoaded = false
         subtitleDelays.clear()
         subtitleDelaysLoaded = false
+        frameRateOverrides.clear()
+        frameRateOverridesLoaded = false
         hiddenKeys.clear()
         hiddenLoaded = false
     }
@@ -459,6 +464,33 @@ class WatchProgressStore(
         return subtitleDelays[cleanKey] ?: 0.0
     }
 
+    // --- Per-title "Match frame rate" override ("auto" | "on" | "off"; auto is the absent default) ---
+
+    @Synchronized
+    fun saveFrameRateOverride(mediaKey: String, value: String) {
+        val cleanKey = mediaKey.trim()
+        if (cleanKey.isEmpty()) return
+        if (!frameRateOverridesLoaded) {
+            frameRateOverridesLoaded = true
+            val raw = frameRateOverridesFile.takeIf { it.exists() }?.let { runCatching { it.readText(Charsets.UTF_8) }.getOrNull() }
+            frameRateOverrides.putAll(raw?.let { decodeFrameRateOverridesJson(it) }.orEmpty())
+        }
+        if (value == "on" || value == "off") frameRateOverrides[cleanKey] = value else frameRateOverrides.remove(cleanKey)
+        atomicWriteText(frameRateOverridesFile, encodeFrameRateOverridesJson(frameRateOverrides))
+    }
+
+    @Synchronized
+    fun getFrameRateOverride(mediaKey: String): String {
+        val cleanKey = mediaKey.trim()
+        if (cleanKey.isEmpty()) return "auto"
+        if (!frameRateOverridesLoaded) {
+            frameRateOverridesLoaded = true
+            val raw = frameRateOverridesFile.takeIf { it.exists() }?.let { runCatching { it.readText(Charsets.UTF_8) }.getOrNull() }
+            frameRateOverrides.putAll(raw?.let { decodeFrameRateOverridesJson(it) }.orEmpty())
+        }
+        return frameRateOverrides[cleanKey] ?: "auto"
+    }
+
     // --- Hidden / "Not Interested" Items ---
 
     @Synchronized
@@ -526,6 +558,9 @@ class WatchProgressStore(
         subtitleDelays.clear()
         subtitleDelaysLoaded = true
         subtitleDelaysFile.let { if (it.exists()) it.delete() }
+        frameRateOverrides.clear()
+        frameRateOverridesLoaded = true
+        frameRateOverridesFile.let { if (it.exists()) it.delete() }
         hiddenKeys.clear()
         hiddenLoaded = true
         hiddenItemsFile.let { if (it.exists()) it.delete() }
@@ -713,6 +748,7 @@ class WatchProgressStore(
         private const val QUALITY_RADAR_FILE_NAME = "hub_quality_radar.json"
         private const val SHOW_TRACK_PREFS_FILE_NAME = "hub_show_track_prefs.json"
         private const val SUBTITLE_DELAYS_FILE_NAME = "hub_subtitle_delays.json"
+        private const val FRAME_RATE_OVERRIDES_FILE_NAME = "hub_frame_rate_overrides.json"
         private const val HIDDEN_ITEMS_FILE_NAME = "hub_hidden_items.json"
         private const val HOME_CACHE_FILE_NAME = "hub_home_cache.json"
         const val MIN_CONTINUE_PERCENT = 3f
@@ -738,6 +774,20 @@ class WatchProgressStore(
                 val key = k as? String ?: continue
                 val num = (v as? Number)?.toDouble() ?: continue
                 out[key] = num
+            }
+            return out
+        }
+
+        internal fun encodeFrameRateOverridesJson(items: Map<String, String>): String =
+            items.entries.joinToString(",", "{", "}") { (k, v) -> "${jsonStr(k)}:${jsonStr(v)}" }
+
+        internal fun decodeFrameRateOverridesJson(raw: String): Map<String, String> {
+            val root = runCatching { SimpleJsonReader(raw).readValue() }.getOrNull() as? Map<*, *> ?: return emptyMap()
+            val out = LinkedHashMap<String, String>()
+            for ((k, v) in root) {
+                val key = k as? String ?: continue
+                val value = v as? String ?: continue
+                if (value == "on" || value == "off") out[key] = value
             }
             return out
         }

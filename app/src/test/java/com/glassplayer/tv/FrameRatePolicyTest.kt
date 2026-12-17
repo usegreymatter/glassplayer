@@ -39,12 +39,12 @@ class FrameRatePolicyTest {
         val expectOnHdr10Plus = mapOf(
             SDR_CONFIRMED to ALWAYS, HLG to ALWAYS, DV to SEAMLESS_ONLY,
             PQ_NO_HDR10PLUS_EVIDENCE_POSSIBLE to SEAMLESS_ONLY, UNKNOWN to SEAMLESS_ONLY,
-            PQ_HDR10PLUS_PRESENT to SEAMLESS_ONLY, PQ_HDR10PLUS_ABSENT to ALWAYS
+            PQ_HDR10PLUS_PRESENT to SEAMLESS_ONLY
         )
         val expectOnPlain = mapOf(
             SDR_CONFIRMED to ALWAYS, HLG to ALWAYS, DV to SEAMLESS_ONLY,
             PQ_NO_HDR10PLUS_EVIDENCE_POSSIBLE to ALWAYS, UNKNOWN to SEAMLESS_ONLY,
-            PQ_HDR10PLUS_PRESENT to ALWAYS, PQ_HDR10PLUS_ABSENT to ALWAYS
+            PQ_HDR10PLUS_PRESENT to ALWAYS
         )
         for (ev in ContentHdrEvidence.entries) {
             assertEquals("hdr10+ tv $ev", expectOnHdr10Plus[ev], policy(ev, hdr10PlusTv))
@@ -106,7 +106,7 @@ class FrameRatePolicyTest {
             assertEquals("PQ on hdr10+ tv + $tag", SEAMLESS_ONLY, policy(PQ_NO_HDR10PLUS_EVIDENCE_POSSIBLE, hdr10PlusTv, tag = tag))
         }
         // tag can only block
-        for (ev in listOf(SDR_CONFIRMED, HLG, PQ_NO_HDR10PLUS_EVIDENCE_POSSIBLE, PQ_HDR10PLUS_ABSENT, PQ_HDR10PLUS_PRESENT)) {
+        for (ev in listOf(SDR_CONFIRMED, HLG, PQ_NO_HDR10PLUS_EVIDENCE_POSSIBLE, PQ_HDR10PLUS_PRESENT)) {
             assertEquals("tag blocks $ev", SEAMLESS_ONLY, policy(ev, film, tag = ContentHdrTag.HDR10_PLUS))
         }
         assertEquals(ALWAYS, policy(SDR_CONFIRMED, film, tag = ContentHdrTag.UNKNOWN))
