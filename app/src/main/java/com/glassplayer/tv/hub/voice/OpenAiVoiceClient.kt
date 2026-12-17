@@ -141,7 +141,7 @@ class OpenAiVoiceClient(
         val body = buildMultipartBody(
             boundary = boundary,
             fields = mapOf(
-                "model" to model,
+                "model" to migrateTranscribeModel(model),
                 "prompt" to promptHint,
                 "response_format" to "json"
             ),
@@ -1543,7 +1543,13 @@ class OpenAiVoiceClient(
 
     companion object {
         const val DEFAULT_BASE_URL = "https://api.openai.com/v1"
-        const val DEFAULT_TRANSCRIBE_MODEL = "gpt-4o-mini-transcribe"
+        const val DEFAULT_TRANSCRIBE_MODEL = "gpt-transcribe"
+        // Retired model id (shuts down 2027-02-26); any stored/passed override is migrated on read.
+        const val LEGACY_TRANSCRIBE_MODEL = "gpt-4o-mini-transcribe"
+
+        /** Maps a legacy transcription model id to the current default; other ids pass through. */
+        fun migrateTranscribeModel(model: String): String =
+            if (model.trim() == LEGACY_TRANSCRIBE_MODEL) DEFAULT_TRANSCRIBE_MODEL else model
         const val DEFAULT_INTENT_MODEL = "gpt-4.1-mini"
         const val TRANSCRIBE_CALL_TIMEOUT_MS = 10_000L
         const val INTENT_CALL_TIMEOUT_MS = 10_000L

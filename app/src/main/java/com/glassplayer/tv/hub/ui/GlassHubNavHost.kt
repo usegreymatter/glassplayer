@@ -381,7 +381,7 @@ fun GlassHubNavHost(
 
     fun launchVoice(activeMovie: ActiveMovieContext? = null, chapters: List<MediaChapter> = emptyList()) {
         // When an OpenAI API key is configured, capture raw 16 kHz PCM from the remote mic via
-        // VoiceAudioCapture and transcribe with OpenAI (gpt-4o-mini-transcribe) for much higher
+        // VoiceAudioCapture and transcribe with OpenAI (gpt-transcribe) for much higher
         // accent & movie-title accuracy. If the BLE remote ever fails to deliver audio frames,
         // startVoiceCapture automatically falls back to Google TV's ACTION_RECOGNIZE_SPEECH.
         if (viewModel.settingsState.value.credentials.hasOpenAiKey) {

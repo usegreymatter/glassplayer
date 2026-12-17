@@ -2613,7 +2613,7 @@ class HubViewModel(context: Context) {
         chapters: List<MediaChapter> = emptyList(),
         srtPath: String? = null
     ) {
-        // Always try OpenAI Audio (gpt-4o-mini-transcribe) first; automatically falls back to
+        // Always try OpenAI Audio (gpt-transcribe) first; automatically falls back to
         // headless Android SpeechRecognizer if the BLE remote mic delivers zero AudioRecord frames.
         startVoiceCapture(activeMovie = activeMovie, chapters = chapters, srtPath = srtPath)
     }
