@@ -70,10 +70,7 @@ class CinemetaFallback(
         val meta = parseMetaObject(obj, defaultMediaType = if (isTv) "tv" else "movie")
             ?: throw IOException("Invalid Cinemeta metadata for $imdbId")
 
-        val castNames = parseStringList(obj.optJSONArray("cast"))
-        val cast = castNames.take(10).mapIndexed { idx, name ->
-            CastMember(personId = -(idx + 1), name = name)
-        }
+        val cast = parseCastMembers(obj)
         val director = parseStringList(obj.optJSONArray("director")).firstOrNull()
 
         val episodesBySeason = linkedMapOf<Int, MutableList<TvEpisodeMeta>>()
@@ -185,6 +182,36 @@ class CinemetaFallback(
             genres = parseStringList(obj.optJSONArray("genres")),
             logoPath = obj.optString("logo").takeIf { it.startsWith("http") }
         )
+    }
+
+    /**
+     * Cinemeta's plain `cast` field is names only; photos live in `app_extras.cast[]`
+     * (`{name, character, photo}`). Without them the Detail cast row showed only silhouettes
+     * whenever no TMDB key is configured. Photos are absolute URLs (https only).
+     */
+    internal fun parseCastMembers(obj: JSONObject): List<CastMember> {
+        val extras = obj.optJSONObject("app_extras")?.optJSONArray("cast")
+        val rich = ArrayList<CastMember>()
+        if (extras != null) {
+            for (i in 0 until extras.length()) {
+                val entry = extras.optJSONObject(i) ?: continue
+                val name = entry.optString("name").trim()
+                if (name.isEmpty() || name == "null") continue
+                val photo = entry.optString("photo").trim().takeIf { it.startsWith("https://") }
+                val character = entry.optString("character").trim().takeIf { it.isNotEmpty() && it != "null" }
+                rich += CastMember(
+                    personId = -(rich.size + 1),
+                    name = name,
+                    character = character,
+                    profilePath = photo
+                )
+                if (rich.size >= 10) break
+            }
+        }
+        if (rich.isNotEmpty()) return rich
+        return parseStringList(obj.optJSONArray("cast")).take(10).mapIndexed { idx, name ->
+            CastMember(personId = -(idx + 1), name = name)
+        }
     }
 
     private fun parseStringList(arr: JSONArray?): List<String> {
