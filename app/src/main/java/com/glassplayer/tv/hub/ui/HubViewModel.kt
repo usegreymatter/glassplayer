@@ -537,6 +537,8 @@ class HubViewModel(context: Context) {
     private fun cancelPlayerBackgroundJobs() {
         stagedNextProgress = null // leaving the player: a stale staged Next must never commit later
         bingeGuard.reset()
+        // True exit only (both call sites are Player -> non-Player); Player -> Player hand-offs never reach here.
+        sleepTimerClock.cancel()
         resolveJob?.cancel()
         resolveJob = null
         sceneJumpJob?.cancel()

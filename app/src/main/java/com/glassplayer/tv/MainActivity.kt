@@ -685,10 +685,7 @@ class MainActivity : ComponentActivity() {
         var isEngineSwitching by remember(request) { mutableStateOf(false) }
         // Mode + deadline live in the VM-owned clock so Next Episode / Change Source don't reset them.
         val sleepClock = remember { activeHubViewModel?.sleepTimerClock ?: SleepTimerClock() }
-        var sleepTimerMode by remember {
-            sleepClock.dropIfStale(android.os.SystemClock.elapsedRealtime())
-            mutableStateOf(sleepClock.mode)
-        }
+        var sleepTimerMode by remember { mutableStateOf(sleepClock.mode) }
         var sleepTimerRemainingMs by remember { mutableStateOf<Long?>(null) }
         var sleepTimerTriggered by remember { mutableStateOf(false) }
         var tempSubActive by remember(request) { mutableStateOf(false) }

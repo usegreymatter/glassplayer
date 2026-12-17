@@ -30,12 +30,4 @@ class SleepTimerClock {
         val d = deadlineMs ?: return
         if (pausedMs > 0L) deadlineMs = d + pausedMs
     }
-
-    /**
-     * Called when a player attaches. A countdown that already elapsed while no player was attached
-     * is stale (the user left on their own) and is dropped rather than instantly killing playback.
-     */
-    fun dropIfStale(nowMs: Long) {
-        if (isExpired(nowMs)) cancel()
-    }
 }

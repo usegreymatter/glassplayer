@@ -1097,11 +1097,13 @@ fun MinimalGlassOverlay(
                 onUserInteraction?.invoke()
                 if (stillWatchingShown) {
                     when (keyEvent.key) {
-                        Key.DirectionLeft, Key.DirectionRight -> stillWatchingKeep = !stillWatchingKeep
+                        Key.DirectionLeft, Key.DirectionRight ->
+                            stillWatchingKeep = StillWatchingSelection.keepFocusedAfterHorizontal(keyEvent.key == Key.DirectionLeft)
                         Key.Enter, Key.NumPadEnter, Key.DirectionCenter -> {
                             if (stillWatchingKeep) { upNextTriggered = true; stillWatchingShown = false; effectivePlayNext?.invoke() } else onExit()
                         }
-                        Key.Back, Key.Escape -> return@onPreviewKeyEvent false // BackHandler exits
+                        Key.Back -> return@onPreviewKeyEvent false // BackHandler exits
+                        Key.Escape -> if (keyEvent.nativeKeyEvent.repeatCount == 0) handleBack()
                         else -> Unit
                     }
                     return@onPreviewKeyEvent true
@@ -2636,7 +2638,7 @@ fun MinimalGlassOverlay(
                 showTitle = stillWatchingTitle,
                 keepFocused = stillWatchingKeep,
                 accent = accent,
-                onKeepWatching = { upNextTriggered = true; stillWatchingShown = false; effectivePlayNext?.invoke() },
+                onKeepWatching = { onUserInteraction?.invoke(); upNextTriggered = true; stillWatchingShown = false; effectivePlayNext?.invoke() },
                 onStop = onExit,
                 modifier = Modifier.align(Alignment.Center)
             )

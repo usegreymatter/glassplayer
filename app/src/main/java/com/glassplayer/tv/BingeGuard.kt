@@ -5,6 +5,11 @@ package com.glassplayer.tv
  * Lives in the HubViewModel because the player overlay is recreated for every episode.
  * Pure logic, no Android types.
  */
+object StillWatchingSelection {
+    /** Explicit (non-toggling) D-pad mapping: Left = "Keep watching" focused, Right = "Stop" focused. */
+    fun keepFocusedAfterHorizontal(isLeft: Boolean): Boolean = isLeft
+}
+
 class BingeGuard {
     var autoAdvances: Int = 0
         private set

@@ -62,7 +62,8 @@ internal object ReleaseContinuity {
     fun preferSameRelease(ranked: List<RankedStream>, hint: ReleaseHint?, tmdbId: Int): List<RankedStream> {
         if (hint == null || !hint.isUsable || hint.tmdbId != tmdbId || ranked.size < 2) return ranked
         val (same, rest) = ranked.partition {
-            !it.isCam && !StreamRanker.isExplicitlyUncachedProxy(it.stream) && matches(hint, it.stream)
+            !it.isCam && it.score >= 0 && "SAMPLE" !in it.badges && "DV Only" !in it.badges &&
+                !StreamRanker.isExplicitlyUncachedProxy(it.stream) && matches(hint, it.stream)
         }
         return if (same.isEmpty()) ranked else same + rest
     }

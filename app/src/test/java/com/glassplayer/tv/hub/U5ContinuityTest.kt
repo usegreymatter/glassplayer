@@ -3,6 +3,7 @@ package com.glassplayer.tv.hub
 import com.glassplayer.tv.BingeGuard
 import com.glassplayer.tv.PlayerPrefs
 import com.glassplayer.tv.SleepTimerClock
+import com.glassplayer.tv.StillWatchingSelection
 import com.glassplayer.tv.hub.data.HiddenTitles
 import com.glassplayer.tv.hub.data.RankedStream
 import com.glassplayer.tv.hub.data.ReleaseContinuity
@@ -32,7 +33,6 @@ class U5ContinuityTest {
         val now = 1_000L + 10 * 60_000L
         assertEquals(20 * 60_000L, clock.remainingMs(now))
         assertEquals(SleepTimerMode.MIN_30, clock.mode)
-        clock.dropIfStale(now) // re-attach must not reset or drop a live timer
         assertEquals(20 * 60_000L, clock.remainingMs(now))
     }
 
@@ -56,11 +56,33 @@ class U5ContinuityTest {
     }
 
     @Test
-    fun sleepTimerExpiredWhileNoPlayerIsDroppedOnReattach() {
+    fun sleepTimerExpiredDuringHandOffStaysArmedSoItFires() {
         val clock = SleepTimerClock()
         clock.set(SleepTimerMode.MIN_30, 0L)
-        clock.dropIfStale(31 * 60_000L)
-        assertEquals(SleepTimerMode.OFF, clock.mode)
+        // Re-attach after expiry must not silently drop it: countdown loop sees 0 and triggers exit.
+        assertEquals(0L, clock.remainingMs(31 * 60_000L))
+        assertTrue(clock.isExpired(31 * 60_000L))
+        assertEquals(SleepTimerMode.MIN_30, clock.mode)
+    }
+
+    @Test
+    fun stillWatchingHorizontalKeysSetSelectionExplicitly() {
+        assertTrue(StillWatchingSelection.keepFocusedAfterHorizontal(isLeft = true))
+        assertFalse(StillWatchingSelection.keepFocusedAfterHorizontal(isLeft = false))
+    }
+
+    @Test
+    fun sampleDvOnlyAndNegativeScoreAreNeverPromoted() {
+        val hint = ReleaseHint(tmdbId = 7, bingeGroup = "grp")
+        fun r(hash: String, score: Int, badges: List<String>) = RankedStream(
+            stream = ScraperStream(infoHash = hash, title = hash, filename = "Show.S01E02.$hash.mkv", bingeGroup = "grp"),
+            score = score, badges = badges, isCam = false
+        )
+        val normal = rs("normal", "Show.S01E02.1080p.WEB-DL-NTb.mkv", binge = "other")
+        for (bad in listOf(r("sample", 50, listOf("SAMPLE")), r("dv", 50, listOf("DV Only")), r("neg", -5, emptyList()))) {
+            val ranked = listOf(normal, bad)
+            assertSame(ranked, ReleaseContinuity.preferSameRelease(ranked, hint, 7))
+        }
     }
 
     @Test
