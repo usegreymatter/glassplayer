@@ -281,7 +281,9 @@ data class WatchProgressEntry(
     val episodeTitle: String? = null,
     val positionMs: Long,
     val durationMs: Long,
-    val updatedAtMs: Long = System.currentTimeMillis()
+    val updatedAtMs: Long = System.currentTimeMillis(),
+    /** true = Trakt percent-only marker, false = real measurement, null = legacy/unflagged (pre-8.9.2). */
+    val percentOnly: Boolean? = null
 ) {
     val progressPercent: Float
         get() = if (durationMs <= 0L) 0f else ((positionMs.toDouble() / durationMs.toDouble()) * 100.0)

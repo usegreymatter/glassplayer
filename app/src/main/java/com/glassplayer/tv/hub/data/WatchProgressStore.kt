@@ -235,7 +235,8 @@ class WatchProgressStore(
                     backdropPath = meta.backdropPath,
                     positionMs = fallbackDurationMs,
                     durationMs = fallbackDurationMs,
-                    updatedAtMs = now
+                    updatedAtMs = now,
+                    percentOnly = false
                 )
             }
         } else {
@@ -251,7 +252,8 @@ class WatchProgressStore(
                 backdropPath = meta.backdropPath ?: existing?.backdropPath,
                 positionMs = dur,
                 durationMs = dur,
-                updatedAtMs = now
+                updatedAtMs = now,
+                percentOnly = false
             )
         }
         persistLocked()
@@ -856,6 +858,7 @@ class WatchProgressStore(
                 sb.append(",\"positionMs\":").append(e.positionMs)
                 sb.append(",\"durationMs\":").append(e.durationMs)
                 sb.append(",\"updatedAtMs\":").append(e.updatedAtMs)
+                e.percentOnly?.let { sb.append(",\"percentOnly\":").append(it) }
                 sb.append('}')
             }
             sb.append(']')
@@ -882,7 +885,8 @@ class WatchProgressStore(
                     episodeTitle = map["episodeTitle"] as? String,
                     positionMs = (map["positionMs"] as? Number)?.toLong() ?: 0L,
                     durationMs = (map["durationMs"] as? Number)?.toLong() ?: 0L,
-                    updatedAtMs = (map["updatedAtMs"] as? Number)?.toLong() ?: 0L
+                    updatedAtMs = (map["updatedAtMs"] as? Number)?.toLong() ?: 0L,
+                    percentOnly = map["percentOnly"] as? Boolean
                 )
             }
         }

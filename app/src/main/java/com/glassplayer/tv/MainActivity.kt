@@ -559,6 +559,7 @@ class MainActivity : ComponentActivity() {
             engineToastNonce++
         }
 
+        val exitProbe = remember(request) { EngineExitProbe<PlayerEngine>() }
         // Keyed on request too: a new request can rebuild an EngineSession equal to the previous one
         val engine: PlayerEngine = remember(request, session) {
             val s = session
@@ -575,7 +576,7 @@ class MainActivity : ComponentActivity() {
                 else -> Media3Engine(applicationContext, request, s.handoff) { handoff ->
                     switchEngine(ENGINE_MPV, handoff, "Enhanced playback active")
                 }
-            }.also { activeEngine = it }
+            }.also { activeEngine = it; exitProbe.attach(it) }
         }
 
         DisposableEffect(engine) {
@@ -588,6 +589,11 @@ class MainActivity : ComponentActivity() {
             onDispose {
                 onEngineHandoffProvider(null)
                 if (ownsFocus) audioManager.abandonAudioFocusRequest(audioFocusRequest)
+                exitProbe.capture(
+                    engine,
+                    runCatching { engine.getPositionMs() }.getOrDefault(0L),
+                    runCatching { engine.getDurationMs() }.getOrDefault(0L)
+                )
                 engine.release()
                 if (activeEngine === engine) activeEngine = null
             }
@@ -1164,15 +1170,25 @@ class MainActivity : ComponentActivity() {
                 uiState.videoWidth > 0 -> ScrobbleEvent.PLAYING
                 else -> return@LaunchedEffect
             }
-            activeHubViewModel?.scrobbleLifecycle(session, event, engine.getPositionMs(), engine.getDurationMs())
+            val vm = activeHubViewModel ?: return@LaunchedEffect
+            if (event == ScrobbleEvent.PLAYING) {
+                // Duration/position may not be valid yet: retry for up to 2 min instead of dropping the start
+                retryScrobbleUntilHandled(120, 1_000L) {
+                    vm.scrobbleLifecycle(session, event, engine.getPositionMs(), engine.getDurationMs())
+                }
+            } else {
+                vm.scrobbleLifecycle(session, event, engine.getPositionMs(), engine.getDurationMs())
+            }
         }
         DisposableEffect(request) {
             // The session this request belongs to, not whatever replaced it by dispose time
             val exitSession = hubSession
             onDispose {
                 // Read the real final position synchronously; no valid reading => no stop (never 0 %)
-                val finalPosMs = runCatching { engine.getPositionMs() }.getOrDefault(0L)
-                val finalDurMs = runCatching { engine.getDurationMs() }.getOrDefault(0L)
+                // Latest engine of this request (or its pre-release snapshot), not the one captured at install
+                val (finalPosMs, finalDurMs) = runCatching {
+                    exitProbe.read { it.getPositionMs() to it.getDurationMs() }
+                }.getOrNull() ?: (0L to 0L)
                 exitSession?.let { activeHubViewModel?.scrobbleLifecycle(it, ScrobbleEvent.EXIT, finalPosMs, finalDurMs) }
             }
         }

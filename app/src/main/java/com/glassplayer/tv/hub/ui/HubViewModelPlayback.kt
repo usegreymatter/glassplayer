@@ -1340,7 +1340,7 @@ internal fun HubViewModel.commitStagedNextProgress(previous: HubPlaybackSession?
         )
     if (ok) {
         stagedNextProgress = null
-        recordPlaybackProgress(previous!!, staged.positionMs, staged.durationMs, staged.markComplete)
+        recordPlaybackProgress(previous!!, staged.positionMs, staged.durationMs, staged.markComplete, staged.stagedAtMs)
     }
 }
 
@@ -1420,7 +1420,7 @@ fun HubViewModel.playNextEpisode(currentSession: HubPlaybackSession, exitOnFailu
                 episode = next.episodeNumber,
                 episodeTitle = next.title,
                 forceInstant = true,
-                onFailure = if (exitOnFailure) ({ navigateBack() }) else null,
+                onFailure = { stagedNextProgress = null; if (exitOnFailure) navigateBack() },
                 deadline = deadline
             )
         }
@@ -1433,7 +1433,7 @@ fun HubViewModel.playNextEpisode(currentSession: HubPlaybackSession, exitOnFailu
         episode = next.episodeNumber,
         episodeTitle = next.title,
         forceInstant = true,
-        onFailure = if (exitOnFailure) ({ navigateBack() }) else null,
+        onFailure = { stagedNextProgress = null; if (exitOnFailure) navigateBack() },
         deadline = ResolveDeadline()
     )
 }
@@ -1762,7 +1762,8 @@ fun HubViewModel.recordPlaybackProgress(
     session: HubPlaybackSession,
     positionMs: Long,
     durationMs: Long,
-    ended: Boolean
+    ended: Boolean,
+    capturedAtMs: Long = System.currentTimeMillis()
 ) {
     val meta = session.meta ?: return
     if (durationMs <= 0L) return
@@ -1794,7 +1795,8 @@ fun HubViewModel.recordPlaybackProgress(
         episodeTitle = session.episodeTitle,
         positionMs = effectivePos,
         durationMs = durationMs,
-        updatedAtMs = System.currentTimeMillis()
+        updatedAtMs = capturedAtMs,
+        percentOnly = false
     )
     val gen = profileGeneration.get()
     scope.launch(Dispatchers.IO) {
@@ -1830,19 +1832,21 @@ internal fun HubViewModel.scrobbleLifecycle(
     event: com.glassplayer.tv.ScrobbleEvent,
     posMs: Long,
     durMs: Long
-) {
-    val meta = session.meta ?: return
+): Boolean {
+    val meta = session.meta ?: return true
     val key = "${meta.mediaType}:${meta.tmdbId}:${session.season}:${session.episode}"
     if (lastScrobbleKey != key) {
         lastScrobbleKey = key
         lastScrobbleAction = null
     }
-    val action = com.glassplayer.tv.decideScrobbleAction(event, lastScrobbleAction) ?: return
+    val action = com.glassplayer.tv.decideScrobbleAction(event, lastScrobbleAction) ?: return true
+    // A placeholder live duration must not be masked by a saved real duration: retry later
+    if (com.glassplayer.tv.liveDurationIsPlaceholder(meta.isMovie, meta.runtimeMin, durMs)) return false
     val saved = lastProgressEntry?.takeIf { it.tmdbId == meta.tmdbId && it.season == session.season && it.episode == session.episode }
     // ENDED/EXIT never use a stale saved entry; without a real position they send nothing
     val (pos, dur) = com.glassplayer.tv.scrobblePositionFor(
         event, posMs, durMs, saved?.positionMs, saved?.durationMs
-    ) ?: return
+    ) ?: return false
     // Rejected placeholder clips (same predicate as progress saving) never start/stop a scrobble
     if (com.glassplayer.tv.isSuspectedDebridPlaceholderClip(
             isMovie = meta.isMovie,
@@ -1850,7 +1854,7 @@ internal fun HubViewModel.scrobbleLifecycle(
             loadedDurationSec = dur / 1000.0,
             videoWidth = 1280
         )
-    ) return
+    ) return false
     lastScrobbleAction = action
     val entry = WatchProgressEntry(
         tmdbId = meta.tmdbId,
@@ -1860,7 +1864,8 @@ internal fun HubViewModel.scrobbleLifecycle(
         season = session.season,
         episode = session.episode,
         positionMs = pos,
-        durationMs = dur
+        durationMs = dur,
+        percentOnly = false
     )
     val gen = profileGeneration.get()
     scrobbleQueue.submit {
@@ -1869,6 +1874,7 @@ internal fun HubViewModel.scrobbleLifecycle(
             watchProgressStore.scrobbleToTrakt(action = action.wire, entry = entry, creds = creds)
         }
     }
+    return true
 }
 
 private fun subtitleDelayMediaKey(meta: MediaItemMeta?, season: Int?, episode: Int?): String? {

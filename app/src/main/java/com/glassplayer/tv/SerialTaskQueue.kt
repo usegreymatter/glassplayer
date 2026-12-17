@@ -3,6 +3,8 @@ package com.glassplayer.tv
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 
 /**
@@ -18,7 +20,8 @@ internal class SerialTaskQueue(scope: CoroutineScope, dispatcher: CoroutineDispa
                 try {
                     task()
                 } catch (ce: kotlinx.coroutines.CancellationException) {
-                    throw ce
+                    // Rethrow only when the consumer itself is cancelled; a task's own cancellation is swallowed
+                    if (!currentCoroutineContext().isActive) throw ce
                 } catch (_: Exception) {
                 }
             }

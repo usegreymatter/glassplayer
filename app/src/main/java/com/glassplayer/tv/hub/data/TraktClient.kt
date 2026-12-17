@@ -215,7 +215,8 @@ class TraktClient(
                     title = movie.optString("title", "Movie"),
                     positionMs = syntheticPos,
                     durationMs = syntheticDuration,
-                    updatedAtMs = pausedAtMs
+                    updatedAtMs = pausedAtMs,
+                    percentOnly = true
                 )
             } else if (type == "episode") {
                 val show = item.optJSONObject("show") ?: continue
@@ -233,7 +234,8 @@ class TraktClient(
                     episodeTitle = ep.optString("title").takeIf { it.isNotBlank() && it != "null" },
                     positionMs = syntheticPos,
                     durationMs = syntheticDuration,
-                    updatedAtMs = pausedAtMs
+                    updatedAtMs = pausedAtMs,
+                    percentOnly = true
                 )
             }
         }

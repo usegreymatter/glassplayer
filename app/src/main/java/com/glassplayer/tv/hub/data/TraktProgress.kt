@@ -12,7 +12,7 @@ package com.glassplayer.tv.hub.data
 internal const val TRAKT_PERCENT_ONLY_DURATION_MS = 100_000L
 
 internal val WatchProgressEntry.isPercentOnly: Boolean
-    get() = durationMs == TRAKT_PERCENT_ONLY_DURATION_MS
+    get() = percentOnly ?: (durationMs == TRAKT_PERCENT_ONLY_DURATION_MS)
 
 /** Where to start playback: an absolute position, or a fraction to apply once the duration is known. */
 internal data class ResumePlan(val startPosMs: Long, val fraction: Float?) {

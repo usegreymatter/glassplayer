@@ -92,3 +92,48 @@ internal fun shouldCommitStagedNext(
  */
 internal fun shouldKeepScreenOn(isPaused: Boolean, hasEnded: Boolean, errorMessage: String?): Boolean =
     !isPaused && !hasEnded && errorMessage.isNullOrBlank()
+
+/**
+ * Tracks the newest engine of one playback request so the exit scrobble never reads a released
+ * engine after a Media3<->MPV handoff. [capture] stores a snapshot taken just before an engine is
+ * released; it only counts while that engine is still the current one.
+ */
+internal class EngineExitProbe<E : Any> {
+    private var current: E? = null
+    private var snapshotOwner: E? = null
+    private var snapshot: Pair<Long, Long>? = null
+
+    @Synchronized fun attach(engine: E) { current = engine }
+
+    @Synchronized fun capture(engine: E, positionMs: Long, durationMs: Long) {
+        if (engine !== current) return
+        snapshotOwner = engine
+        snapshot = positionMs to durationMs
+    }
+
+    @Synchronized fun read(live: (E) -> Pair<Long, Long>): Pair<Long, Long>? {
+        val cur = current ?: return null
+        val snap = snapshot
+        return if (snap != null && snapshotOwner === cur) snap else live(cur)
+    }
+}
+
+/** A loaded live duration that looks like a debrid placeholder must not be masked by a saved entry. */
+internal fun liveDurationIsPlaceholder(isMovie: Boolean, runtimeMin: Int?, durMs: Long): Boolean =
+    durMs > 0L && isSuspectedDebridPlaceholderClip(isMovie, runtimeMin, durMs / 1000.0, 1280)
+
+/**
+ * Bounded retry for the scrobble start: [attempt] returns true when handled (sent / nothing to do),
+ * false when only blocked by missing measurements. Returns whether it was ever handled.
+ */
+internal suspend fun retryScrobbleUntilHandled(
+    maxAttempts: Int,
+    delayMs: Long,
+    attempt: () -> Boolean
+): Boolean {
+    repeat(maxAttempts) {
+        if (attempt()) return true
+        kotlinx.coroutines.delay(delayMs)
+    }
+    return false
+}

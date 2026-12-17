@@ -516,6 +516,7 @@ class HubViewModel(context: Context) {
 
 
     private fun cancelPlayerBackgroundJobs() {
+        stagedNextProgress = null // leaving the player: a stale staged Next must never commit later
         resolveJob?.cancel()
         resolveJob = null
         sceneJumpJob?.cancel()
