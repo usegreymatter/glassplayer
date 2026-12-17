@@ -171,7 +171,7 @@ class PremiumizeClient(
                     // Location-only response: the returned file must still be the requested episode.
                     if (season != null && episode != null && EpisodeFileMatcher.isEpisodeRequest(season, episode)) {
                         val actualName = json.optString("filename").trim()
-                            .ifBlank { location.substringBefore('?').substringAfterLast('/') }
+                            .ifBlank { filenameFromUrl(location) }
                         if (!EpisodeFileMatcher.matchesSingleFile(actualName, season, episode)) {
                             throw DebridException(404, false, "Premiumize stream ${index + 1} returned a file that is not S${season}E${episode}.")
                         }
@@ -586,6 +586,19 @@ class PremiumizeClient(
 
     companion object {
         const val DEFAULT_BASE_URL = "https://www.premiumize.me/api"
+
+        /**
+         * Last path segment of [url], percent-decoded (UTF-8) so "Show%20S01E01.mkv" is matched as
+         * "Show S01E01.mkv". `+` is kept literal (path, not form encoding); malformed escapes fall back to the raw name.
+         */
+        internal fun filenameFromUrl(url: String): String {
+            val raw = url.substringBefore('#').substringBefore('?').substringAfterLast('/')
+            return try {
+                java.net.URLDecoder.decode(raw.replace("+", "%2B"), "UTF-8")
+            } catch (_: IllegalArgumentException) {
+                raw
+            }
+        }
         private const val CONNECT_TIMEOUT_MS = 10_000L
         private const val READ_TIMEOUT_MS = 20_000L
         private const val CALL_TIMEOUT_MS = 30_000L

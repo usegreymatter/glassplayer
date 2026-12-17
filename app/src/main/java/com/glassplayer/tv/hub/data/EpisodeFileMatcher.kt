@@ -33,7 +33,14 @@ internal object EpisodeFileMatcher {
 
     private val SAMPLE_NAME = Regex("""(?i)(?:^|[^a-z0-9])(?:sample|featurette)(?:[^a-z0-9]|$)""")
     private val SXXEYY = Regex("""(?i)(?<![a-z0-9])s(\d{1,2})[ ._-]?e(\d{1,3})(?!\d)""")
-    private val NXMM = Regex("""(?i)(?<![a-z0-9])(?<!\d[.,])(\d{1,2})x(\d{1,3})(?![a-z0-9])""")
+    // The nested lookbehind rejects a decimal/channel-layout prefix such as "5.1x264" or "2.0x265"
+    // (a SINGLE digit that is itself not preceded by a digit, then '.' or ','), but accepts a year
+    // prefix such as "2024.1x02" where the char before the separator ends a 4-digit year.
+    private val NXMM = Regex("""(?i)(?<![a-z0-9])(?<!(?:^|\D)\d[.,])(\d{1,2})x(\d{1,3})(?![a-z0-9])""")
+    // Season stated inside a file's own basename: "Season.1", "Series 2", bare "S01" token; never glued to letters.
+    private val BASENAME_SEASON = Regex(
+        """(?i)(?<![a-z0-9])(?:season|series|saison|staffel|s)[ ._-]?(\d{1,2})(?![a-z0-9])"""
+    )
     private val EP_CONTINUATION = Regex("""(?i)^[ ._]?(?:(-)[ ]?e?|e)(\d{1,3})(?!\d)""")
     private val EPISODE_ONLY = Regex("""(?i)(?<![a-z0-9])(?:episode|ep|e)[ ._-]?(\d{1,3})(?!\d)""")
     private val LEADING_NUMBER = Regex("""^(\d{1,3})(?=[ ._-])""")
@@ -87,16 +94,19 @@ internal object EpisodeFileMatcher {
             val first = m.groupValues[2].toInt()
             return ParsedEpisode(
                 season = m.groupValues[1].toInt(),
-                episodes = expandContinuation(name.substring(m.range.last + 1), first)
+                episodes = continuation(name.substring(m.range.last + 1), first).episodes
             )
         }
         findNxM(name)?.let { (s, e) -> return ParsedEpisode(s, setOf(e)) }
 
         // The file's own marker always wins over anything in a parent folder (a pack folder such as
         // "Show.S01E01-E10" must never override "E03.mkv").
+        // An explicit season in the basename ("Show.Season.1.E03") beats the folder season, so a conflicting
+        // season is rejected instead of the file being treated as season-less.
         val folderSeason = seasonFromFolders(folders)
+        val nameSeason = BASENAME_SEASON.find(name)?.groupValues?.get(1)?.toInt()
         EPISODE_ONLY.find(name)?.let { m ->
-            return ParsedEpisode(folderSeason, setOf(m.groupValues[1].toInt()))
+            return ParsedEpisode(nameSeason ?: folderSeason, setOf(m.groupValues[1].toInt()))
         }
 
         // No marker in the basename: accept a SINGLE-episode SxxEyy / NxM marker in a parent folder
@@ -104,8 +114,11 @@ internal object EpisodeFileMatcher {
         // not this file, so they are skipped (the file stays unmatched unless it is the only video).
         for (folder in folders.asReversed()) {
             SXXEYY.find(folder)?.let { m ->
-                val eps = expandContinuation(folder.substring(m.range.last + 1), m.groupValues[2].toInt())
-                if (eps.size == 1) return ParsedEpisode(m.groupValues[1].toInt(), eps)
+                val cont = continuation(folder.substring(m.range.last + 1), m.groupValues[2].toInt())
+                // A range-looking folder (even one wider than MAX_RANGE_SPAN, "S01E01-E24") is a pack, never one episode.
+                if (cont.episodes.size == 1 && !cont.rangeLike) {
+                    return ParsedEpisode(m.groupValues[1].toInt(), cont.episodes)
+                }
             }
             findNxM(folder)?.let { (s, e) -> return ParsedEpisode(s, setOf(e)) }
         }
@@ -119,22 +132,38 @@ internal object EpisodeFileMatcher {
     }
 
     /**
-     * First plausible `NxM` marker (unpadded episodes allowed: 1x1). Resolutions (1920x1080, 720x480),
-     * aspect ratios (16x9, 4x3) and out-of-range numbers (season > 99, episode 0 or > 999) are skipped.
+     * First plausible `NxM` marker (unpadded episodes allowed: 1x1).
+     *
+     * Resolutions (1920x1080, 720x480) never match: the `(?<![a-z0-9])` guard stops a 2-digit tail match.
+     * Codec tokens (x264/x265 after a 1-2 digit prefix) and out-of-range numbers (season > 99, episode 0 or > 999)
+     * are skipped. Aspect-ratio rule: 16x9, 4x3 and 21x9 are skipped ONLY in their bare, unpadded form
+     * (single-digit episode part). A zero-padded episode such as "4x03" or "16x09" is a real episode marker
+     * (aspect ratios are never padded), so `Show.4x03.mkv` is S04E03 while `Movie.4x3.mkv` is not an episode.
      */
     private fun findNxM(text: String): Pair<Int, Int>? {
         for (m in NXMM.findAll(text)) {
             val s = m.groupValues[1].toInt()
             val e = m.groupValues[2].toInt()
             if (s > 99 || e < 1 || e > 999) continue
-            if ((s == 16 && e == 9) || (s == 4 && e == 3) || (s == 21 && e == 9)) continue
+            if (m.groupValues[2].length == 1 &&
+                ((s == 16 && e == 9) || (s == 4 && e == 3) || (s == 21 && e == 9))
+            ) continue
+            if (e == 264 || e == 265) continue // x264 / x265 codec tokens
             return s to e
         }
         return null
     }
 
-    private fun expandContinuation(rest: String, first: Int): Set<Int> {
+    private class Continuation(val episodes: Set<Int>, val rangeLike: Boolean)
+
+    /**
+     * Expands `E01E02` / `E01-E03` / `E01-03` after the first episode. [Continuation.rangeLike] is true when a
+     * forward range was seen, even one too wide to expand (more than [MAX_RANGE_SPAN]): such a marker describes
+     * a pack and must not be read as the single first episode.
+     */
+    private fun continuation(rest: String, first: Int): Continuation {
         val episodes = linkedSetOf(first)
+        var rangeLike = false
         var last = first
         var remaining = rest
         while (true) {
@@ -142,7 +171,13 @@ internal object EpisodeFileMatcher {
             val isRange = m.groupValues[1].isNotEmpty()
             val n = m.groupValues[2].toInt()
             if (isRange) {
-                if (n <= last || n - last > MAX_RANGE_SPAN) break
+                if (n <= last) break
+                val hasE = m.value.any { it == 'e' || it == 'E' }
+                val next = remaining.getOrNull(m.range.last + 1)
+                // "-720p" is a resolution, not a range: a bare number glued to a letter is not an episode.
+                if (!hasE && next != null && next.isLetter()) break
+                rangeLike = true
+                if (n - last > MAX_RANGE_SPAN) break
                 for (e in (last + 1)..n) episodes.add(e)
             } else {
                 episodes.add(n)
@@ -150,7 +185,7 @@ internal object EpisodeFileMatcher {
             last = n
             remaining = remaining.substring(m.range.last + 1)
         }
-        return episodes
+        return Continuation(episodes, rangeLike)
     }
 
     private fun seasonFromFolders(folders: List<String>): Int? {
