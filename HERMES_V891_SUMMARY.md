@@ -149,3 +149,24 @@ Security/privacy round. Not pushed. Items 4-6 were written in a session that cou
 - Logcat during an engine switch shows no `http`/`https` URL or query string.
 - Changing, removing or deleting a PIN-protected profile asks for the current PIN. The wrong PIN is refused.
 - `includeKeys=1` without the TV confirmation exports without keys. Pasting keys from the phone to the TV still works.
+
+## Round S-b (closes Round S MAJORs; no version bump)
+
+Not pushed. Gradle (debug + release unit tests, assembleRelease) run by the CTO.
+
+### What changed
+1. **M13, key-less backup no longer wipes a configured TV.** Without TV approval the export omits secret-bearing fields (credential-bearing scraper URLs, smart-light webhook, home-cache and relay URLs). Import leaves any absent field untouched; a key-less backup from an older build (`""` / `[]`) also leaves stored values alone.
+2. **M6, one disclosure policy.** `LanConfigServer.disclosableUrl` / `disclosableUrlOrNull` and `evaluateKeyApproval` now cover export, `/api/sync` and the Family Skip URL prefill on the phone setup page (shown as the redacted placeholder; an untouched placeholder keeps the stored URL on `/save`).
+3. **M1 + m15, launch picker.** "Continue as <PIN profile>" opens the PIN modal. Back cannot open Home under a locked PIN profile. A single PIN-protected profile now shows the picker at launch. Kids and non-PIN profiles are unchanged.
+4. **M4, stale writes.** `WatchProgressStore.upsertProgress`, `removeTitleProgress` and `markTitleWatched` take `expectedProfileId` and drop the write inside the synchronized body when the active profile changed.
+5. **m9, PIN attempt budget.** `PinAttemptLimiter`: 5 wrong PINs lock the profile for 30 s, doubling per further lockout up to 15 min, monotonic clock, per profile. Applies to the picker, profile switch, and PIN change/remove/delete.
+
+### Tests
+`BackupRoundTripPreserveTest`, `PinAttemptLimiterTest`, `WatchProgressStoreProfileGuardTest`, `ProfilePinPolicyTest` additions. Two existing assertions that encoded the old leak were tightened (`export_withoutApproval_omitsCredentialBearingUrls_butKeepsPlainOnes`, `lanServer_blocksUnauthorizedApiSyncAndDnsRebindingHostHeader`).
+
+### Master Chief should verify on the emulator
+- Key-less backup (default download) restored on a TV with an addon and a smart-light webhook: both are still set afterwards.
+- `/api/sync` and the phone setup page without TV approval show no token or signed Family Skip query; saving the setup form unchanged keeps the Family Skip URL.
+- Launch with a PIN profile as active: picker shows, "Continue as" asks for the PIN, Back does not open Home. Also with a single PIN profile.
+- 5 wrong PINs lock for 30 s with a message; a correct PIN during the lock is refused.
+- Switch profile during playback: the old profile's progress does not appear in the new profile's Continue Watching.
