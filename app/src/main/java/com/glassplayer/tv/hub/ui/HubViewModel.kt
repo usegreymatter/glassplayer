@@ -271,6 +271,10 @@ class HubViewModel(context: Context) {
     internal var lastScrobbleKey: String? = null
     internal var lastWatchNextPosMs: Long? = null
     internal var lastProgressEntry: WatchProgressEntry? = null
+    // Scrobble HTTP calls run strictly in event order (pause can't land after a later start)
+    internal val scrobbleQueue = com.glassplayer.tv.SerialTaskQueue(scope, kotlinx.coroutines.Dispatchers.IO)
+    // Manual-Next progress, committed only once the next episode resolves and launches
+    internal var stagedNextProgress: com.glassplayer.tv.StagedNextProgress? = null
     private var continueWatchingRefreshJob: Job? = null
     private var heroLogoJob: Job? = null
     private var providerLoadJob: Job? = null
@@ -534,6 +538,7 @@ class HubViewModel(context: Context) {
             val previous = (backStack.lastOrNull() as? HubRoute.Player)?.session
             if (playbackGeneration.isAlreadyBound(previous, target.session)) return
             if (previous != null) cancelPendingVoiceLookups() // asked over the playback being replaced
+            commitStagedNextProgress(previous, target.session)
             HubRoute.Player(playbackGeneration.bind(previous, target.session))
         } else {
             target

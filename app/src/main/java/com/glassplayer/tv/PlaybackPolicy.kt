@@ -1,10 +1,5 @@
 package com.glassplayer.tv
 
-/**
- * The screen is held awake only while video is actually advancing. Paused, finished and failed
- * sessions release it so Google TV's ambient mode can protect an OLED panel from static frames.
- * Buffering counts as playing, so a network stall never drops into the screensaver.
- */
 /** Same threshold as `WatchProgressEntry.isCompleted` (>= 90 %). */
 internal const val COMPLETION_THRESHOLD_PERCENT = 90.0
 
@@ -37,5 +32,63 @@ internal fun decideScrobbleAction(event: ScrobbleEvent, last: ScrobbleAction?): 
 /** Replay after the end must leave the player playing, not paused at 0:00. */
 internal fun shouldResumePlayAfterEndedSeek(hasEnded: Boolean): Boolean = hasEnded
 
+/**
+ * A replacement session (source switch / reconnect) that carries a real live position must not also
+ * carry the old percent-only resume fraction, or the fraction seek would rewind it.
+ */
+internal fun resumeFractionForReplacement(currentFraction: Float?, newStartPosMs: Long): Float? =
+    if (newStartPosMs > 0L) null else currentFraction
+
+/**
+ * Position/duration to scrobble, or null to send nothing. A valid live reading always wins. Without
+ * one, start/pause may fall back to the saved entry; ENDED/EXIT never do (a stale or 0 % stop would
+ * be wrong) and are skipped instead.
+ */
+internal fun scrobblePositionFor(
+    event: ScrobbleEvent,
+    livePosMs: Long,
+    liveDurMs: Long,
+    savedPosMs: Long?,
+    savedDurMs: Long?
+): Pair<Long, Long>? {
+    if (liveDurMs > 0L && livePosMs > 0L) return livePosMs to liveDurMs
+    if (event == ScrobbleEvent.ENDED || event == ScrobbleEvent.EXIT) return null
+    if (savedDurMs != null && savedDurMs > 0L && savedPosMs != null) return savedPosMs to savedDurMs
+    return null
+}
+
+/** Next-episode progress held back until the next episode actually resolves. */
+internal data class StagedNextProgress(
+    val tmdbId: Int,
+    val season: Int?,
+    val episode: Int?,
+    val nextSeason: Int,
+    val nextEpisode: Int,
+    val positionMs: Long,
+    val durationMs: Long,
+    val markComplete: Boolean,
+    val stagedAtMs: Long
+)
+
+internal const val STAGED_NEXT_TTL_MS = 120_000L
+
+/** Commit only when the session being launched is exactly the staged next episode, and not stale. */
+internal fun shouldCommitStagedNext(
+    staged: StagedNextProgress?,
+    targetTmdbId: Int?,
+    targetSeason: Int?,
+    targetEpisode: Int?,
+    nowMs: Long
+): Boolean = staged != null &&
+    targetTmdbId == staged.tmdbId &&
+    targetSeason == staged.nextSeason &&
+    targetEpisode == staged.nextEpisode &&
+    nowMs - staged.stagedAtMs in 0..STAGED_NEXT_TTL_MS
+
+/**
+ * The screen is held awake only while video is actually advancing. Paused, finished and failed
+ * sessions release it so Google TV's ambient mode can protect an OLED panel from static frames.
+ * Buffering counts as playing, so a network stall never drops into the screensaver.
+ */
 internal fun shouldKeepScreenOn(isPaused: Boolean, hasEnded: Boolean, errorMessage: String?): Boolean =
     !isPaused && !hasEnded && errorMessage.isNullOrBlank()

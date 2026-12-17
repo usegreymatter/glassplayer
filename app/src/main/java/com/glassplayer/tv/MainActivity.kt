@@ -63,6 +63,7 @@ import com.glassplayer.tv.hub.ui.HubRoute
 import com.glassplayer.tv.hub.ui.HubViewModel
 import com.glassplayer.tv.hub.ui.isDedicatedVoiceHardwareKeyCode
 import com.glassplayer.tv.hub.ui.scrobbleLifecycle
+import com.glassplayer.tv.hub.ui.stageNextProgress
 import com.glassplayer.tv.hub.ui.shouldHandleVoiceShortcutKey
 import com.glassplayer.tv.hub.voice.ActiveMovieContext
 import com.glassplayer.tv.hub.voice.MediaKind
@@ -884,7 +885,10 @@ class MainActivity : ComponentActivity() {
                 val posMs = engine.getPositionMs()
                 val durMs = engine.getDurationMs()
                 // Manual Next mid-episode must not mark it watched; only past the completion threshold.
-                onProgressSnapshot?.invoke(posMs, durMs, nextPressMarksComplete(posMs, durMs, engine.state.value.hasEnded))
+                // Staged, not saved: stored progress changes only once the next episode resolves.
+                hubSession?.let {
+                    activeHubViewModel?.stageNextProgress(it, posMs, durMs, nextPressMarksComplete(posMs, durMs, engine.state.value.hasEnded))
+                }
                 playNext()
             }
         }
@@ -1124,12 +1128,17 @@ class MainActivity : ComponentActivity() {
 
         // Percent-only resume (Trakt): convert to ms only now that the real duration is known.
         var fractionResumeApplied by remember(request) { mutableStateOf(false) }
+        var fractionResumeAttempts by remember(request) { mutableStateOf(0) }
         LaunchedEffect(request, uiState.durationSec) {
             val fraction = hubSession?.resumeFraction ?: return@LaunchedEffect
             if (fractionResumeApplied || uiState.durationSec <= 10.0) return@LaunchedEffect
-            fractionResumeApplied = true
             val targetMs = com.glassplayer.tv.hub.data.resumePositionForFraction(fraction, engine.getDurationMs())
-            if (targetMs > 0L) engine.seekAbsolute(targetMs / 1000.0)
+            if (targetMs > 0L) {
+                engine.seekAbsolute(targetMs / 1000.0)
+                fractionResumeApplied = true // only once the seek was actually issued
+            } else if (++fractionResumeAttempts >= 3) {
+                fractionResumeApplied = true // bounded retry: give up after 3 unusable duration reads
+            }
         }
 
         // Periodic watch-progress snapshot every 15s while playing in Hub mode
@@ -1158,8 +1167,13 @@ class MainActivity : ComponentActivity() {
             activeHubViewModel?.scrobbleLifecycle(session, event, engine.getPositionMs(), engine.getDurationMs())
         }
         DisposableEffect(request) {
+            // The session this request belongs to, not whatever replaced it by dispose time
+            val exitSession = hubSession
             onDispose {
-                scrobbleSession?.let { activeHubViewModel?.scrobbleLifecycle(it, ScrobbleEvent.EXIT, 0L, 0L) }
+                // Read the real final position synchronously; no valid reading => no stop (never 0 %)
+                val finalPosMs = runCatching { engine.getPositionMs() }.getOrDefault(0L)
+                val finalDurMs = runCatching { engine.getDurationMs() }.getOrDefault(0L)
+                exitSession?.let { activeHubViewModel?.scrobbleLifecycle(it, ScrobbleEvent.EXIT, finalPosMs, finalDurMs) }
             }
         }
 

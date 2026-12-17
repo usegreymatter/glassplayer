@@ -996,6 +996,7 @@ fun HubViewModel.switchPlaybackSource(
                     mimeType = resolved.unrestrictedLink.mimeType
                 ),
                 startPosMs = livePositionMs,
+                resumeFraction = com.glassplayer.tv.resumeFractionForReplacement(currentSession.resumeFraction, livePositionMs),
                 activeSourceId = source.id,
                 resolvedProvider = resolved.providerName,
                 initialPlaybackSpeed = liveHandoff?.playbackSpeed ?: currentSession.initialPlaybackSpeed,
@@ -1147,9 +1148,11 @@ internal fun HubViewModel.onPlaybackNetworkErrorImpl(
             playback = playbackGeneration,
             live = ::failedPlayback,
             replay = { live, resolved: ResolvedStreamResult? ->
+                val retryStartMs = positionMs.takeIf { it > 0L } ?: live.startPosMs
                 val retried = live.copy(
                     request = live.request.copy(retryAttempt = live.request.retryAttempt + 1),
-                    startPosMs = positionMs.takeIf { it > 0L } ?: live.startPosMs
+                    startPosMs = retryStartMs,
+                    resumeFraction = com.glassplayer.tv.resumeFractionForReplacement(live.resumeFraction, retryStartMs)
                 )
                 val next = if (resolved == null) {
                     retried
@@ -1302,6 +1305,45 @@ fun HubViewModel.warmUpNextEpisodeStream(session: HubPlaybackSession) {
     }
 }
 
+/** Holds the leaving episode's progress until the next episode resolves (see [commitStagedNextProgress]). */
+internal fun HubViewModel.stageNextProgress(
+    session: HubPlaybackSession,
+    positionMs: Long,
+    durationMs: Long,
+    markComplete: Boolean
+) {
+    val meta = session.meta
+    val next = session.nextEpisode
+    stagedNextProgress = if (meta == null || next == null || durationMs <= 0L) null else
+        com.glassplayer.tv.StagedNextProgress(
+            tmdbId = meta.tmdbId,
+            season = session.season,
+            episode = session.episode,
+            nextSeason = next.seasonNumber,
+            nextEpisode = next.episodeNumber,
+            positionMs = positionMs,
+            durationMs = durationMs,
+            markComplete = markComplete,
+            stagedAtMs = System.currentTimeMillis()
+        )
+}
+
+/** Called when a replacement player session is launched; saves the staged progress only for the staged next episode. */
+internal fun HubViewModel.commitStagedNextProgress(previous: HubPlaybackSession?, target: HubPlaybackSession) {
+    val staged = stagedNextProgress ?: return
+    val ok = previous != null &&
+        previous.meta?.tmdbId == staged.tmdbId &&
+        previous.season == staged.season &&
+        previous.episode == staged.episode &&
+        com.glassplayer.tv.shouldCommitStagedNext(
+            staged, target.meta?.tmdbId, target.season, target.episode, System.currentTimeMillis()
+        )
+    if (ok) {
+        stagedNextProgress = null
+        recordPlaybackProgress(previous!!, staged.positionMs, staged.durationMs, staged.markComplete)
+    }
+}
+
 fun HubViewModel.playNextEpisode(currentSession: HubPlaybackSession, exitOnFailure: Boolean = false) {
     val meta = currentSession.meta ?: return
     val next = currentSession.nextEpisode ?: return
@@ -1361,6 +1403,7 @@ fun HubViewModel.playNextEpisode(currentSession: HubPlaybackSession, exitOnFailu
             } catch (ce: CancellationException) {
                 throw ce
             } catch (e: Exception) {
+                stagedNextProgress = null // resolution failed: stored progress stays untouched
                 val msg = e.message ?: "Unable to resolve next episode"
                 val toastDuration = if (
                     (e is RealDebridException && e.isSingleIpError) ||
@@ -1779,7 +1822,8 @@ fun HubViewModel.recordPlaybackProgress(
 /**
  * Trakt scrobble lifecycle: `start` on play/resume, `pause` on a real pause, `stop` on end/exit
  * (Trakt marks watched >= 80 % on stop). Driven by player state changes, never by the 15 s tick.
- * [posMs]/[durMs] <= 0 fall back to the last saved progress entry for this session.
+ * [posMs]/[durMs] <= 0 fall back to the last saved entry for start/pause only; ENDED/EXIT without a
+ * real position are skipped. Requests are sent in event order via [scrobbleQueue].
  */
 internal fun HubViewModel.scrobbleLifecycle(
     session: HubPlaybackSession,
@@ -1794,10 +1838,20 @@ internal fun HubViewModel.scrobbleLifecycle(
         lastScrobbleAction = null
     }
     val action = com.glassplayer.tv.decideScrobbleAction(event, lastScrobbleAction) ?: return
-    lastScrobbleAction = action
     val saved = lastProgressEntry?.takeIf { it.tmdbId == meta.tmdbId && it.season == session.season && it.episode == session.episode }
-    val dur = if (durMs > 0L) durMs else saved?.durationMs ?: 0L
-    val pos = if (durMs > 0L) posMs else saved?.positionMs ?: 0L
+    // ENDED/EXIT never use a stale saved entry; without a real position they send nothing
+    val (pos, dur) = com.glassplayer.tv.scrobblePositionFor(
+        event, posMs, durMs, saved?.positionMs, saved?.durationMs
+    ) ?: return
+    // Rejected placeholder clips (same predicate as progress saving) never start/stop a scrobble
+    if (com.glassplayer.tv.isSuspectedDebridPlaceholderClip(
+            isMovie = meta.isMovie,
+            expectedRuntimeMin = meta.runtimeMin,
+            loadedDurationSec = dur / 1000.0,
+            videoWidth = 1280
+        )
+    ) return
+    lastScrobbleAction = action
     val entry = WatchProgressEntry(
         tmdbId = meta.tmdbId,
         imdbId = meta.imdbId,
@@ -1809,7 +1863,7 @@ internal fun HubViewModel.scrobbleLifecycle(
         durationMs = dur
     )
     val gen = profileGeneration.get()
-    scope.launch(Dispatchers.IO) {
+    scrobbleQueue.submit {
         val creds = keyStore.getCredentials()
         if (creds.hasTraktAuth && profileGeneration.get() == gen) {
             watchProgressStore.scrobbleToTrakt(action = action.wire, entry = entry, creds = creds)
