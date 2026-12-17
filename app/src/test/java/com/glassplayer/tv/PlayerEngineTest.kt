@@ -131,28 +131,37 @@ class PlayerEngineTest {
         supported = supported
     )
 
-    @Test fun dolbyVisionProfile5And7FallbackOnNonDvDisplay() {
-        for (codecs in listOf("dvhe.05.06", "dvh1.05.09", "dvhe.07.06", "dvh1.07.06")) {
-            val video = listOf(dvVideo(codecs))
-            assertNotNull(
-                "Expected fallback for $codecs on non-DV display",
-                unsupportedMediaReason(video, emptyList(), emptySet()) { false }
-            )
-            assertNull(
-                "Expected Media3 on DV display for $codecs",
-                unsupportedMediaReason(video, emptyList(), emptySet()) { true }
-            )
+    private fun reason(
+        video: List<VideoTrackProbe>,
+        audio: List<AudioTrackProbe> = emptyList(),
+        langs: Set<String> = emptySet(),
+        display: Boolean = false,
+        decoder: Boolean = true
+    ) = unsupportedMediaReason(
+        video, audio, langs,
+        displaySupportsDolbyVision = { display },
+        decoderSupportsDolbyVision = { decoder }
+    )
+
+    @Test fun onlyDolbyVisionProfile5HandsOffToMpvOnNonDvDisplay() {
+        for (codecs in listOf("dvhe.05.06", "dvh1.05.09")) {
+            assertNotNull("P5 must hand off on non-DV display: $codecs", reason(listOf(dvVideo(codecs)), display = false))
+            assertNull("P5 plays natively on DV display+decoder: $codecs", reason(listOf(dvVideo(codecs)), display = true))
         }
-        val profile8 = listOf(dvVideo("dvhe.08.06"))
-        assertNull(unsupportedMediaReason(profile8, emptyList(), emptySet()) { false })
+        // P7/P8 play via the HEVC base layer on non-DV displays.
+        for (codecs in listOf("dvhe.07.06", "dvh1.07.06", "dvhe.08.06", "dvh1.08.04")) {
+            assertNull("HEVC base expected for $codecs", reason(listOf(dvVideo(codecs)), display = false))
+        }
     }
 
     @Test fun adaptiveVideoChecksSelectedTrackForDolbyVisionFallback() {
         val hdr10Selected = listOf(dvVideo("dvhe.05.06", selected = false), hevcVideo(selected = true))
-        assertNull(unsupportedMediaReason(hdr10Selected, emptyList(), emptySet()) { false })
+        assertNull(reason(hdr10Selected, display = false))
 
         val dvSelected = listOf(dvVideo("dvh1.05.06", selected = true), hevcVideo(selected = false))
-        assertNotNull(unsupportedMediaReason(dvSelected, emptyList(), emptySet()) { false })
+        assertNotNull(reason(dvSelected, display = false))
+        val p7Selected = listOf(dvVideo("dvhe.07.06", selected = true), hevcVideo(selected = false))
+        assertNull(reason(p7Selected, display = false))
     }
 
     @Test fun unsupportedPreferredAudioTriggersFallbackEvenWithOtherSupportedTracks() {
@@ -162,38 +171,38 @@ class PlayerEngineTest {
             audioTrack("eng", supported = false),
             audioTrack("fra", supported = true)
         )
-        assertNotNull(unsupportedMediaReason(video, engTrueHdPlusFrenchAc3, emptySet()) { true })
+        assertNotNull(reason(video, engTrueHdPlusFrenchAc3))
 
         val engTrueHdPlusRoleCommentary = listOf(
             audioTrack("eng", supported = false),
             audioTrack("eng", supported = true, roleFlags = C.ROLE_FLAG_COMMENTARY)
         )
-        assertNotNull(unsupportedMediaReason(video, engTrueHdPlusRoleCommentary, emptySet()) { true })
+        assertNotNull(reason(video, engTrueHdPlusRoleCommentary))
 
         val engTrueHdPlusLabelCommentary = listOf(
             audioTrack("eng", supported = false),
             audioTrack("eng", supported = true, label = "Director's Commentary")
         )
-        assertNotNull(unsupportedMediaReason(video, engTrueHdPlusLabelCommentary, emptySet()) { true })
+        assertNotNull(reason(video, engTrueHdPlusLabelCommentary))
 
         val engTrueHdPlusEngAc3 = listOf(
             audioTrack("eng", supported = false),
             audioTrack("eng", supported = true)
         )
-        assertNull(unsupportedMediaReason(video, engTrueHdPlusEngAc3, emptySet()) { true })
+        assertNull(reason(video, engTrueHdPlusEngAc3))
 
         val jpnTrueHdPlusEngDub = listOf(
             audioTrack("jpn", supported = false),
             audioTrack("eng", supported = true)
         )
-        assertNotNull(unsupportedMediaReason(video, jpnTrueHdPlusEngDub, setOf("ja")) { true })
-        assertNull(unsupportedMediaReason(video, jpnTrueHdPlusEngDub, emptySet()) { true })
+        assertNotNull(reason(video, jpnTrueHdPlusEngDub, setOf("ja")))
+        assertNull(reason(video, jpnTrueHdPlusEngDub))
 
         val jpnOnlyAc3 = listOf(audioTrack("jpn", supported = true))
-        assertNull(unsupportedMediaReason(video, jpnOnlyAc3, emptySet()) { true })
+        assertNull(reason(video, jpnOnlyAc3))
 
         val dtsOnly = listOf(audioTrack("eng", supported = false))
-        assertEquals("no supported audio decoder", unsupportedMediaReason(video, dtsOnly, emptySet()) { true })
+        assertEquals("no supported audio decoder", reason(video, dtsOnly))
     }
 
     @Test fun skipSegmentMatchesIntroAndRecapKeywords() {

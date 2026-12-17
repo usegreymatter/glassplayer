@@ -263,6 +263,11 @@ class Media3Engine(
                 }
             }
         }
+            .setMediaCodecSelector(
+                DolbyVisionCapability.codecSelector(
+                    displayDv = { displaySupportsDolbyVision(context) }
+                )
+            )
             .setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_PREFER)
             .setEnableDecoderFallback(true)
         val memBudget = com.glassplayer.tv.hub.data.DisplayCapabilities.currentMemoryBudget(context)
@@ -670,7 +675,8 @@ class Media3Engine(
             videoTracks = videoTracks,
             audioTracks = audioTracks,
             preferredLanguages = preferredLanguages,
-            displaySupportsDolbyVision = { displaySupportsDolbyVision(context) }
+            displaySupportsDolbyVision = { displaySupportsDolbyVision(context) },
+            decoderSupportsDolbyVision = { DolbyVisionCapability.decoderSupportsProfile(it) }
         ) ?: return false
         triggerFallback(reason, clearAudioChoice = hasUnsupportedPreferredAudio(audioTracks, preferredLanguages))
         return true
@@ -1031,8 +1037,6 @@ class Media3Engine(
     }
 }
 
-private val DV_FALLBACK_CODEC_PREFIXES = listOf("dvhe.05", "dvh1.05", "dvav.05", "dva1.05", "dvhe.07", "dvh1.07")
-
 internal data class VideoTrackProbe(
     val sampleMimeType: String?,
     val codecs: String?,
@@ -1050,11 +1054,19 @@ internal data class AudioTrackProbe(
 internal fun displaySupportsDolbyVision(context: Context): Boolean =
     TvProfile.current(context).supportsDolbyVision
 
-internal fun isDolbyVisionProfile5Or7(sampleMimeType: String?, codecs: String?): Boolean {
-    if (sampleMimeType != MimeTypes.VIDEO_DOLBY_VISION) return false
-    val normalized = codecs.orEmpty().trim().lowercase()
-    if (normalized.isEmpty()) return true
-    return DV_FALLBACK_CODEC_PREFIXES.any { normalized.startsWith(it) }
+/**
+ * Decision for a Dolby Vision video track via [DolbyVisionPolicy]; null when the track is not DV.
+ * An unparseable DV codecs string is treated as Profile 5 (no known-safe base layer).
+ */
+internal fun dolbyVisionDecision(
+    sampleMimeType: String?,
+    codecs: String?,
+    displayDv: () -> Boolean,
+    decoderDv: (Int) -> Boolean
+): DvDecision? {
+    if (sampleMimeType != MimeTypes.VIDEO_DOLBY_VISION) return null
+    val profile = DolbyVisionPolicy.parseProfile(codecs) ?: 5
+    return DolbyVisionPolicy.decide(profile, displayDv(), decoderDv(profile))
 }
 
 internal fun isCommentaryAudio(label: String?, roleFlags: Int): Boolean =
@@ -1077,17 +1089,22 @@ internal fun unsupportedMediaReason(
     videoTracks: List<VideoTrackProbe>,
     audioTracks: List<AudioTrackProbe>,
     preferredLanguages: Set<String>,
-    displaySupportsDolbyVision: () -> Boolean
+    displaySupportsDolbyVision: () -> Boolean,
+    decoderSupportsDolbyVision: (Int) -> Boolean = { true }
 ): String? {
     if (videoTracks.isNotEmpty() && videoTracks.none { it.supported }) {
         return "no supported video decoder"
     }
     val activeOrOnlyVideo = videoTracks.firstOrNull { it.selected } ?: videoTracks.singleOrNull()
     if (activeOrOnlyVideo != null &&
-        isDolbyVisionProfile5Or7(activeOrOnlyVideo.sampleMimeType, activeOrOnlyVideo.codecs) &&
-        !displaySupportsDolbyVision()
+        dolbyVisionDecision(
+            activeOrOnlyVideo.sampleMimeType,
+            activeOrOnlyVideo.codecs,
+            displaySupportsDolbyVision,
+            decoderSupportsDolbyVision
+        ) == DvDecision.HANDOFF_MPV
     ) {
-        return "Dolby Vision P5/P7 requires tone-mapping on non-DV display"
+        return "Dolby Vision P5 has no HDR10 base layer; needs mpv tone-mapping"
     }
     if (audioTracks.isNotEmpty()) {
         if (audioTracks.none { it.supported }) {
