@@ -434,6 +434,8 @@ data class PlayerUiState(
     val decoderName: String = "",
     val fps: Double = 0.0,
     val videoFrameRate: Float = 0f,
+    /** Last frame-rate policy verdict + the evidence behind it (HUD line); null until the engine decided. */
+    val frameRateDecision: FrameRateDecision? = null,
     val bitrateMbps: Double = 0.0,
     val hwdecMode: String = HWDEC_MODES.first(),
     val playbackSpeed: Double = 1.0,

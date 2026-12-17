@@ -2,7 +2,7 @@ package com.glassplayer.tv.hub.data
 
 import java.util.Locale
 
-private fun trimmedHz(value: Float): String =
+internal fun trimmedHz(value: Float): String =
     String.format(Locale.US, "%.3f", value).trimEnd('0').trimEnd('.')
 
 /**

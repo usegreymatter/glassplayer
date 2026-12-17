@@ -26,7 +26,8 @@ internal class AndroidDisplayModeHost(
 
     override fun currentRateMatches(fps: Float): Boolean {
         val hz = display()?.mode?.refreshRate ?: return false
-        return FrameRatePolicyRules.hasMatchingRate(fps, listOf(hz))
+        // [fps] is already the resolved rate to run (FrameRatePolicyRules.requestRateFor), so match it strictly.
+        return FrameRatePolicyRules.hasMatchingRate(fps, listOf(hz), relaxed = false)
     }
 
     override fun requestAlwaysSwitch(fps: Float) {
@@ -98,14 +99,12 @@ internal class FrameRateMatcher(
         evidence: ContentHdrEvidence,
         durationMs: Long,
         hdrTag: ContentHdrTag = ContentHdrTag.UNKNOWN
-    ) {
-        val fps = normalizeCinemaFrameRate(rawFps) ?: return
-        val surface = surfaceOf() ?: return
-        val policy = frameRatePolicy(
-            FrameRateContent(fps, evidence, durationMs, hdrTag),
-            TvProfile.current(context),
-            prefs.frameRateMode
-        )
+    ): FrameRateDecision? {
+        val fps = normalizeCinemaFrameRate(rawFps) ?: return null
+        val surface = surfaceOf() ?: return null
+        val tv = TvProfile.current(context)
+        val decision = frameRateDecision(FrameRateContent(fps, evidence, durationMs, hdrTag), tv, prefs.frameRateMode)
+        val policy = decision.policy
         // A later evaluation that is no longer ALWAYS must not leave an earlier switch's hold up.
         if (policy != FrameRatePolicy.ALWAYS) {
             token++
@@ -114,22 +113,26 @@ internal class FrameRateMatcher(
         when (policy) {
             FrameRatePolicy.OFF -> Unit
             FrameRatePolicy.SEAMLESS_ONLY -> applySurfaceFrameRate(surface, fps)
-            FrameRatePolicy.ALWAYS ->
+            FrameRatePolicy.ALWAYS -> {
+                // The mode to run is the nearest display rate (24.000 for 23.976 content when no 23.976 mode exists).
+                val target = FrameRatePolicyRules.requestRateFor(fps, tv.refreshRatesHz) ?: fps
                 // CHANGE_FRAME_RATE_ALWAYS needs API 31; on API 30 only seamless hints exist, so never mute/hold.
                 if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) {
-                    applySurfaceFrameRate(surface, fps)
+                    applySurfaceFrameRate(surface, target)
                 } else {
                     val mine = ++token
                     switcher.switchTo(
-                        fps,
+                        target,
                         onWait = { if (mine == token) onHold(true) },
                         onDone = { outcome ->
-                            Log.i(TAG, "frame-rate switch fps=$fps -> $outcome")
+                            Log.i(TAG, "frame-rate switch fps=$fps target=$target -> $outcome")
                             if (mine == token) onHold(false)
                         }
                     )
                 }
+            }
         }
+        return decision
     }
 
     /** Playback stop/release/surface loss: abandon any wait and restore the display's own mode. */

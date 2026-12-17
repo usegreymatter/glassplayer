@@ -1177,7 +1177,7 @@ class MpvEngine(
         lastAppliedEvidence = evidence
         val durMs = (_state.value.durationSec * 1000.0).toLong().coerceAtLeast(0L)
         lastApplyHadDuration = durMs > 0L
-        frameRateMatcher.apply(fps, evidence, durMs, request.hdrTag)
+        frameRateMatcher.apply(fps, evidence, durMs, request.hdrTag)?.let { d -> _state.update { it.copy(frameRateDecision = d) } }
     }
 
     /** Loading screen + mute while an app-driven display mode switch is in flight (<= 3 s). */

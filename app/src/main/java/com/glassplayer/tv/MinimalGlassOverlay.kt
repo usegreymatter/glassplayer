@@ -66,7 +66,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.glassplayer.tv.hub.data.TvProfile
-import com.glassplayer.tv.hub.data.formatFrameRateBadge
 import com.glassplayer.tv.hub.ui.isDedicatedVoiceHardwareKeyCode
 import com.glassplayer.tv.hub.ui.isVoiceShortcutKeyCode
 import kotlinx.coroutines.Job
@@ -2103,7 +2102,7 @@ fun MinimalGlassOverlay(
                     )
                     Spacer(modifier = Modifier.height(if (isCompactWidth) 6.dp else 10.dp))
                     val hudContext = LocalContext.current
-                    val fpsBadge = formatFrameRateBadge(state.videoFrameRate, TvProfile.current(hudContext).currentRefreshHz)
+                    val fpsBadge = frameRateHudLine(state.videoFrameRate, TvProfile.current(hudContext).currentRefreshHz, state.frameRateDecision)
                     val surroundBadge = when {
                         state.audioBadge.contains("ATMOS", ignoreCase = true) -> "Dolby Atmos"
                         state.audioBadge.contains("5.1") || state.audioBadge.contains("7.1") ||

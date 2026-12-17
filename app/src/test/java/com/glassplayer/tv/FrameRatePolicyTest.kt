@@ -38,11 +38,13 @@ class FrameRatePolicyTest {
         // evidence x (hdr10+ display?) -> policy for a long movie with a matching mode
         val expectOnHdr10Plus = mapOf(
             SDR_CONFIRMED to ALWAYS, HLG to ALWAYS, DV to SEAMLESS_ONLY,
-            PQ_NO_HDR10PLUS_EVIDENCE_POSSIBLE to SEAMLESS_ONLY, UNKNOWN to SEAMLESS_ONLY
+            PQ_NO_HDR10PLUS_EVIDENCE_POSSIBLE to SEAMLESS_ONLY, UNKNOWN to SEAMLESS_ONLY,
+            PQ_HDR10PLUS_PRESENT to SEAMLESS_ONLY, PQ_HDR10PLUS_ABSENT to ALWAYS
         )
         val expectOnPlain = mapOf(
             SDR_CONFIRMED to ALWAYS, HLG to ALWAYS, DV to SEAMLESS_ONLY,
-            PQ_NO_HDR10PLUS_EVIDENCE_POSSIBLE to ALWAYS, UNKNOWN to SEAMLESS_ONLY
+            PQ_NO_HDR10PLUS_EVIDENCE_POSSIBLE to ALWAYS, UNKNOWN to SEAMLESS_ONLY,
+            PQ_HDR10PLUS_PRESENT to ALWAYS, PQ_HDR10PLUS_ABSENT to ALWAYS
         )
         for (ev in ContentHdrEvidence.entries) {
             assertEquals("hdr10+ tv $ev", expectOnHdr10Plus[ev], policy(ev, hdr10PlusTv))
@@ -67,7 +69,9 @@ class FrameRatePolicyTest {
         assertEquals(ALWAYS, policy(SDR_CONFIRMED, tv(47.952f, 60f), fps = 23.976f))
         assertEquals(ALWAYS, policy(HLG, tv(50f, 60f), fps = 25f))
         assertEquals(ALWAYS, policy(SDR_CONFIRMED, tv(23.985f), fps = 23.976f))
-        assertEquals(SEAMLESS_ONLY, policy(SDR_CONFIRMED, tv(23.976f, 60f), fps = 24f))
+        // 24.000 content on a display with only 23.976 is an allowed NTSC/integer pair (v8.9.10); other near misses are not
+        assertEquals(ALWAYS, policy(SDR_CONFIRMED, tv(23.976f, 60f), fps = 24f))
+        assertEquals(SEAMLESS_ONLY, policy(SDR_CONFIRMED, tv(24.5f, 60f), fps = 24f))
         assertEquals(SEAMLESS_ONLY, policy(SDR_CONFIRMED, tv(60f), fps = 24f))
         assertEquals(SEAMLESS_ONLY, policy(SDR_CONFIRMED, film, fps = 25f))
         assertEquals(SEAMLESS_ONLY, policy(SDR_CONFIRMED, TvProfile.UNKNOWN))
@@ -102,7 +106,7 @@ class FrameRatePolicyTest {
             assertEquals("PQ on hdr10+ tv + $tag", SEAMLESS_ONLY, policy(PQ_NO_HDR10PLUS_EVIDENCE_POSSIBLE, hdr10PlusTv, tag = tag))
         }
         // tag can only block
-        for (ev in listOf(SDR_CONFIRMED, HLG, PQ_NO_HDR10PLUS_EVIDENCE_POSSIBLE)) {
+        for (ev in listOf(SDR_CONFIRMED, HLG, PQ_NO_HDR10PLUS_EVIDENCE_POSSIBLE, PQ_HDR10PLUS_ABSENT, PQ_HDR10PLUS_PRESENT)) {
             assertEquals("tag blocks $ev", SEAMLESS_ONLY, policy(ev, film, tag = ContentHdrTag.HDR10_PLUS))
         }
         assertEquals(ALWAYS, policy(SDR_CONFIRMED, film, tag = ContentHdrTag.UNKNOWN))

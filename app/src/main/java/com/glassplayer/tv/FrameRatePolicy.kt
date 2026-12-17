@@ -49,14 +49,49 @@ object FrameRatePolicyRules {
     const val RATE_TOLERANCE_HZ = 0.01f
     private const val MAX_MULTIPLE = 5
 
-    /** True when some display rate equals [fps] x k (k = 1..5) within +-0.01 Hz. */
-    fun hasMatchingRate(fps: Float, refreshRatesHz: List<Float>): Boolean {
-        if (!fps.isFinite() || fps <= 0f) return false
-        return refreshRatesHz.any { hz ->
-            (1..MAX_MULTIPLE).any { k -> abs(hz - fps * k) <= RATE_TOLERANCE_HZ }
+    /** The only NTSC-vs-integer pairs whose tolerance is relaxed (symmetric): 23.976<->24, 29.97<->30, 59.94<->60. */
+    private val RELAXED_PAIRS = listOf(23.976f to 24f, 29.97f to 30f, 59.94f to 60f)
+
+    private fun hasExactRate(fps: Float, refreshRatesHz: List<Float>): Boolean =
+        refreshRatesHz.any { hz -> (1..MAX_MULTIPLE).any { k -> abs(hz - fps * k) <= RATE_TOLERANCE_HZ } }
+
+    private fun relaxedPartner(fps: Float): Float? {
+        for ((a, b) in RELAXED_PAIRS) {
+            if (abs(fps - a) <= RATE_TOLERANCE_HZ) return b
+            if (abs(fps - b) <= RATE_TOLERANCE_HZ) return a
         }
+        return null
+    }
+
+    /**
+     * The content rate to ask the display for: [fps] itself when a display rate equals [fps] x k (k = 1..5)
+     * within +-0.01 Hz (exact always preferred); otherwise the NTSC/integer partner of [fps]
+     * (23.976<->24, 29.97<->30, 59.94<->60) when the display has that; otherwise null (no usable mode).
+     */
+    fun requestRateFor(fps: Float, refreshRatesHz: List<Float>): Float? {
+        if (!fps.isFinite() || fps <= 0f) return null
+        if (hasExactRate(fps, refreshRatesHz)) return fps
+        val partner = relaxedPartner(fps) ?: return null
+        return if (hasExactRate(partner, refreshRatesHz)) partner else null
+    }
+
+    /**
+     * True when the display can run [fps]. With [relaxed] (default) the NTSC/integer partner counts
+     * (see [requestRateFor]); [relaxed] = false is the strict +-0.01 Hz x k check used once the rate to run is already resolved.
+     */
+    fun hasMatchingRate(fps: Float, refreshRatesHz: List<Float>, relaxed: Boolean = true): Boolean {
+        if (!fps.isFinite() || fps <= 0f) return false
+        return if (relaxed) requestRateFor(fps, refreshRatesHz) != null else hasExactRate(fps, refreshRatesHz)
     }
 }
+
+/** One policy verdict plus what it was based on (drives the HUD line). [hdrBlocked]: the HDR10+ guard, not the display, decided. */
+data class FrameRateDecision(
+    val policy: FrameRatePolicy,
+    val evidence: ContentHdrEvidence,
+    val tagged: Boolean,
+    val hdrBlocked: Boolean
+)
 
 /**
  * The single frame-rate policy decision.
@@ -64,29 +99,38 @@ object FrameRatePolicyRules {
  * INVARIANT: ALWAYS needs positive evidence that the content is not HDR10+ on an HDR10+-capable display
  * (HDR10+ renegotiation flashes black on Samsung); unknown = SEAMLESS_ONLY.
  * - OFF pref -> OFF; SEAMLESS_ONLY pref -> SEAMLESS_ONLY.
- * - MOVIES: hub tag HDR10_PLUS -> SEAMLESS_ONLY. Then by [ContentHdrEvidence]:
- *   SDR_CONFIRMED / HLG -> eligible; PQ -> eligible only when the display does NOT report HDR10+;
- *   native DV / UNKNOWN -> SEAMLESS_ONLY. Eligible content gets ALWAYS with duration >= 20 min and an
- *   exact/integer-multiple display mode, otherwise SEAMLESS_ONLY.
+ * - MOVIES: hub tag HDR10_PLUS -> SEAMLESS_ONLY (a tag only blocks, never lifts). Then by [ContentHdrEvidence]:
+ *   SDR_CONFIRMED / HLG / PQ_HDR10PLUS_ABSENT -> eligible; PQ_HDR10PLUS_PRESENT and unscanned PQ -> eligible only
+ *   when the display does NOT report HDR10+; native DV / UNKNOWN -> SEAMLESS_ONLY. Eligible content gets ALWAYS with
+ *   duration >= 20 min and a usable display mode (exact/integer-multiple, or the NTSC/integer partner), otherwise SEAMLESS_ONLY.
  */
+fun frameRateDecision(
+    content: FrameRateContent,
+    tvProfile: TvProfile,
+    prefs: MatchFrameRateMode
+): FrameRateDecision {
+    val tagged = content.hdrTag == ContentHdrTag.HDR10_PLUS
+    when (prefs) {
+        MatchFrameRateMode.OFF -> return FrameRateDecision(FrameRatePolicy.OFF, content.evidence, tagged, false)
+        MatchFrameRateMode.SEAMLESS_ONLY -> return FrameRateDecision(FrameRatePolicy.SEAMLESS_ONLY, content.evidence, tagged, false)
+        MatchFrameRateMode.MOVIES -> Unit
+    }
+    val eligible = !tagged && when (content.evidence) {
+        ContentHdrEvidence.SDR_CONFIRMED, ContentHdrEvidence.HLG, ContentHdrEvidence.PQ_HDR10PLUS_ABSENT -> true
+        ContentHdrEvidence.PQ_NO_HDR10PLUS_EVIDENCE_POSSIBLE, ContentHdrEvidence.PQ_HDR10PLUS_PRESENT -> !tvProfile.supportsHdr10Plus
+        ContentHdrEvidence.DV, ContentHdrEvidence.UNKNOWN -> false
+    }
+    val always = eligible &&
+        content.durationMs >= FrameRatePolicyRules.MIN_ALWAYS_DURATION_MS &&
+        FrameRatePolicyRules.hasMatchingRate(content.fps, tvProfile.refreshRatesHz)
+    return FrameRateDecision(
+        if (always) FrameRatePolicy.ALWAYS else FrameRatePolicy.SEAMLESS_ONLY,
+        content.evidence, tagged, !eligible
+    )
+}
+
 fun frameRatePolicy(
     content: FrameRateContent,
     tvProfile: TvProfile,
     prefs: MatchFrameRateMode
-): FrameRatePolicy {
-    when (prefs) {
-        MatchFrameRateMode.OFF -> return FrameRatePolicy.OFF
-        MatchFrameRateMode.SEAMLESS_ONLY -> return FrameRatePolicy.SEAMLESS_ONLY
-        MatchFrameRateMode.MOVIES -> Unit
-    }
-    if (content.hdrTag == ContentHdrTag.HDR10_PLUS) return FrameRatePolicy.SEAMLESS_ONLY
-    val eligible = when (content.evidence) {
-        ContentHdrEvidence.SDR_CONFIRMED, ContentHdrEvidence.HLG -> true
-        ContentHdrEvidence.PQ_NO_HDR10PLUS_EVIDENCE_POSSIBLE -> !tvProfile.supportsHdr10Plus
-        ContentHdrEvidence.DV, ContentHdrEvidence.UNKNOWN -> false
-    }
-    return if (eligible &&
-        content.durationMs >= FrameRatePolicyRules.MIN_ALWAYS_DURATION_MS &&
-        FrameRatePolicyRules.hasMatchingRate(content.fps, tvProfile.refreshRatesHz)
-    ) FrameRatePolicy.ALWAYS else FrameRatePolicy.SEAMLESS_ONLY
-}
+): FrameRatePolicy = frameRateDecision(content, tvProfile, prefs).policy
