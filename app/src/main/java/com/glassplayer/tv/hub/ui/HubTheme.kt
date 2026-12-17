@@ -686,16 +686,11 @@ fun rememberOptimizedImageRequest(
  * High / 960x540 Compact) and falls back to the w1280 URL if w1920 fails.
  */
 fun prefetchBackdrop(context: Context, backdropUrl: String?, fullBleed: Boolean = false) {
-    val raw = backdropUrl?.takeIf { it.isNotBlank() } ?: return
     val app = context.applicationContext
     val isCompactRam = DisplayCapabilities.currentMemoryBudget(app).isCompact
-    val validUrl = (if (fullBleed) fullBleedPrimaryUrl(raw, isCompactRam) else raw) ?: return
-    // Key includes fullBleed so 1280x720 and 1920x1080 prefetches of one URL don't dedupe each other.
-    backdropPrefetcher.submit(if (fullBleed) "$validUrl|fb" else validUrl) { key ->
-        val url = key.removeSuffix("|fb")
-        val size = if (fullBleed) fullBleedDecodeSize(isCompactRam) else standardBackdropDecodeSize(isCompactRam)
-        val loader = SingletonImageLoader.get(app)
-        val fallback = if (fullBleed) fullBleedFallbackUrl(url) else null
+    val size = if (fullBleed) fullBleedDecodeSize(isCompactRam) else standardBackdropDecodeSize(isCompactRam)
+    val loader = SingletonImageLoader.get(app)
+    submitBackdropPrefetch(backdropPrefetcher, backdropUrl, fullBleed, isCompactRam) { url, onError ->
         val builder = ImageRequest.Builder(app)
             .data(url)
             .size(size.width, size.height)
@@ -704,25 +699,37 @@ fun prefetchBackdrop(context: Context, backdropUrl: String?, fullBleed: Boolean 
             .allowRgb565(false)
             .memoryCachePolicy(CachePolicy.ENABLED)
             .diskCachePolicy(CachePolicy.ENABLED)
-        if (fallback != null) {
+        if (onError != null) {
             builder.listener(object : ImageRequest.Listener {
-                override fun onError(request: ImageRequest, result: ErrorResult) {
-                    FailedW1920Urls.add(url)
-                    loader.enqueue(
-                        ImageRequest.Builder(app)
-                            .data(fallback)
-                            .size(size.width, size.height)
-                            .precision(Precision.EXACT)
-                            .scale(Scale.FILL)
-                            .allowRgb565(false)
-                            .memoryCachePolicy(CachePolicy.ENABLED)
-                            .diskCachePolicy(CachePolicy.ENABLED)
-                            .build()
-                    )
-                }
+                override fun onError(request: ImageRequest, result: ErrorResult) = onError()
             })
         }
         loader.enqueue(builder.build()).asPrefetchHandle()
+    }
+}
+
+/**
+ * Scheduler-side logic of [prefetchBackdrop] (Coil-free, unit-tested). Every request, including the
+ * w1920 -> w1280 fallback, goes through [scheduler] so it is deduped by key, counted against
+ * maxInFlight and cancellable. On a primary failure the URL is recorded in [knownBad] and the SAME
+ * entry point is re-entered; [fullBleedPrimaryUrl] then resolves it to the w1280 URL.
+ */
+internal fun submitBackdropPrefetch(
+    scheduler: ImagePrefetchScheduler,
+    backdropUrl: String?,
+    fullBleed: Boolean,
+    isCompact: Boolean,
+    knownBad: BoundedUrlSet = FailedW1920Urls,
+    enqueue: (url: String, onError: (() -> Unit)?) -> PrefetchHandle,
+) {
+    val raw = backdropUrl?.takeIf { it.isNotBlank() } ?: return
+    val url = (if (fullBleed) fullBleedPrimaryUrl(raw, isCompact, knownBad) else raw) ?: return
+    // Key includes fullBleed so 1280x720 and 1920x1080 prefetches of one URL don't dedupe each other.
+    scheduler.submit(if (fullBleed) "$url|fb" else url) {
+        val hasFallback = fullBleed && fullBleedFallbackUrl(url) != null
+        enqueue(url, if (hasFallback) {
+            { knownBad.add(url); submitBackdropPrefetch(scheduler, raw, true, isCompact, knownBad, enqueue) }
+        } else null)
     }
 }
 
