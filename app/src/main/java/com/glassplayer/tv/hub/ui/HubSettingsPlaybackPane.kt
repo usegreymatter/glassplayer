@@ -339,6 +339,8 @@ internal fun PlaybackAppPane(
                         }
                     }
 
+                    ResumeAndBingeRows(playerPrefs)
+
                     if (familySkipListUrl.isNotBlank()) {
                         Row(
                             verticalAlignment = Alignment.CenterVertically,

@@ -97,6 +97,7 @@ private const val EXIT_GUARD_MS = 2_200L
 private const val SCRUB_END_GUARD_SEC = 3.0
 private const val UP_NEXT_TRIGGER_REMAINING_SEC = 15.0
 private const val UP_NEXT_COUNTDOWN_SECONDS = 10
+private const val STILL_WATCHING_TIMEOUT_MS = 60_000L
 private val CREDITS_CHAPTER_REGEX = Regex("\\b(end\\s+)?(credits|outro)\\b", RegexOption.IGNORE_CASE)
 private val POST_CREDITS_SCENE_REGEX = Regex("\\b(post|mid|after)[-\\s]?credits\\b", RegexOption.IGNORE_CASE)
 
@@ -178,6 +179,11 @@ fun MinimalGlassOverlay(
     onSelectExternalAudioId: ((String) -> Unit)? = null,
     onClearExternalAudio: (() -> Unit)? = null,
     onUpNextVisible: (() -> Unit)? = null,
+    /** Any remote key press (resets the "Still watching?" counter). */
+    onUserInteraction: (() -> Unit)? = null,
+    /** Up Next countdown ran out; true = start next episode, false = ask "Still watching?" first. */
+    onAutoAdvance: ((suppressed: Boolean) -> Boolean)? = null,
+    stillWatchingTitle: String = "",
     panicSkipSeconds: Int = 45,
     isInPictureInPicture: Boolean = false,
     tvSafeAreaDp: Int = 0
@@ -289,6 +295,8 @@ fun MinimalGlassOverlay(
     var upNextTriggered by remember(effectiveNextLabel) { mutableStateOf(false) }
     var upNextCountdownSec by remember(effectiveNextLabel) { mutableIntStateOf(UP_NEXT_COUNTDOWN_SECONDS) }
     var upNextFocusPlay by remember(effectiveNextLabel) { mutableStateOf(true) }
+    var stillWatchingShown by remember(effectiveNextLabel) { mutableStateOf(false) }
+    var stillWatchingKeep by remember(effectiveNextLabel) { mutableStateOf(true) }
 
     // Keep seek tracking helper cleanly no-op (floating Buffering Rescue pill removed to avoid distracting movie overlays)
     fun seekAbsoluteWithTracking(targetSec: Double) {
@@ -541,7 +549,7 @@ fun MinimalGlassOverlay(
     val upNextEligible = !effectiveNextLabel.isNullOrBlank() && effectivePlayNext != null &&
         sleepTimerMode != SleepTimerMode.END_OF_EPISODE &&
         scrubPreviewSec == null &&
-        !upNextCancelled && !upNextTriggered && (state.hasEnded || inUpNextWindow)
+        !upNextCancelled && !upNextTriggered && !stillWatchingShown && (state.hasEnded || inUpNextWindow)
     val upNextCardVisible = upNextEligible && activeSheet == ActiveSheet.NONE
     val showUpNext = upNextCardVisible && !hudVisible
 
@@ -564,8 +572,13 @@ fun MinimalGlassOverlay(
         if (!upNextCardVisible || hudVisible) return@LaunchedEffect
         while (!state.isPaused || state.hasEnded) {
             if (upNextCountdownSec <= 0) {
-                upNextTriggered = true
-                effectivePlayNext?.invoke()
+                val suppressed = watchPartyRoomCode != null || sleepTimerMode == SleepTimerMode.END_OF_EPISODE
+                if (onAutoAdvance?.invoke(suppressed) == false) {
+                    stillWatchingShown = true // calm prompt instead of an unattended auto-play
+                } else {
+                    upNextTriggered = true
+                    effectivePlayNext?.invoke()
+                }
                 break
             }
             delay(1_000L)
@@ -583,6 +596,7 @@ fun MinimalGlassOverlay(
     // Close Tap-to-Sync / sheet -> cancel active hold-scrub -> hide HUD -> dismiss Up Next / Skip pill -> "Press Back again" guard -> exit player
     fun handleBack() {
         when {
+            stillWatchingShown -> onExit()
             isTouchLocked -> {
                 unlockPillVisible = true
                 unlockPillNonce++
@@ -1080,6 +1094,18 @@ fun MinimalGlassOverlay(
                 }
 
                 if (keyEvent.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
+                onUserInteraction?.invoke()
+                if (stillWatchingShown) {
+                    when (keyEvent.key) {
+                        Key.DirectionLeft, Key.DirectionRight -> stillWatchingKeep = !stillWatchingKeep
+                        Key.Enter, Key.NumPadEnter, Key.DirectionCenter -> {
+                            if (stillWatchingKeep) { upNextTriggered = true; stillWatchingShown = false; effectivePlayNext?.invoke() } else onExit()
+                        }
+                        Key.Back, Key.Escape -> return@onPreviewKeyEvent false // BackHandler exits
+                        else -> Unit
+                    }
+                    return@onPreviewKeyEvent true
+                }
 
                 val nativeKeyCode = keyEvent.nativeKeyEvent.keyCode
                 if (nativeKeyCode == AndroidKeyEvent.KEYCODE_CHANNEL_UP || nativeKeyCode == AndroidKeyEvent.KEYCODE_MEDIA_NEXT) {
@@ -2601,6 +2627,19 @@ fun MinimalGlassOverlay(
                     }
                 }
             }
+        }
+
+        if (stillWatchingShown) {
+            // No input for a minute: stop streaming for nobody (playback already ended)
+            LaunchedEffect(stillWatchingKeep) { delay(STILL_WATCHING_TIMEOUT_MS); onExit() }
+            StillWatchingCard(
+                showTitle = stillWatchingTitle,
+                keepFocused = stillWatchingKeep,
+                accent = accent,
+                onKeepWatching = { upNextTriggered = true; stillWatchingShown = false; effectivePlayNext?.invoke() },
+                onStop = onExit,
+                modifier = Modifier.align(Alignment.Center)
+            )
         }
 
         // Floating "Tap-to-Sync Subtitles" Card

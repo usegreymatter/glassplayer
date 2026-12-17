@@ -381,6 +381,7 @@ fun GlassHubNavHost(
     }
 
     fun launchVoice(activeMovie: ActiveMovieContext? = null, chapters: List<MediaChapter> = emptyList()) {
+        viewModel.bingeGuard.onUserInput()
         // When an OpenAI API key is configured, capture raw 16 kHz PCM from the remote mic via
         // VoiceAudioCapture and transcribe with OpenAI (gpt-transcribe) for much higher
         // accent & movie-title accuracy. If the BLE remote ever fails to deliver audio frames,

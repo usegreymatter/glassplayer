@@ -683,7 +683,12 @@ class MainActivity : ComponentActivity() {
         var engineToast by remember { mutableStateOf<String?>(null) }
         var engineToastNonce by remember { mutableIntStateOf(0) }
         var isEngineSwitching by remember(request) { mutableStateOf(false) }
-        var sleepTimerMode by remember { mutableStateOf(SleepTimerMode.OFF) }
+        // Mode + deadline live in the VM-owned clock so Next Episode / Change Source don't reset them.
+        val sleepClock = remember { activeHubViewModel?.sleepTimerClock ?: SleepTimerClock() }
+        var sleepTimerMode by remember {
+            sleepClock.dropIfStale(android.os.SystemClock.elapsedRealtime())
+            mutableStateOf(sleepClock.mode)
+        }
         var sleepTimerRemainingMs by remember { mutableStateOf<Long?>(null) }
         var sleepTimerTriggered by remember { mutableStateOf(false) }
         var tempSubActive by remember(request) { mutableStateOf(false) }
@@ -1198,6 +1203,7 @@ class MainActivity : ComponentActivity() {
         fun triggerSleepExit() {
             if (sleepTimerTriggered) return
             sleepTimerTriggered = true
+            sleepClock.cancel()
             engine.setPaused(true)
             onProgressSnapshot?.invoke(
                 engine.getPositionMs(),
@@ -1215,18 +1221,18 @@ class MainActivity : ComponentActivity() {
                 sleepTimerRemainingMs = null
                 return@LaunchedEffect
             }
-            var remaining: Long = durationMs
-            sleepTimerRemainingMs = remaining
             var lastTickMs = android.os.SystemClock.elapsedRealtime()
+            sleepTimerRemainingMs = sleepClock.remainingMs(lastTickMs) ?: durationMs
             while (isActive && !sleepTimerTriggered) {
                 delay(1_000L)
                 val nowMs = android.os.SystemClock.elapsedRealtime()
                 val elapsedMs = (nowMs - lastTickMs).coerceAtLeast(0L)
                 lastTickMs = nowMs
-                if (isPausedForSleep) continue
-                remaining = (remaining - elapsedMs).coerceAtLeast(0L)
+                if (isPausedForSleep) { sleepClock.extendForPause(elapsedMs); continue }
+                val remaining = sleepClock.remainingMs(nowMs) ?: break
                 sleepTimerRemainingMs = remaining
                 if (remaining <= 0L) {
+                    sleepClock.cancel()
                     triggerSleepExit()
                     break
                 }
@@ -1580,7 +1586,8 @@ class MainActivity : ComponentActivity() {
                     if (setting == PlayerSetting.NIGHT_MODE) {
                         toggleNightMode()
                     } else if (setting == PlayerSetting.SLEEP_TIMER) {
-                        sleepTimerMode = sleepTimerMode.next()
+                        sleepClock.set(sleepTimerMode.next(), android.os.SystemClock.elapsedRealtime())
+                        sleepTimerMode = sleepClock.mode
                         sleepTimerTriggered = false
                     } else if (setting == PlayerSetting.ENGINE) {
                         val next = ENGINES.nextAfter { it == engine.engineName }
@@ -1699,6 +1706,11 @@ class MainActivity : ComponentActivity() {
                 nextEpisodeLabel = effectiveNextLabel,
                 onPlayNextEpisode = effectivePlayNext,
                 onUpNextVisible = onUpNextVisible,
+                onUserInteraction = { activeHubViewModel?.bingeGuard?.onUserInput() },
+                onAutoAdvance = { suppressed ->
+                    activeHubViewModel?.bingeGuard?.onAutoAdvanceDue(prefs.stillWatchingAfter, suppressed) ?: true
+                },
+                stillWatchingTitle = hubSession?.meta?.title.orEmpty(),
                 externalSkipSegments = externalSkipSegments,
                 onlineSubtitles = onlineSubtitles,
                 isSearchingOnlineSubtitles = isSearchingOnlineSubtitles,
@@ -1720,6 +1732,7 @@ class MainActivity : ComponentActivity() {
                 sleepTimerMode = sleepTimerMode,
                 sleepTimerRemainingMs = sleepTimerRemainingMs,
                 onSetSleepTimer = { mode ->
+                    sleepClock.set(mode, android.os.SystemClock.elapsedRealtime())
                     sleepTimerMode = mode
                     sleepTimerTriggered = false
                 },

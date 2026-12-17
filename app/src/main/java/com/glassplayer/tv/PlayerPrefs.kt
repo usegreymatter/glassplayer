@@ -129,6 +129,23 @@ class PlayerPrefs(context: Context) {
         get() = prefs.getInt(KEY_TV_SAFE_AREA_DP, 0).takeIf { it in TV_SAFE_AREA_OPTIONS } ?: 0
         set(v) = prefs.edit().putInt(KEY_TV_SAFE_AREA_DP, v.takeIf { it in TV_SAFE_AREA_OPTIONS } ?: 0).apply()
 
+    /** Recent per-show release fingerprints for same-release continuity (bounded; see ReleaseContinuity). */
+    var releaseHints: String
+        get() = prefs.getString(KEY_RELEASE_HINTS, "").orEmpty()
+        set(v) = prefs.edit().putString(KEY_RELEASE_HINTS, v).apply()
+
+    /** Seconds to back up when resuming a saved position (0, 3, 5, 10). */
+    var resumeRewindSec: Int
+        get() = prefs.getInt(KEY_RESUME_REWIND_SEC, DEFAULT_RESUME_REWIND_SEC).takeIf { it in RESUME_REWIND_OPTIONS }
+            ?: DEFAULT_RESUME_REWIND_SEC
+        set(v) = prefs.edit().putInt(KEY_RESUME_REWIND_SEC, v.takeIf { it in RESUME_REWIND_OPTIONS } ?: DEFAULT_RESUME_REWIND_SEC).apply()
+
+    /** "Still watching?" after this many unattended auto-played episodes (0 = off; 2, 3, 5). */
+    var stillWatchingAfter: Int
+        get() = prefs.getInt(KEY_STILL_WATCHING_AFTER, DEFAULT_STILL_WATCHING_AFTER).takeIf { it in STILL_WATCHING_OPTIONS }
+            ?: DEFAULT_STILL_WATCHING_AFTER
+        set(v) = prefs.edit().putInt(KEY_STILL_WATCHING_AFTER, v.takeIf { it in STILL_WATCHING_OPTIONS } ?: DEFAULT_STILL_WATCHING_AFTER).apply()
+
     fun getAudioDelayForOutput(outputKey: String): Int =
         prefs.getInt(audioDelayKey(outputKey), 0)
             .coerceIn(AudioSyncHelper.MIN_DELAY_MS, AudioSyncHelper.MAX_DELAY_MS)
@@ -192,6 +209,14 @@ class PlayerPrefs(context: Context) {
         private const val KEY_FAMILY_SKIP_LIST_URL = "familySkipListUrl"
         private const val KEY_AUTO_FRAME_RATE_MATCH = "autoFrameRateMatch"
         private const val KEY_TV_SAFE_AREA_DP = "tvSafeAreaDp"
+        private const val KEY_RELEASE_HINTS = "releaseHints"
+        private const val KEY_RESUME_REWIND_SEC = "resumeRewindSec"
+        private const val KEY_STILL_WATCHING_AFTER = "stillWatchingAfter"
+
+        const val DEFAULT_RESUME_REWIND_SEC = 3
+        val RESUME_REWIND_OPTIONS: List<Int> = listOf(0, 3, 5, 10)
+        const val DEFAULT_STILL_WATCHING_AFTER = 3
+        val STILL_WATCHING_OPTIONS: List<Int> = listOf(0, 2, 3, 5)
 
         const val DEFAULT_SUBTITLE_LANG = "en"
         const val DEFAULT_AUDIO_LANG = "orig"

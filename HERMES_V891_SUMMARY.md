@@ -242,3 +242,25 @@ Not pushed. Gradle run by the CTO.
 **Backlog items:** (1) single-owner holder (above); (2) stale `pendingStarVoiceIntent` cleared on re-render; (3) LAN port clash guard in external-player mode; (4) `prefetchPosters` uses `(dp * density).roundToInt()` (same numeric result).
 
 **Tests:** `HubViewModelHolderTest` — destroy while build pending (1 close, current null); destroy after build (1 close); first factory throws → fallback used, `onBuildFailed` once, closes once; repeated destroy / second start / start after destroy → no double close, no rebuild. Not run (Gradle run by the CTO).
+
+## Round U5-P1 — continuity, rewind, "Still watching?" (v8.9.6, versionCode 100)
+
+Not pushed, not committed by the agent, Gradle run by the CTO.
+
+### Items
+1. **Same release across episodes** — new `ReleaseContinuity.kt`: `preferSameRelease` is a stable partition that floats streams whose `bingeGroup` (else release group + resolution + source tag) matches the last played release of the show; CAM and explicit-uncached proxies are never promoted; no match / no hint = ranking untouched (so a dead match falls through to normal ranking in `resolveBestCachedStream`). Hint per show persisted as one bounded (24 shows) string in `PlayerPrefs.releaseHints` (not in `WatchProgressStore`), written in `resolveAndLaunch` after a successful resolve (TV only), applied in stage-1 prefetch, `playNextEpisode` and `smartPlay`.
+2. **Rewind on resume** — no existing back-up found (no rewind in `planResume`/resume path). `planResume(…, rewindMs)` subtracts on the absolute-position path only, clamped >= 0, skipped when position < 10 s; Trakt percent-only resumes are not rewound. Pref `resumeRewindSec` {Off, 3, 5, 10}, default 3, in Settings > Playback. Engine hand-off / source switch use the live position, so no double rewind.
+3. **"Still watching?"** — pure `BingeGuard` (counter lives in `HubViewModel`, so it survives the per-episode overlay re-key). The Up Next countdown asks the guard when it expires; after N unattended auto-advances (pref Off/2/3/5, default 3) the card `StillWatchingCard` replaces auto-play: OK = keep watching, Back / Stop / 60 s idle = exit player. Any remote KeyDown, LAN-remote command or voice launch resets the counter; leaving the player resets it. Not counted/suppressed during Watch Party and END_OF_EPISODE sleep timer.
+4. **Sleep timer survives hand-offs** — `SleepTimerClock` (elapsedRealtime deadline) owned by `HubViewModel`.
+5. **Hidden titles to the AI recommender** — Taste DNA sent `hiddenTitles = emptyList()`; `HiddenTitles.resolve` now maps hidden keys to titles from progress, watchlist, home rows and the disk home cache. Rows were already filtered by `isMetaHidden`.
+6. **Version** — 8.9.6 / 100.
+
+### Tests
+`U5ContinuityTest` (sleep clock, release continuity incl. no-match fallback / CAM / uncached / persistence round trip, resume rewind clamps, `BingeGuard` counting/reset/suppression, hidden-title resolution). Not run (Gradle run by the CTO).
+
+### Emulator checks
+- Play S1E1 of a show with two releases, pick the lower-ranked one, let it auto-advance: S1E2 uses the same release when available.
+- Resume a movie at 12 min: playback starts ~3 s earlier. Resume at 8 s: no rewind.
+- Let 3 episodes auto-play untouched: the 4th Up Next shows "Still watching?"; OK continues, Back leaves; pressing any key during an episode restarts the count.
+- Set a 30 min sleep timer, press Next Episode / Change Source: the timer keeps counting.
+- Hide a title, regenerate Taste DNA: it is not suggested again.

@@ -473,9 +473,10 @@ internal fun HubViewModel.smartPlay(
                 }
             }
 
+            val orderedRanked = sameReleaseFirst(ranked, resolvedMeta)
             resolveAndLaunch(
                 meta = resolvedMeta,
-                candidates = ranked,
+                candidates = orderedRanked,
                 allRankedForSwitching = ranked,
                 season = targetSeason,
                 episode = targetEpisode,
@@ -1264,7 +1265,7 @@ fun HubViewModel.onPlaybackProgressTick(session: HubPlaybackSession, posMs: Long
                 )
             }.getOrDefault(emptyList())
             if (ranked.isNotEmpty()) {
-                prefetchedNextStreams[key] = ranked
+                prefetchedNextStreams[key] = sameReleaseFirst(ranked, meta)
             }
 
             val preferredSubLang = subtitleFetchLangOrNull(resolvedMeta.mediaType, resolvedMeta.tmdbId)
@@ -1385,7 +1386,7 @@ fun HubViewModel.playNextEpisode(currentSession: HubPlaybackSession, exitOnFailu
                 val resolvedMeta = deadline.bound { ensureImdbId(meta) }
                 val preResolved = preResolvedDeferred?.let { deadline.reuse(it) }
                 val ranked = when {
-                    !preScraped.isNullOrEmpty() -> preScraped
+                    !preScraped.isNullOrEmpty() -> sameReleaseFirst(preScraped, meta)
                     preResolved != null -> listOf(preResolved.rankedStream)
                     else -> emptyList()
                 }
@@ -1487,6 +1488,21 @@ private suspend fun HubViewModel.computeNextEpisode(
         tmdbClient.seasonEpisodes(meta.tmdbId, nextSeasonSummary.seasonNumber)
     }.getOrDefault(emptyList())
     return nextSeasonEps.firstOrNull { it.episodeNumber == 1 } ?: nextSeasonEps.firstOrNull()
+}
+
+/** Same-release continuity (TV only): float last episode's release to the front; no match = unchanged. */
+internal fun HubViewModel.sameReleaseFirst(ranked: List<RankedStream>, meta: MediaItemMeta): List<RankedStream> {
+    if (!meta.isTv) return ranked
+    val hint = ReleaseContinuity.find(ReleaseContinuity.decode(playerPrefs.releaseHints), meta.tmdbId)
+    return ReleaseContinuity.preferSameRelease(ranked, hint, meta.tmdbId)
+}
+
+private fun HubViewModel.rememberRelease(meta: MediaItemMeta, stream: ScraperStream) {
+    if (!meta.isTv) return
+    val hint = ReleaseContinuity.hintFrom(meta.tmdbId, stream) ?: return
+    playerPrefs.releaseHints = ReleaseContinuity.encode(
+        ReleaseContinuity.upsert(ReleaseContinuity.decode(playerPrefs.releaseHints), hint)
+    )
 }
 
 internal suspend fun HubViewModel.resolveAndLaunch(
@@ -1603,6 +1619,7 @@ internal suspend fun HubViewModel.resolveAndLaunch(
             "resolve_ok",
             "title=${meta.title.take(36)} source=${rdResult.rankedStream.stream.source} badges=${rdResult.rankedStream.badges.take(3).joinToString(",")} candidates=${candidates.size} ms=$resolveMs"
         )
+        rememberRelease(meta, rdResult.rankedStream.stream)
         val downloadedSub = cachedSub ?: subDeferred?.let { awaitWithinBudget(it, budget, SUBTITLE_WAIT_MS) }
         rdResult to downloadedSub
     } catch (t: Throwable) {
@@ -1622,7 +1639,7 @@ internal suspend fun HubViewModel.resolveAndLaunch(
         triple to delaySec
     }
     val (saved, showTrackPref, tvSupportsDv) = ioTriple
-    val resumePlan = planResume(saved, 15_000L)
+    val resumePlan = planResume(saved, 15_000L, playerPrefs.resumeRewindSec * 1_000L)
     val resumeMs = resumePlan.startPosMs
 
     val detailSnapshot = _detailState.value

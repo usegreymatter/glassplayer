@@ -577,7 +577,7 @@ private suspend fun HubViewModel.buildCloudPlaybackSession(
     val savedEntry = withContext(Dispatchers.IO) {
         watchProgressStore.getEntry(matchedMeta.tmdbId, matchedMeta.mediaType, season, episode)
     }
-    val resumePlan = planResume(savedEntry, 5_000L)
+    val resumePlan = planResume(savedEntry, 5_000L, playerPrefs.resumeRewindSec * 1_000L)
     val displayTitle = if (matchedMeta.isTv && season != null && episode != null) {
         "${matchedMeta.title} · S${season.toString().padStart(2, '0')}E${episode.toString().padStart(2, '0')}"
     } else {
@@ -840,6 +840,7 @@ internal fun HubViewModel.startLanConfigServerImpl() {
                 } else null
             },
             onRemoteCommand = { cmd, value ->
+                bingeGuard.onUserInput() // phone remote = someone is there
                 when (cmd.lowercase()) {
                     "play_pause" -> {
                         val bridge = livePlayerBridge

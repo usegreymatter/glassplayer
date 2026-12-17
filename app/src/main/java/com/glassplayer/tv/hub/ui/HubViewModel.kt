@@ -189,6 +189,12 @@ class HubViewModel(context: Context) {
     internal val appContext = context.applicationContext
     internal val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
 
+    /** Sleep timer mode + deadline; outlives player-session hand-offs (Next Episode / Change Source). */
+    val sleepTimerClock = com.glassplayer.tv.SleepTimerClock()
+
+    /** "Still watching?" counter; survives the per-episode overlay re-key. */
+    val bingeGuard = com.glassplayer.tv.BingeGuard()
+
     val keyStore = SecureKeyStore(appContext)
     internal val playerPrefs = PlayerPrefs(appContext)
     val profileStore = ProfileStore(appContext, keyStore)
@@ -530,6 +536,7 @@ class HubViewModel(context: Context) {
 
     private fun cancelPlayerBackgroundJobs() {
         stagedNextProgress = null // leaving the player: a stale staged Next must never commit later
+        bingeGuard.reset()
         resolveJob?.cancel()
         resolveJob = null
         sceneJumpJob?.cancel()
