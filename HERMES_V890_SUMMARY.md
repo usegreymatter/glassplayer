@@ -46,3 +46,4 @@ Review round 1 (6 MAJOR) fixed; re-review round 2 left 0 BLOCKER / 4 MAJOR — B
  R4. Pending voice lookup (searchJob) not cancelled when Next Episode replaces the player; delayed "play Dune" can start over episode B (HubViewModelVoiceAndAi.kt:841, :878; HubViewModelPlayback.kt:1382).
 Minor backlog: key rejection compares raw strings (quoted vs unquoted key).
 Needs on-TV check: Wi-Fi drop reconnect (same-URL retry), voice during playback, Next Episode timeout.
+r1d: MPV switch ANR (F2) — mpv callbacks now only enqueue to NativeEventWorker; getPositionMs is lock/JNI-free. Not compiled or tested by builder; needs on-TV engine-switch check.
