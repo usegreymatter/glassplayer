@@ -4,4 +4,11 @@
         <item name="android:colorBackground">@android:color/black</item>
         <item name="android:windowFullscreen">true</item>
     </style>
+
+    <!-- Launch theme: AndroidX SplashScreen (all API levels). Reverts to Theme.GlassPlayer after installSplashScreen(). -->
+    <style name="Theme.GlassPlayer.Starting" parent="Theme.SplashScreen">
+        <item name="windowSplashScreenBackground">@android:color/black</item>
+        <item name="windowSplashScreenAnimatedIcon">@mipmap/ic_launcher</item>
+        <item name="postSplashScreenTheme">@style/Theme.GlassPlayer</item>
+    </style>
 </resources>

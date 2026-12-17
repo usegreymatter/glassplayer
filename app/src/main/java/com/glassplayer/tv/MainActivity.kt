@@ -47,6 +47,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.graphics.ColorUtils
+import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
@@ -70,6 +71,7 @@ import com.glassplayer.tv.hub.ui.shouldHandleVoiceShortcutKey
 import com.glassplayer.tv.hub.voice.ActiveMovieContext
 import com.glassplayer.tv.hub.voice.MediaKind
 import com.glassplayer.tv.hub.voice.VoiceSessionState
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -138,7 +140,15 @@ class MainActivity : ComponentActivity() {
     /** One engine lifetime. A new id means a new engine AND a new SurfaceView (no shared BufferQueue). */
     private data class EngineSession(val id: Int, val kind: String, val handoff: EngineHandoff)
 
+    /** Keeps the system splash up until the Hub view model is built off-thread (or the player mode composes). */
+    @Volatile
+    private var splashHold = true
+
     override fun onCreate(savedInstanceState: Bundle?) {
+        val splash = installSplashScreen()
+        splash.setKeepOnScreenCondition { splashHold }
+        // Safety net: never hold the splash if the hub never reports ready.
+        Handler(android.os.Looper.getMainLooper()).postDelayed({ splashHold = false }, 2500L)
         super.onCreate(savedInstanceState)
         hideSystemUi()
         lifecycle.addObserver(voiceAliasResumeObserver)
@@ -371,6 +381,7 @@ class MainActivity : ComponentActivity() {
                     val extBridgeRef = remember(mediaUrl) {
                         java.util.concurrent.atomic.AtomicReference<LivePlayerBridge?>(null)
                     }
+                    LaunchedEffect(Unit) { splashHold = false }
                     DisposableEffect(mediaUrl) {
                         val existingHub = activeHubViewModel
                         val server = if (existingHub == null) {
@@ -443,9 +454,24 @@ class MainActivity : ComponentActivity() {
                             android.util.Log.i("GlassPlayerDeepLink", "Pending Watch Next deep link: $initialDeepLink")
                         }
                     }
-                    val hubViewModel = remember { HubViewModel(applicationContext) }
+                    // Store/profile/keystore file I/O in HubViewModel's initialisers must not run on the
+                    // main thread before the first frame: build it on Default while the splash is held.
+                    // If off-thread construction fails for any reason, fall back to the old main-thread build.
+                    val hubVmState = produceState<HubViewModel?>(initialValue = null) {
+                        value = try {
+                            withContext(Dispatchers.Default) { HubViewModel(applicationContext) }
+                        } catch (e: CancellationException) {
+                            throw e
+                        } catch (e: Throwable) {
+                            android.util.Log.w("GlassPlayerStartup", "Off-thread HubViewModel failed; building on main", e)
+                            HubViewModel(applicationContext)
+                        }
+                    }
+                    val hubViewModel = hubVmState.value
+                    if (hubViewModel != null) {
                     DisposableEffect(hubViewModel) {
                         activeHubViewModel = hubViewModel
+                        splashHold = false
                         onDispose {
                             if (activeHubViewModel === hubViewModel) activeHubViewModel = null
                             hubViewModel.close()
@@ -515,6 +541,7 @@ class MainActivity : ComponentActivity() {
                             )
                         }
                     )
+                    }
                 }
             }
         }
