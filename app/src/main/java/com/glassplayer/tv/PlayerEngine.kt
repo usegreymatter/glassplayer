@@ -591,7 +591,12 @@ fun normalizeCinemaFrameRate(rawFps: Float): Float? {
         rawFps in 23.991f..24.05f -> 24.0f
         rawFps in 24.95f..25.05f -> 25.0f
         rawFps in 29.94f..29.99f -> 29.97f
+        rawFps in 29.991f..30.05f -> 30.0f
+        rawFps in 47.90f..47.98f -> 47.952f
+        rawFps in 47.981f..48.10f -> 48.0f
+        rawFps in 49.70f..50.30f -> 50.0f
         rawFps in 59.90f..59.98f -> 59.94f
+        rawFps in 59.981f..60.10f -> 60.0f
         else -> rawFps
     }
 }

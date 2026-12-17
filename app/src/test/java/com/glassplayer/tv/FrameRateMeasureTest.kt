@@ -1,0 +1,141 @@
+package com.glassplayer.tv
+
+import com.glassplayer.tv.hub.data.TvProfile
+import kotlin.math.roundToLong
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+/** v8.9.12 T4: the rate comes from the container / sample timestamps, never from wall-clock render counts. */
+class FrameRateMeasureTest {
+    /** PTS of frame [i] at [fps], quantised to 1 ms like a Matroska timecode, in microseconds. */
+    private fun ptsUs(i: Int, fps: Double): Long = (i * 1000.0 / fps).roundToLong() * 1000L
+
+    private fun measure(fps: Double, frames: Int = 600): Float? {
+        val meter = PtsFrameRateMeter()
+        var result: Float? = null
+        for (i in 0 until frames) {
+            val r = meter.add(ptsUs(i, fps))
+            if (r != null && result == null) result = r
+        }
+        return result
+    }
+
+    @Test fun ptsSpan24p() = assertEquals(24.0f, measure(24.0)!!, 0f)
+
+    @Test fun ptsSpan23976() = assertEquals(23.976f, measure(24000.0 / 1001.0)!!, 0f)
+
+    @Test fun ptsSpanOtherTableRates() {
+        assertEquals(25.0f, measure(25.0)!!, 0f)
+        assertEquals(50.0f, measure(50.0, 900)!!, 0f)
+        assertEquals(29.97f, measure(30000.0 / 1001.0)!!, 0f)
+        assertEquals(59.94f, measure(60000.0 / 1001.0, 1200)!!, 0f)
+    }
+
+    @Test fun needsAtLeast240FramesPastTheDiscardedFirstTwoSeconds() {
+        val meter = PtsFrameRateMeter()
+        // 2 s @ 24p = 48 discarded frames, then 239 counted frames: still not enough.
+        for (i in 0 until 48 + 239) assertNull(meter.add(ptsUs(i, 24.0)))
+        assertNotNull(meter.add(ptsUs(48 + 239, 24.0)))
+    }
+
+    @Test fun droppedFrameRestartsTheWindowInsteadOfSkewingTheRate() {
+        val meter = PtsFrameRateMeter()
+        var result: Float? = null
+        for (i in 0 until 700) {
+            if (i == 200) continue // one skipped frame
+            val r = meter.add(ptsUs(i, 24.0))
+            if (r != null && result == null) result = r
+        }
+        assertEquals(24.0f, result!!, 0f)
+    }
+
+    @Test fun seekResetDiscardsTheNextTwoSeconds() {
+        val meter = PtsFrameRateMeter()
+        for (i in 0 until 100) meter.add(ptsUs(i, 24.0))
+        meter.reset()
+        val base = 3_600_000_000L
+        for (i in 0 until 48 + 239) assertNull(meter.add(base + ptsUs(i, 24.0)))
+        assertNotNull(meter.add(base + ptsUs(48 + 239, 24.0)))
+    }
+
+    @Test fun unknownRateIsNullNotAGuess() {
+        assertNull(measure(37.0))
+        assertNull(FrameRateSnap.snap(26.5, FrameRateSnap.DECLARED_REL_TOLERANCE))
+    }
+
+    @Test fun defaultDurationMapsToExactRates() {
+        assertEquals(23.976f, FrameRateSnap.fromDefaultDurationNs(41_708_333L)!!, 0f)
+        assertEquals(24.0f, FrameRateSnap.fromDefaultDurationNs(41_666_667L)!!, 0f)
+        assertEquals(50.0f, FrameRateSnap.fromDefaultDurationNs(20_000_000L)!!, 0f)
+        assertEquals(25.0f, FrameRateSnap.fromDefaultDurationNs(40_000_000L)!!, 0f)
+        assertEquals(29.97f, FrameRateSnap.fromDefaultDurationNs(33_366_667L)!!, 0f)
+        assertNull(FrameRateSnap.fromDefaultDurationNs(0L))
+        assertNull(FrameRateSnap.fromDefaultDurationNs(-5L))
+        assertNull(FrameRateSnap.fromDefaultDurationNs(27_000_000L)) // 37.04 fps: not in the table
+    }
+
+    @Test fun normalizeSnapsTheMeasuredHlg50() {
+        assertEquals(50.0f, normalizeCinemaFrameRate(49.83f)!!, 0f)
+        assertEquals(50.0f, normalizeCinemaFrameRate(49.82561f)!!, 0f)
+        assertEquals(48.0f, normalizeCinemaFrameRate(48.0f)!!, 0f)
+        assertEquals(47.952f, normalizeCinemaFrameRate(47.95f)!!, 0f)
+        assertEquals(30.0f, normalizeCinemaFrameRate(30.0f)!!, 0f)
+        assertEquals(60.0f, normalizeCinemaFrameRate(60.0f)!!, 0f)
+        assertEquals(23.976f, normalizeCinemaFrameRate(23.976f)!!, 0f)
+        assertEquals(24.0f, normalizeCinemaFrameRate(24.0f)!!, 0f)
+    }
+
+    private fun tv(vararg hz: Float) = TvProfile(
+        known = true, hdrTypes = emptySet(), refreshRatesHz = hz.toList(), currentRefreshHz = 60f,
+        supportsAllm = false, brandPnpId = null, manufactureYear = null, acceptedPassthroughFormats = emptySet()
+    )
+
+    @Test fun hlg50fps21MinuteAutoPicksA50HzMode() {
+        val fps = normalizeCinemaFrameRate(49.83f)!!
+        val tv = tv(24f, 50f, 60f)
+        val decision = frameRateDecision(
+            FrameRateContent(fps, evidenceOf(EvidenceSignals(bitstreamTransfer = Transfer.HLG)), 21 * 60_000L),
+            tv, MatchFrameRateMode.MOVIES
+        )
+        assertEquals(FrameRatePolicy.ALWAYS, decision.policy)
+        assertEquals(50f, FrameRatePolicyRules.requestRateFor(fps, tv.refreshRatesHz)!!, 0f)
+    }
+
+    @Test fun fiftyFpsOnA60HzOnlyDisplayStaysSeamless() {
+        val decision = frameRateDecision(
+            FrameRateContent(50f, ContentHdrEvidence.HLG, 21 * 60_000L), tv(60f), MatchFrameRateMode.MOVIES
+        )
+        assertEquals(FrameRatePolicy.SEAMLESS_ONLY, decision.policy)
+    }
+
+    // ---- MkvProbe: DefaultDuration of the video track ----
+
+    private fun el(id: ByteArray, payload: ByteArray): ByteArray = id + byteArrayOf((0x80 or payload.size).toByte()) + payload
+    private fun uint(v: Long, bytes: Int) = ByteArray(bytes) { ((v shr (8 * (bytes - 1 - it))) and 0xFF).toByte() }
+    private fun track(number: Long, type: Long, durationNs: Long?): ByteArray {
+        var body = el(byteArrayOf(0xD7.toByte()), uint(number, 1)) + el(byteArrayOf(0x83.toByte()), uint(type, 1))
+        if (durationNs != null) body += el(byteArrayOf(0x23, 0xE3.toByte(), 0x83.toByte()), uint(durationNs, 4))
+        return el(byteArrayOf(0xAE.toByte()), body)
+    }
+
+    @Test fun mkvProbeReadsVideoDefaultDurationsOnly() {
+        val tracks = el(
+            byteArrayOf(0x16, 0x54, 0xAE.toByte(), 0x6B),
+            track(1, 1, 41_708_333L) + track(2, 2, 21_333_333L) + track(3, 1, null)
+        )
+        val parsed = MkvProbe.videoDefaultDurationsOf(tracks)
+        assertEquals(mapOf(1L to 41_708_333L), parsed)
+        assertEquals(23.976f, FrameRateSnap.fromDefaultDurationNs(parsed.getValue(1L))!!, 0f)
+    }
+
+    @Test fun mkvProbeKeepsTracksApartByNumber() {
+        val tracks = el(byteArrayOf(0x16, 0x54, 0xAE.toByte(), 0x6B), track(1, 1, 41_666_667L) + track(4, 1, 20_000_000L))
+        val parsed = MkvProbe.videoDefaultDurationsOf(tracks)
+        assertEquals(24.0f, FrameRateSnap.fromDefaultDurationNs(parsed.getValue(1L))!!, 0f)
+        assertEquals(50.0f, FrameRateSnap.fromDefaultDurationNs(parsed.getValue(4L))!!, 0f)
+        assertTrue(MkvProbe.videoDefaultDurationsOf(ByteArray(3)).isEmpty())
+    }
+}

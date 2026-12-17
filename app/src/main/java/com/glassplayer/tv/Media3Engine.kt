@@ -172,12 +172,15 @@ class Media3Engine(
     @Volatile private var subtitleDelayUs = Math.round(startHandoff.subDelaySec * 1_000_000)
     private var httpFilename: String? = null
     private var probedTitle: String? = null
-    private var fpsFromFormat = false
-    private var lastRenderCount = -1
-    private var lastRenderAtMs = 0L
-    private var measuredFrameRateApplied = false
-    private var lastMeasuredNormalizedFps = 0f
-    private var consecutiveStableFpsReadings = 0
+    /** The rate came from the decoder Format (or the container's DefaultDuration): no PTS measurement needed. */
+    @Volatile private var fpsFromFormat = false
+    @Volatile private var declaredFpsApplied = false
+    @Volatile private var ptsFpsApplied = false
+    /** Media3 Format.id of the selected video track (= Matroska TrackNumber) and the probed DefaultDurations to match it with. */
+    @Volatile private var selectedVideoFormatId: String? = null
+    private var probedVideoDurationsNs: Map<Long, Long> = emptyMap()
+    /** Rate from rendered sample PTS spans (never wall-clock); fed on the playback thread, guarded by itself. */
+    private val ptsMeter = PtsFrameRateMeter()
     private var bitrateFromFormat = false
     private val transferredBytes = java.util.concurrent.atomic.AtomicLong(0L)
     private var bitrateBaseBytes = 0L
@@ -428,9 +431,12 @@ class Media3Engine(
                 }
             // Container colour info absent/unspecified is not evidence: do not latch the policy on it (decoder format follows).
             if (videoFormat != null) applyFormatSignals(containerSignalsOf(context, videoFormat), isFinal = false)
+            selectedVideoFormatId = videoFormat?.id
             val videoFps = videoFormat?.frameRate
             if (videoFps != null && videoFps > 0f) {
                 updateVideoFrameRate(videoFps)
+            } else {
+                applyDeclaredDefaultDuration(probedVideoDurationsNs)
             }
         }
 
@@ -511,14 +517,15 @@ class Media3Engine(
                 { displaySupportsDolbyVision(context) },
                 MediaCodecDecoderCapability
             )
-            val hdr = dvHdrBadge(dvDecision, color?.colorTransfer)
-            Log.i(TAG, "Video format: ${format.sampleMimeType} ${format.codecs} ${format.width}x${format.height} @${format.frameRate} color=$color")
+            Log.i(TAG, "Video format: ${format.sampleMimeType} ${format.codecs} ${format.width}x${format.height} @${format.frameRate} color=$color dv=$dvDecision")
+            // Decoder input format is the final container-side signal (nothing known stays UNKNOWN -> seamless-only, fail closed).
+            applyFormatSignals(containerSignalsOf(context, format), isFinal = true)
+            val hdr = hdrChipOf(frameRateEvidence, request.hdrTag)
+            format.id?.let { selectedVideoFormatId = it }
             FlightRecorder.playback(
                 "video_format",
                 "engine=Media3 ${format.width}x${format.height} hdr=${hdr.ifBlank { "SDR" }} codec=${videoCodecLabel(format)} fps=${"%.2f".format(format.frameRate)}"
             )
-            // Decoder input format is the final container-side signal (nothing known stays UNKNOWN -> seamless-only, fail closed).
-            applyFormatSignals(containerSignalsOf(context, format), isFinal = true)
             // Fall back to the rate already detected so late evidence still triggers a re-evaluation.
             val evalFps = format.frameRate.takeIf { f -> f > 0f } ?: detectedFrameRate
             if (evalFps > 0f) {
@@ -551,9 +558,8 @@ class Media3Engine(
             if (reason == Player.DISCONTINUITY_REASON_SEEK) {
                 bitrateBaseBytes = transferredBytes.get()
                 bitrateBaseMs = maxOf(newPosition.positionMs, player.bufferedPosition)
-                lastRenderCount = -1
-                consecutiveStableFpsReadings = 0
-                lastMeasuredNormalizedFps = 0f
+                // First 2 s after a seek are discarded and the PTS window restarts.
+                synchronized(ptsMeter) { ptsMeter.reset() }
             }
         }
     }
@@ -581,6 +587,7 @@ class Media3Engine(
             }
         player.addListener(playerListener)
         player.addAnalyticsListener(analyticsListener)
+        player.setVideoFrameMetadataListener { presentationTimeUs, _, _, _ -> onFramePts(presentationTimeUs) }
         player.setPlaybackSpeed(startHandoff.playbackSpeed.toFloat())
         player.setMediaItem(buildMediaItem(), startHandoff.positionMs.coerceAtLeast(0L))
         player.playWhenReady = !startHandoff.isPaused
@@ -631,7 +638,6 @@ class Media3Engine(
                 val counters = player.videoDecoderCounters
                 counters?.ensureUpdated()
                 val decoderDropped = counters?.droppedBufferCount?.toLong() ?: 0L
-                counters?.let { measureFps(it.renderedOutputBufferCount) }
                 measureBitrate()
                 val durationMs = player.duration
                 val curPosMs = player.currentPosition.coerceAtLeast(0L)
@@ -662,45 +668,34 @@ class Media3Engine(
         if (bytes > 0) _state.update { it.copy(bitrateMbps = bytes * 8.0 / spanMs / 1000.0) }
     }
 
-    /** Containers without a declared frame rate (MKV lacking DefaultDuration): measure rendered fps. */
-    private fun measureFps(rendered: Int) {
-        if (fpsFromFormat) return
-        val now = android.os.SystemClock.elapsedRealtime()
-        if (!player.isPlaying || lastRenderCount < 0 || rendered < lastRenderCount) {
-            lastRenderCount = rendered
-            lastRenderAtMs = now
-            consecutiveStableFpsReadings = 0
-            lastMeasuredNormalizedFps = 0f
-            return
+    /**
+     * Fallback rate when neither the Format nor the container declares one: sample presentation timestamps of
+     * rendered frames (>= 240 frames, first 2 s after start/seek discarded), never wall-clock render counts.
+     * Called on the playback thread for every rendered frame.
+     */
+    private fun onFramePts(presentationTimeUs: Long) {
+        if (fpsFromFormat || declaredFpsApplied || ptsFpsApplied || released) return
+        val fps = synchronized(ptsMeter) { ptsMeter.add(presentationTimeUs) } ?: return
+        mainHandler.post {
+            if (released || fpsFromFormat || declaredFpsApplied || ptsFpsApplied) return@post
+            ptsFpsApplied = true
+            Log.i(TAG, "PTS-span cinema fps=$fps (>=${PtsFrameRateMeter.MIN_FRAMES} frames) for missing-FPS container")
+            _state.update { it.copy(fps = fps.toDouble()) }
+            updateVideoFrameRate(fps)
         }
-        val elapsed = now - lastRenderAtMs
-        if (elapsed < 2_000) return
-        val speed = player.playbackParameters.speed.takeIf { it > 0f } ?: 1f
-        val fps = (rendered - lastRenderCount) * 1000.0 / elapsed / speed
-        lastRenderCount = rendered
-        lastRenderAtMs = now
-        if (fps in 5.0..121.0) {
-            _state.update { it.copy(fps = fps) }
-            if (!measuredFrameRateApplied && detectedFrameRate <= 0f) {
-                val normalized = normalizeCinemaFrameRate(fps.toFloat())
-                if (normalized != null) {
-                    if (lastMeasuredNormalizedFps > 0f && kotlin.math.abs(normalized - lastMeasuredNormalizedFps) <= 0.1f) {
-                        consecutiveStableFpsReadings++
-                    } else {
-                        lastMeasuredNormalizedFps = normalized
-                        consecutiveStableFpsReadings = 1
-                    }
-                    if (consecutiveStableFpsReadings >= 2) {
-                        measuredFrameRateApplied = true
-                        Log.i(TAG, "Measured stable cinema fps=$normalized (raw=${"%.2f".format(fps)}) for missing-FPS container")
-                        updateVideoFrameRate(normalized)
-                    }
-                } else {
-                    lastMeasuredNormalizedFps = 0f
-                    consecutiveStableFpsReadings = 0
-                }
-            }
-        }
+    }
+
+    /** Matroska DefaultDuration of the selected video track = the declared rate (same authority as Format.frameRate). */
+    private fun applyDeclaredDefaultDuration(durationsNs: Map<Long, Long>) {
+        if (released || fpsFromFormat || declaredFpsApplied || durationsNs.isEmpty()) return
+        val selectedId = selectedVideoFormatId
+        val ns = (if (selectedId == null) durationsNs.values.singleOrNull() else selectedId.toLongOrNull()?.let { durationsNs[it] })
+            ?: return // the selected track declares none (or its id is unknown among several): never borrow another track's rate
+        val fps = FrameRateSnap.fromDefaultDurationNs(ns) ?: return
+        declaredFpsApplied = true
+        Log.i(TAG, "DefaultDuration=${ns}ns -> fps=$fps")
+        _state.update { it.copy(fps = fps.toDouble()) }
+        updateVideoFrameRate(fps)
     }
 
     private fun probeChapters() {
@@ -713,6 +708,8 @@ class Media3Engine(
             } ?: return@launch
             if (released) return@launch
             httpFilename = result.httpFilename
+            probedVideoDurationsNs = result.videoDefaultDurationsNs
+            applyDeclaredDefaultDuration(probedVideoDurationsNs)
             probedTitle = cleanTitle(result.title).ifBlank { null }
             _state.update {
                 it.copy(
@@ -836,6 +833,9 @@ class Media3Engine(
     /** The ONE place the verdict is derived: [evidenceOf] over the latest raw [signals]. */
     private fun recomputeFrameRateEvidence() {
         frameRateEvidence = evidenceOf(signals)
+        // The HUD / pause-line chip is a pure function of the same verdict (single source).
+        val chip = hdrChipOf(frameRateEvidence, request.hdrTag)
+        _state.update { if (it.hdrBadge == chip) it else it.copy(hdrBadge = chip) }
     }
 
     /**

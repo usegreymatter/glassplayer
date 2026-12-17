@@ -1,19 +1,16 @@
 package com.glassplayer.tv
 
-import androidx.media3.common.C
-
 /**
- * HUD badge for the video actually being shown. A Dolby Vision file played through its HEVC base layer
- * ([DvDecision.PLAY_BASE_LAYER]) is HDR10/HLG to the display, so it must not claim "DV".
- * [dvDecision] is null when the track is not Dolby Vision.
+ * The ONE HUD / pause-line HDR chip, derived from the same [ContentHdrEvidence] verdict the frame-rate policy uses
+ * (container colorInfo, SPS VUI and decoder output merged by [evidenceOf]), never from container colorInfo alone:
+ * PQ -> "HDR10"; PQ + HDR10+ (decoder info or hub tag) -> "HDR10+"; HLG -> "HLG"; DV on a DV decoder -> "Dolby Vision".
+ * A DV file played through its HEVC base layer is PQ/HLG to the display, so it never claims DV.
+ * No/unknown/SDR evidence -> "". MPV (tone-mapped to SDR) uses [com.glassplayer.tv.hub.data.mpvHdrBadge] ("HDR→SDR").
  */
-internal fun dvHdrBadge(dvDecision: DvDecision?, colorTransfer: Int?): String = when {
-    dvDecision == DvDecision.PLAY_DV_NATIVE -> "DV"
-    // DV track without a native path: HEVC base is HDR10 unless it signals HLG (P8.4); unsignalled -> HDR10
-    dvDecision == DvDecision.PLAY_BASE_LAYER ->
-        if (colorTransfer == C.COLOR_TRANSFER_HLG) "HLG" else "HDR10"
-    dvDecision == DvDecision.HANDOFF_MPV -> "DV"
-    colorTransfer == C.COLOR_TRANSFER_ST2084 -> "HDR10"
-    colorTransfer == C.COLOR_TRANSFER_HLG -> "HLG"
-    else -> ""
+internal fun hdrChipOf(evidence: ContentHdrEvidence, hdrTag: ContentHdrTag = ContentHdrTag.UNKNOWN): String = when (evidence) {
+    ContentHdrEvidence.DV -> "Dolby Vision"
+    ContentHdrEvidence.PQ_HDR10PLUS_PRESENT -> "HDR10+"
+    ContentHdrEvidence.PQ_NO_HDR10PLUS_EVIDENCE_POSSIBLE -> if (hdrTag == ContentHdrTag.HDR10_PLUS) "HDR10+" else "HDR10"
+    ContentHdrEvidence.HLG -> "HLG"
+    ContentHdrEvidence.SDR_CONFIRMED, ContentHdrEvidence.UNKNOWN -> ""
 }

@@ -15,7 +15,9 @@ Covers `PlayerEngine.kt`, `Media3Engine.kt`, `MpvEngine.kt`, `AudioSyncHelper.kt
   - `HubHomeScreen` and `SpatialCinemaStageHome` debounce focused Continue Watching cards (`delay(800L)`) to invoke read-only `warmDetailReadOnly` (0 Real-Debrid writes, auto-cancelled on focus move).
 - **`EngineHandoff`** (`PlayerEngine.kt`): Immutable snapshot passed across Media3 ↔ MPV hot-swaps and source switches. Preserves position, pause state, speed, audio/subtitle language codes, `subtitlesOff`, `subDelaySec`, `audioDelaySec`, external audio URL, and added external subtitle specs.
 - **`AudioSyncHelper`**: Pure JVM-testable output route classifier (`BLUETOOTH` > `HDMI_AVR` > `USB_AUDIO` > `WIRED_HEADPHONES` > `TV_SPEAKERS`), delay clamping/rounding (`-5000..+5000 ms`, 25 ms step), and 2-tap lip-sync calibration math.
-- **`MkvProbe`**: Ranged-HTTP EBML parser extracting MKV chapters and title metadata in at most 2 ranged requests.
+- **`MkvProbe`**: Ranged-HTTP EBML parser extracting MKV chapters, title metadata and the video tracks' `DefaultDuration` (the declared exact frame rate, keyed by TrackNumber = Media3 `Format.id`) in at most 2 ranged requests.
+- **Frame rate = one source of truth (`FrameRateMeasure.kt`):** `Format.frameRate` or Matroska `DefaultDuration` (declared) first; otherwise `PtsFrameRateMeter` (rendered-frame presentation timestamps, >=240 frames, first 2 s after start/seek discarded). Wall-clock render counts are never used for rate decisions. `FrameRateSnap.TABLE` (23.976/24/25/29.97/30/47.952/48/50/59.94/60) with span-derived tolerance; unknown -> null.
+- **HDR chip (`hdrChipOf`, `DvHdrBadge.kt`):** HUD and pause line read `hdrBadge`, a pure function of the same `evidenceOf` verdict as the frame-rate policy (PQ -> HDR10, +HDR10+ -> HDR10+, HLG -> HLG, native DV -> Dolby Vision); MPV tone-mapping shows `HDR→SDR` (`mpvHdrBadge`).
 
 ---
 

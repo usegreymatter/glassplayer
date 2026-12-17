@@ -13,7 +13,13 @@ import java.net.URL
  * work on the Media3 engine too. Blocking: call from an IO thread. Returns null for non-Matroska input.
  */
 object MkvProbe {
-    data class Result(val title: String?, val chapters: List<MediaChapter>, val httpFilename: String? = null)
+    data class Result(
+        val title: String?,
+        val chapters: List<MediaChapter>,
+        val httpFilename: String? = null,
+        /** Video TrackEntry DefaultDuration (ns per frame) keyed by TrackNumber (= Media3 Format.id); absent = undeclared. */
+        val videoDefaultDurationsNs: Map<Long, Long> = emptyMap()
+    )
 
     private const val TAG = "GlassPlayerMkvProbe"
     internal const val HEAD_BYTES = 64 * 1024 // 64 KiB initial probe (93.75% smaller than 1 MiB)
@@ -37,6 +43,12 @@ object MkvProbe {
     private const val ID_DISPLAY = 0x80L
     private const val ID_STRING = 0x85L
     private const val ID_CLUSTER = 0x1F43B675L
+    private const val ID_TRACKS = 0x1654AE6BL
+    private const val ID_TRACK_ENTRY = 0xAEL
+    private const val ID_TRACK_NUMBER = 0xD7L
+    private const val ID_TRACK_TYPE = 0x83L
+    private const val ID_DEFAULT_DURATION = 0x23E383L
+    private const val TRACK_TYPE_VIDEO = 1L
 
     private class Element(val id: Long, val dataStart: Int, val size: Long) {
         val end: Long get() = if (size < 0) Long.MAX_VALUE else dataStart + size
@@ -131,6 +143,8 @@ object MkvProbe {
         var chapters: List<MediaChapter>? = null
         var chaptersPos: Long? = null
         var infoPos: Long? = null
+        var tracksPos: Long? = null
+        var videoDurations: Map<Long, Long>? = null
         var hitCluster = false
         var truncatedBeforeCluster = false
 
@@ -163,10 +177,12 @@ object MkvProbe {
                             }
                             if (target == ID_CHAPTERS && where >= 0) chaptersPos = segStart + where
                             if (target == ID_INFO && where >= 0) infoPos = segStart + where
+                            if (target == ID_TRACKS && where >= 0) tracksPos = segStart + where
                         }
                     }
                     ID_INFO -> if (complete && title == null) title = parseTitle(buf, el)
                     ID_CHAPTERS -> if (complete && chapters == null) chapters = parseChapters(buf, el)
+                    ID_TRACKS -> if (complete && videoDurations == null) videoDurations = parseVideoDefaultDurations(buf, el)
                 }
                 if (el.size < 0 || el.end > buf.size) {
                     truncatedBeforeCluster = true
@@ -188,7 +204,11 @@ object MkvProbe {
 
         // Fallback: if we were truncated before the first Cluster and still lack Chapters/Info without
         // a SeekHead pointer, fetch only the remaining continuation up to FALLBACK_HEAD_BYTES (256 KiB max).
-        val needsMoreHead = (chapters == null && chaptersPos == null) || (title == null && infoPos == null)
+        if (videoDurations == null) tracksPos?.let { p ->
+            remoteElement(context, url, p, ID_TRACKS)?.let { (buf, el) -> videoDurations = parseVideoDefaultDurations(buf, el) }
+        }
+        val needsMoreHead = (chapters == null && chaptersPos == null) || (title == null && infoPos == null) ||
+            (videoDurations == null && tracksPos == null)
         if (needsMoreHead && !hitCluster && truncatedBeforeCluster && head.size == HEAD_BYTES) {
             val extra = read(context, url, HEAD_BYTES.toLong(), FALLBACK_HEAD_BYTES - HEAD_BYTES)
             if (extra != null && extra.isNotEmpty()) {
@@ -202,11 +222,14 @@ object MkvProbe {
                 if (title == null) infoPos?.let { p ->
                     remoteElement(context, url, p, ID_INFO)?.let { (buf, el) -> title = parseTitle(buf, el) }
                 }
+                if (videoDurations == null) tracksPos?.let { p ->
+                    remoteElement(context, url, p, ID_TRACKS)?.let { (buf, el) -> videoDurations = parseVideoDefaultDurations(buf, el) }
+                }
             }
         }
 
         runCatching { Log.i(TAG, "probe: title='$title' chapters=${chapters?.size ?: 0}") }
-        return Result(title, chapters.orEmpty())
+        return Result(title, chapters.orEmpty(), videoDefaultDurationsNs = videoDurations.orEmpty())
     }
 
     private fun remoteElement(context: Context?, url: String, offset: Long, expectId: Long): Pair<ByteArray, Element>? {
@@ -228,6 +251,33 @@ object MkvProbe {
         var title: String? = null
         children(buf, info) { if (it.id == ID_TITLE) title = utf8(buf, it) }
         return title?.takeIf { it.isNotBlank() }
+    }
+
+    /** Parses a complete Tracks element starting at offset 0 of [buf] (test seam); empty when malformed. */
+    internal fun videoDefaultDurationsOf(buf: ByteArray): Map<Long, Long> {
+        val el = element(buf, 0) ?: return emptyMap()
+        if (el.id != ID_TRACKS || el.size < 0 || el.end > buf.size) return emptyMap()
+        return parseVideoDefaultDurations(buf, el)
+    }
+
+    /** TrackNumber -> DefaultDuration (ns) of every VIDEO TrackEntry that declares one. */
+    private fun parseVideoDefaultDurations(buf: ByteArray, tracks: Element): Map<Long, Long> {
+        val out = linkedMapOf<Long, Long>()
+        children(buf, tracks) { entry ->
+            if (entry.id != ID_TRACK_ENTRY) return@children
+            var number = -1L
+            var type = -1L
+            var durationNs = -1L
+            children(buf, entry) { f ->
+                when (f.id) {
+                    ID_TRACK_NUMBER -> number = uint(buf, f)
+                    ID_TRACK_TYPE -> type = uint(buf, f)
+                    ID_DEFAULT_DURATION -> durationNs = uint(buf, f)
+                }
+            }
+            if (type == TRACK_TYPE_VIDEO && number >= 0 && durationNs > 0) out[number] = durationNs
+        }
+        return out
     }
 
     private fun parseChapters(buf: ByteArray, chaptersEl: Element): List<MediaChapter> {
