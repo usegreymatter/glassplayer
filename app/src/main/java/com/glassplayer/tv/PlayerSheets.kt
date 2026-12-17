@@ -1508,11 +1508,10 @@ private fun PlayerSettingsSheetContent(
     val chaptersRowIdx = if (hasChapters) quickFixCount else -1
     val castRowIdx = if (castCount > 0) quickFixCount + (if (hasChapters) 1 else 0) else -1
     val shortcutsCount = (if (hasChapters) 1 else 0) + (if (castCount > 0) 1 else 0)
-    val listFocusIndex = if (sheetFocusIndex < quickFixCount) {
-        0
-    } else {
-        (sheetFocusIndex - quickFixCount) + 2
-    }
+    // Lazy item layout: 0 = Quick Fix header, 1..3 = one item per Quick Fix row, then chapters/cast,
+    // the "ALL SETTINGS" header, and the settings rows. Every focus index maps to its own item so the
+    // focus-driven scroll always reveals the focused row (even on short 640x360dp viewports).
+    val listFocusIndex = 1 + sheetFocusIndex + (if (sheetFocusIndex >= quickFixCount + shortcutsCount) 1 else 0)
     Column {
         GlassSheetHeader(
             title = "Player Settings",
@@ -1523,79 +1522,79 @@ private fun PlayerSettingsSheetContent(
         GlassSheetList(
             focusIndex = listFocusIndex
         ) {
-            item(key = "settings-quick-fix") {
+            item(key = "settings-quick-fix-header") {
                 // No outer card: rows sit directly on the sheet surface (no box inside a box).
-                Column(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.AutoFixHigh,
-                            contentDescription = null,
-                            tint = accent,
-                            modifier = Modifier.size(16.dp)
+                    Icon(
+                        imageVector = Icons.Rounded.AutoFixHigh,
+                        contentDescription = null,
+                        tint = accent,
+                        modifier = Modifier.size(16.dp)
+                    )
+                    Column {
+                        Text(
+                            text = "Quick Fix",
+                            color = Color.White,
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.SemiBold
                         )
-                        Column {
-                            Text(
-                                text = "Quick Fix",
-                                color = Color.White,
-                                fontSize = 13.sp,
-                                fontWeight = FontWeight.SemiBold
-                            )
-                            Text(
-                                text = "If video or audio has issues, fix it in 1 click",
-                                color = Color.White.copy(alpha = 0.65f),
-                                fontSize = 11.sp
-                            )
-                        }
+                        Text(
+                            text = "If video or audio has issues, fix it in 1 click",
+                            color = Color.White.copy(alpha = 0.65f),
+                            fontSize = 11.sp
+                        )
                     }
-
-                    QuickFixActionRow(
-                        icon = Icons.Rounded.SwapHoriz,
-                        title = "Switch Video Mode",
-                        subtitle = "Fix black screen or stuttering · ${engineLabel(state.engineName)}",
-                        accent = accent,
-                        focused = sheetFocusIndex == quickFixEngineIdx,
-                        onClick = {
-                            onSetSheetFocusIndex(quickFixEngineIdx)
-                            onCycleSetting(PlayerSetting.ENGINE)
-                            onBumpHud()
-                        }
-                    )
-                    QuickFixActionRow(
-                        icon = Icons.Rounded.HighQuality,
-                        title = "Try Another Version",
-                        subtitle = "Switch to a faster or sharper stream",
-                        accent = accent,
-                        focused = sheetFocusIndex == quickFixVersionIdx,
-                        onClick = {
-                            onSetSheetFocusIndex(quickFixVersionIdx)
-                            if (availableSourcesCount > 1) {
-                                onSetSheetFocusIndex(0)
-                                onSetActiveSheet(ActiveSheet.SOURCES)
-                            } else {
-                                onShowToast("No alternate versions available for this stream")
-                            }
-                            onBumpHud()
-                        }
-                    )
-                    QuickFixActionRow(
-                        icon = Icons.Rounded.GraphicEq,
-                        title = "Fix Audio Delay",
-                        subtitle = "Line up voices with lips",
-                        accent = accent,
-                        focused = sheetFocusIndex == quickFixAudioIdx,
-                        onClick = {
-                            onSetSheetFocusIndex(0)
-                            onSetActiveSheet(ActiveSheet.AUDIO)
-                            onBumpHud()
-                        }
-                    )
                 }
+            }
+            item(key = "settings-quick-fix-engine") {
+                QuickFixActionRow(
+                    icon = Icons.Rounded.SwapHoriz,
+                    title = "Switch Video Mode",
+                    subtitle = "Fix black screen or stuttering · ${engineLabel(state.engineName)}",
+                    accent = accent,
+                    focused = sheetFocusIndex == quickFixEngineIdx,
+                    onClick = {
+                        onSetSheetFocusIndex(quickFixEngineIdx)
+                        onCycleSetting(PlayerSetting.ENGINE)
+                        onBumpHud()
+                    }
+                )
+            }
+            item(key = "settings-quick-fix-version") {
+                QuickFixActionRow(
+                    icon = Icons.Rounded.HighQuality,
+                    title = "Try Another Version",
+                    subtitle = "Switch to a faster or sharper stream",
+                    accent = accent,
+                    focused = sheetFocusIndex == quickFixVersionIdx,
+                    onClick = {
+                        onSetSheetFocusIndex(quickFixVersionIdx)
+                        if (availableSourcesCount > 1) {
+                            onSetSheetFocusIndex(0)
+                            onSetActiveSheet(ActiveSheet.SOURCES)
+                        } else {
+                            onShowToast("No alternate versions available for this stream")
+                        }
+                        onBumpHud()
+                    }
+                )
+            }
+            item(key = "settings-quick-fix-audio") {
+                QuickFixActionRow(
+                    icon = Icons.Rounded.GraphicEq,
+                    title = "Fix Audio Delay",
+                    subtitle = "Line up voices with lips",
+                    accent = accent,
+                    focused = sheetFocusIndex == quickFixAudioIdx,
+                    onClick = {
+                        onSetSheetFocusIndex(0)
+                        onSetActiveSheet(ActiveSheet.AUDIO)
+                        onBumpHud()
+                    }
+                )
             }
             if (hasChapters) {
                 item(key = "settings-chapters") {
