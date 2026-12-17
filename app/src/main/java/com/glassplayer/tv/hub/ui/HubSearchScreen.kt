@@ -1061,15 +1061,22 @@ fun HubSearchScreen(
                         "tv" -> "TV shows"
                         else -> "movies or TV shows"
                     }
-                    Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                    // Top-anchored (not centered): the on-screen keyboard covers the lower half of the
+                    // window on TV, which hid this message when it was vertically centered.
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .padding(top = if (isCompact) 12.dp else 28.dp),
+                        contentAlignment = Alignment.TopCenter
+                    ) {
                         Column(
                             horizontalAlignment = Alignment.CenterHorizontally,
                             verticalArrangement = Arrangement.spacedBy(14.dp)
                         ) {
                             Text(
-                                text = "No $emptyTarget matched \"${state.query}\".",
-                                color = palette.textMuted,
-                                fontSize = 15.sp
+                                text = "No results for \"${state.query}\" in $emptyTarget.",
+                                color = palette.textSecondary,
+                                fontSize = 18.sp
                             )
                             Row(
                                 horizontalArrangement = Arrangement.spacedBy(10.dp),
@@ -1112,7 +1119,12 @@ fun HubSearchScreen(
                 else -> {
                     val emptyCardFill = if (palette.isLight) Color(0xCCFFFFFF) else Color(0x80121620)
                     val emptyCardBorder = if (palette.isLight) Color.Black.copy(alpha = 0.08f) else Color.White.copy(alpha = 0.14f)
-                    Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .padding(top = if (isCompact) 12.dp else 28.dp),
+                        contentAlignment = Alignment.TopCenter
+                    ) {
                         Column(
                             modifier = Modifier
                                 .clip(RoundedCornerShape(22.dp))
