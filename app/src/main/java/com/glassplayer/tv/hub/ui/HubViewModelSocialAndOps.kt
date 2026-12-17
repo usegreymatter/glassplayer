@@ -205,6 +205,7 @@ internal fun HubViewModel.toggleQualityRadarImpl(
 ) {
     val meta = detail.meta
     val writeProfileId = _activeProfile.value.id // captured on the calling thread
+    val gen = profileGeneration.get()
     scope.launch(Dispatchers.IO) {
         val exists = watchProgressStore.isOnRadar(meta.tmdbId, meta.mediaType)
         val applied = if (exists) {
@@ -226,6 +227,7 @@ internal fun HubViewModel.toggleQualityRadarImpl(
         if (!applied) return@launch // profile switched meanwhile: never publish a stale list
         val updated = watchProgressStore.getRadarItems()
         withContext(Dispatchers.Main.immediate) {
+            if (profileGeneration.get() != gen) return@withContext
             _radarItems.value = updated
             val detailMeta = _detailState.value.meta
             if (detailMeta != null &&
@@ -244,10 +246,12 @@ internal fun HubViewModel.toggleQualityRadarImpl(
 
 internal fun HubViewModel.removeRadarItemImpl(tmdbId: Int, mediaType: String) {
     val writeProfileId = _activeProfile.value.id // captured on the calling thread
+    val gen = profileGeneration.get()
     scope.launch(Dispatchers.IO) {
         if (!watchProgressStore.removeRadarItem(tmdbId, mediaType, writeProfileId)) return@launch
         val updated = watchProgressStore.getRadarItems()
         withContext(Dispatchers.Main.immediate) {
+            if (profileGeneration.get() != gen) return@withContext
             _radarItems.value = updated
             val detailMeta = _detailState.value.meta
             if (detailMeta != null &&

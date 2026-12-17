@@ -970,6 +970,7 @@ class HubViewModel(context: Context) {
             }
         }
         val writeProfileId = _activeProfile.value.id // captured on the calling thread
+        val gen = profileGeneration.get()
         scope.launch(Dispatchers.IO) {
             val exists = watchProgressStore.isInWatchlist(item.tmdbId, item.mediaType)
             val applied = if (exists) {
@@ -980,6 +981,7 @@ class HubViewModel(context: Context) {
             if (!applied) return@launch // profile switched meanwhile: never publish a stale list
             val updated = watchProgressStore.getWatchlist()
             withContext(Dispatchers.Main.immediate) {
+                if (profileGeneration.get() != gen) return@withContext
                 _watchlist.value = updated
                 val detailMeta = _detailState.value.meta
                 if (detailMeta != null &&

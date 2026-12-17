@@ -160,14 +160,24 @@ class PinAttemptLimiterTest {
         assertTrue(b.attempt("p") { true }.verified)
     }
 
-    @Test fun rebootWithResetMonotonicClockFallsBackToWallClock() {
+    @Test fun rebootWithResetMonotonicClockRestoresFullLock() {
         val a = persistent()
         repeat(5) { a.attempt("p") { false } }
         val savedNow = now
         now = savedNow - 500_000L // monotonic clock restarted lower after a reboot
         wall += 10_000L
         val b = relaunch()
-        assertEquals(20_000L, b.remainingLockMs("p"))
+        assertEquals(30_000L, b.remainingLockMs("p"))
+    }
+
+    @Test fun rebootPlusForwardWallClockDoesNotClearLock() {
+        val a = persistent()
+        repeat(5) { a.attempt("p") { false } }
+        now -= 500_000L // reboot
+        wall += 3_600_000L // attacker advances the clock 1h
+        val b = relaunch()
+        assertEquals(30_000L, b.remainingLockMs("p"))
+        assertTrue(b.attempt("p") { true }.isLocked)
     }
 
     @Test fun corruptStoreIsIgnored() {

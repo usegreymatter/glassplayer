@@ -1122,17 +1122,13 @@ class LanConfigServer(
         internal fun isCredentialBearingUrl(raw: String): Boolean {
             val t = raw.trim()
             if (t.isEmpty()) return false
-            // Fail closed: anything that is not a plain, parsable scheme://host[/] is treated as
-            // credential-bearing (quotes, whitespace/control chars, query, fragment, userinfo, path).
-            if (t.any { it == '\'' || it == '"' || it == '?' || it == '#' || it == '@' || it.isWhitespace() || it.isISOControl() }) return true
-            val m = DISCLOSURE_URL_REGEX.matchEntire(t) ?: return true
-            val rest = m.groupValues[3]
-            return !(rest.isEmpty() || rest == "/")
+            // WHITELIST: only an exact http(s)://host[:port][/] is plain; everything else is credential-bearing.
+            return !PLAIN_URL_REGEX.matches(t)
         }
 
-        private val DISCLOSURE_URL_REGEX = Regex("""(?i)(https?://)([^/?#\s'"<>@]+)(.*)""", RegexOption.DOT_MATCHES_ALL)
-        private val PLACEHOLDER_HOSTPORT_REGEX =
-            Regex("""(\[[0-9A-Fa-f:.]+\]|[A-Za-z0-9._-]+)(:[0-9]{1,5})?""")
+        private const val HOSTPORT_PATTERN = """(\[[0-9A-Fa-f:.]+\]|[A-Za-z0-9._-]+)(:[0-9]{1,5})?"""
+        private val PLAIN_URL_REGEX = Regex("(?i)https?://$HOSTPORT_PATTERN/?")
+        private val PLACEHOLDER_HOSTPORT_REGEX = Regex(HOSTPORT_PATTERN)
 
         /**
          * Structural, fail-closed placeholder: scheme + host[:port] only, everything after the
@@ -1140,14 +1136,18 @@ class LanConfigServer(
          * does not parse as a strict http(s) URI -> a fixed "[redacted]".
          */
         internal fun redactedPlaceholder(raw: String): String {
+            val t = raw.trim()
             val uri = try {
-                java.net.URI(raw.trim())
+                java.net.URI(t)
             } catch (_: java.net.URISyntaxException) {
                 return "[redacted]"
             }
             val scheme = uri.scheme?.lowercase()
             if (scheme != "http" && scheme != "https") return "[redacted]"
             val authority = uri.rawAuthority ?: return "[redacted]"
+            // Any '@' outside the parsed authority makes the authority boundary ambiguous.
+            if (t.count { it == '@' } != authority.count { it == '@' }) return "[redacted]"
+            if (authority.any { it == '\\' || it == '%' }) return "[redacted]"
             val hostPort = authority.substringAfterLast('@')
             if (!PLACEHOLDER_HOSTPORT_REGEX.matches(hostPort)) return "[redacted]"
             return "$scheme://$hostPort/[redacted]"

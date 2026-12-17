@@ -142,7 +142,8 @@ internal class PinAttemptLimiter(
                 // yields 0 elapsed; a mono clock from before a reboot (negative delta) is ignored.
                 val monoDelta = monoNow - atMono
                 val wallDelta = wallNow - atWall
-                val elapsed = (if (monoDelta >= 0L) minOf(monoDelta, wallDelta) else wallDelta).coerceAtLeast(0L)
+                // monoDelta < 0 => continuity unprovable (reboot): restore the FULL lock, never trust wall time alone.
+                val elapsed = (if (monoDelta >= 0L) minOf(monoDelta, wallDelta) else 0L).coerceAtLeast(0L)
                 val left = duration - elapsed
                 if (left > 0L) {
                     s.locked = true
