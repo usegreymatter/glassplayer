@@ -30,3 +30,25 @@ Version 8.9.1 (versionCode 95). Local commits on `hermes/v8.9.1`, base 9f0776d. 
 - Poster focus scale/outline, full focused-title under posters, toolbar icon labels, press-count fixes, Arabic/RTL (audit items 9, 10, 7, 13).
 - Other callers of `currentMemoryBudget` still run on first call on the main thread (once); `getMemoryInfo` could be warmed in `GlassPlayerApp.onCreate` (already calls it).
 - Logo artwork is dropped from Home heroes; a stacked-logo detector could bring logos back for single-line artwork.
+
+## Round P1 (v8.9.2, versionCode 96)
+
+Not pushed, not compiled or unit-tested locally (see "Verification status").
+
+### What changed
+1. **Trakt resume corruption.** Trakt progress is percent-only. Pulled entries keep the marker duration `100_000` (`TRAKT_PERCENT_ONLY_DURATION_MS`) and `updatedAtMs` is now Trakt's own `paused_at` (0 when absent), never `now`. Merge (`shouldAcceptTraktEntry`, both Home sync and manual sync) takes Trakt only when it is strictly newer than the local entry. Playback resume uses `planResume`: percent-only entries start at 0 and carry `HubPlaybackSession.resumeFraction`; `PlayerScreen` converts it to ms with the engine's real duration once it is known (>10 s). Heuristic for data written by v8.9.1: an entry with `durationMs == 100_000` is treated as a percentage, so it self-heals on the next real save (a real file of exactly 100.000 s is the only false positive).
+2. **Scrobble lifecycle.** `recordPlaybackProgress` no longer scrobbles. `scrobbleLifecycle` (driven by player state in `PlayerScreen`) sends `start` on play/resume, `pause` on a real pause, `stop` on end/exit, using the pure `decideScrobbleAction`. The 15 s tick saves only while playing (`shouldSaveOnProgressTick`) and republishes Watch Next only on a real position change (`shouldPublishWatchNext`).
+3. **Manual Next.** Next marks the current episode complete only when ended or >= 90 % (`nextPressMarksComplete`). Otherwise the real position is saved, so a failed next-episode resolve leaves progress unchanged.
+4. **Ended state.** Media3: replay after end seeks to 0 and sets `playWhenReady = true`; `hasEnded` clears on seek and on `STATE_READY`. MPV: `hasEnded` clears on a successful seek and when `eof-reached` goes false.
+5. Version 8.9.2 / 96.
+
+### Verification status
+Local `./gradlew` and `git add/commit` were blocked by the session's permission policy, so nothing here was compiled, tested or committed by the builder. New tests: `TraktProgressTest`, `PlaybackLifecyclePolicyTest`. Run `testDebugUnitTest` first.
+
+### Master Chief must verify on emulator
+- Trakt connected, 50 % of a 2 h movie on Trakt only: Play resumes near 1:00:00, not 0:50.
+- Existing install with a v8.9.1 Trakt-synced entry: Continue Watching percent unchanged, resume lands at that percent of the real duration.
+- Trakt dashboard: one `start` on play, `pause` on pause, `start` on resume, `stop` on exit/end; no `pause` spam every 15 s while playing, no calls while paused.
+- Press Next at ~30 % of an episode: the episode is not marked watched and stays in Continue Watching. Press Next when next-episode resolve fails: progress unchanged.
+- Let a video end, press OK/Play: Media3 replays from 0 and keeps playing; same via seek in MPV (MPV replay after EOF depends on libmpv keep-open behaviour, check it). Up Next card does not re-trigger.
+- Engine hot-swap (Media3 to MPV) mid-playback does not spam Trakt start/pause.
