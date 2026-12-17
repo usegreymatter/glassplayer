@@ -1680,7 +1680,9 @@ private fun PlayerSettingsSheetContent(
                     PlayerSetting.ASPECT -> state.aspectMode to false
                     PlayerSetting.HWDEC -> state.hwdecMode to false
                     PlayerSetting.AUDIO_PASSTHROUGH ->
-                        (if (state.audioPassthrough) "On" else "Off") to state.audioPassthrough
+                        (if (state.passthroughMode == com.glassplayer.tv.hub.data.PassthroughMode.AUTO) {
+                            if (state.audioPassthrough) "Auto (Bitstream)" else "Auto (PCM)"
+                        } else state.passthroughMode.label) to state.audioPassthrough
                     PlayerSetting.AUTO_SKIP_INTRO ->
                         (if (state.autoSkipIntro) "On (Automatic)" else "Off (Show Button)") to state.autoSkipIntro
                     PlayerSetting.DIALOGUE_BOOST -> when {

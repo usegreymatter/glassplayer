@@ -201,7 +201,8 @@ class Media3Engine(
             preferredLanguages = prefs.preferredLanguages,
             nightMode = prefs.nightMode,
             dialogueBoost = prefs.dialogueBoost || prefs.nightMode,
-            audioPassthrough = prefs.audioPassthrough,
+            audioPassthrough = resolvePassthroughFormats(context, prefs).isNotEmpty(),
+            passthroughMode = prefs.passthroughMode,
             isPaused = startHandoff.isPaused,
             subDelaySec = startHandoff.subDelaySec,
             audioDelaySec = 0.0,
@@ -238,7 +239,7 @@ class Media3Engine(
                 enableFloatOutput: Boolean,
                 enableAudioTrackPlaybackParams: Boolean
             ): DefaultAudioSink {
-                val passthrough = prefs.audioPassthrough
+                val passthrough = resolvePassthroughFormats(context, prefs).isNotEmpty()
                 // In 1.5.1 a context enables route detection and overrides explicit capabilities.
                 // The no-context builder defaults to PCM-only capabilities.
                 val builder = if (passthrough) DefaultAudioSink.Builder(context) else DefaultAudioSink.Builder()

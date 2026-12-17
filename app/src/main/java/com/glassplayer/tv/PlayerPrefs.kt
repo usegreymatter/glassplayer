@@ -1,6 +1,7 @@
 package com.glassplayer.tv
 
 import android.content.Context
+import com.glassplayer.tv.hub.data.PassthroughMode
 
 /** Persists user-tunable player settings across launches. Unknown stored values fall back to defaults. */
 class PlayerPrefs(context: Context) {
@@ -41,9 +42,10 @@ class PlayerPrefs(context: Context) {
         get() = prefs.getBoolean("media3DialogueBoost", false)
         set(v) = prefs.edit().putBoolean("media3DialogueBoost", v).apply()
 
-    var audioPassthrough: Boolean
-        get() = prefs.getBoolean("audioPassthrough", false)
-        set(v) = prefs.edit().putBoolean("audioPassthrough", v).apply()
+    /** Passthrough tri-state (Auto default); legacy boolean key is migrated once in init. */
+    var passthroughMode: PassthroughMode
+        get() = PassthroughMode.parse(prefs.getString(KEY_PASSTHROUGH_MODE, null)) ?: PassthroughMode.AUTO
+        set(v) = prefs.edit().putString(KEY_PASSTHROUGH_MODE, v.name).apply()
 
     var showStats: Boolean
         get() = prefs.getBoolean(KEY_STATS, false)
@@ -174,6 +176,14 @@ class PlayerPrefs(context: Context) {
         set(v) = prefs.edit().putStringSet(KEY_PREF_LANGS, HashSet(v)).apply()
 
     init {
+        if (!prefs.contains(KEY_PASSTHROUGH_MODE)) {
+            val legacyPresent = prefs.contains(KEY_LEGACY_PASSTHROUGH)
+            val legacy = runCatching { prefs.getBoolean(KEY_LEGACY_PASSTHROUGH, false) }.getOrDefault(false)
+            prefs.edit()
+                .putString(KEY_PASSTHROUGH_MODE, PassthroughMode.migrateLegacy(legacyPresent, legacy).name)
+                .remove(KEY_LEGACY_PASSTHROUGH)
+                .apply()
+        }
         // v2.0.0 stored a single label; carry it over once, then drop it.
         if (prefs.contains(KEY_LEGACY_LANG_FILTER)) {
             if (prefs.getStringSet(KEY_PREF_LANGS, null) == null) {
@@ -194,6 +204,8 @@ class PlayerPrefs(context: Context) {
 
     companion object {
         private const val KEY_ENGINE = "engine"
+        private const val KEY_PASSTHROUGH_MODE = "audioPassthroughMode"
+        private const val KEY_LEGACY_PASSTHROUGH = "audioPassthrough"
         private const val KEY_LEGACY_PICTURE = "picturePreset"
         private const val KEY_LEGACY_DIALOGUE = "dialogueBoost"
         private const val KEY_SUB_SIZE = "subSize"

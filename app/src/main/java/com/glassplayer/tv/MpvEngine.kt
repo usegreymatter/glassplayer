@@ -116,7 +116,8 @@ class MpvEngine(
             preferredLanguages = prefs.preferredLanguages,
             nightMode = prefs.nightMode,
             dialogueBoost = prefs.dialogueBoost || prefs.nightMode,
-            audioPassthrough = prefs.audioPassthrough,
+            audioPassthrough = resolvePassthroughFormats(context, prefs).isNotEmpty(),
+            passthroughMode = prefs.passthroughMode,
             isPaused = startHandoff.isPaused,
             subDelaySec = startHandoff.subDelaySec,
             audioDelaySec = startHandoff.audioDelaySec,
@@ -264,7 +265,7 @@ class MpvEngine(
                 MPVLib.setOptionString("target-colorspace-hint", "yes")
 
                 // AAudio first (low-latency multichannel on Android 14); 0.5 s buffer stops TrueHD 7.1 underruns
-                val spdif = mpvSpdifList(prefs.audioPassthrough, TvProfile.readAcceptedPassthrough(context))
+                val spdif = mpvSpdifList(true, resolvePassthroughFormats(context, prefs))
                 Log.i("TvProfile", "mpv audio-spdif=\"$spdif\"")
                 MPVLib.setOptionString("ao", if (spdif.isNotEmpty()) "audiotrack" else "aaudio,audiotrack,opensles")
                 MPVLib.setOptionString("audio-spdif", spdif)

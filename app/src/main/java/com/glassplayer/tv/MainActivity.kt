@@ -53,6 +53,7 @@ import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import com.glassplayer.tv.hub.data.LanConfigServer
 import com.glassplayer.tv.hub.data.NowPlayingSnapshot
+import com.glassplayer.tv.hub.data.PassthroughMode
 import com.glassplayer.tv.hub.data.ScraperStream
 import com.glassplayer.tv.hub.data.SecureKeyStore
 import com.glassplayer.tv.hub.data.StreamRanker
@@ -1057,7 +1058,11 @@ class MainActivity : ComponentActivity() {
 
         fun toggleNightMode() {
             val next = !engine.state.value.nightMode
-            if (engine.engineName == ENGINE_MEDIA3 && !prefs.dialogueBoost && !prefs.audioPassthrough) {
+            val ptMode = prefs.passthroughMode
+            // AUTO re-resolves on engine restart (Late-Night forces PCM); ON keeps passthrough, so no restart.
+            if (ptMode != PassthroughMode.ON &&
+                ((engine.engineName == ENGINE_MEDIA3 && !prefs.dialogueBoost) || ptMode == PassthroughMode.AUTO)
+            ) {
                 prefs.nightMode = next
                 switchEngine(engine.engineName, engine.handoff(), "Night Mode: ${if (next) "On" else "Off"}")
             } else {
@@ -1611,24 +1616,23 @@ class MainActivity : ComponentActivity() {
                     } else if (setting == PlayerSetting.AUDIO_PASSTHROUGH ||
                         setting == PlayerSetting.DIALOGUE_BOOST
                     ) {
-                        val (handoff, enabled) = if (setting == PlayerSetting.AUDIO_PASSTHROUGH) {
-                            val next = !prefs.audioPassthrough
-                            prefs.audioPassthrough = next
+                        val (handoff, valueLabel) = if (setting == PlayerSetting.AUDIO_PASSTHROUGH) {
+                            val next = prefs.passthroughMode.next()
+                            prefs.passthroughMode = next
                             val raw = engine.handoff()
-                            val cleaned = if (!next) {
-                                raw.copy(
-                                    media3Overrides = raw.media3Overrides.filterNot {
-                                        it.type == androidx.media3.common.C.TRACK_TYPE_AUDIO
-                                    }
-                                )
-                            } else raw
-                            cleaned to next
-                        } else if (engine.engineName == ENGINE_MEDIA3 && !prefs.audioPassthrough) {
+                            // Audio track overrides may point at tracks only valid for the previous route.
+                            val cleaned = raw.copy(
+                                media3Overrides = raw.media3Overrides.filterNot {
+                                    it.type == androidx.media3.common.C.TRACK_TYPE_AUDIO
+                                }
+                            )
+                            cleaned to next.label
+                        } else if (engine.engineName == ENGINE_MEDIA3 && prefs.passthroughMode != PassthroughMode.ON) {
                             val next = !prefs.dialogueBoost
                             prefs.dialogueBoost = next
-                            engine.handoff() to next
+                            engine.handoff() to (if (next) "On" else "Off")
                         } else return@MinimalGlassOverlay
-                        switchEngine(engine.engineName, handoff, "${setting.label}: ${if (enabled) "On" else "Off"}")
+                        switchEngine(engine.engineName, handoff, "${setting.label}: $valueLabel")
                     } else {
                         engine.cycleSetting(setting)
                     }

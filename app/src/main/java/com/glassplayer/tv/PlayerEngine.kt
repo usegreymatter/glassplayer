@@ -444,7 +444,9 @@ data class PlayerUiState(
     val preferredLanguages: Set<String> = emptySet(),
     val nightMode: Boolean = false,
     val dialogueBoost: Boolean = false,
+    /** True when the resolved passthrough set is non-empty (audio is actually being bitstreamed). */
     val audioPassthrough: Boolean = false,
+    val passthroughMode: com.glassplayer.tv.hub.data.PassthroughMode = com.glassplayer.tv.hub.data.PassthroughMode.AUTO,
     val autoSkipIntro: Boolean = false,
     val showStats: Boolean = false,
     val audioTracks: List<MediaTrack> = emptyList(),

@@ -7,5 +7,7 @@ package com.glassplayer.tv.hub.data
  */
 fun mpvSpdifList(passthroughEnabled: Boolean, accepted: Set<String>): String {
     if (!passthroughEnabled || accepted.isEmpty()) return ""
-    return TvProfile.PASSTHROUGH_ORDER.filter { it in accepted }.joinToString(",")
+    // Atmos (eac3-joc) is carried on an E-AC-3 stream; mpv only knows "eac3".
+    val names = if ("eac3-joc" in accepted) accepted + "eac3" else accepted
+    return TvProfile.PASSTHROUGH_ORDER.filter { it in names }.joinToString(",")
 }
