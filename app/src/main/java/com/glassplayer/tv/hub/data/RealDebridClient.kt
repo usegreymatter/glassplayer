@@ -546,7 +546,7 @@ class RealDebridClient(
                 continue
             }
 
-            val streamCacheKey = "${stream.infoHash.lowercase()}:${stream.fileIdx ?: -1}:${season ?: -1}:${episode ?: -1}"
+            val streamCacheKey = fileIdxCacheKey(stream.infoHash, stream.fileIdx, season, episode)
             val nowMs = System.currentTimeMillis()
             val cachedResolved = synchronized(resolvedStreamCache) {
                 resolvedStreamCache[streamCacheKey]?.takeIf { nowMs - it.storedAtMs < UNRESTRICT_CACHE_TTL_MS }
@@ -593,7 +593,7 @@ class RealDebridClient(
                                 val entry = CachedUnrestrictedStream(unrestricted, existingId, System.currentTimeMillis())
                                 resolvedStreamCache[streamCacheKey] = entry
                                 if (targetFileId != null) {
-                                    val fileIdKey = "${stream.infoHash.lowercase()}:$targetFileId:${season ?: -1}:${episode ?: -1}"
+                                    val fileIdKey = fileIdCacheKey(stream.infoHash, targetFileId, season, episode)
                                     resolvedStreamCache[fileIdKey] = entry
                                 }
                             }
@@ -653,7 +653,7 @@ class RealDebridClient(
                         val entry = CachedUnrestrictedStream(unrestricted, torrentId, System.currentTimeMillis())
                         resolvedStreamCache[streamCacheKey] = entry
                         if (selectedTargetFileId != null) {
-                            val fileIdKey = "${stream.infoHash.lowercase()}:$selectedTargetFileId:${season ?: -1}:${episode ?: -1}"
+                            val fileIdKey = fileIdCacheKey(stream.infoHash, selectedTargetFileId, season, episode)
                             resolvedStreamCache[fileIdKey] = entry
                         }
                     }
@@ -935,6 +935,18 @@ class RealDebridClient(
         private val HEX_HASH_REGEX = Regex("^[0-9a-fA-F]{40}$")
         private val BASE32_HASH_REGEX = Regex("^[A-Za-z2-7]{32}$")
         private val SAMPLE_REGEX = Regex("(?i)(?:^|[/\\\\._\\-\\s])sample(?:$|[/\\\\._\\-\\s])")
+
+        /**
+         * Resolved-stream cache keys. Stremio `fileIdx` is zero-based while RD file IDs are
+         * one-based, so the two live in separate namespaces ("idx" vs "id"); otherwise
+         * index 0 -> file ID 1 would be served for index 1. The cache is in-memory only,
+         * so pre-namespace entries never exist after an update.
+         */
+        internal fun fileIdxCacheKey(infoHash: String, fileIdx: Int?, season: Int?, episode: Int?): String =
+            "idx:${infoHash.lowercase()}:${fileIdx ?: -1}:${season ?: -1}:${episode ?: -1}"
+
+        internal fun fileIdCacheKey(infoHash: String, fileId: Int, season: Int?, episode: Int?): String =
+            "id:${infoHash.lowercase()}:$fileId:${season ?: -1}:${episode ?: -1}"
 
         fun magnetFromInfoHash(infoHash: String): String =
             "magnet:?xt=urn:btih:${infoHash.trim().lowercase()}"
