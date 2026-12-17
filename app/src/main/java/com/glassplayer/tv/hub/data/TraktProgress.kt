@@ -21,13 +21,24 @@ internal data class ResumePlan(val startPosMs: Long, val fraction: Float?) {
     }
 }
 
-internal fun planResume(saved: WatchProgressEntry?, minPositionMs: Long): ResumePlan {
+/** Saved positions below this are never rewound (the user barely started). */
+internal const val RESUME_REWIND_MIN_POSITION_MS = 10_000L
+
+/** Backs a saved absolute position up by [rewindMs], clamped >= 0; short positions are left alone. */
+internal fun rewoundResumePosition(positionMs: Long, rewindMs: Long): Long =
+    if (rewindMs <= 0L || positionMs < RESUME_REWIND_MIN_POSITION_MS) positionMs
+    else (positionMs - rewindMs).coerceAtLeast(0L)
+
+/** [rewindMs] applies to the absolute-position path only; Trakt percent-only resumes are not rewound. */
+internal fun planResume(saved: WatchProgressEntry?, minPositionMs: Long, rewindMs: Long = 0L): ResumePlan {
     if (saved == null || saved.isCompleted) return ResumePlan.NONE
     if (saved.isPercentOnly) {
         val fraction = saved.progressPercent / 100f
         return if (fraction >= 0.01f) ResumePlan(0L, fraction) else ResumePlan.NONE
     }
-    return if (saved.positionMs > minPositionMs) ResumePlan(saved.positionMs, null) else ResumePlan.NONE
+    return if (saved.positionMs > minPositionMs) {
+        ResumePlan(rewoundResumePosition(saved.positionMs, rewindMs), null)
+    } else ResumePlan.NONE
 }
 
 internal fun resumePositionForFraction(fraction: Float, realDurationMs: Long): Long =
