@@ -38,7 +38,13 @@ import coil3.SingletonImageLoader
 import coil3.request.CachePolicy
 import coil3.request.ImageRequest
 import coil3.request.allowRgb565
-import com.glassplayer.tv.hub.ui.HubTitleLogoOrText
+import androidx.compose.foundation.layout.size
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import coil3.compose.AsyncImage
+import coil3.network.NetworkHeaders
+import coil3.network.httpHeaders
 import kotlinx.coroutines.delay
 import java.time.Instant
 import java.time.ZoneId
@@ -135,20 +141,42 @@ fun pauseLogoSpec(logoUrl: String?, density: Float): PauseLogoSpec? {
     )
 }
 
+/**
+ * The single request builder for both the prefetch and the caption, so cache keys match.
+ * Coil 3.0.4 has no networkCachePolicy; when the network is not allowed we send
+ * `Cache-Control: only-if-cached` (OkHttp answers with a synthetic 504 without touching the network;
+ * Coil consults its own memory/disk cache before fetching). Request headers are not part of Coil's
+ * memory-cache key (only memoryCacheKeyExtras are), so key parity with the prefetch should hold.
+ * RISK: not verified against the 3.0.4 sources here; the prefetch deliberately carries no headers.
+ */
+internal fun pauseLogoRequest(context: Context, spec: PauseLogoSpec, networkAllowed: Boolean): ImageRequest =
+    ImageRequest.Builder(context)
+        .data(spec.url)
+        .size(spec.widthPx, spec.heightPx)
+        .allowRgb565(false)
+        .memoryCachePolicy(CachePolicy.ENABLED)
+        .diskCachePolicy(CachePolicy.ENABLED)
+        .apply {
+            if (!networkAllowed) {
+                httpHeaders(NetworkHeaders.Builder().add("Cache-Control", "only-if-cached").build())
+            }
+        }
+        .build()
+
 /** Warms Coil's caches at play start so pausing never touches the network. */
 fun prefetchPauseLogo(context: Context, logoUrl: String?) {
     val spec = pauseLogoSpec(logoUrl, context.resources.displayMetrics.density) ?: return
     val app = context.applicationContext
-    SingletonImageLoader.get(app).enqueue(
-        ImageRequest.Builder(app)
-            .data(spec.url)
-            .size(spec.widthPx, spec.heightPx)
-            .allowRgb565(false)
-            .memoryCachePolicy(CachePolicy.ENABLED)
-            .diskCachePolicy(CachePolicy.ENABLED)
-            .build()
-    )
+    SingletonImageLoader.get(app).enqueue(pauseLogoRequest(app, spec, networkAllowed = true))
 }
+
+/**
+ * Any key while the HUD is hidden (pure frame/drift/gallery) only wakes the HUD and is consumed,
+ * so Back/OK/arrows/voice never act on an invisible HUD. Media transport keys also wake it but
+ * then fall through to normal handling.
+ */
+internal fun wakeConsumesKey(stage: PauseStage, isMediaTransportKey: Boolean): Boolean =
+    stage != PauseStage.Hud && !isMediaTransportKey
 
 // Radial (stop, alpha) pairs for the bottom-left vignette: radius 70% of width, centred on (0, 1).
 // Fully transparent from 75% of the radius, so the frame centre is never darkened.
@@ -219,9 +247,12 @@ fun PausedFrameOverlay(
     val vignette by animateFloatAsState(vignetteStrengthFor(stage), fade, label = "pauseVignette")
     val captionAlpha by animateFloatAsState(captionAlphaFor(stage), fade, label = "pauseCaption")
     val driftAmount by animateFloatAsState(if (stage == PauseStage.Drift) 1f else 0f, fade, label = "pauseDrift")
-    val phase by rememberInfiniteTransition(label = "pauseDriftPath").animateFloat(
-        0f, (2 * PI).toFloat(), infiniteRepeatable(tween(DRIFT_PERIOD_MS, easing = LinearEasing)), label = "pauseDriftPhase"
-    )
+    // The infinite transition only runs while drifting (or fading out of it); otherwise no per-frame work.
+    val phaseState = if (stage == PauseStage.Drift || driftAmount > 0f) {
+        rememberInfiniteTransition(label = "pauseDriftPath").animateFloat(
+            0f, (2 * PI).toFloat(), infiniteRepeatable(tween(DRIFT_PERIOD_MS, easing = LinearEasing)), label = "pauseDriftPhase"
+        )
+    } else null
     var dimReached by remember { mutableStateOf(false) }
     LaunchedEffect(stage, oledDimEnabled) {
         dimReached = false
@@ -240,7 +271,7 @@ fun PausedFrameOverlay(
                     .align(Alignment.BottomStart)
                     .padding(start = (56 + insetDp).dp, bottom = (56 + insetDp).dp)
                     .graphicsLayer {
-                        val (dx, dy) = driftOffsetDp(phase)
+                        val (dx, dy) = driftOffsetDp(phaseState?.value ?: 0f)
                         translationX = dx * driftAmount * density
                         translationY = dy * driftAmount * density
                         alpha = captionAlpha
@@ -248,8 +279,22 @@ fun PausedFrameOverlay(
                 verticalArrangement = Arrangement.spacedBy(6.dp)
             ) {
                 val logo = caption?.logoUrl
-                if (logo != null) {
-                    HubTitleLogoOrText(title, logo, PAUSE_LOGO_W_DP.dp, PAUSE_LOGO_H_DP.dp)
+                var logoFailed by remember(logo) { mutableStateOf(false) }
+                val ctx = LocalContext.current
+                val density = LocalDensity.current.density
+                val logoRequest = remember(ctx, logo, density) {
+                    pauseLogoSpec(logo, density)?.let { pauseLogoRequest(ctx, it, networkAllowed = false) }
+                }
+                if (logoRequest != null && !logoFailed) {
+                    AsyncImage(
+                        model = logoRequest,
+                        contentDescription = title,
+                        modifier = Modifier.size(PAUSE_LOGO_W_DP.dp, PAUSE_LOGO_H_DP.dp),
+                        alignment = Alignment.CenterStart,
+                        contentScale = ContentScale.Fit,
+                        alpha = 0.9f,
+                        onError = { logoFailed = true }
+                    )
                 } else {
                     Text(title, color = CaptionInk, fontSize = 30.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }

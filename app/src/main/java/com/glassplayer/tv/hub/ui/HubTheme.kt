@@ -537,10 +537,26 @@ internal data class ImageDecodeSize(val width: Int, val height: Int)
  * Pure so it is unit-testable; both [rememberOptimizedImageRequest] and [prefetchBackdrop] use it,
  * which keeps their Coil cache keys identical.
  */
-internal fun fullBleedPrimaryUrl(url: String?, isCompact: Boolean): String? {
+internal fun fullBleedPrimaryUrl(url: String?, isCompact: Boolean, knownBad: BoundedUrlSet = FailedW1920Urls): String? {
     if (url.isNullOrBlank() || isCompact) return url
-    return url.replace("/w1280/", "/w1920/").replace("/w780/", "/w1920/")
+    val up = url.replace("/w1280/", "/w1920/").replace("/w780/", "/w1920/")
+    // A w1920 already known to fail goes straight to w1280 so every path shares one cache key.
+    return if (knownBad.contains(up)) fullBleedFallbackUrl(up) ?: up else up
 }
+
+/** Small bounded, thread-safe URL set (evicts an arbitrary entry at [cap]). */
+internal class BoundedUrlSet(private val cap: Int) {
+    private val map = java.util.concurrent.ConcurrentHashMap<String, Boolean>()
+    fun add(url: String) {
+        if (map.size >= cap) map.keys.firstOrNull()?.let { map.remove(it) }
+        map[url] = true
+    }
+    fun contains(url: String): Boolean = map.containsKey(url)
+    val size: Int get() = map.size
+}
+
+/** w1920 URLs that failed to load (undocumented TMDB size); shared by requests and prefetch. */
+internal val FailedW1920Urls = BoundedUrlSet(64)
 
 /** w1920 is not an officially documented TMDB size: this is the mandatory w1280 fallback URL. */
 internal fun fullBleedFallbackUrl(primaryUrl: String?): String? =
@@ -652,6 +668,7 @@ fun rememberOptimizedImageRequest(
             if (watchPrimary) {
                 builder.listener(object : ImageRequest.Listener {
                     override fun onError(request: ImageRequest, result: ErrorResult) {
+                        FailedW1920Urls.add(validUrl)
                         primaryFailed = true
                     }
                 })
@@ -673,7 +690,9 @@ fun prefetchBackdrop(context: Context, backdropUrl: String?, fullBleed: Boolean 
     val app = context.applicationContext
     val isCompactRam = DisplayCapabilities.currentMemoryBudget(app).isCompact
     val validUrl = (if (fullBleed) fullBleedPrimaryUrl(raw, isCompactRam) else raw) ?: return
-    backdropPrefetcher.submit(validUrl) { url ->
+    // Key includes fullBleed so 1280x720 and 1920x1080 prefetches of one URL don't dedupe each other.
+    backdropPrefetcher.submit(if (fullBleed) "$validUrl|fb" else validUrl) { key ->
+        val url = key.removeSuffix("|fb")
         val size = if (fullBleed) fullBleedDecodeSize(isCompactRam) else standardBackdropDecodeSize(isCompactRam)
         val loader = SingletonImageLoader.get(app)
         val fallback = if (fullBleed) fullBleedFallbackUrl(url) else null
@@ -688,6 +707,7 @@ fun prefetchBackdrop(context: Context, backdropUrl: String?, fullBleed: Boolean 
         if (fallback != null) {
             builder.listener(object : ImageRequest.Listener {
                 override fun onError(request: ImageRequest, result: ErrorResult) {
+                    FailedW1920Urls.add(url)
                     loader.enqueue(
                         ImageRequest.Builder(app)
                             .data(fallback)

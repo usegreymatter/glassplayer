@@ -581,7 +581,7 @@ fun HubHomeScreen(
                             contentType = { _, _ -> "poster" }
                         ) { index, entry ->
                             val cardArtworkUrl = remember(entry.backdropPath, entry.posterPath) {
-                                tmdbImageUrl(entry.backdropPath, "w1280") ?: tmdbImageUrl(entry.posterPath, "w500")
+                                tmdbImageUrl(entry.backdropPath, "w780") ?: tmdbImageUrl(entry.posterPath, "w500")
                             }
                             val sub = remember(entry.season, entry.episode, entry.progressPercent) {
                                 if (entry.season != null && entry.episode != null) {
@@ -614,6 +614,7 @@ fun HubHomeScreen(
                                 progressFraction = entry.progressPercent / 100f,
                                 width = 236.dp,
                                 height = 133.dp,
+                                maxDecodeWidthPx = CONTINUE_WATCHING_MAX_DECODE_WIDTH_PX,
                                 modifier = Modifier.onFocusChanged { focusState ->
                                     if (!focusState.isFocused &&
                                         focusedContinueWatchingMeta?.tmdbId == entryMeta.tmdbId &&

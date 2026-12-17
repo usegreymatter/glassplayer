@@ -696,14 +696,19 @@ fun MinimalGlassOverlay(
     var lastInputAt by remember { mutableLongStateOf(SystemClock.elapsedRealtime()) }
     var pauseStage by remember { mutableStateOf(PauseStage.Hud) }
     var pauseRemaining by remember { mutableStateOf<String?>(null) }
+    val latestDurationSec by rememberUpdatedState(state.durationSec)
+    val latestPlaybackSpeed by rememberUpdatedState(state.playbackSpeed)
     LaunchedEffect(state.isPaused, activeSheet, lastInputAt, state.errorMessage) {
         pauseStage = PauseStage.Hud
         if (!state.isPaused || activeSheet != ActiveSheet.NONE || state.errorMessage != null) return@LaunchedEffect
+        // Idle counts from when this pause/dismiss began, not from a stale earlier key press.
+        val idleAnchor = maxOf(lastInputAt, SystemClock.elapsedRealtime())
         while (true) {
-            val next = pauseStageFor(pauseIdleMs(SystemClock.elapsedRealtime(), lastInputAt))
+            val next = pauseStageFor(pauseIdleMs(SystemClock.elapsedRealtime(), idleAnchor))
             if (next != pauseStage) { pauseStage = next; if (next != PauseStage.Hud) hudVisible = false }
-            val remMs = ((state.durationSec - positionSec()) / state.playbackSpeed.coerceAtLeast(0.1) * 1000.0).toLong()
-            pauseRemaining = if (state.durationSec > 0.0) formatRemainingLine(remMs, System.currentTimeMillis(), use24h) else null
+            val dur = latestDurationSec
+            val remMs = ((dur - positionSec()) / latestPlaybackSpeed.coerceAtLeast(0.1) * 1000.0).toLong().coerceAtLeast(0L)
+            pauseRemaining = if (dur > 0.0) formatRemainingLine(remMs, System.currentTimeMillis(), use24h) else null
             delay(500)
         }
     }
@@ -727,8 +732,6 @@ fun MinimalGlassOverlay(
     }
     val coroutineScope = rememberCoroutineScope()
 
-    val latestDurationSec by rememberUpdatedState(state.durationSec)
-    val latestPlaybackSpeed by rememberUpdatedState(state.playbackSpeed)
     val latestOnSetPlaybackSpeed by rememberUpdatedState(onSetPlaybackSpeed)
     val latestAspectMode by rememberUpdatedState(state.aspectMode)
     val latestHudVisible by rememberUpdatedState(hudVisible)
@@ -1115,8 +1118,13 @@ fun MinimalGlassOverlay(
 
                 if (keyEvent.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
                 lastInputAt = SystemClock.elapsedRealtime()
-                if (pauseStage != PauseStage.Hud) { pauseStage = PauseStage.Hud; hudVisible = true }
-                onUserInteraction?.invoke()
+                val wakeStage = pauseStage
+                if (wakeStage != PauseStage.Hud) {
+                    pauseStage = PauseStage.Hud; hudVisible = true
+                    val isTransport = keyEvent.key == Key.MediaPlay || keyEvent.key == Key.MediaPause || keyEvent.key == Key.MediaPlayPause
+                    onUserInteraction?.invoke()
+                    if (wakeConsumesKey(wakeStage, isTransport)) return@onPreviewKeyEvent true
+                } else onUserInteraction?.invoke()
                 if (stillWatchingShown) {
                     when (keyEvent.key) {
                         Key.DirectionLeft, Key.DirectionRight ->

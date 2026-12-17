@@ -113,6 +113,15 @@ class PausedFrameOverlayTest {
     }
 
     @Test
+    fun wakeConsumesEverythingButMediaTransportKeys() {
+        for (stage in listOf(PauseStage.PureFrame, PauseStage.Drift, PauseStage.Gallery)) {
+            assertTrue(wakeConsumesKey(stage, false))
+            assertTrue(!wakeConsumesKey(stage, true))
+        }
+        assertTrue(!wakeConsumesKey(PauseStage.Hud, false)) // visible HUD: normal handling
+    }
+
+    @Test
     fun captionLogoRequestMatchesPrefetchRequest() {
         // The prefetch and the caption share one URL + size derivation, so pausing is a cache read.
         val url = "https://image.tmdb.org/t/p/w500/logo.png"
