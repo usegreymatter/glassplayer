@@ -159,9 +159,6 @@ class Media3Engine(
     private var frameRateHdr: Pair<ContentHdrType, Boolean> = ContentHdrType.SDR to false
     private var frameRateHold = false
     private var appliedWithDuration = false
-    // DV profile of the selected video track (set once tracks are known) + the decoder the selector last handed out.
-    @Volatile private var dvProfileHint: Int? = null
-    @Volatile private var lastDvChoice: DvDecoderChoice? = null
     private var preHoldVolume = -1f
     // G1: policy-driven display mode matching; holds the loading screen (and mutes) during an ALWAYS switch.
     private val frameRateMatcher = FrameRateMatcher(context, prefs, { attachedSurface }, ::onFrameRateHold)
@@ -255,6 +252,34 @@ class Media3Engine(
                     .build()
             }
 
+            override fun buildVideoRenderers(
+                context: Context,
+                extensionRendererMode: Int,
+                mediaCodecSelector: androidx.media3.exoplayer.mediacodec.MediaCodecSelector,
+                enableDecoderFallback: Boolean,
+                eventHandler: Handler,
+                eventListener: androidx.media3.exoplayer.video.VideoRendererEventListener,
+                allowedVideoJoiningTimeMs: Long,
+                out: ArrayList<Renderer>
+            ) {
+                super.buildVideoRenderers(
+                    context, extensionRendererMode, mediaCodecSelector, enableDecoderFallback,
+                    eventHandler, eventListener, allowedVideoJoiningTimeMs, out
+                )
+                // Swap the stock MediaCodec video renderer for one that picks the DV decoder per Format
+                // (profile known from format.codecs), instead of a mime-only selector + late hint.
+                val i = out.indexOfFirst { it is androidx.media3.exoplayer.video.MediaCodecVideoRenderer }
+                if (i >= 0) {
+                    out[i] = DvAwareVideoRenderer(
+                        DvAwareVideoRenderer.builder(
+                            context, mediaCodecSelector, allowedVideoJoiningTimeMs,
+                            enableDecoderFallback, eventHandler, eventListener, DefaultRenderersFactory.MAX_DROPPED_VIDEO_FRAME_COUNT_TO_NOTIFY
+                        ),
+                        displayDv = { displaySupportsDolbyVision(context) }
+                    )
+                }
+            }
+
             override fun buildTextRenderers(
                 context: Context,
                 output: TextOutput,
@@ -273,13 +298,6 @@ class Media3Engine(
                 }
             }
         }
-            .setMediaCodecSelector(
-                DolbyVisionCapability.codecSelector(
-                    displayDv = { displaySupportsDolbyVision(context) },
-                    profileHint = { dvProfileHint },
-                    onChoice = { lastDvChoice = it }
-                )
-            )
             .setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_PREFER)
             .setEnableDecoderFallback(true)
         val memBudget = com.glassplayer.tv.hub.data.DisplayCapabilities.currentMemoryBudget(context)
@@ -691,31 +709,13 @@ class Media3Engine(
         val preferredLanguages = _state.value.preferredLanguages
         val videoTracks = videoProbes(tracks)
         val audioTracks = audioProbes(tracks)
-        val activeVideo = videoTracks.firstOrNull { it.selected } ?: videoTracks.singleOrNull()
-        if (activeVideo?.sampleMimeType == MimeTypes.VIDEO_DOLBY_VISION) {
-            dvProfileHint = DolbyVisionPolicy.parseProfile(activeVideo.codecs) ?: 5
-        }
         val reason = unsupportedMediaReason(
             videoTracks = videoTracks,
             audioTracks = audioTracks,
             preferredLanguages = preferredLanguages,
             displaySupportsDolbyVision = { displaySupportsDolbyVision(context) },
             decoderSupportsDolbyVision = { DolbyVisionCapability.decoderSupportsProfile(it) }
-        ) ?: run {
-            // The selector may have picked a decoder before the profile was known; if that contradicts
-            // DolbyVisionPolicy, MPV is the safe path (never a wrong-family decoder).
-            val decision = dolbyVisionDecision(
-                activeVideo?.sampleMimeType,
-                activeVideo?.codecs,
-                { displaySupportsDolbyVision(context) },
-                { DolbyVisionCapability.decoderSupportsProfile(it) }
-            )
-            if (decision != null && DolbyVisionSelectorPolicy.contradicts(lastDvChoice, decision)) {
-                triggerFallback("Dolby Vision decoder choice contradicts policy ($decision vs $lastDvChoice)")
-                return true
-            }
-            return false
-        }
+        ) ?: return false
         triggerFallback(reason, clearAudioChoice = hasUnsupportedPreferredAudio(audioTracks, preferredLanguages))
         return true
     }
@@ -1138,8 +1138,7 @@ internal fun dolbyVisionDecision(
     decoderDv: (Int) -> Boolean
 ): DvDecision? {
     if (sampleMimeType != MimeTypes.VIDEO_DOLBY_VISION) return null
-    val profile = DolbyVisionPolicy.parseProfile(codecs) ?: 5
-    return DolbyVisionPolicy.decide(profile, displayDv(), decoderDv(profile))
+    return dvDecisionForCodecs(codecs, displayDv(), decoderDv)
 }
 
 internal fun isCommentaryAudio(label: String?, roleFlags: Int): Boolean =
