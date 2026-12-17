@@ -93,6 +93,19 @@ data class EngineHandoff(
     val addedExternalSubtitles: List<ExternalSubtitleSpec> = emptyList()
 )
 
+/**
+ * Log-safe one-line description of a handoff. Never interpolate the handoff itself: its generated
+ * toString dumps external audio/subtitle URLs. Only scalars and counts are emitted; the language
+ * strings pass through the shared FlightRecorder.redact so no second redactor exists.
+ */
+internal fun EngineHandoff.toLogSummary(): String {
+    fun safe(s: String?): String = com.glassplayer.tv.hub.data.FlightRecorder.redact(s.orEmpty()).take(32)
+    return "pos=${positionMs}ms speed=$playbackSpeed paused=$isPaused " +
+        "audioLang=${safe(audioLang)} subLang=${safe(subLang)} subsOff=$subtitlesOff " +
+        "subDelay=$subDelaySec audioDelay=$audioDelaySec mpvAudioId=$mpvAudioId mpvSubId=$mpvSubtitleId " +
+        "extAudio=${externalAudioUrl != null} extSubs=${addedExternalSubtitles.size} overrides=${media3Overrides.size}"
+}
+
 /** Everything an engine needs to open a stream. */
 data class MediaRequest(
     val url: String,

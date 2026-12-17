@@ -547,7 +547,7 @@ class MainActivity : ComponentActivity() {
         // native Surface contention and MPVLib singleton races), then starts the target engine
         // at the same position with the same speed and track languages.
         fun switchEngine(kind: String, handoff: EngineHandoff, toast: String) {
-            android.util.Log.i("GlassPlayerEngine", "Switching to $kind at ${handoff.positionMs} ms ($handoff)")
+            android.util.Log.i("GlassPlayerEngine", "Switching to $kind (${handoff.toLogSummary()})")
             isEngineSwitching = true
             activeEngine?.let { old ->
                 old.detachSurface()
