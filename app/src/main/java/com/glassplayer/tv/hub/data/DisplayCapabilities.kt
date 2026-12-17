@@ -188,10 +188,27 @@ object DisplayCapabilities {
         HdrMode.SDR
     }
 
+    @Volatile
+    private var cachedMemoryBudget: DeviceMemoryBudget? = null
+
+    /** Computes [compute] at most once per process (double-checked, thread-safe). */
+    internal fun memoizedMemoryBudget(compute: () -> DeviceMemoryBudget): DeviceMemoryBudget =
+        cachedMemoryBudget ?: synchronized(this) {
+            cachedMemoryBudget ?: compute().also { cachedMemoryBudget = it }
+        }
+
+    internal fun resetMemoryBudgetCacheForTest() {
+        synchronized(this) { cachedMemoryBudget = null }
+    }
+
     /**
-     * Safe Android runtime helper that computes the active device's [DeviceMemoryBudget].
+     * The active device's [DeviceMemoryBudget], computed once per process: total RAM and the low-RAM
+     * flag cannot change while the app runs, and callers hit this per prefetch/focus (an IPC each time).
      */
-    fun currentMemoryBudget(context: Context): DeviceMemoryBudget = try {
+    fun currentMemoryBudget(context: Context): DeviceMemoryBudget =
+        memoizedMemoryBudget { computeCurrentMemoryBudget(context) }
+
+    private fun computeCurrentMemoryBudget(context: Context): DeviceMemoryBudget = try {
         val am = context.applicationContext.getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager
         val isLowRam = am?.isLowRamDevice == true
         val memInfo = ActivityManager.MemoryInfo()
