@@ -195,9 +195,11 @@ internal fun HubViewModel.loadStreamsForMovie(meta: MediaItemMeta) {
                 creds.preferredAudioLang
             )
         }
+        val hdr10PlusSupported = withContext(Dispatchers.IO) { effectiveHdr10PlusSupport() }
         val ranked = runCatching {
             scraperClient.fetchAndRankMovieStreams(
                 imdbId,
+                tvSupportsHdr10Plus = hdr10PlusSupported,
                 tvSupportsDolbyVision = dvSupported,
                 hideCamStreams = hideCam,
                 preferredAudioLang = audioLang
@@ -231,12 +233,14 @@ internal suspend fun HubViewModel.loadStreamsForEpisodeInternal(imdbId: String, 
             creds.preferredAudioLang
         )
     }
+    val hdr10PlusSupported = withContext(Dispatchers.IO) { effectiveHdr10PlusSupport() }
     _detailState.update { it.copy(isLoadingStreams = true, uncachedOrderAvailable = false) }
     val ranked = runCatching {
         scraperClient.fetchAndRankEpisodeStreams(
             imdbId,
             season,
             episode,
+            tvSupportsHdr10Plus = hdr10PlusSupported,
             tvSupportsDolbyVision = dvSupported,
             hideCamStreams = hideCam,
             preferredAudioLang = audioLang
@@ -424,6 +428,7 @@ internal fun HubViewModel.smartPlay(
                     targetSeason,
                     targetEpisode,
                     tvSupportsDolbyVision = effectiveDolbyVisionSupport(creds),
+                    tvSupportsHdr10Plus = effectiveHdr10PlusSupport(creds),
                     hideCamStreams = creds.hideCamStreams,
                     preferredAudioLang = creds.preferredAudioLang
                 )
@@ -431,6 +436,7 @@ internal fun HubViewModel.smartPlay(
                 scraperClient.fetchAndRankMovieStreams(
                     imdbId,
                     tvSupportsDolbyVision = effectiveDolbyVisionSupport(creds),
+                    tvSupportsHdr10Plus = effectiveHdr10PlusSupport(creds),
                     hideCamStreams = creds.hideCamStreams,
                     preferredAudioLang = creds.preferredAudioLang
                 )
@@ -585,6 +591,7 @@ fun HubViewModel.preloadBestToHomeServer(meta: MediaItemMeta) {
                     season = targetSeason,
                     episode = targetEpisode,
                     tvSupportsDolbyVision = effectiveDolbyVisionSupport(creds),
+                    tvSupportsHdr10Plus = effectiveHdr10PlusSupport(creds),
                     hideCamStreams = creds.hideCamStreams,
                     preferredAudioLang = creds.preferredAudioLang
                 )
@@ -592,6 +599,7 @@ fun HubViewModel.preloadBestToHomeServer(meta: MediaItemMeta) {
                 scraperClient.fetchAndRankMovieStreams(
                     imdbId = imdbId,
                     tvSupportsDolbyVision = effectiveDolbyVisionSupport(creds),
+                    tvSupportsHdr10Plus = effectiveHdr10PlusSupport(creds),
                     hideCamStreams = creds.hideCamStreams,
                     preferredAudioLang = creds.preferredAudioLang
                 )
@@ -1260,6 +1268,7 @@ fun HubViewModel.onPlaybackProgressTick(session: HubPlaybackSession, posMs: Long
                     season = next.seasonNumber,
                     episode = next.episodeNumber,
                     tvSupportsDolbyVision = effectiveDolbyVisionSupport(creds),
+                    tvSupportsHdr10Plus = effectiveHdr10PlusSupport(creds),
                     hideCamStreams = creds.hideCamStreams,
                     preferredAudioLang = creds.preferredAudioLang
                 )

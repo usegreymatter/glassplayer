@@ -58,6 +58,7 @@ import com.glassplayer.tv.SkippableSegment
 import com.glassplayer.tv.SwitchableSource
 import com.glassplayer.tv.hub.data.MediaItemMeta
 import com.glassplayer.tv.hub.data.TmdbClient
+import com.glassplayer.tv.hub.data.TvProfile
 import com.glassplayer.tv.hub.data.WatchlistItem
 import com.glassplayer.tv.hub.data.matchMediaItemsInCloud
 import com.glassplayer.tv.hub.voice.ActiveMovieContext
@@ -944,7 +945,7 @@ private fun SettingsRouteHost(
         onSelectAmbientScreensaver = viewModel::setAmbientScreensaverEnabled,
         onSelectAutoDayNightTheme = viewModel::setAutoDayNightTheme,
         onSelectHdrMode = viewModel::setHdrMode,
-        detectedHdrLabel = detectedHdrMode.label,
+        detectedHdrLabel = TvProfile.current(context).hdrLabel,
         onSelectCinemaClarity = viewModel::setCinemaClarity,
         watchPartyRoomCode = watchPartyState.roomCode,
         onToggleWatchParty = {

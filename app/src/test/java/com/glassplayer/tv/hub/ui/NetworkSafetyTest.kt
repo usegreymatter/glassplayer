@@ -85,4 +85,30 @@ class NetworkSafetyTest {
         joinAll()
         scope.cancel()
     }
+
+    @Test
+    fun retryFiresWhenValidatedAndNeverRetriedBefore() {
+        assertTrue(shouldFireRetry(true, 10_000L, -1L, 3_000L, true))
+    }
+
+    @Test
+    fun retryDoesNotFireOnUnvalidatedNetwork() {
+        assertFalse(shouldFireRetry(false, 10_000L, -1L, 3_000L, true))
+    }
+
+    @Test
+    fun retryThrottleWindowIsSharedAndInclusiveAtBoundary() {
+        assertFalse(shouldFireRetry(true, 12_999L, 10_000L, 3_000L, true))
+        assertTrue(shouldFireRetry(true, 13_000L, 10_000L, 3_000L, true))
+    }
+
+    @Test
+    fun retryDoesNotFireWhenCallerDoesNotWantIt() {
+        assertFalse(shouldFireRetry(true, 10_000L, -1L, 3_000L, false))
+    }
+
+    @Test
+    fun retryFiresAtElapsedRealtimeZeroOffsetWithoutPriorRetry() {
+        assertTrue(shouldFireRetry(true, 500L, -1L, 3_000L, true))
+    }
 }

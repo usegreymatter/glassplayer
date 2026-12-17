@@ -242,7 +242,8 @@ class HubV32BackendTest {
                 audioTag = "Atmos",
                 source = "Torrentio"
             ),
-            tvSupportsDolbyVision = false
+            tvSupportsDolbyVision = false,
+            tvSupportsHdr10Plus = true
         )
         val (primary, secondary) = formatStreamHeadline(hdr10Plus, tvSupportsDv = false)
         assertTrue(primary.contains("4K HDR10+"))

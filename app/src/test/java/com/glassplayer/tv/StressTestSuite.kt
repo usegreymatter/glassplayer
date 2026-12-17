@@ -630,8 +630,8 @@ class StressTestSuite {
 
         val startNs = System.nanoTime()
         val parsedAll = rawFilenames.map { parseReleaseFilename(it) }
-        val rankedAll = StreamRanker.rank(streams, tvSupportsDolbyVision = false, hideCamStreams = false)
-        val rankedNoCam = StreamRanker.rank(streams, tvSupportsDolbyVision = false, hideCamStreams = true)
+        val rankedAll = StreamRanker.rank(streams, tvSupportsDolbyVision = false, hideCamStreams = false, tvSupportsHdr10Plus = true)
+        val rankedNoCam = StreamRanker.rank(streams, tvSupportsDolbyVision = false, hideCamStreams = true, tvSupportsHdr10Plus = true)
         val elapsedMs = (System.nanoTime() - startNs) / 1_000_000L
 
         assertEquals(1000, parsedAll.size)

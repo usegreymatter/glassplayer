@@ -3,8 +3,10 @@ package com.glassplayer.tv.hub.ui
 import android.content.Context
 import android.net.ConnectivityManager
 import android.net.Network
+import android.net.NetworkCapabilities
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import com.glassplayer.tv.hub.data.FlightRecorder
 import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.Dispatchers
@@ -74,8 +76,17 @@ class ConnectivityRetry(
     private val appContext = context.applicationContext
     private val mainHandler by lazy { Handler(Looper.getMainLooper()) }
     private var callback: ConnectivityManager.NetworkCallback? = null
-    @Volatile
-    private var lastRetryAtMs = 0L
+    private var lastRetryAtMs = NEVER_RETRIED
+
+    @Synchronized
+    private fun maybeRetry(validated: Boolean) {
+        runCatching {
+            val now = SystemClock.elapsedRealtime()
+            if (!shouldFireRetry(validated, now, lastRetryAtMs, MIN_RETRY_INTERVAL_MS, shouldRetry())) return
+            lastRetryAtMs = now
+            mainHandler.post { runCatching { retry() } }
+        }
+    }
 
     @Synchronized
     fun start() {
@@ -85,13 +96,15 @@ class ConnectivityRetry(
                 ?: return
             val cb = object : ConnectivityManager.NetworkCallback() {
                 override fun onAvailable(network: Network) {
-                    runCatching {
-                        if (!shouldRetry()) return
-                        val now = System.currentTimeMillis()
-                        if (now - lastRetryAtMs < MIN_RETRY_INTERVAL_MS) return
-                        lastRetryAtMs = now
-                        mainHandler.post { runCatching { retry() } }
-                    }
+                    val validated = runCatching {
+                        cm.getNetworkCapabilities(network)
+                            ?.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED) == true
+                    }.getOrDefault(false)
+                    maybeRetry(validated)
+                }
+
+                override fun onCapabilitiesChanged(network: Network, networkCapabilities: NetworkCapabilities) {
+                    maybeRetry(networkCapabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED))
                 }
             }
             cm.registerDefaultNetworkCallback(cb)
@@ -111,5 +124,21 @@ class ConnectivityRetry(
 
     private companion object {
         const val MIN_RETRY_INTERVAL_MS = 3_000L
+        const val NEVER_RETRIED = -1L
     }
+}
+
+/**
+ * Pure retry gate shared by both network callbacks: only a validated network, only when the
+ * caller still wants a retry, at most once per [minIntervalMs] (monotonic ms; negative last = never).
+ */
+fun shouldFireRetry(
+    validated: Boolean,
+    nowMs: Long,
+    lastRetryAtMs: Long,
+    minIntervalMs: Long,
+    shouldRetry: Boolean
+): Boolean {
+    if (!validated || !shouldRetry) return false
+    return lastRetryAtMs < 0L || nowMs - lastRetryAtMs >= minIntervalMs
 }

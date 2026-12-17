@@ -2,9 +2,6 @@ package com.glassplayer.tv.hub.data
 
 import android.app.ActivityManager
 import android.content.Context
-import android.hardware.display.DisplayManager
-import android.os.Build
-import android.view.Display
 
 enum class HdrMode(val key: String, val label: String) {
     AUTO("auto", "Auto"),
@@ -173,17 +170,7 @@ object DisplayCapabilities {
      * Safe Android runtime helper that probes the default display's HDR capabilities.
      */
     fun detectCurrentDisplayHdr(context: Context): HdrMode = try {
-        val dm = context.applicationContext.getSystemService(Context.DISPLAY_SERVICE) as? DisplayManager
-        val display = dm?.getDisplay(Display.DEFAULT_DISPLAY) ?: dm?.displays?.firstOrNull()
-        val supportedTypes: IntArray? = if (display == null) {
-            null
-        } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
-            display.mode?.supportedHdrTypes?.takeIf { it.isNotEmpty() }
-                ?: @Suppress("DEPRECATION") display.hdrCapabilities?.supportedHdrTypes
-        } else {
-            @Suppress("DEPRECATION") display.hdrCapabilities?.supportedHdrTypes
-        }
-        detectHdrSupport(supportedTypes)
+        detectHdrSupport(TvProfile.current(context).hdrTypes.toIntArray())
     } catch (_: Throwable) {
         HdrMode.SDR
     }

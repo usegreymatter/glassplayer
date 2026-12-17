@@ -303,6 +303,7 @@ fun HubViewModel.checkQualityRadar() {
                         season = 1,
                         episode = 1,
                         tvSupportsDolbyVision = effectiveDolbyVisionSupport(creds),
+                        tvSupportsHdr10Plus = effectiveHdr10PlusSupport(creds),
                         hideCamStreams = creds.hideCamStreams,
                         preferredAudioLang = creds.preferredAudioLang
                     )
@@ -310,6 +311,7 @@ fun HubViewModel.checkQualityRadar() {
                     scraperClient.fetchAndRankMovieStreams(
                         imdbId = imdbId,
                         tvSupportsDolbyVision = effectiveDolbyVisionSupport(creds),
+                        tvSupportsHdr10Plus = effectiveHdr10PlusSupport(creds),
                         hideCamStreams = creds.hideCamStreams,
                         preferredAudioLang = creds.preferredAudioLang
                     )

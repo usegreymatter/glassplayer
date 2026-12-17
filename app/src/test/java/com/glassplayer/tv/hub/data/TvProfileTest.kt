@@ -1,0 +1,95 @@
+package com.glassplayer.tv.hub.data
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class TvProfileTest {
+
+    private fun profile(vararg types: Int) = TvProfile.UNKNOWN.copy(
+        known = true,
+        hdrTypes = TvProfile.hdrTypesFrom(types)
+    )
+
+    @Test
+    fun samsungTypes234_areHdr10Hlg10Plus_notDolbyVision() {
+        val p = profile(2, 3, 4)
+        assertTrue(p.supportsHdr10 && p.supportsHlg && p.supportsHdr10Plus)
+        assertFalse(p.supportsDolbyVision)
+        assertEquals("HDR10+", p.hdrLabel)
+    }
+
+    @Test
+    fun hdr10OnlyTv_isNotLabelledHdr10Plus() {
+        val p = profile(2)
+        assertFalse(p.supportsHdr10Plus)
+        assertEquals("HDR10", p.hdrLabel)
+        assertEquals("HLG", profile(3).hdrLabel)
+        assertFalse(TvProfile.resolveHdr10PlusSupport(HdrMode.AUTO, p))
+    }
+
+    @Test
+    fun unknownProfile_isSdrNoDvNoPassthrough() {
+        val p = TvProfile.UNKNOWN
+        assertFalse(p.known)
+        assertFalse(p.supportsDolbyVision)
+        assertFalse(p.supportsHdr10)
+        assertFalse(p.supportsHdr10Plus)
+        assertTrue(p.acceptedPassthroughFormats.isEmpty())
+        assertTrue(p.refreshRatesHz.isEmpty())
+        assertEquals("SDR", p.hdrLabel)
+    }
+
+    @Test
+    fun dolbyVisionTv_supportsDv() {
+        val p = profile(1, 2)
+        assertTrue(p.supportsDolbyVision)
+        assertEquals("Dolby Vision", p.hdrLabel)
+    }
+
+    @Test
+    fun userOverrideResolvesHdr10Plus() {
+        val hdr10Only = profile(2)
+        assertTrue(TvProfile.resolveHdr10PlusSupport(HdrMode.HDR10_PLUS, hdr10Only))
+        assertFalse(TvProfile.resolveHdr10PlusSupport(HdrMode.SDR, profile(2, 3, 4)))
+        assertTrue(TvProfile.resolveHdr10PlusSupport(HdrMode.AUTO, profile(2, 3, 4)))
+    }
+
+    @Test
+    fun hdrTypesFrom_dropsUnknownAndNull() {
+        assertEquals(setOf(2, 4), TvProfile.hdrTypesFrom(intArrayOf(2, 4, 99, 0, -1)))
+        assertTrue(TvProfile.hdrTypesFrom(null).isEmpty())
+    }
+
+    @Test
+    fun refreshRates_distinctSorted() {
+        val rates = TvProfile.refreshRatesFrom(listOf(60f, 23.976f, 50f, 60f, 24f, 23.976f, 0f, Float.NaN))
+        assertEquals(listOf(23.976f, 24f, 50f, 60f), rates)
+    }
+
+    @Test
+    fun passthroughFormats_mapEncodingsInStableOrder() {
+        assertEquals(
+            listOf("ac3", "eac3"),
+            TvProfile.passthroughFormatsFrom(listOf(TvProfile.ENCODING_E_AC3, 2, TvProfile.ENCODING_AC3)).toList()
+        )
+        assertEquals(
+            listOf("ac3", "eac3", "dts", "dts-hd", "truehd"),
+            TvProfile.passthroughFormatsFrom(
+                listOf(
+                    TvProfile.ENCODING_DOLBY_TRUEHD, TvProfile.ENCODING_DTS_HD, TvProfile.ENCODING_DTS,
+                    TvProfile.ENCODING_E_AC3_JOC, TvProfile.ENCODING_AC3
+                )
+            ).toList()
+        )
+        assertTrue(TvProfile.passthroughFormatsFrom(listOf(2, 4)).isEmpty())
+    }
+
+    @Test
+    fun dolbyVisionDecision_unknownDisplayIsNotDv() {
+        // displaySupportsDolbyVision(context) = TvProfile.current(context).supportsDolbyVision;
+        // a null/unreadable display yields UNKNOWN.
+        assertFalse(TvProfile.UNKNOWN.supportsDolbyVision)
+    }
+}

@@ -264,3 +264,26 @@ Not pushed, not committed by the agent, Gradle run by the CTO.
 - Let 3 episodes auto-play untouched: the 4th Up Next shows "Still watching?"; OK continues, Back leaves; pressing any key during an episode restarts the count.
 - Set a 30 min sleep timer, press Next Episode / Change Source: the timer keeps counting.
 - Hide a title, regenerate Taste DNA: it is not suggested again.
+
+## Round D1 — honest display/audio capability (v8.9.7, versionCode 102)
+
+Not pushed, not committed by the agent, Gradle run by the CTO.
+
+### Changes
+1. **`TvProfile`** (new, `hub/data/TvProfile.kt`) — immutable snapshot: HDR types, supported refresh rates (distinct, sorted), current Hz, ALLM, PnP id + manufacture year (API 31+, null-safe), accepted passthrough formats (API 33+ `AudioManager.getDirectProfilesForAttributes`, else HDMI route `AudioDeviceInfo.encodings`), `known`. `TvProfile.current(context)` caches and is invalidated by one process-wide `DisplayListener`; `read()` never throws and returns `UNKNOWN` (no HDR/DV/passthrough). Placeholder luminance is not read.
+2. **Unknown display is not Dolby Vision** — `displaySupportsDolbyVision` delegates to `TvProfile` (it returned `true` for a null display).
+3. **HDR10-only / HLG-only TVs are no longer shown as HDR10+** — the settings label and the HDR toast come from `TvProfile.hdrLabel`; `detectCurrentDisplayHdr` reads through `TvProfile`. `detectHdrSupport` keeps its HdrMode semantics (existing tests). `StreamRanker.rank/scoreStream` and `fetchAndRank*` take `tvSupportsHdr10Plus` (default false); an HDR10+ stream on a TV without type 4 gets the HDR10 bonus and "HDR10" badge. Callers pass `HubViewModel.effectiveHdr10PlusSupport()`.
+4. **MPV passthrough only for accepted formats** — `mpvSpdifList(enabled, accepted)` (`AudioPassthroughPolicy.kt`); empty list uses the PCM `ao` chain. Unknown TV => PCM. Media3 `DefaultAudioSink.Builder(context)` already uses route capabilities; unchanged.
+5. **Honest badges** — `formatFrameRateBadge(contentFps, displayHz)` replaces the "23.98p" HUD badge ("23.976 content · TV 60 Hz"; no frame-rate switching code touched). `mpvHdrBadge(gamma, primaries, hdrOutputActive)`: MPV PQ => "HDR→SDR", HLG => "HLG→SDR" (MPV tone-maps today). MPV is still not an HDR surface (`MainActivity` gates on Media3).
+6. **Version** — 8.9.7 / 102.
+7. **ConnectivityRetry** — also fires from `onCapabilitiesChanged` when `NET_CAPABILITY_VALIDATED`; `onAvailable` fires only if already validated; pure `shouldFireRetry`, shared throttle on `SystemClock.elapsedRealtime`.
+
+### Tests
+`TvProfileTest`, `AudioPassthroughPolicyTest`, `PlaybackBadgesTest`, `StreamRankerHdr10PlusTest`, `NetworkSafetyTest` (retry gate). Existing ranking tests that rely on the HDR10+ bonus now pass `tvSupportsHdr10Plus = true`. Not run (Gradle run by the CTO).
+
+### Real-TV adb checks for MC (read-only; Samsung HDR types 2,3,4, AC3+E-AC3, 23.976–60 Hz)
+- `adb shell dumpsys display | grep -iE "hdr|supportedModes|DisplayDeviceInfo"` — expect HDR types 2,3,4 and no 1.
+- `adb shell dumpsys media.audio_policy | grep -iE "encoding|AC3|EAC3|DTS|TRUEHD"` — HDMI output lists AC3/E-AC3 only.
+- `adb shell settings get global encoded_surround_output_enabled_formats`
+- `adb logcat -d | grep -E "TvProfile"` — `profile hdr=[2,3,4] ... passthrough=[ac3, eac3]` and, in MPV with passthrough on, `mpv audio-spdif="ac3,eac3"`.
+- HUD: 24p content with display mode still 60 Hz shows "23.976 content · TV 60 Hz"; HDR content in MPV shows "HDR→SDR"; Settings > Display HDR Profile · Auto shows "HDR10+" (types include 4).

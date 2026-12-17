@@ -148,13 +148,15 @@ object StreamRanker {
         streams: List<ScraperStream>,
         tvSupportsDolbyVision: Boolean = false,
         hideCamStreams: Boolean = false,
-        preferredAudioLang: String = "en"
+        preferredAudioLang: String = "en",
+        tvSupportsHdr10Plus: Boolean = false
     ): List<RankedStream> {
         return streams
             .map {
                 scoreStream(
                     it,
                     tvSupportsDolbyVision = tvSupportsDolbyVision,
+                    tvSupportsHdr10Plus = tvSupportsHdr10Plus,
                     preferredAudioLang = preferredAudioLang
                 )
             }
@@ -173,7 +175,8 @@ object StreamRanker {
     fun scoreStream(
         stream: ScraperStream,
         tvSupportsDolbyVision: Boolean = false,
-        preferredAudioLang: String = "en"
+        preferredAudioLang: String = "en",
+        tvSupportsHdr10Plus: Boolean = false
     ): RankedStream {
         var score = 0
         val badges = mutableListOf<String>()
@@ -206,10 +209,15 @@ object StreamRanker {
 
         // 2. HDR / Dolby Vision compatibility for Samsung TVs
         when (stream.hdrTag?.uppercase()) {
-            "HDR10+" -> {
+            "HDR10+" -> if (tvSupportsHdr10Plus) {
                 score += BONUS_HDR10_PLUS
                 badges += "HDR10+"
                 reasons += "HDR10+ (+$BONUS_HDR10_PLUS)"
+            } else {
+                // HDR10+ carries an HDR10 base layer; a TV without HDR10+ plays it as plain HDR10.
+                score += BONUS_HDR10_OR_HYBRID
+                badges += "HDR10"
+                reasons += "HDR10 (+$BONUS_HDR10_OR_HYBRID)"
             }
             "HDR+DV", "HDR10+DV", "DV+HDR", "HDR10" -> {
                 score += BONUS_HDR10_OR_HYBRID

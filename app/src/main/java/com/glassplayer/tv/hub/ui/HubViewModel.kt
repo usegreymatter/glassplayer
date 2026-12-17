@@ -390,6 +390,9 @@ class HubViewModel(context: Context) {
     fun effectiveDolbyVisionSupport(creds: HubCredentials = keyStore.getCredentials()): Boolean =
         DisplayCapabilities.resolveDolbyVisionSupport(HdrMode.fromKey(creds.hdrMode), detectedDisplayHdr)
 
+    fun effectiveHdr10PlusSupport(creds: HubCredentials = keyStore.getCredentials()): Boolean =
+        TvProfile.resolveHdr10PlusSupport(HdrMode.fromKey(creds.hdrMode), TvProfile.current(appContext))
+
     internal val watchPartyClient = WatchPartyClient()
     @Volatile
     internal var suppressWatchPartyBroadcastUntilMs: Long = 0L
@@ -2744,7 +2747,7 @@ class HubViewModel(context: Context) {
         updateCredentialsOptimistically {
             it.copy(hdrMode = parsed.key, tvSupportsDolbyVision = effectiveDv)
         }
-        showToast(if (parsed == HdrMode.AUTO) "HDR: Auto (${detected.label})" else "HDR: ${parsed.label}")
+        showToast(if (parsed == HdrMode.AUTO) "HDR: Auto (${TvProfile.current(appContext).hdrLabel})" else "HDR: ${parsed.label}")
         scope.launch(Dispatchers.IO) {
             keyStore.setHdrMode(parsed.key)
             keyStore.setTvSupportsDolbyVision(effectiveDv)

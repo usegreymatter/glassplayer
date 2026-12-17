@@ -406,7 +406,7 @@ class UniversalDeviceStressTest {
         val hdr10Display = DisplayCapabilities.detectHdrSupport(intArrayOf(DisplayCapabilities.HDR_TYPE_HDR10_PLUS))
         val dvEnabledOnHdr10 = DisplayCapabilities.resolveDolbyVisionSupport(HdrMode.AUTO, hdr10Display)
         assertFalse(dvEnabledOnHdr10)
-        val rankedHdr10 = StreamRanker.rank(listOf(dvOnly, hdr10Plus), tvSupportsDolbyVision = dvEnabledOnHdr10)
+        val rankedHdr10 = StreamRanker.rank(listOf(dvOnly, hdr10Plus), tvSupportsDolbyVision = dvEnabledOnHdr10, tvSupportsHdr10Plus = true)
         assertEquals(hdr10Plus.infoHash, rankedHdr10.first().stream.infoHash)
         assertTrue(rankedHdr10.last().score < rankedHdr10.first().score - 100)
 

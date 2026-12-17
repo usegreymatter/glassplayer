@@ -62,7 +62,7 @@ class HubCoreTest {
             languages = listOf("en")
         )
 
-        val ranked = StreamRanker.rank(listOf(dvOnly, sdr1080, hdrDvHybrid, hdr10Plus))
+        val ranked = StreamRanker.rank(listOf(dvOnly, sdr1080, hdrDvHybrid, hdr10Plus), tvSupportsHdr10Plus = true)
         assertEquals(listOf("aaa1", "aaa2", "aaa3", "aaa4"), ranked.map { it.stream.infoHash })
 
         // Verify exact core weight deltas:

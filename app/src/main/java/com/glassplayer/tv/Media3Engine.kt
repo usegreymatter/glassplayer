@@ -1,14 +1,12 @@
 package com.glassplayer.tv
 
 import android.content.Context
-import android.hardware.display.DisplayManager
 import android.net.Uri
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
 import android.util.Log
-import android.view.Display
 import android.view.Surface
 import androidx.annotation.OptIn
 import androidx.media3.common.AudioAttributes
@@ -29,6 +27,7 @@ import androidx.media3.datasource.DefaultDataSource
 import androidx.media3.datasource.okhttp.OkHttpDataSource
 import com.glassplayer.tv.hub.data.FlightRecorder
 import com.glassplayer.tv.hub.data.HubHttpClient
+import com.glassplayer.tv.hub.data.TvProfile
 import okhttp3.OkHttpClient
 import java.util.concurrent.TimeUnit
 import androidx.media3.exoplayer.DecoderReuseEvaluation
@@ -1048,19 +1047,8 @@ internal data class AudioTrackProbe(
     val supported: Boolean
 )
 
-internal fun displaySupportsDolbyVision(context: Context): Boolean {
-    val display = context.getSystemService(DisplayManager::class.java)
-        ?.getDisplay(Display.DEFAULT_DISPLAY) ?: return true
-    val hdrTypes = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
-        display.mode?.supportedHdrTypes?.takeIf { it.isNotEmpty() } ?: legacyHdrTypes(display)
-    } else {
-        legacyHdrTypes(display)
-    } ?: return false
-    return Display.HdrCapabilities.HDR_TYPE_DOLBY_VISION in hdrTypes
-}
-
-@Suppress("DEPRECATION")
-private fun legacyHdrTypes(display: Display): IntArray? = display.hdrCapabilities?.supportedHdrTypes
+internal fun displaySupportsDolbyVision(context: Context): Boolean =
+    TvProfile.current(context).supportsDolbyVision
 
 internal fun isDolbyVisionProfile5Or7(sampleMimeType: String?, codecs: String?): Boolean {
     if (sampleMimeType != MimeTypes.VIDEO_DOLBY_VISION) return false

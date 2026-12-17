@@ -7,6 +7,9 @@ import com.glassplayer.tv.hub.data.CinemaClarity
 import com.glassplayer.tv.hub.data.DisplayCapabilities
 import com.glassplayer.tv.hub.data.FlightRecorder
 import com.glassplayer.tv.hub.data.SecureKeyStore
+import com.glassplayer.tv.hub.data.TvProfile
+import com.glassplayer.tv.hub.data.mpvHdrBadge
+import com.glassplayer.tv.hub.data.mpvSpdifList
 import dev.jdtech.mpv.MPVLib
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
@@ -257,9 +260,10 @@ class MpvEngine(
                 MPVLib.setOptionString("target-colorspace-hint", "yes")
 
                 // AAudio first (low-latency multichannel on Android 14); 0.5 s buffer stops TrueHD 7.1 underruns
-                val passthrough = prefs.audioPassthrough
-                MPVLib.setOptionString("ao", if (passthrough) "audiotrack" else "aaudio,audiotrack,opensles")
-                MPVLib.setOptionString("audio-spdif", if (passthrough) "ac3,eac3,dts,dts-hd,truehd" else "")
+                val spdif = mpvSpdifList(prefs.audioPassthrough, TvProfile.current(context).acceptedPassthroughFormats)
+                Log.i("TvProfile", "mpv audio-spdif=\"$spdif\"")
+                MPVLib.setOptionString("ao", if (spdif.isNotEmpty()) "audiotrack" else "aaudio,audiotrack,opensles")
+                MPVLib.setOptionString("audio-spdif", spdif)
                 MPVLib.setOptionString("sub-delay", startHandoff.subDelaySec.toString())
                 val initialAudioDelay = synchronized(mpvLock) {
                     pendingAudioDelaySec.also { pendingAudioDelaySec = null }
@@ -1154,12 +1158,7 @@ class MpvEngine(
         if (released || !isInitialized) return
         val gamma = MPVLib.getPropertyString("video-params/gamma")?.lowercase().orEmpty()
         val primaries = MPVLib.getPropertyString("video-params/primaries")?.lowercase().orEmpty()
-        val badge = when {
-            gamma.contains("pq") || gamma.contains("st2084") -> "HDR10"
-            gamma.contains("hlg") -> "HLG"
-            primaries.contains("bt.2020") -> "HDR"
-            else -> ""
-        }
+        val badge = mpvHdrBadge(gamma, primaries, hdrOutputActive = false)
         _state.update { it.copy(hdrBadge = badge) }
     }
 

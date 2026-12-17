@@ -144,13 +144,13 @@ class RedTeamStressTest {
         assertEquals(200, batch.size)
 
         // Warm up JIT twice before measuring hot-path latency (avoids flakiness under parallel R8 CPU load)
-        repeat(2) { StreamRanker.rank(batch, tvSupportsDolbyVision = false, hideCamStreams = false) }
+        repeat(2) { StreamRanker.rank(batch, tvSupportsDolbyVision = false, hideCamStreams = false, tvSupportsHdr10Plus = true) }
 
         val startNs = System.nanoTime()
-        val rankedForward = StreamRanker.rank(batch, tvSupportsDolbyVision = false, hideCamStreams = false)
+        val rankedForward = StreamRanker.rank(batch, tvSupportsDolbyVision = false, hideCamStreams = false, tvSupportsHdr10Plus = true)
         val elapsedMs = (System.nanoTime() - startNs) / 1_000_000.0
 
-        val rankedReversed = StreamRanker.rank(batch.reversed(), tvSupportsDolbyVision = false, hideCamStreams = false)
+        val rankedReversed = StreamRanker.rank(batch.reversed(), tvSupportsDolbyVision = false, hideCamStreams = false, tvSupportsHdr10Plus = true)
 
         assertTrue("Expected sub-500ms ranking for 200 streams under parallel build load, got ${elapsedMs}ms", elapsedMs < 500.0)
         assertEquals(200, rankedForward.size)

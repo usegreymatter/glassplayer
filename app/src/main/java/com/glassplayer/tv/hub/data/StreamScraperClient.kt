@@ -134,13 +134,15 @@ class StreamScraperClient(
         imdbId: String,
         tvSupportsDolbyVision: Boolean = false,
         hideCamStreams: Boolean = false,
-        preferredAudioLang: String = "en"
+        preferredAudioLang: String = "en",
+        tvSupportsHdr10Plus: Boolean = false
     ): List<RankedStream> =
         StreamRanker.rank(
             fetchMovieStreams(imdbId),
             tvSupportsDolbyVision = tvSupportsDolbyVision,
             hideCamStreams = hideCamStreams,
-            preferredAudioLang = preferredAudioLang
+            preferredAudioLang = preferredAudioLang,
+            tvSupportsHdr10Plus = tvSupportsHdr10Plus
         )
 
     suspend fun fetchAndRankEpisodeStreams(
@@ -149,13 +151,15 @@ class StreamScraperClient(
         episode: Int,
         tvSupportsDolbyVision: Boolean = false,
         hideCamStreams: Boolean = false,
-        preferredAudioLang: String = "en"
+        preferredAudioLang: String = "en",
+        tvSupportsHdr10Plus: Boolean = false
     ): List<RankedStream> =
         StreamRanker.rank(
             fetchEpisodeStreams(imdbId, season, episode),
             tvSupportsDolbyVision = tvSupportsDolbyVision,
             hideCamStreams = hideCamStreams,
-            preferredAudioLang = preferredAudioLang
+            preferredAudioLang = preferredAudioLang,
+            tvSupportsHdr10Plus = tvSupportsHdr10Plus
         )
 
     private suspend fun fetchFromAllAddons(path: String): List<ScraperStream> = coroutineScope {
