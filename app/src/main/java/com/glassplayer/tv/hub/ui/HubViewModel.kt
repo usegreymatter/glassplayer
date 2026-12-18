@@ -552,6 +552,7 @@ class HubViewModel(context: Context) {
         checkForAppUpdate(forceRefresh = false)
         // Keep Phone Companion / LAN server lightly reachable for /remote & /play
         startLanConfigServer()
+        startSourceConfigSync()
     }
 
     // --- Navigation ---

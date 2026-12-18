@@ -382,7 +382,9 @@ data class HubCredentials(
     val allDebridApiKey: String = "",
     val premiumizeApiKey: String = "",
     /** Build-time TMDB key (BuildConfig). Never exported or shown; a user key always wins over it. */
-    val builtInTmdbKey: String = ""
+    val builtInTmdbKey: String = "",
+    /** True when every stored addon link was built automatically from the signed source config. */
+    val autoFilmSources: Boolean = false
 ) {
     /** User-entered TMDB key if present, otherwise the built-in one, otherwise null. */
     val effectiveTmdbKey: String?

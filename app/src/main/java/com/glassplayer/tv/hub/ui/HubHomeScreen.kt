@@ -1571,7 +1571,7 @@ private fun SetupOnboardingCard(
         isLeftRail -> 32.dp
         else -> 48.dp
     }
-    val completedCount = (if (hasRd) 1 else 0) + (if (hasAddon) 1 else 0)
+    val completedCount = if (hasRd) 1 else 0 // Real-Debrid is the only required step
     val badgeAccent = if (completedCount >= 1) successColor else warnColor
     Column(
         modifier = Modifier
@@ -1602,7 +1602,7 @@ private fun SetupOnboardingCard(
                 )
             }
             HubBadge(
-                text = "$completedCount/2 complete",
+                text = "$completedCount/1 complete",
                 tint = badgeAccent.copy(alpha = 0.16f),
                 borderTint = badgeAccent.copy(alpha = 0.45f),
                 textColor = badgeAccent
@@ -1618,9 +1618,10 @@ private fun SetupOnboardingCard(
             )
             SetupStepRow(
                 stepNumber = 2,
-                title = "Add an Addon Link via QR",
-                detail = "Paste your Stremio-compatible addon link so GlassPlayer can find streams",
-                completed = hasAddon
+                title = "Film sources (optional)",
+                detail = "Built from your Real-Debrid key automatically, or paste your own addon link via QR",
+                completed = hasAddon,
+                optional = true
             )
         }
 

@@ -151,4 +151,5 @@
     <string name="home_row_genre_horror">Horror</string>
     <string name="home_row_genre_drama">Drama</string>
     <string name="home_row_explore">Explore</string>
+    <string name="setup_film_sources_ready">Film sources: ready ✓ (from your Real-Debrid)</string>
 </resources>

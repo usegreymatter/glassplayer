@@ -69,13 +69,21 @@ internal object LanConfigHtmlPages {
         invalidAddonCount: Int = 0,
         invalidSkipListUrl: Boolean = false,
         /** Config revision embedded in the form; /save rejects any other value (stale form). */
-        revision: Long = 0L
+        revision: Long = 0L,
+        /** True when a verified source config is cached and a one-tap build would work. */
+        canBuildFilmSource: Boolean = false,
+        /** Set only on the response to the one-tap build; drives a short status banner. */
+        buildOutcome: AutoSourceOutcome? = null
     ): String {
+        val showBuildButton = canBuildFilmSource && creds.scraperBaseUrls.isEmpty()
+        val sourceSection = sourceBuildSectionHtml(
+            buildOutcome, showBuildButton, creds.autoFilmSources && creds.scraperBaseUrls.isNotEmpty()
+        )
         // Credential-bearing URLs are WRITE-ONLY: stored entries are listed as (ID, safe label)
         // rows; the stored value itself never reaches the page and is never accepted back.
         val scraperRows = creds.scraperBaseUrls.withIndex().joinToString("\n") { (i, url) ->
             """<div class="entry"><div class="check-row"><input type="checkbox" id="scraper_keep_$i" name="scraper_keep" value="$i" checked>""" +
-                """<label for="scraper_keep_$i">${escapeHtml(LanConfigServer.safeUrlLabel(url))} <span class="status">keep</span></label></div>""" +
+                """<label for="scraper_keep_$i">${if (creds.autoFilmSources) "Film source ${i + 1} (auto)" else escapeHtml(LanConfigServer.safeUrlLabel(url))} <span class="status">keep</span></label></div>""" +
                 """<input type="text" name="scraper_replace_$i" placeholder="Replace this addon (paste a new URL)" autocomplete="off"></div>"""
         }
         val homeCacheRow = singleUrlRowHtml("home_cache_url", creds.homeCacheServerUrl, "http://192.168.4.50:8780")
@@ -88,24 +96,7 @@ internal object LanConfigHtmlPages {
         val regionValue = escapeHtml(creds.watchRegion)
         val currentSubLang = creds.preferredSubtitleLang.lowercase()
         val dvChecked = if (creds.tvSupportsDolbyVision) " checked" else ""
-        val banner = if (saved) {
-            when {
-                invalidSkipListUrl ->
-                    """<div class="banner err">Saved to GlassPlayer TV — Family Skip-List URL was rejected. Use a public https:// .edl or .json URL (or leave blank to clear).</div>"""
-                invalidAddonCount > 0 -> {
-                    val plural = if (invalidAddonCount == 1) "URL was" else "URLs were"
-                    """<div class="banner err">Saved to GlassPlayer TV — $invalidAddonCount invalid addon $plural skipped. Use a valid URL (e.g. https://addon.example.com).</div>"""
-                }
-                !creds.hasAnyDebridAuth && creds.scraperBaseUrls.isEmpty() ->
-                    """<div class="banner warn">Saved to GlassPlayer TV — Still needed: paste a Debrid API key (Real-Debrid, TorBox, AllDebrid, or Premiumize) and an Addon Link to start watching.</div>"""
-                !creds.hasAnyDebridAuth ->
-                    """<div class="banner warn">Saved to GlassPlayer TV — Still needed: paste a Debrid API key (Real-Debrid, TorBox, AllDebrid, or Premiumize) to start watching.</div>"""
-                creds.scraperBaseUrls.isEmpty() ->
-                    """<div class="banner warn">Saved to GlassPlayer TV — Still needed: add an Addon Link so GlassPlayer can find playable streams.</div>"""
-                else ->
-                    """<div class="banner">Saved to GlassPlayer TV. Ready to watch — you can return to your TV now.</div>"""
-            }
-        } else ""
+        val banner = savedBannerHtml(saved, creds, invalidAddonCount, invalidSkipListUrl, showBuildButton)
         val subOptions = subtitleLangOptionsHtml(currentSubLang)
 
         return """
@@ -176,15 +167,16 @@ internal object LanConfigHtmlPages {
               <div class="card">
                 ${renderNav("/")}
                 <h1>GlassPlayer TV Setup</h1>
-                <p class="sub">Only 2 things are needed to start watching. Everything else is optional and tucked below. Blank fields keep saved values.</p>
+                <p class="sub">Only your Real-Debrid key is needed to start watching. Everything else is optional and tucked below. Blank fields keep saved values.</p>
                 <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:14px;font-size:12px;">
                   <span style="padding:5px 10px;border-radius:999px;background:${if (creds.hasRdAuth) "rgba(52,199,89,0.18);color:#86efac" else "rgba(255,255,255,0.08);color:#c7d0dd"};">${if (creds.hasRdAuth) "✓" else "1."} Real-Debrid</span>
                   <span style="padding:5px 10px;border-radius:999px;background:${if (creds.hasTorBoxKey) "rgba(52,199,89,0.18);color:#86efac" else "rgba(255,255,255,0.08);color:#c7d0dd"};">${if (creds.hasTorBoxKey) "✓ " else ""}TorBox</span>
                   <span style="padding:5px 10px;border-radius:999px;background:${if (creds.hasAllDebridKey) "rgba(52,199,89,0.18);color:#86efac" else "rgba(255,255,255,0.08);color:#c7d0dd"};">${if (creds.hasAllDebridKey) "✓ " else ""}AllDebrid</span>
                   <span style="padding:5px 10px;border-radius:999px;background:${if (creds.hasPremiumizeKey) "rgba(52,199,89,0.18);color:#86efac" else "rgba(255,255,255,0.08);color:#c7d0dd"};">${if (creds.hasPremiumizeKey) "✓ " else ""}Premiumize</span>
-                  <span style="padding:5px 10px;border-radius:999px;background:${if (creds.scraperBaseUrls.isNotEmpty()) "rgba(52,199,89,0.18);color:#86efac" else "rgba(255,255,255,0.08);color:#c7d0dd"};">${if (creds.scraperBaseUrls.isNotEmpty()) "✓" else "2."} Addon Link</span>
+                  <span style="padding:5px 10px;border-radius:999px;background:${if (creds.scraperBaseUrls.isNotEmpty()) "rgba(52,199,89,0.18);color:#86efac" else "rgba(255,255,255,0.08);color:#c7d0dd"};">${if (creds.scraperBaseUrls.isNotEmpty()) "✓" else ""} Addon Link (optional)</span>
                 </div>
                 $banner
+                $sourceSection
                 <form method="POST" action="/save">
                   <input type="hidden" name="revision" value="$revision">
                   <input type="hidden" name="scraper_list_present" value="1">
@@ -193,11 +185,13 @@ internal object LanConfigHtmlPages {
                     <input type="password" name="rd_api_key" placeholder="Paste key from real-debrid.com/apitoken" autocomplete="off">
                     <div class="field-hint">Streams 4K HDR movies with zero buffering. All profiles on your home Wi-Fi can share one key. Just don't stream from two different Wi-Fi/VPN networks at the same time.</div>
 
-                    <label style="margin-top:16px;">2. Addon Links (Stream Sources) <span class="status">${if (creds.scraperBaseUrls.isEmpty()) "None" else "${creds.scraperBaseUrls.size} Active ✓"}</span></label>
+                    ${if (showBuildButton) """<details><summary style="cursor:pointer;font-size:13px;color:#c7d0dd;margin-top:16px;">Use my own addon link instead</summary>""" else ""}
+                    <label style="margin-top:16px;">Addon Links (optional) <span class="status">${if (creds.scraperBaseUrls.isEmpty()) "None" else "${creds.scraperBaseUrls.size} Active ✓"}</span></label>
                     $scraperRows
                     <label style="margin-top:10px;">Add addon links</label>
                     <textarea name="scraper_urls" rows="4" placeholder="https://addon-1.example.com&#10;https://addon-2.example.com"></textarea>
                     <div class="field-hint">Saved addon links are hidden because they can contain private tokens. Untick one to remove it, or paste a new URL to replace it. Paste 2–3 Stremio-compatible addon URLs (one per line) to add more. GlassPlayer queries all of them in parallel so if one is slow or uncached, another finds an instant 4K stream automatically.</div>
+                    ${if (showBuildButton) "</details>" else ""}
                   </div>
 
                   <button type="submit">Save to TV</button>

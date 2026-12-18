@@ -35,10 +35,14 @@ import java.util.concurrent.atomic.AtomicBoolean
  * and paste Real-Debrid API Key, OpenAI, TMDB, SubDL, OpenSubtitles, Trakt, and Addon URLs from a phone on the same Wi-Fi.
  */
 class LanConfigServer(
-    private val keyStore: CredentialStore,
+    internal val keyStore: CredentialStore,
     private val port: Int = DEFAULT_PORT,
     private val onOrderMagnet: (suspend (magnet: String, titleHint: String?) -> Result<String>)? = null,
-    private val onConfigSaved: ((HubCredentials) -> Unit)? = null,
+    internal val onConfigSaved: ((HubCredentials) -> Unit)? = null,
+    /** Cached (already verified) source config; must not touch the network. */
+    internal val sourceConfigProvider: (() -> SourceConfig?)? = null,
+    /** Fired after a /save that stored a new RD key, outside the lock (e.g. to refresh the config once). */
+    private val onRdKeySaved: (() -> Unit)? = null,
     private val onRemotePlayRequest: (suspend (query: String) -> Result<String>)? = null,
     private val nowPlayingProvider: (() -> NowPlayingSnapshot?)? = null,
     private val onRemoteCommand: (suspend (cmd: String, value: String?) -> Result<String>)? = null,
@@ -298,17 +302,7 @@ class LanConfigServer(
                         // Credentials + revision are read together under the writers' lock, rendered outside it.
                         val snap = synchronized(saveLock) { snapshotForForm() }
                         writeResponse(
-                            output,
-                            200,
-                            "OK",
-                            "text/html; charset=utf-8",
-                            LanConfigHtmlPages.renderFormHtml(
-                                creds = snap.creds,
-                                backupRdApiKey = snap.backupRdApiKey,
-                                currentSkipListUrl = snap.skipListUrl,
-                                saved = false,
-                                revision = snap.revision
-                            ),
+                            output, 200, "OK", "text/html; charset=utf-8", formHtml(snap),
                             setCookie = sessionCookieHeader
                         )
                     }
@@ -319,15 +313,17 @@ class LanConfigServer(
                         // The revision check, the plan (which reads the stored list) and the writes share this one
                         // lock with GET snapshots and /api/import-setup; the post-save snapshot is taken inside it too.
                         var snap: FormSnapshot? = null
+                        var rdKeySaved = false
                         val result = synchronized(saveLock) {
                             when (val plan = planSave(pairs)) {
                                 is SavePlan.Rejected -> plan
                                 is SavePlan.Accepted -> plan.also {
-                                    applySave(it, parseFormUrlEncoded(body))
+                                    rdKeySaved = applySave(it, parseFormUrlEncoded(body))
                                     snap = snapshotForForm()
                                 }
                             }
                         }
+                        if (rdKeySaved) runCatching { onRdKeySaved?.invoke() }
                         when (result) {
                             is SavePlan.Rejected -> writeResponse(
                                 output,
@@ -341,23 +337,21 @@ class LanConfigServer(
                                 val saved = snap!!
                                 onConfigSaved?.invoke(saved.creds)
                                 writeResponse(
-                                    output,
-                                    200,
-                                    "OK",
-                                    "text/html; charset=utf-8",
-                                    LanConfigHtmlPages.renderFormHtml(
-                                        creds = saved.creds,
-                                        backupRdApiKey = saved.backupRdApiKey,
-                                        currentSkipListUrl = saved.skipListUrl,
-                                        saved = true,
-                                        invalidAddonCount = result.invalidAddonCount,
-                                        invalidSkipListUrl = result.invalidSkipListUrl,
-                                        revision = saved.revision
-                                    ),
+                                    output, 200, "OK", "text/html; charset=utf-8",
+                                    formHtml(saved, true, result.invalidAddonCount, result.invalidSkipListUrl),
                                     setCookie = sessionCookieHeader
                                 )
                             }
                         }
+                    }
+                    method == "POST" && path == "/build-sources" -> {
+                        // One tap: build film sources from the cached, verified config. CSRF/Host/session
+                        // checks above already ran. Never renders or logs a URL; user links are never touched.
+                        readBody(input, headers, deadlineNs)
+                        writeResponse(
+                            output, 200, "OK", "text/html; charset=utf-8", buildSourcesHtml(),
+                            setCookie = sessionCookieHeader, noStore = true
+                        )
                     }
                     method == "GET" && path == "/order" -> {
                         val queryParams = parseFormUrlEncoded(queryString)
@@ -863,17 +857,17 @@ class LanConfigServer(
      * /api/import-setup (apply) and form snapshots all hold it, so a revision can never be checked
      * against data another writer is changing.
      */
-    private val saveLock = Any()
+    internal val saveLock = Any()
 
     /** Credentials and the revision they were read at; always taken under [saveLock]. */
-    private class FormSnapshot(
+    internal class FormSnapshot(
         val creds: HubCredentials,
         val backupRdApiKey: String?,
         val skipListUrl: String,
         val revision: Long
     )
 
-    private fun snapshotForForm() = FormSnapshot(
+    internal fun snapshotForForm() = FormSnapshot(
         creds = keyStore.getCredentials(),
         backupRdApiKey = keyStore.getBackupRdApiKey(),
         skipListUrl = currentFamilySkipListUrl(),
@@ -976,8 +970,8 @@ class LanConfigServer(
     }
 
     /** Writes a plan that [planSave] already validated; nothing here can reject. */
-    private fun applySave(plan: SavePlan.Accepted, params: Map<String, String>) {
-        params["rd_api_key"]?.trim()?.takeIf { it.isNotEmpty() }?.let { keyStore.setRdApiKey(it) }
+    private fun applySave(plan: SavePlan.Accepted, params: Map<String, String>): Boolean {
+        val rdKeySaved = params["rd_api_key"]?.trim()?.takeIf { it.isNotEmpty() }?.let { keyStore.setRdApiKey(it) } != null
         params["rd_backup_api_key"]?.trim()?.takeIf { it.isNotEmpty() }?.let { keyStore.setBackupRdApiKey(it) }
         params["torbox_api_key"]?.trim()?.takeIf { it.isNotEmpty() }?.let { keyStore.saveTorBoxApiKey(it) }
         params["alldebrid_api_key"]?.trim()?.takeIf { it.isNotEmpty() }?.let { keyStore.saveAllDebridApiKey(it) }
@@ -1007,8 +1001,12 @@ class LanConfigServer(
         plan.singleUrls["smart_lights_webhook"]?.let { keyStore.setSmartLightsWebhookUrl(it) }
         plan.singleUrls["watch_party_relay"]?.let { keyStore.setWatchPartyRelayUrl(it) }
         plan.singleUrls["family_skip_list_url"]?.let { saveFamilySkipListUrl(it) }
+        // A freshly saved RD key + no addon links of the user's own: build film sources from the cached config.
+        // User links (including ones added in this same save) are never touched; no network here.
+        if (rdKeySaved) AutoSourceLinks.ensure(keyStore, sourceConfigProvider?.invoke())
         // Every successful /save invalidates all other open forms (the skip list lives outside the store).
         keyStore.bumpConfigRevision()
+        return rdKeySaved
     }
 
     /**

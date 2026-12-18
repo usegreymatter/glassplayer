@@ -55,6 +55,7 @@ import com.glassplayer.tv.hub.data.LanConfigServer
 import com.glassplayer.tv.hub.data.RdAccountInfo
 import com.glassplayer.tv.hub.data.FlightRecorder
 import com.glassplayer.tv.hub.data.ServiceHealthChecker
+import com.glassplayer.tv.hub.data.SetupReadiness
 import com.glassplayer.tv.hub.data.ServiceHealthResult
 import com.glassplayer.tv.hub.data.UserProfile
 import kotlinx.coroutines.launch
@@ -750,22 +751,13 @@ private fun SetupQrPane(
                         CompactStatusPill("AllDebrid", creds.hasAllDebridKey)
                         CompactStatusPill("Premiumize", creds.hasPremiumizeKey)
                         val addonCount = creds.scraperBaseUrls.size
-                        CompactStatusPill(
-                            label = when (addonCount) {
-                                0 -> "Addon Link"
-                                1 -> "1 Addon"
-                                else -> "$addonCount Addons"
-                            },
-                            active = addonCount > 0
-                        )
-                        CompactStatusPill(
-                            if (creds.usesBuiltInTmdbKey) "TMDB Built-in" else "TMDB (Optional)",
-                            creds.hasTmdbKey
-                        )
+                        CompactStatusPill(label = addonChipLabel(addonCount), active = addonCount > 0)
+                        CompactStatusPill(SetupReadiness.tmdbChipLabel(creds), creds.hasTmdbKey)
                         CompactStatusPill("Voice AI (Optional)", creds.hasOpenAiKey)
                         CompactStatusPill("Subtitles (Optional)", creds.hasSubdlKey)
                     }
 
+                    FilmSourcesReadyLine(creds, successColor)
                     Text(
                         text = "Add 1 or more Debrid keys via Phone QR Setup — GlassPlayer automatically fails over to find instant 4K streams.",
                         color = palette.textMuted,
@@ -813,7 +805,7 @@ private fun SetupQrPane(
         }
 
         item(key = "ready_status_banner") {
-            val isReady = creds.hasAnyDebridAuth && creds.scraperBaseUrls.isNotEmpty()
+            val isReady = SetupReadiness.isReady(creds)
             var bannerFocused by remember { mutableStateOf(false) }
             val bannerShape = RoundedCornerShape(18.dp)
             val bannerBg = when {
@@ -855,7 +847,7 @@ private fun SetupQrPane(
                     text = if (isReady) {
                         "Ready to watch! Press Back to browse and play movies in 4K HDR."
                     } else {
-                        "Scan the QR code above on your phone and save a Debrid key + Addon Link."
+                        "Scan the QR code above on your phone and save your Real-Debrid key."
                     },
                     color = bannerContentColor,
                     fontSize = 14.sp,

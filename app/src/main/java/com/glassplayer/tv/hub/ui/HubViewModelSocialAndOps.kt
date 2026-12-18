@@ -802,15 +802,13 @@ internal fun HubViewModel.startLanConfigServerImpl() {
                     _settingsState.update { it.copy(credentials = updated) }
                     _homeState.update { it.copy(credentials = updated) }
                     showToast("Settings saved from phone!")
-                    if (updated.hasRdAuth) {
-                        refreshRdAccountStatus(forceRefresh = true)
-                    } else {
-                        _rdAccountInfo.value = null
-                    }
+                    if (updated.hasRdAuth) refreshRdAccountStatus(forceRefresh = true) else _rdAccountInfo.value = null
                     refreshHome()
                     checkAddonsHealth()
                 }
             },
+            sourceConfigProvider = { cachedSourceConfig() },
+            onRdKeySaved = { refreshSourcesAfterRdKeySaved() },
             onRemotePlayRequest = { query -> handleRemotePlayFromPhone(query) },
             nowPlayingProvider = {
                 val playerRoute = _currentRoute.value as? HubRoute.Player

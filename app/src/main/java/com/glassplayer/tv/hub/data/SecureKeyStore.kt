@@ -46,6 +46,10 @@ interface CredentialStore {
     fun getBackupRdApiKey(): String? = null
     fun setBackupRdApiKey(key: String?) {}
 
+    /** SHA-256 hashes of addon links built automatically from the source config (never the URLs). */
+    fun getAutoSourceHashes(): Set<String> = emptySet()
+    fun setAutoSourceHashes(hashes: Set<String>) {}
+
     fun saveTorBoxApiKey(key: String) {}
     fun saveAllDebridApiKey(key: String) {}
     fun savePremiumizeApiKey(key: String) {}
@@ -224,7 +228,8 @@ class SecureKeyStore(context: Context) : CredentialStore {
             torBoxApiKey = getEncrypted(KEY_TORBOX_API_KEY).orEmpty(),
             allDebridApiKey = getEncrypted(KEY_ALLDEBRID_API_KEY).orEmpty(),
             premiumizeApiKey = getEncrypted(KEY_PREMIUMIZE_API_KEY).orEmpty(),
-            builtInTmdbKey = com.glassplayer.tv.BuildConfig.TMDB_API_KEY
+            builtInTmdbKey = com.glassplayer.tv.BuildConfig.TMDB_API_KEY,
+            autoFilmSources = AutoSourceLinks.allAuto(parsedUrls, readAutoSourceHashes(prefs))
         )
         cachedCredentials = creds
         return creds
@@ -258,6 +263,13 @@ class SecureKeyStore(context: Context) : CredentialStore {
             .putLong(KEY_RD_EXPIRES_AT, Long.MAX_VALUE)
             .apply()
         cachedCredentials = null
+    }
+
+    override fun getAutoSourceHashes(): Set<String> = readAutoSourceHashes(prefs)
+
+    @Synchronized
+    override fun setAutoSourceHashes(hashes: Set<String>) {
+        writeAutoSourceHashes(prefs, hashes); cachedCredentials = null
     }
 
     @Synchronized
@@ -329,11 +341,8 @@ class SecureKeyStore(context: Context) : CredentialStore {
         val cleaned = urls.map { StreamScraperClient.normalizeBaseUrl(it) }
             .filter { it.startsWith("http://") || it.startsWith("https://") }
             .distinct()
-        if (cleaned.isEmpty()) {
-            prefs.edit().remove(KEY_SCRAPER_URLS).apply()
-        } else {
-            putEncrypted(KEY_SCRAPER_URLS, cleaned.joinToString("\n"))
-        }
+        if (cleaned.isEmpty()) prefs.edit().remove(KEY_SCRAPER_URLS).apply()
+        else putEncrypted(KEY_SCRAPER_URLS, cleaned.joinToString("\n"))
         cachedCredentials = null
         bumpConfigRevision()
     }
@@ -444,11 +453,8 @@ class SecureKeyStore(context: Context) : CredentialStore {
     @Synchronized
     override fun setHomeCacheServerUrl(url: String) {
         val normalized = HomeCacheClient.normalizeServerUrl(url)
-        if (normalized.isEmpty()) {
-            prefs.edit().remove(KEY_HOME_CACHE_SERVER_URL).apply()
-        } else {
-            prefs.edit().putString(KEY_HOME_CACHE_SERVER_URL, normalized).apply()
-        }
+        if (normalized.isEmpty()) prefs.edit().remove(KEY_HOME_CACHE_SERVER_URL).apply()
+        else prefs.edit().putString(KEY_HOME_CACHE_SERVER_URL, normalized).apply()
         cachedCredentials = null
         bumpConfigRevision()
     }
@@ -544,13 +550,6 @@ class SecureKeyStore(context: Context) : CredentialStore {
         val clean = profileId.trim().ifEmpty { CredentialStore.DEFAULT_PROFILE_ID }
         prefs.edit().putString(KEY_ACTIVE_PROFILE_ID, clean).apply()
         cachedCredentials = null
-    }
-
-    override fun getEffectiveRdAccessToken(): String? {
-        val activeId = getActiveProfileId()
-        val profileKey = getProfileRdApiKey(activeId)?.takeIf { it.isNotBlank() }
-        if (profileKey != null) return profileKey
-        return getCredentials().rdAccessToken?.takeIf { it.isNotBlank() }
     }
 
     private fun profileRdKey(profileId: String): String =

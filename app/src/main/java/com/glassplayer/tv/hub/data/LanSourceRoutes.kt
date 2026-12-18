@@ -1,0 +1,44 @@
+package com.glassplayer.tv.hub.data
+
+/**
+ * Form rendering and the one-tap "build my film source" route for [LanConfigServer], kept in a
+ * separate file so LanConfigServer.kt stays within its size baseline. Nothing here renders, logs
+ * or returns an addon URL, and user-supplied links are never touched.
+ */
+
+/** Offer the one-tap button only when a cached config exists, an RD API key is stored and no user link is. */
+internal fun LanConfigServer.canBuildFilmSource(creds: HubCredentials): Boolean =
+    sourceConfigProvider?.invoke() != null &&
+        AutoSourceLinks.apiKeyOrNull(creds) != null &&
+        (creds.scraperBaseUrls.isEmpty() || creds.autoFilmSources)
+
+internal fun LanConfigServer.formHtml(
+    s: LanConfigServer.FormSnapshot,
+    saved: Boolean = false,
+    invalidAddonCount: Int = 0,
+    invalidSkipListUrl: Boolean = false,
+    buildOutcome: AutoSourceOutcome? = null
+): String = LanConfigHtmlPages.renderFormHtml(
+    creds = s.creds,
+    backupRdApiKey = s.backupRdApiKey,
+    currentSkipListUrl = s.skipListUrl,
+    saved = saved,
+    invalidAddonCount = invalidAddonCount,
+    invalidSkipListUrl = invalidSkipListUrl,
+    revision = s.revision,
+    canBuildFilmSource = canBuildFilmSource(s.creds),
+    buildOutcome = buildOutcome
+)
+
+/** POST /build-sources: builds from the cached, verified config under the settings lock, returns the page. */
+internal fun LanConfigServer.buildSourcesHtml(): String {
+    var snap: LanConfigServer.FormSnapshot? = null
+    val outcome = synchronized(saveLock) {
+        val o = AutoSourceLinks.ensure(keyStore, sourceConfigProvider?.invoke())
+        if (AutoSourceLinks.changed(o)) keyStore.bumpConfigRevision()
+        snap = snapshotForForm()
+        o
+    }
+    if (AutoSourceLinks.changed(outcome)) runCatching { onConfigSaved?.invoke(snap!!.creds) }
+    return formHtml(snap!!, buildOutcome = outcome)
+}
