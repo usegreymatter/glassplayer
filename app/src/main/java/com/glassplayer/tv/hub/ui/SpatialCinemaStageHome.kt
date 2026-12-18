@@ -74,10 +74,11 @@ internal enum class SpatialDeckKind(
     FOR_YOU("For You", "for_you", isLazyRemote = true),
     TRENDING_MOVIES("Trending Movies", "trending_movies"),
     TRENDING_SHOWS("Trending Shows", "trending_shows"),
-    GENRE_ACTION("Action", "genre_28", isLazyRemote = true),
-    GENRE_SCIFI("Sci-Fi", "genre_878", isLazyRemote = true),
-    GENRE_COMEDY("Comedy", "genre_35", isLazyRemote = true),
-    GENRE_THRILLER("Thriller", "genre_53", isLazyRemote = true),
+    NEW_EPISODES("New episodes", "new_episodes"), ARABIC_PICKS("Arabic picks", "arabic_picks"),
+    BYW_1("Because you watched", "byw_1"), BYW_2("Because you watched", "byw_2"),
+    BYW_3("Because you watched", "byw_3"), BYW_4("Because you watched", "byw_4"),
+    GENRE_ACTION("Action", "genre_28", isLazyRemote = true), GENRE_SCIFI("Sci-Fi", "genre_878", isLazyRemote = true),
+    GENRE_COMEDY("Comedy", "genre_35", isLazyRemote = true), GENRE_THRILLER("Thriller", "genre_53", isLazyRemote = true),
     GENRE_HORROR("Horror", "genre_27", isLazyRemote = true),
     GENRE_DRAMA("Drama", "genre_18", isLazyRemote = true),
     GENRE_ANIMATION("Animation", "genre_16", isLazyRemote = true),
@@ -156,9 +157,7 @@ internal fun BoxScope.SpatialCinemaStageHome(
     // ONE pipeline: decks are the builder's rows (state.homeRows); service decks sit behind an "Explore" tab.
     val kidsViewer = activeProfile?.isKids == true
     var exploreOpen by remember { mutableStateOf(false) }
-    val rowByDeck = remember(state.homeRows) {
-        state.homeRows.mapNotNull { r -> spatialDeckFor(r)?.let { it to r } }.toMap()
-    }
+    val rowByDeck = remember(state.homeRows) { spatialRowsByDeck(state.homeRows) }
     val cwEntries = rowByDeck[SpatialDeckKind.CONTINUE_WATCHING]?.entries.orEmpty()
     val wlItems = rowByDeck[SpatialDeckKind.MY_LIBRARY]?.watchlist.orEmpty()
     fun deckMetas(deck: SpatialDeckKind): List<MediaItemMeta> =

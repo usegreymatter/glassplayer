@@ -71,6 +71,8 @@ object HomeRowBuilder {
     const val MAX_ROWS = 8
     const val MAX_CARDS = 20
     const val MAX_GENRE_ROWS = 2
+    /** Because-you-watched + next-in-series rows together; the spatial dock has this many slots. */
+    const val MAX_BYW_ROWS = 4
     const val STALE_AFTER_MS = 45L * 24 * 60 * 60 * 1000
     const val STALE_BELOW_PERCENT = 40f
 
@@ -115,11 +117,14 @@ object HomeRowBuilder {
         val seen = HashSet<String>()
         val out = ArrayList<HomeRow>()
         var genresKept = 0
+        var bywKept = 0
         for (row in candidates + genreRows) {
             if (out.size >= MAX_ROWS) break
             if (row.kind == HomeRowKind.GENRE && !kids && genresKept >= MAX_GENRE_ROWS) continue
+            if (row.kind == HomeRowKind.BECAUSE_YOU_WATCHED && bywKept >= MAX_BYW_ROWS) continue
             val kept = dedupe(row, seen)
             if (kept.size == 0) continue
+            if (row.kind == HomeRowKind.BECAUSE_YOU_WATCHED) bywKept++
             if (row.kind == HomeRowKind.GENRE && !kids) genresKept++
             out += kept
         }
@@ -132,7 +137,7 @@ object HomeRowBuilder {
             .filter { titleKey(it.mediaType, it.tmdbId) !in seen }.take(MAX_CARDS)
         val list = row.watchlist.distinctBy { titleKey(it.mediaType, it.tmdbId) }
             .filter { titleKey(it.mediaType, it.tmdbId) !in seen }.take(MAX_CARDS)
-        val metas = row.metas.distinctBy { titleKey(it.mediaType, it.tmdbId) }
+        val metas = row.metas.filter { it.hasPoster() }.distinctBy { titleKey(it.mediaType, it.tmdbId) }
             .filter { titleKey(it.mediaType, it.tmdbId) !in seen }.take(MAX_CARDS)
         entries.forEach { seen += titleKey(it.mediaType, it.tmdbId) }
         list.forEach { seen += titleKey(it.mediaType, it.tmdbId) }

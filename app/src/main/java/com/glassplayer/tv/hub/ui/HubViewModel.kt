@@ -1664,7 +1664,7 @@ class HubViewModel(context: Context) {
                                     page = 1,
                                     kidsMode = isKids,
                                     sourceMeta = seed
-                                )
+                                ).also { publishSeedRecs(gen, seed, it) }
                             }
                         } else {
                             emptyList()

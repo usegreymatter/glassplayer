@@ -130,11 +130,7 @@ class SecureKeyStore(context: Context) : CredentialStore {
             ?.distinct()
             ?: HubCredentials.DEFAULT_SCRAPER_URLS
 
-        val region = prefs.getString(KEY_WATCH_REGION, DEFAULT_WATCH_REGION)
-            ?.trim()
-            ?.uppercase()
-            ?.takeIf { it.length == 2 }
-            ?: DEFAULT_WATCH_REGION
+        val region = resolveWatchRegion(prefs.getString(KEY_WATCH_REGION, null), java.util.Locale.getDefault().country)
 
         val subLang = normalizeSubtitlePref(prefs.getString(KEY_PREFERRED_SUB_LANG, DEFAULT_SUB_LANG))
             ?: DEFAULT_SUB_LANG
@@ -670,7 +666,6 @@ class SecureKeyStore(context: Context) : CredentialStore {
         private const val TRANSFORMATION = "AES/GCM/NoPadding"
         private const val GCM_TAG_BITS = 128
         private const val PREFS_NAME = "glassplayer_hub_secure_prefs"
-        private const val DEFAULT_WATCH_REGION = "US"
         private const val DEFAULT_SUB_LANG = "en"
         private const val DEFAULT_AUDIO_LANG = "en"
         private const val DEFAULT_THEME_MODE = "oled"

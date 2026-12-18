@@ -16,13 +16,13 @@ class HomeRowBuilderTest {
     private val kid = UserProfile(id = "k", name = "Kid", isKids = true)
 
     private fun movie(id: Int, cert: String? = null, vararg genres: String) =
-        MediaItemMeta(tmdbId = id, mediaType = "movie", title = "M$id", genres = genres.toList(), certification = cert)
+        MediaItemMeta(tmdbId = id, mediaType = "movie", title = "M$id", posterPath = "/p.jpg", genres = genres.toList(), certification = cert)
 
     private fun show(id: Int, cert: String? = null, vararg genres: String) =
-        MediaItemMeta(tmdbId = id, mediaType = "tv", title = "S$id", genres = genres.toList(), certification = cert)
+        MediaItemMeta(tmdbId = id, mediaType = "tv", title = "S$id", posterPath = "/p.jpg", genres = genres.toList(), certification = cert)
 
     private fun entry(id: Int, pct: Int, ageDays: Long, type: String = "movie") = WatchProgressEntry(
-        tmdbId = id, mediaType = type, title = "E$id", positionMs = pct.toLong(), durationMs = 100L,
+        tmdbId = id, mediaType = type, title = "E$id", posterPath = "/p.jpg", positionMs = pct.toLong(), durationMs = 100L,
         updatedAtMs = now - ageDays * day
     )
 

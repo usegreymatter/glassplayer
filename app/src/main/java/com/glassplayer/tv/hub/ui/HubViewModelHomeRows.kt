@@ -10,6 +10,10 @@ import com.glassplayer.tv.hub.data.WatchlistItem
 import com.glassplayer.tv.hub.home.DeckInput
 import com.glassplayer.tv.hub.home.HomeInputs
 import com.glassplayer.tv.hub.home.HomeRowBuilder
+import com.glassplayer.tv.hub.home.ARABIC_PICKS_DECK
+import com.glassplayer.tv.hub.home.newEpisodeMetas
+import com.glassplayer.tv.hub.home.parseTitleKey
+import com.glassplayer.tv.hub.home.seedRecsFromDecks
 import com.glassplayer.tv.hub.home.titleKey
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
@@ -47,12 +51,18 @@ internal fun buildHomeInputs(
     watchlist: List<WatchlistItem>,
     watchedKeys: Set<String>,
     hiddenKeys: Set<String>,
-    profile: UserProfile
+    profile: UserProfile,
+    newEpisodeBadges: Map<Int, String> = emptyMap()
 ): HomeInputs {
     val decks = home.spatialDeckItems
     val catalog: List<MediaItemMeta> = home.trendingMovies + home.trendingShows + decks.values.flatten() + home.providerPicks
     val known = HashMap<String, MediaItemMeta>(catalog.size * 2)
     catalog.forEach { known.putIfAbsent(titleKey(it.mediaType, it.tmdbId), it) }
+    fun seedTitle(seed: String): String? = known[seed]?.title
+        ?: parseTitleKey(seed)?.let { (type, id) ->
+            home.continueWatching.firstOrNull { it.tmdbId == id && it.mediaType.equals(type, true) }?.title
+                ?: watchlist.firstOrNull { it.tmdbId == id && it.mediaType.equals(type, true) }?.title
+        }
     val historyKeys = HashSet<String>(watchedKeys).apply {
         home.continueWatching.forEach { add(titleKey(it.mediaType, it.tmdbId)) }
     }
@@ -63,6 +73,9 @@ internal fun buildHomeInputs(
     return HomeInputs(
         profile = profile,
         continueWatching = home.continueWatching,
+        newEpisodes = newEpisodeMetas(newEpisodeBadges, home.continueWatching, watchlist, known),
+        becauseYouWatched = seedRecsFromDecks(decks, ::seedTitle),
+        arabicPicks = decks[ARABIC_PICKS_DECK].orEmpty(),
         watchlist = watchlist,
         trendingMovies = home.trendingMovies,
         trendingShows = home.trendingShows,
@@ -76,8 +89,11 @@ internal fun buildHomeInputs(
 
 /** Home state with [HubHomeUiState.homeRows] filled by the one builder. Rebuilds only when its inputs change. */
 internal fun HubViewModel.homeStateWithRows(): Flow<HubHomeUiState> {
-    val rows = combine(_homeState, _watchlist, _watchedKeys, _hiddenKeys, _activeProfile) { h, wl, w, hid, p ->
+    val base = combine(_homeState, _watchlist, _watchedKeys, _hiddenKeys, _activeProfile) { h, wl, w, hid, p ->
         buildHomeInputs(h, wl, w, hid, p)
+    }
+    val rows = combine(base, _newEpisodeBadges) { b, badges ->
+        b.copy(newEpisodes = newEpisodeMetas(badges, b.continueWatching, b.watchlist, b.knownMeta))
     }.distinctUntilChanged().map { HomeRowBuilder.build(it, System.currentTimeMillis()) }.distinctUntilChanged()
     return combine(_homeState, rows) { h, r -> h.copy(homeRows = r) }
 }
@@ -88,7 +104,7 @@ internal fun HubViewModel.collectHomeStateWithRows(): State<HubHomeUiState> {
     // Synchronous first frame: rows must exist before the spatial stage picks its initial deck.
     val initial = remember(this) {
         val h = _homeState.value
-        val inputs = buildHomeInputs(h, _watchlist.value, _watchedKeys.value, _hiddenKeys.value, _activeProfile.value)
+        val inputs = buildHomeInputs(h, _watchlist.value, _watchedKeys.value, _hiddenKeys.value, _activeProfile.value, _newEpisodeBadges.value)
         h.copy(homeRows = HomeRowBuilder.build(inputs, System.currentTimeMillis()))
     }
     return flow.collectAsState(initial = initial)
@@ -100,9 +116,11 @@ internal fun homeDeckKeysToPreload(inputs: HomeInputs): List<String> =
 
 /** Fetches the decks the builder needs, one at a time (loadSpatialDeck keeps a single in-flight job). */
 internal fun HubViewModel.preloadHomeDecks(gen: Long) {
+    loadHomeExtras(gen)
     scope.launch {
         val inputs = buildHomeInputs(_homeState.value, _watchlist.value, _watchedKeys.value, _hiddenKeys.value, _activeProfile.value)
-        for (key in homeDeckKeysToPreload(inputs)) {
+        // "for_you" first: its per-seed recommendations feed the Because-you-watched rows (no extra calls).
+        for (key in listOf("for_you") + homeDeckKeysToPreload(inputs)) {
             if (profileGeneration.get() != gen) return@launch
             if (!_homeState.value.spatialDeckItems[key].isNullOrEmpty()) continue
             loadSpatialDeck(key)

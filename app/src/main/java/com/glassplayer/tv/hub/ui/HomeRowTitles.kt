@@ -14,6 +14,17 @@ internal fun spatialDeckFor(row: HomeRow): SpatialDeckKind? = when (row.kind) {
     else -> SpatialDeckKind.entries.firstOrNull { it.deckKey == row.deckKey }
 }
 
+private val BYW_SLOTS = listOf(SpatialDeckKind.BYW_1, SpatialDeckKind.BYW_2, SpatialDeckKind.BYW_3, SpatialDeckKind.BYW_4)
+
+/** Builder rows keyed by spatial deck; the dynamic Because-you-watched rows take the BYW slots in order. */
+internal fun spatialRowsByDeck(rows: List<HomeRow>): Map<SpatialDeckKind, HomeRow> {
+    var byw = 0
+    return rows.mapNotNull { r ->
+        val deck = if (r.kind == HomeRowKind.BECAUSE_YOU_WATCHED) BYW_SLOTS.getOrNull(byw++) else spatialDeckFor(r)
+        deck?.let { it to r }
+    }.toMap()
+}
+
 /** Localised row title shared by both home layouts (strings.xml; dynamic parts come from [HomeRow.label]). */
 @Composable
 internal fun homeRowTitle(row: HomeRow, kids: Boolean): String = when (row.kind) {

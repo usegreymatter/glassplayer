@@ -13,7 +13,7 @@ class HomeRowsAssemblyTest {
     private val kid = UserProfile(id = "k", name = "Kid", isKids = true)
 
     private fun movie(id: Int, vararg genres: String, cert: String? = null) =
-        MediaItemMeta(tmdbId = id, mediaType = "movie", title = "M$id", genres = genres.toList(), certification = cert)
+        MediaItemMeta(tmdbId = id, mediaType = "movie", title = "M$id", posterPath = "/p.jpg", genres = genres.toList(), certification = cert)
 
     @Test
     fun resetForViewer_dropsEveryCatalogCacheOfThePreviousViewer() {
