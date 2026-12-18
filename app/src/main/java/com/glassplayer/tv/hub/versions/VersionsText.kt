@@ -22,7 +22,8 @@ object VersionsText {
         if (items.isEmpty()) return ""
         val ready = items.count { it.availability == Availability.READY }
         val n = items.size
-        val total = t(lang, if (n == 1) "1 version" else "$n versions", if (n == 1) "نسخة واحدة" else "${ltr("$n")} نسخ")
+        // Arabic counted nouns change form (1, 2, 3-10, 11+): reuse the one plural rule.
+        val total = t(lang, if (n == 1) "1 version" else "$n versions", VersionLabels.copiesLabel(n, LabelLang.AR))
         if (ready == 0) return total
         return total + " · " + t(lang, "$ready ready to play", "${ltr("$ready")} جاهزة للتشغيل")
     }
@@ -30,6 +31,17 @@ object VersionsText {
     fun seeAllLabel(n: Int, lang: LabelLang) = t(lang, "See all versions ($n)", "عرض كل النسخ (${ltr("$n")})")
 
     fun backToSimpleLabel(lang: LabelLang) = t(lang, "Simple view", "العرض المبسّط")
+
+    /** Points toward "more" (the reading direction's end) and back toward its start: mirrored for Arabic. */
+    fun forwardChevron(lang: LabelLang) = if (lang == LabelLang.AR) "‹" else "›"
+
+    fun backChevron(lang: LabelLang) = if (lang == LabelLang.AR) "›" else "‹"
+
+    /** Header of the in-player Switch Version sheet. */
+    fun switchVersionTitle(lang: LabelLang) = t(lang, "Switch Version", "تبديل النسخة")
+
+    fun switchVersionSubtitle(lang: LabelLang) =
+        t(lang, "Pick a faster, sharper, or more reliable stream", "اختر نسخة أسرع أو أوضح أو أكثر استقرارًا")
 
     fun detailsLabel(open: Boolean, lang: LabelLang) =
         if (open) t(lang, "Hide details", "إخفاء التفاصيل") else t(lang, "Details", "التفاصيل")
@@ -90,14 +102,11 @@ object VersionsChips {
 
     private val SORT_ORDER = VersionSort.entries
 
-    private fun sizeLabel(b: SizeBucket, lang: LabelLang): String {
-        val en = when (b) {
-            SizeBucket.UNDER_10 -> "Under 10 GB"
-            SizeBucket.FROM_10_TO_30 -> "10–30 GB"
-            SizeBucket.FROM_30_TO_60 -> "30–60 GB"
-            SizeBucket.OVER_60 -> "Over 60 GB"
-        }
-        return if (lang == LabelLang.AR) ltr(en) else en
+    internal fun sizeLabel(b: SizeBucket, lang: LabelLang): String = when (b) {
+        SizeBucket.UNDER_10 -> t(lang, "Under 10 GB", "أقل من ${ltr("10")} جيجابايت")
+        SizeBucket.FROM_10_TO_30 -> t(lang, "10–30 GB", "${ltr("10–30")} جيجابايت")
+        SizeBucket.FROM_30_TO_60 -> t(lang, "30–60 GB", "${ltr("30–60")} جيجابايت")
+        SizeBucket.OVER_60 -> t(lang, "Over 60 GB", "أكثر من ${ltr("60")} جيجابايت")
     }
 
     private fun hdrChipLabel(h: HdrType, lang: LabelLang): String = when (h) {

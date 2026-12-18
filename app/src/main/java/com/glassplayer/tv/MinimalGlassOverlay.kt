@@ -70,6 +70,7 @@ import com.glassplayer.tv.hub.ui.HubSafeArea
 import com.glassplayer.tv.hub.ui.HubType
 import com.glassplayer.tv.hub.ui.isDedicatedVoiceHardwareKeyCode
 import com.glassplayer.tv.hub.ui.isVoiceShortcutKeyCode
+import com.glassplayer.tv.hub.versions.SourcesSheetKeyPolicy
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -460,9 +461,7 @@ fun MinimalGlassOverlay(
     }
 
     LaunchedEffect(hudVisible, activeSheet, voiceOverlayVisible, tapSyncCue != null) {
-        if (!voiceOverlayVisible) {
-            runCatching { focusRequester.requestFocus() }
-        }
+        if (SourcesSheetKeyPolicy.overlayReclaimsFocus(voiceOverlayVisible, activeSheet == ActiveSheet.SOURCES)) runCatching { focusRequester.requestFocus() }
     }
 
     LaunchedEffect(chaptersPillVisible) {
@@ -1105,6 +1104,7 @@ fun MinimalGlassOverlay(
             .focusable()
             .onPreviewKeyEvent { keyEvent ->
                 if (voiceOverlayVisible) return@onPreviewKeyEvent false
+                if (SourcesSheetKeyPolicy.passesToSheet(activeSheet == ActiveSheet.SOURCES, keyEvent.nativeKeyEvent.keyCode)) { lastInputAt = SystemClock.elapsedRealtime(); return@onPreviewKeyEvent false }
 
                 // Commit progressive hold-to-scrub & handle quick-tap fast-forward on ACTION_UP
                 if (keyEvent.type == KeyEventType.KeyUp) {

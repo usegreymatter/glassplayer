@@ -12,6 +12,7 @@ import com.glassplayer.tv.hub.data.*
 import com.glassplayer.tv.hub.voice.ActiveMovieContext
 import com.glassplayer.tv.hub.voice.MediaKind
 import com.glassplayer.tv.hub.voice.SceneJumpResolver
+import com.glassplayer.tv.hub.versions.SwitchableMapping
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
@@ -983,7 +984,7 @@ fun HubViewModel.switchPlaybackSource(
     statusToastOverride: String? = null
 ) {
     val currentSession = (_currentRoute.value as? HubRoute.Player)?.session ?: return
-    val targetRanked = currentSession.rankedCandidates.firstOrNull { rankedSourceId(it) == source.id }
+    val targetRanked = SwitchableMapping.rankedForSwitch(currentSession.rankedCandidates, source)
     if (targetRanked == null) {
         showToast("Selected source is no longer available")
         return
@@ -1033,6 +1034,7 @@ fun HubViewModel.switchPlaybackSource(
                 startPosMs = livePositionMs,
                 resumeFraction = com.glassplayer.tv.resumeFractionForReplacement(currentSession.resumeFraction, livePositionMs),
                 activeSourceId = source.id,
+                rankedCandidates = SwitchableMapping.withCandidate(currentSession.rankedCandidates, targetRanked),
                 resolvedProvider = resolved.providerName,
                 initialPlaybackSpeed = liveHandoff?.playbackSpeed ?: currentSession.initialPlaybackSpeed,
                 initialSubDelaySec = liveHandoff?.subDelaySec ?: currentSession.initialSubDelaySec,
@@ -1732,7 +1734,7 @@ internal suspend fun HubViewModel.resolveAndLaunch(
 
     _currentAvailableStreams.value = allRankedForSwitching.map { it.stream }
     val topRanked = allRankedForSwitching.take(10)
-    val switchableSources = topRanked.map { it.toSwitchableSource(tvSupportsDv) }
+    val switchableSources = SwitchableMapping.fromRankedList(allRankedForSwitching, meta.runtimeMin)
     val activeSourceId = rankedSourceId(resolved.rankedStream)
     placeholderAutoSkipCount = 0
     placeholderSkipStartNs = 0L
@@ -2098,30 +2100,8 @@ internal fun rankedSourceId(ranked: RankedStream): String {
     return "$primary:${s.fileIdx ?: -1}:${s.source}"
 }
 
-internal fun RankedStream.toSwitchableSource(tvSupportsDv: Boolean): SwitchableSource {
-    val s = stream
-    if (s.source == LOCAL_CACHE_SOURCE_LABEL) {
-        return SwitchableSource(
-            id = rankedSourceId(this),
-            label = LOCAL_CACHE_SOURCE_LABEL,
-            qualityBadge = "LAN",
-            sizeBadge = "",
-            audioBadge = ""
-        )
-    }
-    val (headline, secondary) = StreamRanker.formatStreamHeadline(this, tvSupportsDv)
-    val quality = listOfNotNull(
-        s.resolution?.uppercase(),
-        s.hdrTag?.takeIf { it.isNotBlank() }
-    ).joinToString(" ").ifBlank { badges.firstOrNull() ?: "HD" }
-    return SwitchableSource(
-        id = rankedSourceId(this),
-        label = headline.ifBlank { secondary.ifBlank { s.title.replace("\n", " · ") } },
-        qualityBadge = quality,
-        sizeBadge = formatFileSize(s.sizeBytes),
-        audioBadge = s.audioTag.orEmpty()
-    )
-}
+@Suppress("UNUSED_PARAMETER")
+internal fun RankedStream.toSwitchableSource(tvSupportsDv: Boolean): SwitchableSource = SwitchableMapping.fromRanked(this)
 
 
 /**

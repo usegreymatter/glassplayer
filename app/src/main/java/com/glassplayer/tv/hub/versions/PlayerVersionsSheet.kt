@@ -4,9 +4,7 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.focus.FocusRequester
 import com.glassplayer.tv.SwitchableSource
 
 /** Pure: the source a picked version maps back to, or null when it is the one already playing. */
@@ -18,7 +16,9 @@ internal fun sourceToSwitch(
 
 /**
  * The in-player "Switch Version" list: the SAME [VersionsPanel] the Detail page uses (same rows, chips, labels,
- * availability). Picking a row still hands the original [SwitchableSource] plus the current position to the host.
+ * availability, per-profile remembered view that defaults to Simple). Picking a row still hands the original
+ * [SwitchableSource] plus the current position to the host. There is no "Order" here (nothing to order from inside
+ * a player), so the panel hides it rather than offering a button that does nothing.
  */
 @Composable
 fun PlayerVersionsList(
@@ -35,22 +35,16 @@ fun PlayerVersionsList(
             .distinctBy { it.id }
     }
     val listState = rememberLazyListState()
-    val entry = remember { FocusRequester() }
     val panel = rememberVersionsPanel(
         items = items, env = env, style = VersionsStyle.glass(), listState = listState,
-        playingId = activeSourceId, entryFocus = entry,
+        playingId = activeSourceId, allowOrder = false,
         onPlay = { v ->
             sourceToSwitch(sources, v.id, activeSourceId)?.let { onSwitchSource?.invoke(it, positionMs()) }
             onDone()
-        },
-        onOrder = { onDone() }
+        }
     )
     LaunchedEffect(items.isNotEmpty()) {
-        if (items.isEmpty()) return@LaunchedEffect
-        repeat(4) {
-            withFrameNanos { }
-            if (runCatching { entry.requestFocus(); true }.getOrDefault(false)) return@LaunchedEffect
-        }
+        if (items.isNotEmpty()) panel.focusEntry()
     }
     VersionsPanelList(panel, listState, modifier)
 }

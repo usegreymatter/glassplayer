@@ -47,7 +47,8 @@ object VersionMapper {
 
     /** (family, hasHdr10Base). A hybrid DV release carries an HDR10 base layer a non-DV HDR TV can show. */
     fun hdrOf(hdrTag: String?, text: String): Pair<HdrType, Boolean> {
-        val titleHasHdr10 = HDR10_REGEX.containsMatchIn(text)
+        // "DV.HDR10+" is a hybrid too: HDR10+ carries an HDR10 base, so it must not read as DV-without-fallback (purple/green).
+        val titleHasHdr10 = HDR10_REGEX.containsMatchIn(text) || isHdr10PlusText(text)
         when (hdrTag?.trim()?.uppercase()) {
             "HDR10+" -> return HdrType.HDR10_PLUS to true
             "HDR+DV", "HDR10+DV", "DV+HDR" -> return HdrType.DV to true
@@ -158,6 +159,12 @@ object VersionMapper {
         runtimeMin: Int? = null,
         preferArabic: Boolean = false
     ): VersionItem {
+        val real = src.stream
+        if (real != null) {
+            // Same inputs and same code path as the Detail page, so a copy reads identically in both places.
+            val availability = if (src.isLocal) Availability.READY else AvailabilityResolver.resolve(real)
+            return build(src.id, real, availability, src.rankScore, src.isCam, caps, src.runtimeMin ?: runtimeMin, preferArabic)
+        }
         val parts = src.qualityBadge.trim().split(Regex("\\s+"), limit = 2)
         val synthetic = ScraperStream(
             infoHash = "",

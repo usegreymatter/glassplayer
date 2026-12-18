@@ -8,13 +8,12 @@ import androidx.compose.ui.Modifier
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEvent
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
@@ -22,17 +21,29 @@ import androidx.compose.ui.input.key.type
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
+import com.glassplayer.tv.hub.data.ProfileStore
 import com.glassplayer.tv.hub.data.TvProfile
 import com.glassplayer.tv.hub.data.UserProfile
-import com.glassplayer.tv.hub.data.ProfileStore
+import com.glassplayer.tv.hub.focus.FocusMemory
+import com.glassplayer.tv.hub.focus.SafeFocus
+import com.glassplayer.tv.hub.focus.SafeFocusTarget
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
-import androidx.compose.runtime.withFrameNanos
 
-/** Which profile's remembered filters/sort/view the panel loads; bound once by the hub view model. */
+/**
+ * Which profile's remembered filters/sort/view the panel loads. HubViewModel binds its active-profile flow once at
+ * construction; the panel reads it reactively so a profile switch loads that profile's own store.
+ *
+ * Root cause of the shared "default" store: this was never bound, so [activeId] always answered the default profile.
+ */
 object VersionProfileScope {
+    private val UNBOUND = MutableStateFlow(UserProfile(id = ProfileStore.DEFAULT_PROFILE_ID, name = ""))
+
     @Volatile
     private var source: StateFlow<UserProfile>? = null
 
@@ -40,7 +51,15 @@ object VersionProfileScope {
         source = activeProfile
     }
 
+    internal fun unbind() {
+        source = null
+    }
+
     fun activeId(): String = source?.value?.id ?: ProfileStore.DEFAULT_PROFILE_ID
+
+    /** The active profile id, observed: recomposes the host when the viewer switches profile. */
+    @Composable
+    fun rememberActiveId(): String = (source ?: UNBOUND).collectAsState().value.id
 }
 
 /** Everything the panel remembers between recompositions: view mode, filters, open groups/details, focus bookkeeping. */
@@ -59,9 +78,13 @@ class VersionsPanelState internal constructor(
     var detailsOpen by mutableStateOf<Set<String>>(emptySet())
         private set
 
-    internal val requesters = HashMap<String, FocusRequester>()
-    internal var lastFocusedKey: String? = null
-    internal var hasFocus = false
+    internal val targets = HashMap<String, SafeFocusTarget>()
+    internal val memory = FocusMemory()
+    /** Focus keys mounted for the rows/chips of the latest composition (written during composition, read on focus loss). */
+    @Volatile
+    internal var live: Set<String> = emptySet()
+    internal var prevRows: List<VersionsRow> = emptyList()
+    internal var prevChipKeys: List<String> = emptyList()
     internal var lastOffset: Int? = null
 
     fun changeMode(next: VersionsViewMode) {
@@ -100,23 +123,22 @@ class VersionsPanel internal constructor(
     private val stickyPx: Int,
     private val hostStartIndex: Int,
     private val entryKey: String?,
-    private val entryFocus: FocusRequester?,
     val playingId: String?,
+    val layoutDirection: LayoutDirection,
+    /** False where "Order" has no real action (the in-player sheet): the button is hidden, never a silent no-op. */
+    val allowOrder: Boolean,
     val onPlay: (VersionItem) -> Unit,
     val onOrder: (VersionItem) -> Unit
 ) {
     val mode: VersionsViewMode get() = state.mode
 
-    internal fun requesterFor(key: String): FocusRequester =
-        if (entryFocus != null && key == entryKey) entryFocus else state.requesters.getOrPut(key) { FocusRequester() }
+    internal fun canOrder(item: VersionItem): Boolean = allowOrder && AvailabilityResolver.canOrder(item)
+
+    /** One stable target per key: a target shared between rows would be left "detached" when it moved. */
+    internal fun targetFor(key: String): SafeFocusTarget = state.targets.getOrPut(key) { SafeFocusTarget() }
 
     internal fun onFocusChanged(key: String, focused: Boolean) {
-        if (focused) {
-            state.lastFocusedKey = key
-            state.hasFocus = true
-        } else if (state.lastFocusedKey == key) {
-            state.hasFocus = false
-        }
+        if (focused) state.memory.onFocused(key) else state.memory.onFocusLost(key, state.live)
     }
 
     private fun hostOffset(): Int {
@@ -134,26 +156,26 @@ class VersionsPanel internal constructor(
     private fun pageSize(): Int = (listState.layoutInfo.visibleItemsInfo.size - 1).coerceAtLeast(1)
 
     /** Scrolls the row into the list if it is not composed yet, then moves focus to it (or to the chip). */
-    suspend fun focusKey(key: String) {
+    suspend fun focusKey(key: String): Boolean {
         val target = if (key == VersionsRow.KEY_CHIPS) VersionsRow.FIRST_CHIP_KEY else key
         val rowKey = if (target.startsWith(VersionsRow.CHIP_PREFIX)) VersionsRow.KEY_CHIPS else target
         val idx = rows.indexOfFirst { it.key == rowKey }
-        if (idx < 0) return
+        if (idx < 0) return false
         val listKey = LIST_KEY_PREFIX + rowKey
         if (listState.layoutInfo.visibleItemsInfo.none { it.key == listKey }) {
             listState.scrollToItem(hostOffset() + idx, -stickyPx)
         }
-        repeat(FOCUS_ATTEMPTS) {
-            withFrameNanos { }
-            if (runCatching { requesterFor(target).requestFocus(); true }.getOrDefault(false)) return
-        }
+        return SafeFocus.requestWhenAttached(targetFor(target), FOCUS_ATTEMPTS)
     }
 
     fun launchFocus(key: String) {
         scope.launch { focusKey(key) }
     }
 
-    /** DOWN / LEFT / paging keys on a row; true when consumed. Pure index math lives in [VersionsNav]. */
+    /** Waits for the entry row (the playing copy / first pick) to be placed, then focuses it. */
+    suspend fun focusEntry(): Boolean = entryKey?.let { focusKey(it) } ?: false
+
+    /** DOWN / start-side / paging keys on a row; true when consumed. Pure index math lives in [VersionsNav]/[rowKeyAction]. */
     internal fun onRowKey(ev: KeyEvent, key: String): Boolean {
         if (ev.type != KeyEventType.KeyDown) return false
         val index = rows.indexOfFirst { it.key == key }
@@ -165,17 +187,16 @@ class VersionsPanel internal constructor(
                 return true
             }
         }
-        val target = when (ev.key) {
-            Key.DirectionLeft -> VersionsNav.leftTarget(rows, index)
-            Key.DirectionDown -> VersionsNav.downTarget(rows, index)
-            else -> null
+        val header = VersionsNav.leftTarget(rows, index)
+        val next = VersionsNav.downTarget(rows, index)
+        val target = when (rowKeyAction(ev.key, layoutDirection, header != null, next != null)) {
+            RowKeyAction.TO_GROUP_HEADER -> header
+            RowKeyAction.TO_NEXT_HEADER -> next
+            RowKeyAction.PASS -> null
         } ?: return false
         launchFocus(rows[target].key)
         return true
     }
-
-    internal fun chipFocusKeys(): Set<String> = chips.mapTo(HashSet()) { VersionsRow.CHIP_PREFIX + it.key } +
-        (VersionsRow.CHIP_PREFIX + "simple")
 
     companion object {
         const val LIST_KEY_PREFIX = "vp:"
@@ -193,31 +214,38 @@ fun rememberVersionsPanel(
     resetKey: Any? = null,
     playingId: String? = null,
     hostStartIndex: Int = 0,
-    entryFocus: FocusRequester? = null,
+    allowOrder: Boolean = true,
     onPlay: (VersionItem) -> Unit,
-    onOrder: (VersionItem) -> Unit
+    onOrder: (VersionItem) -> Unit = {}
 ): VersionsPanel {
     val context = LocalContext.current
     val store = remember(context) { VersionFilterStore(context) }
-    val profileId = VersionProfileScope.activeId()
+    val profileId = VersionProfileScope.rememberActiveId()
     val state = remember(profileId, resetKey) { VersionsPanelState(store, profileId, env.caps) }
     val picks = remember(items) { VersionPicker.pick(items) }
     val rows = remember(items, picks, state.mode, state.filters, state.expanded) {
         VersionsRows.build(items, picks, state.mode, state.filters, state.expanded)
     }
     val chips = remember(state.filters, env) { VersionsChips.build(state.filters, env.caps, env.lang) }
+    val chipKeys = VersionsFocusPlan.chipFocusKeys(chips)
+    state.live = VersionsFocusPlan.liveKeys(rows, chipKeys)
     val scope = rememberCoroutineScope()
     val stickyPx = with(LocalDensity.current) { STICKY_CHIPS_HEIGHT_DP.dp.roundToPx() }
     val entryKey = remember(rows, playingId) { VersionsNav.initialKey(rows, playingId) }
     val panel = VersionsPanel(
         items, env, style, state, rows, chips, listState, scope, stickyPx, hostStartIndex,
-        entryKey, entryFocus, playingId, onPlay, onOrder
+        entryKey, playingId, LocalLayoutDirection.current, allowOrder, onPlay, onOrder
     )
-    // Focus is never lost when filtering / switching view: if the focused row vanished, land on the chips or first row.
+    // Focus is never lost when filtering / switching view: when the remembered key unmounts, land on its named fallback.
     LaunchedEffect(rows, chips) {
-        if (!state.hasFocus) return@LaunchedEffect
-        val target = VersionsNav.restoreKey(state.lastFocusedKey, rows, panel.chipFocusKeys())
-        if (target != null && target != state.lastFocusedKey) panel.focusKey(target)
+        val oldRows = state.prevRows
+        val oldChips = state.prevChipKeys
+        state.prevRows = rows
+        state.prevChipKeys = chipKeys
+        val target = state.memory.restoreTarget(state.live) { last ->
+            VersionsFocusPlan.resolve(last, oldRows, oldChips, rows, chipKeys)
+        }
+        if (target != null) panel.focusKey(target)
     }
     return panel
 }

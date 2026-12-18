@@ -16,13 +16,13 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.glassplayer.tv.SwitchableSource
 import com.glassplayer.tv.hub.data.DisplayCaps
 import com.glassplayer.tv.hub.data.ScraperStream
 import com.glassplayer.tv.hub.data.StreamRanker
 import com.glassplayer.tv.hub.versions.DeviceInfo
 import com.glassplayer.tv.hub.versions.LabelLang
 import com.glassplayer.tv.hub.versions.PlayerVersionsList
+import com.glassplayer.tv.hub.versions.SwitchableMapping
 import com.glassplayer.tv.hub.versions.VersionDisplayCaps
 import com.glassplayer.tv.hub.versions.VersionMapper
 import com.glassplayer.tv.hub.versions.VersionsEnv
@@ -40,7 +40,10 @@ class VersionsFixtureActivity : ComponentActivity() {
             val streams = remember { fixture() }
             Column(Modifier.fillMaxSize().background(Color(0xFF0D1119)).padding(32.dp)) {
                 if (player) {
-                    val sources = remember(streams) { streams.map(::toSource) }
+                    val sources = remember(streams) {
+                        val caps = DisplayCaps(1920, 1080, supportsHdr10 = false, supportsDv = false, supportsHlg = false)
+                        SwitchableMapping.fromRankedList(StreamRanker.rank(streams, caps = caps))
+                    }
                     PlayerVersionsList(
                         sources = sources, activeSourceId = sources.first().id, positionMs = { 0L },
                         onSwitchSource = { _, _ -> }, onDone = {}, modifier = Modifier.fillMaxWidth()
@@ -62,14 +65,6 @@ class VersionsFixtureActivity : ComponentActivity() {
             }
         }
     }
-
-    private fun toSource(s: ScraperStream) = SwitchableSource(
-        id = s.infoHash,
-        label = s.title,
-        qualityBadge = listOfNotNull(s.resolution, s.hdrTag).joinToString(" "),
-        sizeBadge = "%.1f GB".format((s.sizeBytes ?: 0L) / GB.toDouble()),
-        audioBadge = s.audioTag.orEmpty()
-    )
 
     private companion object {
         const val GB = 1024L * 1024L * 1024L

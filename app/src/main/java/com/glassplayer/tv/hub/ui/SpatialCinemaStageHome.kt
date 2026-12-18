@@ -47,6 +47,7 @@ import com.glassplayer.tv.hub.data.SetupReadiness
 import com.glassplayer.tv.hub.data.UserProfile
 import com.glassplayer.tv.hub.data.WatchProgressEntry
 import com.glassplayer.tv.hub.data.WatchlistItem
+import com.glassplayer.tv.hub.focus.SafeFocus
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.StateFlow
 import java.util.Locale
@@ -168,6 +169,7 @@ internal fun BoxScope.SpatialCinemaStageHome(
     val resolvedActiveDeck = availableDecks.firstOrNull { it == activeDeck } ?: availableDecks.firstOrNull()
     var entryDeckKey by remember { mutableStateOf(resolvedActiveDeck?.deckKey) }
     val activeDeckTabFocus = remember { FocusRequester() }
+    val rowsAnchor = remember { FocusRequester() }
     var focusRowsNonce by remember { mutableIntStateOf(0) }
     var focusedContinueWatchingMeta by remember { mutableStateOf<MediaItemMeta?>(null) }
     val latestOnWarmHomeItem by rememberUpdatedState(onWarmHomeItem)
@@ -212,7 +214,7 @@ internal fun BoxScope.SpatialCinemaStageHome(
     LaunchedEffect(availableDecks.isEmpty()) {
         if (availableDecks.isEmpty()) {
             delay(40)
-            runCatching { topNavFocus.requestFocus() }
+            SafeFocus.requestWhenAttached(topNavFocus)
         }
     }
     // Hero follows a lazy row as soon as its first page lands.
@@ -293,7 +295,7 @@ internal fun BoxScope.SpatialCinemaStageHome(
         profileLabel = profileLabel,
         isKidsProfile = activeProfile?.isKids == true,
         searchFocusRequester = topNavFocus,
-        downFocusRequester = if (availableDecks.isNotEmpty()) activeDeckTabFocus else FocusRequester.Default,
+        downFocusRequester = capsuleDownTarget(availableDecks.size, rowsAnchor, FocusRequester.Default),
         onSearch = onNavigateSearch,
         onVoice = onVoiceClick,
         onSurpriseMe = onSurpriseMe,
@@ -341,6 +343,7 @@ internal fun BoxScope.SpatialCinemaStageHome(
                 entryDeckKey = entryDeckKey,
                 focusNonce = focusRowsNonce,
                 entryFocus = activeDeckTabFocus,
+                rowsAnchor = rowsAnchor,
                 topNavFocus = topNavFocus,
                 onFocusHero = onFocusHero,
                 onOpenDetails = onOpenDetails,

@@ -52,6 +52,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.glassplayer.tv.hub.versions.PlayerVersionsList
+import com.glassplayer.tv.hub.versions.VersionsText
+import com.glassplayer.tv.hub.versions.rememberVersionsEnv
 import coil3.compose.AsyncImage
 import coil3.request.CachePolicy
 import coil3.request.ImageRequest
@@ -1229,10 +1231,11 @@ private fun SourcesSheetContent(
     onBumpHud: () -> Unit,
     onCloseSheet: (() -> Unit)? = null
 ) {
+    val lang = rememberVersionsEnv().lang
     Column {
         GlassSheetHeader(
-            title = "Switch Version",
-            subtitle = "Pick a faster, sharper, or more reliable stream",
+            title = VersionsText.switchVersionTitle(lang),
+            subtitle = VersionsText.switchVersionSubtitle(lang),
             onClose = onCloseSheet
         )
         Spacer(modifier = Modifier.height(14.dp))

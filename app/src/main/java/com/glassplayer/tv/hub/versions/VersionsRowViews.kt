@@ -27,7 +27,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
@@ -36,6 +35,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.glassplayer.tv.hub.focus.safeFocusTarget
 import com.glassplayer.tv.hub.ui.HubThemePalette
 import com.glassplayer.tv.hub.ui.HubTokens
 
@@ -128,7 +128,7 @@ private fun FocusBox(
             .clip(shape)
             .background(if (focused) st.focusFill else if (selected) st.selectedFill else st.rowFill)
             .border(if (focused) 2.dp else 1.dp, if (focused) st.focusFill else st.border, shape)
-            .focusRequester(panel.requesterFor(key))
+            .safeFocusTarget(panel.targetFor(key))
             .onFocusChanged {
                 focused = it.isFocused
                 panel.onFocusChanged(key, it.isFocused)
@@ -204,7 +204,7 @@ private fun PickCard(row: VersionsRow.Pick, panel: VersionsPanel) {
             )
         }
     }
-    if (AvailabilityResolver.canOrder(item)) {
+    if (panel.canOrder(item)) {
         Row(Modifier.padding(start = 6.dp, bottom = 2.dp)) {
             SideAction(panel, VersionsText.orderLabel(env.lang), accent = true) { panel.onOrder(item) }
         }
@@ -219,7 +219,7 @@ private fun SeeAllRow(row: VersionsRow.SeeAll, panel: VersionsPanel) {
         onClick = { panel.state.changeMode(VersionsViewMode.FULL) }
     ) { focused ->
         Text(
-            text = VersionsText.seeAllLabel(row.total, panel.env.lang) + "  ›",
+            text = VersionsText.seeAllLabel(row.total, panel.env.lang) + "  " + VersionsText.forwardChevron(panel.env.lang),
             color = if (focused) st.focusText else st.textPrimary,
             fontSize = 14.sp, fontWeight = FontWeight.SemiBold, maxLines = 1,
             modifier = Modifier.padding(horizontal = 14.dp, vertical = 11.dp)
@@ -290,7 +290,7 @@ private fun EntryRow(row: VersionsRow.Entry, panel: VersionsPanel) {
             }
         }
         SideAction(panel, VersionsText.detailsLabel(open, env.lang), accent = false) { panel.state.toggleDetails(item.id) }
-        if (AvailabilityResolver.canOrder(item)) {
+        if (panel.canOrder(item)) {
             SideAction(panel, VersionsText.orderLabel(env.lang), accent = true) { panel.onOrder(item) }
         }
     }
@@ -305,7 +305,7 @@ internal fun VersionsChipStrip(panel: VersionsPanel) {
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp)
     ) {
-        Chip(panel, "simple", "‹ " + VersionsText.backToSimpleLabel(panel.env.lang), false) { panel.state.changeMode(VersionsViewMode.SIMPLE) }
+        Chip(panel, "simple", VersionsText.backChevron(panel.env.lang) + " " + VersionsText.backToSimpleLabel(panel.env.lang), false) { panel.state.changeMode(VersionsViewMode.SIMPLE) }
         panel.chips.forEach { c -> Chip(panel, c.key, c.label, c.selected) { panel.state.toggleChip(c.key) } }
     }
 }
@@ -326,7 +326,7 @@ private fun Chip(panel: VersionsPanel, key: String, label: String, selected: Boo
             .clip(shape)
             .background(if (focused) st.focusFill else if (selected) st.chipOnFill else st.rowFill)
             .border(if (focused) 2.dp else 1.dp, if (focused) st.focusFill else st.border, shape)
-            .focusRequester(panel.requesterFor(focusKey))
+            .safeFocusTarget(panel.targetFor(focusKey))
             .onFocusChanged {
                 focused = it.isFocused
                 panel.onFocusChanged(focusKey, it.isFocused)

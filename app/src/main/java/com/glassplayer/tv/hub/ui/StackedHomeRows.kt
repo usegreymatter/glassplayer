@@ -5,6 +5,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.focusGroup
+import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -29,11 +30,13 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.ExperimentalComposeUiApi
@@ -56,6 +59,7 @@ import com.glassplayer.tv.R
 import com.glassplayer.tv.hub.data.MediaItemMeta
 import com.glassplayer.tv.hub.data.WatchProgressEntry
 import com.glassplayer.tv.hub.data.tmdbImageUrl
+import com.glassplayer.tv.hub.focus.SafeFocus
 import com.glassplayer.tv.hub.home.HomeRow
 import kotlinx.coroutines.delay
 import java.util.Locale
@@ -150,6 +154,7 @@ private val POSTER_W = 112.dp
 private val POSTER_H = 168.dp
 private val LANDSCAPE_W = 190.dp
 private val LANDSCAPE_H = 107.dp
+private const val SKELETON_SLOTS = 6
 
 /**
  * Vertically stacked D2 rows (title + horizontal strip) like Netflix / Apple TV / Google TV. Host gives it a fixed
@@ -168,6 +173,7 @@ internal fun StackedHomeRows(
     entryDeckKey: String?,
     focusNonce: Int,
     entryFocus: FocusRequester,
+    rowsAnchor: FocusRequester,
     topNavFocus: FocusRequester,
     onFocusHero: (MediaItemMeta) -> Unit,
     onOpenDetails: (MediaItemMeta) -> Unit,
@@ -195,12 +201,39 @@ internal fun StackedHomeRows(
         if (decks.isEmpty()) return@LaunchedEffect
         runCatching { listState.scrollToItem(entryIdx) }
         delay(40)
-        runCatching { entryFocus.requestFocus() }
+        if (!SafeFocus.requestWhenAttached(entryFocus)) SafeFocus.requestWhenAttached(rowsAnchor)
+    }
+
+    // Lazy remote decks load through one queue: one request in flight, row order, no automatic second attempt.
+    var queue by remember { mutableStateOf(LazyDeckQueue()) }
+    val lazyKeys = decks.filter { it.isLazyRemote }.map { it.deckKey }
+    LaunchedEffect(queue, lazyKeys, rowByDeck, state.spatialDeckItems, state.spatialDeckSettled) {
+        val load = onLoadSpatialDeck ?: return@LaunchedEffect
+        val next = queue.step(
+            rowOrder = lazyKeys,
+            hasItems = { key ->
+                val deck = decks.first { it.deckKey == key }
+                (rowByDeck[deck]?.metas ?: state.spatialDeckItems[key]).orEmpty().isNotEmpty()
+            },
+            settled = { state.spatialDeckSettled[it] ?: 0 }
+        )
+        val started = next.inFlight?.takeIf { it != queue.inFlight }
+        queue = next
+        if (started != null) load(started, false)
+    }
+    // A load that was cancelled or refused never settles: give the slot back once the ViewModel is not on it.
+    val stalled = queue.inFlight?.takeIf { it != state.spatialDeckLoadingKey }
+    LaunchedEffect(stalled) {
+        if (stalled != null) {
+            delay(LAZY_DECK_STALL_MS)
+            queue = queue.abandon(stalled)
+        }
     }
 
     LazyColumn(
         state = listState,
-        modifier = modifier,
+        // Always composed while there are rows, so the capsule's DOWN never points at a card that is not there.
+        modifier = modifier.focusRequester(rowsAnchor).focusGroup(),
         contentPadding = PaddingValues(bottom = 8.dp),
         verticalArrangement = Arrangement.spacedBy(4.dp)
     ) {
@@ -213,15 +246,16 @@ internal fun StackedHomeRows(
                 buildRowCards(deck, row, fallback, trendingById, newEpisodeBadges) { cwSubtitleFor(ctx, it) }
             }
             val isLoading = state.spatialDeckLoadingKey == deck.deckKey
-            // Lazy-load remote decks only when their row is composed (scrolled near view), never all at once.
-            LaunchedEffect(deck, cards.isEmpty(), isLoading) {
-                if (shouldLazyLoadRow(deck.isLazyRemote, cards.isNotEmpty(), isLoading)) {
-                    onLoadSpatialDeck?.invoke(deck.deckKey, false)
-                }
+            // Remote decks ask to load only while their row is composed (scrolled near view), never all at once.
+            val needsLoad = shouldLazyLoadRow(deck.isLazyRemote, cards.isNotEmpty(), isLoading = false)
+            DisposableEffect(deck, needsLoad) {
+                if (needsLoad) queue = queue.want(deck.deckKey)
+                onDispose { queue = queue.drop(deck.deckKey) }
             }
             if (cards.isEmpty() && deck != SpatialDeckKind.EXPLORE && !isLoading && !deck.isLazyRemote) return@itemsIndexed
             StackedRow(
                 deck = deck, title = title, cards = cards, isLoading = isLoading,
+                needsRetry = queue.needsRetry(deck.deckKey), onRetry = { queue = queue.retry(deck.deckKey) },
                 isEntryRow = deck.deckKey == (keys.getOrNull(entryIdx)), isFirstRow = rowIdx == 0,
                 entryFocus = entryFocus, topNavFocus = topNavFocus, memory = memory,
                 onFocusHero = onFocusHero, onOpenDetails = onOpenDetails, onResumeWatching = onResumeWatching,
@@ -241,6 +275,8 @@ private fun StackedRow(
     title: String,
     cards: List<RowCardModel>,
     isLoading: Boolean,
+    needsRetry: Boolean,
+    onRetry: () -> Unit,
     isEntryRow: Boolean,
     isFirstRow: Boolean,
     entryFocus: FocusRequester,
@@ -269,6 +305,18 @@ private fun StackedRow(
     val requester = if (isEntryRow) entryFocus else ownRequester
     val rowState = rememberLazyListState(initialFirstVisibleItemIndex = restoreIdx)
     val upToTop = if (isFirstRow) Modifier.focusProperties { up = topNavFocus } else Modifier
+    val content = rowContent(deck == SpatialDeckKind.EXPLORE, cards.isNotEmpty(), isLoading, deck.isLazyRemote, needsRetry)
+    // Clamped: a row that shrank must still put its requester on a card that exists.
+    val targetIdx = rowTargetIndex(content, focusedIdx, cards.size)
+    // A focused placeholder that gets replaced (skeleton -> cards / Retry) hands focus to the new content.
+    val liveContent by rememberUpdatedState(content)
+    var heldBy by remember(deck) { mutableStateOf<RowContent?>(null) }
+    LaunchedEffect(content) {
+        if (reclaimsFocus(heldBy, content)) {
+            heldBy = null
+            SafeFocus.requestWhenAttached(requester)
+        }
+    }
 
     Column(modifier = Modifier.fillMaxWidth()) {
         Text(
@@ -294,21 +342,35 @@ private fun StackedRow(
                     RowActionCard(Icons.Rounded.Explore, stringResource(R.string.home_row_explore), "", cardW, cardH,
                         false, Modifier.focusRequester(requester).then(upToTop)) { onOpenExplore() }
                 }
-            } else if (cards.isEmpty() && isLoading) {
-                items(6, key = { "loading_${deck.deckKey}_$it" }) { slot ->
+            } else if (content == RowContent.SKELETON) {
+                items(SKELETON_SLOTS, key = { "loading_${deck.deckKey}_$it" }) { slot ->
+                    var focused by remember { mutableStateOf(false) }
                     Box(
-                        modifier = Modifier.size(cardW, cardH).clip(RoundedCornerShape(14.dp))
+                        modifier = (if (slot == targetIdx) Modifier.focusRequester(requester) else Modifier)
+                            .then(upToTop)
+                            .size(cardW, cardH).clip(RoundedCornerShape(14.dp))
                             .background(palette.surface.copy(alpha = 0.65f))
-                            .border(1.dp, palette.borderSubtle, RoundedCornerShape(14.dp)),
+                            .border(if (focused) 2.dp else 1.dp, if (focused) palette.focusFill else palette.borderSubtle, RoundedCornerShape(14.dp))
+                            .onFocusChanged {
+                                heldBy = heldAfterFocusEvent(heldBy, RowContent.SKELETON, liveContent, focused, it.isFocused)
+                                focused = it.isFocused
+                                if (it.isFocused) onDeckFocused(deck)
+                            }
+                            .focusable(),
                         contentAlignment = Alignment.Center
                     ) {
                         if (slot == 0) CircularProgressIndicator(color = palette.textPrimary, strokeWidth = 2.dp, modifier = Modifier.size(22.dp))
                     }
                 }
-            } else if (cards.isEmpty()) {
+            } else if (content == RowContent.RETRY) {
                 item(key = "retry_${deck.deckKey}") {
+                    var focused by remember { mutableStateOf(false) }
+                    val track = Modifier.onFocusChanged {
+                        heldBy = heldAfterFocusEvent(heldBy, RowContent.RETRY, liveContent, focused, it.isFocused)
+                        focused = it.isFocused
+                    }
                     RowActionCard(Icons.Rounded.Refresh, stringResource(R.string.home_row_retry), title, cardW, cardH,
-                        false, Modifier.focusRequester(requester).then(upToTop)) { onLoadSpatialDeck?.invoke(deck.deckKey, false) }
+                        false, Modifier.focusRequester(requester).then(upToTop).then(track)) { onRetry() }
                 }
             } else {
                 itemsIndexed(cards, key = { _, c -> c.key }, contentType = { _, _ -> if (landscape) "cw_card" else "poster" }) { index, c ->
@@ -325,7 +387,7 @@ private fun StackedRow(
                         width = cardW,
                         height = cardH,
                         maxDecodeWidthPx = if (landscape) CONTINUE_WATCHING_MAX_DECODE_WIDTH_PX else null,
-                        modifier = (if (index == focusedIdx) Modifier.focusRequester(requester) else Modifier)
+                        modifier = (if (index == targetIdx)Modifier.focusRequester(requester) else Modifier)
                             .then(upToTop)
                             .onFocusChanged { fs ->
                                 if (landscape && !fs.isFocused) onCwFocus(null)

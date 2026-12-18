@@ -140,15 +140,6 @@ data class MediaChapter(
     val timeSec: Double
 )
 
-/** A selectable stream source shown in the in-player Switch Source sheet for zero-interruption hot-swapping. */
-data class SwitchableSource(
-    val id: String,
-    val label: String,
-    val qualityBadge: String,
-    val sizeBadge: String,
-    val audioBadge: String
-)
-
 /** A downloadable subtitle candidate shown in the in-player Online Subtitles picker. */
 data class OnlineSubtitleOption(
     val id: String,

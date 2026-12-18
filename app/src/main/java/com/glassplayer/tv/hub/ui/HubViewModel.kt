@@ -16,6 +16,7 @@ import com.glassplayer.tv.hub.policy.*
 import com.glassplayer.tv.hub.home.ROW_SOFT_CAP
 import com.glassplayer.tv.hub.home.mergeRowPage
 import com.glassplayer.tv.hub.home.rowPageInFlight
+import com.glassplayer.tv.hub.versions.VersionProfileScope
 import com.glassplayer.tv.hub.voice.*
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -99,6 +100,7 @@ data class HubHomeUiState(
     val spatialDeckPages: Map<String, Int> = emptyMap(),
     val spatialDeckHasMore: Map<String, Boolean> = emptyMap(),
     val spatialDeckLoadingKey: String? = null,
+    val spatialDeckSettled: Map<String, Int> = emptyMap(), // finished loads per deck, ok or failed (LazyDeckQueue)
     val spatialActiveDeckKey: String? = null,
     /** Output of the single home-row builder (see HubViewModelHomeRows); both home layouts render this. */
     val homeRows: List<com.glassplayer.tv.hub.home.HomeRow> = emptyList(),
@@ -458,6 +460,7 @@ class HubViewModel(context: Context) {
         UserProfile(id = "default", name = "Main", avatarColorHex = 0xFF4A90E2L)
     )
     val activeProfile: StateFlow<UserProfile> = _activeProfile.asStateFlow()
+    init { VersionProfileScope.bind(activeProfile) } // per-profile versions filters/view (D4 M2)
 
     /** True only after a PIN-verified switch, or while the active profile has no PIN. Not tied to picker visibility. */
     @Volatile
@@ -1715,6 +1718,7 @@ class HubViewModel(context: Context) {
                         spatialDeckItems = state.spatialDeckItems + (deckKey to merged),
                         spatialDeckPages = state.spatialDeckPages + (deckKey to nextPage),
                         spatialDeckHasMore = state.spatialDeckHasMore + (deckKey to (fetched.isNotEmpty() && nextPage < 500 && merged.size < ROW_SOFT_CAP)),
+                        spatialDeckSettled = state.spatialDeckSettled.countSettled(deckKey),
                         spatialDeckLoadingKey = if (state.spatialDeckLoadingKey == deckKey) null else state.spatialDeckLoadingKey
                     )
                 }
@@ -1722,7 +1726,10 @@ class HubViewModel(context: Context) {
                 throw ce
             } catch (_: Throwable) {
                 _homeState.update {
-                    it.copy(spatialDeckLoadingKey = if (it.spatialDeckLoadingKey == deckKey) null else it.spatialDeckLoadingKey)
+                    it.copy(
+                        spatialDeckSettled = it.spatialDeckSettled.countSettled(deckKey),
+                        spatialDeckLoadingKey = if (it.spatialDeckLoadingKey == deckKey) null else it.spatialDeckLoadingKey
+                    )
                 }
             }
         }

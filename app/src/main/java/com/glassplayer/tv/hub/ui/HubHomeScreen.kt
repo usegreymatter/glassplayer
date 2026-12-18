@@ -264,6 +264,7 @@ fun HubHomeScreen(
     // Restore focus cleanly to Top Nav when AmbientScreensaverOverlay dismisses
     var hadScreensaver by remember { mutableStateOf(false) }
     LaunchedEffect(screensaverActive) {
+        wakeGate.onScreensaverActive(screensaverActive)
         if (screensaverActive) {
             hadScreensaver = true
         } else if (hadScreensaver) {
@@ -299,7 +300,6 @@ fun HubHomeScreen(
             if (atTop && needsSetupNow) initialFocus.requestFocus() else topNavFocus.requestFocus()
         }
     }
-
 
     val isEmptyCatalog = state.trendingMovies.isEmpty() && state.trendingShows.isEmpty()
 

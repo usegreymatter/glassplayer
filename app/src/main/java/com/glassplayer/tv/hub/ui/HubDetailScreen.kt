@@ -111,7 +111,6 @@ fun HubDetailScreen(
     var endingSpoilerConfirmed by remember { mutableStateOf(false) }
     val playFocus = remember { FocusRequester() }
     val morePillFocus = remember { FocusRequester() }
-    val firstStreamFocus = remember { FocusRequester() }
     val detailListState = rememberLazyListState()
     var pendingSourceFocus by remember(meta.tmdbId, focusSourcesOnOpen) {
         mutableStateOf(focusSourcesOnOpen)
@@ -142,6 +141,41 @@ fun HubDetailScreen(
     val isCompact = LocalConfiguration.current.screenWidthDp < 600
     val context = LocalContext.current
 
+    val activeEpisode = if (meta.isTv) state.selectedEpisode else null
+    val playLabel = detailPlayLabel(resumeEntry, activeEpisode)
+    val showRecapModal = state.isLoadingRecap || state.recapBullets != null || !state.recapError.isNullOrBlank()
+    val anyModalOpen = showMoreModal || showOrderQrModal || showRecapModal || showEndingModal
+    val firstOrderableStream = state.rankedStreams.firstOrNull { it.stream.infoHash.isNotBlank() }
+    // ONE versions model (shared with the in-player sheet): same VersionItem list, same availability resolver.
+    val versionsEnv = rememberVersionsEnv()
+    val versionsStyle = VersionsStyle.hub(hubThemePalette(LocalHubThemeMode.current))
+    val versionItems = remember(state.rankedStreams, versionsEnv, meta.runtimeMin) {
+        VersionMapper.fromRankedList(
+            sortVersionsInstantFirst(state.rankedStreams), versionsEnv.caps,
+            runtimeMin = meta.runtimeMin, // same scoring input as the in-player sheet
+            preferArabic = versionsEnv.lang == LabelLang.AR
+        ).distinctBy { it.id }
+    }
+    val rankedByVersionId = remember(state.rankedStreams) {
+        HashMap<String, RankedStream>().also { m -> state.rankedStreams.forEach { m.putIfAbsent(rankedSourceId(it), it) } }
+    }
+    val versionsListState = rememberLazyListState()
+    val versionsPanel = rememberVersionsPanel(
+        items = versionItems, env = versionsEnv, style = versionsStyle, listState = versionsListState,
+        resetKey = meta.tmdbId,
+        onPlay = { v ->
+            rankedByVersionId[v.id]?.let {
+                onPlayStream(meta, it, activeEpisode?.seasonNumber, activeEpisode?.episodeNumber, activeEpisode?.title)
+            }
+        },
+        onOrder = { v ->
+            rankedByVersionId[v.id]?.let { r ->
+                // No info hash (a caching proxy link) cannot be ordered: playing it starts the caching itself.
+                if (AvailabilityResolver.canOrder(r.stream)) onOrderUncachedStream(r)
+                else onPlayStream(meta, r, activeEpisode?.seasonNumber, activeEpisode?.episodeNumber, activeEpisode?.title)
+            }
+        }
+    )
     LaunchedEffect(
         meta.tmdbId,
         showSources,
@@ -157,11 +191,8 @@ fun HubDetailScreen(
             runCatching { detailListState.scrollToItem(index = sourcesHeaderIndex) }
             if (state.rankedStreams.isNotEmpty()) {
                 yield()
-                // The shared panel's rows compose a frame later (nested list): retry until the entry row is attached.
-                for (attempt in 0 until 4) {
-                    if (runCatching { firstStreamFocus.requestFocus(); true }.getOrDefault(false)) break
-                    withFrameNanos { }
-                }
+                // The panel waits until its entry row is attached (nested list composes a frame later).
+                versionsPanel.focusEntry()
                 pendingSourceFocus = false
             } else if (!state.isLoadingDetails && !state.isLoadingStreams && state.details != null && (!meta.isTv || state.seasonEpisodes.isNotEmpty())) {
                 pendingSourceFocus = false
@@ -169,39 +200,6 @@ fun HubDetailScreen(
         }
     }
 
-    val activeEpisode = if (meta.isTv) state.selectedEpisode else null
-    val playLabel = detailPlayLabel(resumeEntry, activeEpisode)
-    val showRecapModal = state.isLoadingRecap || state.recapBullets != null || !state.recapError.isNullOrBlank()
-    val anyModalOpen = showMoreModal || showOrderQrModal || showRecapModal || showEndingModal
-    val firstOrderableStream = state.rankedStreams.firstOrNull { it.stream.infoHash.isNotBlank() }
-    // ONE versions model (shared with the in-player sheet): same VersionItem list, same availability resolver.
-    val versionsEnv = rememberVersionsEnv()
-    val versionsStyle = VersionsStyle.hub(hubThemePalette(LocalHubThemeMode.current))
-    val versionItems = remember(state.rankedStreams, versionsEnv) {
-        VersionMapper.fromRankedList(
-            sortVersionsInstantFirst(state.rankedStreams), versionsEnv.caps, preferArabic = versionsEnv.lang == LabelLang.AR
-        ).distinctBy { it.id }
-    }
-    val rankedByVersionId = remember(state.rankedStreams) {
-        HashMap<String, RankedStream>().also { m -> state.rankedStreams.forEach { m.putIfAbsent(rankedSourceId(it), it) } }
-    }
-    val versionsListState = rememberLazyListState()
-    val versionsPanel = rememberVersionsPanel(
-        items = versionItems, env = versionsEnv, style = versionsStyle, listState = versionsListState,
-        resetKey = meta.tmdbId, entryFocus = firstStreamFocus,
-        onPlay = { v ->
-            rankedByVersionId[v.id]?.let {
-                onPlayStream(meta, it, activeEpisode?.seasonNumber, activeEpisode?.episodeNumber, activeEpisode?.title)
-            }
-        },
-        onOrder = { v ->
-            rankedByVersionId[v.id]?.let { r ->
-                // No info hash (a caching proxy link) cannot be ordered: playing it starts the caching itself.
-                if (AvailabilityResolver.canOrder(r.stream)) onOrderUncachedStream(r)
-                else onPlayStream(meta, r, activeEpisode?.seasonNumber, activeEpisode?.episodeNumber, activeEpisode?.title)
-            }
-        }
-    )
     val showRadarPill = state.isOnRadar || (
         !state.isLoadingStreams && (
             state.rankedStreams.isEmpty() ||

@@ -33,8 +33,18 @@ class VersionFilterStore(private val baseDir: File) {
                 f.delete()
                 return@runCatching
             }
-            f.parentFile?.mkdirs()
-            f.writeText(mode.name)
+            writeAtomic(f, mode.name)
+        }
+    }
+
+    /** Write to `<name>.tmp` then rename over the target, so a crash mid-write never leaves a torn file. */
+    private fun writeAtomic(f: File, text: String) {
+        f.parentFile?.mkdirs()
+        val tmp = File(f.parentFile, f.name + ".tmp")
+        tmp.writeText(text)
+        if (!tmp.renameTo(f)) {
+            f.writeText(text)
+            tmp.delete()
         }
     }
 
@@ -51,13 +61,7 @@ class VersionFilterStore(private val baseDir: File) {
                 f.delete()
                 return@runCatching
             }
-            f.parentFile?.mkdirs()
-            val tmp = File(f.parentFile, "$FILE_NAME.tmp")
-            tmp.writeText(state.serialize())
-            if (!tmp.renameTo(f)) {
-                f.writeText(state.serialize())
-                tmp.delete()
-            }
+            writeAtomic(f, state.serialize())
         }
     }
 
