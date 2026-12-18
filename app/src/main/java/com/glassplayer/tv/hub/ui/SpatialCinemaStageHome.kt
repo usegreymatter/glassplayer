@@ -45,12 +45,14 @@ import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
 import coil3.compose.AsyncImage
+import com.glassplayer.tv.R
 import com.glassplayer.tv.hub.data.AppUpdateInfo
 import com.glassplayer.tv.hub.data.MediaItemMeta
 import com.glassplayer.tv.hub.data.UserProfile
@@ -365,7 +367,7 @@ internal fun BoxScope.SpatialCinemaStageHome(
         Row(
             modifier = Modifier
                 .align(Alignment.TopStart)
-                .padding(top = 24.dp, start = 44.dp),
+                .padding(top = HubSafeArea.Vertical, start = HubSafeArea.Horizontal),
             horizontalArrangement = Arrangement.spacedBy(10.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
@@ -415,31 +417,22 @@ internal fun BoxScope.SpatialCinemaStageHome(
         onProfiles = onNavigateProfiles,
         modifier = Modifier
             .align(Alignment.TopEnd)
-            .padding(top = 24.dp, end = 40.dp)
+            .padding(top = HubSafeArea.Vertical, end = HubSafeArea.Horizontal)
             .zIndex(3f)
     )
-
-    // Footer hint lives in the bottom safe-area gutter, never in the tab row (U1 overlap fix).
-    if (!hasUsedLongPress) {
-        HubLongPressHint(
-            modifier = Modifier
-                .align(Alignment.BottomCenter)
-                .padding(bottom = 2.dp)
-        )
-    }
 
     // 4. Lower Stage: Pinned Lower-Left Hero Info + Visible Deck Tabs + Single Depth-of-Field Carousel
     Column(
         modifier = Modifier
             .align(Alignment.BottomStart)
             .fillMaxWidth()
-            .padding(bottom = 18.dp)
+            .padding(bottom = HubSafeArea.Vertical)
     ) {
         // Pinned Lower-Left Hero Info (ZERO action buttons)
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 44.dp)
+                .padding(horizontal = HubSafeArea.Horizontal)
                 .padding(bottom = 14.dp),
             contentAlignment = Alignment.BottomStart
         ) {
@@ -478,7 +471,7 @@ internal fun BoxScope.SpatialCinemaStageHome(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 44.dp, vertical = 4.dp),
+                    .padding(horizontal = HubSafeArea.Horizontal, vertical = 4.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
@@ -545,7 +538,7 @@ internal fun BoxScope.SpatialCinemaStageHome(
             ) {
                 LazyRow(
                     state = carouselState,
-                    contentPadding = PaddingValues(horizontal = 44.dp, vertical = 10.dp),
+                    contentPadding = PaddingValues(horizontal = HubSafeArea.Horizontal, vertical = 10.dp),
                     horizontalArrangement = Arrangement.spacedBy(18.dp),
                     verticalAlignment = Alignment.Bottom
                 ) {
@@ -1040,7 +1033,7 @@ private fun SpatialTopRightCapsule(
     ) {
         SpatialCapsuleIconButton(
             icon = Icons.Rounded.Search,
-            label = "Search",
+            label = stringResource(R.string.home_top_search),
             onClick = onSearch,
             modifier = Modifier
                 .focusRequester(searchFocusRequester)
@@ -1048,27 +1041,27 @@ private fun SpatialTopRightCapsule(
         )
         SpatialCapsuleIconButton(
             icon = Icons.Rounded.Mic,
-            label = "Voice",
+            label = stringResource(R.string.home_top_voice),
             onClick = onVoice,
             modifier = downModifier
         )
         if (onSurpriseMe != null) {
             SpatialCapsuleIconButton(
                 icon = Icons.Rounded.Casino,
-                label = "Surprise",
+                label = stringResource(R.string.home_top_surprise),
                 onClick = onSurpriseMe,
                 modifier = downModifier
             )
         }
         SpatialCapsuleIconButton(
             icon = Icons.Rounded.VideoLibrary,
-            label = "Library",
+            label = stringResource(R.string.home_top_library),
             onClick = onLibrary,
             modifier = downModifier
         )
         SpatialCapsuleIconButton(
             icon = Icons.Rounded.Settings,
-            label = "Settings",
+            label = stringResource(R.string.home_top_settings),
             onClick = onSettings,
             modifier = downModifier
         )
@@ -1115,7 +1108,7 @@ private fun SpatialCapsuleIconButton(
             imageVector = icon,
             contentDescription = label,
             tint = fg,
-            modifier = Modifier.size(18.dp)
+            modifier = Modifier.size(22.dp)
         )
         AnimatedVisibility(
             visible = focused,
@@ -1125,66 +1118,11 @@ private fun SpatialCapsuleIconButton(
             Text(
                 text = label,
                 color = fg,
-                fontSize = 13.sp,
+                fontSize = HubType.Label,
                 fontWeight = FontWeight.SemiBold,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.padding(start = 6.dp)
-            )
-        }
-    }
-}
-
-@Composable
-private fun SpatialHeroInfo(
-    meta: MediaItemMeta
-) {
-    val palette = hubThemePalette(LocalHubThemeMode.current)
-    val metaLine = remember(meta.year, meta.genres, meta.rating, meta.isTv) {
-        buildList {
-            meta.year?.let { add(it.toString()) }
-            val primaryTag = meta.genres.firstOrNull() ?: if (meta.isTv) "TV Series" else "Movie"
-            add(primaryTag)
-            if (meta.rating > 0.1) add(String.format(Locale.US, "★ %.1f", meta.rating))
-        }.joinToString(" · ")
-    }
-
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .widthIn(max = 620.dp)
-    ) {
-        HubTitleLogoOrText(
-            title = meta.title,
-            // Text title, not the TMDB logo: stacked logo artwork bakes in its own per-line
-            // alignment (e.g. "YOU CAN SEE" indented over "EVERYTHING"), so one start edge needs text.
-            logoUrl = null,
-            maxWidth = 440.dp,
-            maxHeight = 88.dp,
-            fallbackFontSize = 44.sp,
-            fallbackLineHeight = 48.sp
-        )
-        if (metaLine.isNotBlank()) {
-            Spacer(modifier = Modifier.height(6.dp))
-            Text(
-                text = metaLine,
-                color = palette.textMuted,
-                fontSize = 14.sp,
-                fontWeight = FontWeight.Medium,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-        }
-        if (meta.overview.isNotBlank()) {
-            Spacer(modifier = Modifier.height(8.dp))
-            Text(
-                text = meta.overview,
-                color = palette.textSecondary,
-                fontSize = 14.sp,
-                lineHeight = 20.sp,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.fillMaxWidth(0.52f)
             )
         }
     }

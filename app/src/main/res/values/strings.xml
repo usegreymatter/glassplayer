@@ -68,4 +68,40 @@
     <string name="detail_setup_sentence">Streams aren\'t set up on this TV yet. Finish setup with your phone and they\'ll appear here.</string>
     <string name="detail_no_streams">No streams returned by your Addon Link. Retry or send a magnet link from your phone.</string>
     <string name="detail_setup_button">Finish setup on your phone</string>
+    <!-- Settings landing (D1 item 6) -->
+    <string name="settings_title">Settings</string>
+    <string name="settings_screen_tagline">Picture and sound, languages, profiles and connected accounts</string>
+    <string name="settings_lead">Everything here is automatic. GlassPlayer picks the best picture and sound for each film on this TV. Change something only if it looks or sounds wrong.</string>
+    <string name="settings_cat_picture_sound">Picture &amp; sound</string>
+    <string name="settings_cat_picture_sound_sub">Look, motion and clarity</string>
+    <string name="settings_cat_subtitles">Subtitles &amp; language</string>
+    <string name="settings_cat_subtitles_sub">Subtitles, audio and region</string>
+    <string name="settings_cat_profiles">Profiles &amp; Kids</string>
+    <string name="settings_cat_profiles_sub">Who\'s watching and PIN lock</string>
+    <string name="settings_cat_sources">Sources &amp; accounts</string>
+    <string name="settings_cat_sources_sub">Real-Debrid, Trakt and add-ons</string>
+    <string name="settings_cat_help">Help</string>
+    <string name="settings_cat_help_sub">Updates and about</string>
+    <string name="settings_cat_phone">Phone setup</string>
+    <string name="settings_cat_phone_sub">Scan the QR code with your phone</string>
+    <string name="settings_subtitles_lead">Pick your languages once. GlassPlayer remembers them for every film.</string>
+    <string name="settings_help_lead">Check for a newer GlassPlayer and see what it is.</string>
+    <string name="settings_more_picture">More options (HDR, clarity, screensaver)</string>
+    <string name="settings_more_subtitles">More options (region)</string>
+    <string name="settings_more_hide">Hide more options</string>
+    <string name="settings_row_picture_motion">Picture &amp; motion · %1$s</string>
+    <string name="settings_row_family_value">Family safe mode · %1$s</string>
+    <string name="settings_value_on">On</string>
+    <string name="settings_value_off">Off</string>
+    <!-- Home hero facts (D1 item 7) -->
+    <string name="home_runtime_hm">%1$d h %2$d m</string>
+    <string name="home_runtime_h">%1$d h</string>
+    <string name="home_runtime_m">%1$d m</string>
+    <string name="home_type_movie">Movie</string>
+    <string name="home_type_series">TV Series</string>
+    <string name="home_top_search">Search</string>
+    <string name="home_top_voice">Voice</string>
+    <string name="home_top_surprise">Surprise</string>
+    <string name="home_top_library">Library</string>
+    <string name="home_top_settings">Settings</string>
 </resources>

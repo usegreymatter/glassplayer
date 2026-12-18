@@ -22,6 +22,7 @@ import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -29,6 +30,7 @@ import com.glassplayer.tv.HdrSwitchOwner
 import com.glassplayer.tv.MatchFrameRateMode
 import com.glassplayer.tv.currentDisplayKey
 import com.glassplayer.tv.PlayerPrefs
+import com.glassplayer.tv.R
 import com.glassplayer.tv.hub.data.AppUpdateInfo
 import com.glassplayer.tv.hub.data.CinemaClarity
 import com.glassplayer.tv.hub.data.HdrMode
@@ -75,6 +77,7 @@ internal fun PlaybackAppPane(
     isTestingWifiSpeed: Boolean = false,
     onTestWifiSpeed: (() -> Unit)? = null,
     isCompact: Boolean = false,
+    part: PlaybackPart = PlaybackPart.PICTURE_SOUND,
     firstFocusRequester: FocusRequester,
     leftSidebarFocus: FocusRequester,
     onSelectDolbyVision: (Boolean) -> Unit,
@@ -122,7 +125,7 @@ internal fun PlaybackAppPane(
         contentPadding = PaddingValues(if (isCompact) 16.dp else 28.dp),
         verticalArrangement = Arrangement.spacedBy(if (isCompact) 14.dp else 18.dp)
     ) {
-        item(key = "playback_header") {
+        partItem(part, "playback_header") {
             // Non-mutating initial focus target: entering this pane lands on the title, never on a
             // toggle/pill, so a stray OK cannot change a persisted setting. D-pad Down reaches the first row.
             var headerFocused by remember { mutableStateOf(false) }
@@ -143,22 +146,20 @@ internal fun PlaybackAppPane(
                 verticalArrangement = Arrangement.spacedBy(4.dp)
             ) {
                 Text(
-                    text = "Look & Playback",
+                    text = stringResource(playbackPartTitleRes(part)),
                     color = palette.textPrimary,
                     fontSize = 22.sp,
                     fontWeight = FontWeight.SemiBold
                 )
                 Text(
-                    text = "Customize themes, picture quality, languages, Watch Party, and 1-click app updates.",
+                    text = stringResource(playbackPartLeadRes(part)),
                     color = palette.textSecondary,
-                    fontSize = 13.sp
+                    fontSize = 14.sp
                 )
             }
         }
 
-        // TV HDR Profile
-        // Appearance / 4 Minimalist Themes + Home Layout
-        item(key = "theme_mode") {
+        partItem(part, "theme_mode") {
             val activeTheme = HubThemeMode.fromKey(creds.themeMode)
             SettingsRowSection(
                 title = "Theme · ${activeTheme.label}",
@@ -192,7 +193,7 @@ internal fun PlaybackAppPane(
             }
         }
 
-        item(key = "home_layout") {
+        partItem(part, "home_layout") {
             val activeLayout = HubHomeLayout.fromKey(creds.homeLayout)
             SettingsRowSection(
                 title = "Home Style · ${activeLayout.label}",
@@ -230,7 +231,7 @@ internal fun PlaybackAppPane(
         }
 
         // Auto Subtitles (1-click language pills + Auto-Download toggle)
-        item(key = "subtitle_lang") {
+        partItem(part, "subtitle_lang") {
             val activeSubLabel = AUTO_SUBTITLE_PILLS.firstOrNull {
                 it.first.equals(preferredSubLang, ignoreCase = true)
             }?.second ?: preferredSubLang.uppercase()
@@ -286,9 +287,9 @@ internal fun PlaybackAppPane(
         }
 
         // Family Safe Mode
-        item(key = "family_safe_mode") {
+        partItem(part, "family_safe_mode") {
             SettingsRowSection(
-                title = "Family Safe Mode",
+                title = stringResource(R.string.settings_row_family_value, stringResource(onOffRes(familyAutoSkipExplicit || familyMuteProfanity))),
                 subtitle = "Automatically skip marked explicit scenes, mute profanity offline using subtitles, or jump ahead with Panic Skip."
             ) {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -400,10 +401,10 @@ internal fun PlaybackAppPane(
         }
 
         // Cinema Display (24Hz Match + TV Edge Safe Margin)
-        item(key = "cinema_display") {
+        partItem(part, "cinema_display") {
             val activeMarginLabel = TV_SAFE_MARGIN_OPTIONS.firstOrNull { it.first == tvSafeAreaDp }?.second ?: "Off"
             SettingsRowSection(
-                title = "Cinema Display",
+                title = stringResource(R.string.settings_row_picture_motion, frameRateMode.label),
                 subtitle = "Match Frame Rate: Movies switches the TV to the film's cadence for features (20+ min); Seamless only never blanks the screen. Also prevents TV edges from clipping subtitles or menus."
             ) {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -510,7 +511,7 @@ internal fun PlaybackAppPane(
         }
 
         // Preferred Audio Language
-        item(key = "audio_lang") {
+        partItem(part, "audio_lang") {
             SettingsRowSection(
                 title = "Preferred Audio Language (${creds.preferredAudioLang.uppercase()})",
                 subtitle = "Boosts matching & multi-audio streams and penalizes foreign-dub-only releases."
@@ -539,7 +540,7 @@ internal fun PlaybackAppPane(
 
         // 1-Click Wi-Fi Speed Check (for plain-English quality card recommendations)
         if (onTestWifiSpeed != null) {
-            item(key = "wifi_speed_check") {
+            partItem(part, "wifi_speed_check") {
                 SettingsRowSection(
                     title = if (measuredWifiMbps > 0) "Wi-Fi: $measuredWifiMbps Mbps" else "Wi-Fi Speed Check",
                     subtitle = "Measures your download speed so GlassPlayer can mark which 4K or HD version streams smoothly on this Wi-Fi."
@@ -561,10 +562,9 @@ internal fun PlaybackAppPane(
             }
         }
 
-        // Collapsible More Options (keeps Look & Playback clean with 5 everyday rows)
-        item(key = "more_playback_options_toggle") {
+        partItem(part, "more_playback_options_toggle") {
             HubGlassPill(
-                label = if (showMoreOptions) "Hide More Options" else "More Options (HDR, Clarity, Screensaver, Region)",
+                label = stringResource(playbackMoreLabelRes(part, showMoreOptions)),
                 icon = if (showMoreOptions) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
                 selected = showMoreOptions,
                 onClick = { showMoreOptions = !showMoreOptions },
@@ -573,7 +573,7 @@ internal fun PlaybackAppPane(
         }
 
         if (showMoreOptions) {
-        item(key = "ambient_screensaver") {
+        partItem(part, "ambient_screensaver") {
             SettingsRowSection(
                 title = "4K Ambient Screensaver",
                 subtitle = "After 2 minutes idle on Home, turns your TV into a full-screen 4K movie art gallery."
@@ -597,7 +597,7 @@ internal fun PlaybackAppPane(
             }
         }
 
-        item(key = "auto_day_night") {
+        partItem(part, "auto_day_night") {
             SettingsRowSection(
                 title = "Auto Day / Night Theme",
                 subtitle = "Uses Daylight Paper during daytime (7 AM – 6 PM) and your dark theme at night."
@@ -621,7 +621,7 @@ internal fun PlaybackAppPane(
             }
         }
 
-        item(key = "hdr_profile") {
+        partItem(part, "hdr_profile") {
             val activeHdr = HdrMode.fromKey(creds.hdrMode)
             SettingsRowSection(
                 title = if (activeHdr == HdrMode.AUTO) "Display HDR Profile · Auto ($detectedHdrLabel)" else "Display HDR Profile · ${activeHdr.label}",
@@ -645,7 +645,7 @@ internal fun PlaybackAppPane(
             }
         }
 
-        item(key = "cinema_clarity") {
+        partItem(part, "cinema_clarity") {
             val activeClarity = CinemaClarity.fromKey(creds.cinemaClarity)
             SettingsRowSection(
                 title = "Cinema Clarity & Debanding · ${activeClarity.label}",
@@ -670,7 +670,7 @@ internal fun PlaybackAppPane(
         }
 
         // Hide CAM / Screener Streams
-        item(key = "hide_cam_streams") {
+        partItem(part, "hide_cam_streams") {
             SettingsRowSection(
                 title = "Hide Low-Quality CAM Releases (${if (creds.hideCamStreams) "On" else "Off"})",
                 subtitle = "Automatically hides theater-recorded CAM / screener copies."
@@ -698,7 +698,7 @@ internal fun PlaybackAppPane(
         }
 
         // Play Button Behavior
-        item(key = "play_button_behavior") {
+        partItem(part, "play_button_behavior") {
             SettingsRowSection(
                 title = "Play Button (${if (creds.alwaysChooseSource) "Choose Version" else "Instant Best"})",
                 subtitle = "Instant Best starts the highest-quality 4K stream immediately. Choose Version shows the file list first."
@@ -727,7 +727,7 @@ internal fun PlaybackAppPane(
         }
 
         // Watch Region
-        item(key = "watch_region") {
+        partItem(part, "watch_region") {
             SettingsRowSection(
                 title = "Watch Region (${creds.watchRegion})",
                 subtitle = "Streaming catalogs for Netflix, Disney+, Apple TV+, Max & Prime Video."
@@ -753,7 +753,7 @@ internal fun PlaybackAppPane(
         }
 
         // App Updates
-        item(key = "app_updates") {
+        partItem(part, "app_updates") {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -845,7 +845,7 @@ internal fun PlaybackAppPane(
         }
 
         // Muted BYO-source & TMDB Attribution Footer
-        item(key = "legal_footer") {
+        partItem(part, "legal_footer") {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()

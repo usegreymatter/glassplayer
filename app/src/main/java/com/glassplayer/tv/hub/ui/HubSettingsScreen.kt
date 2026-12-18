@@ -2,6 +2,8 @@ package com.glassplayer.tv.hub.ui
 
 import android.content.Intent
 import android.net.Uri
+import androidx.annotation.StringRes
+import androidx.compose.ui.res.stringResource
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -44,6 +46,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.glassplayer.tv.PlayerPrefs
+import com.glassplayer.tv.R
 import com.glassplayer.tv.hub.data.AddonHealthStatus
 import com.glassplayer.tv.hub.data.AppUpdateInfo
 import com.glassplayer.tv.hub.data.HubCredentials
@@ -56,14 +59,17 @@ import com.glassplayer.tv.hub.data.UserProfile
 import kotlinx.coroutines.launch
 
 private enum class SettingsCategory(
-    val title: String,
-    val subtitle: String,
-    val icon: ImageVector
+    @StringRes val titleRes: Int,
+    @StringRes val subtitleRes: Int,
+    val icon: ImageVector,
+    val part: PlaybackPart? = null
 ) {
-    SETUP_QR("Quick Setup", "Scan QR from phone", Icons.Rounded.QrCode2),
-    PLAYBACK_APP("Look & Playback", "Theme, picture, subtitles & updates", Icons.Rounded.Tune),
-    PROFILES_PIN("Profiles & Kids", "Who's watching & PIN lock", Icons.Rounded.People),
-    ACCOUNTS_ADDONS("Services & Addons", "Multi-Debrid, Trakt & sources", Icons.Rounded.CloudQueue)
+    PICTURE_SOUND(R.string.settings_cat_picture_sound, R.string.settings_cat_picture_sound_sub, Icons.Rounded.Tune, PlaybackPart.PICTURE_SOUND),
+    SUBTITLES_LANG(R.string.settings_cat_subtitles, R.string.settings_cat_subtitles_sub, Icons.Rounded.Subtitles, PlaybackPart.SUBTITLES_LANGUAGE),
+    PROFILES_PIN(R.string.settings_cat_profiles, R.string.settings_cat_profiles_sub, Icons.Rounded.People),
+    ACCOUNTS_ADDONS(R.string.settings_cat_sources, R.string.settings_cat_sources_sub, Icons.Rounded.CloudQueue),
+    HELP(R.string.settings_cat_help, R.string.settings_cat_help_sub, Icons.Rounded.Info,PlaybackPart.HELP),
+    SETUP_QR(R.string.settings_cat_phone, R.string.settings_cat_phone_sub, Icons.Rounded.QrCode2)
 }
 
 private enum class PinGate { CHANGE, REMOVE, DELETE }
@@ -134,7 +140,7 @@ fun HubSettingsScreen(
         onStartLanServer()
     }
 
-    var selectedCategory by remember { mutableStateOf(SettingsCategory.SETUP_QR) }
+    var selectedCategory by remember { mutableStateOf(SettingsCategory.PICTURE_SOUND) }
 
     val sidebarRequesters = remember {
         SettingsCategory.entries.associateWith { FocusRequester() }
@@ -151,7 +157,7 @@ fun HubSettingsScreen(
         SettingsCategory.SETUP_QR -> setupFirstFocus
         SettingsCategory.PROFILES_PIN -> addProfilePillFocus
         SettingsCategory.ACCOUNTS_ADDONS -> accountsFirstFocus
-        SettingsCategory.PLAYBACK_APP -> playbackFirstFocus
+        else -> playbackFirstFocus
     }
 
     var showOrderQrModal by remember { mutableStateOf(false) }
@@ -165,7 +171,7 @@ fun HubSettingsScreen(
     var hadSetPinModal by remember { mutableStateOf(false) }
 
     LaunchedEffect(Unit) {
-        runCatching { sidebarRequesters.getValue(SettingsCategory.SETUP_QR).requestFocus() }
+        runCatching { sidebarRequesters.getValue(SettingsCategory.PICTURE_SOUND).requestFocus() }
     }
 
     LaunchedEffect(showOrderQrModal) {
@@ -284,7 +290,8 @@ fun HubSettingsScreen(
                 onTestOpenAiKey = onTestOpenAiKey
             )
 
-            SettingsCategory.PLAYBACK_APP -> PlaybackAppPane(
+            else -> PlaybackAppPane(
+                part = selectedCategory.part ?: PlaybackPart.PICTURE_SOUND,
                 creds = creds,
                 currentAppVersion = currentAppVersion,
                 availableUpdate = availableUpdate,
@@ -345,7 +352,6 @@ fun HubSettingsScreen(
                 ),
             verticalArrangement = Arrangement.spacedBy(if (isCompact) 14.dp else 24.dp)
         ) {
-            // Ultra-clean minimalist Header (uses physical TV Back; no Back pill clutter)
             if (isCompact) {
                 Column(
                     modifier = Modifier.fillMaxWidth(),
@@ -357,7 +363,7 @@ fun HubSettingsScreen(
                     ) {
                         SettingsCompactGlassBackButton(onClick = onBack)
                         Text(
-                            text = "Settings",
+                            text = stringResource(R.string.settings_title),
                             color = palette.textPrimary,
                             fontSize = 24.sp,
                             fontWeight = FontWeight.SemiBold,
@@ -400,16 +406,16 @@ fun HubSettingsScreen(
                 ) {
                     Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                         Text(
-                            text = "Settings",
+                            text = stringResource(R.string.settings_title),
                             color = palette.textPrimary,
                             fontSize = 30.sp,
                             fontWeight = FontWeight.SemiBold,
                             letterSpacing = (-0.4).sp
                         )
                         Text(
-                            text = "Picture, playback, household profiles & connected services",
+                            text = stringResource(R.string.settings_screen_tagline),
                             color = palette.textMuted,
-                            fontSize = 13.sp
+                            fontSize = 14.sp
                         )
                     }
 
@@ -440,7 +446,6 @@ fun HubSettingsScreen(
             }
 
             if (isCompact) {
-                // Portrait Phone (<600dp): Frosted glass horizontal category dock + full-width active pane below
                 LazyRow(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -453,7 +458,7 @@ fun HubSettingsScreen(
                 ) {
                     items(SettingsCategory.entries, key = { it.name }) { category ->
                         HubGlassPill(
-                            label = category.title,
+                            label = stringResource(category.titleRes),
                             icon = category.icon,
                             selected = selectedCategory == category,
                             primary = selectedCategory == category,
@@ -483,7 +488,6 @@ fun HubSettingsScreen(
                     activePaneContent()
                 }
             } else {
-                // 2-Column TV Settings Layout: VisionOS Frosted Sidebar Capsule + Obsidian/Daylight Glass Detail Pane
                 val sidebarShape = RoundedCornerShape(22.dp)
                 val detailPaneShape = RoundedCornerShape(24.dp)
                 Row(
@@ -492,7 +496,6 @@ fun HubSettingsScreen(
                         .weight(1f),
                     horizontalArrangement = Arrangement.spacedBy(24.dp)
                 ) {
-                    // Left Frosted Glass Sidebar Capsule (4 focused categories — zero endless scrolling)
                     Column(
                         modifier = Modifier
                             .width(268.dp)
@@ -537,7 +540,6 @@ fun HubSettingsScreen(
 
                         Spacer(modifier = Modifier.weight(1f))
 
-                        // Subtle version watermark at bottom of sidebar capsule
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -560,7 +562,6 @@ fun HubSettingsScreen(
                         }
                     }
 
-                    // Right Frosted Glass Detail Pane
                     Box(
                         modifier = Modifier
                             .weight(1f)
@@ -720,7 +721,6 @@ private fun SidebarCategoryItem(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(10.dp)
     ) {
-        // Crisp active category indicator pill
         Box(
             modifier = Modifier
                 .width(3.5.dp)
@@ -737,24 +737,24 @@ private fun SidebarCategoryItem(
         ) {
             Icon(
                 imageVector = category.icon,
-                contentDescription = category.title,
+                contentDescription = stringResource(category.titleRes),
                 tint = contentColor,
                 modifier = Modifier.size(19.dp)
             )
         }
         Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Text(
-                text = category.title,
+                text = stringResource(category.titleRes),
                 color = contentColor,
-                fontSize = 14.sp,
+                fontSize = 15.sp,
                 fontWeight = if (focused || selected) FontWeight.SemiBold else FontWeight.Medium,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
             Text(
-                text = category.subtitle,
+                text = stringResource(category.subtitleRes),
                 color = subtitleColor,
-                fontSize = 11.sp,
+                fontSize = 12.sp,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
