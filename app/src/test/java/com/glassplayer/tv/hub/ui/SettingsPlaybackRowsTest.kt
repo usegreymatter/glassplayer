@@ -5,7 +5,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-class SettingsPlaybackPartsTest {
+class SettingsPlaybackRowsTest {
     private fun paneSource(): String {
         val rel = "java/com/glassplayer/tv/hub/ui/HubSettingsPlaybackPane.kt"
         val f = listOf(File("src/main/$rel"), File("app/src/main/$rel")).firstOrNull { it.exists() }

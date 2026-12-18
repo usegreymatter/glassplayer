@@ -9,7 +9,7 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-class HubDetailHeroPartsTest {
+class HubDetailHeroTest {
     private fun entry(pos: Long, dur: Long) =
         WatchProgressEntry(tmdbId = 1, mediaType = "movie", title = "T", positionMs = pos, durationMs = dur)
 
