@@ -87,11 +87,18 @@ class PlaybackProgressRuleTest {
         assertEquals(PlaybackWatchClock.MAX_SAMPLE_GAP_MS, clock.watchedMs())
     }
 
-    @Test fun clock_resetsOnNewTitle_keepsOnSameKey() {
+    @Test fun clock_sameKeyRemount_resetsAndKeepsBookmark() {
+        val clock = PlaybackWatchClock().also { it.beginSession("a") }
+        for (s in 0..40) clock.sample(s * 1_000L, true)
+        assertTrue(clock.watchedMs() >= MIN_SESSION_WATCHED_MS)
+        clock.beginSession("a") // next player mount of the same title
+        assertEquals(0L, clock.watchedMs())
+        assertFalse(shouldWriteProgress(bookmark40, 0L, twoHours, clock.watchedMs(), ended = false))
+    }
+
+    @Test fun clock_differentKey_alsoResets() {
         val clock = PlaybackWatchClock().also { it.beginSession("a") }
         clock.sample(0L, true); clock.sample(1_000L, true)
-        clock.beginSession("a")
-        assertEquals(1_000L, clock.watchedMs())
         clock.beginSession("b")
         assertEquals(0L, clock.watchedMs())
     }

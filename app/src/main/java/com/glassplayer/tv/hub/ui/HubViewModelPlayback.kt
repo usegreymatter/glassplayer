@@ -1869,7 +1869,7 @@ fun HubViewModel.recordPlaybackProgress(
     /** Real played time this session (PlaybackWatchClock), never the position; see [shouldWriteProgress]. */
     watchedMs: Long = 0L
 ) {
-    val meta = session.meta ?: return
+    val meta = session.meta?.takeIf { durationMs > 0L } ?: return // invalid duration never writes: skip the store read/IO
     val effectivePos = if (ended) durationMs else positionMs
     val entry = WatchProgressEntry(
         tmdbId = meta.tmdbId,

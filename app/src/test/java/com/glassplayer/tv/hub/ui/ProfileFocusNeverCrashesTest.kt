@@ -77,6 +77,12 @@ class ProfileFocusNeverCrashesTest {
         assertNull(profileFallbackFocusIndex(listOf(6), 6))
     }
 
+    @Test fun fallbackIndex_skipsTargetEvenWhenItIsFirstVisible() {
+        assertEquals(3, profileFallbackFocusIndex(listOf(2, 3, 4), 6, targetIndex = 2))
+        assertEquals(2, profileFallbackFocusIndex(listOf(2, 3, 4), 6, targetIndex = 4))
+        assertEquals(2, profileFallbackFocusIndex(listOf(2), 6, targetIndex = 2)) // only tile: target itself
+    }
+
     @Test fun fallbackIndex_nullWhenNothingVisible() {
         assertNull(profileFallbackFocusIndex(emptyList(), 3))
     }

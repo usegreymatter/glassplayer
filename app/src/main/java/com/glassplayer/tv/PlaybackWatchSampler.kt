@@ -11,7 +11,7 @@ import kotlinx.coroutines.isActive
 
 /** Title/episode identity for [PlaybackWatchClock]; null for sessions that never write progress. */
 internal fun HubPlaybackSession.watchSessionKey(): String? =
-    meta?.let { "${it.mediaType}:${it.tmdbId}:$season:$episode" }
+    meta?.let { "${it.mediaType.lowercase()}:${it.tmdbId}:$season:$episode" }
 
 /** Real playback: the engine is neither paused, buffering/seeking, errored nor ended, and a video frame size is known. */
 internal fun PlayerUiState.isActuallyPlaying(): Boolean =

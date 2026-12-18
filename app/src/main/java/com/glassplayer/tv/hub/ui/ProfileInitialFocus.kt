@@ -45,7 +45,7 @@ internal suspend fun focusInitialProfileTile(
         return false
     }
     if (targetVisible && tryFocus(targetFocus)) return
-    onFallbackIndex(profileFallbackFocusIndex(visible(), profileIds.size) ?: return)
+    onFallbackIndex(profileFallbackFocusIndex(visible(), profileIds.size, plan.index) ?: return)
     withFrameNanos { }
     tryFocus(fallbackFocus)
 }
@@ -72,5 +72,7 @@ internal fun profileFocusPlan(profileIds: List<String>, targetId: String?, visib
  * Focus must never crash: when the target tile never becomes visible (or its requester stays unattached) focus falls back
  * to the first visible profile tile. Null when no profile tile is visible (nothing focusable to fall back to).
  */
-internal fun profileFallbackFocusIndex(visibleIndices: List<Int>, profileCount: Int): Int? =
-    visibleIndices.filter { it in 0 until profileCount }.minOrNull()
+internal fun profileFallbackFocusIndex(visibleIndices: List<Int>, profileCount: Int, targetIndex: Int = -1): Int? {
+    val visible = visibleIndices.filter { it in 0 until profileCount }
+    return visible.filter { it != targetIndex }.minOrNull() ?: visible.minOrNull()
+}
