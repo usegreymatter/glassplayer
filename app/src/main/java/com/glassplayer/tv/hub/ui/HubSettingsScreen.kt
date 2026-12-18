@@ -85,6 +85,7 @@ internal fun HubSettingsScreen(
     onBack: () -> Unit,
     onStartLanServer: () -> Unit,
     onStopLanServer: () -> Unit,
+    onResetPhoneLink: () -> Unit = {},
     onTestOpenAiKey: () -> Unit = {},
     onStartRdAuth: () -> Unit,
     onDisconnectRd: () -> Unit,
@@ -242,7 +243,8 @@ internal fun HubSettingsScreen(
                 firstFocusRequester = setupFirstFocus,
                 leftSidebarFocus = activeSidebarFocus,
                 onDone = onBack,
-                onRefreshQr = onStartLanServer
+                onRefreshQr = onStartLanServer,
+                onResetPhoneLink = onResetPhoneLink
             )
 
             SettingsCategory.PROFILES_PIN -> ProfilesPinPane(
@@ -674,7 +676,8 @@ private fun SetupQrPane(
     firstFocusRequester: FocusRequester,
     leftSidebarFocus: FocusRequester,
     onDone: () -> Unit,
-    onRefreshQr: () -> Unit
+    onRefreshQr: () -> Unit,
+    onResetPhoneLink: () -> Unit
 ) {
     val palette = hubThemePalette(LocalHubThemeMode.current)
     val context = LocalContext.current
@@ -862,6 +865,8 @@ private fun SetupQrPane(
                 )
             }
         }
+
+        item(key = "setup_reset_phone_link") { ResetPhoneLinkRow(onResetPhoneLink, leftSidebarFocus) }
     }
 }
 
@@ -1591,7 +1596,7 @@ private fun AccountsAddonsPane(
                         fontSize = 13.sp
                     )
                 } else {
-                    creds.scraperBaseUrls.forEach { url ->
+                    creds.scraperBaseUrls.forEachIndexed { index, url ->
                         key(url) {
                             val status = addonHealth.firstOrNull {
                                 it.baseUrl.trimEnd('/').equals(url.trimEnd('/'), ignoreCase = true)
@@ -1614,7 +1619,7 @@ private fun AccountsAddonsPane(
                                         )
                                 )
                                 Text(
-                                    text = status?.name?.takeIf { it.isNotBlank() } ?: url,
+                                    text = addonRowTitle(index, url, status?.name, creds.autoFilmSources),
                                     color = palette.textPrimary,
                                     fontSize = 13.sp,
                                     maxLines = 1,

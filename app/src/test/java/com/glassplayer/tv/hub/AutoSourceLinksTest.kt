@@ -135,9 +135,16 @@ class AutoSourceLinksTest {
     }
 
     @Test fun tmdbChipShowsBuiltInOnlyWithoutUserKey() {
-        assertEquals("TMDB Built-in ✓", SetupReadiness.tmdbChipLabel(HubCredentials(builtInTmdbKey = "b")))
-        assertEquals("TMDB ✓", SetupReadiness.tmdbChipLabel(HubCredentials(tmdbApiKey = "u", builtInTmdbKey = "b")))
+        assertEquals("TMDB Built-in", SetupReadiness.tmdbChipLabel(HubCredentials(builtInTmdbKey = "b")))
+        assertEquals("TMDB", SetupReadiness.tmdbChipLabel(HubCredentials(tmdbApiKey = "u", builtInTmdbKey = "b")))
         assertEquals("TMDB (Optional)", SetupReadiness.tmdbChipLabel(HubCredentials()))
+    }
+
+    @Test fun tmdbChipLabelNeverCarriesItsOwnCheckmark() {
+        // The status pill appends "✓" for active chips; a label with one would render "✓ ✓".
+        for (c in listOf(HubCredentials(builtInTmdbKey = "b"), HubCredentials(tmdbApiKey = "u"), HubCredentials())) {
+            assertFalse(SetupReadiness.tmdbChipLabel(c).contains("✓"))
+        }
     }
 
     // ---- LAN phone page ----

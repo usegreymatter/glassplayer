@@ -1579,7 +1579,7 @@ class HubViewModel(context: Context) {
                 if (profileGeneration.get() != gen) return@launch
                 _homeState.update { state ->
                     if (isTv) {
-                        val merged = admit(mergeRowPage(state.trendingShows, more), _activeProfile.value, trendingAdmitSource(tmdbClient.hasApiKey()))
+                        val merged = mergeRowPage(state.trendingShows, more) { admit(it, _activeProfile.value, trendingAdmitSource(tmdbClient.hasApiKey())) }
                         state.copy(
                             trendingShows = merged,
                             trendingShowsPage = nextPage,
@@ -1587,7 +1587,7 @@ class HubViewModel(context: Context) {
                             isLoadingMoreTrendingShows = false
                         )
                     } else {
-                        val merged = admit(mergeRowPage(state.trendingMovies, more), _activeProfile.value, trendingAdmitSource(tmdbClient.hasApiKey()))
+                        val merged = mergeRowPage(state.trendingMovies, more) { admit(it, _activeProfile.value, trendingAdmitSource(tmdbClient.hasApiKey())) }
                         state.copy(
                             trendingMovies = merged,
                             trendingMoviesPage = nextPage,
@@ -1710,7 +1710,7 @@ class HubViewModel(context: Context) {
                 if (profileGeneration.get() != gen) return@launch
                 _homeState.update { state ->
                     val prior = if (loadMore) state.spatialDeckItems[deckKey].orEmpty() else emptyList()
-                    val merged = admit(mergeRowPage(prior, fetched), _activeProfile.value, deckAdmitSource(deckKey, tmdbClient.hasApiKey()))
+                    val merged = mergeRowPage(prior, fetched) { admit(it, _activeProfile.value, deckAdmitSource(deckKey, tmdbClient.hasApiKey())) }
                     state.copy(
                         spatialDeckItems = state.spatialDeckItems + (deckKey to merged),
                         spatialDeckPages = state.spatialDeckPages + (deckKey to nextPage),
@@ -2862,6 +2862,7 @@ class HubViewModel(context: Context) {
     fun deleteRdTorrent(torrent: RdTorrent) = deleteRdTorrentImpl(torrent)
     fun startLanConfigServer() = startLanConfigServerImpl()
     fun stopLanConfigServer() = stopLanConfigServerImpl()
+    fun resetPhoneLink() = resetPhoneLinkImpl()
     fun startRdDeviceAuth() = startRdDeviceAuthImpl()
     fun disconnectRd() = disconnectRdImpl()
     fun startTraktDeviceAuth() = startTraktDeviceAuthImpl()

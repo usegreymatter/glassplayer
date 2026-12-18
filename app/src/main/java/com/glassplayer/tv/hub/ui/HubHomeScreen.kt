@@ -56,6 +56,7 @@ import com.glassplayer.tv.hub.data.AppUpdateInfo
 import com.glassplayer.tv.hub.data.MediaItemMeta
 import com.glassplayer.tv.hub.data.QualityRadarItem
 import com.glassplayer.tv.hub.data.RdAccountInfo
+import com.glassplayer.tv.hub.data.SetupReadiness
 import com.glassplayer.tv.hub.data.StreamingProvider
 import com.glassplayer.tv.hub.data.UserProfile
 import com.glassplayer.tv.hub.data.WatchProgressEntry
@@ -205,7 +206,8 @@ fun HubHomeScreen(
             MediaPosterRail(
                 items = row.metas,
                 onItemClick = onOpenDetails,
-                onItemFocused = { pendingHero = it },
+                // Same paginator as the spatial stage (requestRowPageIfNeeded); not a second copy of the logic.
+                onItemFocused = { pendingHero = it; row.requestPageOnFocus(it, onLoadMoreTrending, onLoadSpatialDeck) },
                 onItemLongClick = { openQuickMenu(it) }
             )
             Spacer(modifier = Modifier.height(22.dp))
@@ -289,7 +291,7 @@ fun HubHomeScreen(
     LaunchedEffect(isSpatialStage) {
         if (isSpatialStage) return@LaunchedEffect
         val atTop = listState.firstVisibleItemIndex == 0 && listState.firstVisibleItemScrollOffset == 0
-        val needsSetupNow = !state.credentials.hasRdAuth || state.credentials.scraperBaseUrls.isEmpty()
+        val needsSetupNow = !SetupReadiness.isReady(state.credentials)
         runCatching {
             if (atTop && needsSetupNow) initialFocus.requestFocus() else topNavFocus.requestFocus()
         }
@@ -460,10 +462,8 @@ fun HubHomeScreen(
                 }
             }
 
-            // 2. First-Run 2-Step Setup Card whenever RD or an Addon URL isn't configured yet (TMDB is optional)
-            val needsSetup = !state.credentials.hasRdAuth ||
-                state.credentials.scraperBaseUrls.isEmpty()
-            if (needsSetup) {
+            // 2. First-Run Setup Card until a debrid is connected (addon links and TMDB are optional: SetupReadiness)
+            if (!SetupReadiness.isReady(state.credentials)) {
                 item(key = "setup_card") {
                     SetupOnboardingCard(
                         hasRd = state.credentials.hasRdAuth,
@@ -763,6 +763,7 @@ fun HubHomeScreen(
 
             // 8. Remaining builder rails: trending, genres, Arabic, because-you-watched ... (same order as the spatial decks)
             metaRows(railsAfterList)
+            kidsEmptyHomeItem(kidsHomeNeedsSetupMessage(kidsViewer, homeRowsFiltered.isNotEmpty(), state.isLoadingHome))
 
             // Quiet discoverability footer hint for TV remote long-press (auto-hides once learned)
             if (!hasUsedLongPress) {

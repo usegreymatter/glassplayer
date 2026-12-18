@@ -55,6 +55,7 @@ import coil3.compose.AsyncImage
 import com.glassplayer.tv.R
 import com.glassplayer.tv.hub.data.AppUpdateInfo
 import com.glassplayer.tv.hub.data.MediaItemMeta
+import com.glassplayer.tv.hub.data.SetupReadiness
 import com.glassplayer.tv.hub.data.UserProfile
 import com.glassplayer.tv.hub.data.WatchProgressEntry
 import com.glassplayer.tv.hub.data.WatchlistItem
@@ -345,7 +346,7 @@ internal fun BoxScope.SpatialCinemaStageHome(
     )
 
     // 2. Quiet Top-Start Status Pill (Setup / Update / Offline Retry — only shown when actionable)
-    val needsSetup = !state.credentials.hasRdAuth || state.credentials.scraperBaseUrls.isEmpty()
+    val needsSetup = !SetupReadiness.isReady(state.credentials)
     val showUpdateBanner = availableUpdate != null && !updateDismissed
     val isEmptyCatalog = state.trendingMovies.isEmpty() && state.trendingShows.isEmpty()
     val successColor = if (palette.isLight) Color(0xFF15803D) else HubTokens.AccentSuccess

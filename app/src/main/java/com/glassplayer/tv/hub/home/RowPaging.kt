@@ -23,6 +23,15 @@ fun rowMetaCap(kind: HomeRowKind): Int = when (kind) {
 /** One page in flight at a time: a next-page request is dropped while the user-slot deck job (DeckJobSlots) is still running. */
 fun rowPageInFlight(userSlotActive: Boolean): Boolean = userSlotActive
 
-/** Appends a fetched page to [prior]: de-duped by media type + tmdbId (first copy wins, order kept) and capped. */
-fun mergeRowPage(prior: List<MediaItemMeta>, fetched: List<MediaItemMeta>, cap: Int = ROW_SOFT_CAP): List<MediaItemMeta> =
-    (prior + fetched).distinctBy { "${it.mediaType}_${it.tmdbId}" }.take(cap)
+/**
+ * Appends a fetched page to [prior]: de-duped by media type + tmdbId (first copy wins, order kept), then
+ * [admitter] (the viewer's content gate), then capped. Root cause (r6): the cap used to run BEFORE the gate,
+ * so titles a Kids viewer may not see used up slots of the 200 and the visible row ended short of the cap.
+ */
+fun mergeRowPage(
+    prior: List<MediaItemMeta>,
+    fetched: List<MediaItemMeta>,
+    cap: Int = ROW_SOFT_CAP,
+    admitter: (List<MediaItemMeta>) -> List<MediaItemMeta> = { it }
+): List<MediaItemMeta> =
+    admitter((prior + fetched).distinctBy { "${it.mediaType}_${it.tmdbId}" }).take(cap)

@@ -34,8 +34,7 @@ internal fun LanConfigServer.formHtml(
 internal fun LanConfigServer.buildSourcesHtml(): String {
     var snap: LanConfigServer.FormSnapshot? = null
     val outcome = synchronized(saveLock) {
-        val o = AutoSourceLinks.ensure(keyStore, sourceConfigProvider?.invoke())
-        if (AutoSourceLinks.changed(o)) keyStore.bumpConfigRevision()
+        val o = AutoSourceLinks.ensure(keyStore, sourceConfigProvider?.invoke()) // bumps the revision itself
         snap = snapshotForForm()
         o
     }

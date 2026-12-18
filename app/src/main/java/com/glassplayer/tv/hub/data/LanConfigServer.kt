@@ -847,7 +847,7 @@ class LanConfigServer(
      * /api/import-setup (apply) and form snapshots all hold it, so a revision can never be checked
      * against data another writer is changing.
      */
-    internal val saveLock = Any()
+    internal val saveLock: Any = SettingsWriteLock.lock
 
     /** Credentials and the revision they were read at; always taken under [saveLock]. */
     internal class FormSnapshot(

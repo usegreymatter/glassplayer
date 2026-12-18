@@ -1,7 +1,10 @@
 package com.glassplayer.tv.hub.ui
 
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Text
@@ -37,6 +40,17 @@ internal fun KidsSetupMessage() {
             color = palette.textSecondary,
             fontSize = 15.sp
         )
+    }
+}
+
+/**
+ * Classic (list) home: the same [KidsSetupMessage] the spatial stage shows, as one list item. Without it a Kids
+ * profile with nothing to show rendered a blank list. [show] comes from [kidsHomeNeedsSetupMessage].
+ */
+internal fun LazyListScope.kidsEmptyHomeItem(show: Boolean) {
+    if (!show) return
+    item(key = "kids_empty_home") {
+        Box(modifier = Modifier.padding(horizontal = 48.dp, vertical = 24.dp)) { KidsSetupMessage() }
     }
 }
 

@@ -96,6 +96,9 @@ object SourceConfigParser {
             if (!isSecureTemplate(template)) return rejected(SourceConfigReject.INSECURE_TEMPLATE)
             out += SourceTemplate(o.optString("id").ifBlank { name }, name, template)
         }
+        // A validly signed but EMPTY list would be cached over the last-good config and silently turn
+        // auto film sources off for everyone; an empty config is a bad config, never a "no sources" order.
+        if (out.isEmpty()) return rejected(SourceConfigReject.BAD_FORMAT)
         return SourceConfigResult.Ok(SourceConfig(minVersion, out))
     }
 
@@ -124,14 +127,7 @@ class SourceConfigManager(
     private val appVersionCode: Int,
     httpClient: OkHttpClient? = null
 ) {
-    private val client: OkHttpClient by lazy {
-        (httpClient ?: HubHttpClient.shared).newBuilder()
-            .cache(null)
-            .connectTimeout(TIMEOUT_SEC, TimeUnit.SECONDS)
-            .readTimeout(TIMEOUT_SEC, TimeUnit.SECONDS)
-            .callTimeout(TIMEOUT_SEC * 2, TimeUnit.SECONDS)
-            .build()
-    }
+    private val client: OkHttpClient by lazy { hardenedClient(httpClient ?: HubHttpClient.shared) }
 
     val isConfigured: Boolean get() = url.isNotBlank() && publicKeyB64.isNotBlank()
 
@@ -193,6 +189,15 @@ class SourceConfigManager(
         private const val TIMEOUT_SEC = 8L
         private const val MAX_BYTES = 64L * 1024L
         const val CACHE_FILE_NAME = "source_config_cache.json"
+
+        /** The fetch client: no cache, short timeouts, and never an https -> http redirect (downgrade). */
+        internal fun hardenedClient(base: OkHttpClient): OkHttpClient = base.newBuilder()
+            .cache(null)
+            .followSslRedirects(false)
+            .connectTimeout(TIMEOUT_SEC, TimeUnit.SECONDS)
+            .readTimeout(TIMEOUT_SEC, TimeUnit.SECONDS)
+            .callTimeout(TIMEOUT_SEC * 2, TimeUnit.SECONDS)
+            .build()
 
         /** Manager wired to the build-time fields; [filesDir] is the app's private storage. */
         fun fromBuildConfig(filesDir: File): SourceConfigManager = SourceConfigManager(

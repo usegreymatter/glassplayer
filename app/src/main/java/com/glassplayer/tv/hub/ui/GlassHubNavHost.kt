@@ -879,7 +879,7 @@ private fun SettingsRouteHost(
         onTestWifiSpeed = viewModel::testWifiSpeed,
         onBack = { viewModel.navigateBack() },
         onStartLanServer = viewModel::startLanConfigServer,
-        onStopLanServer = viewModel::stopLanConfigServer,
+        onStopLanServer = viewModel::stopLanConfigServer, onResetPhoneLink = viewModel::resetPhoneLink,
         onTestOpenAiKey = viewModel::testOpenAiKey,
         onStartRdAuth = viewModel::startRdDeviceAuth,
         onDisconnectRd = viewModel::disconnectRd,

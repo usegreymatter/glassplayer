@@ -30,8 +30,17 @@ object AutoSourceLinks {
     fun allAuto(urls: List<String>, autoHashes: Set<String>): Boolean =
         urls.isNotEmpty() && autoHashes.isNotEmpty() && urls.all { hash(it) in autoHashes }
 
-    @Synchronized
-    fun ensure(store: CredentialStore, config: SourceConfig?): AutoSourceOutcome {
+    /**
+     * Root cause (r6): the "no user links" check and the write were not atomic with the phone page's
+     * /save (different locks), so a user link saved between them was overwritten by the sync. The whole
+     * read -> decide -> write now runs under [SettingsWriteLock] (the same lock /save holds), and bumps
+     * the config revision when it changes anything so stale forms cannot clobber it either.
+     * [config] is fetched by the caller BEFORE this call, so no network I/O happens under the lock.
+     */
+    fun ensure(store: CredentialStore, config: SourceConfig?): AutoSourceOutcome =
+        synchronized(SettingsWriteLock.lock) { ensureLocked(store, config) }
+
+    private fun ensureLocked(store: CredentialStore, config: SourceConfig?): AutoSourceOutcome {
         val creds = store.getCredentials()
         val key = apiKeyOrNull(creds) ?: return AutoSourceOutcome.NO_RD_KEY
         val existing = creds.scraperBaseUrls
@@ -47,6 +56,7 @@ object AutoSourceLinks {
         if (existing == built) return AutoSourceOutcome.UNCHANGED
         store.updateFromLanConfig(scraperUrls = built)
         store.setAutoSourceHashes(built.map { hash(it) }.toSet())
+        store.bumpConfigRevision()
         return if (existing.isEmpty()) AutoSourceOutcome.CREATED else AutoSourceOutcome.REPLACED
     }
 
@@ -55,7 +65,10 @@ object AutoSourceLinks {
      * creates links for a user who has none, so deleting them is respected until the RD key is saved again.
      */
     fun ensureOnLaunch(store: CredentialStore, config: SourceConfig?): AutoSourceOutcome =
-        if (store.getCredentials().autoFilmSources) ensure(store, config) else AutoSourceOutcome.UNCHANGED
+        // The "already auto-built" check is part of the decision, so it is made inside the lock too.
+        synchronized(SettingsWriteLock.lock) {
+            if (store.getCredentials().autoFilmSources) ensureLocked(store, config) else AutoSourceOutcome.UNCHANGED
+        }
 
     fun changed(o: AutoSourceOutcome): Boolean = o == AutoSourceOutcome.CREATED || o == AutoSourceOutcome.REPLACED
 }
@@ -99,8 +112,9 @@ object SetupReadiness {
 
     /** "Built-in ✓" only when a build-time key exists and the user has not supplied their own. */
     fun tmdbChipLabel(creds: HubCredentials): String = when {
-        creds.usesBuiltInTmdbKey -> "TMDB Built-in ✓"
-        creds.hasTmdbKey -> "TMDB ✓"
+        // No "✓" here: CompactStatusPill owns the checkmark for active chips (it doubled to "✓ ✓").
+        creds.usesBuiltInTmdbKey -> "TMDB Built-in"
+        creds.hasTmdbKey -> "TMDB"
         else -> "TMDB (Optional)"
     }
 }

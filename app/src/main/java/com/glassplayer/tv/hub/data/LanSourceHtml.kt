@@ -39,10 +39,12 @@ internal fun sourceBuildSectionHtml(
     showBuildButton: Boolean,
     filmSourcesReady: Boolean
 ): String {
+    // Root cause (r6): the outcome banner and the "ready" chip were two independent emitters of the same
+    // message, so a successful build rendered it twice. The chip is now suppressed when the banner shows it.
+    val readyHtml = """<div class="banner">Film sources: ready ✓ (from your Real-Debrid)</div>"""
     val buildBanner = when (outcome) {
         null -> ""
-        AutoSourceOutcome.CREATED, AutoSourceOutcome.REPLACED, AutoSourceOutcome.UNCHANGED ->
-            """<div class="banner">Film sources: ready ✓ (from your Real-Debrid)</div>"""
+        AutoSourceOutcome.CREATED, AutoSourceOutcome.REPLACED, AutoSourceOutcome.UNCHANGED -> readyHtml
         AutoSourceOutcome.USER_LINKS_PRESENT ->
             """<div class="banner">You already have your own addon link, so it was left as is.</div>"""
         AutoSourceOutcome.NO_RD_KEY ->
@@ -50,9 +52,7 @@ internal fun sourceBuildSectionHtml(
         AutoSourceOutcome.NO_CONFIG ->
             """<div class="banner warn">Automatic film source setup is not available right now. Paste an addon link below instead.</div>"""
     }
-    val chip = if (filmSourcesReady) {
-        """<div class="banner">Film sources: ready ✓ (from your Real-Debrid)</div>"""
-    } else ""
+    val chip = if (filmSourcesReady && !buildBanner.contains(readyHtml)) readyHtml else ""
     val form = if (showBuildButton) {
         """<form method="POST" action="/build-sources" style="margin-bottom:14px;"><button type="submit" style="margin-top:0;">Build my film source</button><div class="field-hint">One tap. Uses your saved Real-Debrid key. Nothing to paste.</div></form>"""
     } else ""

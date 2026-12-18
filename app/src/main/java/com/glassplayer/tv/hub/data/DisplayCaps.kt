@@ -39,7 +39,12 @@ data class DisplayCaps(
 /** Score adjustments that make [StreamRanker] respect [DisplayCaps]. All zero for a display that supports everything. */
 internal object StreamDisplayFit {
     const val PENALTY_ABOVE_DISPLAY = -150
-    const val PENALTY_HDR_UNSUPPORTED = -30
+    /**
+     * Must out-weigh the biggest HDR bonus [StreamRanker] can grant (HDR10+ = 40) so an HDR/DV copy
+     * always ranks BELOW an otherwise-equal SDR copy on a display with no HDR at all (a -30 here only
+     * cancelled the +30 bonus, leaving a tie that file size / seeders then broke in HDR's favour).
+     */
+    const val PENALTY_HDR_UNSUPPORTED = -(StreamRanker.BONUS_HDR10_PLUS + 10)
     const val PENALTY_HLG_UNSUPPORTED = -15
 
     private val DV_PROFILE_5_REGEX = Regex("(?i)(?:dv(?:he|h1)[.\\s_-]?05\\b|dolby[.\\s_-]?vision[.\\s_-]?(?:profile|p)[.\\s_-]?5\\b|\\bdv[.\\s_-]?p5\\b)")
@@ -63,7 +68,11 @@ internal object StreamDisplayFit {
         val tag = stream.hdrTag?.uppercase()
         val text = "${stream.title} ${stream.filename.orEmpty()} ${stream.bingeGroup.orEmpty()}"
         val hdrBonused = tag == "HDR10+" || tag == "HDR10" || tag == "HDR+DV" || tag == "HDR10+DV" || tag == "DV+HDR"
-        if (hdrBonused && !caps.supportsHdr10 && !(caps.supportsDv && tag != "HDR10+" && tag != "HDR10")) {
+        // Plain DV only earns the HDR bonus when the user says the TV does DV; without it it is already -100.
+        val dvBonused = tag == "DV" && tvSupportsDolbyVision && !caps.supportsDv && !caps.supportsHdr10
+        if (dvBonused ||
+            (hdrBonused && !caps.supportsHdr10 && !(caps.supportsDv && tag != "HDR10+" && tag != "HDR10"))
+        ) {
             out += PENALTY_HDR_UNSUPPORTED to "HDR not reported by display ($PENALTY_HDR_UNSUPPORTED)"
         }
         // DV profile 5 (or DV with no HDR10 fallback) renders purple/green without a DV display.

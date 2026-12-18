@@ -16,6 +16,14 @@ internal fun addonChipLabel(addonCount: Int): String = when (addonCount) {
     else -> "$addonCount Addons"
 }
 
+/**
+ * Row title for a connected addon. Root cause (r6): the title fell back to the stored URL whenever no
+ * health result existed yet, and an auto-built URL embeds the user's debrid key, so the key was drawn on
+ * the TV until the first health check finished. Auto-built links never fall back to the URL.
+ */
+internal fun addonRowTitle(index: Int, url: String, healthName: String?, autoBuilt: Boolean): String =
+    healthName?.takeIf { it.isNotBlank() } ?: if (autoBuilt) "Film source ${index + 1} (auto)" else url
+
 /** "Film sources: ready" line, shown only when every stored link was built automatically. */
 @Composable
 internal fun FilmSourcesReadyLine(creds: HubCredentials, color: Color) {
