@@ -127,7 +127,7 @@ internal class FrameRateMatcher(
         val decision = frameRateDecision(
             FrameRateContent(fps, evidence, durationMs, hdrTag), tv, prefs.frameRateMode, override,
             prefs.hdrSwitchPrefs.isHdrSwitchProven(displayKey)
-        )
+        ).copy(learningEnabled = prefs.hdrSwitchPrefs.getHdrSwitchOwner(displayKey) != HdrSwitchOwner.OFF)
         val policy = decision.policy
         // Proof stays armed only while the exact arming conditions hold; any other evaluation (late HDR10+
         // evidence, leaving ALWAYS, override change) cancels. A Skipped outcome under the same conditions keeps it.

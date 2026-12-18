@@ -187,4 +187,12 @@ class HdrSwitchProofTest {
         assertEquals("TV 60 Hz (HDR10+ — kept steady)", frameRateHudLine(23.976f, 60f, decide(PQ_NO_HDR10PLUS_EVIDENCE_POSSIBLE, true, ContentHdrTag.HDR10_PLUS)))
         assertFalse(keptLine.contains("not ruled out"))
     }
+
+    @Test
+    fun hudHidesLearnHintWhenOwnerOff() {
+        val off = decide(PQ_NO_HDR10PLUS_EVIDENCE_POSSIBLE, proven = false).copy(learningEnabled = false)
+        val line = frameRateHudLine(23.976f, 60f, off)
+        assertFalse("no dead-end hint while learning is Off", line.contains("set Match frame rate On once"))
+        assertEquals("TV 60 Hz (HDR — kept steady)", line)
+    }
 }

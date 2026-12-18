@@ -372,7 +372,12 @@ class MainActivity : ComponentActivity() {
         }
 
         // External VIEW playback is timed too: title is the last path segment only (never host, query or full URI).
-        if (mediaUrl.isNotBlank()) GPStartup.beginIfIdle("intent", startupTitleFromUri(mediaUrl), 0L)
+        // A new VIEW intent always gets a fresh t0 (begin, not beginIfIdle) so a superseded clip is never attributed to this one.
+        if (mediaUrl.isNotBlank()) {
+            @Suppress("DEPRECATION")
+            val viewStartPosMs = (intent?.extras?.get("position") as? Number)?.toLong()?.coerceAtLeast(0L) ?: 0L
+            GPStartup.begin("intent", startupTitleFromUri(mediaUrl), viewStartPosMs)
+        }
 
         android.util.Log.i("GlassPlayerIntent", "Extra keys: ${intent?.extras?.keySet().orEmpty()}")
 

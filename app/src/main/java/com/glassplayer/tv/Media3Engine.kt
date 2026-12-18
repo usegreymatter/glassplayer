@@ -1061,12 +1061,11 @@ class Media3Engine(
         pendingSelectSubId = subId
 
         // INVARIANT: effective position / driver intent, not the held player values. Re-setting the item with an
-        // exact start supersedes the deferred resume seek, so cancel it (restores the intent first).
+        // exact start supersedes the deferred resume seek, so cancel it AFTER setMediaItem; cancelPending() itself
+        // restores playWhenReady from the driver intent (which this method never changes).
         val pos = resumeSeek.effectivePositionMs(player.currentPosition).coerceAtLeast(0L)
-        val wasPlaying = resumeSeek.intent
         player.setMediaItem(buildMediaItem(), pos)
         resumeSeek.cancelPending()
-        resumeSeek.setIntent(wasPlaying)
         player.prepare()
     }
 

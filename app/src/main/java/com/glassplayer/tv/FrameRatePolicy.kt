@@ -111,7 +111,9 @@ data class FrameRateDecision(
     val hdrBlocked: Boolean,
     val manual: Boolean = false,
     /** AUTO switched a PQ title on an HDR10+ display only because the display is proven to switch PQ cleanly. */
-    val provenUnlock: Boolean = false
+    val provenUnlock: Boolean = false,
+    /** False when the owner set HDR switching to OFF for this display: learning is rejected, so the "set Match On once" hint is a dead end. */
+    val learningEnabled: Boolean = true
 )
 
 /**

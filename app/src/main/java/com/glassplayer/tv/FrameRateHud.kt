@@ -27,7 +27,8 @@ private fun frameRateHudBase(contentFps: Float, displayHz: Float, decision: Fram
     return when {
         decision.policy == FrameRatePolicy.OFF -> "$tv (match off)"
         decision.policy == FrameRatePolicy.ALWAYS -> "$content · $tv (switch requested)"
-        decision.hdrBlocked && !decision.tagged && decision.evidence == ContentHdrEvidence.PQ_NO_HDR10PLUS_EVIDENCE_POSSIBLE ->
+        decision.hdrBlocked && !decision.tagged && decision.learningEnabled &&
+            decision.evidence == ContentHdrEvidence.PQ_NO_HDR10PLUS_EVIDENCE_POSSIBLE ->
             "$tv (HDR: set Match frame rate On once)"
         decision.hdrBlocked -> "$tv (${hdrReason(decision)} — kept steady)"
         else -> "$tv (kept steady)"
