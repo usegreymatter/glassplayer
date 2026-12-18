@@ -89,6 +89,7 @@ class PlayerHudTextTest {
         assertEquals("English", hudAudioChoice(aac.copy(lang = "en"), "Sound", "Mono", "Stereo", Locale.US))
         assertEquals("English", hudSubtitleChoice(track.copy(type = "sub", channels = 0), "Off", Locale.US))
         assertEquals("Off", hudSubtitleChoice(null, "Off", Locale.US))
+        assertEquals("On", hudSubtitleChoice(track.copy(type = "sub", lang = "und", title = ""), "Off", Locale.US))
         assertEquals("", languageDisplayName("und", Locale.US))
     }
 }

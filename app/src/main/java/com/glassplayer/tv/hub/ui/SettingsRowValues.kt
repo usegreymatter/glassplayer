@@ -13,7 +13,6 @@ import java.util.Locale
  */
 internal sealed interface SettingsRowValue {
     data object Automatic : SettingsRowValue
-    data object On : SettingsRowValue
     data object Off : SettingsRowValue
     data class Text(val text: String) : SettingsRowValue
 }
@@ -45,7 +44,6 @@ internal fun settingsRowValue(
 internal fun settingsRowValueText(value: SettingsRowValue?): String? = when (value) {
     null -> null
     SettingsRowValue.Automatic -> stringResource(R.string.settings_value_automatic)
-    SettingsRowValue.On -> stringResource(R.string.settings_value_on)
     SettingsRowValue.Off -> stringResource(R.string.settings_value_off)
     is SettingsRowValue.Text -> value.text
 }
