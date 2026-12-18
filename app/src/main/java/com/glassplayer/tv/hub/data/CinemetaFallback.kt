@@ -24,10 +24,14 @@ internal fun cinemetaPosterUpgrade(url: String?): String? =
  */
 class CinemetaFallback(
     private val baseUrl: String = DEFAULT_BASE_URL,
-    private val client: OkHttpClient = HubHttpClient.shared
+    private val client: OkHttpClient = HubHttpClient.shared,
+    private val languageProvider: () -> String = { ContentLanguage.tag() }
 ) {
     private val imdbBySyntheticId = ConcurrentHashMap<Int, String>()
     private val episodesCache = ConcurrentHashMap<String, Map<Int, List<TvEpisodeMeta>>>()
+
+    /** Episode titles are language-dependent, so the cache is keyed by language too. */
+    internal fun episodesKey(imdbId: String) = "$imdbId|${languageProvider()}"
 
     fun resolveImdbId(syntheticTmdbId: Int): String? = imdbBySyntheticId[syntheticTmdbId]
 
@@ -104,7 +108,7 @@ class CinemetaFallback(
             list.sortedBy { it.episodeNumber }
         }
         if (sortedBySeason.isNotEmpty()) {
-            episodesCache[imdbId] = sortedBySeason
+            episodesCache[episodesKey(imdbId)] = sortedBySeason
         }
         val seasons = sortedBySeason.map { (seasonNum, eps) ->
             TvSeasonSummary(
@@ -126,9 +130,9 @@ class CinemetaFallback(
 
     fun seasonEpisodes(syntheticTmdbId: Int, seasonNumber: Int): List<TvEpisodeMeta> {
         val imdbId = imdbBySyntheticId[syntheticTmdbId] ?: return emptyList()
-        episodesCache[imdbId]?.get(seasonNumber)?.let { return it }
+        episodesCache[episodesKey(imdbId)]?.get(seasonNumber)?.let { return it }
         runCatching { details("tv", syntheticTmdbId, imdbId) }
-        return episodesCache[imdbId]?.get(seasonNumber).orEmpty()
+        return episodesCache[episodesKey(imdbId)]?.get(seasonNumber).orEmpty()
     }
 
     private fun getJson(path: String): JSONObject {
@@ -137,6 +141,7 @@ class CinemetaFallback(
             .url(url)
             .get()
             .header("Accept", "application/json")
+            .header("Accept-Language", languageProvider())
             .build()
         client.newCall(req).execute().use { resp ->
             if (!resp.isSuccessful) throw IOException("Cinemeta HTTP ${resp.code}")

@@ -112,7 +112,9 @@ interface CredentialStore {
  * Lightweight Android Keystore AES/GCM/NoPadding wrapper over SharedPreferences.
  * Stores sensitive API keys and OAuth tokens encrypted at rest without extra Gradle dependencies.
  */
-class SecureKeyStore(context: Context) : CredentialStore {
+class SecureKeyStore(context: Context) : CredentialStore, SetupSessionStore {
+    override fun getSetupSession(): String? = getEncrypted("setup_session_v1")
+    override fun setSetupSession(value: String?) = putEncrypted("setup_session_v1", value)
 
     private val prefs: SharedPreferences =
         context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)

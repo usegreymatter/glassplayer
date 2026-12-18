@@ -46,7 +46,8 @@ class TmdbClient(
     httpClient: OkHttpClient? = null,
     cinemetaBaseUrl: String = CinemetaFallback.DEFAULT_BASE_URL,
     internal val todayProvider: () -> LocalDate = { LocalDate.now() },
-    private val diskCache: TmdbDiskCache? = null
+    private val diskCache: TmdbDiskCache? = null,
+    private val languageProvider: () -> String = { ContentLanguage.tag() }
 ) {
     constructor(keyStore: SecureKeyStore) : this(
         apiKeyProvider = { keyStore.getEffectiveTmdbApiKey() },
@@ -63,7 +64,7 @@ class TmdbClient(
         .callTimeout(CALL_TIMEOUT_MS.toLong(), TimeUnit.MILLISECONDS)
         .build()
 
-    private val cinemeta = CinemetaFallback(baseUrl = cinemetaBaseUrl, client = client)
+    private val cinemeta = CinemetaFallback(baseUrl = cinemetaBaseUrl, client = client, languageProvider = languageProvider)
 
     internal fun hasApiKey(): Boolean = !apiKeyProvider()?.trim().isNullOrEmpty()
 
@@ -956,10 +957,11 @@ class TmdbClient(
 
     private class TmdbHttpException(message: String, val code: Int) : IOException(message)
 
-    internal suspend fun getJson(path: String, queryParams: Map<String, String> = emptyMap()): JSONObject {
+    internal suspend fun getJson(path: String, callerParams: Map<String, String> = emptyMap()): JSONObject {
         val rawKey = apiKeyProvider()?.trim()
             ?.takeIf { it.isNotEmpty() }
             ?: throw IOException("TMDB API key is not configured.")
+        val queryParams = ContentLanguage.withLanguage(callerParams, languageProvider()) // also keys both caches
 
         val cacheKey = buildString {
             append(path)

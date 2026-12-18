@@ -20,8 +20,6 @@ import java.net.SocketTimeoutException
 import java.net.URI
 import java.net.URLDecoder
 import java.nio.charset.StandardCharsets
-import java.security.MessageDigest
-import java.security.SecureRandom
 import java.util.concurrent.ArrayBlockingQueue
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.ExecutorService
@@ -58,13 +56,12 @@ class LanConfigServer(
     private val clock: () -> Long = MonotonicClock::nowMs,
     private val sessionTtlMs: Long = SESSION_TTL_MS
 ) {
-    @Volatile
-    var sessionToken: String = newSessionToken()
-        private set
+    /** Persisted in the secure store with a sliding idle TTL; rotates only on [resetSessionToken] or expiry. */
+    private val session = SetupSession(keyStore, clock, sessionTtlMs)
+    val sessionToken: String get() = session.token
 
-    /** Sliding idle expiry of [sessionToken]; every successful auth extends it. */
-    @Volatile
-    private var sessionExpiresAtMs: Long = clock() + sessionTtlMs
+    /** "Reset phone link": invalidates every open phone page. */
+    fun resetSessionToken() = session.reset()
     private val pickVotes = ConcurrentHashMap<Int, MutableSet<String>>()
     @Volatile
     private var pickMatchedId: Int? = null
@@ -98,14 +95,7 @@ class LanConfigServer(
     val boundPort: Int get() = serverSocket?.localPort ?: port
 
     /** Rotates the session token if the idle TTL has lapsed so a freshly shown QR is always valid. */
-    @Synchronized
-    private fun ensureFreshSession() {
-        val now = clock()
-        if (now > sessionExpiresAtMs) {
-            sessionToken = newSessionToken()
-            sessionExpiresAtMs = now + sessionTtlMs
-        }
-    }
+    private fun ensureFreshSession() = session.rotateIfExpired()
 
     fun localUrl(): String {
         ensureFreshSession()
@@ -1093,17 +1083,7 @@ class LanConfigServer(
         return cmd to value
     }
 
-    private fun tokensMatch(candidate: String?): Boolean {
-        if (candidate.isNullOrEmpty()) return false
-        val now = clock()
-        if (now > sessionExpiresAtMs) return false
-        val ok = MessageDigest.isEqual(
-            candidate.toByteArray(StandardCharsets.UTF_8),
-            sessionToken.toByteArray(StandardCharsets.UTF_8)
-        )
-        if (ok) sessionExpiresAtMs = now + sessionTtlMs
-        return ok
-    }
+    private fun tokensMatch(candidate: String?): Boolean = session.matches(candidate)
 
     private fun isAllowedHostHeader(headers: Map<String, String>): Boolean {
         val rawHost = headers["host"]?.trim()?.lowercase()?.takeIf { it.isNotEmpty() } ?: return false
@@ -1277,11 +1257,6 @@ class LanConfigServer(
         internal fun disclosableUrlOrNull(url: String, keysApproved: Boolean): String? =
             if (keysApproved || !isCredentialBearingUrl(url)) url else null
 
-        private fun newSessionToken(): String {
-            val bytes = ByteArray(16)
-            SecureRandom().nextBytes(bytes)
-            return bytes.joinToString("") { "%02x".format(it) }
-        }
         private const val MAX_BODY_BYTES = 64 * 1024
         private const val MAX_LINE_BYTES = 8 * 1024
         private const val MAX_HEADERS = 64
