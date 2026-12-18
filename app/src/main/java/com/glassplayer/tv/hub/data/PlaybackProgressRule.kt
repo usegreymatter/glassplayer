@@ -1,0 +1,73 @@
+package com.glassplayer.tv.hub.data
+
+/** A resumable bookmark may only be replaced by a LOWER position after this much real played time in the session. */
+internal const val MIN_SESSION_WATCHED_MS = 30_000L
+
+/**
+ * THE one rule for whether a playback outcome may be written to Continue Watching (every playback write goes through here).
+ *
+ * - Never write from a short debrid caching/placeholder slate (it would overwrite the bookmark or mark the title watched).
+ * - A stored RESUMABLE bookmark ([isResumableProgress]) is never replaced by a LOWER position unless this session really
+ *   played >= [MIN_SESSION_WATCHED_MS] of video ([watchedMs] is accumulated play time, never the position) or the item [ended].
+ *   This covers Start over / seek-not-settled / exit-while-buffering without any per-case flags.
+ * - Otherwise (no stored bookmark, a non-resumable one, or a higher position) writing is allowed.
+ */
+internal fun shouldWriteProgress(
+    stored: WatchProgressEntry?,
+    positionMs: Long,
+    durationMs: Long,
+    watchedMs: Long,
+    ended: Boolean,
+    isMovie: Boolean = true,
+    expectedRuntimeMin: Int? = null
+): Boolean {
+    if (durationMs <= 0L) return false
+    if (com.glassplayer.tv.isSuspectedDebridPlaceholderClip(isMovie, expectedRuntimeMin, durationMs / 1000.0, videoWidth = 1280)) {
+        return false
+    }
+    if (ended) return true
+    if (stored == null || !isResumableProgress(stored)) return true
+    val lower = if (stored.isPercentOnly) {
+        positionMs * 100f / durationMs < stored.progressPercent
+    } else {
+        positionMs < stored.positionMs
+    }
+    return !lower || watchedMs >= MIN_SESSION_WATCHED_MS
+}
+
+/**
+ * Accumulates REAL playback time for the current title (only while actually playing: not paused, buffering or seeking).
+ * Fed by a 1 s sampler; time counts only between two consecutive "playing" samples, so a gap (app suspended) adds at most
+ * [MAX_SAMPLE_GAP_MS]. Resets when the title/episode key changes; the same key (e.g. a source switch) keeps accumulating.
+ */
+class PlaybackWatchClock {
+    private var key: String? = null
+    private var watchedMs = 0L
+    private var lastSampleMs = -1L
+    private var lastPlaying = false
+
+    @Synchronized
+    fun beginSession(sessionKey: String) {
+        if (sessionKey == key) return
+        key = sessionKey
+        watchedMs = 0L
+        lastSampleMs = -1L
+        lastPlaying = false
+    }
+
+    @Synchronized
+    fun sample(nowMs: Long, playing: Boolean) {
+        if (lastSampleMs >= 0L && lastPlaying && playing) {
+            watchedMs += (nowMs - lastSampleMs).coerceIn(0L, MAX_SAMPLE_GAP_MS)
+        }
+        lastSampleMs = nowMs
+        lastPlaying = playing
+    }
+
+    @Synchronized
+    fun watchedMs(): Long = watchedMs
+
+    companion object {
+        const val MAX_SAMPLE_GAP_MS = 2_500L
+    }
+}

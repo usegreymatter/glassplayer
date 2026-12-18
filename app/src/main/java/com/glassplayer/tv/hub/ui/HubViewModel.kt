@@ -196,9 +196,9 @@ class HubViewModel(context: Context) {
 
     /** Sleep timer mode + deadline; outlives player-session hand-offs (Next Episode / Change Source). */
     val sleepTimerClock = com.glassplayer.tv.SleepTimerClock()
-
     /** "Still watching?" counter; survives the per-episode overlay re-key. */
     val bingeGuard = com.glassplayer.tv.BingeGuard()
+    val playbackWatchClock = com.glassplayer.tv.hub.data.PlaybackWatchClock() // real played time per title; gates progress writes
 
     val keyStore = SecureKeyStore(appContext)
     internal val playerPrefs = PlayerPrefs(appContext)

@@ -993,7 +993,7 @@ private fun PlayerRouteHost(
             viewModel::consumePendingSceneSeek,
             { activeMovie, chapters -> onLaunchVoice(activeMovie, chapters) },
             { posMs, durMs, ended ->
-                viewModel.recordPlaybackProgress(current.session, posMs, durMs, ended)
+                viewModel.recordPlaybackProgress(current.session, posMs, durMs, ended, watchedMs = viewModel.playbackWatchClock.watchedMs())
                 viewModel.onPlaybackProgressTick(current.session, posMs, durMs)
             },
             { source, posMs ->

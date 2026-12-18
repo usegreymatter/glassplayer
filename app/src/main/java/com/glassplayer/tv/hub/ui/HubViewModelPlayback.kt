@@ -1411,7 +1411,7 @@ internal fun HubViewModel.commitStagedNextProgress(previous: HubPlaybackSession?
         )
     if (ok) {
         stagedNextProgress = null
-        recordPlaybackProgress(previous!!, staged.positionMs, staged.durationMs, staged.markComplete, staged.stagedAtMs)
+        recordPlaybackProgress(previous!!, staged.positionMs, staged.durationMs, staged.markComplete, staged.stagedAtMs, playbackWatchClock.watchedMs())
     }
 }
 
@@ -1865,26 +1865,12 @@ fun HubViewModel.recordPlaybackProgress(
     positionMs: Long,
     durationMs: Long,
     ended: Boolean,
-    capturedAtMs: Long = System.currentTimeMillis()
+    capturedAtMs: Long = System.currentTimeMillis(),
+    /** Real played time this session (PlaybackWatchClock), never the position; see [shouldWriteProgress]. */
+    watchedMs: Long = 0L
 ) {
     val meta = session.meta ?: return
-    if (durationMs <= 0L) return
-    // Never overwrite Continue Watching or mark watched from a short debrid caching/placeholder slate
-    if (com.glassplayer.tv.isSuspectedDebridPlaceholderClip(
-            isMovie = meta.isMovie,
-            expectedRuntimeMin = meta.runtimeMin,
-            loadedDurationSec = durationMs / 1000.0,
-            videoWidth = 1280
-        )
-    ) {
-        return
-    }
     val effectivePos = if (ended) durationMs else positionMs
-    // Never wipe a saved resume position with 00:00 if the user exited during initial buffering
-    // or before the player's resume seek settled.
-    if (!ended && (session.startPosMs > 15_000L || session.resumeFraction != null) && effectivePos < 10_000L) {
-        return
-    }
     val entry = WatchProgressEntry(
         tmdbId = meta.tmdbId,
         imdbId = meta.imdbId,
@@ -1905,6 +1891,8 @@ fun HubViewModel.recordPlaybackProgress(
     val stillCurrent = { profileGeneration.get() == gen && _activeProfile.value.id == watchNextProfileId }
     scope.launch(Dispatchers.IO) {
         if (profileGeneration.get() != gen) return@launch
+        val stored = watchProgressStore.getEntry(meta.tmdbId, meta.mediaType, session.season, session.episode)
+        if (!com.glassplayer.tv.hub.data.shouldWriteProgress(stored, positionMs, durationMs, watchedMs, ended, meta.isMovie, meta.runtimeMin)) return@launch
         // Dropped inside the store's lock if the active profile changed since this call.
         if (!watchProgressStore.upsertProgress(entry, expectedProfileId = watchNextProfileId)) return@launch
         lastProgressEntry = entry

@@ -10,6 +10,7 @@ import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -54,8 +55,6 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.res.stringResource
 import com.glassplayer.tv.R
 import com.glassplayer.tv.hub.data.UserProfile
-import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.withTimeoutOrNull
 
 private val PROFILE_AVATAR_COLORS = listOf(
     0xFF4A90E2L, // Sky Blue
@@ -95,29 +94,13 @@ fun HubProfileScreen(
     val addProfileFocus = remember { FocusRequester() }
 
     val profileRowState = rememberLazyListState()
-    // Root cause: a lazy item off-screen is not composed, so its FocusRequester is unattached and requestFocus fails.
-    // Scroll the target into the composed window, wait for layout to show it, then request focus (one retry next frame).
-    suspend fun focusInitialProfile() {
-        val plan = profileFocusPlan(
-            profileIds = profiles.map { it.id },
-            targetId = initialFocusProfileId,
-            visibleIndices = profileRowState.layoutInfo.visibleItemsInfo.map { it.index }
-        ) ?: return
-        if (plan.needsScroll) {
-            profileRowState.scrollToItem(plan.index)
-            withTimeoutOrNull(1_000L) {
-                snapshotFlow { profileRowState.layoutInfo.visibleItemsInfo.any { it.index == plan.index } }.first { it }
-            }
-        }
-        withFrameNanos { }
-        try {
-            firstProfileFocus.requestFocus()
-        } catch (notAttached: IllegalStateException) {
-            // Requester not attached yet (tile still composing): retry once after another frame; a second failure propagates.
-            withFrameNanos { }
-            firstProfileFocus.requestFocus()
-        }
-    }
+    // Root cause: an off-screen lazy item has an unattached FocusRequester and a 2nd requestFocus failure escaped the
+    // LaunchedEffect. focusInitialProfileTile guards every attempt and falls back to the first visible tile.
+    val fallbackProfileFocus = remember { FocusRequester() }
+    var fallbackProfileIndex by remember { mutableIntStateOf(-1) }
+    suspend fun focusInitialProfile() = focusInitialProfileTile(
+        profileRowState, profiles.map { it.id }, initialFocusProfileId, firstProfileFocus, fallbackProfileFocus
+    ) { fallbackProfileIndex = it }
 
     LaunchedEffect(Unit) {
         focusInitialProfile()
@@ -228,17 +211,21 @@ fun HubProfileScreen(
                     vertical = 14.dp // room for the scaled focus outline inside the lazy clip
                 )
             ) {
-                items(
+                itemsIndexed(
                     items = profiles,
-                    key = { it.id },
-                    contentType = { "profile_card" }
-                ) { profile ->
+                    key = { _, p -> p.id },
+                    contentType = { _, _ -> "profile_card" }
+                ) { index, profile ->
                     val isFirst = profile.id == initialFocusProfileId
                     ProfileAvatarTile(
                         profile = profile,
                         isActive = profile.id == activeProfile.id,
                         isCompact = isCompact,
-                        modifier = if (isFirst) Modifier.focusRequester(firstProfileFocus) else Modifier,
+                        modifier = when {
+                            isFirst -> Modifier.focusRequester(firstProfileFocus)
+                            index == fallbackProfileIndex -> Modifier.focusRequester(fallbackProfileFocus)
+                            else -> Modifier
+                        },
                         onFocused = { focusedGlowTarget = Color(profile.avatarColorHex) },
                         onClick = {
                             if (profile.hasPin) {

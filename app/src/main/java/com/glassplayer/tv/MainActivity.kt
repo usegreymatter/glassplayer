@@ -1334,7 +1334,7 @@ class MainActivity : ComponentActivity() {
                 fractionResumeApplied = true // bounded retry: give up after 3 unusable duration reads
             }
         }
-
+        PlaybackWatchSampler(activeHubViewModel?.playbackWatchClock, hubSession, uiState.isActuallyPlaying())
         // Periodic watch-progress snapshot every 15s while playing in Hub mode
         LaunchedEffect(engine, hubSession) {
             if (hubSession == null || onProgressSnapshot == null) return@LaunchedEffect
