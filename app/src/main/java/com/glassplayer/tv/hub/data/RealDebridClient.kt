@@ -514,6 +514,7 @@ class RealDebridClient(
         }
 
         var lastFailure: String = "No cached Real-Debrid stream found."
+        var notProvenFallback: ResolvedStreamResult? = null
         val candidates = rankedStreams.take(maxAttempts.coerceAtLeast(1))
 
         for ((index, ranked) in candidates.withIndex()) {
@@ -536,6 +537,21 @@ class RealDebridClient(
                     is DirectStreamProber.ProbeResult.UncachedPlaceholder -> {
                         lastFailure = "Stream ${index + 1} is still caching (${probe.reason})."
                         if (stream.infoHash.isBlank()) continue
+                    }
+                    // Not proven (timeout/unknown size): never treated as ready. With a hash, prove it via the
+                    // debrid API and keep the proxy URL only as a last resort; without one, launch it anyway.
+                    is DirectStreamProber.ProbeResult.NotProven -> {
+                        val unproven = ResolvedStreamResult(
+                            rankedStream = ranked,
+                            unrestrictedLink = RdUnrestrictedLink(
+                                id = "direct_${index}",
+                                filename = stream.filename ?: stream.title,
+                                downloadUrl = probe.url
+                            ),
+                            torrentId = null
+                        )
+                        if (stream.infoHash.isBlank()) return@withContext unproven
+                        if (notProvenFallback == null) notProvenFallback = unproven
                     }
                 }
             }
@@ -723,6 +739,7 @@ class RealDebridClient(
             }
         }
 
+        notProvenFallback?.let { return@withContext it }
         throw RealDebridException(404, null, lastFailure)
     }
 

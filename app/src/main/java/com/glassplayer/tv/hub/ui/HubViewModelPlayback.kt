@@ -1,6 +1,7 @@
 package com.glassplayer.tv.hub.ui
 
 import android.net.Uri
+import com.glassplayer.tv.GPStartup
 import com.glassplayer.tv.MediaRequest
 import com.glassplayer.tv.OnlineSubtitleOption
 import com.glassplayer.tv.SkipSegmentKind
@@ -20,8 +21,7 @@ private const val WARMED_SUBTITLE_TTL_MS = 5L * 60L * 1000L // 5 minutes
 private const val WARMED_STREAM_TTL_MS = 4L * 60L * 1000L // 4 minutes
 private const val PLAY_FOCUS_DWELL_MS = 800L
 private const val HOME_CACHE_LOOKUP_TIMEOUT_MS = 1_500L
-private const val LOCAL_CACHE_SOURCE_LABEL = "Local Cache"
-private const val MAX_PLACEHOLDER_AUTO_SKIPS = 5
+internal const val LOCAL_CACHE_SOURCE_LABEL = "Local Cache"
 private const val SUBTITLE_WAIT_MS = 1_500L
 
 private fun warmMediaKey(meta: MediaItemMeta, season: Int?, episode: Int?): String =
@@ -311,8 +311,10 @@ internal fun HubViewModel.smartPlay(
     pendingSceneQuery: String? = null,
     forceInstant: Boolean = false,
     onFailure: (() -> Unit)? = null,
-    deadline: ResolveDeadline? = null
+    deadline: ResolveDeadline? = null,
+    preferLastGood: Boolean = false
 ) {
+    GPStartup.beginIfIdle("play", meta.title, 0L)
     val creds = keyStore.getCredentials()
     val homeCacheBaseUrl = HomeCacheClient.normalizeServerUrl(creds.homeCacheServerUrl)
     val checkLocalCache = homeCacheBaseUrl.isNotEmpty() && !meta.isTv && meta.tmdbId > 0
@@ -411,6 +413,7 @@ internal fun HubViewModel.smartPlay(
             val resolvedMeta = deadline.bound { ensureImdbId(meta) }
             val imdbId = resolvedMeta.imdbId
                 ?: throw IllegalStateException("No IMDb ID found for ${resolvedMeta.title}")
+            GPStartup.mark("imdb_ok")
 
             val targetSeason = if (resolvedMeta.isTv) season ?: 1 else null
             val targetEpisode = if (resolvedMeta.isTv) episode ?: 1 else null
@@ -441,6 +444,7 @@ internal fun HubViewModel.smartPlay(
                     preferredAudioLang = creds.preferredAudioLang
                 )
             }
+            GPStartup.mark("scrape_done", "n" to ranked.size, "detailReuse" to canReuseDetailStreams)
             if (ranked.isEmpty()) {
                 val cloudFallback = deadline.bound {
                     tryResolveFromDebridCloudFallback(resolvedMeta, targetSeason, targetEpisode)
@@ -479,7 +483,22 @@ internal fun HubViewModel.smartPlay(
                 }
             }
 
-            val orderedRanked = sameReleaseFirst(ranked, resolvedMeta)
+            val releaseOrdered = sameReleaseFirst(ranked, resolvedMeta)
+            // Resume: the version that played fine last time goes first when the fresh scrape still has it
+            val lastGoodKey = LastGoodStreams.key(resolvedMeta.mediaType, resolvedMeta.tmdbId, targetSeason, targetEpisode)
+            val promoted = if (preferLastGood) {
+                val identity = withContext(Dispatchers.IO) { lastGoodStreamStore.get(lastGoodKey) }
+                LastGoodStreams.promote(releaseOrdered, identity, System.currentTimeMillis())
+            } else {
+                releaseOrdered
+            }
+            GPStartup.mark(
+                "lastgood",
+                "tried" to preferLastGood,
+                "hit" to (promoted.firstOrNull() != releaseOrdered.firstOrNull())
+            )
+            // Prove the top versions are not placeholder clips before the player opens
+            val orderedRanked = proveTopCandidates(resolvedMeta, promoted, deadline)
             resolveAndLaunch(
                 meta = resolvedMeta,
                 candidates = orderedRanked,
@@ -1050,7 +1069,14 @@ fun HubViewModel.switchPlaybackSource(
 internal fun HubViewModel.onSuspectedPlaceholderClipImpl(streamUrl: String, durationSec: Double) {
     val currentSession = (_currentRoute.value as? HubRoute.Player)?.session ?: return
     if (streamUrl.isNotBlank() && currentSession.request.url != streamUrl) return
-    if (placeholderAutoSkipCount >= MAX_PLACEHOLDER_AUTO_SKIPS) return
+    GPStartup.mark("placeholder_detect", "durSec" to "%.0f".format(durationSec))
+    if (placeholderSkipStartNs == 0L) placeholderSkipStartNs = System.nanoTime()
+    val skipStartNs = placeholderSkipStartNs
+    fun skipElapsedMs(): Long = ((System.nanoTime() - skipStartNs) / 1_000_000L).coerceAtLeast(0L)
+    if (placeholderAutoSkipCount >= MAX_PLACEHOLDER_AUTO_SKIPS) {
+        askViewerToChooseVersion()
+        return
+    }
 
     currentSession.activeSourceId?.let { triedPlaceholderSourceIds.add(it) }
 
@@ -1066,7 +1092,10 @@ internal fun HubViewModel.onSuspectedPlaceholderClipImpl(streamUrl: String, dura
                 else -> 2
             }
         }
-    if (untriedOrdered.isEmpty()) return
+    if (decidePlaceholderSkip(placeholderAutoSkipCount, skipElapsedMs(), untriedOrdered.size) == SkipDecision.ASK_VIEWER) {
+        askViewerToChooseVersion()
+        return
+    }
 
     val remainingBudget = (MAX_PLACEHOLDER_AUTO_SKIPS - placeholderAutoSkipCount).coerceAtLeast(0)
     if (remainingBudget == 0) return
@@ -1084,7 +1113,7 @@ internal fun HubViewModel.onSuspectedPlaceholderClipImpl(streamUrl: String, dura
         showToast("That version is still caching — trying next instant version…", 4_000L)
         var lastError: Exception? = null
         for (candidate in candidatesToTry) {
-            if (placeholderAutoSkipCount >= MAX_PLACEHOLDER_AUTO_SKIPS) break
+            if (decidePlaceholderSkip(placeholderAutoSkipCount, skipElapsedMs(), 1) == SkipDecision.ASK_VIEWER) break
             val candidateId = rankedSourceId(candidate)
             val candidateSwitchable = currentSession.availableSources.firstOrNull { it.id == candidateId }
                 ?: candidate.toSwitchableSource(tvSupportsDv)
@@ -1096,22 +1125,27 @@ internal fun HubViewModel.onSuspectedPlaceholderClipImpl(streamUrl: String, dura
                 val localDirectUrl = candidate.stream.directUrl?.takeIf {
                     candidate.stream.source == LOCAL_CACHE_SOURCE_LABEL && it.isNotBlank()
                 }
-                val resolved = if (localDirectUrl != null) {
-                    ResolvedStreamResult(
-                        rankedStream = candidate,
-                        unrestrictedLink = RdUnrestrictedLink(
-                            id = candidate.stream.infoHash,
-                            filename = currentSession.request.title,
-                            downloadUrl = localDirectUrl
+                val skipStartedMs = skipElapsedMs()
+                // Whatever is left of the 15 s skip budget bounds this one attempt
+                val resolved = resolveWithDeadline(remainingSkipMs(skipStartedMs).coerceAtLeast(1L)) {
+                    if (localDirectUrl != null) {
+                        ResolvedStreamResult(
+                            rankedStream = candidate,
+                            unrestrictedLink = RdUnrestrictedLink(
+                                id = candidate.stream.infoHash,
+                                filename = currentSession.request.title,
+                                downloadUrl = localDirectUrl
+                            )
                         )
-                    )
-                } else {
-                    activeDebridProvider.resolveBestCachedStream(
-                        rankedStreams = listOf(candidate),
-                        season = currentSession.season,
-                        episode = currentSession.episode
-                    )
+                    } else {
+                        activeDebridProvider.resolveBestCachedStream(
+                            rankedStreams = listOf(candidate),
+                            season = currentSession.season,
+                            episode = currentSession.episode
+                        )
+                    }
                 }
+                GPStartup.mark("skip_try", "n" to placeholderAutoSkipCount, "outcome" to "ok", "ms" to (skipElapsedMs() - skipStartedMs))
                 if (_currentRoute.value !is HubRoute.Player) return@launch
                 val liveHandoff = engineHandoffProvider?.invoke()
                 val updatedSession = currentSession.copy(
@@ -1134,10 +1168,22 @@ internal fun HubViewModel.onSuspectedPlaceholderClipImpl(streamUrl: String, dura
                 throw ce
             } catch (e: Exception) {
                 lastError = e
+                GPStartup.mark("skip_try", "n" to placeholderAutoSkipCount, "outcome" to "fail")
             }
         }
-        showToast(lastError?.message ?: "Could not switch to another cached source")
+        FlightRecorder.stream(
+            "placeholder_skip_exhausted",
+            "title=${currentSession.request.title.take(36)} skips=$placeholderAutoSkipCount elapsedMs=${skipElapsedMs()} err=${lastError?.javaClass?.simpleName}",
+            FlightRecorder.Level.WARN
+        )
+        askViewerToChooseVersion()
     }
+}
+
+/** The auto-skip is spent (cap, deadline or nothing left to try): hand the choice to the viewer. */
+private fun HubViewModel.askViewerToChooseVersion() {
+    GPStartup.mark("placeholder_choice", "skips" to placeholderAutoSkipCount)
+    showToast("No ready version found automatically. Open Versions and pick another one.", 8_000L)
 }
 
 /**
@@ -1229,11 +1275,13 @@ internal fun HubViewModel.resumeContinueWatchingImpl(entry: WatchProgressEntry) 
         posterPath = entry.posterPath,
         backdropPath = entry.backdropPath
     )
+    GPStartup.begin("cw", entry.title, entry.positionMs)
     smartPlay(
         meta = meta,
         season = entry.season,
         episode = entry.episode,
-        episodeTitle = entry.episodeTitle
+        episodeTitle = entry.episodeTitle,
+        preferLastGood = true
     )
 }
 
@@ -1254,6 +1302,7 @@ internal fun HubViewModel.clearNextEpisodePrefetchCaches() {
  * scrapes & ranks streams (and warms subtitles) once per episode key with ZERO Real-Debrid writes.
  */
 fun HubViewModel.onPlaybackProgressTick(session: HubPlaybackSession, posMs: Long, durMs: Long) {
+    maybeSaveLastGood(session, posMs, durMs)
     val meta = session.meta ?: return
     val next = session.nextEpisode ?: return
     // Start read-only Stage 1 at 78% so streams are already scraped before the 82% credits-chapter Up Next trigger
@@ -1635,7 +1684,10 @@ internal suspend fun HubViewModel.resolveAndLaunch(
             "title=${meta.title.take(36)} source=${rdResult.rankedStream.stream.source} badges=${rdResult.rankedStream.badges.take(3).joinToString(",")} candidates=${candidates.size} ms=$resolveMs"
         )
         rememberRelease(meta, rdResult.rankedStream.stream)
+        GPStartup.mark("resolve_ok", "ms" to resolveMs, "provider" to rdResult.providerName)
+        val subWaitStartNs = System.nanoTime()
         val downloadedSub = cachedSub ?: subDeferred?.let { awaitWithinBudget(it, budget, SUBTITLE_WAIT_MS) }
+        GPStartup.mark("sub_wait", "ms" to ((System.nanoTime() - subWaitStartNs) / 1_000_000L))
         rdResult to downloadedSub
     } catch (t: Throwable) {
         subDeferred?.cancel()
@@ -1693,6 +1745,7 @@ internal suspend fun HubViewModel.resolveAndLaunch(
     val switchableSources = topRanked.map { it.toSwitchableSource(tvSupportsDv) }
     val activeSourceId = rankedSourceId(resolved.rankedStream)
     placeholderAutoSkipCount = 0
+    placeholderSkipStartNs = 0L
     triedPlaceholderSourceIds.clear()
     triedPlaceholderSourceIds.add(activeSourceId)
 
@@ -1740,6 +1793,7 @@ internal suspend fun HubViewModel.resolveAndLaunch(
     fetchExternalSkipSegmentsAsync(meta.imdbId, season, episode)
 
     _detailState.update { it.copy(isResolvingStream = false, resolvingStatus = null) }
+    GPStartup.mark("nav_player", "resumeMs" to resumeMs)
     navigateTo(HubRoute.Player(session))
 
     // Non-blocking next-episode & X-Ray cast enrichment after launch (0ms startup delay)

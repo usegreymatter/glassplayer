@@ -107,6 +107,19 @@ class PremiumizeClient(
                         lastFailure = "Premiumize skipped caching stream ${index + 1} (${probe.reason})."
                         continue
                     }
+                    // Not proven (timeout/unknown size) and no hash path: launch it anyway; the bounded skip loop covers a bad one
+                    is DirectStreamProber.ProbeResult.NotProven -> {
+                        return@withContext ResolvedStreamResult(
+                            rankedStream = ranked,
+                            unrestrictedLink = RdUnrestrictedLink(
+                                id = "pm_direct_$index",
+                                filename = stream.filename ?: stream.title,
+                                fileSize = stream.sizeBytes ?: 0L,
+                                downloadUrl = probe.url
+                            ),
+                            torrentId = null
+                        )
+                    }
                 }
             }
 

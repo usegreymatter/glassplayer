@@ -11,8 +11,8 @@ import java.util.concurrent.TimeUnit
  *
  * Debrid proxy addons frequently return a 10-second `"Title isn't ready yet — Brought to you
  * by ElfHosted"` MP4 clip (~0.5–5 MB) when a torrent is not actually cached on the user's
- * debrid account. Sending a single `GET` with `Range: bytes=0-0` (3s timeout, fail-open on
- * network error) lets GlassPlayer skip uncached placeholder clips in ~300 ms before the video
+ * debrid account. Sending a single `GET` with `Range: bytes=0-0` (3s timeout; a timeout or
+ * error is NotProven, never Ready) lets GlassPlayer skip uncached placeholder clips in ~300 ms before the video
  * player even opens.
  */
 object DirectStreamProber {
@@ -20,6 +20,8 @@ object DirectStreamProber {
     sealed class ProbeResult {
         data class Ready(val resolvedUrl: String) : ProbeResult()
         data class UncachedPlaceholder(val reason: String) : ProbeResult()
+        /** Timeout, network error or unknown size: neither good nor bad. [url] is the unproven original. */
+        data class NotProven(val reason: String, val url: String) : ProbeResult()
     }
 
     /** Any real movie or TV episode is far larger than 25 MB; 10s placeholder MP4s are 0.3–5 MB. */
@@ -125,9 +127,15 @@ object DirectStreamProber {
         return false
     }
 
+    /**
+     * Probes [url]. With [expected] the server-reported total size (Content-Range) must also match
+     * ([StreamProbePolicy]); without it only the legacy placeholder signals apply. A timeout or error
+     * is [ProbeResult.NotProven], never [ProbeResult.Ready]: callers decide whether to launch it anyway.
+     */
     fun probeDirectStream(
         url: String,
-        client: OkHttpClient = probeClient
+        client: OkHttpClient = probeClient,
+        expected: ExpectedStream? = null
     ): ProbeResult {
         if (!isLikelyDebridProxyUrl(url)) {
             return ProbeResult.Ready(url)
@@ -146,23 +154,32 @@ object DirectStreamProber {
                 val contentLength = resp.body?.contentLength() ?: -1L
                 val totalBytes = parseTotalLengthBytes(contentRange, contentLength)
 
-                if (isSuspectedPlaceholderResponse(finalUrl, resp.code, contentType, totalBytes)) {
-                    val reason = when {
-                        isPlaceholderRedirectUrl(finalUrl) -> "redirected to uncached placeholder"
-                        resp.code in 400..599 -> "HTTP ${resp.code}"
-                        totalBytes != null -> "placeholder clip (${totalBytes / 1024} KB)"
-                        else -> "uncached proxy clip"
+                when (StreamProbePolicy.classifyResponse(finalUrl, resp.code, contentType, totalBytes, expected)) {
+                    ProbeVerdict.PLACEHOLDER -> {
+                        val reason = when {
+                            isPlaceholderRedirectUrl(finalUrl) -> "redirected to uncached placeholder"
+                            resp.code in 400..599 -> "HTTP ${resp.code}"
+                            totalBytes != null -> "placeholder clip (${totalBytes / 1024} KB)"
+                            else -> "uncached proxy clip"
+                        }
+                        ProbeResult.UncachedPlaceholder(reason)
                     }
-                    ProbeResult.UncachedPlaceholder(reason)
-                } else {
+                    ProbeVerdict.NOT_PROVEN -> ProbeResult.NotProven("size not reported", url)
                     // Hand the player the redirect target so the proxy is not resolved a second time.
                     // Without a redirect keep the original string, untouched by URL re-encoding.
-                    ProbeResult.Ready(if (resp.priorResponse == null) url else finalUrl)
+                    ProbeVerdict.PROVEN -> ProbeResult.Ready(if (resp.priorResponse == null) url else finalUrl)
                 }
             }
         } catch (_: Throwable) {
-            // Fail-open on timeout or transient network error so working streams are never blocked
-            ProbeResult.Ready(url)
+            // Timeout or transient network error: not proof of anything. Never reported as Ready.
+            ProbeResult.NotProven("probe timed out or failed", url)
         }
+    }
+
+    /** The verdict of [probeDirectStream] without the URL (for ordering and logging). */
+    fun verdictOf(result: ProbeResult): ProbeVerdict = when (result) {
+        is ProbeResult.Ready -> ProbeVerdict.PROVEN
+        is ProbeResult.UncachedPlaceholder -> ProbeVerdict.PLACEHOLDER
+        is ProbeResult.NotProven -> ProbeVerdict.NOT_PROVEN
     }
 }

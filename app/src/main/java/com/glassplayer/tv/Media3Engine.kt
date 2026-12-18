@@ -381,6 +381,7 @@ class Media3Engine(
                     reevaluateFrameRateForDuration()
                     if (!firstReady) {
                         firstReady = true
+                        GPStartup.mark("ready")
                         val ttffMs = (SystemClock.elapsedRealtime() - engineCreatedElapsedMs).coerceAtLeast(0L)
                         FlightRecorder.playback(
                             "first_frame",
@@ -490,6 +491,11 @@ class Media3Engine(
     }
 
     private val analyticsListener = object : AnalyticsListener {
+        override fun onRenderedFirstFrame(eventTime: AnalyticsListener.EventTime, output: Any, renderTimeMs: Long) {
+            // The true time-to-first-frame: the decoder has put a frame on the surface
+            GPStartup.finish("rendered_first_frame")
+        }
+
         override fun onDroppedVideoFrames(eventTime: AnalyticsListener.EventTime, droppedFrames: Int, elapsedMs: Long) {
             analyticsDropped += droppedFrames
             _state.update { it.copy(droppedFrames = maxOf(it.droppedFrames, analyticsDropped)) }
@@ -589,8 +595,12 @@ class Media3Engine(
         player.addAnalyticsListener(analyticsListener)
         player.setVideoFrameMetadataListener { presentationTimeUs, _, _, _ -> onFramePts(presentationTimeUs) }
         player.setPlaybackSpeed(startHandoff.playbackSpeed.toFloat())
+        // Resume lands on the previous keyframe (fast, no decode-from-far-keyframe). The 1.5 s snap
+        // tolerance replaces this at first READY, so scrubbing behaves as before.
+        if (startHandoff.positionMs > 0L) player.setSeekParameters(SeekParameters.PREVIOUS_SYNC)
         player.setMediaItem(buildMediaItem(), startHandoff.positionMs.coerceAtLeast(0L))
         player.playWhenReady = !startHandoff.isPaused
+        GPStartup.mark("engine_create", "resumeMs" to startHandoff.positionMs)
         player.prepare()
         startTicker()
         probeChapters()

@@ -235,6 +235,10 @@ class HubViewModel(context: Context) {
     val scraperClient = StreamScraperClient(keyStore)
     val subtitleClient = SubtitleDownloadClient(appContext, keyStore)
     val watchProgressStore = WatchProgressStore(appContext)
+    internal val lastGoodStreamStore = LastGoodStreamStore(dirProvider = { watchProgressStore.profileDirectory() })
+    internal var lastGoodSavedPlaybackId: Long = -1L
+    /** System.nanoTime() of the first placeholder detection of this playback; 0 = none yet. */
+    internal var placeholderSkipStartNs: Long = 0L
     val introDbClient = IntroDbClient()
     val homeCacheClient = HomeCacheClient()
 

@@ -62,6 +62,9 @@ class WatchProgressStore(
 
     fun getActiveProfileId(): String = activeProfileId
 
+    /** The active profile's data directory (per-profile side files such as last-good streams live here). */
+    fun profileDirectory(): File = activeDir()
+
     @Synchronized
     fun setActiveProfileId(profileId: String) {
         val clean = profileId.trim().ifEmpty { CredentialStore.DEFAULT_PROFILE_ID }

@@ -1,0 +1,106 @@
+package com.glassplayer.tv
+
+import android.os.SystemClock
+import android.util.Log
+
+/**
+ * Stage timestamps for one "press play" -> first rendered frame, in logcat tag `GPStartup`.
+ * Pure (clock and sink injected) so it is unit-testable. It never emits a URL, token, host or path:
+ * every value goes through [safeValue].
+ */
+class StartupTimeline(
+    private val clock: () -> Long,
+    private val sink: (String) -> Unit
+) {
+    private var pressId = 0
+    private var t0 = -1L
+    private var active = false
+
+    /** Starts a new press (stale or not). Returns its id. */
+    @Synchronized
+    fun begin(src: String, title: String, resumeMs: Long): Int {
+        pressId += 1
+        t0 = clock()
+        active = true
+        sink(formatLine(pressId, 0L, "t0", listOf("src" to src, "title" to title.take(TITLE_MAX), "resumeMs" to resumeMs)))
+        return pressId
+    }
+
+    /** Starts a press only if none is in flight (or the old one is stale). */
+    @Synchronized
+    fun beginIfIdle(src: String, title: String, resumeMs: Long): Int =
+        if (active && clock() - t0 < STALE_MS) pressId else begin(src, title, resumeMs)
+
+    /** Logs [stage] with +ms since the press. No-op (false) when no press is in flight. */
+    @Synchronized
+    fun mark(stage: String, vararg fields: Pair<String, Any?>): Boolean {
+        if (!active) return false
+        sink(formatLine(pressId, (clock() - t0).coerceAtLeast(0L), stage, fields.toList()))
+        return true
+    }
+
+    /** Logs the last stage of a press and ends it, so later engine events of the same playback stay silent. */
+    @Synchronized
+    fun finish(stage: String, vararg fields: Pair<String, Any?>): Boolean {
+        val logged = mark(stage, *fields)
+        active = false
+        return logged
+    }
+
+    @Synchronized
+    fun isActive(): Boolean = active
+
+    companion object {
+        const val STALE_MS = 60_000L
+        private const val TITLE_MAX = 36
+        private const val VALUE_MAX = 48
+
+        private val WHITESPACE = Regex("\\s+")
+        private val KEY_CHARS = Regex("[^A-Za-z0-9_]")
+        // Anything that could be a link, host, path, query, IP or long token/hash is dropped
+        private val SENSITIVE = Regex(
+            "(?i)(://|www\\.|[a-z0-9-]+\\.(com|net|org|io|tv|xyz|app|dev|me|cc|to|info|co|fun|club)\\b|" +
+                "[?&][a-z0-9_]+=|/[^/\\s]+/|\\d{1,3}\\.\\d{1,3}\\.\\d{1,3}\\.\\d{1,3}|[a-z0-9_-]{24,})"
+        )
+
+        fun safeValue(value: Any?): String {
+            // Checked on the raw text so a spaced title is never mistaken for one long token
+            val raw = value?.toString().orEmpty().trim()
+            if (raw.isEmpty()) return "-"
+            if (SENSITIVE.containsMatchIn(raw)) return "<redacted>"
+            return raw.replace(WHITESPACE, "_").take(VALUE_MAX)
+        }
+
+        fun formatLine(pressId: Int, sinceMs: Long, stage: String, fields: List<Pair<String, Any?>>): String {
+            val sb = StringBuilder()
+            sb.append("id=").append(pressId).append(" +").append(sinceMs).append("ms ").append(stage.replace(KEY_CHARS, "_"))
+            for ((k, v) in fields) {
+                sb.append(' ').append(k.replace(KEY_CHARS, "_")).append('=').append(safeValue(v))
+            }
+            return sb.toString()
+        }
+    }
+}
+
+/** Process-wide timeline used by the hub and the engines. */
+object GPStartup {
+    const val TAG = "GPStartup"
+
+    private val timeline = StartupTimeline(SystemClock::elapsedRealtime) { line -> Log.i(TAG, line) }
+
+    fun begin(src: String, title: String, resumeMs: Long) {
+        timeline.begin(src, title, resumeMs)
+    }
+
+    fun beginIfIdle(src: String, title: String, resumeMs: Long) {
+        timeline.beginIfIdle(src, title, resumeMs)
+    }
+
+    fun mark(stage: String, vararg fields: Pair<String, Any?>) {
+        timeline.mark(stage, *fields)
+    }
+
+    fun finish(stage: String, vararg fields: Pair<String, Any?>) {
+        timeline.finish(stage, *fields)
+    }
+}
