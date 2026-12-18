@@ -45,7 +45,7 @@ class TmdbClient(
     private val baseUrl: String = BASE_URL,
     httpClient: OkHttpClient? = null,
     cinemetaBaseUrl: String = CinemetaFallback.DEFAULT_BASE_URL,
-    private val todayProvider: () -> LocalDate = { LocalDate.now() },
+    internal val todayProvider: () -> LocalDate = { LocalDate.now() },
     private val diskCache: TmdbDiskCache? = null
 ) {
     constructor(keyStore: SecureKeyStore) : this(
@@ -65,7 +65,7 @@ class TmdbClient(
 
     private val cinemeta = CinemetaFallback(baseUrl = cinemetaBaseUrl, client = client)
 
-    private fun hasApiKey(): Boolean = !apiKeyProvider()?.trim().isNullOrEmpty()
+    internal fun hasApiKey(): Boolean = !apiKeyProvider()?.trim().isNullOrEmpty()
 
     private data class CacheEntry(val body: String, val storedAtMs: Long)
     private data class LogoCacheEntry(val logoPath: String?)
@@ -111,11 +111,9 @@ class TmdbClient(
             }
             return@withContext raw.filter { isReleasedYet(null, today = today, year = it.year) }
         }
+        if (kidsMode) return@withContext kidsDiscover(safeType, page) // /trending has no rating filter
         val safeWindow = if (timeWindow.equals("day", ignoreCase = true)) "day" else "week"
         val params = linkedMapOf("page" to page.coerceAtLeast(1).toString())
-        if (kidsMode) {
-            params["include_adult"] = "false"
-        }
         val json = getJson("/trending/$safeType/$safeWindow", params)
         parseResultsArray(
             json.optJSONArray("results"),
@@ -958,7 +956,7 @@ class TmdbClient(
 
     private class TmdbHttpException(message: String, val code: Int) : IOException(message)
 
-    private suspend fun getJson(path: String, queryParams: Map<String, String> = emptyMap()): JSONObject {
+    internal suspend fun getJson(path: String, queryParams: Map<String, String> = emptyMap()): JSONObject {
         val rawKey = apiKeyProvider()?.trim()
             ?.takeIf { it.isNotEmpty() }
             ?: throw IOException("TMDB API key is not configured.")

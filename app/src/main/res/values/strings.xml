@@ -132,4 +132,17 @@
     <string name="home_top_voice">Voice</string>
     <string name="home_top_surprise">Surprise</string>
     <string name="home_top_library">Library</string>
+    <string name="home_row_continue_watching">Continue watching</string>
+    <string name="home_row_keep_watching">Keep watching</string>
+    <string name="home_row_new_episodes">New episodes</string>
+    <string name="home_row_pick_up_again">Pick up again?</string>
+    <string name="home_row_because_you_watched">Because you watched %1$s</string>
+    <string name="home_row_my_list">My List</string>
+    <string name="home_row_arabic_picks">Arabic picks</string>
+    <string name="home_row_trending_movies">Trending movies</string>
+    <string name="home_row_trending_shows">Trending shows</string>
+    <string name="home_row_family_films">Family films</string>
+    <string name="home_row_animation">Animation</string>
+    <string name="home_row_kids_tv">Kids TV</string>
+    <string name="home_row_explore">Explore</string>
 </resources>

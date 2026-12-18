@@ -96,6 +96,8 @@ data class HubHomeUiState(
     val spatialDeckHasMore: Map<String, Boolean> = emptyMap(),
     val spatialDeckLoadingKey: String? = null,
     val spatialActiveDeckKey: String? = null,
+    /** Output of the single home-row builder (see HubViewModelHomeRows); both home layouts render this. */
+    val homeRows: List<com.glassplayer.tv.hub.home.HomeRow> = emptyList(),
     val spatialCarouselIndex: Int = 0,
     val selectedProvider: StreamingProvider = StreamingProvider.ALL,
     val providerMediaType: String = "all",
@@ -494,7 +496,7 @@ class HubViewModel(context: Context) {
     internal val _isTestingWifiSpeed = MutableStateFlow(false)
     val isTestingWifiSpeed: StateFlow<Boolean> = _isTestingWifiSpeed.asStateFlow()
 
-    private val _hiddenKeys = MutableStateFlow<Set<String>>(emptySet())
+    internal val _hiddenKeys = MutableStateFlow<Set<String>>(emptySet())
     val hiddenKeys: StateFlow<Set<String>> = _hiddenKeys.asStateFlow()
 
     internal val _watchedKeys = MutableStateFlow<Set<String>>(emptySet())
@@ -783,15 +785,7 @@ class HubViewModel(context: Context) {
         _profiles.value = profileStore.getProfiles()
         _activeProfile.value = switched
         _showProfilePickerOnLaunch.value = false
-        _homeState.update {
-            it.copy(
-                trendingMovies = emptyList(),
-                trendingShows = emptyList(),
-                providerPicks = emptyList(),
-                heroMeta = null,
-                isOfflineCache = false
-            )
-        }
+        _homeState.update { it.resetForViewer().copy(isOfflineCache = false) }
         navigateTo(HubRoute.Home)
         refreshHome()
         refreshCredentials()
@@ -820,14 +814,7 @@ class HubViewModel(context: Context) {
         if (_activeProfile.value.id == updated.id) {
             _activeProfile.value = updated
             providerPicksCache.clear()
-            _homeState.update {
-                it.copy(
-                    trendingMovies = emptyList(),
-                    trendingShows = emptyList(),
-                    providerPicks = emptyList(),
-                    heroMeta = null
-                )
-            }
+            _homeState.update { it.resetForViewer() }
             refreshHome()
         }
         showToast(if (updated.isKids) "${updated.name}: Kids Mode ON" else "${updated.name}: Kids Mode OFF")
@@ -1267,6 +1254,7 @@ class HubViewModel(context: Context) {
                     )
                 }
                 fetchHeroLogoIfNeeded(_homeState.value.heroMeta)
+                preloadHomeDecks(gen)
                 launch(Dispatchers.IO) {
                     if (profileGeneration.get() != gen) return@launch
                     val snapshot = HomeCacheSnapshot(
@@ -1701,14 +1689,10 @@ class HubViewModel(context: Context) {
                     }
                     deckKey.startsWith("genre_") -> {
                         val genreId = deckKey.removePrefix("genre_").toIntOrNull() ?: return@launch
-                        tmdbClient.discoverByGenre(
-                            mediaType = "movie",
-                            genreId = genreId,
-                            page = nextPage,
-                            kidsMode = isKids
-                        )
+                        tmdbClient.homeGenreDeck(genreId, nextPage, isKids)
                     }
-                    deckKey.startsWith("provider_") -> {
+                    deckKey.startsWith("kidstv_") && isKids -> tmdbClient.kidsDiscover("tv", nextPage, deckKey.removePrefix("kidstv_"))
+                    deckKey.startsWith("provider_") && !isKids -> {
                         val provider = runCatching {
                             StreamingProvider.valueOf(deckKey.removePrefix("provider_"))
                         }.getOrNull() ?: return@launch

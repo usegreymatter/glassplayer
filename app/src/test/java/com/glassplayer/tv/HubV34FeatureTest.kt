@@ -619,7 +619,7 @@ class HubV34FeatureTest {
                 kidsMode = true
             )
             assertEquals(listOf("Finding Nemo"), discoverKids.map { it.title })
-            val discoverReq = seenPaths.first { it.startsWith("/discover/movie") }
+            val discoverReq = seenPaths.first { it.startsWith("/discover/movie") && "with_watch_providers" in it } // kids trending also uses /discover now
             assertTrue(discoverReq.contains("certification_country=US"))
             assertTrue(discoverReq.contains("certification.lte=PG-13"))
 

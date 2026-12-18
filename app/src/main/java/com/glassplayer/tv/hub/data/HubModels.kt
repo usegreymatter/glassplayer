@@ -53,7 +53,9 @@ data class MediaItemMeta(
     val genres: List<String> = emptyList(),
     val providers: List<StreamingProvider> = emptyList(),
     val logoPath: String? = null,
-    val releaseDate: String? = null
+    val releaseDate: String? = null,
+    /** Real rating when known (G, PG, TV-MA...) or the server-verified cap for kids-capped discover results. Never persisted. */
+    val certification: String? = null
 ) {
     val isMovie: Boolean get() = mediaType.equals("movie", ignoreCase = true)
     val isTv: Boolean get() = mediaType.equals("tv", ignoreCase = true)

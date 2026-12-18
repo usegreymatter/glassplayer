@@ -11,6 +11,7 @@ import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.itemsIndexed
@@ -41,6 +42,7 @@ import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -49,6 +51,7 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
 import coil3.compose.AsyncImage
 import com.glassplayer.tv.PlayerPrefs
+import com.glassplayer.tv.R
 import com.glassplayer.tv.hub.data.AppUpdateInfo
 import com.glassplayer.tv.hub.data.MediaItemMeta
 import com.glassplayer.tv.hub.data.QualityRadarItem
@@ -57,6 +60,8 @@ import com.glassplayer.tv.hub.data.StreamingProvider
 import com.glassplayer.tv.hub.data.UserProfile
 import com.glassplayer.tv.hub.data.WatchProgressEntry
 import com.glassplayer.tv.hub.data.WatchlistItem
+import com.glassplayer.tv.hub.home.HomeRow
+import com.glassplayer.tv.hub.home.HomeRowKind
 import com.glassplayer.tv.hub.data.tmdbImageUrl
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.StateFlow
@@ -169,11 +174,42 @@ fun HubHomeScreen(
     val readyRadarItems = remember(radarItems, state.providerMediaType) {
         radarItems.filter { it.isReady && matchesMediaFilter(it.mediaType, state.providerMediaType) }
     }
-    val filteredContinueWatching = remember(state.continueWatching, state.providerMediaType) {
-        state.continueWatching.filter { matchesMediaFilter(it.mediaType, state.providerMediaType) }
+    // ONE pipeline: every rail below renders state.homeRows (HomeRowBuilder), filtered only by the Movies/TV chip.
+    val homeRowsFiltered = remember(state.homeRows, state.providerMediaType) {
+        val f = state.providerMediaType
+        state.homeRows.map { r ->
+            r.copy(
+                entries = r.entries.filter { matchesMediaFilter(it.mediaType, f) },
+                watchlist = r.watchlist.filter { matchesMediaFilter(it.mediaType, f) },
+                metas = r.metas.filter { matchesMediaFilter(it.mediaType, f) }
+            )
+        }.filter { it.size > 0 }
     }
-    val filteredWatchlist = remember(watchlist, state.providerMediaType) {
-        watchlist.filter { matchesMediaFilter(it.mediaType, state.providerMediaType) }
+    val filteredContinueWatching = remember(homeRowsFiltered) {
+        homeRowsFiltered.firstOrNull { it.kind == HomeRowKind.CONTINUE_WATCHING }?.entries.orEmpty()
+    }
+    val filteredWatchlist = remember(homeRowsFiltered) {
+        homeRowsFiltered.firstOrNull { it.kind == HomeRowKind.MY_LIST }?.watchlist.orEmpty()
+    }
+    val railsBeforeList = remember(homeRowsFiltered) {
+        homeRowsFiltered.takeIf { rows -> rows.any { it.kind == HomeRowKind.MY_LIST } }
+            ?.takeWhile { it.kind != HomeRowKind.MY_LIST }.orEmpty().filter { it.metas.isNotEmpty() }
+    }
+    val railsAfterList = remember(homeRowsFiltered, railsBeforeList) {
+        homeRowsFiltered.filter { it.metas.isNotEmpty() && it !in railsBeforeList }
+    }
+    val kidsViewer = activeProfile?.isKids == true
+    fun LazyListScope.metaRows(rows: List<HomeRow>) = rows.forEach { row ->
+        item(key = "home_row_${row.deckKey}") {
+            RailSectionHeader(title = homeRowTitle(row, kidsViewer))
+            MediaPosterRail(
+                items = row.metas,
+                onItemClick = onOpenDetails,
+                onItemFocused = { pendingHero = it },
+                onItemLongClick = { openQuickMenu(it) }
+            )
+            Spacer(modifier = Modifier.height(22.dp))
+        }
     }
     val filteredTasteDna = remember(tasteDnaItems, state.providerMediaType) {
         tasteDnaItems.filter { matchesMediaFilter(it.mediaType, state.providerMediaType) }
@@ -259,8 +295,6 @@ fun HubHomeScreen(
         }
     }
 
-    val showMoviesRail = state.providerMediaType != "tv"
-    val showShowsRail = state.providerMediaType != "movie"
 
     val isEmptyCatalog = state.trendingMovies.isEmpty() && state.trendingShows.isEmpty()
 
@@ -569,7 +603,7 @@ fun HubHomeScreen(
             // 5. Continue Watching Rail (with progress bars + TV remote long-press Quick Menu)
             if (filteredContinueWatching.isNotEmpty()) {
                 item(key = "continue_watching") {
-                    RailSectionHeader(title = "Continue Watching")
+                    RailSectionHeader(title = stringResource(if (kidsViewer) R.string.home_row_keep_watching else R.string.home_row_continue_watching))
                     LazyRow(
                         contentPadding = PaddingValues(horizontal = horizontalInset, vertical = 10.dp),
                         horizontalArrangement = Arrangement.spacedBy(18.dp)
@@ -646,11 +680,14 @@ fun HubHomeScreen(
                 }
             }
 
-            // 6. My Library Rail when non-empty (zero-dig access right below Continue Watching)
+            // 5b. Builder rails that rank above My List (new episodes, pick up again, because you watched)
+            metaRows(railsBeforeList)
+
+            // 6. My List Rail when non-empty (zero-dig access right below Continue Watching)
             if (filteredWatchlist.isNotEmpty()) {
                 item(key = "my_list") {
                     RailSectionHeader(
-                        title = "My Library",
+                        title = stringResource(R.string.home_row_my_list),
                         trailing = if (!hasUsedLongPress) {
                             "${filteredWatchlist.size} saved · Hold OK to remove"
                         } else {
@@ -724,53 +761,8 @@ fun HubHomeScreen(
                 }
             }
 
-            // 8. Trending Movies Rail
-            if (showMoviesRail && state.trendingMovies.isNotEmpty()) {
-                item(key = "trending_movies") {
-                    RailSectionHeader(title = "Trending Movies")
-                    MediaPosterRail(
-                        items = state.trendingMovies,
-                        onItemClick = onOpenDetails,
-                        onItemFocused = {
-                            pendingHero = it
-                            if (filteredContinueWatching.isEmpty() &&
-                                filteredWatchlist.isEmpty() &&
-                                readyRadarItems.isEmpty() &&
-                                filteredTasteDna.isEmpty() &&
-                                (listState.firstVisibleItemIndex > 0 || listState.firstVisibleItemScrollOffset > 0)
-                            ) {
-                                coroutineScope.launch { listState.animateScrollToItem(0) }
-                            }
-                        },
-                        onItemLongClick = { openQuickMenu(it) }
-                    )
-                    Spacer(modifier = Modifier.height(22.dp))
-                }
-            }
-
-            // 9. Trending Shows Rail
-            if (showShowsRail && state.trendingShows.isNotEmpty()) {
-                item(key = "trending_shows") {
-                    RailSectionHeader(title = "Trending Shows")
-                    MediaPosterRail(
-                        items = state.trendingShows,
-                        onItemClick = onOpenDetails,
-                        onItemFocused = {
-                            pendingHero = it
-                            if (filteredContinueWatching.isEmpty() &&
-                                filteredWatchlist.isEmpty() &&
-                                readyRadarItems.isEmpty() &&
-                                filteredTasteDna.isEmpty() &&
-                                (!showMoviesRail || state.trendingMovies.isEmpty()) &&
-                                (listState.firstVisibleItemIndex > 0 || listState.firstVisibleItemScrollOffset > 0)
-                            ) {
-                                coroutineScope.launch { listState.animateScrollToItem(0) }
-                            }
-                        },
-                        onItemLongClick = { openQuickMenu(it) }
-                    )
-                }
-            }
+            // 8. Remaining builder rails: trending, genres, Arabic, because-you-watched ... (same order as the spatial decks)
+            metaRows(railsAfterList)
 
             // Quiet discoverability footer hint for TV remote long-press (auto-hides once learned)
             if (!hasUsedLongPress) {

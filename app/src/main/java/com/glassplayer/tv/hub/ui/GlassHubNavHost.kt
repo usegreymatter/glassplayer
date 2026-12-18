@@ -597,7 +597,7 @@ private fun HomeRouteHost(
     onLaunchVoice: () -> Unit,
     onToggleWatchlistMeta: (MediaItemMeta) -> Unit
 ) {
-    val homeState by viewModel.homeState.collectAsState()
+    val homeState by viewModel.collectHomeStateWithRows()
     val watchlist by viewModel.watchlist.collectAsState()
     val radarItems by viewModel.radarItems.collectAsState()
     val newEpisodeBadges by viewModel.newEpisodeBadges.collectAsState()

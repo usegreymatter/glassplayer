@@ -1,0 +1,112 @@
+package com.glassplayer.tv.hub.ui
+
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.State
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.remember
+import com.glassplayer.tv.hub.data.MediaItemMeta
+import com.glassplayer.tv.hub.data.UserProfile
+import com.glassplayer.tv.hub.data.WatchlistItem
+import com.glassplayer.tv.hub.home.DeckInput
+import com.glassplayer.tv.hub.home.HomeInputs
+import com.glassplayer.tv.hub.home.HomeRowBuilder
+import com.glassplayer.tv.hub.home.titleKey
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
+
+/** Genre decks an adult profile may get from its own history: TMDB genre name -> id (all exist as spatial decks). */
+internal val HOME_HISTORY_GENRES: Map<String, Int> = mapOf(
+    "Action" to 28, "Sci-Fi" to 878, "Comedy" to 35, "Thriller" to 53, "Horror" to 27, "Drama" to 18, "Animation" to 16
+)
+
+/** Kids decks in display order: deck key -> fallback label (the UI localises by key, see homeRowTitle). */
+internal val KIDS_HOME_DECKS: List<Pair<String, String>> = listOf(
+    "genre_10751" to "Family films", "genre_16" to "Animation", "kidstv_10762" to "Kids TV"
+)
+
+/** Profile switch / Kids toggle: nothing fetched for the previous viewer may survive (deck caches included). */
+internal fun HubHomeUiState.resetForViewer(): HubHomeUiState = copy(
+    trendingMovies = emptyList(),
+    trendingShows = emptyList(),
+    providerPicks = emptyList(),
+    spatialDeckItems = emptyMap(),
+    spatialDeckPages = emptyMap(),
+    spatialDeckHasMore = emptyMap(),
+    spatialDeckLoadingKey = null,
+    heroMeta = null
+)
+
+/** Gathers the already-fetched inputs for [HomeRowBuilder]; no I/O. */
+internal fun buildHomeInputs(
+    home: HubHomeUiState,
+    watchlist: List<WatchlistItem>,
+    watchedKeys: Set<String>,
+    hiddenKeys: Set<String>,
+    profile: UserProfile
+): HomeInputs {
+    val decks = home.spatialDeckItems
+    val catalog: List<MediaItemMeta> = home.trendingMovies + home.trendingShows + decks.values.flatten() + home.providerPicks
+    val known = HashMap<String, MediaItemMeta>(catalog.size * 2)
+    catalog.forEach { known.putIfAbsent(titleKey(it.mediaType, it.tmdbId), it) }
+    val historyKeys = HashSet<String>(watchedKeys).apply {
+        home.continueWatching.forEach { add(titleKey(it.mediaType, it.tmdbId)) }
+    }
+    val history = historyKeys.mapNotNull { known[it.replace('_', ':')] }
+    val genreDecks = HomeRowBuilder.topHistoryGenres(history, HOME_HISTORY_GENRES).map { (id, name) ->
+        DeckInput("genre_$id", name, decks["genre_$id"].orEmpty())
+    }
+    return HomeInputs(
+        profile = profile,
+        continueWatching = home.continueWatching,
+        watchlist = watchlist,
+        trendingMovies = home.trendingMovies,
+        trendingShows = home.trendingShows,
+        genreDecks = genreDecks,
+        kidsDecks = KIDS_HOME_DECKS.map { (key, label) -> DeckInput(key, label, decks[key].orEmpty()) },
+        watchedKeys = watchedKeys,
+        hiddenKeys = hiddenKeys,
+        knownMeta = known
+    )
+}
+
+/** Home state with [HubHomeUiState.homeRows] filled by the one builder. Rebuilds only when its inputs change. */
+internal fun HubViewModel.homeStateWithRows(): Flow<HubHomeUiState> {
+    val rows = combine(_homeState, _watchlist, _watchedKeys, _hiddenKeys, _activeProfile) { h, wl, w, hid, p ->
+        buildHomeInputs(h, wl, w, hid, p)
+    }.distinctUntilChanged().map { HomeRowBuilder.build(it, System.currentTimeMillis()) }.distinctUntilChanged()
+    return combine(_homeState, rows) { h, r -> h.copy(homeRows = r) }
+}
+
+@Composable
+internal fun HubViewModel.collectHomeStateWithRows(): State<HubHomeUiState> {
+    val flow = remember(this) { homeStateWithRows() }
+    // Synchronous first frame: rows must exist before the spatial stage picks its initial deck.
+    val initial = remember(this) {
+        val h = _homeState.value
+        val inputs = buildHomeInputs(h, _watchlist.value, _watchedKeys.value, _hiddenKeys.value, _activeProfile.value)
+        h.copy(homeRows = HomeRowBuilder.build(inputs, System.currentTimeMillis()))
+    }
+    return flow.collectAsState(initial = initial)
+}
+
+/** Deck keys the home rows will want for this viewer (kids: fixed kids decks; adults: their top history genres). */
+internal fun homeDeckKeysToPreload(inputs: HomeInputs): List<String> =
+    if (inputs.profile.isKids) inputs.kidsDecks.map { it.deckKey } else inputs.genreDecks.map { it.deckKey }
+
+/** Fetches the decks the builder needs, one at a time (loadSpatialDeck keeps a single in-flight job). */
+internal fun HubViewModel.preloadHomeDecks(gen: Long) {
+    scope.launch {
+        val inputs = buildHomeInputs(_homeState.value, _watchlist.value, _watchedKeys.value, _hiddenKeys.value, _activeProfile.value)
+        for (key in homeDeckKeysToPreload(inputs)) {
+            if (profileGeneration.get() != gen) return@launch
+            if (!_homeState.value.spatialDeckItems[key].isNullOrEmpty()) continue
+            loadSpatialDeck(key)
+            withTimeoutOrNull(10_000L) { _homeState.first { it.spatialDeckItems.containsKey(key) } }
+        }
+    }
+}
