@@ -134,18 +134,31 @@ internal fun languageDisplayName(code: String?, inLocale: Locale = Locale.getDef
     return if (name.isBlank() || name.equals(two, ignoreCase = true)) "" else name.replaceFirstChar { it.titlecase(inLocale) }
 }
 
-private fun channelLabel(channels: Int): String = when (channels) { 8 -> "7.1"; 6 -> "5.1"; else -> "" }
+/** Channel layout from the track's channel count: "Mono", "Stereo", "5.1", "7.1"; blank when unknown or unusual. */
+private fun channelLabel(channels: Int, mono: String, stereo: String): String =
+    when (channels) { 1 -> mono; 2 -> stereo; 6 -> "5.1"; 8 -> "7.1"; else -> "" }
 
 private fun trackName(track: MediaTrack, inLocale: Locale): String =
     languageDisplayName(track.lang, inLocale)
         .ifBlank { track.title.trim().takeIf { it.isNotEmpty() && !looksLikeHostOrQuery(it) }.orEmpty() }
 
-/** Current-choice text for the Sound pill: "English 5.1", "English", or [fallback] when no track is selected. */
-internal fun hudAudioChoice(track: MediaTrack?, fallback: String, inLocale: Locale = Locale.getDefault()): String {
+/**
+ * Current-choice text for the Sound pill: language name ("English", plus "5.1"/"7.1" when surround), else the channel
+ * layout ("Stereo", "Mono", "5.1", "7.1"), and [fallback] only when nothing at all is known about the track.
+ */
+internal fun hudAudioChoice(
+    track: MediaTrack?,
+    fallback: String,
+    mono: String,
+    stereo: String,
+    inLocale: Locale = Locale.getDefault()
+): String {
     if (track == null) return fallback
     val name = trackName(track, inLocale)
-    if (name.isBlank()) return fallback
-    return listOf(name, channelLabel(track.channels)).filter { it.isNotBlank() }.joinToString(" ")
+    val layout = channelLabel(track.channels, mono, stereo)
+    if (name.isBlank()) return layout.ifBlank { fallback }
+    val surround = layout.takeIf { track.channels > 2 }.orEmpty()
+    return listOf(name, surround).filter { it.isNotBlank() }.joinToString(" ")
 }
 
 /** Current-choice text for the Subtitles pill: language name, or [off] when no subtitle track is selected. */

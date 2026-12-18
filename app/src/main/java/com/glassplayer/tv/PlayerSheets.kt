@@ -309,44 +309,14 @@ internal fun BoxScope.PlayerActiveSheetHost(
     },
     onAdjustSubDelay: ((Double) -> Unit)? = null
 ) {
+    val sidePanel = rememberSidePanelFrame(activeSheet, isCompactWidth)
     AnimatedVisibility(
         visible = activeSheet != ActiveSheet.NONE,
         enter = fadeIn(),
         exit = fadeOut(),
-        modifier = Modifier
-            .align(if (isCompactWidth) Alignment.Center else Alignment.CenterEnd)
-            .padding(
-                start = if (isCompactWidth) 12.dp else 0.dp,
-                end = if (isCompactWidth) 12.dp else 52.dp,
-                // TV: keep the sheet above the bottom HUD buttons (Audio/Settings stay visible and reachable).
-                top = if (isCompactWidth) 0.dp else 24.dp,
-                bottom = if (isCompactWidth) 0.dp else 96.dp
-            )
+        modifier = sheetHostModifier(sidePanel, isCompactWidth)
     ) {
-        val sheetShape = RoundedCornerShape(24.dp)
-        val sheetSpecularBorder = Brush.verticalGradient(
-            listOf(
-                Color.White.copy(alpha = 0.24f),
-                Color.White.copy(alpha = 0.06f)
-            )
-        )
-        Box(
-            modifier = Modifier
-                .widthIn(max = 400.dp)
-                .fillMaxWidth(0.92f)
-                .heightIn(max = 480.dp)
-                .shadow(
-                    elevation = 24.dp,
-                    shape = sheetShape,
-                    ambientColor = Color.Black.copy(alpha = 0.55f),
-                    spotColor = Color.Black.copy(alpha = 0.65f)
-                )
-                .clip(sheetShape)
-                .background(Color(0xE60D1119))
-                .border(1.dp, sheetSpecularBorder, sheetShape)
-                .pointerInput(Unit) { detectTapGestures { } }
-                .padding(24.dp)
-        ) {
+        Box(modifier = Modifier.sheetFrame(sidePanel)) {
             val closeSheetAction: (() -> Unit)? = if (isTouchscreen) onDismissSheet else null
             when (activeSheet) {
                 ActiveSheet.SUBTITLES -> SubtitlesSheetContent(

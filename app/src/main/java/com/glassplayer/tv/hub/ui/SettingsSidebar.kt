@@ -62,6 +62,8 @@ internal fun SidebarCategoryItem(
     category: SettingsCategory,
     selected: Boolean,
     modifier: Modifier = Modifier,
+    /** Current value of this setting (e.g. "Automatic"); replaces the static description line when known. */
+    value: String? = null,
     onFocused: () -> Unit,
     onClick: () -> Unit
 ) {
@@ -155,7 +157,7 @@ internal fun SidebarCategoryItem(
                 overflow = TextOverflow.Ellipsis
             )
             Text(
-                text = stringResource(category.subtitleRes),
+                text = value ?: stringResource(category.subtitleRes),
                 color = subtitleColor,
                 fontSize = HubType.Caption,
                 maxLines = 1,

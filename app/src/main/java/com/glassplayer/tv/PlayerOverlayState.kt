@@ -34,8 +34,13 @@ internal data class PlayerHudStrings(
     val labelOtherVersions: String,
     val labelSettings: String,
     val cdSubtitlesTemplate: String,
-    val cdSoundTemplate: String
-)
+    val cdSoundTemplate: String,
+    val labelMono: String,
+    val labelStereo: String
+) {
+    /** Sound pill text for the selected audio track (language, else channel layout, else plain "Sound"). */
+    fun soundChoice(track: MediaTrack?): String = hudAudioChoice(track, labelSound, labelMono, labelStereo)
+}
 
 @Composable
 internal fun rememberPlayerHudStrings(): PlayerHudStrings = PlayerHudStrings(
@@ -50,7 +55,9 @@ internal fun rememberPlayerHudStrings(): PlayerHudStrings = PlayerHudStrings(
     labelOtherVersions = stringResource(R.string.hud_pill_other_versions),
     labelSettings = stringResource(R.string.hud_pill_settings),
     cdSubtitlesTemplate = stringResource(R.string.hud_cd_subtitles),
-    cdSoundTemplate = stringResource(R.string.hud_cd_sound)
+    cdSoundTemplate = stringResource(R.string.hud_cd_sound),
+    labelMono = stringResource(R.string.hud_sound_mono),
+    labelStereo = stringResource(R.string.hud_sound_stereo)
 )
 
 /** "More options" expansion + the armed video-mode confirmation of the settings sheet. */

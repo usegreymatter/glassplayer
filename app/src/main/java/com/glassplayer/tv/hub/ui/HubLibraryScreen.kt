@@ -319,7 +319,7 @@ fun HubLibraryScreen(
                             )
                             LibraryCountBadge(count = displayedItems.size, isLight = palette.isLight)
                             Text(
-                                text = "· $HUB_LONG_PRESS_HINT",
+                                text = "· ${hubLongPressHintText()}",
                                 color = palette.textMuted,
                                 fontSize = 12.sp,
                                 fontWeight = FontWeight.Medium,

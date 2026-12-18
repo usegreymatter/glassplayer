@@ -78,8 +78,15 @@ class PlayerHudTextTest {
     @Test
     fun trackChoices_showCurrentChoice() {
         val track = MediaTrack(id = 1, type = "audio", title = "", lang = "eng", codec = "eac3", channels = 6)
-        assertEquals("English 5.1", hudAudioChoice(track, "Auto", Locale.US))
-        assertEquals("Auto", hudAudioChoice(null, "Auto", Locale.US))
+        assertEquals("English 5.1", hudAudioChoice(track, "Sound", "Mono", "Stereo", Locale.US))
+        assertEquals("Sound", hudAudioChoice(null, "Sound", "Mono", "Stereo", Locale.US))
+        val aac = MediaTrack(id = 2, type = "audio", title = "", lang = "", codec = "aac", channels = 2)
+        assertEquals("Stereo", hudAudioChoice(aac, "Sound", "Mono", "Stereo", Locale.US))
+        assertEquals("Mono", hudAudioChoice(aac.copy(channels = 1), "Sound", "Mono", "Stereo", Locale.US))
+        assertEquals("5.1", hudAudioChoice(aac.copy(channels = 6, lang = "und"), "Sound", "Mono", "Stereo", Locale.US))
+        assertEquals("7.1", hudAudioChoice(aac.copy(channels = 8), "Sound", "Mono", "Stereo", Locale.US))
+        assertEquals("Sound", hudAudioChoice(aac.copy(channels = 0), "Sound", "Mono", "Stereo", Locale.US))
+        assertEquals("English", hudAudioChoice(aac.copy(lang = "en"), "Sound", "Mono", "Stereo", Locale.US))
         assertEquals("English", hudSubtitleChoice(track.copy(type = "sub", channels = 0), "Off", Locale.US))
         assertEquals("Off", hudSubtitleChoice(null, "Off", Locale.US))
         assertEquals("", languageDisplayName("und", Locale.US))

@@ -91,6 +91,9 @@ internal object PlayerSettingsSheetModel {
         (((remainingMs ?: mode.durationMs ?: 0L) + 59_999L) / 60_000L).coerceAtLeast(1L)
 }
 
+/** Numeric unit format (not prose): "+0.5s". Kept as a named constant so it is not mistaken for a UI label. */
+private const val SUB_DELAY_FORMAT = "%+.1fs"
+
 /**
  * Current value text for a setting row under "More options" (unchanged wording from the old sheet) and whether
  * the setting is "on" (drives the check mark).
@@ -98,7 +101,8 @@ internal object PlayerSettingsSheetModel {
 internal fun playerSettingValue(
     state: PlayerUiState,
     setting: PlayerSetting,
-    sleepTimerMode: SleepTimerMode
+    sleepTimerMode: SleepTimerMode,
+    labels: PlayerSettingValueLabels
 ): Pair<String, Boolean> = when (setting) {
     // Night mode and sleep timer rows are rendered from string resources in PlayerSettingsPanel; they never reach here.
     PlayerSetting.NIGHT_MODE -> "" to state.nightMode
@@ -107,23 +111,23 @@ internal fun playerSettingValue(
     PlayerSetting.LANGUAGE_FILTER -> formatLanguageFilter(state.preferredLanguages) to false
     PlayerSetting.SUB_SIZE -> state.subSize to false
     PlayerSetting.SUB_BRIGHTNESS -> state.subBrightness to false
-    PlayerSetting.SUB_DELAY -> String.format(java.util.Locale.US, "%+.1fs", state.subDelaySec) to false
-    PlayerSetting.SPEED -> "${state.playbackSpeed}x" to false
+    PlayerSetting.SUB_DELAY -> String.format(java.util.Locale.US, SUB_DELAY_FORMAT, state.subDelaySec) to false
+    PlayerSetting.SPEED -> String.format(labels.speedTemplate, state.playbackSpeed) to false
     PlayerSetting.ASPECT -> state.aspectMode to false
     PlayerSetting.FRAME_RATE_OVERRIDE -> state.frameRateOverride.label to false
     PlayerSetting.HWDEC -> state.hwdecMode to false
     PlayerSetting.AUDIO_PASSTHROUGH ->
         (if (state.passthroughMode == com.glassplayer.tv.hub.data.PassthroughMode.AUTO) {
-            if (state.audioPassthrough) "Auto (Bitstream)" else "Auto (PCM)"
+            if (state.audioPassthrough) labels.autoBitstream else labels.autoPcm
         } else state.passthroughMode.label) to state.audioPassthrough
     PlayerSetting.AUTO_SKIP_INTRO ->
-        (if (state.autoSkipIntro) "On (Automatic)" else "Off (Show Button)") to state.autoSkipIntro
+        (if (state.autoSkipIntro) labels.onAutomatic else labels.offShowButton) to state.autoSkipIntro
     PlayerSetting.DIALOGUE_BOOST -> when {
         // Only explicit ON blocks the DSP; AUTO drops to PCM when Dialogue Boost is enabled.
         state.passthroughMode == com.glassplayer.tv.hub.data.PassthroughMode.ON &&
-            state.audioPassthrough -> "Off (Passthrough On)" to false
-        state.dialogueBoost -> "On" to true
-        else -> "Off" to false
+            state.audioPassthrough -> labels.offPassthroughOn to false
+        state.dialogueBoost -> labels.on to true
+        else -> labels.off to false
     }
-    PlayerSetting.STATS -> (if (state.showStats) "On" else "Off") to state.showStats
+    PlayerSetting.STATS -> (if (state.showStats) labels.on else labels.off) to state.showStats
 }

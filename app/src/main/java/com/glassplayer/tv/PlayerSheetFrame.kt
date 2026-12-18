@@ -1,0 +1,85 @@
+package com.glassplayer.tv
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.layout.BoxScope
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.unit.dp
+
+/**
+ * Frame of the player's sheet host. Every sheet is a floating card, except the settings sheet on a TV-width screen,
+ * which is a full-height right-side panel (~42% of the width, 97% opaque). Kept out of PlayerSheets.kt (size ratchet).
+ */
+internal const val SIDE_PANEL_WIDTH_FRACTION = 0.42f
+
+/**
+ * True while the side-panel frame applies. It remembers the last open sheet's answer so the fade-out after closing
+ * does not snap the panel back into a card.
+ */
+@Composable
+internal fun rememberSidePanelFrame(activeSheet: ActiveSheet, isCompactWidth: Boolean): Boolean {
+    val last = remember { BooleanArray(1) }
+    if (activeSheet != ActiveSheet.NONE) last[0] = activeSheet == ActiveSheet.SETTINGS && !isCompactWidth
+    return last[0]
+}
+
+/** Placement of the sheet host inside the overlay. */
+internal fun BoxScope.sheetHostModifier(sidePanel: Boolean, isCompactWidth: Boolean): Modifier = when {
+    sidePanel -> Modifier.align(Alignment.CenterEnd).fillMaxHeight().fillMaxWidth(SIDE_PANEL_WIDTH_FRACTION)
+    else -> Modifier
+        .align(if (isCompactWidth) Alignment.Center else Alignment.CenterEnd)
+        .padding(
+            start = if (isCompactWidth) 12.dp else 0.dp,
+            end = if (isCompactWidth) 12.dp else 52.dp,
+            // TV: keep the card above the bottom HUD buttons (Audio/Settings stay visible and reachable).
+            top = if (isCompactWidth) 0.dp else 24.dp,
+            bottom = if (isCompactWidth) 0.dp else 96.dp
+        )
+}
+
+private fun Modifier.consumeTaps(): Modifier = pointerInput(Unit) { detectTapGestures { } }
+
+/** Background, border, size and padding of the sheet itself (card or side panel). */
+internal fun Modifier.sheetFrame(sidePanel: Boolean): Modifier {
+    if (sidePanel) {
+        val shape = RoundedCornerShape(topStart = 20.dp, bottomStart = 20.dp)
+        return fillMaxSize()
+            .clip(shape)
+            .background(Color(0xF70D1119))
+            .border(1.dp, Color.White.copy(alpha = 0.10f), shape)
+            .consumeTaps()
+            .padding(horizontal = 20.dp, vertical = 16.dp)
+    }
+    val shape = RoundedCornerShape(24.dp)
+    val specularBorder = Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.24f), Color.White.copy(alpha = 0.06f)))
+    return widthIn(max = 400.dp)
+        .fillMaxWidth(0.92f)
+        .heightIn(max = 480.dp)
+        .shadow(
+            elevation = 24.dp,
+            shape = shape,
+            ambientColor = Color.Black.copy(alpha = 0.55f),
+            spotColor = Color.Black.copy(alpha = 0.65f)
+        )
+        .clip(shape)
+        .background(Color(0xE60D1119))
+        .border(1.dp, specularBorder, shape)
+        .consumeTaps()
+        .padding(24.dp)
+}

@@ -14,6 +14,8 @@
     <string name="hud_pill_settings">Settings</string>
     <string name="hud_cd_subtitles">Subtitles: %1$s</string>
     <string name="hud_cd_sound">Sound: %1$s</string>
+    <string name="hud_sound_mono">Mono</string>
+    <string name="hud_sound_stereo">Stereo</string>
     <string name="hud_fact_surround">Surround</string>
     <string name="hud_sleep_end_of_episode">🌙 End of episode</string>
     <string name="hud_sleep_minutes">🌙 %1$d m</string>
@@ -29,9 +31,16 @@
     <string name="sheet_sound_value_earlier">Voices %1$d ms earlier</string>
     <string name="sheet_picture_title">Picture is black or jerky</string>
     <string name="sheet_picture_helper">Restarts from the same spot in safe mode</string>
-    <string name="sheet_picture_confirm">Press OK again to restart in %1$s mode</string>
-    <string name="sheet_mode_fast">Fast</string>
-    <string name="sheet_mode_compatibility">Compatibility</string>
+    <string name="sheet_picture_confirm_safe">Press OK again to restart in safe mode</string>
+    <string name="sheet_picture_confirm_normal">Press OK again to go back to normal</string>
+    <string name="sheet_picture_value_normal">Normal</string>
+    <string name="sheet_picture_value_safe">Safe mode</string>
+    <string name="sheet_value_auto_bitstream">Auto (Bitstream)</string>
+    <string name="sheet_value_auto_pcm">Auto (PCM)</string>
+    <string name="sheet_value_on_automatic">On (Automatic)</string>
+    <string name="sheet_value_off_show_button">Off (Show Button)</string>
+    <string name="sheet_value_off_passthrough_on">Off (Passthrough On)</string>
+    <string name="sheet_value_speed">%1$sx</string>
     <string name="sheet_version_title">Try another version</string>
     <string name="sheet_version_helper_some">%1$d more ready · keeps your place</string>
     <string name="sheet_version_helper_none">No other versions for this stream</string>
@@ -51,6 +60,8 @@
     <string name="sheet_chapters_helper_auto">Find scenes automatically</string>
     <string name="sheet_cast_title">Cast &amp; info</string>
     <string name="sheet_cast_helper">Who is in this film</string>
+    <string name="profile_add">Add Profile</string>
+    <string name="hub_long_press_hint">Hold OK for options</string>
     <string name="profile_kids_badge">Kids</string>
     <string name="profile_kids_on">Kids: On</string>
     <string name="profile_kids_off">Kids: Off</string>
@@ -90,6 +101,7 @@
     <string name="settings_more_hide">Hide more options</string>
     <string name="settings_row_picture_motion">Picture &amp; motion · %1$s</string>
     <string name="settings_row_family_value">Family safe mode · %1$s</string>
+    <string name="settings_value_automatic">Automatic</string>
     <string name="settings_value_on">On</string>
     <string name="settings_value_off">Off</string>
     <!-- Home hero facts and top bar -->

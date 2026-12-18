@@ -8,11 +8,16 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -33,6 +38,7 @@ import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -78,7 +84,7 @@ internal fun PlayerSettingsPanel(
     onCloseSheet: (() -> Unit)?
 ) {
     val items = remember(rows) { PlayerSettingsSheetModel.layout(rows) }
-    Column {
+    Column(modifier = Modifier.fillMaxSize()) {
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween,
@@ -112,8 +118,17 @@ internal fun PlayerSettingsPanel(
                 }
             }
         }
-        Spacer(Modifier.height(12.dp))
-        GlassSheetList(focusIndex = PlayerSettingsSheetModel.listItemIndex(items, focusIndex)) {
+        Spacer(Modifier.height(8.dp))
+        // The six default rows and both labels fit one TV screen; scrolling is only the safety net (More options open).
+        val listState = rememberLazyListState()
+        val focusItem = PlayerSettingsSheetModel.listItemIndex(items, focusIndex)
+        LaunchedEffect(focusItem) { listState.animateScrollToItem((focusItem - 4).coerceAtLeast(0)) }
+        LazyColumn(
+            state = listState,
+            modifier = Modifier.weight(1f),
+            contentPadding = PaddingValues(bottom = 8.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
             itemsIndexed(
                 items = items,
                 key = { _, item ->
@@ -148,7 +163,7 @@ private fun GroupLabel(group: SheetGroup) {
         color = Color.White.copy(alpha = 0.62f),
         fontSize = HubType.Label,
         fontWeight = FontWeight.SemiBold,
-        modifier = Modifier.padding(start = 8.dp, top = 6.dp)
+        modifier = Modifier.padding(start = 8.dp, top = 2.dp)
     )
 }
 
@@ -181,15 +196,18 @@ private fun rowText(
             )
         }
         SettingsSheetRow.QuickFixEngine -> {
-            val fast = stringResource(R.string.sheet_mode_fast)
-            val compatibility = stringResource(R.string.sheet_mode_compatibility)
-            val isMpv = state.engineName == ENGINE_MPV
+            // Plain words only: no engine names. [engineLabel] is left alone for its other callers.
+            val isSafeMode = state.engineName == ENGINE_MPV
             PanelRowText(
                 title = stringResource(R.string.sheet_picture_title),
-                helper = if (engineConfirmArmed) {
-                    String.format(stringResource(R.string.sheet_picture_confirm), if (isMpv) fast else compatibility)
-                } else stringResource(R.string.sheet_picture_helper),
-                value = if (isMpv) compatibility else fast,
+                helper = stringResource(
+                    when {
+                        !engineConfirmArmed -> R.string.sheet_picture_helper
+                        isSafeMode -> R.string.sheet_picture_confirm_normal
+                        else -> R.string.sheet_picture_confirm_safe
+                    }
+                ),
+                value = stringResource(if (isSafeMode) R.string.sheet_picture_value_safe else R.string.sheet_picture_value_normal),
                 icon = Icons.Rounded.SwapHoriz,
                 trailing = chevron
             )
@@ -245,7 +263,7 @@ private fun rowText(
                 checked = sleepTimerMode != SleepTimerMode.OFF
             )
             else -> {
-                val (value, on) = playerSettingValue(state, row.setting, sleepTimerMode)
+                val (value, on) = playerSettingValue(state, row.setting, sleepTimerMode, rememberPlayerSettingValueLabels())
                 PanelRowText(title = row.setting.label, helper = value, icon = Icons.Rounded.Tune, checked = on)
             }
         }
@@ -264,21 +282,21 @@ private fun PanelRow(text: PanelRowText, focused: Boolean, onClick: () -> Unit) 
             .clip(shape)
             .background(if (focused) Color(0x38FFFFFF) else Color(0x12FFFFFF))
             .clickable(onClick = onClick)
-            .padding(horizontal = 14.dp, vertical = 10.dp),
+            .padding(horizontal = 12.dp, vertical = 7.dp),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(12.dp)
+        horizontalArrangement = Arrangement.spacedBy(10.dp)
     ) {
         Icon(
             imageVector = text.icon,
             contentDescription = null,
             tint = Color.White.copy(alpha = if (focused) 1f else 0.8f),
-            modifier = Modifier.size(22.dp)
+            modifier = Modifier.size(20.dp)
         )
         Column(modifier = Modifier.weight(1f)) {
             Text(
                 text = text.title,
                 color = Color.White,
-                fontSize = HubType.RowTitle,
+                fontSize = HubType.CompactRowTitle,
                 fontWeight = if (focused || text.checked) FontWeight.SemiBold else FontWeight.Medium,
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis
@@ -287,8 +305,8 @@ private fun PanelRow(text: PanelRowText, focused: Boolean, onClick: () -> Unit) 
                 Text(
                     text = text.helper,
                     color = Color.White.copy(alpha = if (focused) 0.85f else 0.68f),
-                    fontSize = HubType.Body,
-                    maxLines = 2,
+                    fontSize = HubType.Caption,
+                    maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
             }
@@ -297,9 +315,11 @@ private fun PanelRow(text: PanelRowText, focused: Boolean, onClick: () -> Unit) 
             Text(
                 text = text.value,
                 color = Color.White.copy(alpha = 0.9f),
-                fontSize = HubType.Body,
+                fontSize = HubType.Caption,
                 fontWeight = FontWeight.Medium,
-                maxLines = 1
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.widthIn(max = 110.dp)
             )
         }
         if (text.checked && text.trailing == null) {
@@ -310,7 +330,7 @@ private fun PanelRow(text: PanelRowText, focused: Boolean, onClick: () -> Unit) 
                 imageVector = it,
                 contentDescription = null,
                 tint = Color.White.copy(alpha = if (focused) 0.95f else 0.55f),
-                modifier = Modifier.size(22.dp)
+                modifier = Modifier.size(20.dp)
             )
         }
     }

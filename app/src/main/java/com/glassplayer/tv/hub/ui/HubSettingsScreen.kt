@@ -184,6 +184,7 @@ fun HubSettingsScreen(
     }
 
     val creds = state.credentials
+    val landingState = SettingsLandingState(creds.hdrMode, creds.preferredSubtitleLang, activeProfile?.name, currentAppVersion)
     val themeMode = LocalHubThemeMode.current
     val palette = hubThemePalette(themeMode)
     val canvasColor = palette.canvas
@@ -512,6 +513,7 @@ fun HubSettingsScreen(
                                 SidebarCategoryItem(
                                     category = category,
                                     selected = selectedCategory == category,
+                                    value = settingsRowValueText(settingsRowValue(category, landingState)),
                                     modifier = Modifier
                                         .focusRequester(sidebarRequesters.getValue(category))
                                         .onPreviewKeyEvent { keyEvent ->

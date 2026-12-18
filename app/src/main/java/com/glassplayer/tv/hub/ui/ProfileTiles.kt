@@ -260,14 +260,14 @@ internal fun AddProfileTile(
         ) {
             Icon(
                 imageVector = Icons.Rounded.Add,
-                contentDescription = "Add Profile",
+                contentDescription = stringResource(R.string.profile_add),
                 tint = if (focused) palette.focusText else palette.textPrimary,
                 modifier = Modifier.size(if (isCompact) 34.dp else 40.dp)
             )
         }
         Spacer(modifier = Modifier.height(14.dp))
         Text(
-            text = "Add Profile",
+            text = stringResource(R.string.profile_add),
             color = if (focused) palette.textPrimary else palette.textSecondary,
             fontSize = if (isCompact) 15.sp else 16.sp,
             fontWeight = if (focused) FontWeight.SemiBold else FontWeight.Medium,
