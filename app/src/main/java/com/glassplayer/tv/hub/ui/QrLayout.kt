@@ -16,7 +16,15 @@ import androidx.compose.ui.unit.Dp
 object QrFit {
     const val INFO_MIN_DP = 320
 
-    fun sideBySide(availableDp: Float): Boolean = availableDp >= ScreenFitRules.QR_MIN_DP + INFO_MIN_DP
+    /** A narrower info column, accepted when there is no height to stack the code above it. */
+    const val INFO_MIN_SHORT_DP = 200
+    /** Panes this low (960x540dp TVs leave about 400dp) cannot stack a header, the code and more. */
+    const val SHORT_HEIGHT_DP = 420
+
+    fun shortHeight(paneHeightDp: Float): Boolean = paneHeightDp <= SHORT_HEIGHT_DP
+
+    fun sideBySide(availableDp: Float, shortHeight: Boolean = false): Boolean =
+        availableDp >= ScreenFitRules.QR_MIN_DP + if (shortHeight) INFO_MIN_SHORT_DP else INFO_MIN_DP
 
     /** The target side, shrunk only when the container is smaller, and always square. */
     fun squareSide(target: Int, maxWidth: Int, maxHeight: Int): Int = minOf(target, maxWidth, maxHeight)
@@ -35,15 +43,17 @@ fun QrInfoLayout(
     modifier: Modifier = Modifier,
     spacing: Dp,
     showQr: Boolean = true,
+    shortHeight: Boolean = false,
     qr: @Composable () -> Unit,
     info: @Composable (Modifier) -> Unit
 ) {
     BoxWithConstraints(modifier) {
-        if (QrFit.sideBySide(maxWidth.value)) {
+        if (QrFit.sideBySide(maxWidth.value, shortHeight)) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(spacing),
-                verticalAlignment = Alignment.CenterVertically
+                // Top-aligned when short, so a tall info column cannot push the code down past the fold.
+                verticalAlignment = if (shortHeight) Alignment.Top else Alignment.CenterVertically
             ) {
                 if (showQr) qr()
                 info(Modifier.weight(1f))

@@ -21,6 +21,7 @@ class ArabicScreensGuardTest {
 
     private fun screens(): Map<String, String> = mapOf(
         "phone pane" to region(ui("HubSettingsScreen.kt"), "private fun SetupQrPane", "private fun ProfilesPinPane"),
+        "phone header" to ui("SettingsPhoneHeader.kt"),
         "reset link row" to ui("SettingsPhoneLink.kt"),
         "source chips" to ui("SettingsSourceChips.kt"),
         "QR card" to region(ui("HubTheme.kt"), "fun QrCodeCard", "private fun generateQrImageBitmap"),

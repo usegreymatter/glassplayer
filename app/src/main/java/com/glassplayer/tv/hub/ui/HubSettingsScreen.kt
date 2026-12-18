@@ -139,7 +139,7 @@ internal fun HubSettingsScreen(
     val sidebarRequesters = remember {
         SettingsCategory.entries.associateWith { FocusRequester() }
     }
-    val setupFirstFocus = remember { FocusRequester() }
+    val setupFirstFocus = remember { com.glassplayer.tv.hub.focus.SafeFocusTarget() }
     val addProfilePillFocus = remember { FocusRequester() }
     val pinPillFocus = remember { FocusRequester() }
     val accountsFirstFocus = remember { FocusRequester() }
@@ -148,7 +148,7 @@ internal fun HubSettingsScreen(
 
     val activeSidebarFocus = sidebarRequesters.getValue(selectedCategory)
     val activeRightPaneFocus = when (selectedCategory) {
-        SettingsCategory.SETUP_QR -> setupFirstFocus
+        SettingsCategory.SETUP_QR -> setupFirstFocus.requester
         SettingsCategory.PROFILES_PIN -> addProfilePillFocus
         SettingsCategory.ACCOUNTS_ADDONS -> accountsFirstFocus
         else -> playbackFirstFocus
@@ -240,7 +240,7 @@ internal fun HubSettingsScreen(
                 state = state,
                 creds = creds,
                 isCompact = isCompact,
-                firstFocusRequester = setupFirstFocus,
+                firstFocus = setupFirstFocus,
                 leftSidebarFocus = activeSidebarFocus,
                 onDone = onBack,
                 onRefreshQr = onStartLanServer,
@@ -673,7 +673,7 @@ private fun SetupQrPane(
     state: HubSettingsUiState,
     creds: HubCredentials,
     isCompact: Boolean = false,
-    firstFocusRequester: FocusRequester,
+    firstFocus: com.glassplayer.tv.hub.focus.SafeFocusTarget,
     leftSidebarFocus: FocusRequester,
     onDone: () -> Unit,
     onRefreshQr: () -> Unit,
@@ -685,27 +685,21 @@ private fun SetupQrPane(
     val dangerColor = if (palette.isLight) Color(0xFFB91C1C) else HubTokens.AccentDanger
     val lanUrl = state.lanServerUrl?.takeIf { it.isNotBlank() }
 
-    LazyColumn(
-        modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(if (isCompact) 16.dp else 28.dp),
-        verticalArrangement = Arrangement.spacedBy(if (isCompact) 16.dp else 22.dp)
-    ) {
-        item(key = "setup_header") {
-            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text(
-                    text = stringResource(R.string.phone_title),
-                    color = palette.textPrimary,
-                    fontSize = 22.sp,
-                    fontWeight = FontWeight.SemiBold
-                )
-                Text(
-                    text = stringResource(R.string.phone_lead),
-                    color = palette.textSecondary,
-                    fontSize = 13.sp
-                )
+    PhonePaneFrame(
+        hasLink = lanUrl != null,
+        isCompact = isCompact,
+        firstFocus = firstFocus,
+        leftSidebarFocus = leftSidebarFocus,
+        onOpenLink = {
+            runCatching {
+                val intent = Intent(Intent.ACTION_VIEW, Uri.parse(lanUrl)).apply {
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                }
+                context.startActivity(intent)
             }
-        }
-
+        },
+        onRefreshQr = onRefreshQr
+    ) { short ->
         item(key = "setup_qr_row") {
             val qrInfoContent: @Composable (Modifier) -> Unit = { colMod ->
                 Column(
@@ -727,23 +721,6 @@ private fun SetupQrPane(
                         fontFamily = FontFamily.Monospace,
                         fontWeight = FontWeight.SemiBold
                     )
-
-                    if (lanUrl != null) {
-                        HubGlassPill(
-                            label = stringResource(R.string.phone_open_browser),
-                            icon = Icons.Rounded.OpenInBrowser,
-                            primary = true,
-                            onClick = {
-                                runCatching {
-                                    val intent = Intent(Intent.ACTION_VIEW, Uri.parse(lanUrl)).apply {
-                                        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                                    }
-                                    context.startActivity(intent)
-                                }
-                            },
-                            modifier = Modifier.focusProperties { start = leftSidebarFocus }
-                        )
-                    }
 
                     FlowRow(
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -778,8 +755,9 @@ private fun SetupQrPane(
                     .clip(RoundedCornerShape(18.dp))
                     .background(cardFill)
                     .border(1.dp, cardBorder, RoundedCornerShape(18.dp))
-                    .padding(if (isCompact) 16.dp else 22.dp),
-                spacing = if (isCompact) 16.dp else 24.dp,
+                    .padding(if (short) 12.dp else if (isCompact) 16.dp else 22.dp),
+                spacing = if (isCompact || short) 16.dp else 24.dp,
+                shortHeight = short,
                 showQr = lanUrl != null,
                 qr = { QrCodeCard(content = lanUrl.orEmpty()) },
                 info = qrInfoContent
@@ -811,7 +789,6 @@ private fun SetupQrPane(
                     .clip(bannerShape)
                     .background(bannerBg)
                     .then(bannerBorderModifier)
-                    .focusRequester(firstFocusRequester)
                     .focusProperties { start = leftSidebarFocus }
                     .onFocusChanged { bannerFocused = it.isFocused }
                     .clickable(onClick = if (isReady) onDone else onRefreshQr)
