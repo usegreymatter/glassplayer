@@ -37,6 +37,8 @@ data class HubPlaybackSession(
     val availableSources: List<SwitchableSource> = emptyList(),
     val activeSourceId: String? = null,
     val rankedCandidates: List<RankedStream> = emptyList(),
+    /** The stream this session launched with, kept even when it ranks outside [rankedCandidates] (top 10). */
+    val launchedRanked: RankedStream? = null,
     val initialPlaybackSpeed: Double = 1.0,
     val initialSubDelaySec: Double = 0.0,
     val initialFrameRateOverride: com.glassplayer.tv.TitleFrameRateOverride = com.glassplayer.tv.TitleFrameRateOverride.AUTO,

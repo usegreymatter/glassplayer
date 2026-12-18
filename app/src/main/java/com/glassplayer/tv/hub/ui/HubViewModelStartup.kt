@@ -77,7 +77,11 @@ internal fun HubViewModel.maybeSaveLastGood(session: HubPlaybackSession, posMs: 
     if (session.playbackId == lastGoodSavedPlaybackId) return
     if (posMs <= 0L || durMs <= LAST_GOOD_MIN_DURATION_MS) return
     val activeId = session.activeSourceId ?: return
-    val ranked = session.rankedCandidates.firstOrNull { rankedSourceId(it) == activeId } ?: return
+    // The active stream may have been switched to (in rankedCandidates) or be the launch stream, which can
+    // rank outside the top 10 kept for switching.
+    val ranked = session.rankedCandidates.firstOrNull { rankedSourceId(it) == activeId }
+        ?: session.launchedRanked?.takeIf { rankedSourceId(it) == activeId }
+        ?: return
     if (ranked.stream.source == LOCAL_CACHE_SOURCE_LABEL) return
     lastGoodSavedPlaybackId = session.playbackId
     val key = LastGoodStreams.key(meta.mediaType, meta.tmdbId, session.season, session.episode)

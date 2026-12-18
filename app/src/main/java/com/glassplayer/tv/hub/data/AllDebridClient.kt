@@ -68,6 +68,7 @@ class AllDebridClient(
         val apiKey = requireApiKey()
         val candidates = rankedStreams.take(maxAttempts.coerceAtLeast(1))
         var lastFailure = "No cached AllDebrid stream found."
+        var notProvenFallback: ResolvedStreamResult? = null
 
         for ((index, ranked) in candidates.withIndex()) {
 
@@ -78,7 +79,7 @@ class AllDebridClient(
                     lastFailure = "AllDebrid skipped uncached proxy stream ${index + 1}."
                     continue
                 }
-                when (val probe = DirectStreamProber.probeDirectStream(stream.directUrl)) {
+                when (val probe = DirectStreamProber.probeForResolve(stream.directUrl, DirectStreamProber.expectedFor(stream, season, episode))) {
                     is DirectStreamProber.ProbeResult.Ready -> {
                         return@withContext ResolvedStreamResult(
                             rankedStream = ranked,
@@ -95,18 +96,22 @@ class AllDebridClient(
                         lastFailure = "AllDebrid skipped caching stream ${index + 1} (${probe.reason})."
                         continue
                     }
-                    // Not proven (timeout/unknown size) and no hash path: launch it anyway; the bounded skip loop covers a bad one
+                    // Not proven (timeout/unknown size) and no hash path: remember the first as a last resort and keep
+                    // looking, so a proven candidate further down beats it; the bounded skip loop covers a bad one
                     is DirectStreamProber.ProbeResult.NotProven -> {
-                        return@withContext ResolvedStreamResult(
-                            rankedStream = ranked,
-                            unrestrictedLink = RdUnrestrictedLink(
-                                id = "ad_direct_$index",
-                                filename = stream.filename ?: stream.title,
-                                fileSize = stream.sizeBytes ?: 0L,
-                                downloadUrl = probe.url
-                            ),
-                            torrentId = null
-                        )
+                        if (notProvenFallback == null) {
+                            notProvenFallback = ResolvedStreamResult(
+                                rankedStream = ranked,
+                                unrestrictedLink = RdUnrestrictedLink(
+                                    id = "ad_direct_$index",
+                                    filename = stream.filename ?: stream.title,
+                                    fileSize = stream.sizeBytes ?: 0L,
+                                    downloadUrl = probe.url
+                                ),
+                                torrentId = null
+                            )
+                        }
+                        continue
                     }
                 }
             }
@@ -205,6 +210,7 @@ class AllDebridClient(
             }
         }
 
+        notProvenFallback?.let { return@withContext it }
         throw DebridException(404, false, lastFailure)
     }
 

@@ -332,6 +332,7 @@ internal fun HubViewModel.smartPlay(
         _currentRoute.value !is HubRoute.Detail &&
         _currentRoute.value !is HubRoute.Player
     ) {
+        GPStartup.finish("aborted", "why" to "choose_source")
         navigateTo(HubRoute.Detail(meta, focusSourcesOnOpen = true))
         return
     }
@@ -486,17 +487,13 @@ internal fun HubViewModel.smartPlay(
             val releaseOrdered = sameReleaseFirst(ranked, resolvedMeta)
             // Resume: the version that played fine last time goes first when the fresh scrape still has it
             val lastGoodKey = LastGoodStreams.key(resolvedMeta.mediaType, resolvedMeta.tmdbId, targetSeason, targetEpisode)
-            val promoted = if (preferLastGood) {
+            val (promoted, lastGoodHit) = if (preferLastGood) {
                 val identity = withContext(Dispatchers.IO) { lastGoodStreamStore.get(lastGoodKey) }
-                LastGoodStreams.promote(releaseOrdered, identity, System.currentTimeMillis())
+                LastGoodStreams.promoteReporting(releaseOrdered, identity, System.currentTimeMillis())
             } else {
-                releaseOrdered
+                releaseOrdered to false
             }
-            GPStartup.mark(
-                "lastgood",
-                "tried" to preferLastGood,
-                "hit" to (promoted.firstOrNull() != releaseOrdered.firstOrNull())
-            )
+            GPStartup.mark("lastgood", "tried" to preferLastGood, "hit" to lastGoodHit)
             // Prove the top versions are not placeholder clips before the player opens
             val orderedRanked = proveTopCandidates(resolvedMeta, promoted, deadline)
             resolveAndLaunch(
@@ -511,8 +508,10 @@ internal fun HubViewModel.smartPlay(
             )
         } catch (ce: CancellationException) {
             _detailState.update { it.copy(isResolvingStream = false, resolvingStatus = null) }
+            GPStartup.finish("cancelled")
             throw ce
         } catch (e: Exception) {
+            GPStartup.finish("failed", "err" to e.javaClass.simpleName)
             val msg = e.message ?: "Unable to resolve stream"
             _detailState.update {
                 it.copy(
@@ -1780,6 +1779,7 @@ internal suspend fun HubViewModel.resolveAndLaunch(
         availableSources = switchableSources,
         activeSourceId = activeSourceId,
         rankedCandidates = topRanked,
+        launchedRanked = resolved.rankedStream,
         initialSubDelaySec = savedSubDelaySec,
         initialFrameRateOverride = savedFrameRateOverride,
         castMembers = xRayCast,

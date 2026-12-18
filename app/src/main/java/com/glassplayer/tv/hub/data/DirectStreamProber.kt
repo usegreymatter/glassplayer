@@ -167,13 +167,55 @@ object DirectStreamProber {
                     ProbeVerdict.NOT_PROVEN -> ProbeResult.NotProven("size not reported", url)
                     // Hand the player the redirect target so the proxy is not resolved a second time.
                     // Without a redirect keep the original string, untouched by URL re-encoding.
-                    ProbeVerdict.PROVEN -> ProbeResult.Ready(if (resp.priorResponse == null) url else finalUrl)
+                    ProbeVerdict.PROVEN -> {
+                        val resolved = if (resp.priorResponse == null) url else finalUrl
+                        // Only a size-checked proof is remembered, so a later resolve does not probe again
+                        if (expected != null) recordProven(url, resolved, System.currentTimeMillis())
+                        ProbeResult.Ready(resolved)
+                    }
                 }
             }
         } catch (_: Throwable) {
             // Timeout or transient network error: not proof of anything. Never reported as Ready.
             ProbeResult.NotProven("probe timed out or failed", url)
         }
+    }
+
+    /** Expectation for the resolve-time probe, built from the scraped stream and the requested episode. */
+    internal fun expectedFor(stream: ScraperStream, season: Int?, episode: Int?): ExpectedStream =
+        ExpectedStream(isMovie = !EpisodeFileMatcher.isEpisodeRequest(season, episode), sizeBytes = stream.sizeBytes)
+
+    private const val PROVEN_TTL_MS = 90_000L
+    private const val PROVEN_MAX = 32
+    // In memory only (never logged or persisted): original url -> (resolved url, proven at ms)
+    private val provenUrls = java.util.concurrent.ConcurrentHashMap<String, Pair<String, Long>>()
+
+    internal fun recordProven(url: String, resolvedUrl: String, nowMs: Long) {
+        if (provenUrls.size >= PROVEN_MAX) provenUrls.clear()
+        provenUrls[url] = resolvedUrl to nowMs
+    }
+
+    internal fun clearProvenForTest() = provenUrls.clear()
+
+    /** Unit-test seam for the network leg of [probeForResolve]; always null in production. */
+    @Volatile
+    internal var probeOverrideForTest: ((String, ExpectedStream?) -> ProbeResult)? = null
+
+    /**
+     * Resolve-time probe: a url already proven (with the size check) by the startup prove step within the
+     * last [PROVEN_TTL_MS] is answered from memory, so it costs no second round trip. Otherwise probes with
+     * [expected] so the size check also applies here.
+     */
+    fun probeForResolve(
+        url: String,
+        expected: ExpectedStream?,
+        client: OkHttpClient = probeClient,
+        nowMs: Long = System.currentTimeMillis()
+    ): ProbeResult {
+        val hit = provenUrls[url]
+        if (hit != null && nowMs - hit.second in 0..PROVEN_TTL_MS) return ProbeResult.Ready(hit.first)
+        probeOverrideForTest?.let { return it(url, expected) }
+        return probeDirectStream(url, client, expected)
     }
 
     /** The verdict of [probeDirectStream] without the URL (for ordering and logging). */

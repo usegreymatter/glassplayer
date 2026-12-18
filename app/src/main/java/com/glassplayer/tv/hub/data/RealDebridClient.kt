@@ -522,7 +522,7 @@ class RealDebridClient(
             ensureActive() // Stop here if the caller timed out or cancelled during a blocking call
             val stream = ranked.stream
             if (!stream.directUrl.isNullOrBlank() && !StreamRanker.isExplicitlyUncachedProxy(stream)) {
-                when (val probe = DirectStreamProber.probeDirectStream(stream.directUrl)) {
+                when (val probe = DirectStreamProber.probeForResolve(stream.directUrl, DirectStreamProber.expectedFor(stream, season, episode))) {
                     is DirectStreamProber.ProbeResult.Ready -> {
                         return@withContext ResolvedStreamResult(
                             rankedStream = ranked,
@@ -550,8 +550,9 @@ class RealDebridClient(
                             ),
                             torrentId = null
                         )
-                        if (stream.infoHash.isBlank()) return@withContext unproven
+                        // Keep the first as a last resort and keep looking: a proven candidate further down wins
                         if (notProvenFallback == null) notProvenFallback = unproven
+                        if (stream.infoHash.isBlank()) continue
                     }
                 }
             }

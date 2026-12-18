@@ -397,8 +397,9 @@ class Media3Engine(
                         ) {
                             player.seekTo(targetResumeMs)
                         }
-                        // Startup/handoff seek was exact. Scrubs may snap to a keyframe up to 1.5 s early (fast on
-                        // remuxes with 1-2 s GOPs) but never further, so the overlay's scrub preview never snaps back.
+                        // The resume seek used PREVIOUS_SYNC (keyframe at or before the saved spot). From here scrubs may
+                        // snap to a keyframe up to 1.5 s early (fast on remuxes with 1-2 s GOPs) but never further,
+                        // so the overlay's scrub preview never snaps back.
                         player.setSeekParameters(SeekParameters(SCRUB_SNAP_TOLERANCE_US, 0L))
                     }
                 }
@@ -595,10 +596,18 @@ class Media3Engine(
         player.addAnalyticsListener(analyticsListener)
         player.setVideoFrameMetadataListener { presentationTimeUs, _, _, _ -> onFramePts(presentationTimeUs) }
         player.setPlaybackSpeed(startHandoff.playbackSpeed.toFloat())
-        // Resume lands on the previous keyframe (fast, no decode-from-far-keyframe). The 1.5 s snap
-        // tolerance replaces this at first READY, so scrubbing behaves as before.
-        if (startHandoff.positionMs > 0L) player.setSeekParameters(SeekParameters.PREVIOUS_SYNC)
-        player.setMediaItem(buildMediaItem(), startHandoff.positionMs.coerceAtLeast(0L))
+        // Resume lands on the previous keyframe (fast, no decode-from-far-keyframe). SeekParameters do not govern
+        // setMediaItem's start position, so with a resume point the item is set without one and a pending seek
+        // is issued before prepare(). The 1.5 s snap tolerance replaces PREVIOUS_SYNC at first READY.
+        val seekPlan = StartSeekPlan.of(startHandoff.positionMs)
+        if (seekPlan.previousSync) player.setSeekParameters(SeekParameters.PREVIOUS_SYNC)
+        val startItem = buildMediaItem()
+        if (seekPlan.startPositionInMediaItem != null) {
+            player.setMediaItem(startItem, seekPlan.startPositionInMediaItem)
+        } else {
+            player.setMediaItem(startItem)
+        }
+        seekPlan.seekBeforePrepareMs?.let { player.seekTo(it) }
         player.playWhenReady = !startHandoff.isPaused
         GPStartup.mark("engine_create", "resumeMs" to startHandoff.positionMs)
         player.prepare()

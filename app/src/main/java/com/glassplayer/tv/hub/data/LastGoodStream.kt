@@ -59,11 +59,16 @@ object LastGoodStreams {
     }
 
     /** Moves the first match of [id] to the front, keeping the rest in order. No id, stale id or no match: unchanged. */
-    fun promote(ranked: List<RankedStream>, id: LastGoodStream?, nowMs: Long): List<RankedStream> {
-        if (id == null || nowMs - id.savedAtMs > MAX_AGE_MS) return ranked
+    fun promote(ranked: List<RankedStream>, id: LastGoodStream?, nowMs: Long): List<RankedStream> =
+        promoteReporting(ranked, id, nowMs).first
+
+    /** Like [promote], also reporting whether a fresh last-good entry matched (true when it was already rank 0). */
+    fun promoteReporting(ranked: List<RankedStream>, id: LastGoodStream?, nowMs: Long): Pair<List<RankedStream>, Boolean> {
+        if (id == null || nowMs - id.savedAtMs > MAX_AGE_MS) return ranked to false
         val index = ranked.indexOfFirst { matches(id, it.stream) }
-        if (index <= 0) return ranked
-        return listOf(ranked[index]) + ranked.filterIndexed { i, _ -> i != index }
+        if (index < 0) return ranked to false
+        if (index == 0) return ranked to true
+        return (listOf(ranked[index]) + ranked.filterIndexed { i, _ -> i != index }) to true
     }
 
     fun encode(entries: Map<String, LastGoodStream>): String = buildString {
