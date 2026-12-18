@@ -30,7 +30,7 @@ class TruncationGuardTest {
         "PausedFrameOverlay.kt" to "Text(title,",
         "PausedFrameOverlay.kt" to "Text(it, color = CaptionInk.copy(alpha = 0.78f)",
         "MinimalGlassOverlay.kt" to "text = effectiveNextLabel.orEmpty()",
-        "StillWatchingCard.kt" to "Still watching \$showTitle?",
+        "StillWatchingCard.kt" to "R.string.still_watching_show",
         "hub/ui/ProfileTiles.kt" to "text = profile.name",
         "hub/ui/HubProfileScreen.kt" to "text = title,",
         "hub/ui/KidsEmptyHome.kt" to "R.string.kids_home_setup_title",

@@ -4,14 +4,14 @@ import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.focus.FocusRequester
-import kotlinx.coroutines.CancellationException
+import com.glassplayer.tv.hub.focus.SafeFocus
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withTimeoutOrNull
 
 /**
- * Scrolls the initial profile into the composed window, then focuses it. Never throws for focus: each requestFocus is
- * guarded (one retry next frame; CancellationException is rethrown, never swallowed), and if the target stays invisible
- * for 1s or unattached, focus falls back to the first visible tile ([onFallbackIndex] tells the row which tile to wire).
+ * Scrolls the initial profile into the composed window, then focuses it. Never throws for focus: it goes through
+ * [SafeFocus] (one retry next frame; cancellation is never swallowed), and if the target stays invisible for 1s or
+ * unattached, focus falls back to the first visible tile ([onFallbackIndex] tells the row which tile to wire).
  */
 internal suspend fun focusInitialProfileTile(
     rowState: LazyListState,
@@ -31,23 +31,10 @@ internal suspend fun focusInitialProfileTile(
         } != null
     }
     withFrameNanos { }
-    suspend fun tryFocus(requester: FocusRequester): Boolean {
-        for (attempt in 0..1) {
-            try {
-                requester.requestFocus()
-                return true
-            } catch (cancelled: CancellationException) {
-                throw cancelled
-            } catch (notAttached: IllegalStateException) {
-                if (attempt == 0) withFrameNanos { }
-            }
-        }
-        return false
-    }
-    if (targetVisible && tryFocus(targetFocus)) return
+    if (targetVisible && SafeFocus.requestWhenAttached(targetFocus, attempts = 2)) return
     onFallbackIndex(profileFallbackFocusIndex(visible(), profileIds.size, plan.index) ?: return)
     withFrameNanos { }
-    tryFocus(fallbackFocus)
+    SafeFocus.requestWhenAttached(fallbackFocus, attempts = 2)
 }
 
 /** Who's Watching opens focused on the last-used (active) profile; falls back to the first profile. */

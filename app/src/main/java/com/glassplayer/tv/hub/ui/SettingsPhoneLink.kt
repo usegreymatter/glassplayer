@@ -23,7 +23,7 @@ internal fun ResetPhoneLinkRow(onReset: () -> Unit, leftSidebarFocus: FocusReque
             label = stringResource(R.string.phone_reset_link),
             icon = Icons.Rounded.Refresh,
             onClick = onReset,
-            modifier = Modifier.focusProperties { start = leftSidebarFocus }
+            modifier = Modifier.focusProperties { start = leftSidebarFocus }.reach("phone_reset_link")
         )
         Text(
             text = stringResource(R.string.phone_reset_link_help),

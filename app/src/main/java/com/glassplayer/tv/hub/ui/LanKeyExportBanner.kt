@@ -57,7 +57,7 @@ fun LanKeyExportBanner(viewModel: HubViewModel, modifier: Modifier = Modifier) {
         when (s) {
             is LanKeyExportConfirmation.State.AwaitingApproval -> {
                 val focus = androidx.compose.runtime.remember { FocusRequester() }
-                LaunchedEffect(Unit) { runCatching { focus.requestFocus() } }
+                LaunchedEffect(Unit) { com.glassplayer.tv.hub.focus.SafeFocus.requestWhenAttached(focus) }
                 Text(
                     "A phone wants to export your API keys",
                     color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.SemiBold

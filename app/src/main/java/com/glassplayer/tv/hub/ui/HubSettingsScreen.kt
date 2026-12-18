@@ -147,12 +147,13 @@ internal fun HubSettingsScreen(
     val orderQrPillFocus = remember { FocusRequester() }
 
     val activeSidebarFocus = sidebarRequesters.getValue(selectedCategory)
-    val activeRightPaneFocus = when (selectedCategory) {
+    fun paneFocusFor(category: SettingsCategory): FocusRequester = when (category) {
         SettingsCategory.SETUP_QR -> setupFirstFocus.requester
         SettingsCategory.PROFILES_PIN -> addProfilePillFocus
         SettingsCategory.ACCOUNTS_ADDONS -> accountsFirstFocus
         else -> playbackFirstFocus
     }
+    val paneFocusScope = rememberCoroutineScope()
 
     var showOrderQrModal by remember { mutableStateOf(false) }
     var hadOrderQrModal by remember { mutableStateOf(false) }
@@ -360,7 +361,7 @@ internal fun HubSettingsScreen(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
-                        SettingsCompactGlassBackButton(onClick = onBack)
+                        SettingsCompactGlassBackButton(onClick = onBack, modifier = Modifier.reach("back"))
                         Text(
                             text = stringResource(R.string.settings_title),
                             color = palette.textPrimary,
@@ -381,7 +382,8 @@ internal fun HubSettingsScreen(
                             borderless = activeWp == null,
                             horizontalPadding = 12.dp,
                             verticalPadding = 8.dp,
-                            onClick = onToggleWatchParty
+                            onClick = onToggleWatchParty,
+                            modifier = Modifier.reach("watch_party")
                         )
                         HubGlassPill(
                             label = "Phone Setup & Movie Night",
@@ -393,7 +395,7 @@ internal fun HubSettingsScreen(
                                 onStartLanServer()
                                 showOrderQrModal = true
                             },
-                            modifier = Modifier.focusRequester(orderQrPillFocus)
+                            modifier = Modifier.focusRequester(orderQrPillFocus).reach("movie_night_qr")
                         )
                     }
                 }
@@ -428,7 +430,8 @@ internal fun HubSettingsScreen(
                             icon = if (activeWp != null) Icons.Rounded.Close else Icons.Rounded.Groups,
                             selected = activeWp != null,
                             borderless = activeWp == null,
-                            onClick = onToggleWatchParty
+                            onClick = onToggleWatchParty,
+                            modifier = Modifier.reach("watch_party")
                         )
                         HubGlassPill(
                             label = "Phone Setup & Movie Night",
@@ -438,7 +441,7 @@ internal fun HubSettingsScreen(
                                 onStartLanServer()
                                 showOrderQrModal = true
                             },
-                            modifier = Modifier.focusRequester(orderQrPillFocus)
+                            modifier = Modifier.focusRequester(orderQrPillFocus).reach("movie_night_qr")
                         )
                     }
                 }
@@ -466,6 +469,7 @@ internal fun HubSettingsScreen(
                             verticalPadding = 8.dp,
                             onClick = { selectedCategory = category },
                             modifier = Modifier.focusRequester(sidebarRequesters.getValue(category))
+                                .reach("sidebar_${category.name.lowercase()}")
                         )
                     }
                 }
@@ -532,19 +536,26 @@ internal fun HubSettingsScreen(
                                     value = settingsRowValueText(settingsRowValue(category, landingState)),
                                     modifier = Modifier
                                         .focusRequester(sidebarRequesters.getValue(category))
+                                        .reach("sidebar_${category.name.lowercase()}")
                                         .onPreviewKeyEvent { keyEvent ->
                                             if (selectedCategory == category &&
                                                 keyEvent.type == KeyEventType.KeyDown && keyEvent.key == towardPaneKey
                                             ) {
-                                                runCatching { activeRightPaneFocus.requestFocus() }.isSuccess
+                                                com.glassplayer.tv.hub.focus.SafeFocus.requestNow(paneFocusFor(category))
                                             } else {
                                                 false
                                             }
                                         },
                                     onFocused = { selectedCategory = category },
                                     onClick = {
+                                        val alreadyShown = selectedCategory == category
                                         selectedCategory = category
-                                        runCatching { activeRightPaneFocus.requestFocus() }
+                                        if (!alreadyShown || !com.glassplayer.tv.hub.focus.SafeFocus.requestNow(paneFocusFor(category))) {
+                                            paneFocusScope.launch {
+                                                withFrameNanos { } // the newly selected pane composes first
+                                                com.glassplayer.tv.hub.focus.SafeFocus.requestWhenAttached(paneFocusFor(category))
+                                            }
+                                        }
                                     }
                                 )
                             }
@@ -700,129 +711,126 @@ private fun SetupQrPane(
         },
         onRefreshQr = onRefreshQr
     ) { short ->
-        item(key = "setup_qr_row") {
-            val qrInfoContent: @Composable (Modifier) -> Unit = { colMod ->
-                Column(
-                    modifier = colMod,
-                    verticalArrangement = Arrangement.spacedBy(12.dp)
+        val qrInfoContent: @Composable (Modifier) -> Unit = { colMod ->
+            Column(
+                modifier = colMod,
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Text(
+                    text = stringResource(R.string.phone_scan_camera),
+                    color = palette.textMuted,
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.Medium
+                )
+                Text(
+                    text = lanUrl ?: stringResource(
+                        if (state.lanServerError != null) R.string.phone_server_error else R.string.phone_starting
+                    ),
+                    color = if (state.lanServerError != null) dangerColor else successColor,
+                    fontSize = 15.sp,
+                    fontFamily = FontFamily.Monospace,
+                    fontWeight = FontWeight.SemiBold
+                )
+
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    Text(
-                        text = stringResource(R.string.phone_scan_camera),
-                        color = palette.textMuted,
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.Medium
-                    )
-                    Text(
-                        text = lanUrl
-                            ?: state.lanServerError
-                            ?: stringResource(R.string.phone_starting),
-                        color = if (state.lanServerError != null) dangerColor else successColor,
-                        fontSize = 15.sp,
-                        fontFamily = FontFamily.Monospace,
-                        fontWeight = FontWeight.SemiBold
-                    )
-
-                    FlowRow(
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        CompactStatusPill("Real-Debrid", creds.hasRdAuth)
-                        CompactStatusPill("TorBox", creds.hasTorBoxKey)
-                        CompactStatusPill("AllDebrid", creds.hasAllDebridKey)
-                        CompactStatusPill("Premiumize", creds.hasPremiumizeKey)
-                        val addonCount = creds.scraperBaseUrls.size
-                        CompactStatusPill(label = addonChipLabel(addonCount), active = addonCount > 0)
-                        CompactStatusPill(tmdbChipText(creds), creds.hasTmdbKey)
-                        CompactStatusPill(stringResource(R.string.phone_chip_voice_optional), creds.hasOpenAiKey)
-                        CompactStatusPill(stringResource(R.string.phone_chip_subtitles_optional), creds.hasSubdlKey)
-                    }
-
-                    FilmSourcesReadyLine(creds, successColor)
-                    Text(
-                        text = stringResource(R.string.phone_failover),
-                        color = palette.textMuted,
-                        fontSize = 11.sp,
-                        lineHeight = scaledLineHeight(11, 15)
-                    )
+                    CompactStatusPill("Real-Debrid", creds.hasRdAuth)
+                    CompactStatusPill("TorBox", creds.hasTorBoxKey)
+                    CompactStatusPill("AllDebrid", creds.hasAllDebridKey)
+                    CompactStatusPill("Premiumize", creds.hasPremiumizeKey)
+                    val addonCount = creds.scraperBaseUrls.size
+                    CompactStatusPill(label = addonChipLabel(addonCount), active = addonCount > 0)
+                    CompactStatusPill(tmdbChipText(creds), creds.hasTmdbKey)
+                    CompactStatusPill(stringResource(R.string.phone_chip_voice_optional), creds.hasOpenAiKey)
+                    CompactStatusPill(stringResource(R.string.phone_chip_subtitles_optional), creds.hasSubdlKey)
                 }
-            }
 
-            val cardFill = settingsCardFill(palette)
-            val cardBorder = settingsCardBorder(palette)
-            QrInfoLayout(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(18.dp))
-                    .background(cardFill)
-                    .border(1.dp, cardBorder, RoundedCornerShape(18.dp))
-                    .padding(if (short) 12.dp else if (isCompact) 16.dp else 22.dp),
-                spacing = if (isCompact || short) 16.dp else 24.dp,
-                shortHeight = short,
-                showQr = lanUrl != null,
-                qr = { QrCodeCard(content = lanUrl.orEmpty()) },
-                info = qrInfoContent
+                FilmSourcesReadyLine(creds, successColor)
+                Text(
+                    text = stringResource(R.string.phone_failover),
+                    color = palette.textMuted,
+                    fontSize = 11.sp,
+                    lineHeight = scaledLineHeight(11, 15)
+                )
+            }
+        }
+
+        val cardFill = settingsCardFill(palette)
+        val cardBorder = settingsCardBorder(palette)
+        QrInfoLayout(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(18.dp))
+                .background(cardFill)
+                .border(1.dp, cardBorder, RoundedCornerShape(18.dp))
+                .padding(PhonePaneFit.cardPadDp(isCompact, short).dp),
+            spacing = if (isCompact || short) 16.dp else 24.dp,
+            shortHeight = short,
+            showQr = lanUrl != null,
+            qr = { QrCodeCard(content = lanUrl.orEmpty()) },
+            info = qrInfoContent
+        )
+
+        val isReady = SetupReadiness.isReady(creds)
+        var bannerFocused by remember { mutableStateOf(false) }
+        val bannerShape = RoundedCornerShape(18.dp)
+        val bannerBg = when {
+            bannerFocused -> palette.focusFill
+            isReady -> successColor.copy(alpha = 0.14f)
+            else -> settingsCardFill(palette)
+        }
+        val bannerBorderModifier = when {
+            bannerFocused -> Modifier.border(2.dp, palette.focusFill, bannerShape)
+            isReady -> Modifier.border(1.dp, successColor.copy(alpha = 0.45f), bannerShape)
+            else -> Modifier.border(1.dp, settingsCardBorder(palette), bannerShape)
+        }
+        val bannerContentColor = when {
+            bannerFocused -> palette.focusText
+            isReady -> successColor
+            else -> palette.textPrimary
+        }
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(bannerShape)
+                .background(bannerBg)
+                .then(bannerBorderModifier)
+                .focusProperties { start = leftSidebarFocus }
+                .onFocusChanged { bannerFocused = it.isFocused }
+                .reach("phone_status")
+                .clickable(onClick = if (isReady) onDone else onRefreshQr)
+                .padding(horizontal = 20.dp, vertical = 16.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Icon(
+                imageVector = if (isReady) Icons.Rounded.CheckCircle else Icons.Rounded.QrCodeScanner,
+                contentDescription = null,
+                tint = if (bannerFocused) palette.focusText else if (isReady) successColor else palette.textSecondary,
+                modifier = Modifier.size(20.dp)
+            )
+            Text(
+                text = if (isReady) {
+                    stringResource(R.string.phone_ready)
+                } else {
+                    stringResource(R.string.phone_scan_save)
+                },
+                color = bannerContentColor,
+                fontSize = 14.sp,
+                fontWeight = FontWeight.Medium,
+                modifier = Modifier.weight(1f)
+            )
+            Text(
+                text = stringResource(if (isReady) R.string.phone_done else R.string.phone_refresh_qr),
+                color = if (bannerFocused) palette.focusText else palette.textSecondary,
+                fontSize = 12.sp,
+                fontWeight = FontWeight.SemiBold
             )
         }
 
-        item(key = "ready_status_banner") {
-            val isReady = SetupReadiness.isReady(creds)
-            var bannerFocused by remember { mutableStateOf(false) }
-            val bannerShape = RoundedCornerShape(18.dp)
-            val bannerBg = when {
-                bannerFocused -> palette.focusFill
-                isReady -> successColor.copy(alpha = 0.14f)
-                else -> settingsCardFill(palette)
-            }
-            val bannerBorderModifier = when {
-                bannerFocused -> Modifier.border(2.dp, palette.focusFill, bannerShape)
-                isReady -> Modifier.border(1.dp, successColor.copy(alpha = 0.45f), bannerShape)
-                else -> Modifier.border(1.dp, settingsCardBorder(palette), bannerShape)
-            }
-            val bannerContentColor = when {
-                bannerFocused -> palette.focusText
-                isReady -> successColor
-                else -> palette.textPrimary
-            }
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(bannerShape)
-                    .background(bannerBg)
-                    .then(bannerBorderModifier)
-                    .focusProperties { start = leftSidebarFocus }
-                    .onFocusChanged { bannerFocused = it.isFocused }
-                    .clickable(onClick = if (isReady) onDone else onRefreshQr)
-                    .padding(horizontal = 20.dp, vertical = 16.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                Icon(
-                    imageVector = if (isReady) Icons.Rounded.CheckCircle else Icons.Rounded.QrCodeScanner,
-                    contentDescription = null,
-                    tint = if (bannerFocused) palette.focusText else if (isReady) successColor else palette.textSecondary,
-                    modifier = Modifier.size(20.dp)
-                )
-                Text(
-                    text = if (isReady) {
-                        stringResource(R.string.phone_ready)
-                    } else {
-                        stringResource(R.string.phone_scan_save)
-                    },
-                    color = bannerContentColor,
-                    fontSize = 14.sp,
-                    fontWeight = FontWeight.Medium,
-                    modifier = Modifier.weight(1f)
-                )
-                Text(
-                    text = stringResource(if (isReady) R.string.phone_done else R.string.phone_refresh_qr),
-                    color = if (bannerFocused) palette.focusText else palette.textSecondary,
-                    fontSize = 12.sp,
-                    fontWeight = FontWeight.SemiBold
-                )
-            }
-        }
-
-        item(key = "setup_reset_phone_link") { ResetPhoneLinkRow(onResetPhoneLink, leftSidebarFocus) }
+        ResetPhoneLinkRow(onResetPhoneLink, leftSidebarFocus)
     }
 }
 
@@ -982,11 +990,13 @@ private fun ProfilesPinPane(
                         modifier = Modifier
                             .focusRequester(addProfileFocus)
                             .focusProperties { start = leftSidebarFocus }
+                            .reach("profiles_add")
                     )
                     HubGlassPill(
                         label = "Switch Profile",
                         icon = Icons.Rounded.Groups,
-                        onClick = onOpenProfilePicker
+                        onClick = onOpenProfilePicker,
+                        modifier = Modifier.reach("profiles_switch")
                     )
                 }
 
@@ -1003,13 +1013,15 @@ private fun ProfilesPinPane(
                             modifier = Modifier
                                 .focusRequester(pinPillFocus)
                                 .focusProperties { start = leftSidebarFocus }
+                                .reach("pin_set")
                         )
                         if (activeProfile.hasPin) {
                             HubGlassPill(
                                 label = "Remove PIN",
                                 icon = Icons.Rounded.LockOpen,
                                 accentBorder = warnColor.copy(alpha = 0.65f),
-                                onClick = onRemovePin
+                                onClick = onRemovePin,
+                                modifier = Modifier.reach("pin_remove")
                             )
                         }
                     }
@@ -1025,14 +1037,15 @@ private fun ProfilesPinPane(
                             selected = activeProfile.isKids,
                             accentBorder = if (activeProfile.isKids) successColor.copy(alpha = 0.75f) else null,
                             onClick = onToggleActiveKidsMode,
-                            modifier = Modifier.focusProperties { start = leftSidebarFocus }
+                            modifier = Modifier.focusProperties { start = leftSidebarFocus }.reach("kids_toggle")
                         )
                         if (activeProfile.id != "default") {
                             HubGlassPill(
                                 label = "Delete Profile",
                                 icon = Icons.Rounded.DeleteOutline,
                                 accentBorder = dangerColor.copy(alpha = 0.55f),
-                                onClick = onDeleteActiveProfile
+                                onClick = onDeleteActiveProfile,
+                                modifier = Modifier.reach("profile_delete")
                             )
                         }
                     }
@@ -1192,12 +1205,14 @@ private fun AccountsAddonsPane(
                             modifier = Modifier
                                 .focusRequester(firstFocusRequester)
                                 .focusProperties { start = leftSidebarFocus }
+                                .reach("rd_cloud")
                         )
                         HubGlassPill(
                             label = "Disconnect",
                             icon = Icons.Rounded.LinkOff,
                             accentBorder = dangerColor.copy(alpha = 0.55f),
-                            onClick = onDisconnectRd
+                            onClick = onDisconnectRd,
+                            modifier = Modifier.reach("rd_disconnect")
                         )
                     } else {
                         HubGlassPill(
@@ -1208,11 +1223,13 @@ private fun AccountsAddonsPane(
                             modifier = Modifier
                                 .focusRequester(firstFocusRequester)
                                 .focusProperties { start = leftSidebarFocus }
+                                .reach("rd_connect")
                         )
                         HubGlassPill(
                             label = "Open RD Cloud Library",
                             icon = Icons.Rounded.CloudQueue,
-                            onClick = onOpenCloud
+                            onClick = onOpenCloud,
+                            modifier = Modifier.reach("rd_cloud")
                         )
                     }
                 }
@@ -1282,6 +1299,7 @@ private fun AccountsAddonsPane(
                         label = if (isCheckingHealth) "Testing..." else "Test Services & Addons",
                         icon = Icons.Rounded.Speed,
                         selected = isCheckingHealth,
+                        modifier = Modifier.reach("health_test"),
                         onClick = {
                             if (!isCheckingHealth) {
                                 isCheckingHealth = true
@@ -1380,11 +1398,13 @@ private fun AccountsAddonsPane(
                     HubGlassPill(
                         label = "Refresh",
                         selected = false,
-                        onClick = { flightSummary = FlightRecorder.summary() }
+                        onClick = { flightSummary = FlightRecorder.summary() },
+                        modifier = Modifier.reach("flight_refresh")
                     )
                     HubGlassPill(
                         label = "Clear Log",
                         selected = false,
+                        modifier = Modifier.reach("flight_clear"),
                         onClick = {
                             FlightRecorder.clear()
                             flightSummary = FlightRecorder.summary()
@@ -1482,7 +1502,7 @@ private fun AccountsAddonsPane(
                                         }
                                     }
                                 },
-                                modifier = Modifier.focusProperties { start = leftSidebarFocus }
+                                modifier = Modifier.focusProperties { start = leftSidebarFocus }.reach("trakt_sync")
                             )
                         }
                         HubGlassPill(
@@ -1490,14 +1510,15 @@ private fun AccountsAddonsPane(
                             icon = Icons.Rounded.LinkOff,
                             accentBorder = dangerColor.copy(alpha = 0.55f),
                             onClick = onDisconnectTrakt,
-                            modifier = if (onSyncTraktNow == null) Modifier.focusProperties { start = leftSidebarFocus } else Modifier
+                            modifier = (if (onSyncTraktNow == null) Modifier.focusProperties { start = leftSidebarFocus } else Modifier)
+                                .reach("trakt_disconnect")
                         )
                     } else {
                         HubGlassPill(
                             label = if (state.isPollingTrakt) "Waiting..." else "Connect Trakt",
                             icon = Icons.Rounded.Sync,
                             onClick = onStartTraktAuth,
-                            modifier = Modifier.focusProperties { start = leftSidebarFocus }
+                            modifier = Modifier.focusProperties { start = leftSidebarFocus }.reach("trakt_connect")
                         )
                     }
                 }
@@ -1530,7 +1551,7 @@ private fun AccountsAddonsPane(
                         label = if (isCheckingAddons) "Checking..." else "Refresh Health",
                         icon = Icons.Rounded.Refresh,
                         onClick = onRecheckAddons,
-                        modifier = Modifier.focusProperties { start = leftSidebarFocus }
+                        modifier = Modifier.focusProperties { start = leftSidebarFocus }.reach("addons_refresh")
                     )
                 }
 
@@ -1677,7 +1698,7 @@ private fun AccountsAddonsPane(
                         label = if (isTestingOpenAiKey) "Testing..." else "Test OpenAI",
                         icon = Icons.Rounded.VpnKey,
                         onClick = onTestOpenAiKey,
-                        modifier = Modifier.focusProperties { start = leftSidebarFocus }
+                        modifier = Modifier.focusProperties { start = leftSidebarFocus }.reach("openai_test")
                     )
                 }
                 if (!openAiKeyTestStatus.isNullOrBlank()) {

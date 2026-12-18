@@ -355,7 +355,7 @@ fun HubHomeScreen(
             )
         } else {
         // Isolated Hero Backdrop & Scrims (state.heroMeta changes never recompose the LazyColumn)
-        HeroBackdropLayer(
+        if (emptyHomeState(kidsViewer, homeRowsFiltered.isNotEmpty(), state.isLoadingHome) != EmptyHome.KIDS) HeroBackdropLayer(
             state = state,
             listState = listState,
             canvasColor = canvasColor
@@ -845,7 +845,7 @@ fun HubHomeScreen(
                                 }
                                 coroutineScope.launch { listState.animateScrollToItem(0) }
                             },
-                            modifier = Modifier.focusRequester(topNavFocus)
+                            modifier = Modifier.focusRequester(topNavFocus).reach("home")
                         )
                         HubMediaSegmentControl(
                             selectedType = state.providerMediaType,
@@ -860,7 +860,7 @@ fun HubHomeScreen(
                             borderless = true,
                             horizontalPadding = 14.dp,
                             verticalPadding = 7.dp,
-                            onClick = onOpenLibrary
+                            onClick = onOpenLibrary, modifier = Modifier.reach("library")
                         )
                         HubGlassPill(
                             label = "Search",
@@ -868,7 +868,7 @@ fun HubHomeScreen(
                             borderless = true,
                             horizontalPadding = 12.dp,
                             verticalPadding = 7.dp,
-                            onClick = onNavigateSearch
+                            onClick = onNavigateSearch, modifier = Modifier.reach("search")
                         )
                         HubGlassPill(
                             label = "Mic",
@@ -876,7 +876,7 @@ fun HubHomeScreen(
                             borderless = true,
                             horizontalPadding = 12.dp,
                             verticalPadding = 7.dp,
-                            onClick = onVoiceClick
+                            onClick = onVoiceClick, modifier = Modifier.reach("voice")
                         )
                         HubGlassPill(
                             label = "Settings",
@@ -884,7 +884,7 @@ fun HubHomeScreen(
                             borderless = true,
                             horizontalPadding = 12.dp,
                             verticalPadding = 7.dp,
-                            onClick = onNavigateSettings
+                            onClick = onNavigateSettings, modifier = Modifier.reach("settings")
                         )
                         Box(
                             modifier = Modifier
@@ -899,7 +899,7 @@ fun HubHomeScreen(
                             borderless = true,
                             horizontalPadding = 12.dp,
                             verticalPadding = 7.dp,
-                            onClick = onNavigateProfiles, modifier = Modifier.widthIn(max = 220.dp)
+                            onClick = onNavigateProfiles, modifier = Modifier.widthIn(max = 220.dp).reach("profile")
                         )
                     }
                 }
@@ -1024,7 +1024,7 @@ private fun SurprisePickModal(
     val warnColor = if (palette.isLight) Color(0xFFB45309) else HubTokens.AccentWarn
     val playNowFocus = remember { FocusRequester() }
     LaunchedEffect(pick.tmdbId) {
-        runCatching { playNowFocus.requestFocus() }
+        com.glassplayer.tv.hub.focus.SafeFocus.requestWhenAttached(playNowFocus)
     }
     BackHandler(onBack = onClose)
 
@@ -1231,14 +1231,14 @@ private fun HomeLeftIconRail(
                 label = "Search",
                 selected = false,
                 expanded = railExpanded,
-                onClick = onSearch
+                onClick = onSearch, modifier = Modifier.reach("search")
             )
             HomeRailNavItem(
                 icon = Icons.Rounded.Mic,
                 label = "Voice",
                 selected = false,
                 expanded = railExpanded,
-                onClick = onVoice
+                onClick = onVoice, modifier = Modifier.reach("voice")
             )
             HomeRailNavItem(
                 icon = Icons.Rounded.Home,
@@ -1267,7 +1267,7 @@ private fun HomeLeftIconRail(
                 label = "Library",
                 selected = false,
                 expanded = railExpanded,
-                onClick = onLibrary
+                onClick = onLibrary, modifier = Modifier.reach("library")
             )
 
             Spacer(modifier = Modifier.weight(1f))
@@ -1277,14 +1277,14 @@ private fun HomeLeftIconRail(
                 label = "Settings",
                 selected = false,
                 expanded = railExpanded,
-                onClick = onSettings
+                onClick = onSettings, modifier = Modifier.reach("settings")
             )
             HomeRailNavItem(
                 icon = if (isKidsProfile) Icons.Rounded.ChildCare else Icons.Rounded.Person,
                 label = profileLabel,
                 selected = false,
                 expanded = railExpanded,
-                onClick = onProfiles
+                onClick = onProfiles, modifier = Modifier.reach("profile")
             )
         }
     }
@@ -1638,7 +1638,7 @@ private fun SetupOnboardingCard(
             icon = Icons.Rounded.QrCode2,
             selected = true,
             onClick = onOpenSettings,
-            modifier = Modifier.focusRequester(ctaFocusRequester)
+            modifier = Modifier.focusRequester(ctaFocusRequester).reach("finish_setup")
         )
 
         Text(

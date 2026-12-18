@@ -100,6 +100,7 @@ fun AmbientScreensaverOverlay(
             .background(Color.Black)
             .clickable(onClick = onDismiss)
             .focusRequester(focusRequester)
+            .reach("surface")
             .focusable()
             .onPreviewKeyEvent { ev ->
                 if (ev.type == KeyEventType.KeyDown) {

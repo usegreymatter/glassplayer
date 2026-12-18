@@ -28,34 +28,12 @@ class ProfileFocusNeverCrashesTest {
         error("unbalanced $fn")
     }
 
-    /** Header text of the innermost block enclosing [pos] (text between the previous statement break and its '{'). */
-    private fun enclosingHeaders(body: String, pos: Int): List<String> {
-        val headers = ArrayList<String>()
-        var depth = 0
-        var i = pos
-        while (i >= 0) {
-            when (body[i]) {
-                '}' -> depth++
-                '{' -> if (depth == 0) headers.add(body.substring(maxOf(0, i - 40), i)) else depth--
-            }
-            i--
-        }
-        return headers
-    }
-
-    private fun assertEveryRequestFocusGuarded(fnBody: String, label: String) {
-        val calls = Regex("requestFocus\\(\\)").findAll(fnBody).toList()
-        assertTrue("$label has no requestFocus", calls.isNotEmpty())
-        calls.forEach { m ->
-            val guarded = enclosingHeaders(fnBody, m.range.first).any { it.trimEnd().let { h -> h.endsWith(" try") || h.endsWith("runCatching") } }
-            assertTrue("$label: un-guarded requestFocus() at offset ${m.range.first}", guarded)
-        }
-    }
-
-    @Test fun focusInitialProfileTile_everyRequestFocusIsGuarded() {
+    @Test fun focusInitialProfileTile_focusesOnlyThroughSafeFocus() {
         val body = bodyOf(read("java/com/glassplayer/tv/hub/ui/ProfileInitialFocus.kt"), "focusInitialProfileTile")
-        assertEveryRequestFocusGuarded(body, "focusInitialProfileTile")
-        assertTrue("CancellationException must be rethrown", Regex("catch \\(\\w+: CancellationException\\)\\s*\\{\\s*throw").containsMatchIn(body))
+        assertEquals("target and fallback", 2, Regex("SafeFocus\\.requestWhenAttached\\(").findAll(body).count())
+        assertTrue("no raw requestFocus", !body.contains("requestFocus()"))
+        // CancellationException is an IllegalStateException: a catch here could swallow it.
+        assertTrue("the helper must not catch", !body.contains("catch ("))
     }
 
     @Test fun focusInitialProfile_inScreenHasNoRawRequestFocus() {

@@ -165,7 +165,7 @@ private fun ListeningBar(
     modifier: Modifier = Modifier
 ) {
     val stopFocus = remember { FocusRequester() }
-    LaunchedEffect(Unit) { runCatching { stopFocus.requestFocus() } }
+    LaunchedEffect(Unit) { com.glassplayer.tv.hub.focus.SafeFocus.requestWhenAttached(stopFocus) }
 
     Row(
         modifier = modifier
@@ -238,7 +238,7 @@ private fun ProcessingBar(
     modifier: Modifier = Modifier
 ) {
     val cancelFocus = remember { FocusRequester() }
-    LaunchedEffect(Unit) { runCatching { cancelFocus.requestFocus() } }
+    LaunchedEffect(Unit) { com.glassplayer.tv.hub.focus.SafeFocus.requestWhenAttached(cancelFocus) }
 
     Row(
         modifier = modifier
@@ -280,7 +280,7 @@ private fun DisambiguationStrip(
     modifier: Modifier = Modifier
 ) {
     val firstFocus = remember { FocusRequester() }
-    LaunchedEffect(candidates) { runCatching { firstFocus.requestFocus() } }
+    LaunchedEffect(candidates) { com.glassplayer.tv.hub.focus.SafeFocus.requestWhenAttached(firstFocus) }
 
     Column(
         modifier = modifier
@@ -430,7 +430,7 @@ private fun SceneMatchesBar(
     modifier: Modifier = Modifier
 ) {
     val firstFocus = remember { FocusRequester() }
-    LaunchedEffect(candidates) { runCatching { firstFocus.requestFocus() } }
+    LaunchedEffect(candidates) { com.glassplayer.tv.hub.focus.SafeFocus.requestWhenAttached(firstFocus) }
 
     Column(
         modifier = modifier
@@ -558,7 +558,7 @@ private fun MessageActionBar(
     modifier: Modifier = Modifier
 ) {
     val focus = remember { FocusRequester() }
-    LaunchedEffect(Unit) { runCatching { focus.requestFocus() } }
+    LaunchedEffect(Unit) { com.glassplayer.tv.hub.focus.SafeFocus.requestWhenAttached(focus) }
 
     Row(
         modifier = modifier
@@ -595,7 +595,7 @@ private fun VoiceRecapCard(
     modifier: Modifier = Modifier
 ) {
     val closeFocus = remember { FocusRequester() }
-    LaunchedEffect(recap) { runCatching { closeFocus.requestFocus() } }
+    LaunchedEffect(recap) { com.glassplayer.tv.hub.focus.SafeFocus.requestWhenAttached(closeFocus) }
 
     val epLabel = if (recap.season != null && recap.episode != null) {
         "Before S${recap.season}E${recap.episode} · Spoiler-Free"
@@ -683,7 +683,7 @@ private fun ZeroSpoilerAnswerCard(
     modifier: Modifier = Modifier
 ) {
     val doneFocus = remember { FocusRequester() }
-    LaunchedEffect(answer) { runCatching { doneFocus.requestFocus() } }
+    LaunchedEffect(answer) { com.glassplayer.tv.hub.focus.SafeFocus.requestWhenAttached(doneFocus) }
 
     Column(
         modifier = modifier

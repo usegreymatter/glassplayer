@@ -70,6 +70,7 @@ import com.glassplayer.tv.hub.ui.HubSafeArea
 import com.glassplayer.tv.hub.ui.HubType
 import com.glassplayer.tv.hub.ui.isDedicatedVoiceHardwareKeyCode
 import com.glassplayer.tv.hub.ui.isVoiceShortcutKeyCode
+import com.glassplayer.tv.hub.ui.reach
 import com.glassplayer.tv.hub.versions.SourcesSheetKeyPolicy
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -461,7 +462,7 @@ fun MinimalGlassOverlay(
     }
 
     LaunchedEffect(hudVisible, activeSheet, voiceOverlayVisible, tapSyncCue != null) {
-        if (SourcesSheetKeyPolicy.overlayReclaimsFocus(voiceOverlayVisible, activeSheet == ActiveSheet.SOURCES)) runCatching { focusRequester.requestFocus() }
+        if (SourcesSheetKeyPolicy.overlayReclaimsFocus(voiceOverlayVisible, activeSheet == ActiveSheet.SOURCES)) com.glassplayer.tv.hub.focus.SafeFocus.requestWhenAttached(focusRequester)
     }
 
     LaunchedEffect(chaptersPillVisible) {
@@ -1100,8 +1101,7 @@ fun MinimalGlassOverlay(
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .focusRequester(focusRequester)
-            .focusable()
+            .focusRequester(focusRequester).reach("surface").focusable()
             .onPreviewKeyEvent { keyEvent ->
                 if (voiceOverlayVisible) return@onPreviewKeyEvent false
                 if (SourcesSheetKeyPolicy.passesToSheet(activeSheet == ActiveSheet.SOURCES, keyEvent.nativeKeyEvent.keyCode)) { lastInputAt = SystemClock.elapsedRealtime(); return@onPreviewKeyEvent false }

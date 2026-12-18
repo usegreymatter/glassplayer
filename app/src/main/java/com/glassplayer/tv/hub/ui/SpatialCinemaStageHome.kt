@@ -265,7 +265,7 @@ internal fun BoxScope.SpatialCinemaStageHome(
                     accentBorder = warnColor.copy(alpha = 0.7f),
                     horizontalPadding = 14.dp,
                     verticalPadding = 8.dp,
-                    onClick = onFinishSetup
+                    onClick = onFinishSetup, modifier = Modifier.reach("finish_setup")
                 )
             }
             if (showUpdateBanner) {
@@ -572,32 +572,33 @@ private fun SpatialTopRightCapsule(
             modifier = Modifier
                 .focusRequester(searchFocusRequester)
                 .then(downModifier)
+                .reach("search")
         )
         SpatialCapsuleIconButton(
             icon = Icons.Rounded.Mic,
             label = stringResource(R.string.home_top_voice),
             onClick = onVoice,
-            modifier = downModifier
+            modifier = downModifier.reach("voice")
         )
         if (onSurpriseMe != null) {
             SpatialCapsuleIconButton(
                 icon = Icons.Rounded.Casino,
                 label = stringResource(R.string.home_top_surprise),
                 onClick = onSurpriseMe,
-                modifier = downModifier
+                modifier = downModifier.reach("surprise")
             )
         }
         SpatialCapsuleIconButton(
             icon = Icons.Rounded.VideoLibrary,
             label = stringResource(R.string.home_top_library),
             onClick = onLibrary,
-            modifier = downModifier
+            modifier = downModifier.reach("library")
         )
         SpatialCapsuleIconButton(
             icon = Icons.Rounded.Settings,
             label = stringResource(R.string.settings_title),
             onClick = onSettings,
-            modifier = downModifier
+            modifier = downModifier.reach("settings")
         )
         Box(
             modifier = Modifier
@@ -610,7 +611,7 @@ private fun SpatialTopRightCapsule(
             icon = if (isKidsProfile) Icons.Rounded.ChildCare else Icons.Rounded.Person,
             label = profileLabel,
             onClick = onProfiles,
-            modifier = downModifier
+            modifier = downModifier.reach("profile")
         )
     }
 }

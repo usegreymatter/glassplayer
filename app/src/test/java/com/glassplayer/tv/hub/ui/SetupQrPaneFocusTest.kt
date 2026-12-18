@@ -12,14 +12,15 @@ class SetupQrPaneFocusTest {
             .first { it.isFile }.readText()
 
     @Test
-    fun firstFocusTargetIsAboveTheLazyListNeverInsideIt() {
+    fun everyPaneControlIsComposedInAPlainScrollingColumn() {
         val pane = ui("HubSettingsScreen.kt").substringAfter("private fun SetupQrPane").substringBefore("private fun ProfilesPinPane")
         assertTrue(pane.contains("PhonePaneFrame("))
-        assertFalse("no lazy item may hold the first focus", pane.substringAfter("item(key").contains("firstFocus"))
+        assertFalse("a lazy item below the fold is not composed, so D-pad cannot find it", pane.contains("item(key"))
 
         val frame = ui("SettingsPhoneHeader.kt")
-        val header = frame.indexOf("PhonePaneHeader(hasLink")
-        assertTrue(header in 0 until frame.indexOf("LazyColumn("))
+        assertFalse(frame.contains("LazyColumn"))
+        assertTrue(frame.contains(".verticalScroll("))
+        assertTrue(frame.indexOf("PhonePaneHeader(hasLink") in 0 until frame.indexOf("content(short)"))
         assertTrue(frame.contains(".safeFocusTarget(firstFocus)"))
     }
 

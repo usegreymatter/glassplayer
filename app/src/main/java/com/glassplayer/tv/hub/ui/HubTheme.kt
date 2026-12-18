@@ -1300,7 +1300,7 @@ fun OrderMagnetQrModal(
                     lineHeight = 19.sp
                 )
                 Text(
-                    text = orderUrl ?: lanServerError ?: androidx.compose.ui.res.stringResource(com.glassplayer.tv.R.string.qr_starting_server),
+                    text = orderUrl ?: androidx.compose.ui.res.stringResource(if (lanServerError != null) com.glassplayer.tv.R.string.phone_server_error else com.glassplayer.tv.R.string.qr_starting_server),
                     color = if (lanServerError != null) dangerColor else successColor,
                     fontSize = 14.sp,
                     fontFamily = FontFamily.Monospace,
@@ -1311,7 +1311,7 @@ fun OrderMagnetQrModal(
                     label = androidx.compose.ui.res.stringResource(com.glassplayer.tv.R.string.qr_close),
                     selected = true,
                     onClick = onDismiss,
-                    modifier = Modifier.focusRequester(closeFocus)
+                    modifier = Modifier.focusRequester(closeFocus).reach("close")
                 )
             }
         }

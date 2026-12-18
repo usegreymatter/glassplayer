@@ -217,4 +217,10 @@
     <string name="profile_preset_bedroom">Bedroom</string>
     <string name="profile_preset_movies">Movies</string>
     <string name="profile_default_name">Profile</string>
+    <string name="phone_server_error">Phone setup could not start. Check the TV\'s network, then try again.</string>
+    <string name="still_watching_eyebrow">STILL WATCHING?</string>
+    <string name="still_watching_title">Still watching?</string>
+    <string name="still_watching_show">Still watching %1$s?</string>
+    <string name="still_watching_keep">Keep watching</string>
+    <string name="still_watching_stop">Stop</string>
 </resources>

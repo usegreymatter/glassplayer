@@ -3,13 +3,13 @@ package com.glassplayer.tv.hub.ui
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.OpenInBrowser
 import androidx.compose.material.icons.rounded.Refresh
@@ -23,7 +23,6 @@ import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.glassplayer.tv.R
@@ -31,8 +30,10 @@ import com.glassplayer.tv.hub.focus.SafeFocusTarget
 import com.glassplayer.tv.hub.focus.safeFocusTarget
 
 /**
- * The phone-setup pane: a pinned header holding the first focus target, above the scrolling list. The target is
- * composed whatever the screen height or scroll position, so the Settings sidebar can always hand focus into the pane.
+ * The phone-setup pane: a plain scrolling column, header (with the first focus target) first.
+ *
+ * Deliberately not a lazy list: the pane holds a handful of static items, and a lazy list leaves the ones below the
+ * fold uncomposed, so D-pad focus search cannot find them. Every control here is always composed.
  * [content] is told whether the pane is short.
  */
 @Composable
@@ -43,19 +44,19 @@ internal fun PhonePaneFrame(
     leftSidebarFocus: FocusRequester,
     onOpenLink: () -> Unit,
     onRefreshQr: () -> Unit,
-    content: LazyListScope.(short: Boolean) -> Unit
+    content: @Composable ColumnScope.(short: Boolean) -> Unit
 ) {
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val short = QrFit.shortHeight(maxHeight.value)
-        val pad = if (isCompact || short) 16.dp else 28.dp
-        val gap = if (short) 12.dp else if (isCompact) 16.dp else 22.dp
-        Column(Modifier.fillMaxSize()) {
-            PhonePaneHeader(hasLink, isCompact, short, pad, firstFocus, leftSidebarFocus, onOpenLink, onRefreshQr)
-            LazyColumn(
-                modifier = Modifier.fillMaxWidth().weight(1f),
-                contentPadding = PaddingValues(start = pad, end = pad, top = gap, bottom = pad),
-                verticalArrangement = Arrangement.spacedBy(gap)
-            ) { content(short) }
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .verticalScroll(rememberScrollState())
+                .padding(PhonePaneFit.padDp(isCompact, short).dp),
+            verticalArrangement = Arrangement.spacedBy(PhonePaneFit.gapDp(isCompact, short).dp)
+        ) {
+            PhonePaneHeader(hasLink, isCompact, short, firstFocus, leftSidebarFocus, onOpenLink, onRefreshQr)
+            content(short)
         }
     }
 }
@@ -66,7 +67,6 @@ private fun PhonePaneHeader(
     hasLink: Boolean,
     stacked: Boolean,
     oneLineLead: Boolean,
-    padding: Dp,
     firstFocus: SafeFocusTarget,
     leftSidebarFocus: FocusRequester,
     onOpenLink: () -> Unit,
@@ -99,17 +99,17 @@ private fun PhonePaneHeader(
             modifier = Modifier
                 .safeFocusTarget(firstFocus)
                 .focusProperties { start = leftSidebarFocus }
+                .reach("phone_primary")
         )
     }
-    val frame = Modifier.fillMaxWidth().padding(start = padding, end = padding, top = padding)
     if (stacked) {
-        Column(modifier = frame, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Column(modifier = Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             titles(Modifier.fillMaxWidth())
             action()
         }
     } else {
         Row(
-            modifier = frame,
+            modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(16.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {

@@ -74,4 +74,10 @@
     <string name="profile_preset_bedroom">غرفة النوم</string>
     <string name="profile_preset_movies">الأفلام</string>
     <string name="profile_default_name">ملف شخصي</string>
+    <string name="phone_server_error">تعذّر بدء الإعداد عبر الهاتف. تحقّق من شبكة التلفزيون ثم أعد المحاولة.</string>
+    <string name="still_watching_eyebrow">هل ما زلت تشاهد؟</string>
+    <string name="still_watching_title">هل ما زلت تشاهد؟</string>
+    <string name="still_watching_show">هل ما زلت تشاهد %1$s؟</string>
+    <string name="still_watching_keep">متابعة المشاهدة</string>
+    <string name="still_watching_stop">إيقاف</string>
 </resources>

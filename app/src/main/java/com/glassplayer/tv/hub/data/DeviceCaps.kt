@@ -23,6 +23,10 @@ data class DeviceCaps(
     val supportsDolbyVision: Boolean get() = DisplayCapabilities.HDR_TYPE_DOLBY_VISION in hdrTypes
     val supportsHdr10Plus: Boolean get() = DisplayCapabilities.HDR_TYPE_HDR10_PLUS in hdrTypes
 
+    /** Replaces the fields that follow the Android configuration, which changes without a display or audio event. */
+    fun withConfig(density: Float, smallestWidthDp: Int, fontScale: Float, isRtl: Boolean): DeviceCaps =
+        copy(density = density, smallestWidthDp = smallestWidthDp, fontScale = fontScale, isRtl = isRtl)
+
     /** The projection ranking and Versions use. */
     fun displayCaps(): DisplayCaps = DisplayCaps.from(hdrTypes, maxWidth, maxHeight)
 
@@ -40,19 +44,23 @@ data class DeviceCaps(
             DisplayCaps.publish(caps.displayCaps())
         }
 
-        fun from(profile: TvProfile, maxWidth: Int, maxHeight: Int, context: Context): DeviceCaps {
-            val res = context.resources
-            val config = res.configuration
-            return DeviceCaps(
+        fun from(profile: TvProfile, maxWidth: Int, maxHeight: Int, context: Context): DeviceCaps =
+            DeviceCaps(
                 maxWidth = maxWidth,
                 maxHeight = maxHeight,
                 refreshRatesHz = profile.refreshRatesHz,
                 hdrTypes = profile.hdrTypes,
+                audioPassthrough = profile.acceptedPassthroughFormats
+            ).withConfigOf(context)
+
+        private fun DeviceCaps.withConfigOf(context: Context): DeviceCaps {
+            val res = context.resources
+            val config = res.configuration
+            return withConfig(
                 density = res.displayMetrics.density,
                 smallestWidthDp = config.smallestScreenWidthDp,
                 fontScale = config.fontScale,
-                isRtl = config.layoutDirection == View.LAYOUT_DIRECTION_RTL,
-                audioPassthrough = profile.acceptedPassthroughFormats
+                isRtl = config.layoutDirection == View.LAYOUT_DIRECTION_RTL
             )
         }
 
@@ -62,7 +70,12 @@ data class DeviceCaps(
         /** Android edge: refreshes the display profile (which publishes) and returns the current description. */
         fun read(context: Context): DeviceCaps {
             runCatching { TvProfile.current(context) }
-            return current
+            // The cached profile only invalidates on display/audio events; language and font scale need a re-read.
+            val cached = current
+            if (cached == UNKNOWN) return cached
+            val fresh = cached.withConfigOf(context)
+            if (fresh != cached) publish(fresh)
+            return fresh
         }
     }
 }

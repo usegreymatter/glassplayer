@@ -127,17 +127,17 @@ fun HubDetailScreen(
         showOrderQrModal = false
         showEndingModal = false
         endingSpoilerConfirmed = false
-        runCatching { playFocus.requestFocus() }
+        com.glassplayer.tv.hub.focus.SafeFocus.requestWhenAttached(playFocus)
     }
 
     var wasResolvingStream by remember(meta.tmdbId) { mutableStateOf(false) }
     LaunchedEffect(state.isResolvingStream) {
         if (state.isResolvingStream) {
             wasResolvingStream = true
-            runCatching { playFocus.requestFocus() }
+            com.glassplayer.tv.hub.focus.SafeFocus.requestWhenAttached(playFocus)
         } else if (wasResolvingStream) {
             wasResolvingStream = false
-            runCatching { playFocus.requestFocus() }
+            com.glassplayer.tv.hub.focus.SafeFocus.requestWhenAttached(playFocus)
         }
     }
 
@@ -218,7 +218,7 @@ fun HubDetailScreen(
             hadModalOpen = true
         } else if (hadModalOpen) {
             hadModalOpen = false
-            runCatching { morePillFocus.requestFocus() }
+            com.glassplayer.tv.hub.focus.SafeFocus.requestWhenAttached(morePillFocus)
         }
     }
 
@@ -312,7 +312,7 @@ fun HubDetailScreen(
                         horizontalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
                         if (isCompact) {
-                            DetailCompactGlassBackButton(onClick = onBack)
+                            DetailCompactGlassBackButton(onClick = onBack, modifier = Modifier.reach("back"))
                         }
                         if (meta.providers.isNotEmpty()) {
                             Text(
@@ -441,7 +441,7 @@ fun HubDetailScreen(
                                     selected = true,
                                     accentBorder = dangerColor.copy(alpha = 0.85f),
                                     onClick = onCancelSmartPlay,
-                                    modifier = Modifier.focusRequester(playFocus)
+                                    modifier = Modifier.focusRequester(playFocus).reach("play_cancel")
                                 )
                             } else {
                                 HubGlassPill(
@@ -458,6 +458,7 @@ fun HubDetailScreen(
                                     },
                                     modifier = Modifier
                                         .focusRequester(playFocus)
+                                        .reach("play")
                                         .onFocusChanged { onPlayFocused?.invoke(it.isFocused) }
                                 )
                             }
@@ -473,6 +474,7 @@ fun HubDetailScreen(
                                 label = versionsLabel,
                                 icon = Icons.Rounded.Tune,
                                 selected = showSources,
+                                modifier = Modifier.reach("versions"),
                                 onClick = {
                                     val nextShow = !showSources
                                     showSources = nextShow
@@ -484,6 +486,7 @@ fun HubDetailScreen(
                                 label = stringResource(if (state.isInWatchlist) R.string.detail_in_my_list else R.string.detail_my_list),
                                 icon = if (state.isInWatchlist) Icons.Rounded.Bookmark else Icons.Rounded.Add,
                                 selected = state.isInWatchlist,
+                                modifier = Modifier.reach("my_list"),
                                 onClick = {
                                     onToggleWatchlist(
                                         WatchlistItem(
@@ -520,7 +523,7 @@ fun HubDetailScreen(
                                 icon = Icons.Rounded.MoreHoriz,
                                 selected = showMoreModal,
                                 onClick = { showMoreModal = true },
-                                modifier = Modifier.focusRequester(morePillFocus)
+                                modifier = Modifier.focusRequester(morePillFocus).reach("more")
                             )
                         }
 

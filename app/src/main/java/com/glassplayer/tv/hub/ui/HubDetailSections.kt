@@ -207,7 +207,7 @@ internal fun MoreActionsModal(
     val warnColor = if (palette.isLight) Color(0xFFB45309) else HubTokens.AccentWarn
     val isCompact = LocalConfiguration.current.screenWidthDp < 600
     val firstItemFocus = remember { FocusRequester() }
-    LaunchedEffect(Unit) { runCatching { firstItemFocus.requestFocus() } }
+    LaunchedEffect(Unit) { com.glassplayer.tv.hub.focus.SafeFocus.requestWhenAttached(firstItemFocus) }
     BackHandler(onBack = onDismiss)
 
     Box(
@@ -414,7 +414,7 @@ internal fun AiRecapModal(
     val dangerColor = if (palette.isLight) Color(0xFFB91C1C) else HubTokens.AccentDanger
     val isCompact = LocalConfiguration.current.screenWidthDp < 600
     val closeFocus = remember { FocusRequester() }
-    LaunchedEffect(Unit) { runCatching { closeFocus.requestFocus() } }
+    LaunchedEffect(Unit) { com.glassplayer.tv.hub.focus.SafeFocus.requestWhenAttached(closeFocus) }
     BackHandler(onBack = onDismiss)
 
     val subtitle = if (season != null && episode != null) {
@@ -552,7 +552,7 @@ internal fun ExplainEndingModal(
     val isCompact = LocalConfiguration.current.screenWidthDp < 600
     val primaryFocus = remember { FocusRequester() }
     LaunchedEffect(spoilerConfirmed) {
-        runCatching { primaryFocus.requestFocus() }
+        com.glassplayer.tv.hub.focus.SafeFocus.requestWhenAttached(primaryFocus)
     }
     BackHandler(onBack = onDismiss)
 

@@ -37,9 +37,17 @@ fun Modifier.safeFocusTarget(target: SafeFocusTarget): Modifier = composed {
     Modifier.focusRequester(target.requester).onGloballyPositioned { target.markPlaced() }
 }
 
-/** The ONLY place in D4 code allowed to call `FocusRequester.requestFocus()` (see SafeFocusSourceGuardTest). */
+/** The ONLY place in the app's UI code allowed to call `FocusRequester.requestFocus()` (SafeFocusSourceGuardTest). */
 object SafeFocus {
     const val DEFAULT_ATTEMPTS = 6
+
+    /** One immediate try for key and click handlers, which cannot suspend; false when the node is not attached. */
+    fun requestNow(requester: FocusRequester): Boolean = try {
+        requester.requestFocus()
+        true
+    } catch (ignored: IllegalStateException) {
+        false
+    }
 
     /** Index clamped into `0..size-1`; 0 for an empty list, so it is always safe to hand to a "focus item N" call. */
     fun clampIndex(index: Int, size: Int): Int = if (size <= 0) 0 else index.coerceIn(0, size - 1)

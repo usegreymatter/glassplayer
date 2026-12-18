@@ -271,14 +271,14 @@ fun HubSearchScreen(
         onSubmitSearch(state.query)
         if (displayedResults.isNotEmpty()) {
             focusResultsAfterSubmit = false
-            runCatching { firstResultFocus.requestFocus() }
+            com.glassplayer.tv.hub.focus.SafeFocus.requestNow(firstResultFocus)
         }
     }
 
     // Only auto-focus text input when fresh & empty — returning from Detail preserves grid scroll & avoids reopening TV IME
     LaunchedEffect(Unit) {
         if (state.results.isEmpty() && state.query.isEmpty()) {
-            runCatching { searchFieldFocus.requestFocus() }
+            com.glassplayer.tv.hub.focus.SafeFocus.requestWhenAttached(searchFieldFocus)
         }
     }
 
@@ -301,7 +301,7 @@ fun HubSearchScreen(
         if (focusResultsAfterSubmit && !state.isSearching) {
             focusResultsAfterSubmit = false
             if (displayedResults.isNotEmpty()) {
-                runCatching { firstResultFocus.requestFocus() }
+                com.glassplayer.tv.hub.focus.SafeFocus.requestWhenAttached(firstResultFocus)
             }
         }
     }
@@ -456,9 +456,9 @@ fun HubSearchScreen(
                                             }
                                             Key.DirectionRight -> {
                                                 if (showClear) {
-                                                    runCatching { clearButtonFocus.requestFocus() }.isSuccess
+                                                    com.glassplayer.tv.hub.focus.SafeFocus.requestNow(clearButtonFocus)
                                                 } else if (onVoiceClick != null) {
-                                                    runCatching { voiceMicFocus.requestFocus() }.isSuccess
+                                                    com.glassplayer.tv.hub.focus.SafeFocus.requestNow(voiceMicFocus)
                                                 } else {
                                                     false
                                                 }
@@ -476,7 +476,7 @@ fun HubSearchScreen(
                                                 }
                                             }
                                             Key.DirectionDown -> {
-                                                runCatching { modeBarFocus.requestFocus() }.isSuccess
+                                                com.glassplayer.tv.hub.focus.SafeFocus.requestNow(modeBarFocus)
                                             }
                                             else -> false
                                         }
@@ -517,7 +517,7 @@ fun HubSearchScreen(
                                     activeProvider = null
                                     activeVibe = null
                                     onClearQuery()
-                                    runCatching { searchFieldFocus.requestFocus() }
+                                    com.glassplayer.tv.hub.focus.SafeFocus.requestNow(searchFieldFocus)
                                     keyboardController?.show()
                                 }
                                 .padding(horizontal = 10.dp),
@@ -616,8 +616,8 @@ fun HubSearchScreen(
                 .onPreviewKeyEvent { keyEvent ->
                     if (keyEvent.type == KeyEventType.KeyDown) {
                         when (keyEvent.key) {
-                            Key.DirectionUp -> runCatching { searchFieldFocus.requestFocus() }.isSuccess
-                            Key.DirectionDown -> runCatching { modeBarDownTarget.requestFocus() }.isSuccess
+                            Key.DirectionUp -> com.glassplayer.tv.hub.focus.SafeFocus.requestNow(searchFieldFocus)
+                            Key.DirectionDown -> com.glassplayer.tv.hub.focus.SafeFocus.requestNow(modeBarDownTarget)
                             else -> false
                         }
                     } else {
@@ -1108,7 +1108,7 @@ fun HubSearchScreen(
                                         activeProvider = null
                                         activeVibe = null
                                         onClearQuery()
-                                        runCatching { searchFieldFocus.requestFocus() }
+                                        com.glassplayer.tv.hub.focus.SafeFocus.requestNow(searchFieldFocus)
                                     }
                                 )
                             }

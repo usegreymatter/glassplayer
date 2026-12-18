@@ -28,7 +28,8 @@ class ArabicScreensGuardTest {
         "QR pop-up" to ui("HubTheme.kt").substring(ui("HubTheme.kt").indexOf("fun OrderMagnetQrModal")),
         "who's watching" to ui("HubProfileScreen.kt"),
         "profile tiles" to ui("ProfileTiles.kt"),
-        "PIN lockout" to ui("PinLockoutText.kt")
+        "PIN lockout" to ui("PinLockoutText.kt"),
+        "still watching" to main("java/com/glassplayer/tv/StillWatchingCard.kt")
     )
 
     private fun keys(src: String) = Regex("""R\.string\.(\w+)""").findAll(src).map { it.groupValues[1] }.toSet()

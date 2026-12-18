@@ -4,6 +4,7 @@ import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import com.glassplayer.tv.hub.ui.reach
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -129,6 +130,7 @@ private fun FocusBox(
             .background(if (focused) st.focusFill else if (selected) st.selectedFill else st.rowFill)
             .border(if (focused) 2.dp else 1.dp, if (focused) st.focusFill else st.border, shape)
             .safeFocusTarget(panel.targetFor(key))
+            .reach("version_" + key.replace(':', '_'))
             .onFocusChanged {
                 focused = it.isFocused
                 panel.onFocusChanged(key, it.isFocused)
@@ -168,6 +170,7 @@ private fun SideAction(panel: VersionsPanel, label: String, accent: Boolean, onC
             .background(if (focused) st.focusFill else Color.Transparent)
             .border(if (focused) 2.dp else 1.dp, if (focused) st.focusFill else st.border, shape)
             .onFocusChanged { focused = it.isFocused }
+            .reach(if (accent) "version_order" else "version_details")
             .clickable(onClick = onClick)
             .padding(horizontal = 9.dp, vertical = 6.dp)
     )
@@ -327,6 +330,7 @@ private fun Chip(panel: VersionsPanel, key: String, label: String, selected: Boo
             .background(if (focused) st.focusFill else if (selected) st.chipOnFill else st.rowFill)
             .border(if (focused) 2.dp else 1.dp, if (focused) st.focusFill else st.border, shape)
             .safeFocusTarget(panel.targetFor(focusKey))
+            .reach("version_chip_$key")
             .onFocusChanged {
                 focused = it.isFocused
                 panel.onFocusChanged(focusKey, it.isFocused)

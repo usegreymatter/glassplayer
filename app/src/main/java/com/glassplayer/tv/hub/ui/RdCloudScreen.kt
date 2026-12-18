@@ -76,7 +76,7 @@ fun RdCloudScreen(
     // Target first torrent card when non-empty (fallback Refresh pill)
     LaunchedEffect(state.isLoading, state.torrents.isNotEmpty()) {
         if (!state.isLoading && !anyModalOpen) {
-            runCatching { initialFocus.requestFocus() }
+            com.glassplayer.tv.hub.focus.SafeFocus.requestWhenAttached(initialFocus)
         }
     }
 
@@ -89,7 +89,7 @@ fun RdCloudScreen(
             hadModalOpen = false
             val target = restoreModalFocus ?: initialFocus
             restoreModalFocus = null
-            runCatching { target.requestFocus() }
+            com.glassplayer.tv.hub.focus.SafeFocus.requestWhenAttached(target)
         }
     }
 
@@ -398,7 +398,7 @@ private fun SeasonPackFilePickerModal(
     val firstPlayableId = remember(files, details?.links?.size) {
         files.firstOrNull { it.linkIndex != null || (details?.links?.size == 1) }?.id
     }
-    LaunchedEffect(details, isLoading, firstPlayableId) { runCatching { firstFocus.requestFocus() } }
+    LaunchedEffect(details, isLoading, firstPlayableId) { com.glassplayer.tv.hub.focus.SafeFocus.requestWhenAttached(firstFocus) }
     BackHandler(onBack = onDismiss)
 
     Box(
@@ -549,7 +549,7 @@ private fun DeleteTorrentConfirmModal(
 ) {
     val palette = hubThemePalette(LocalHubThemeMode.current)
     val cancelFocus = remember { FocusRequester() }
-    LaunchedEffect(Unit) { runCatching { cancelFocus.requestFocus() } }
+    LaunchedEffect(Unit) { com.glassplayer.tv.hub.focus.SafeFocus.requestWhenAttached(cancelFocus) }
     BackHandler(onBack = onCancel)
 
     Box(

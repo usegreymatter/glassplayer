@@ -30,6 +30,15 @@ object QrFit {
     fun squareSide(target: Int, maxWidth: Int, maxHeight: Int): Int = minOf(target, maxWidth, maxHeight)
 }
 
+/** Phone-setup pane spacing. Low panes use tighter values so the header plus a full-size code fit unscrolled. */
+object PhonePaneFit {
+    fun padDp(compact: Boolean, short: Boolean): Int = if (short) 12 else if (compact) 16 else 28
+
+    fun gapDp(compact: Boolean, short: Boolean): Int = if (short) 8 else if (compact) 16 else 22
+
+    fun cardPadDp(compact: Boolean, short: Boolean): Int = if (short) 12 else if (compact) 16 else 22
+}
+
 /** A square of [side] that never overflows (or distorts inside) its container. */
 fun Modifier.squareFit(side: Dp): Modifier = layout { measurable, constraints ->
     val px = QrFit.squareSide(side.roundToPx(), constraints.maxWidth, constraints.maxHeight)

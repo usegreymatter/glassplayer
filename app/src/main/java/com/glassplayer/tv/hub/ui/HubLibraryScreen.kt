@@ -183,9 +183,9 @@ fun HubLibraryScreen(
 
     LaunchedEffect(Unit) {
         if (displayedItems.isNotEmpty()) {
-            runCatching { firstPosterFocus.requestFocus() }
+            com.glassplayer.tv.hub.focus.SafeFocus.requestWhenAttached(firstPosterFocus)
         } else {
-            runCatching { firstFilterFocus.requestFocus() }
+            com.glassplayer.tv.hub.focus.SafeFocus.requestWhenAttached(firstFilterFocus)
         }
     }
 
@@ -199,9 +199,9 @@ fun HubLibraryScreen(
         } else if (hadQuickMenu) {
             hadQuickMenu = false
             if (displayedItems.isNotEmpty()) {
-                runCatching { firstPosterFocus.requestFocus() }
+                com.glassplayer.tv.hub.focus.SafeFocus.requestWhenAttached(firstPosterFocus)
             } else {
-                runCatching { firstFilterFocus.requestFocus() }
+                com.glassplayer.tv.hub.focus.SafeFocus.requestWhenAttached(firstFilterFocus)
             }
         }
     }
@@ -594,7 +594,7 @@ internal fun PosterQuickMenuModal(
     var sawFreshOkDown by remember(meta.tmdbId, meta.mediaType) { mutableStateOf(false) }
 
     LaunchedEffect(meta.tmdbId, meta.mediaType) {
-        runCatching { playFocus.requestFocus() }
+        com.glassplayer.tv.hub.focus.SafeFocus.requestWhenAttached(playFocus)
     }
     BackHandler(onBack = onDismiss)
 

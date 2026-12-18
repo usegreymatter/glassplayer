@@ -55,6 +55,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.res.stringResource
 import com.glassplayer.tv.R
+import com.glassplayer.tv.hub.focus.SafeFocus
 import com.glassplayer.tv.hub.data.UserProfile
 
 private val PROFILE_AVATAR_COLORS = listOf(
@@ -126,7 +127,7 @@ fun HubProfileScreen(
             hadCreateModal = true
         } else if (hadCreateModal) {
             hadCreateModal = false
-            runCatching { addProfileFocus.requestFocus() }
+            SafeFocus.requestWhenAttached(addProfileFocus)
         }
     }
 
@@ -230,7 +231,7 @@ fun HubProfileScreen(
                             isFirst -> Modifier.focusRequester(firstProfileFocus)
                             index == fallbackProfileIndex -> Modifier.focusRequester(fallbackProfileFocus)
                             else -> Modifier
-                        },
+                        }.reach("profile_$index"),
                         onFocused = { focusedGlowTarget = Color(profile.avatarColorHex) },
                         onClick = {
                             if (profile.hasPin) {
@@ -247,7 +248,7 @@ fun HubProfileScreen(
                 item(key = "add_profile_tile", contentType = "add_profile_card") {
                     AddProfileTile(
                         isCompact = isCompact,
-                        modifier = Modifier.focusRequester(addProfileFocus),
+                        modifier = Modifier.focusRequester(addProfileFocus).reach("profile_add"),
                         onFocused = { focusedGlowTarget = palette.accent },
                         onClick = { showCreateModal = true }
                     )
@@ -259,6 +260,7 @@ fun HubProfileScreen(
             HubGlassPill(
                 label = stringResource(R.string.profile_continue_as, activeProfile.name),
                 icon = Icons.Rounded.PlayArrow,
+                modifier = Modifier.reach("profile_continue"),
                 onClick = {
                     if (activeProfile.hasPin && continueRequiresPin()) {
                         pinError = null
@@ -328,7 +330,7 @@ fun PinEntryModal(
     val firstDigitFocus = remember { FocusRequester() }
 
     LaunchedEffect(Unit) {
-        runCatching { firstDigitFocus.requestFocus() }
+        SafeFocus.requestWhenAttached(firstDigitFocus)
     }
     BackHandler(onBack = onDismiss)
 
@@ -511,12 +513,12 @@ fun CreateProfileModal(
     val nameBoxFocused = nameContainerFocused || nameFieldFocused
 
     fun activateNameKeyboard() {
-        runCatching { nameFieldFocus.requestFocus() }
+        SafeFocus.requestNow(nameFieldFocus)
         keyboardController?.show()
     }
 
     LaunchedEffect(Unit) {
-        runCatching { firstChipFocus.requestFocus() }
+        SafeFocus.requestWhenAttached(firstChipFocus)
     }
     BackHandler(onBack = onDismiss)
 

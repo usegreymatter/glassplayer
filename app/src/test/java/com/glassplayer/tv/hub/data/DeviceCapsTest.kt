@@ -12,6 +12,16 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class DeviceCapsTest {
+    @Test
+    fun configRefreshReplacesOnlyTheConfigurationFields() {
+        val before = DeviceCaps(maxWidth = 3840, maxHeight = 2160, audioPassthrough = setOf("eac3"))
+        val after = before.withConfig(density = 2f, smallestWidthDp = 540, fontScale = 1.3f, isRtl = true)
+        assertEquals(
+            before.copy(density = 2f, smallestWidthDp = 540, fontScale = 1.3f, isRtl = true),
+            after
+        )
+    }
+
     private val sdr1080 = DeviceCaps(maxWidth = 1920, maxHeight = 1080)
     private val hdr4k = DeviceCaps(maxWidth = 3840, maxHeight = 2160, hdrTypes = setOf(DisplayCapabilities.HDR_TYPE_HDR10))
     private val dv4k = DeviceCaps(

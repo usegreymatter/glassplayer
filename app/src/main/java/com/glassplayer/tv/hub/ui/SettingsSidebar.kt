@@ -72,7 +72,7 @@ internal suspend fun focusSettingsCategory(requester: FocusRequester, rowState: 
             rowState.scrollToItem(category.ordinal)
             withFrameNanos { }
         }
-        requester.requestFocus()
+        com.glassplayer.tv.hub.focus.SafeFocus.requestWhenAttached(requester)
     } catch (e: CancellationException) {
         throw e
     } catch (_: Exception) {
