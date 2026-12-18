@@ -235,7 +235,7 @@ fun HubHomeScreen(
     ) {
         coroutineScope.launch {
             listState.animateScrollToItem(0)
-            runCatching { topNavFocus.requestFocus() }
+            com.glassplayer.tv.hub.focus.SafeFocus.requestWhenAttached(topNavFocus)
         }
     }
 
@@ -246,7 +246,7 @@ fun HubHomeScreen(
             hadSurpriseModal = true
         } else if (hadSurpriseModal) {
             hadSurpriseModal = false
-            runCatching { topNavFocus.requestFocus() }
+            com.glassplayer.tv.hub.focus.SafeFocus.requestWhenAttached(topNavFocus)
         }
     }
 
@@ -257,7 +257,7 @@ fun HubHomeScreen(
             hadQuickMenu = true
         } else if (hadQuickMenu) {
             hadQuickMenu = false
-            runCatching { topNavFocus.requestFocus() }
+            com.glassplayer.tv.hub.focus.SafeFocus.requestWhenAttached(topNavFocus)
         }
     }
 
@@ -269,7 +269,7 @@ fun HubHomeScreen(
             hadScreensaver = true
         } else if (hadScreensaver) {
             hadScreensaver = false
-            runCatching { topNavFocus.requestFocus() }
+            com.glassplayer.tv.hub.focus.SafeFocus.requestWhenAttached(topNavFocus)
         }
     }
 
@@ -296,9 +296,9 @@ fun HubHomeScreen(
         if (isSpatialStage) return@LaunchedEffect
         val atTop = listState.firstVisibleItemIndex == 0 && listState.firstVisibleItemScrollOffset == 0
         val needsSetupNow = !SetupReadiness.isReady(state.credentials)
-        runCatching {
-            if (atTop && needsSetupNow) initialFocus.requestFocus() else topNavFocus.requestFocus()
-        }
+        com.glassplayer.tv.hub.focus.SafeFocus.requestWhenAttached(
+            if (atTop && needsSetupNow) initialFocus else topNavFocus
+        )
     }
 
     val isEmptyCatalog = state.trendingMovies.isEmpty() && state.trendingShows.isEmpty()
@@ -318,7 +318,7 @@ fun HubHomeScreen(
                 val ok = ev.key == Key.DirectionCenter || ev.key == Key.Enter || ev.key == Key.NumPadEnter
                 if (down) lastInteractionMs = System.currentTimeMillis()
                 // The key that wakes the screensaver never also clicks what is focused underneath.
-                val swallow = wakeGate.swallowsWakeKey(down, screensaverActive, ok)
+                val swallow = wakeGate.swallowsWakeKey(down, screensaverActive, ok || isScreensaverSystemKey(ev.nativeKeyEvent.keyCode))
                 if (swallow) screensaverActive = false
                 swallow
             }
@@ -787,7 +787,7 @@ fun HubHomeScreen(
             }
 
             // Pinned & Isolated Hero Spotlight (melts away on scroll; zero top-edge slicing or rail recomposition)
-            PinnedHeroOverlay(
+            if (emptyHomeState(kidsViewer, homeRowsFiltered.isNotEmpty(), state.isLoadingHome) != EmptyHome.KIDS) PinnedHeroOverlay(
                 state = state,
                 listState = listState,
                 isLeftRail = isLeftRail,
@@ -1645,7 +1645,7 @@ private fun SetupOnboardingCard(
             text = "GlassPlayer is a clean media player and does not host or provide content. Users are solely responsible for the cloud accounts and third-party addons they connect.",
             color = palette.textMuted,
             fontSize = 11.sp,
-            lineHeight = 16.sp,
+            lineHeight = scaledLineHeight(11, 16),
             maxLines = 2
         )
     }

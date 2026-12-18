@@ -340,7 +340,7 @@ internal fun PlaybackAppPane(
                             text = "Add a custom skip-list link via Quick Setup (QR).",
                             color = palette.textMuted,
                             fontSize = 12.sp,
-                            lineHeight = 17.sp
+                            lineHeight = scaledLineHeight(12, 17)
                         )
                     }
                 }
@@ -741,7 +741,7 @@ internal fun PlaybackAppPane(
                     },
                     color = palette.textSecondary,
                     fontSize = 12.sp,
-                    lineHeight = 17.sp
+                    lineHeight = scaledLineHeight(12, 17)
                 )
 
                 if (updateDownloadProgress != null) {
@@ -803,13 +803,13 @@ internal fun PlaybackAppPane(
                     text = "GlassPlayer is a BYO-source media player and does not host or provide content. Users are responsible for the accounts and addons they connect.",
                     color = palette.textMuted,
                     fontSize = 11.sp,
-                    lineHeight = 16.sp
+                    lineHeight = scaledLineHeight(11, 16)
                 )
                 Text(
                     text = "This product uses the TMDB API but is not endorsed or certified by TMDB.",
                     color = palette.textMuted,
                     fontSize = 11.sp,
-                    lineHeight = 16.sp
+                    lineHeight = scaledLineHeight(11, 16)
                 )
             }
         }
@@ -857,7 +857,7 @@ internal fun SettingsRowSection(
             text = subtitle,
             color = palette.textSecondary,
             fontSize = 12.sp,
-            lineHeight = 17.sp
+            lineHeight = scaledLineHeight(12, 17)
         )
         content()
     }

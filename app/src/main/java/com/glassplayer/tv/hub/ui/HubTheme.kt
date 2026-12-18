@@ -16,6 +16,7 @@ import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
@@ -1110,7 +1111,7 @@ fun QrCodeCard(
     val bitmap = remember(content) { generateQrImageBitmap(content, 768) }
     Box(
         modifier = modifier
-            .size(size.coerceAtLeast(ScreenFitRules.QR_MIN_DP.dp))
+            .squareFit(size.coerceAtLeast(ScreenFitRules.QR_MIN_DP.dp))
             .clip(RoundedCornerShape(14.dp))
             .background(Color.White)
             .padding(10.dp),
@@ -1216,7 +1217,7 @@ fun OrderMagnetQrModal(
     val warnColor = if (palette.isLight) Color(0xFFB45309) else HubTokens.AccentWarn
     val dangerColor = if (palette.isLight) Color(0xFFB91C1C) else HubTokens.AccentDanger
     val closeFocus = remember { FocusRequester() }
-    LaunchedEffect(Unit) { runCatching { closeFocus.requestFocus() } }
+    LaunchedEffect(Unit) { com.glassplayer.tv.hub.focus.SafeFocus.requestWhenAttached(closeFocus) }
     BackHandler(onBack = onDismiss)
 
     val orderUrl = remember(lanServerUrl, queryTitle, queryYear) {
@@ -1242,16 +1243,12 @@ fun OrderMagnetQrModal(
             .padding(48.dp),
         contentAlignment = Alignment.Center
     ) {
-        Row(
-            modifier = Modifier
-                .widthIn(max = 720.dp)
-                .clip(RoundedCornerShape(22.dp))
-                .background(palette.surface)
+        QrInfoLayout(
+            modifier = Modifier.widthIn(max = 720.dp).clip(RoundedCornerShape(22.dp)).background(palette.surface)
                 .border(1.5.dp, palette.borderSubtle, RoundedCornerShape(22.dp))
-                .padding(28.dp),
-            horizontalArrangement = Arrangement.spacedBy(26.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
+                .verticalScroll(androidx.compose.foundation.rememberScrollState()).padding(28.dp),
+            spacing = 26.dp,
+            qr = {
             if (!orderUrl.isNullOrBlank()) {
                 QrCodeCard(content = orderUrl, size = 180.dp)
             } else {
@@ -1274,9 +1271,10 @@ fun OrderMagnetQrModal(
                     }
                 }
             }
-
+            }
+        ) { infoModifier ->
             Column(
-                modifier = Modifier.weight(1f),
+                modifier = infoModifier,
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 Text(

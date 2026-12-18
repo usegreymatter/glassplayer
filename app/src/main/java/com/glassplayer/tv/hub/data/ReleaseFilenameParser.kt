@@ -248,10 +248,12 @@ fun formatStreamHeadline(
         Availability.UNKNOWN -> null
     }
 
+    // A copy bigger than the panel is never "best"; maxHeight 0 = unknown.
+    val tooTall = resLabel == "4K" && caps.maxHeight in 1 until 2160
     val compatibilityNote = when {
-        !tvSupportsDv && hdrRaw == "HDR10+" && caps.supportsHdr10Plus -> "Best for this TV"
+        !tooTall && !tvSupportsDv && hdrRaw == "HDR10+" && caps.supportsHdr10Plus -> "Best for this TV"
         !tvSupportsDv && hdrRaw == "DV" -> "May show tint on this TV"
-        tvSupportsDv && (hdrRaw == "DV" || hdrRaw == "HDR+DV" || hdrRaw == "HDR10+DV" || hdrRaw == "DV+HDR") -> "Best for this TV"
+        !tooTall && tvSupportsDv && (hdrRaw == "DV" || hdrRaw == "HDR+DV" || hdrRaw == "HDR10+DV" || hdrRaw == "DV+HDR") -> "Best for this TV"
         ranked.score >= 100 -> "Top Pick"
         else -> null
     }

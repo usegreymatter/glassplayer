@@ -2670,7 +2670,7 @@ class HubViewModel(context: Context) {
 
     fun setTvSupportsDolbyVision(supported: Boolean) {
         updateCredentialsOptimistically { it.copy(tvSupportsDolbyVision = supported) }
-        showToast(if (supported) "HDR Profile: Dolby Vision TV" else "HDR Profile: Samsung HDR10+")
+        showToast(if (supported) "HDR Profile: Dolby Vision TV" else "HDR Profile: HDR10+ TV")
         scope.launch(Dispatchers.IO) {
             keyStore.setTvSupportsDolbyVision(supported)
         }

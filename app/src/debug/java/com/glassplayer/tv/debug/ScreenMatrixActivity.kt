@@ -39,13 +39,14 @@ import com.glassplayer.tv.hub.ui.HubSettingsScreen
 import com.glassplayer.tv.hub.ui.HubSettingsUiState
 import com.glassplayer.tv.hub.ui.OrderMagnetQrModal
 import com.glassplayer.tv.hub.ui.ScreenFit
+import com.glassplayer.tv.hub.ui.SettingsCategory
 import com.glassplayer.tv.hub.versions.VersionFilterStore
 import com.glassplayer.tv.hub.versions.VersionsViewMode
 
 /**
  * DEBUG ONLY (src/debug): one screen at a time over fixture data, no network and no keys.
  * `adb shell am start -n <applicationId>/com.glassplayer.tv.debug.ScreenMatrixActivity --es screen <name>`
- * with name = home|detail|versions_simple|versions_full|player|settings|profiles|kids|qr|screensaver.
+ * with name = home|detail|versions_simple|versions_full|player|settings|profiles|kids|qr|qr_modal|screensaver.
  */
 class ScreenMatrixActivity : ComponentActivity() {
     private var savedMode: VersionsViewMode? = null
@@ -107,7 +108,8 @@ class ScreenMatrixActivity : ComponentActivity() {
             "player" -> Player()
             "settings" -> Settings()
             "profiles" -> Profiles()
-            "qr" -> OrderMagnetQrModal(lanServerUrl = LAN, lanServerError = null, titleHint = LONG_TITLE, onDismiss = { finish() })
+            "qr" -> Settings(SettingsCategory.SETUP_QR)
+            "qr_modal" -> OrderMagnetQrModal(lanServerUrl = LAN, lanServerError = null, titleHint = LONG_TITLE, onDismiss = { finish() })
             "screensaver" -> AmbientScreensaverOverlay(items = movies, onOpenItem = {}, onDismiss = { finish() })
             else -> Home(UserProfile(id = "adult", name = "Sam"), movies)
         }
@@ -176,8 +178,9 @@ class ScreenMatrixActivity : ComponentActivity() {
     }
 
     @Composable
-    private fun Settings() {
+    private fun Settings(category: SettingsCategory? = null) {
         HubSettingsScreen(
+            initialCategory = category,
             state = HubSettingsUiState(lanServerUrl = LAN),
             onBack = { finish() },
             onStartLanServer = {},

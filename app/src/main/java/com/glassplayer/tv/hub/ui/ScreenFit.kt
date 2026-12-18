@@ -11,7 +11,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.TextUnitType
-import androidx.compose.ui.unit.sp
+import androidx.compose.ui.unit.em
 import kotlin.math.max
 
 /** Pure "fits any screen" rules: TV-safe area, smallest readable text, smallest scannable QR. */
@@ -25,16 +25,28 @@ object ScreenFitRules {
 
     fun safeInsetDp(current: Float, screenDp: Int): Float = max(current, screenDp * SAFE_FRACTION)
 
-    fun flooredSp(sp: Float): Float = if (sp >= FONT_SIZE_FROM_SP && sp < MIN_TEXT_SP) MIN_TEXT_SP else sp
+    /** Floors the size AFTER font scaling, so text the user's scale already made readable is not enlarged twice. */
+    fun flooredDp(sp: Float, scaledDp: Float): Float =
+        if (sp >= FONT_SIZE_FROM_SP) max(scaledDp, MIN_TEXT_SP) else scaledDp
 }
+
+/** Line height relative to the glyph, so it grows with the text floor. Use for any font below the floor. */
+fun scaledLineHeight(fontSp: Int, lineSp: Int): TextUnit = (lineSp.toFloat() / fontSp).em
 
 private data class MinTextDensity(val base: Density) : Density {
     override val density: Float get() = base.density
     override val fontScale: Float get() = base.fontScale
 
     override fun TextUnit.toDp(): Dp {
-        val unit = if (type == TextUnitType.Sp) ScreenFitRules.flooredSp(value).sp else this
-        return with(base) { unit.toDp() }
+        val unit = this
+        val scaled = with(base) { unit.toDp() }
+        return if (type == TextUnitType.Sp) ScreenFitRules.flooredDp(value, scaled.value).dp else scaled
+    }
+
+    // The interface default is linear; the platform's font scaling (Android 14+) is not.
+    override fun Dp.toSp(): TextUnit {
+        val dp = this
+        return with(base) { dp.toSp() }
     }
 }
 

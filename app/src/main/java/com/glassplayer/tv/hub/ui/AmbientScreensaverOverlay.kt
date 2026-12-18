@@ -64,12 +64,6 @@ fun AmbientScreensaverOverlay(
         SafeFocus.requestWhenAttached(focusRequester)
     }
 
-    val latestDismiss by rememberUpdatedState(onDismiss)
-    DisposableEffect(Unit) {
-        screensaverKeys.bind { latestDismiss() }
-        onDispose { screensaverKeys.unbind() }
-    }
-
     LaunchedEffect(gallery.size) {
         while (true) {
             delay(12_000L)
@@ -86,6 +80,13 @@ fun AmbientScreensaverOverlay(
     }
 
     val currentItem = gallery[currentIndex % gallery.size]
+
+    val latestDismiss by rememberUpdatedState(onDismiss)
+    val latestOpen by rememberUpdatedState({ onDismiss(); onOpenItem(currentItem) })
+    DisposableEffect(Unit) {
+        screensaverKeys.bind(onConfirm = { latestOpen() }) { latestDismiss() }
+        onDispose { screensaverKeys.unbind() }
+    }
 
     // Warm the next slide at the exact full-bleed key so the 900ms crossfade never fades to black.
     LaunchedEffect(currentIndex, gallery) {
@@ -109,7 +110,7 @@ fun AmbientScreensaverOverlay(
                         }
                         else -> onDismiss()
                     }
-                    true
+                    !isScreensaverSystemKey(ev.nativeKeyEvent.keyCode)
                 } else {
                     false
                 }

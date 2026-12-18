@@ -1850,7 +1850,7 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onPause() {
-        super.onPause()
+        super.onPause(); com.glassplayer.tv.hub.ui.screensaverKeys.reset()
         voiceAliasEpoch++ // invalidate any queued alias launch
         val inPip = isInPipMode || (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N && isInPictureInPictureMode)
         if (!inPip) {
@@ -1864,13 +1864,13 @@ class MainActivity : ComponentActivity() {
 
     override fun onStop() {
         isActivityStarted = false
-        super.onStop()
+        super.onStop(); com.glassplayer.tv.hub.ui.screensaverKeys.reset()
         activeEngine?.setPaused(true)
         activeHubProgressFlush?.invoke()
     }
 
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
-        if (com.glassplayer.tv.hub.ui.screensaverKeys.intercept(event.keyCode, event.action == KeyEvent.ACTION_DOWN)) return true
+        if (com.glassplayer.tv.hub.ui.screensaverKeys.intercept(event.keyCode, event.action != KeyEvent.ACTION_UP, event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0)) return true
         val vm = activeHubViewModel
         if (vm != null &&
             event.action == KeyEvent.ACTION_DOWN &&

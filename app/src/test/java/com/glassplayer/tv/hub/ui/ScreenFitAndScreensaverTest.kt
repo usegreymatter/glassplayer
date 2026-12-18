@@ -17,9 +17,40 @@ class ScreenFitAndScreensaverTest {
 
     @Test
     fun smallFontsAreFlooredButLetterSpacingIsNot() {
-        assertEquals(13f, ScreenFitRules.flooredSp(10f), 0f)
-        assertEquals(22f, ScreenFitRules.flooredSp(22f), 0f)
-        assertEquals(1.4f, ScreenFitRules.flooredSp(1.4f), 0f)
+        assertEquals(13f, ScreenFitRules.flooredDp(10f, 10f), 0f)
+        assertEquals(22f, ScreenFitRules.flooredDp(22f, 22f), 0f)
+        assertEquals(1.4f, ScreenFitRules.flooredDp(1.4f, 1.4f), 0f)
+    }
+
+    @Test
+    fun floorDoesNotInflateTextTheFontScaleAlreadyEnlarged() {
+        assertEquals("10sp at 2x is already 20dp", 20f, ScreenFitRules.flooredDp(10f, 20f), 0f)
+        assertEquals("14sp at 0.85x falls under the floor", 13f, ScreenFitRules.flooredDp(14f, 11.9f), 0f)
+    }
+
+    @Test
+    fun lineHeightKeepsItsRatioWhenTheGlyphIsFloored() {
+        val line = scaledLineHeight(11, 15)
+        assertTrue(line.isEm)
+        assertEquals(15f / 11f, line.value, 0.001f)
+    }
+
+    @Test
+    fun smallTextNeverPinsItsLineHeightInSp() {
+        val ui = listOf(File("src/main/java/com/glassplayer/tv/hub/ui"), File("app/src/main/java/com/glassplayer/tv/hub/ui"))
+            .first { it.isDirectory }
+        val pinned = Regex("""fontSize = (?:9|1[0-2])\.sp,\s*lineHeight = \d+\.sp""")
+        val offenders = ui.walkTopDown().filter { it.extension == "kt" && pinned.containsMatchIn(it.readText()) }
+        assertEquals(emptyList<String>(), offenders.map { it.name }.toList())
+    }
+
+    @Test
+    fun qrStacksWhenNarrowAndNeverOverflows() {
+        assertTrue(QrFit.sideBySide(600f))
+        assertFalse(QrFit.sideBySide(599f))
+        assertEquals("fits: keeps its size", 560, QrFit.squareSide(560, 1000, Int.MAX_VALUE))
+        assertEquals("narrow container", 400, QrFit.squareSide(560, 400, Int.MAX_VALUE))
+        assertEquals("short container stays square", 300, QrFit.squareSide(560, 400, 300))
     }
 
     @Test
@@ -47,13 +78,42 @@ class ScreenFitAndScreensaverTest {
     }
 
     @Test
-    fun okStaysWithTheOverlayAndVolumeStillWorks() {
+    fun okOpensFromTheRouterAndNeverReachesWhatIsUnderneath() {
         val wakes = IntArray(1)
-        val r = router(wakes)
-        assertFalse(r.intercept(KeyEvent.KEYCODE_DPAD_CENTER, true))
+        var opens = 0
+        val r = ScreensaverKeyRouter().apply { bind(onConfirm = { opens++ }) { wakes[0]++ } }
+        assertTrue(r.intercept(KeyEvent.KEYCODE_DPAD_CENTER, true, freshPress = true))
+        r.unbind() // the overlay leaves while OK is still held
+        assertTrue("repeat", r.intercept(KeyEvent.KEYCODE_DPAD_CENTER, true))
+        assertTrue("release", r.intercept(KeyEvent.KEYCODE_DPAD_CENTER, false))
+        assertEquals(1, opens)
         assertEquals(0, wakes[0])
-        assertFalse(r.intercept(KeyEvent.KEYCODE_VOLUME_UP, true))
-        assertEquals(1, wakes[0])
+    }
+
+    @Test
+    fun systemKeysWakeButAreNeverConsumed() {
+        for (key in listOf(KeyEvent.KEYCODE_VOLUME_UP, KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE, KeyEvent.KEYCODE_POWER)) {
+            val wakes = IntArray(1)
+            val r = router(wakes)
+            assertFalse(r.intercept(key, true, freshPress = true))
+            assertFalse(r.intercept(key, false))
+            assertEquals(1, wakes[0])
+            assertTrue("the overlay leaves it alone too", isScreensaverSystemKey(key))
+        }
+    }
+
+    @Test
+    fun aLostReleaseNeverEatsALaterPress() {
+        val wakes = IntArray(1)
+        for (forget in listOf<(ScreensaverKeyRouter) -> Unit>({ it.reset() }, { it.bind { }; it.unbind() })) {
+            val r = router(wakes)
+            r.intercept(KeyEvent.KEYCODE_MENU, true)
+            forget(r)
+            assertFalse(r.intercept(KeyEvent.KEYCODE_MENU, false))
+        }
+        val r = router(wakes)
+        r.intercept(KeyEvent.KEYCODE_MENU, true)
+        assertFalse("a new first press is not the old one", r.intercept(KeyEvent.KEYCODE_MENU, true, freshPress = true))
     }
 
     @Test

@@ -15,7 +15,7 @@ object UncachedMarkers {
     private val HINT = Regex(
         "(?i)(?:⏳|⬇\\uFE0F?|📥|☁\\uFE0F?|❌|🔴|🔎|⚪|🟡|🟠|❓|🐢|💤|🔄|\\bnot[\\s_-]+ready\\b|\\bdownload[\\s_-]+in[\\s_-]+progress\\b|\\bqueued\\b|\\[dl\\])"
     )
-    private val CACHED = Regex("(?i)(?:⚡|(?<![a-z0-9])(?:rd|ad|tb|pm)\\+|(?<!not[\\s_-])\\bcached\\b)")
+    private val CACHED = Regex("(?i)(?:⚡|(?<![a-z0-9])(?:rd|ad|tb|pm|dl|en)\\+|(?<!not[\\s_-])\\b(?:cached|instant)\\b)")
     private val SPACES = Regex("\\s+")
 
     fun isUncached(stream: ScraperStream): Boolean {

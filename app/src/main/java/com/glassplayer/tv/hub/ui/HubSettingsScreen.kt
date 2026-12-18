@@ -177,21 +177,21 @@ internal fun HubSettingsScreen(
         if (showOrderQrModal) hadOrderQrModal = true
         else if (hadOrderQrModal) {
             hadOrderQrModal = false
-            runCatching { orderQrPillFocus.requestFocus() }
+            com.glassplayer.tv.hub.focus.SafeFocus.requestWhenAttached(orderQrPillFocus)
         }
     }
     LaunchedEffect(showCreateProfileModal) {
         if (showCreateProfileModal) hadCreateProfileModal = true
         else if (hadCreateProfileModal) {
             hadCreateProfileModal = false
-            runCatching { addProfilePillFocus.requestFocus() }
+            com.glassplayer.tv.hub.focus.SafeFocus.requestWhenAttached(addProfilePillFocus)
         }
     }
     LaunchedEffect(showSetPinModal) {
         if (showSetPinModal) hadSetPinModal = true
         else if (hadSetPinModal) {
             hadSetPinModal = false
-            runCatching { pinPillFocus.requestFocus() }
+            com.glassplayer.tv.hub.focus.SafeFocus.requestWhenAttached(pinPillFocus)
         }
     }
 
@@ -765,46 +765,25 @@ private fun SetupQrPane(
                         text = stringResource(R.string.phone_failover),
                         color = palette.textMuted,
                         fontSize = 11.sp,
-                        lineHeight = 15.sp
+                        lineHeight = scaledLineHeight(11, 15)
                     )
                 }
             }
 
             val cardFill = settingsCardFill(palette)
             val cardBorder = settingsCardBorder(palette)
-            if (isCompact) {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(18.dp))
-                        .background(cardFill)
-                        .border(1.dp, cardBorder, RoundedCornerShape(18.dp))
-                        .padding(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(16.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally
-                ) {
-                    if (lanUrl != null) {
-                        QrCodeCard(content = lanUrl, size = 148.dp)
-                    }
-                    qrInfoContent(Modifier.fillMaxWidth())
-                }
-            } else {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(18.dp))
-                        .background(cardFill)
-                        .border(1.dp, cardBorder, RoundedCornerShape(18.dp))
-                        .padding(22.dp),
-                    horizontalArrangement = Arrangement.spacedBy(24.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    if (lanUrl != null) {
-                        QrCodeCard(content = lanUrl, size = 160.dp)
-                    }
-                    qrInfoContent(Modifier.weight(1f))
-                }
-            }
+            QrInfoLayout(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(18.dp))
+                    .background(cardFill)
+                    .border(1.dp, cardBorder, RoundedCornerShape(18.dp))
+                    .padding(if (isCompact) 16.dp else 22.dp),
+                spacing = if (isCompact) 16.dp else 24.dp,
+                showQr = lanUrl != null,
+                qr = { QrCodeCard(content = lanUrl.orEmpty()) },
+                info = qrInfoContent
+            )
         }
 
         item(key = "ready_status_banner") {
@@ -1179,15 +1158,8 @@ private fun AccountsAddonsPane(
 
                 val rdCode = state.rdDeviceCode
                 if (rdCode != null) {
-                    Row(
-                        horizontalArrangement = Arrangement.spacedBy(16.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        QrCodeCard(
-                            content = rdCode.directVerificationUrl ?: rdCode.verificationUrl,
-                            size = 116.dp
-                        )
-                        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    QrInfoLayout(spacing = 16.dp, qr = { QrCodeCard(content = rdCode.directVerificationUrl ?: rdCode.verificationUrl) }) { infoModifier ->
+                        Column(modifier = infoModifier, verticalArrangement = Arrangement.spacedBy(4.dp)) {
                             Text("Device Code", color = palette.textMuted, fontSize = 12.sp)
                             Text(
                                 text = rdCode.userCode,
@@ -1227,7 +1199,7 @@ private fun AccountsAddonsPane(
                     text = "All profiles on your home Wi-Fi can share one key. Avoid streaming from two different networks (like home Wi-Fi + cellular/VPN) at the same time.",
                     color = palette.textMuted,
                     fontSize = 12.sp,
-                    lineHeight = 16.sp
+                    lineHeight = scaledLineHeight(12, 16)
                 )
 
                 FlowRow(
@@ -1318,7 +1290,7 @@ private fun AccountsAddonsPane(
                     text = "Add 1 or more Debrid keys and 2–3 Addon links via Phone QR Setup — GlassPlayer automatically merges and fails over to find instant 4K streams.",
                     color = palette.textSecondary,
                     fontSize = 12.sp,
-                    lineHeight = 16.sp
+                    lineHeight = scaledLineHeight(12, 16)
                 )
 
                 var healthResults by remember { mutableStateOf<List<ServiceHealthResult>>(emptyList()) }
@@ -1424,7 +1396,7 @@ private fun AccountsAddonsPane(
                     text = "100% local & secret-redacted. Open the Logs tab in Phone QR Setup to view or download the full timeline.",
                     color = palette.textSecondary,
                     fontSize = 12.sp,
-                    lineHeight = 16.sp
+                    lineHeight = scaledLineHeight(12, 16)
                 )
 
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -1475,12 +1447,8 @@ private fun AccountsAddonsPane(
 
                 val traktCode = state.traktDeviceCode
                 if (traktCode != null) {
-                    Row(
-                        horizontalArrangement = Arrangement.spacedBy(16.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        QrCodeCard(content = traktCode.verificationUrl, size = 116.dp)
-                        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    QrInfoLayout(spacing = 16.dp, qr = { QrCodeCard(content = traktCode.verificationUrl) }) { infoModifier ->
+                        Column(modifier = infoModifier, verticalArrangement = Arrangement.spacedBy(4.dp)) {
                             Text("Activate Code", color = palette.textMuted, fontSize = 12.sp)
                             Text(
                                 text = traktCode.userCode,
