@@ -145,6 +145,8 @@ data class HubDetailUiState(
     val seasonEpisodes: List<TvEpisodeMeta> = emptyList(),
     val selectedEpisode: TvEpisodeMeta? = null,
     val episodeProgressMap: Map<Int, WatchProgressEntry> = emptyMap(),
+    /** Resumable saved position for the movie / selected episode; drives the Resume label and Start over. */
+    val resumeEntry: WatchProgressEntry? = null,
     val rankedStreams: List<RankedStream> = emptyList(),
     val isInWatchlist: Boolean = false,
     val isOnRadar: Boolean = false,
@@ -1052,35 +1054,16 @@ class HubViewModel(context: Context) {
             withContext(Dispatchers.Main.immediate) {
                 _watchedKeys.value = watched
                 _homeState.update { it.copy(continueWatching = cw) }
-                showToast("Removed from Continue Watching")
-            }
-        }
-    }
-
-    fun removeFromContinueWatching(meta: MediaItemMeta) {
-        val gen = profileGeneration.get()
-        val profileId = _activeProfile.value.id
-        scope.launch(Dispatchers.IO) {
-            watchProgressStore.removeTitleProgress(meta.tmdbId, meta.mediaType, expectedProfileId = profileId)
-            WatchNextPublisher.removeWatchNext(appContext, profileId, meta.tmdbId, meta.mediaType) {
-                profileGeneration.get() == gen && _activeProfile.value.id == profileId
-            }
-            val cw = watchProgressStore.getContinueWatching()
-            val watched = computeWatchedKeys()
-            withContext(Dispatchers.Main.immediate) {
-                _watchedKeys.value = watched
-                _homeState.update { it.copy(continueWatching = cw) }
                 val detailMeta = _detailState.value.meta
-                if (detailMeta != null &&
-                    detailMeta.tmdbId == meta.tmdbId &&
-                    detailMeta.mediaType.equals(meta.mediaType, ignoreCase = true)
-                ) {
-                    refreshDetailWatchlistAndProgress()
+                if (detailMeta != null && detailMeta.tmdbId == tmdbId && detailMeta.mediaType.equals(mediaType, ignoreCase = true)) {
+                    refreshDetailWatchlistAndProgress() // the Resume label follows the removal
                 }
                 showToast("Removed from Continue Watching")
             }
         }
     }
+
+    fun removeFromContinueWatching(meta: MediaItemMeta) = removeContinueWatching(meta.tmdbId, meta.mediaType)
 
     fun markAsWatched(meta: MediaItemMeta) {
         val gen = profileGeneration.get()
@@ -2440,7 +2423,7 @@ class HubViewModel(context: Context) {
 
     // --- Detail, Streams, AI Recap & Order Uncached ---
 
-    private fun refreshDetailWatchlistAndProgress() {
+    internal fun refreshDetailWatchlistAndProgress() {
         val current = _detailState.value
         val meta = current.meta ?: return
         scope.launch(Dispatchers.IO) {
@@ -2449,9 +2432,14 @@ class HubViewModel(context: Context) {
             val epMap = if (meta.isTv) {
                 watchProgressStore.getEpisodeProgressMap(meta.tmdbId, current.selectedSeason)
             } else emptyMap()
+            val titleEntry = if (meta.isTv) null else watchProgressStore.getEntry(meta.tmdbId, meta.mediaType)
             withContext(Dispatchers.Main.immediate) {
                 _detailState.update {
-                    it.copy(isInWatchlist = inList, isOnRadar = onRadar, episodeProgressMap = epMap)
+                    if (it.meta?.tmdbId != meta.tmdbId) return@update it
+                    it.copy(
+                        isInWatchlist = inList, isOnRadar = onRadar, episodeProgressMap = epMap,
+                        resumeEntry = resumableForSelection(it.meta, it.selectedEpisode, epMap, titleEntry)
+                    )
                 }
             }
         }
@@ -2498,6 +2486,7 @@ class HubViewModel(context: Context) {
                 _detailState.update {
                     it.copy(isInWatchlist = initialFlags.first, isOnRadar = initialFlags.second)
                 }
+                if (!meta.isTv) refreshDetailWatchlistAndProgress() // movie resume label on open
                 val result = if (meta.isTv) {
                     tmdbClient.tvDetails(meta.tmdbId, region)
                 } else {
@@ -2589,7 +2578,8 @@ class HubViewModel(context: Context) {
                 it.copy(
                     seasonEpisodes = episodes,
                     selectedEpisode = selectedEp,
-                    episodeProgressMap = epMap
+                    episodeProgressMap = epMap,
+                    resumeEntry = resumableForSelection(meta, selectedEp, epMap, null)
                 )
             }
             if (selectedEp != null) {
@@ -2603,7 +2593,9 @@ class HubViewModel(context: Context) {
 
     fun selectEpisode(episode: TvEpisodeMeta, debounceMs: Long = 0L) {
         val meta = _detailState.value.meta ?: return
-        _detailState.update { it.copy(selectedEpisode = episode) }
+        _detailState.update {
+            it.copy(selectedEpisode = episode, resumeEntry = resumableForSelection(it.meta, episode, it.episodeProgressMap, null))
+        }
         val imdbId = meta.imdbId ?: return
         episodeStreamJob?.cancel()
         episodeStreamJob = scope.launch {

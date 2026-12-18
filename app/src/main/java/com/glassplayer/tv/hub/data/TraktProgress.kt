@@ -29,17 +29,41 @@ internal fun rewoundResumePosition(positionMs: Long, rewindMs: Long): Long =
     if (rewindMs <= 0L || positionMs < RESUME_REWIND_MIN_POSITION_MS) positionMs
     else (positionMs - rewindMs).coerceAtLeast(0L)
 
+/** An absolute saved position must be past this to count as "started" (otherwise playback begins at 0:00). */
+internal const val RESUME_MIN_POSITION_MS = 15_000L
+
+/**
+ * THE one resumability rule, shared by Continue Watching ([WatchProgressStore.isResumable]), the detail
+ * Resume label and [planResume]: started, not finished, and playback would really start past 0:00.
+ * Absolute entries need a position past [minPositionMs]; Trakt percent-only entries need
+ * [WatchProgressStore.MIN_CONTINUE_PERCENT] since they carry no real position.
+ */
+internal fun isResumableProgress(entry: WatchProgressEntry, minPositionMs: Long = RESUME_MIN_POSITION_MS): Boolean {
+    if (entry.durationMs <= 0L || entry.isCompleted) return false
+    return if (entry.isPercentOnly) {
+        entry.progressPercent >= WatchProgressStore.MIN_CONTINUE_PERCENT
+    } else {
+        entry.positionMs > minPositionMs
+    }
+}
+
 /** [rewindMs] applies to the absolute-position path only; Trakt percent-only resumes are not rewound. */
 internal fun planResume(saved: WatchProgressEntry?, minPositionMs: Long, rewindMs: Long = 0L): ResumePlan {
-    if (saved == null || saved.isCompleted) return ResumePlan.NONE
-    if (saved.isPercentOnly) {
-        val fraction = saved.progressPercent / 100f
-        return if (fraction >= 0.01f) ResumePlan(0L, fraction) else ResumePlan.NONE
-    }
-    return if (saved.positionMs > minPositionMs) {
+    if (saved == null || !isResumableProgress(saved, minPositionMs)) return ResumePlan.NONE
+    return if (saved.isPercentOnly) {
+        ResumePlan(0L, saved.progressPercent / 100f)
+    } else {
         ResumePlan(rewoundResumePosition(saved.positionMs, rewindMs), null)
-    } else ResumePlan.NONE
+    }
 }
+
+/**
+ * Launch-time resume decision. [startFromBeginning] ("Start over") plays from 0:00 for THIS launch only;
+ * it never touches the store, so a failed or cancelled resolve leaves the bookmark intact and the
+ * entry is only replaced by normal progress saving once playback actually runs.
+ */
+internal fun resumePlanFor(saved: WatchProgressEntry?, startFromBeginning: Boolean, rewindMs: Long): ResumePlan =
+    if (startFromBeginning) ResumePlan.NONE else planResume(saved, RESUME_MIN_POSITION_MS, rewindMs)
 
 internal fun resumePositionForFraction(fraction: Float, realDurationMs: Long): Long =
     if (realDurationMs <= 0L) 0L else (fraction.coerceIn(0f, 1f).toDouble() * realDurationMs).toLong()

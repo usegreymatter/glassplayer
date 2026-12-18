@@ -12,8 +12,6 @@ import androidx.compose.material.icons.rounded.PhoneAndroid
 import androidx.compose.material.icons.rounded.Replay
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.State
-import androidx.compose.runtime.produceState
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -21,12 +19,10 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.glassplayer.tv.R
 import com.glassplayer.tv.hub.data.CastMember
-import com.glassplayer.tv.hub.data.MediaItemMeta
 import com.glassplayer.tv.hub.data.TvEpisodeMeta
 import com.glassplayer.tv.hub.data.WatchProgressEntry
-import com.glassplayer.tv.hub.data.WatchProgressStore
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
+import com.glassplayer.tv.hub.data.isPercentOnly
+import com.glassplayer.tv.hub.data.isResumableProgress
 import java.util.Locale
 
 /** Formats a playback position as h:mm:ss (e.g. 5636000 ms -> "1:33:56"; under an hour -> "0:07:05"). */
@@ -38,9 +34,13 @@ internal fun formatResumeTime(positionMs: Long): String {
     return String.format(Locale.US, "%d:%02d:%02d", h, m, s)
 }
 
-/** Returns [entry] only when the store's own rule ([WatchProgressStore.isResumable]) says it is resumable. */
+/** Returns [entry] only when the one shared rule ([isResumableProgress]) says playback would resume past 0:00. */
 internal fun resumableProgressOrNull(entry: WatchProgressEntry?): WatchProgressEntry? =
-    entry?.takeIf { WatchProgressStore.isResumable(it) }
+    entry?.takeIf { isResumableProgress(it) }
+
+/** Whole percent for a Trakt percent-only entry (it has no real position), else null (show a time). */
+internal fun resumePercentOrNull(entry: WatchProgressEntry): Int? =
+    if (entry.isPercentOnly) entry.progressPercent.toInt().coerceIn(1, 99) else null
 
 /** Cast photos are only useful if at least one exists; otherwise a names line is calmer than grey circles. */
 internal fun castHasAnyPhoto(cast: List<CastMember>): Boolean = cast.any { it.profileUrl() != null }
@@ -48,42 +48,6 @@ internal fun castHasAnyPhoto(cast: List<CastMember>): Boolean = cast.any { it.pr
 /** Names-only line, capped so it stays a single glanceable paragraph. */
 internal fun castNamesLine(cast: List<CastMember>, max: Int = 10): String =
     cast.map { it.name.trim() }.filter { it.isNotEmpty() }.take(max).joinToString(" · ")
-
-/**
- * Reads the saved position for the active movie / episode off the main thread (existing store, no network).
- * [refreshKey] should change when progress may have changed (e.g. the episode progress map).
- */
-@Composable
-internal fun rememberResumeEntry(
-    store: WatchProgressStore,
-    meta: MediaItemMeta?,
-    episode: TvEpisodeMeta?,
-    refreshKey: Any?
-): State<WatchProgressEntry?> = produceState<WatchProgressEntry?>(
-    initialValue = null,
-    meta?.tmdbId,
-    meta?.mediaType,
-    episode?.seasonNumber,
-    episode?.episodeNumber,
-    refreshKey
-) {
-    value = if (meta == null) {
-        null
-    } else {
-        withContext(Dispatchers.IO) {
-            runCatching {
-                resumableProgressOrNull(
-                    store.getEntry(
-                        meta.tmdbId,
-                        meta.mediaType,
-                        if (meta.isTv) episode?.seasonNumber else null,
-                        if (meta.isTv) episode?.episodeNumber else null
-                    )
-                )
-            }.getOrNull()
-        }
-    }
-}
 
 @Composable
 internal fun DetailCastSection(
@@ -140,10 +104,12 @@ internal fun DetailCastNamesLine(castList: List<CastMember>) {
     }
 }
 
-/** Primary button text: "Resume from h:mm:ss", else "Play S1E2" for episodes, else "Play". */
+/** Primary button text: "Resume from h:mm:ss" (or "Resume (45%)" for Trakt percent-only), else "Play S1E2" / "Play". */
 @Composable
 internal fun detailPlayLabel(resumeEntry: WatchProgressEntry?, episode: TvEpisodeMeta?): String = when {
-    resumeEntry != null -> stringResource(R.string.detail_resume_from, formatResumeTime(resumeEntry.positionMs))
+    resumeEntry != null -> resumePercentOrNull(resumeEntry)
+        ?.let { stringResource(R.string.detail_resume_percent, it) }
+        ?: stringResource(R.string.detail_resume_from, formatResumeTime(resumeEntry.positionMs))
     episode != null -> stringResource(R.string.detail_play_episode, episode.seasonNumber, episode.episodeNumber)
     else -> stringResource(R.string.detail_play)
 }

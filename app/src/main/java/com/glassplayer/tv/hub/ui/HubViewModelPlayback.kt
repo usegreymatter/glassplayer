@@ -312,7 +312,8 @@ internal fun HubViewModel.smartPlay(
     forceInstant: Boolean = false,
     onFailure: (() -> Unit)? = null,
     deadline: ResolveDeadline? = null,
-    preferLastGood: Boolean = false
+    preferLastGood: Boolean = false,
+    startFromBeginning: Boolean = false // "Start over": 0:00 for this launch only, the store is never touched
 ) {
     GPStartup.beginIfIdle("play", meta.title, 0L)
     val creds = keyStore.getCredentials()
@@ -395,7 +396,8 @@ internal fun HubViewModel.smartPlay(
                         episode = null,
                         episodeTitle = null,
                         pendingSceneQuery = pendingSceneQuery,
-                        preResolvedStream = localResolved
+                        preResolvedStream = localResolved,
+                        startFromBeginning = startFromBeginning
                     )
                     return@launch
                 }
@@ -461,7 +463,8 @@ internal fun HubViewModel.smartPlay(
                         episodeTitle = episodeTitle,
                         pendingSceneQuery = pendingSceneQuery,
                         preResolvedStream = cloudFallback,
-                        deadline = deadline
+                        deadline = deadline,
+                        startFromBeginning = startFromBeginning
                     )
                     return@launch
                 }
@@ -504,7 +507,8 @@ internal fun HubViewModel.smartPlay(
                 episode = targetEpisode,
                 episodeTitle = episodeTitle,
                 pendingSceneQuery = pendingSceneQuery,
-                deadline = deadline
+                deadline = deadline,
+                startFromBeginning = startFromBeginning
             )
         } catch (ce: CancellationException) {
             _detailState.update { it.copy(isResolvingStream = false, resolvingStatus = null) }
@@ -833,20 +837,6 @@ internal fun HubViewModel.autoRescueMissingSubtitlesImpl(
     }
 }
 
-
-private fun mapLanguageNameToCode(targetLang: String): String = when (targetLang.trim().lowercase()) {
-    "arabic", "ar" -> "ar"
-    "english", "en" -> "en"
-    "spanish", "es" -> "es"
-    "french", "fr" -> "fr"
-    "german", "de" -> "de"
-    "japanese", "ja" -> "ja"
-    "korean", "ko" -> "ko"
-    "italian", "it" -> "it"
-    "portuguese", "pt" -> "pt"
-    "turkish", "tr" -> "tr"
-    else -> targetLang.trim().take(2).lowercase().ifBlank { "en" }
-}
 
 private fun HubViewModel.fetchExternalSkipSegmentsAsync(imdbId: String?, season: Int?, episode: Int?) {
     introDbJob?.cancel()
@@ -1577,7 +1567,8 @@ internal suspend fun HubViewModel.resolveAndLaunch(
     episodeTitle: String?,
     pendingSceneQuery: String?,
     preResolvedStream: ResolvedStreamResult? = null,
-    deadline: ResolveDeadline? = null // already running when the request had earlier steps
+    deadline: ResolveDeadline? = null, // already running when the request had earlier steps
+    startFromBeginning: Boolean = false
 ) {
     playFocusDwellJob?.cancel()
     playFocusDwellJob = null
@@ -1709,7 +1700,7 @@ internal suspend fun HubViewModel.resolveAndLaunch(
     }
     val (savedSubDelaySec, savedFrameRateOverride) = savedPrefs
     val (saved, showTrackPref, tvSupportsDv) = ioTriple
-    val resumePlan = planResume(saved, 15_000L, playerPrefs.resumeRewindSec * 1_000L)
+    val resumePlan = resumePlanFor(saved, startFromBeginning, playerPrefs.resumeRewindSec * 1_000L)
     val resumeMs = resumePlan.startPosMs
 
     val detailSnapshot = _detailState.value
@@ -1931,6 +1922,7 @@ fun HubViewModel.recordPlaybackProgress(
             if (profileGeneration.get() != gen) return@withContext
             _watchedKeys.value = watched
             _homeState.update { it.copy(continueWatching = cw, credentials = creds) }
+            refreshDetailWatchlistAndProgress() // Resume label follows the saved position, no remount needed
         }
     }
 }

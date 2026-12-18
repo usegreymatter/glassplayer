@@ -584,7 +584,7 @@ private suspend fun HubViewModel.buildCloudPlaybackSession(
     val savedEntry = withContext(Dispatchers.IO) {
         watchProgressStore.getEntry(matchedMeta.tmdbId, matchedMeta.mediaType, season, episode)
     }
-    val resumePlan = planResume(savedEntry, 5_000L, playerPrefs.resumeRewindSec * 1_000L)
+    val resumePlan = resumePlanFor(savedEntry, startFromBeginning = false, rewindMs = playerPrefs.resumeRewindSec * 1_000L)
     val displayTitle = if (matchedMeta.isTv && season != null && episode != null) {
         "${matchedMeta.title} · S${season.toString().padStart(2, '0')}E${episode.toString().padStart(2, '0')}"
     } else {

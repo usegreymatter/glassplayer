@@ -749,11 +749,8 @@ class WatchProgressStore(
         private const val HOME_CACHE_FILE_NAME = "hub_home_cache.json"
         const val MIN_CONTINUE_PERCENT = 3f
 
-        /** The one rule for "started but not finished" (Continue Watching rail and the detail Resume button). */
-        fun isResumable(entry: WatchProgressEntry): Boolean =
-            entry.durationMs > 0L &&
-                !entry.isCompleted &&
-                (entry.progressPercent >= MIN_CONTINUE_PERCENT || entry.positionMs >= 15_000L)
+        /** Delegates to [isResumableProgress], the one rule shared with the detail Resume label and [planResume]. */
+        fun isResumable(entry: WatchProgressEntry): Boolean = isResumableProgress(entry)
 
         internal fun encodeSubtitleDelaysJson(items: Map<String, Double>): String {
             val sb = StringBuilder()

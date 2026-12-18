@@ -69,6 +69,7 @@
     <string name="detail_play">Play</string>
     <string name="detail_play_episode">Play S%1$dE%2$d</string>
     <string name="detail_resume_from">Resume from %1$s</string>
+    <string name="detail_resume_percent">Resume (%1$d%%)</string>
     <string name="detail_start_over">Start over</string>
     <string name="detail_my_list">My List</string>
     <string name="detail_in_my_list">In My List</string>
