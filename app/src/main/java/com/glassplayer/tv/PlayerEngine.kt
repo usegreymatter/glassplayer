@@ -378,19 +378,19 @@ val HWDEC_MODES = listOf("mediacodec,mediacodec-copy", "mediacodec-copy", "no")
 data class LanguageOption(val code: String, val label: String, val aliases: Set<String>)
 
 val LANGUAGE_OPTIONS = listOf(
-    LanguageOption("en", "English", setOf("en", "eng", "english")),
-    LanguageOption("ar", "Arabic", setOf("ar", "ara", "arabic")),
-    LanguageOption("es", "Spanish", setOf("es", "spa", "spanish")),
-    LanguageOption("fr", "French", setOf("fr", "fra", "fre", "french")),
-    LanguageOption("de", "German", setOf("de", "deu", "ger", "german")),
-    LanguageOption("ja", "Japanese", setOf("ja", "jpn", "japanese")),
-    LanguageOption("ko", "Korean", setOf("ko", "kor", "korean")),
-    LanguageOption("pt", "Portuguese", setOf("pt", "por", "portuguese")),
-    LanguageOption("it", "Italian", setOf("it", "ita", "italian")),
-    LanguageOption("tr", "Turkish", setOf("tr", "tur", "turkish")),
-    LanguageOption("ru", "Russian", setOf("ru", "rus", "russian")),
-    LanguageOption("hi", "Hindi", setOf("hi", "hin", "hindi")),
-    LanguageOption("zh", "Chinese", setOf("zh", "zho", "chi", "chinese"))
+    languageOption("en", "English"),
+    languageOption("ar", "Arabic"),
+    languageOption("es", "Spanish"),
+    languageOption("fr", "French"),
+    languageOption("de", "German"),
+    languageOption("ja", "Japanese"),
+    languageOption("ko", "Korean"),
+    languageOption("pt", "Portuguese"),
+    languageOption("it", "Italian"),
+    languageOption("tr", "Turkish"),
+    languageOption("ru", "Russian"),
+    languageOption("hi", "Hindi"),
+    languageOption("zh", "Chinese")
 )
 val PLAYBACK_SPEEDS = listOf(0.75, 1.0, 1.25, 1.5, 2.0)
 

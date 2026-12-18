@@ -84,6 +84,7 @@ internal fun PlayerSettingsPanel(
     onCloseSheet: (() -> Unit)?
 ) {
     val items = remember(rows) { PlayerSettingsSheetModel.layout(rows) }
+    val valueLabels = rememberPlayerSettingValueLabels()
     Column(modifier = Modifier.fillMaxSize()) {
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -91,7 +92,7 @@ internal fun PlayerSettingsPanel(
             verticalAlignment = Alignment.CenterVertically
         ) {
             Text(
-                text = stringResource(R.string.sheet_title),
+                text = stringResource(R.string.settings_title),
                 color = Color.White,
                 fontSize = HubType.SheetTitle,
                 fontWeight = FontWeight.SemiBold,
@@ -144,7 +145,7 @@ internal fun PlayerSettingsPanel(
                         val row = rows[item.index]
                         val text = rowText(
                             row, state, engineConfirmArmed, otherVersionsCount, chapterCount, castCount,
-                            sleepTimerMode, sleepTimerRemainingMs, moreExpanded
+                            sleepTimerMode, sleepTimerRemainingMs, moreExpanded, valueLabels
                         )
                         PanelRow(text, focused = item.index == focusIndex, onClick = { onActivate(item.index) })
                     }
@@ -177,7 +178,8 @@ private fun rowText(
     castCount: Int,
     sleepTimerMode: SleepTimerMode,
     sleepTimerRemainingMs: Long?,
-    moreExpanded: Boolean
+    moreExpanded: Boolean,
+    valueLabels: PlayerSettingValueLabels
 ): PanelRowText {
     val chevron = Icons.AutoMirrored.Rounded.KeyboardArrowRight
     return when (row) {
@@ -244,7 +246,7 @@ private fun rowText(
             PlayerSetting.NIGHT_MODE -> PanelRowText(
                 title = stringResource(R.string.sheet_night_title),
                 helper = stringResource(R.string.sheet_night_helper),
-                value = stringResource(if (state.nightMode) R.string.sheet_value_on else R.string.sheet_value_off),
+                value = stringResource(if (state.nightMode) R.string.settings_value_on else R.string.settings_value_off),
                 icon = Icons.Rounded.DarkMode,
                 checked = state.nightMode
             )
@@ -252,7 +254,7 @@ private fun rowText(
                 title = stringResource(R.string.sheet_sleep_title),
                 helper = stringResource(R.string.sheet_sleep_helper),
                 value = when (sleepTimerMode) {
-                    SleepTimerMode.OFF -> stringResource(R.string.sheet_value_off)
+                    SleepTimerMode.OFF -> stringResource(R.string.settings_value_off)
                     SleepTimerMode.END_OF_EPISODE -> stringResource(R.string.sheet_sleep_end_of_episode)
                     else -> String.format(
                         stringResource(R.string.sheet_sleep_minutes),
@@ -263,7 +265,7 @@ private fun rowText(
                 checked = sleepTimerMode != SleepTimerMode.OFF
             )
             else -> {
-                val (value, on) = playerSettingValue(state, row.setting, sleepTimerMode, rememberPlayerSettingValueLabels())
+                val (value, on) = playerSettingValue(state, row.setting, sleepTimerMode, valueLabels)
                 PanelRowText(title = row.setting.label, helper = value, icon = Icons.Rounded.Tune, checked = on)
             }
         }

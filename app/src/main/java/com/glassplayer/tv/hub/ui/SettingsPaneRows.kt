@@ -61,8 +61,6 @@ internal fun playbackMoreLabelRes(part: PlaybackPart, expanded: Boolean): Int = 
     else -> R.string.settings_more_picture
 }
 
-internal fun onOffRes(on: Boolean): Int = if (on) R.string.settings_value_on else R.string.settings_value_off
-
 internal fun LazyListScope.partItem(
     part: PlaybackPart,
     key: String,

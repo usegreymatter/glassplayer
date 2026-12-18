@@ -2,7 +2,9 @@ package com.glassplayer.tv
 
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
-import androidx.compose.ui.res.stringResource
+import androidx.compose.runtime.remember
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalContext
 
 /** Resource-backed wording for the "More options" setting values, so [playerSettingValue] stays pure and localisable. */
 @Immutable
@@ -17,14 +19,21 @@ internal data class PlayerSettingValueLabels(
     val speedTemplate: String
 )
 
+/** Resolved once per locale/configuration change, not on every recomposition. */
 @Composable
-internal fun rememberPlayerSettingValueLabels(): PlayerSettingValueLabels = PlayerSettingValueLabels(
-    on = stringResource(R.string.sheet_value_on),
-    off = stringResource(R.string.sheet_value_off),
-    autoBitstream = stringResource(R.string.sheet_value_auto_bitstream),
-    autoPcm = stringResource(R.string.sheet_value_auto_pcm),
-    onAutomatic = stringResource(R.string.sheet_value_on_automatic),
-    offShowButton = stringResource(R.string.sheet_value_off_show_button),
-    offPassthroughOn = stringResource(R.string.sheet_value_off_passthrough_on),
-    speedTemplate = stringResource(R.string.sheet_value_speed)
-)
+internal fun rememberPlayerSettingValueLabels(): PlayerSettingValueLabels {
+    val resources = LocalContext.current.resources
+    val configuration = LocalConfiguration.current
+    return remember(configuration) {
+        PlayerSettingValueLabels(
+            on = resources.getString(R.string.settings_value_on),
+            off = resources.getString(R.string.settings_value_off),
+            autoBitstream = resources.getString(R.string.sheet_value_auto_bitstream),
+            autoPcm = resources.getString(R.string.sheet_value_auto_pcm),
+            onAutomatic = resources.getString(R.string.sheet_value_on_automatic),
+            offShowButton = resources.getString(R.string.sheet_value_off_show_button),
+            offPassthroughOn = resources.getString(R.string.sheet_value_off_passthrough_on),
+            speedTemplate = resources.getString(R.string.sheet_value_speed)
+        )
+    }
+}

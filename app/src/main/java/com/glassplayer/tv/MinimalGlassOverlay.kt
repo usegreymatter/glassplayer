@@ -267,8 +267,8 @@ fun MinimalGlassOverlay(
         if (state.chapterPositions.isNotEmpty()) state.chapterPositions else resolvedChapters.map { it.timeSec }
     }
     val chaptersPillVisible = resolvedChapters.isNotEmpty() || onGenerateAiChapters != null
-    // New overlay state lives in PlayerOverlayState.kt: this function is at the dex register limit.
-    val settingsSheetState = rememberPlayerSettingsSheetState(activeSheet)
+    // New overlay state lives in PlayerSettingsSheetState.kt: this function is at the dex register limit.
+    val settingsSheetState = rememberPlayerSettingsSheetState(activeSheet, sheetFocusIndex)
     val settingsSheetRows = remember(chaptersPillVisible, castMembers.isNotEmpty(), state.supportedSettings, settingsSheetState.moreExpanded) {
         PlayerSettingsSheetModel.buildRows(
             hasChapters = chaptersPillVisible,
@@ -1588,7 +1588,7 @@ fun MinimalGlassOverlay(
                                         triggerTouchHaptic(HapticFeedbackType.LongPress)
                                     }
                                     HudPill.SETTINGS -> {
-                                        sheetFocusIndex = SettingsFocusPolicy.PLAYER_SHEET_HEADER_INDEX
+                                        sheetFocusIndex = SettingsFocusPolicy.PLAYER_SHEET_FIRST_ROW_INDEX
                                         activeSheet = ActiveSheet.SETTINGS
                                     }
                                 }
@@ -2331,7 +2331,7 @@ fun MinimalGlassOverlay(
                             label = hudStrings.labelSettings,
                             accent = accent,
                             focused = !focusOnTimeline && activeSheet == ActiveSheet.NONE && focusedPill == HudPill.SETTINGS,
-                            onClick = { sheetFocusIndex = SettingsFocusPolicy.PLAYER_SHEET_HEADER_INDEX; activeSheet = ActiveSheet.SETTINGS; bumpHud() }
+                            onClick = { sheetFocusIndex = SettingsFocusPolicy.PLAYER_SHEET_FIRST_ROW_INDEX; activeSheet = ActiveSheet.SETTINGS; bumpHud() }
                         )
                     }
                 }
@@ -2712,9 +2712,6 @@ fun MinimalGlassOverlay(
             },
             sleepTimerMode = sleepTimerMode,
             sleepTimerRemainingMs = sleepTimerRemainingMs,
-            onSetSleepTimer = onSetSleepTimer,
-            onCycleSetting = onCycleSetting,
-            onSubDelayChanged = onSubDelayChanged,
             onToggleLanguage = onToggleLanguage,
             isTouchscreen = isTouchscreenDevice,
             onDismissSheet = {

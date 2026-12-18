@@ -1060,7 +1060,7 @@ private fun SpatialTopRightCapsule(
         )
         SpatialCapsuleIconButton(
             icon = Icons.Rounded.Settings,
-            label = stringResource(R.string.home_top_settings),
+            label = stringResource(R.string.settings_title),
             onClick = onSettings,
             modifier = downModifier
         )

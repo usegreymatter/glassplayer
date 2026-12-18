@@ -5,8 +5,8 @@ package com.glassplayer.tv
  * single stray OK press can never flip a persisted setting (Late-Night Audio, Switch Video Mode, ...).
  */
 internal object SettingsFocusPolicy {
-    /** The player settings sheet always opens on this index, which holds a non-mutating row. */
-    const val PLAYER_SHEET_HEADER_INDEX = 0
+    /** The player settings sheet opens on its first row (index 0), which only opens another sheet and never mutates. */
+    const val PLAYER_SHEET_FIRST_ROW_INDEX = 0
 
     /** True when pressing OK on [row] changes persisted state or engine instead of only navigating. */
     fun isMutating(row: SettingsSheetRow): Boolean = when (row) {

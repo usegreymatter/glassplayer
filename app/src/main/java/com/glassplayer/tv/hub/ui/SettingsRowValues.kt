@@ -40,6 +40,9 @@ internal fun settingsRowValue(
     SettingsCategory.ACCOUNTS_ADDONS, SettingsCategory.SETUP_QR -> null
 }
 
+/** The one "On"/"Off" wording for Settings values. */
+internal fun onOffRes(on: Boolean): Int = if (on) R.string.settings_value_on else R.string.settings_value_off
+
 @Composable
 internal fun settingsRowValueText(value: SettingsRowValue?): String? = when (value) {
     null -> null

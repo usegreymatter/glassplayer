@@ -16,14 +16,20 @@ class UiLiteralLabelGuardTest {
     private val strictFiles = listOf(
         "java/com/glassplayer/tv/PlayerHudChrome.kt",
         "java/com/glassplayer/tv/PlayerHudText.kt",
-        "java/com/glassplayer/tv/PlayerOverlayState.kt",
+        "java/com/glassplayer/tv/PlayerHudStrings.kt",
+        "java/com/glassplayer/tv/PlayerSettingsSheetState.kt",
+        "java/com/glassplayer/tv/PlayerSettingsRowActions.kt",
+        "java/com/glassplayer/tv/LanguageNames.kt",
         "java/com/glassplayer/tv/PlayerSettingsPanel.kt",
         "java/com/glassplayer/tv/PlayerSettingsSheetModel.kt",
         "java/com/glassplayer/tv/PlayerSettingValueLabels.kt",
         "java/com/glassplayer/tv/PlayerSheetFrame.kt",
         "java/com/glassplayer/tv/SettingsFocusPolicy.kt",
-        "java/com/glassplayer/tv/hub/ui/HubDetailHeroParts.kt",
-        "java/com/glassplayer/tv/hub/ui/SettingsPlaybackParts.kt",
+        "java/com/glassplayer/tv/hub/ui/DetailResumeLabel.kt",
+        "java/com/glassplayer/tv/hub/ui/DetailPlayButtons.kt",
+        "java/com/glassplayer/tv/hub/ui/DetailCastSection.kt",
+        "java/com/glassplayer/tv/hub/ui/DetailNoStreamsState.kt",
+        "java/com/glassplayer/tv/hub/ui/SettingsPaneRows.kt",
         "java/com/glassplayer/tv/hub/ui/SettingsRowValues.kt",
         "java/com/glassplayer/tv/hub/ui/SettingsEverydayRows.kt",
         "java/com/glassplayer/tv/hub/ui/SettingsLookRows.kt",
@@ -138,7 +144,7 @@ class UiLiteralLabelGuardTest {
 
     @Test
     fun scan_ignoresCleanCode() {
-        assertTrue(findLiteralLabels("""Text(text = stringResource(R.string.sheet_title))""").isEmpty())
+        assertTrue(findLiteralLabels("""Text(text = stringResource(R.string.settings_title))""").isEmpty())
         assertTrue(findLiteralLabels("""Text(text = value, color = Color.White)""").isEmpty())
         assertTrue(findLiteralLabels("""Icon(imageVector = x, contentDescription = null)""").isEmpty())
         assertTrue(findLiteralLabels("""animateFloatAsState(1f, label = "hubFocusScale")""").isEmpty())

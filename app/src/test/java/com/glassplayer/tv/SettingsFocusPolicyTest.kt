@@ -15,7 +15,7 @@ class SettingsFocusPolicyTest {
         for (ch in listOf(false, true)) for (cast in listOf(false, true)) for (more in listOf(false, true)) {
             val r = rows(ch, cast, more)
             val idx = SettingsFocusPolicy.initialFocusIndex(r)
-            assertEquals(SettingsFocusPolicy.PLAYER_SHEET_HEADER_INDEX, idx)
+            assertEquals(SettingsFocusPolicy.PLAYER_SHEET_FIRST_ROW_INDEX, idx)
             assertFalse("initial row must not mutate", SettingsFocusPolicy.isMutating(r[idx]))
         }
     }

@@ -121,7 +121,7 @@ class FrameRateOverrideTest {
             val rows = PlayerSettingsSheetModel.buildRows(ch, cast, MEDIA3_SETTINGS, moreExpanded = true)
             val idx = rows.indexOf(SettingsSheetRow.Setting(PlayerSetting.FRAME_RATE_OVERRIDE))
             assertTrue("row present and not first", idx > 0)
-            assertEquals(SettingsFocusPolicy.PLAYER_SHEET_HEADER_INDEX, SettingsFocusPolicy.initialFocusIndex(rows))
+            assertEquals(SettingsFocusPolicy.PLAYER_SHEET_FIRST_ROW_INDEX, SettingsFocusPolicy.initialFocusIndex(rows))
             assertFalse(SettingsFocusPolicy.isMutating(rows[SettingsFocusPolicy.initialFocusIndex(rows)]))
         }
     }

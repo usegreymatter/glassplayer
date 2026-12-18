@@ -11,7 +11,6 @@ object HubType {
     val Caption: TextUnit = 12.sp
     val Body: TextUnit = 14.sp
     val Label: TextUnit = 14.sp
-    val RowTitle: TextUnit = 16.sp
     /** Compact row title for dense side panels (player settings) that must fit one TV screen without scrolling. */
     val CompactRowTitle: TextUnit = 15.sp
     val SheetTitle: TextUnit = 22.sp

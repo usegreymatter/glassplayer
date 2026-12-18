@@ -6,7 +6,6 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
@@ -17,7 +16,6 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
@@ -46,7 +44,6 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -298,9 +295,6 @@ internal fun BoxScope.PlayerActiveSheetHost(
     onActivateSettingsRow: (Int) -> Unit,
     sleepTimerMode: SleepTimerMode,
     sleepTimerRemainingMs: Long?,
-    onSetSleepTimer: ((SleepTimerMode) -> Unit)?,
-    onCycleSetting: (PlayerSetting) -> Unit,
-    onSubDelayChanged: ((Double) -> Unit)?,
     onToggleLanguage: (String?) -> Unit,
     isTouchscreen: Boolean = false,
     onDismissSheet: () -> Unit = {
@@ -1705,20 +1699,8 @@ internal fun formatSubDelay(delaySec: Double): String {
 
 internal fun formatFriendlyAudioTrack(track: MediaTrack): Pair<String, String> {
     val langCode = track.lang.trim().lowercase(Locale.US)
-    val langName = when (langCode) {
-        "en", "eng" -> "English"
-        "ar", "ara" -> "Arabic"
-        "es", "spa" -> "Spanish"
-        "fr", "fra", "fre" -> "French"
-        "de", "deu", "ger" -> "German"
-        "it", "ita" -> "Italian"
-        "pt", "por" -> "Portuguese"
-        "ja", "jpn" -> "Japanese"
-        "ko", "kor" -> "Korean"
-        "hi", "hin" -> "Hindi"
-        "tr", "tur" -> "Turkish"
-        else -> track.lang.uppercase(Locale.US).ifBlank { "Original Audio" }
-    }
+    val langName = languageDisplayName(track.lang, Locale.US)
+        .ifBlank { track.lang.uppercase(Locale.US).ifBlank { "Original Audio" } }
     val chLabel = when (track.channels) {
         8 -> "7.1"
         6 -> "5.1"

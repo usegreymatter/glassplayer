@@ -12,7 +12,11 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -34,9 +38,12 @@ internal const val SIDE_PANEL_WIDTH_FRACTION = 0.42f
  */
 @Composable
 internal fun rememberSidePanelFrame(activeSheet: ActiveSheet, isCompactWidth: Boolean): Boolean {
-    val last = remember { BooleanArray(1) }
-    if (activeSheet != ActiveSheet.NONE) last[0] = activeSheet == ActiveSheet.SETTINGS && !isCompactWidth
-    return last[0]
+    var last by remember { mutableStateOf(false) }
+    val current = activeSheet != ActiveSheet.NONE
+    val wanted = activeSheet == ActiveSheet.SETTINGS && !isCompactWidth
+    // The remembered answer is written from an effect, never during composition.
+    LaunchedEffect(current, wanted) { if (current) last = wanted }
+    return if (current) wanted else last
 }
 
 /** Placement of the sheet host inside the overlay. */
