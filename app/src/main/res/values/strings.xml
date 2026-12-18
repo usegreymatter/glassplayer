@@ -151,6 +151,11 @@
     <string name="home_row_genre_horror">Horror</string>
     <string name="home_row_genre_drama">Drama</string>
     <string name="home_row_explore">Explore</string>
+    <string name="home_row_view_all">View All</string>
+    <string name="home_row_loading">Loading…</string>
+    <string name="home_row_retry">Retry</string>
+    <string name="home_cw_percent_watched">%1$d%% watched</string>
+    <string name="home_cw_episode_progress">S%1$dE%2$d · %3$d%%</string>
     <string name="setup_film_sources_ready">Film sources: ready ✓ (from your Real-Debrid)</string>
     <string name="kids_home_setup_title">Ask a grown-up to finish setup</string>
     <string name="kids_home_setup_body">Your shows will appear here soon.</string>

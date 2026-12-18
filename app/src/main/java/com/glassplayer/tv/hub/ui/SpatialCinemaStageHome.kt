@@ -1,7 +1,6 @@
 package com.glassplayer.tv.hub.ui
 
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.Crossfade
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandHorizontally
@@ -12,14 +11,9 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.lazy.LazyRow
-import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.*
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
@@ -38,18 +32,12 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.input.key.Key
-import androidx.compose.ui.input.key.KeyEventType
-import androidx.compose.ui.input.key.key
-import androidx.compose.ui.input.key.onPreviewKeyEvent
-import androidx.compose.ui.input.key.type
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
 import coil3.compose.AsyncImage
 import com.glassplayer.tv.R
@@ -59,10 +47,8 @@ import com.glassplayer.tv.hub.data.SetupReadiness
 import com.glassplayer.tv.hub.data.UserProfile
 import com.glassplayer.tv.hub.data.WatchProgressEntry
 import com.glassplayer.tv.hub.data.WatchlistItem
-import com.glassplayer.tv.hub.data.tmdbImageUrl
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.launch
 import java.util.Locale
 
 internal enum class SpatialDeckKind(
@@ -152,10 +138,9 @@ internal fun BoxScope.SpatialCinemaStageHome(
 ) {
     val palette = hubThemePalette(LocalHubThemeMode.current)
     val canvasColor = palette.canvas
-    val context = LocalContext.current
-    val coroutineScope = rememberCoroutineScope()
 
-    // ONE pipeline: decks are the builder's rows (state.homeRows); service decks sit behind an "Explore" tab.
+    // ONE pipeline: rows are the builder's rows (state.homeRows), stacked vertically (StackedHomeRows);
+    // service decks sit behind an "Explore" row.
     val kidsViewer = activeProfile?.isKids == true
     var exploreOpen by remember { mutableStateOf(false) }
     val rowByDeck = remember(state.homeRows) { spatialRowsByDeck(state.homeRows) }
@@ -172,6 +157,7 @@ internal fun BoxScope.SpatialCinemaStageHome(
         }
     }
 
+    // The deck of the focused row (hero fallback); entryDeckKey only changes when Explore opens the service rows.
     var activeDeck by remember {
         mutableStateOf(
             availableDecks.firstOrNull { it.deckKey == state.spatialActiveDeckKey }
@@ -180,64 +166,14 @@ internal fun BoxScope.SpatialCinemaStageHome(
         )
     }
     val resolvedActiveDeck = availableDecks.firstOrNull { it == activeDeck } ?: availableDecks.firstOrNull()
-
-    val activeDeckIndex = resolvedActiveDeck?.let { availableDecks.indexOf(it) }?.coerceAtLeast(0) ?: 0
-    val dockListState = rememberLazyListState(initialFirstVisibleItemIndex = (activeDeckIndex - 1).coerceAtLeast(0))
-    val initialSavedIndex = if (resolvedActiveDeck?.deckKey == state.spatialActiveDeckKey) {
-        state.spatialCarouselIndex.coerceAtLeast(0)
-    } else {
-        0
-    }
-    val carouselState = rememberLazyListState(initialFirstVisibleItemIndex = initialSavedIndex)
-    var targetFocusIndex by remember { mutableIntStateOf(initialSavedIndex) }
+    var entryDeckKey by remember { mutableStateOf(resolvedActiveDeck?.deckKey) }
     val activeDeckTabFocus = remember { FocusRequester() }
-    val firstCardFocus = remember { FocusRequester() }
-    var focusCarouselNonce by remember { mutableIntStateOf(0) }
+    var focusRowsNonce by remember { mutableIntStateOf(0) }
     var focusedContinueWatchingMeta by remember { mutableStateOf<MediaItemMeta?>(null) }
     val latestOnWarmHomeItem by rememberUpdatedState(onWarmHomeItem)
 
-    // Smoothly keep active tab visible inside the minimalist scrollable Deck Dock
-    LaunchedEffect(activeDeckIndex) {
-        if (availableDecks.isNotEmpty()) {
-            val dockScrollTarget = if (activeDeckIndex <= 2) 0 else (activeDeckIndex - 1).coerceAtLeast(0)
-            runCatching { dockListState.animateScrollToItem(dockScrollTarget) }
-        }
-    }
-
-    // Lazy-load remote Genre / Streaming Service decks ONLY when the user steps onto them
-    LaunchedEffect(resolvedActiveDeck) {
-        val deck = resolvedActiveDeck ?: return@LaunchedEffect
-        if (deck.isLazyRemote && state.spatialDeckItems[deck.deckKey].isNullOrEmpty()) {
-            onLoadSpatialDeck?.invoke(deck.deckKey, false)
-        }
-    }
-
-    // Warm the adjacent decks (next first): first posters + first backdrop, so the next tab switch
-    // paints from memory cache instead of flashing empty cards. Bounded; superseded on fast switching.
-    LaunchedEffect(resolvedActiveDeck, availableDecks, rowByDeck, state.spatialDeckItems) {
-        val idx = availableDecks.indexOf(resolvedActiveDeck)
-        if (idx < 0) return@LaunchedEffect
-        delay(120L) // fast tab scrolling: only the deck we settle on gets warmed
-        val rows = PrefetchPlan.adjacentDeckIndices(idx, availableDecks.size).mapNotNull { i ->
-            deckMetas(availableDecks[i]).takeIf { it.isNotEmpty() }
-        }
-        prefetchPosters(
-            context,
-            PrefetchPlan.firstPosterUrls(rows.flatMap { r -> r.take(6).map { it.posterUrl("w500") } }, 8)
-        )
-        rows.firstOrNull()?.firstOrNull()?.let { prefetchBackdrop(context, it.backdropUrl("w1280"), fullBleed = true) }
-    }
-
-    // Update Hero backdrop automatically as soon as a lazy deck finishes loading its first page
-    val activeLazyItems = resolvedActiveDeck?.takeIf { it.isLazyRemote }?.let { deckMetas(it) }
-    LaunchedEffect(resolvedActiveDeck, activeLazyItems?.firstOrNull()?.tmdbId) {
-        val first = activeLazyItems?.firstOrNull() ?: return@LaunchedEffect
-        onFocusHero(first)
-    }
-
     // 800ms dwell speculative read-only warmup on focused Continue Watching card (0 RD writes)
-    LaunchedEffect(focusedContinueWatchingMeta, resolvedActiveDeck) {
-        if (resolvedActiveDeck != SpatialDeckKind.CONTINUE_WATCHING) return@LaunchedEffect
+    LaunchedEffect(focusedContinueWatchingMeta) {
         val meta = focusedContinueWatchingMeta ?: return@LaunchedEffect
         delay(800L)
         latestOnWarmHomeItem?.invoke(meta)
@@ -250,19 +186,10 @@ internal fun BoxScope.SpatialCinemaStageHome(
         }
     }
 
-    // Resolve the first item of any deck so switching decks immediately previews its backdrop
+    // Resolve the first item of any deck so the hero has a backdrop before a card is focused
     fun firstMetaForDeck(deck: SpatialDeckKind?): MediaItemMeta? = when (deck) {
         null -> null
-        SpatialDeckKind.CONTINUE_WATCHING -> cwEntries.firstOrNull()?.let { entry ->
-            MediaItemMeta(
-                tmdbId = entry.tmdbId,
-                imdbId = entry.imdbId,
-                mediaType = entry.mediaType,
-                title = entry.title,
-                posterPath = entry.posterPath,
-                backdropPath = entry.backdropPath
-            )
-        }
+        SpatialDeckKind.CONTINUE_WATCHING -> cwEntries.firstOrNull()?.toMeta()
         SpatialDeckKind.MY_LIBRARY -> wlItems.firstOrNull()?.let { item ->
             trendingById[item.tmdbId]
                 ?: MediaItemMeta(
@@ -277,14 +204,20 @@ internal fun BoxScope.SpatialCinemaStageHome(
     }
 
     LaunchedEffect(availableDecks) {
-        val fallbackDeck = availableDecks.firstOrNull()
-        if (fallbackDeck != null && activeDeck !in availableDecks) {
-            activeDeck = fallbackDeck
-            carouselState.scrollToItem(0)
-            firstMetaForDeck(fallbackDeck)?.let(onFocusHero)
-            focusCarouselNonce++
+        if (activeDeck !in availableDecks) {
+            availableDecks.firstOrNull()?.let { activeDeck = it; firstMetaForDeck(it)?.let(onFocusHero) }
         }
     }
+    // No rows (loading / empty): focus the top capsule instead.
+    LaunchedEffect(availableDecks.isEmpty()) {
+        if (availableDecks.isEmpty()) {
+            delay(40)
+            runCatching { topNavFocus.requestFocus() }
+        }
+    }
+    // Hero follows a lazy row as soon as its first page lands.
+    val activeLazyFirst = resolvedActiveDeck?.takeIf { it.isLazyRemote }?.let { deckMetas(it).firstOrNull() }
+    LaunchedEffect(resolvedActiveDeck, activeLazyFirst?.tmdbId) { activeLazyFirst?.let(onFocusHero) }
 
     val kidsEmpty = kidsHomeNeedsSetupMessage(kidsViewer, availableDecks.isNotEmpty(), state.isLoadingHome)
     // Kids with nothing to show never fall back to adult trending as the hero.
@@ -299,43 +232,6 @@ internal fun BoxScope.SpatialCinemaStageHome(
         animationSpec = tween(450),
         label = "spatial_ambient_glow"
     )
-
-    fun switchDeck(nextDeck: SpatialDeckKind, moveFocusToCarousel: Boolean) {
-        if (nextDeck !in availableDecks) return
-        if (nextDeck == SpatialDeckKind.EXPLORE) { // service decks open on click only; focus never reshuffles the dock
-            if (moveFocusToCarousel) { exploreOpen = true; activeDeck = SpatialDeckKind.PROVIDER_NETFLIX; targetFocusIndex = 0; focusCarouselNonce++ }
-            return
-        }
-        if (nextDeck == resolvedActiveDeck) {
-            if (moveFocusToCarousel) {
-                focusCarouselNonce++
-            }
-            return
-        }
-        activeDeck = nextDeck
-        targetFocusIndex = 0
-        onSpatialNavStateChanged?.invoke(nextDeck.deckKey, 0)
-        if (nextDeck != SpatialDeckKind.CONTINUE_WATCHING) {
-            focusedContinueWatchingMeta = null
-        }
-        firstMetaForDeck(nextDeck)?.let(onFocusHero)
-        coroutineScope.launch {
-            carouselState.scrollToItem(0)
-            if (moveFocusToCarousel) {
-                focusCarouselNonce++
-            }
-        }
-    }
-
-    // Request initial focus on the first carousel card (or top capsule while decks are loading/empty)
-    LaunchedEffect(availableDecks.isNotEmpty(), focusCarouselNonce) {
-        if (availableDecks.isNotEmpty()) {
-            delay(40)
-            runCatching { firstCardFocus.requestFocus() }
-        } else {
-            runCatching { topNavFocus.requestFocus() }
-        }
-    }
 
     // 1. 100% Full-Bleed Living 4K Backdrop + Movie-Matched Ambient Color Glow
     SpatialStageBackdropLayer(
@@ -410,7 +306,7 @@ internal fun BoxScope.SpatialCinemaStageHome(
             .zIndex(3f)
     )
 
-    // 4. Lower Stage: Pinned Lower-Left Hero Info + Visible Deck Tabs + Single Depth-of-Field Carousel
+    // 4. Lower Stage: Pinned Lower-Left Hero Info + stacked D2 rows (~1.5 rows peek below the hero)
     Column(
         modifier = Modifier
             .align(Alignment.BottomStart)
@@ -422,7 +318,7 @@ internal fun BoxScope.SpatialCinemaStageHome(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(horizontal = HubSafeArea.Horizontal)
-                .padding(bottom = 14.dp),
+                .padding(bottom = 8.dp),
             contentAlignment = Alignment.BottomStart
         ) {
             if (kidsEmpty) {
@@ -434,328 +330,44 @@ internal fun BoxScope.SpatialCinemaStageHome(
             }
         }
 
-        // Visible Deck Tabs directly above the single bottom carousel
-        if (availableDecks.isNotEmpty() && resolvedActiveDeck != null) {
-            val hasCarouselCards = when (resolvedActiveDeck) {
-                SpatialDeckKind.CONTINUE_WATCHING -> cwEntries.isNotEmpty()
-                SpatialDeckKind.MY_LIBRARY -> wlItems.isNotEmpty()
-                else -> deckMetas(resolvedActiveDeck).isNotEmpty() ||
-                    state.spatialDeckLoadingKey != resolvedActiveDeck.deckKey
-            }
-            val dockFill = if (palette.isLight) Color(0xCCFFFFFF) else Color(0x8C10141D)
-            val dockBorder = if (palette.isLight) Color.Black.copy(alpha = 0.10f) else Color.White.copy(alpha = 0.16f)
-            Row(
+        if (availableDecks.isNotEmpty()) {
+            StackedHomeRows(
+                decks = availableDecks,
+                rowByDeck = rowByDeck,
+                state = state,
+                trendingById = trendingById,
+                newEpisodeBadges = newEpisodeBadges,
+                kidsViewer = kidsViewer,
+                entryDeckKey = entryDeckKey,
+                focusNonce = focusRowsNonce,
+                entryFocus = activeDeckTabFocus,
+                topNavFocus = topNavFocus,
+                onFocusHero = onFocusHero,
+                onOpenDetails = onOpenDetails,
+                onResumeWatching = onResumeWatching,
+                onOpenQuickMenu = onOpenQuickMenu,
+                onLoadMoreTrending = onLoadMoreTrending,
+                onLoadSpatialDeck = onLoadSpatialDeck,
+                onOpenSpatialDeckGrid = onOpenSpatialDeckGrid,
+                onSpatialNavStateChanged = onSpatialNavStateChanged,
+                onDeckFocused = { activeDeck = it },
+                onCwFocus = { focusedContinueWatchingMeta = it },
+                onOpenExplore = {
+                    exploreOpen = true
+                    activeDeck = SpatialDeckKind.PROVIDER_NETFLIX
+                    entryDeckKey = SpatialDeckKind.PROVIDER_NETFLIX.deckKey
+                    focusRowsNonce++
+                },
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = HubSafeArea.Horizontal, vertical = 4.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
-                val dockCanScrollRight by remember { derivedStateOf { dockListState.canScrollForward } }
-                val dockEdgeFadeColor = if (palette.isLight) Color(0xF2FFFFFF) else Color(0xF210141D)
-                Box(
-                    modifier = Modifier
-                        .weight(1f, fill = false)
-                        .clip(RoundedCornerShape(999.dp))
-                        .background(dockFill)
-                        .border(1.dp, dockBorder, RoundedCornerShape(999.dp))
-                ) {
-                    LazyRow(
-                        state = dockListState,
-                        contentPadding = PaddingValues(start = 10.dp, end = 22.dp, top = 4.dp, bottom = 4.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(12.dp)
-                    ) {
-                        itemsIndexed(
-                            availableDecks,
-                            key = { _, d -> "dock_${d.deckKey}" }
-                        ) { _, deck ->
-                            SpatialDeckTab(
-                                label = rowByDeck[deck]?.let { homeRowTitle(it, kidsViewer) }
-                                    ?: if (deck == SpatialDeckKind.EXPLORE) stringResource(R.string.home_row_explore) else deck.label,
-                                selected = deck == resolvedActiveDeck,
-                                modifier = Modifier
-                                    .then(if (deck == resolvedActiveDeck) Modifier.focusRequester(activeDeckTabFocus) else Modifier)
-                                    .focusProperties {
-                                        up = topNavFocus
-                                        down = if (hasCarouselCards) firstCardFocus else FocusRequester.Cancel
-                                    },
-                                onFocused = {
-                                    if (deck != resolvedActiveDeck) {
-                                        switchDeck(deck, moveFocusToCarousel = false)
-                                    }
-                                },
-                                onClick = { switchDeck(deck, moveFocusToCarousel = true) }
-                            )
-                        }
-                    }
-                    if (dockCanScrollRight) {
-                        Box(
-                            modifier = Modifier
-                                .align(Alignment.CenterEnd)
-                                .width(36.dp)
-                                .height(38.dp)
-                                .background(
-                                    Brush.horizontalGradient(
-                                        colors = listOf(Color.Transparent, dockEdgeFadeColor)
-                                    )
-                                )
-                        )
-                    }
-                }
-            }
-
-            // Single Floating Depth-of-Field Bottom Carousel (fixed height prevents Hero vertical jitter).
-            // Up moves to the Category bar (Left/Right switches categories), and Left/Right here moves between movies.
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(248.dp),
-                contentAlignment = Alignment.BottomStart
-            ) {
-                LazyRow(
-                    state = carouselState,
-                    contentPadding = PaddingValues(horizontal = HubSafeArea.Horizontal, vertical = 10.dp),
-                    horizontalArrangement = Arrangement.spacedBy(18.dp),
-                    verticalAlignment = Alignment.Bottom
-                ) {
-                    when (resolvedActiveDeck) {
-                        SpatialDeckKind.CONTINUE_WATCHING -> {
-                            itemsIndexed(
-                                cwEntries,
-                                key = { _, it -> "spatial_cw_${it.storageKey}" },
-                                contentType = { _, _ -> "spatial_cw_card" }
-                            ) { index, entry ->
-                                val cardArtworkUrl = remember(entry.backdropPath, entry.posterPath) {
-                                    tmdbImageUrl(entry.backdropPath, "w780")
-                                        ?: tmdbImageUrl(entry.posterPath, "w500")
-                                }
-                                val sub = remember(entry.season, entry.episode, entry.progressPercent) {
-                                    if (entry.season != null && entry.episode != null) {
-                                        "S${entry.season}E${entry.episode} · ${entry.progressPercent.toInt()}%"
-                                    } else {
-                                        "${entry.progressPercent.toInt()}% watched"
-                                    }
-                                }
-                                val newEpBadge = if (entry.mediaType.equals("tv", true)) {
-                                    newEpisodeBadges[entry.tmdbId]
-                                } else null
-                                val entryMeta = remember(
-                                    entry.tmdbId,
-                                    entry.imdbId,
-                                    entry.mediaType,
-                                    entry.title,
-                                    entry.posterPath,
-                                    entry.backdropPath
-                                ) {
-                                    MediaItemMeta(
-                                        tmdbId = entry.tmdbId,
-                                        imdbId = entry.imdbId,
-                                        mediaType = entry.mediaType,
-                                        title = entry.title,
-                                        posterPath = entry.posterPath,
-                                        backdropPath = entry.backdropPath
-                                    )
-                                }
-                                val focusIdx = targetFocusIndex.coerceIn(0, (cwEntries.size - 1).coerceAtLeast(0))
-                                HubPosterCard(
-                                    title = entry.title,
-                                    subtitle = sub,
-                                    posterUrl = cardArtworkUrl,
-                                    badge = newEpBadge ?: if (entry.mediaType.equals("tv", true)) "TV" else null,
-                                    badgeTint = if (newEpBadge != null) Color(0xE61F2A12) else Color(0xCC0D1017),
-                                    badgeBorderTint = if (newEpBadge != null) HubTokens.AccentWarn.copy(alpha = 0.9f) else Color(0x66FFFFFF),
-                                    badgeTextColor = if (newEpBadge != null) HubTokens.AccentWarn else Color.White,
-                                    progressFraction = entry.progressPercent / 100f,
-                                    width = 236.dp,
-                                    height = 133.dp,
-                                    maxDecodeWidthPx = CONTINUE_WATCHING_MAX_DECODE_WIDTH_PX,
-                                    modifier = (if (index == focusIdx) Modifier.focusRequester(firstCardFocus) else Modifier)
-                                        .focusProperties { up = activeDeckTabFocus }
-                                        .onFocusChanged { focusState ->
-                                            if (!focusState.isFocused &&
-                                                focusedContinueWatchingMeta?.tmdbId == entryMeta.tmdbId &&
-                                                focusedContinueWatchingMeta?.mediaType == entryMeta.mediaType
-                                            ) {
-                                                focusedContinueWatchingMeta = null
-                                            }
-                                        },
-                                    onClick = {
-                                        onSpatialNavStateChanged?.invoke(SpatialDeckKind.CONTINUE_WATCHING.deckKey, index)
-                                        onResumeWatching(entry)
-                                    },
-                                    onLongClick = { onOpenQuickMenu(entryMeta) },
-                                    onFocused = {
-                                        targetFocusIndex = index
-                                        onSpatialNavStateChanged?.invoke(SpatialDeckKind.CONTINUE_WATCHING.deckKey, index)
-                                        focusedContinueWatchingMeta = entryMeta
-                                        onFocusHero(entryMeta)
-                                        prefetchBackdrop(
-                                            context,
-                                            tmdbImageUrl(cwEntries.getOrNull(index + 1)?.backdropPath, "w1280"),
-                                            fullBleed = true
-                                        )
-                                        prefetchBackdrop(
-                                            context,
-                                            tmdbImageUrl(cwEntries.getOrNull(index - 1)?.backdropPath, "w1280"),
-                                            fullBleed = true
-                                        )
-                                    }
-                                )
-                            }
-                        }
-
-                        SpatialDeckKind.MY_LIBRARY -> {
-                            itemsIndexed(
-                                wlItems,
-                                key = { _, it -> "spatial_wl_${it.mediaType}_${it.tmdbId}" },
-                                contentType = { _, _ -> "spatial_poster" }
-                            ) { index, item ->
-                                val resolvedMeta = remember(
-                                    item.tmdbId,
-                                    item.mediaType,
-                                    item.title,
-                                    item.year,
-                                    item.posterPath,
-                                    trendingById
-                                ) {
-                                    trendingById[item.tmdbId]
-                                        ?: MediaItemMeta(
-                                            tmdbId = item.tmdbId,
-                                            mediaType = item.mediaType,
-                                            title = item.title,
-                                            year = item.year?.toIntOrNull(),
-                                            posterPath = item.posterPath
-                                        )
-                                }
-                                val newEpBadge = if (item.mediaType.equals("tv", true)) {
-                                    newEpisodeBadges[item.tmdbId]
-                                } else null
-                                val focusIdx = targetFocusIndex.coerceIn(0, (wlItems.size - 1).coerceAtLeast(0))
-                                HubPosterCard(
-                                    title = item.title,
-                                    subtitle = item.year.orEmpty(),
-                                    posterUrl = item.posterUrl("w500"),
-                                    badge = newEpBadge ?: if (item.mediaType.equals("tv", true)) "TV" else null,
-                                    badgeTint = if (newEpBadge != null) Color(0xE61F2A12) else Color(0xCC0D1017),
-                                    badgeBorderTint = if (newEpBadge != null) HubTokens.AccentWarn.copy(alpha = 0.9f) else Color(0x66FFFFFF),
-                                    badgeTextColor = if (newEpBadge != null) HubTokens.AccentWarn else Color.White,
-                                    width = 136.dp,
-                                    height = 204.dp,
-                                    modifier = (if (index == focusIdx) Modifier.focusRequester(firstCardFocus) else Modifier)
-                                        .focusProperties { up = activeDeckTabFocus },
-                                    onClick = {
-                                        onSpatialNavStateChanged?.invoke(SpatialDeckKind.MY_LIBRARY.deckKey, index)
-                                        onOpenDetails(resolvedMeta)
-                                    },
-                                    onLongClick = { onOpenQuickMenu(resolvedMeta) },
-                                    onFocused = {
-                                        targetFocusIndex = index
-                                        onSpatialNavStateChanged?.invoke(SpatialDeckKind.MY_LIBRARY.deckKey, index)
-                                        onFocusHero(resolvedMeta)
-                                        val nextWl = wlItems.getOrNull(index + 1)
-                                        val prevWl = wlItems.getOrNull(index - 1)
-                                        val nextBackdrop = nextWl?.let { w -> trendingById[w.tmdbId]?.backdropUrl("w1280") }
-                                        val prevBackdrop = prevWl?.let { w -> trendingById[w.tmdbId]?.backdropUrl("w1280") }
-                                        prefetchBackdrop(context, nextBackdrop, fullBleed = true)
-                                        prefetchBackdrop(context, prevBackdrop, fullBleed = true)
-                                    }
-                                )
-                            }
-                        }
-
-                        else -> {
-                            val deckKey = resolvedActiveDeck.deckKey
-                            val items = deckMetas(resolvedActiveDeck)
-                            val isLoadingDeck = state.spatialDeckLoadingKey == deckKey
-                            if (items.isEmpty() && isLoadingDeck) {
-                                // Calm skeleton row matching the final card layout (136x204, same gap).
-                                items(7, key = { "loading_${deckKey}_$it" }) { slot ->
-                                    Box(
-                                        modifier = Modifier
-                                            .width(136.dp)
-                                            .height(204.dp)
-                                            .clip(RoundedCornerShape(14.dp))
-                                            .background(palette.surface.copy(alpha = 0.65f))
-                                            .border(1.dp, palette.borderSubtle, RoundedCornerShape(14.dp)),
-                                        contentAlignment = Alignment.Center
-                                    ) {
-                                        if (slot == 0) {
-                                            CircularProgressIndicator(
-                                                color = palette.textPrimary,
-                                                strokeWidth = 2.dp,
-                                                modifier = Modifier.size(24.dp)
-                                            )
-                                        }
-                                    }
-                                }
-                            } else if (items.isEmpty()) {
-                                item(key = "retry_$deckKey") {
-                                    SpatialDeckRetryCard(
-                                        deckLabel = resolvedActiveDeck.label,
-                                        modifier = Modifier
-                                            .focusRequester(firstCardFocus)
-                                            .focusProperties { up = activeDeckTabFocus },
-                                        onClick = { onLoadSpatialDeck?.invoke(deckKey, false) }
-                                    )
-                                }
-                            } else {
-                                itemsIndexed(
-                                    items,
-                                    key = { _, it -> "spatial_${deckKey}_${it.mediaType}_${it.tmdbId}" },
-                                    contentType = { _, _ -> "spatial_poster" }
-                                ) { index, item ->
-                                    val sub = remember(item.year, item.rating) {
-                                        listOfNotNull(
-                                            item.year?.toString(),
-                                            if (item.rating > 0.1) String.format(Locale.US, "★ %.1f", item.rating) else null
-                                        ).joinToString(" · ")
-                                    }
-                                    val focusIdx = targetFocusIndex.coerceIn(0, (items.size - 1).coerceAtLeast(0))
-                                    HubPosterCard(
-                                        title = item.title,
-                                        subtitle = sub,
-                                        posterUrl = item.posterUrl("w500"),
-                                        badge = if (item.isTv) "TV" else null,
-                                        width = 136.dp,
-                                        height = 204.dp,
-                                        modifier = (if (index == focusIdx) Modifier.focusRequester(firstCardFocus) else Modifier)
-                                            .focusProperties { up = activeDeckTabFocus },
-                                        onClick = {
-                                            onSpatialNavStateChanged?.invoke(deckKey, index)
-                                            onOpenDetails(item)
-                                        },
-                                        onLongClick = { onOpenQuickMenu(item) },
-                                        onFocused = {
-                                            targetFocusIndex = index
-                                            onSpatialNavStateChanged?.invoke(deckKey, index)
-                                            onFocusHero(item)
-                                            prefetchBackdrop(context, items.getOrNull(index + 1)?.backdropUrl("w1280"), fullBleed = true)
-                                            prefetchBackdrop(context, items.getOrNull(index - 1)?.backdropUrl("w1280"), fullBleed = true)
-                                            requestRowPageIfNeeded(deckKey, index, items.size, resolvedActiveDeck.isLazyRemote, onLoadMoreTrending, onLoadSpatialDeck)
-                                        }
-                                    )
-                                }
-                                if (items.isNotEmpty() && onOpenSpatialDeckGrid != null) {
-                                    item(key = "browse_all_$deckKey") {
-                                        SpatialBrowseAllCard(
-                                            deckLabel = resolvedActiveDeck.label,
-                                            isLoadingMore = isLoadingDeck,
-                                            modifier = Modifier.focusProperties { up = activeDeckTabFocus },
-                                            onClick = {
-                                                onOpenSpatialDeckGrid(resolvedActiveDeck.label, items, deckKey)
-                                            }
-                                        )
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-            }
+                    .height(STACKED_ROWS_HEIGHT)
+            )
         }
     }
 }
+
+/** Fixed viewport of the stacked rows: one full row plus the top half of the next (Netflix-style peek). */
+private val STACKED_ROWS_HEIGHT = 300.dp
 
 private const val BACKDROP_CROSSFADE_MS = 200L
 
@@ -1047,179 +659,10 @@ private fun SpatialCapsuleIconButton(
     }
 }
 
-@Composable
-private fun SpatialDeckTab(
-    label: String,
-    selected: Boolean,
-    modifier: Modifier = Modifier,
-    onFocused: () -> Unit = {},
-    onClick: () -> Unit
-) {
-    val palette = hubThemePalette(LocalHubThemeMode.current)
-    var focused by remember { mutableStateOf(false) }
-
-    val textColor = when {
-        focused -> palette.focusText
-        selected -> palette.textPrimary
-        palette.isLight -> palette.textSecondary.copy(alpha = 0.85f)
-        else -> palette.textPrimary.copy(alpha = 0.50f)
-    }
-    val bgColor = if (focused) palette.focusFill else Color.Transparent
-
-    Column(
-        modifier = modifier
-            .clip(RoundedCornerShape(999.dp))
-            .background(bgColor)
-            .onFocusChanged {
-                focused = it.isFocused
-                if (it.isFocused) onFocused()
-            }
-            .clickable(onClick = onClick)
-            .padding(horizontal = if (focused) 12.dp else 4.dp, vertical = 5.dp),
-        horizontalAlignment = Alignment.CenterHorizontally
-    ) {
-        Text(
-            text = label,
-            color = textColor,
-            fontSize = 14.sp,
-            fontWeight = if (selected || focused) FontWeight.SemiBold else FontWeight.Medium,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis
-        )
-        if (selected && !focused) {
-            Spacer(modifier = Modifier.height(3.dp))
-            Box(
-                modifier = Modifier
-                    .width(20.dp)
-                    .height(2.dp)
-                    .clip(RoundedCornerShape(999.dp))
-                    .background(palette.textPrimary)
-            )
-        }
-    }
-}
-
 /**
  * Isolated leaf composable for APK download progress in the Spatial Stage update pill so
  * download progress ticks never recompose [SpatialCinemaStageHome].
  */
-@Composable
-private fun SpatialBrowseAllCard(
-    deckLabel: String,
-    isLoadingMore: Boolean,
-    modifier: Modifier = Modifier,
-    onClick: () -> Unit
-) {
-    val palette = hubThemePalette(LocalHubThemeMode.current)
-    var focused by remember { mutableStateOf(false) }
-    val bg = when {
-        focused -> palette.focusFill
-        palette.isLight -> Color(0xCCFFFFFF)
-        else -> Color(0x88141925)
-    }
-    val fg = if (focused) palette.focusText else palette.textPrimary
-    val border = if (focused) palette.focusFill else palette.borderSubtle
-
-    Column(
-        modifier = modifier
-            .width(136.dp)
-            .height(204.dp)
-            .clip(RoundedCornerShape(14.dp))
-            .background(bg)
-            .border(1.dp, border, RoundedCornerShape(14.dp))
-            .onFocusChanged { focused = it.isFocused }
-            .clickable(onClick = onClick)
-            .padding(14.dp),
-        verticalArrangement = Arrangement.Center,
-        horizontalAlignment = Alignment.CenterHorizontally
-    ) {
-        if (isLoadingMore) {
-            CircularProgressIndicator(
-                color = fg,
-                strokeWidth = 2.dp,
-                modifier = Modifier.size(24.dp)
-            )
-        } else {
-            Icon(
-                imageVector = Icons.Rounded.GridView,
-                contentDescription = "View All",
-                tint = fg,
-                modifier = Modifier.size(28.dp)
-            )
-        }
-        Spacer(modifier = Modifier.height(10.dp))
-        Text(
-            text = if (isLoadingMore) "Loading…" else "View All",
-            color = fg,
-            fontSize = 14.sp,
-            fontWeight = FontWeight.SemiBold,
-            maxLines = 1
-        )
-        Spacer(modifier = Modifier.height(2.dp))
-        Text(
-            text = deckLabel,
-            color = fg.copy(alpha = 0.72f),
-            fontSize = 12.sp,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis
-        )
-    }
-}
-
-@Composable
-private fun SpatialDeckRetryCard(
-    deckLabel: String,
-    modifier: Modifier = Modifier,
-    onClick: () -> Unit
-) {
-    val palette = hubThemePalette(LocalHubThemeMode.current)
-    var focused by remember { mutableStateOf(false) }
-    val bg = when {
-        focused -> palette.focusFill
-        palette.isLight -> Color(0xCCFFFFFF)
-        else -> Color(0x88141925)
-    }
-    val fg = if (focused) palette.focusText else palette.textPrimary
-    val border = if (focused) palette.focusFill else palette.borderSubtle
-
-    Column(
-        modifier = modifier
-            .width(136.dp)
-            .height(204.dp)
-            .clip(RoundedCornerShape(14.dp))
-            .background(bg)
-            .border(1.dp, border, RoundedCornerShape(14.dp))
-            .onFocusChanged { focused = it.isFocused }
-            .clickable(onClick = onClick)
-            .padding(14.dp),
-        verticalArrangement = Arrangement.Center,
-        horizontalAlignment = Alignment.CenterHorizontally
-    ) {
-        Icon(
-            imageVector = Icons.Rounded.Refresh,
-            contentDescription = "Retry",
-            tint = fg,
-            modifier = Modifier.size(28.dp)
-        )
-        Spacer(modifier = Modifier.height(10.dp))
-        Text(
-            text = "Retry",
-            color = fg,
-            fontSize = 14.sp,
-            fontWeight = FontWeight.SemiBold,
-            maxLines = 1
-        )
-        Spacer(modifier = Modifier.height(2.dp))
-        Text(
-            text = deckLabel,
-            color = fg.copy(alpha = 0.72f),
-            fontSize = 12.sp,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis
-        )
-    }
-}
-
 @Composable
 private fun SpatialUpdateProgressPill(
     versionName: String,

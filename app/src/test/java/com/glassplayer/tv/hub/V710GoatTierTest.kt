@@ -130,8 +130,8 @@ class V710GoatTierTest {
             src.contains("downFocusRequester")
         )
         assertTrue(
-            "SpatialCinemaStageHome must route carousel cards up to activeDeckTabFocus",
-            src.contains("up = activeDeckTabFocus")
+            "SpatialCinemaStageHome must hand activeDeckTabFocus to the stacked rows as their entry focus (D4 r3)",
+            src.contains("entryFocus = activeDeckTabFocus")
         )
     }
 

@@ -3,4 +3,10 @@
     <string name="setup_film_sources_ready">مصادر الأفلام: جاهزة ✓ (من حسابك في Real-Debrid)</string>
     <string name="kids_home_setup_title">اطلب من أحد البالغين إكمال الإعداد</string>
     <string name="kids_home_setup_body">ستظهر برامجك هنا قريبًا.</string>
+    <string name="home_row_explore">استكشاف</string>
+    <string name="home_row_view_all">عرض الكل</string>
+    <string name="home_row_loading">جارٍ التحميل…</string>
+    <string name="home_row_retry">إعادة المحاولة</string>
+    <string name="home_cw_percent_watched">تمت مشاهدة %1$d%%</string>
+    <string name="home_cw_episode_progress">م%1$d ح%2$d · %3$d%%</string>
 </resources>
