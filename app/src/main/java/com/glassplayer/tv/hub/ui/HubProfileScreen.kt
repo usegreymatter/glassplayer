@@ -52,6 +52,8 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.res.stringResource
+import com.glassplayer.tv.R
 import com.glassplayer.tv.hub.data.UserProfile
 
 private val PROFILE_AVATAR_COLORS = listOf(
@@ -84,6 +86,10 @@ fun HubProfileScreen(
     var pinError by remember { mutableStateOf<String?>(null) }
     var showCreateModal by remember { mutableStateOf(false) }
 
+    // Focus starts on the last-used (active) profile, falling back to the first one.
+    val initialFocusProfileId = remember(profiles, activeProfile.id) {
+        initialProfileFocusId(profiles.map { it.id }, activeProfile.id)
+    }
     val firstProfileFocus = remember { FocusRequester() }
     val addProfileFocus = remember { FocusRequester() }
 
@@ -200,7 +206,7 @@ fun HubProfileScreen(
                     key = { it.id },
                     contentType = { "profile_card" }
                 ) { profile ->
-                    val isFirst = profiles.firstOrNull()?.id == profile.id
+                    val isFirst = profile.id == initialFocusProfileId
                     ProfileAvatarTile(
                         profile = profile,
                         isActive = profile.id == activeProfile.id,
@@ -327,8 +333,8 @@ private fun ProfileAvatarTile(
             )
         }
     }
-    val cardWidth = if (isCompact) 142.dp else 176.dp
-    val avatarSize = if (isCompact) 82.dp else 104.dp
+    val cardWidth = if (isCompact) 156.dp else 208.dp
+    val avatarSize = if (isCompact) 96.dp else 136.dp
 
     Column(
         modifier = modifier
@@ -392,7 +398,7 @@ private fun ProfileAvatarTile(
             Text(
                 text = initial,
                 color = Color.White,
-                fontSize = if (isCompact) 34.sp else 42.sp,
+                fontSize = if (isCompact) 40.sp else 54.sp,
                 fontWeight = FontWeight.Bold
             )
 
@@ -401,7 +407,7 @@ private fun ProfileAvatarTile(
                     modifier = Modifier
                         .align(Alignment.BottomEnd)
                         .padding(if (isCompact) 4.dp else 6.dp)
-                        .size(if (isCompact) 24.dp else 28.dp)
+                        .size(if (isCompact) 30.dp else 38.dp)
                         .clip(CircleShape)
                         .background(palette.surface)
                         .border(1.dp, palette.borderSubtle, CircleShape),
@@ -409,9 +415,9 @@ private fun ProfileAvatarTile(
                 ) {
                     Icon(
                         imageVector = Icons.Rounded.Lock,
-                        contentDescription = "PIN Protected",
+                        contentDescription = stringResource(R.string.profile_pin_protected),
                         tint = warnColor,
-                        modifier = Modifier.size(if (isCompact) 13.dp else 15.dp)
+                        modifier = Modifier.size(if (isCompact) 17.dp else 22.dp)
                     )
                 }
             }
@@ -422,7 +428,7 @@ private fun ProfileAvatarTile(
         Text(
             text = profile.name,
             color = if (focused || isActive) palette.textPrimary else palette.textSecondary,
-            fontSize = if (isCompact) 15.sp else 16.sp,
+            fontSize = if (isCompact) 16.sp else 20.sp,
             fontWeight = if (focused || isActive) FontWeight.SemiBold else FontWeight.Medium,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
@@ -438,18 +444,10 @@ private fun ProfileAvatarTile(
         ) {
             if (profile.isKids) {
                 HubBadge(
-                    text = "KIDS",
+                    text = stringResource(R.string.profile_kids_badge),
                     tint = successColor.copy(alpha = 0.16f),
                     borderTint = successColor.copy(alpha = 0.45f),
                     textColor = successColor
-                )
-            }
-            if (isActive) {
-                HubBadge(
-                    text = "ACTIVE",
-                    tint = palette.pillSelectedFill,
-                    borderTint = palette.borderSubtle,
-                    textColor = palette.textPrimary
                 )
             }
         }
@@ -487,8 +485,8 @@ private fun AddProfileTile(
             Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.28f), Color.White.copy(alpha = 0.07f)))
         }
     }
-    val cardWidth = if (isCompact) 142.dp else 176.dp
-    val avatarSize = if (isCompact) 82.dp else 104.dp
+    val cardWidth = if (isCompact) 156.dp else 208.dp
+    val avatarSize = if (isCompact) 96.dp else 136.dp
 
     Column(
         modifier = modifier
@@ -915,7 +913,7 @@ fun CreateProfileModal(
                 horizontalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 HubGlassPill(
-                    label = if (isKids) "Kids Mode: ON (PG-13 & Family)" else "Kids Mode: OFF",
+                    label = stringResource(if (isKids) R.string.profile_kids_on else R.string.profile_kids_off),
                     icon = Icons.Rounded.ChildCare,
                     selected = isKids,
                     accentBorder = if (isKids) successColor.copy(alpha = 0.8f) else null,

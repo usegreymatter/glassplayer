@@ -64,6 +64,9 @@ import com.glassplayer.tv.hub.data.matchMediaItemsInCloud
 import com.glassplayer.tv.hub.voice.ActiveMovieContext
 import com.glassplayer.tv.hub.voice.LocalVoiceCommandParser
 import com.glassplayer.tv.hub.voice.VoiceSessionState
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 
@@ -819,8 +822,32 @@ private fun DetailRouteHost(
     val measuredWifiMbps by viewModel.measuredWifiMbps.collectAsState()
     val collectionInfo by viewModel.collectionInfo.collectAsState()
 
+    val resumeEntry by rememberResumeEntry(
+        store = viewModel.watchProgressStore,
+        meta = detailState.meta,
+        episode = if (detailState.meta?.isTv == true) detailState.selectedEpisode else null,
+        refreshKey = detailState.episodeProgressMap
+    )
+    val startOverScope = androidx.compose.runtime.rememberCoroutineScope()
+
     HubDetailScreen(
         state = detailState,
+        resumeEntry = resumeEntry,
+        onStartOver = {
+            val m = detailState.meta ?: current.meta
+            val ep = if (m.isTv) detailState.selectedEpisode else null
+            startOverScope.launch {
+                // Existing store API: drop this title's saved position so playback begins at 0:00.
+                withContext(Dispatchers.IO) {
+                    runCatching {
+                        viewModel.watchProgressStore.removeEntry(
+                            m.tmdbId, m.mediaType, ep?.seasonNumber, ep?.episodeNumber
+                        )
+                    }
+                }
+                viewModel.smartPlay(m, ep?.seasonNumber, ep?.episodeNumber, ep?.title)
+            }
+        },
         lanServerUrl = settingsState.lanServerUrl,
         lanServerError = settingsState.lanServerError,
         tvSupportsDolbyVision = DisplayCapabilities.resolveDolbyVisionSupport(

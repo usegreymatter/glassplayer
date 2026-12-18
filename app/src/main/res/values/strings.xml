@@ -51,4 +51,21 @@
     <string name="sheet_chapters_helper_auto">Find scenes automatically</string>
     <string name="sheet_cast_title">Cast &amp; info</string>
     <string name="sheet_cast_helper">Who is in this film</string>
+    <string name="profile_kids_badge">Kids</string>
+    <string name="profile_kids_on">Kids: On</string>
+    <string name="profile_kids_off">Kids: Off</string>
+    <string name="profile_pin_protected">Protected with a PIN</string>
+    <string name="detail_play">Play</string>
+    <string name="detail_play_episode">Play S%1$dE%2$d</string>
+    <string name="detail_resume_from">Resume from %1$s</string>
+    <string name="detail_start_over">Start over</string>
+    <string name="detail_my_list">My List</string>
+    <string name="detail_in_my_list">In My List</string>
+    <string name="detail_more">More</string>
+    <string name="detail_more_options">More options</string>
+    <string name="detail_cast_and_crew">Cast &amp; Crew</string>
+    <string name="detail_directed_by">Directed by %1$s</string>
+    <string name="detail_setup_sentence">Streams aren\'t set up on this TV yet. Finish setup with your phone and they\'ll appear here.</string>
+    <string name="detail_no_streams">No streams returned by your Addon Link. Retry or send a magnet link from your phone.</string>
+    <string name="detail_setup_button">Finish setup on your phone</string>
 </resources>

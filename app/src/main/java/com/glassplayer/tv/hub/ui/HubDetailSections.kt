@@ -29,6 +29,8 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
+import com.glassplayer.tv.R
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -301,21 +303,23 @@ internal fun DetailCastSection(
             horizontalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             Text(
-                text = "Cast & Crew",
+                text = stringResource(R.string.detail_cast_and_crew),
                 color = palette.textPrimary,
                 fontSize = 18.sp,
                 fontWeight = FontWeight.SemiBold
             )
             if (directorName != null) {
                 HubBadge(
-                    text = "Directed by $directorName",
+                    text = stringResource(R.string.detail_directed_by, directorName),
                     tint = palette.pillSelectedFill,
                     borderTint = palette.borderSubtle,
                     textColor = palette.textSecondary
                 )
             }
         }
-        if (castList.isNotEmpty()) {
+        if (castList.isNotEmpty() && !castHasAnyPhoto(castList)) {
+            DetailCastNamesLine(castList)
+        } else if (castList.isNotEmpty()) {
             LazyRow(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
                 items(castList, key = { it.personId }) { person ->
                     CastMemberCard(

@@ -16,9 +16,10 @@ class UiLiteralLabelGuardTest {
         "java/com/glassplayer/tv/FrameRateHud.kt" to 0,
         "java/com/glassplayer/tv/PlayerSheets.kt" to 18,
         "java/com/glassplayer/tv/MinimalGlassOverlay.kt" to 9,
-        "java/com/glassplayer/tv/hub/ui/HubProfileScreen.kt" to 9,
+        "java/com/glassplayer/tv/hub/ui/HubProfileScreen.kt" to 7,
         "java/com/glassplayer/tv/hub/ui/HubDetailScreen.kt" to 6,
-        "java/com/glassplayer/tv/hub/ui/HubDetailSections.kt" to 26,
+        "java/com/glassplayer/tv/hub/ui/HubDetailSections.kt" to 24,
+        "java/com/glassplayer/tv/hub/ui/HubDetailHeroParts.kt" to 0,
         "java/com/glassplayer/tv/hub/ui/HubSettingsScreen.kt" to 29,
         "java/com/glassplayer/tv/hub/ui/SpatialCinemaStageHome.kt" to 1
     )

@@ -52,7 +52,10 @@ import com.glassplayer.tv.hub.data.RankedStream
 import com.glassplayer.tv.hub.data.StreamRanker
 import com.glassplayer.tv.hub.data.TmdbClient
 import com.glassplayer.tv.hub.data.TvEpisodeMeta
+import com.glassplayer.tv.hub.data.WatchProgressEntry
 import com.glassplayer.tv.hub.data.WatchlistItem
+import androidx.compose.ui.res.stringResource
+import com.glassplayer.tv.R
 import kotlinx.coroutines.yield
 import java.util.Locale
 
@@ -89,7 +92,9 @@ fun HubDetailScreen(
     onOpenSimilar: (MediaItemMeta) -> Unit,
     onRetryStreams: (() -> Unit)? = null,
     onOpenSettings: (() -> Unit)? = null,
-    onPlayFocused: ((Boolean) -> Unit)? = null
+    onPlayFocused: ((Boolean) -> Unit)? = null,
+    resumeEntry: WatchProgressEntry? = null,
+    onStartOver: (() -> Unit)? = null
 ) {
     val meta = state.meta ?: return
     var showMoreModal by remember { mutableStateOf(false) }
@@ -156,10 +161,11 @@ fun HubDetailScreen(
     }
 
     val activeEpisode = if (meta.isTv) state.selectedEpisode else null
-    val playLabel = if (meta.isTv && activeEpisode != null) {
-        "Play S${activeEpisode.seasonNumber}E${activeEpisode.episodeNumber}"
-    } else {
-        "Play"
+    val playLabel = when {
+        resumeEntry != null -> stringResource(R.string.detail_resume_from, formatResumeTime(resumeEntry.positionMs))
+        meta.isTv && activeEpisode != null ->
+            stringResource(R.string.detail_play_episode, activeEpisode.seasonNumber, activeEpisode.episodeNumber)
+        else -> stringResource(R.string.detail_play)
     }
     val showRecapModal = state.isLoadingRecap || state.recapBullets != null || !state.recapError.isNullOrBlank()
     val anyModalOpen = showMoreModal || showOrderQrModal || showRecapModal || showEndingModal
@@ -423,6 +429,14 @@ fun HubDetailScreen(
                                 )
                             }
 
+                            if (resumeEntry != null && onStartOver != null && !state.isResolvingStream) {
+                                HubGlassPill(
+                                    label = stringResource(R.string.detail_start_over),
+                                    icon = Icons.Rounded.Replay,
+                                    onClick = onStartOver
+                                )
+                            }
+
                             val versionsLabel = if (state.rankedStreams.isNotEmpty()) {
                                 "Versions (${state.rankedStreams.size})"
                             } else {
@@ -441,7 +455,7 @@ fun HubDetailScreen(
                             )
 
                             HubGlassPill(
-                                label = if (state.isInWatchlist) "Saved" else "Library",
+                                label = stringResource(if (state.isInWatchlist) R.string.detail_in_my_list else R.string.detail_my_list),
                                 icon = if (state.isInWatchlist) Icons.Rounded.Bookmark else Icons.Rounded.Add,
                                 selected = state.isInWatchlist,
                                 onClick = {
@@ -476,7 +490,7 @@ fun HubDetailScreen(
                             }
 
                             HubGlassPill(
-                                label = "More",
+                                label = stringResource(R.string.detail_more),
                                 icon = Icons.Rounded.MoreHoriz,
                                 selected = showMoreModal,
                                 onClick = { showMoreModal = true },
@@ -625,13 +639,12 @@ fun HubDetailScreen(
             }
             if (state.rankedStreams.isEmpty() && !state.isLoadingStreams) {
                 item(key = "no_streams") {
-                    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    if (!hasConfiguredAddons) {
+                        // Opens Settings, where Quick Setup (phone QR) lives: same action as the old "Open Settings" button.
+                        DetailFinishSetupPrompt(onFinishSetup = onOpenSettings)
+                    } else Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                         Text(
-                            text = if (!hasConfiguredAddons) {
-                                "No Addon Link configured yet. Open Settings → Quick Setup and scan the QR code from your phone."
-                            } else {
-                                "No streams returned by your Addon Link. Retry or send a magnet link from your phone."
-                            },
+                            text = stringResource(R.string.detail_no_streams),
                             color = palette.textMuted,
                             fontSize = 14.sp
                         )
