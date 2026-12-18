@@ -60,6 +60,9 @@ import com.glassplayer.tv.hub.versions.AvailabilityResolver
 import com.glassplayer.tv.hub.versions.LabelLang
 import com.glassplayer.tv.hub.versions.VersionMapper
 import com.glassplayer.tv.hub.versions.VersionsPanelList
+import com.glassplayer.tv.hub.versions.VersionsSafeScroll
+import com.glassplayer.tv.hub.versions.versionsSafeContentPadding
+import com.glassplayer.tv.hub.versions.versionsSafePanel
 import com.glassplayer.tv.hub.versions.VersionsStyle
 import com.glassplayer.tv.hub.versions.VersionsText
 import com.glassplayer.tv.hub.versions.rememberVersionsEnv
@@ -291,10 +294,10 @@ fun HubDetailScreen(
             )
         }
 
-        LazyColumn(
+        VersionsSafeScroll(detailListState) { LazyColumn(
             state = detailListState,
             modifier = Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(
+            contentPadding = versionsSafeContentPadding(
                 horizontal = if (isCompact) 16.dp else 48.dp,
                 vertical = if (isCompact) 18.dp else 28.dp
             ),
@@ -640,7 +643,7 @@ fun HubDetailScreen(
                 }
             } else if (versionItems.isNotEmpty()) {
                 item(key = "versions_panel") {
-                    VersionsPanelList(versionsPanel, versionsListState, Modifier.fillMaxWidth().heightIn(max = 560.dp))
+                    VersionsPanelList(versionsPanel, versionsListState, Modifier.fillMaxWidth().versionsSafePanel())
                 }
             }
             }
@@ -709,7 +712,7 @@ fun HubDetailScreen(
                     )
                 }
             }
-        }
+        } }
 
         // Compact Dark-Glass More Actions Modal
         if (showMoreModal) {

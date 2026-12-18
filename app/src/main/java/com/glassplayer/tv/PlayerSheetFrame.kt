@@ -54,7 +54,7 @@ internal fun BoxScope.sheetHostModifier(sidePanel: Boolean, isCompactWidth: Bool
         .align(if (isCompactWidth) Alignment.Center else Alignment.CenterEnd)
         .padding(
             start = if (isCompactWidth) 12.dp else 0.dp,
-            end = if (isCompactWidth) 12.dp else 52.dp,
+            end = if (isCompactWidth) 12.dp else com.glassplayer.tv.hub.ui.tvSafeHorizontal(52.dp),
             // TV: keep the card above the bottom HUD buttons (Audio/Settings stay visible and reachable).
             top = if (isCompactWidth) 0.dp else com.glassplayer.tv.hub.ui.tvSafeVertical(24.dp),
             bottom = if (isCompactWidth) 0.dp else 96.dp
