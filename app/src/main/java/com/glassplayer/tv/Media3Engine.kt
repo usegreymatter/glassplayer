@@ -150,7 +150,13 @@ class Media3Engine(
     @Volatile private var released = false
     private var fallbackTriggered = false
     private var firstReady = false
+    private var firstFrameLogged = false
     private val engineCreatedElapsedMs = SystemClock.elapsedRealtime()
+    /**
+     * INVARIANT (see [ResumeSeekDriver]): while a resume seek is pending the reported position == the resume
+     * target and nothing is rendered or heard at 0. Position reads use `resumeSeek.effectivePositionMs`; every
+     * playWhenReady read/write uses `resumeSeek.intent`/`setIntent` (the player's own value is held false).
+     */
     private val resumeSeek = ResumeSeekDriver(
         port = object : ResumeSeekPort {
             override fun setMediaItem(startPositionMs: Long?) {
@@ -159,9 +165,11 @@ class Media3Engine(
             override fun prepare() = player.prepare()
             override fun setSeekParameters(params: SeekParameters) = player.setSeekParameters(params)
             override fun seekTo(positionMs: Long) = player.seekTo(positionMs)
+            override fun setPlayWhenReady(playWhenReady: Boolean) { player.playWhenReady = playWhenReady }
         },
         resumeMs = startHandoff.positionMs,
         scrubParams = SeekParameters(SCRUB_SNAP_TOLERANCE_US, 0L),
+        initialPlayWhenReady = !startHandoff.isPaused,
         onResumeSeek = { target, landed ->
             GPStartup.mark("resume_seek", "target" to target, "landed" to landed)
             FlightRecorder.playback("resume_seek", "target=$target landed=$landed")
@@ -231,6 +239,7 @@ class Media3Engine(
             audioPassthrough = AudioDspGate.passthroughActive(resolvePassthroughFormats(context, prefs)),
             passthroughMode = prefs.passthroughMode,
             isPaused = startHandoff.isPaused,
+            positionSec = resumeSeek.effectivePositionMs(0L).coerceAtLeast(0L) / 1000.0, // INVARIANT: resume target, not 0
             subDelaySec = startHandoff.subDelaySec,
             frameRateOverride = startHandoff.frameRateOverride,
             audioDelaySec = 0.0,
@@ -422,7 +431,9 @@ class Media3Engine(
         }
 
         override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
-            _state.update { it.copy(isPaused = !playWhenReady) }
+            // INVARIANT: report the caller's intent; the hold (false) while a resume seek is pending must not flicker the UI
+            resumeSeek.onPlayerPlayWhenReady(playWhenReady)
+            _state.update { it.copy(isPaused = !resumeSeek.intent) }
         }
 
         override fun onTracksChanged(tracks: Tracks) {
@@ -505,6 +516,11 @@ class Media3Engine(
         override fun onRenderedFirstFrame(eventTime: AnalyticsListener.EventTime, output: Any, renderTimeMs: Long) {
             // The true time-to-first-frame: the decoder has put a frame on the surface
             GPStartup.finish("rendered_first_frame")
+            if (startHandoff.positionMs > 0L && !firstFrameLogged) {
+                firstFrameLogged = true
+                // INVARIANT check: the first rendered frame is at/after the landed position, never 0. Numbers only.
+                FlightRecorder.playback("resume_first_frame", "pos=${player.currentPosition} target=${startHandoff.positionMs}")
+            }
         }
 
         override fun onDroppedVideoFrames(eventTime: AnalyticsListener.EventTime, droppedFrames: Int, elapsedMs: Long) {
@@ -609,7 +625,7 @@ class Media3Engine(
         // Resume lands on the previous keyframe: ResumeSeekDriver seeks with PREVIOUS_SYNC once the period is
         // prepared (SeekParameters do not govern a start position or a pre-prepare seek). The 1.5 s snap
         // tolerance replaces PREVIOUS_SYNC at first READY.
-        player.playWhenReady = !startHandoff.isPaused
+        // playWhenReady is applied by resumeSeek.start(): held false until the deferred seek when resuming.
         GPStartup.mark("engine_create", "resumeMs" to startHandoff.positionMs)
         resumeSeek.start()
         startTicker()
@@ -662,9 +678,11 @@ class Media3Engine(
                 val durationMs = player.duration
                 val curPosMs = player.currentPosition.coerceAtLeast(0L)
                 val aheadSec = (player.bufferedPosition - curPosMs).coerceAtLeast(0L) / 1000.0
+                // INVARIANT: the resume target while the deferred seek is pending
+                val reportedPosMs = resumeSeek.effectivePositionMs(curPosMs).coerceAtLeast(0L)
                 _state.update {
                     it.copy(
-                        positionSec = curPosMs / 1000.0,
+                        positionSec = reportedPosMs / 1000.0,
                         durationSec = if (durationMs == C.TIME_UNSET) it.durationSec else durationMs / 1000.0,
                         bufferPercent = player.bufferedPercentage,
                         bufferedAheadSec = aheadSec,
@@ -956,26 +974,28 @@ class Media3Engine(
         if (released) return
         if (shouldResumePlayAfterEndedSeek(player.playbackState == Player.STATE_ENDED)) {
             // Replay after the end: seek to 0 and keep playing (toggling would leave playWhenReady=false).
+            resumeSeek.cancelPending()
             player.seekTo(0)
-            player.playWhenReady = true
+            resumeSeek.setIntent(true)
             _state.update { it.copy(hasEnded = false, positionSec = 0.0) }
             return
         }
-        player.playWhenReady = !player.playWhenReady
+        resumeSeek.setIntent(!resumeSeek.intent) // INVARIANT: intent, not the held player value
     }
 
     override fun setPaused(paused: Boolean) {
         if (released) return
-        player.playWhenReady = !paused
+        resumeSeek.setIntent(!paused)
     }
 
     override fun seekRelative(seconds: Double) {
         if (released) return
-        seekAbsolute(player.currentPosition / 1000.0 + seconds)
+        seekAbsolute(resumeSeek.effectivePositionMs(player.currentPosition) / 1000.0 + seconds)
     }
 
     override fun seekAbsolute(seconds: Double) {
         if (released) return
+        resumeSeek.cancelPending() // the user's seek wins over the deferred resume seek
         val durSec = _state.value.durationSec
         val clamped = if (durSec > 0) seconds.coerceIn(0.0, durSec) else seconds.coerceAtLeast(0.0)
         Log.i(TAG, "seek -> ${"%.1f".format(clamped)} s")
@@ -1028,10 +1048,13 @@ class Media3Engine(
         )
         pendingSelectSubId = subId
 
-        val pos = player.currentPosition.coerceAtLeast(0L)
-        val wasPlaying = player.playWhenReady
+        // INVARIANT: effective position / driver intent, not the held player values. Re-setting the item with an
+        // exact start supersedes the deferred resume seek, so cancel it (restores the intent first).
+        val pos = resumeSeek.effectivePositionMs(player.currentPosition).coerceAtLeast(0L)
+        val wasPlaying = resumeSeek.intent
+        resumeSeek.cancelPending()
         player.setMediaItem(buildMediaItem(), pos)
-        player.playWhenReady = wasPlaying
+        resumeSeek.setIntent(wasPlaying)
         player.prepare()
     }
 
@@ -1162,11 +1185,12 @@ class Media3Engine(
             spec.copy(selected = isSelected)
         }
         return EngineHandoff(
-            positionMs = player.currentPosition.coerceAtLeast(0L),
+            // INVARIANT: resume target while the seek is pending (MPV fallback / source switch must not restart at 0)
+            positionMs = resumeSeek.effectivePositionMs(player.currentPosition).coerceAtLeast(0L),
             playbackSpeed = _state.value.playbackSpeed,
             audioLang = selectedFormat(C.TRACK_TYPE_AUDIO)?.language,
             subLang = sub?.language,
-            isPaused = !player.playWhenReady,
+            isPaused = !resumeSeek.intent,
             subDelaySec = _state.value.subDelaySec,
             frameRateOverride = frameRateOverride,
             audioDelaySec = 0.0,
@@ -1180,7 +1204,7 @@ class Media3Engine(
 
     override fun getPositionMs(): Long =
         if (!released && Looper.myLooper() == Looper.getMainLooper()) {
-            player.currentPosition.coerceAtLeast(0L)
+            resumeSeek.effectivePositionMs(player.currentPosition).coerceAtLeast(0L) // INVARIANT: resume target while pending
         } else {
             (_state.value.positionSec * 1000.0).toLong().coerceAtLeast(0L)
         }
@@ -1190,6 +1214,7 @@ class Media3Engine(
     override fun release() {
         if (released) return
         frameRateMatcher.restoreAndReset(attachedSurface)
+        resumeSeek.cancelPending()
         released = true
         attachedSurface = null
         lastAppliedFrameRate = 0f
