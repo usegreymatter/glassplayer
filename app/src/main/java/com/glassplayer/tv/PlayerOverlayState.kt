@@ -36,10 +36,14 @@ internal data class PlayerHudStrings(
     val cdSubtitlesTemplate: String,
     val cdSoundTemplate: String,
     val labelMono: String,
-    val labelStereo: String
+    val labelStereo: String,
+    val labelSubtitlesOn: String
 ) {
     /** Sound pill text for the selected audio track (language, else channel layout, else plain "Sound"). */
     fun soundChoice(track: MediaTrack?): String = hudAudioChoice(track, labelSound, labelMono, labelStereo)
+
+    /** Subtitles pill text for the selected subtitle track (language, else "On", else "Off"). */
+    fun subtitleChoice(track: MediaTrack?): String = hudSubtitleChoice(track, labelSubtitlesOff, labelSubtitlesOn)
 }
 
 @Composable
@@ -57,7 +61,8 @@ internal fun rememberPlayerHudStrings(): PlayerHudStrings = PlayerHudStrings(
     cdSubtitlesTemplate = stringResource(R.string.hud_cd_subtitles),
     cdSoundTemplate = stringResource(R.string.hud_cd_sound),
     labelMono = stringResource(R.string.hud_sound_mono),
-    labelStereo = stringResource(R.string.hud_sound_stereo)
+    labelStereo = stringResource(R.string.hud_sound_stereo),
+    labelSubtitlesOn = stringResource(R.string.settings_value_on)
 )
 
 /** "More options" expansion + the armed video-mode confirmation of the settings sheet. */

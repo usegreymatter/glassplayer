@@ -162,5 +162,5 @@ internal fun hudAudioChoice(
 }
 
 /** Current-choice text for the Subtitles pill: language name, [on] for an active but unnamed track, [off] when none is selected. */
-internal fun hudSubtitleChoice(track: MediaTrack?, off: String, inLocale: Locale = Locale.getDefault(), on: String = "On"): String =
+internal fun hudSubtitleChoice(track: MediaTrack?, off: String, on: String, inLocale: Locale = Locale.getDefault()): String =
     if (track == null) off else trackName(track, inLocale).ifBlank { on }

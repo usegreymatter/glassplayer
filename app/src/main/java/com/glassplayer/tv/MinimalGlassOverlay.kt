@@ -2283,7 +2283,7 @@ fun MinimalGlassOverlay(
                                 }
                             )
                         }
-                        val subtitleChoice = hudSubtitleChoice(state.subtitleTracks.firstOrNull { it.selected }, hudStrings.labelSubtitlesOff)
+                        val subtitleChoice = hudStrings.subtitleChoice(state.subtitleTracks.firstOrNull { it.selected })
                         GlassControlPill(
                             icon = Icons.Rounded.Subtitles,
                             label = subtitleChoice,

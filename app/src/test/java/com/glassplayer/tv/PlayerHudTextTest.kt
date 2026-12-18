@@ -87,9 +87,9 @@ class PlayerHudTextTest {
         assertEquals("7.1", hudAudioChoice(aac.copy(channels = 8), "Sound", "Mono", "Stereo", Locale.US))
         assertEquals("Sound", hudAudioChoice(aac.copy(channels = 0), "Sound", "Mono", "Stereo", Locale.US))
         assertEquals("English", hudAudioChoice(aac.copy(lang = "en"), "Sound", "Mono", "Stereo", Locale.US))
-        assertEquals("English", hudSubtitleChoice(track.copy(type = "sub", channels = 0), "Off", Locale.US))
-        assertEquals("Off", hudSubtitleChoice(null, "Off", Locale.US))
-        assertEquals("On", hudSubtitleChoice(track.copy(type = "sub", lang = "und", title = ""), "Off", Locale.US))
+        assertEquals("English", hudSubtitleChoice(track.copy(type = "sub", channels = 0), "Off", "On", Locale.US))
+        assertEquals("Off", hudSubtitleChoice(null, "Off", "On", Locale.US))
+        assertEquals("On", hudSubtitleChoice(track.copy(type = "sub", lang = "und", title = ""), "Off", "On", Locale.US))
         assertEquals("", languageDisplayName("und", Locale.US))
     }
 }
