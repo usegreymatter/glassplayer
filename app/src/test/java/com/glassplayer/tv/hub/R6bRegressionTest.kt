@@ -146,7 +146,9 @@ class R6bRegressionTest {
     }
 
     @Test fun settingsPhoneSetup_hasResetButtonWiredToTheViewModel() {
-        assertTrue(src("ui/SettingsPhoneLink.kt").contains("Reset phone link"))
+        assertTrue(src("ui/SettingsPhoneLink.kt").contains("R.string.phone_reset_link)"))
+        val strings = listOf(File("src/main/res/values/strings.xml"), File("app/src/main/res/values/strings.xml")).first { it.exists() }
+        assertTrue(strings.readText().contains("<string name=\"phone_reset_link\">Reset phone link</string>"))
         assertTrue(src("ui/HubSettingsScreen.kt").contains("ResetPhoneLinkRow(onResetPhoneLink"))
         assertTrue(src("ui/GlassHubNavHost.kt").contains("onResetPhoneLink = viewModel::resetPhoneLink"))
         assertTrue(src("ui/HubViewModelPhoneLink.kt").contains("PhoneLinkReset.rotate"))

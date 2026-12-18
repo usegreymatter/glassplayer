@@ -1119,7 +1119,7 @@ fun QrCodeCard(
         if (bitmap != null) {
             Image(
                 bitmap = bitmap,
-                contentDescription = "QR Code",
+                contentDescription = androidx.compose.ui.res.stringResource(com.glassplayer.tv.R.string.qr_code_description),
                 modifier = Modifier.fillMaxSize()
             )
         }
@@ -1264,7 +1264,7 @@ fun OrderMagnetQrModal(
                 ) {
                     if (lanServerError != null) {
                         Text(
-                            text = "Server Error",
+                            text = androidx.compose.ui.res.stringResource(com.glassplayer.tv.R.string.qr_server_error),
                             color = dangerColor,
                             fontSize = 13.sp,
                             fontWeight = FontWeight.SemiBold
@@ -1280,7 +1280,7 @@ fun OrderMagnetQrModal(
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 Text(
-                    text = "Order Magnet to Real-Debrid",
+                    text = androidx.compose.ui.res.stringResource(com.glassplayer.tv.R.string.qr_order_title),
                     color = palette.textPrimary,
                     fontSize = 22.sp,
                     fontWeight = FontWeight.Bold
@@ -1296,13 +1296,13 @@ fun OrderMagnetQrModal(
                     )
                 }
                 Text(
-                    text = "Scan from your phone on the same Wi-Fi to paste a magnet link or infoHash. GlassPlayer will queue it to Real-Debrid Cloud and notify you the moment it's ready to play.",
+                    text = androidx.compose.ui.res.stringResource(com.glassplayer.tv.R.string.qr_order_body),
                     color = palette.textSecondary,
                     fontSize = 13.sp,
                     lineHeight = 19.sp
                 )
                 Text(
-                    text = orderUrl ?: lanServerError ?: "Starting local server on port 8765...",
+                    text = orderUrl ?: lanServerError ?: androidx.compose.ui.res.stringResource(com.glassplayer.tv.R.string.qr_starting_server),
                     color = if (lanServerError != null) dangerColor else successColor,
                     fontSize = 14.sp,
                     fontFamily = FontFamily.Monospace,
@@ -1310,7 +1310,7 @@ fun OrderMagnetQrModal(
                 )
                 Spacer(modifier = Modifier.height(6.dp))
                 HubGlassPill(
-                    label = "Close",
+                    label = androidx.compose.ui.res.stringResource(com.glassplayer.tv.R.string.qr_close),
                     selected = true,
                     onClick = onDismiss,
                     modifier = Modifier.focusRequester(closeFocus)

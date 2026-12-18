@@ -33,12 +33,16 @@ internal fun KidsSetupMessage() {
             text = stringResource(R.string.kids_home_setup_title),
             color = palette.textPrimary,
             fontSize = 22.sp,
-            fontWeight = FontWeight.SemiBold
+            fontWeight = FontWeight.SemiBold,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis
         )
         Text(
             text = stringResource(R.string.kids_home_setup_body),
             color = palette.textSecondary,
-            fontSize = 15.sp
+            fontSize = 15.sp,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis
         )
     }
 }

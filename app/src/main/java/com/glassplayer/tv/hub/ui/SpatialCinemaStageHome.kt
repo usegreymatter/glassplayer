@@ -656,7 +656,7 @@ private fun SpatialCapsuleIconButton(
                 fontWeight = FontWeight.SemiBold,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.padding(start = 6.dp)
+                modifier = Modifier.padding(start = 6.dp).widthIn(max = 180.dp)
             )
         }
     }

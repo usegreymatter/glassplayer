@@ -8,12 +8,25 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.sp
 import com.glassplayer.tv.R
 import com.glassplayer.tv.hub.data.HubCredentials
+import com.glassplayer.tv.hub.data.SetupReadiness
 
 /** Pill label for the addon-link count in the setup status row. */
+@Composable
 internal fun addonChipLabel(addonCount: Int): String = when (addonCount) {
-    0 -> "Addon Link (Optional)"
-    1 -> "1 Addon"
-    else -> "$addonCount Addons"
+    0 -> stringResource(R.string.phone_chip_addon_none)
+    1 -> stringResource(R.string.phone_chip_addon_one)
+    else -> stringResource(R.string.phone_chip_addon_many, addonCount)
+}
+
+/** Localised form of [SetupReadiness.tmdbChipLabel], which stays the one place that decides which case applies. */
+@Composable
+internal fun tmdbChipText(creds: HubCredentials): String {
+    val label = SetupReadiness.tmdbChipLabel(creds)
+    return when {
+        label.endsWith("Built-in") -> stringResource(R.string.phone_chip_tmdb_builtin)
+        label.endsWith("(Optional)") -> stringResource(R.string.phone_chip_tmdb_optional)
+        else -> label
+    }
 }
 
 /**

@@ -5,14 +5,23 @@ import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.background
+import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import com.glassplayer.tv.MinimalGlassOverlay
+import com.glassplayer.tv.hub.focus.SafeFocus
+import com.glassplayer.tv.hub.focus.SafeFocusTarget
+import com.glassplayer.tv.hub.focus.safeFocusTarget
+import kotlinx.coroutines.delay
 import com.glassplayer.tv.PlaybackPosition
 import com.glassplayer.tv.PlayerUiState
 import com.glassplayer.tv.hub.data.MediaItemMeta
@@ -53,9 +62,28 @@ class ScreenMatrixActivity : ComponentActivity() {
         }
         setContent {
             ScreenFit(screen) {
-                Box(Modifier.fillMaxSize().background(Color(0xFF0D1119))) { Screen(screen) }
+                FocusRing(screen) { Screen(screen) }
             }
         }
+    }
+
+    /**
+     * A screen's own initial focus request can fire before its target is placed (fixture data, no loading phase),
+     * leaving no ring for a D-pad walk. If nothing holds focus shortly after launch, focus the first focusable.
+     */
+    @Composable
+    private fun FocusRing(screen: String, content: @Composable () -> Unit) {
+        val target = remember { SafeFocusTarget() }
+        var hasFocus by remember { mutableStateOf(false) }
+        LaunchedEffect(screen) {
+            if (screen == "player" || screen == "screensaver") return@LaunchedEffect
+            delay(600)
+            if (!hasFocus) SafeFocus.requestWhenAttached(target)
+        }
+        Box(
+            Modifier.fillMaxSize().background(Color(0xFF0D1119))
+                .onFocusChanged { hasFocus = it.hasFocus }.safeFocusTarget(target).focusGroup()
+        ) { content() }
     }
 
     override fun onNewIntent(intent: Intent) {

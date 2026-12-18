@@ -44,6 +44,7 @@ import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -65,7 +66,10 @@ private val PROFILE_AVATAR_COLORS = listOf(
     0xFF4DD0E1L  // Cyan
 )
 
-private val QUICK_PROFILE_NAMES = listOf("Kids", "Guest", "Living Room", "Bedroom", "Movies")
+private val QUICK_PROFILE_NAMES = listOf(
+    R.string.profile_preset_kids, R.string.profile_preset_guest, R.string.profile_preset_living_room,
+    R.string.profile_preset_bedroom, R.string.profile_preset_movies
+)
 
 @Composable
 fun HubProfileScreen(
@@ -129,6 +133,7 @@ fun HubProfileScreen(
     val themeMode = LocalHubThemeMode.current
     val palette = hubThemePalette(themeMode)
     val isCompact = LocalConfiguration.current.screenWidthDp < 600
+    val context = LocalContext.current
 
     var focusedGlowTarget by remember(activeProfile.id, activeProfile.avatarColorHex) {
         mutableStateOf(Color(activeProfile.avatarColorHex))
@@ -184,7 +189,7 @@ fun HubProfileScreen(
             )
             Spacer(modifier = Modifier.height(8.dp))
             Text(
-                text = "Who's Watching?",
+                text = stringResource(R.string.profile_who_watching),
                 color = palette.textPrimary,
                 fontSize = if (isCompact) 28.sp else 38.sp,
                 fontWeight = FontWeight.Bold,
@@ -192,7 +197,7 @@ fun HubProfileScreen(
             )
             Spacer(modifier = Modifier.height(8.dp))
             Text(
-                text = "Each profile keeps its own Continue Watching, My List, Quality Radar & Kids filter.",
+                text = stringResource(R.string.profile_who_watching_lead),
                 color = palette.textSecondary,
                 fontSize = if (isCompact) 13.sp else 14.sp,
                 lineHeight = 20.sp,
@@ -252,7 +257,7 @@ fun HubProfileScreen(
             Spacer(modifier = Modifier.height(if (isCompact) 28.dp else 18.dp))
 
             HubGlassPill(
-                label = "Continue as ${activeProfile.name}",
+                label = stringResource(R.string.profile_continue_as, activeProfile.name),
                 icon = Icons.Rounded.PlayArrow,
                 onClick = {
                     if (activeProfile.hasPin && continueRequiresPin()) {
@@ -268,8 +273,8 @@ fun HubProfileScreen(
 
         pinTargetProfile?.let { target ->
             PinEntryModal(
-                title = "Enter PIN for ${target.name}",
-                subtitle = "Enter the 4-digit PIN using your TV remote.",
+                title = stringResource(R.string.profile_pin_enter_title, target.name),
+                subtitle = stringResource(R.string.profile_pin_enter_subtitle),
                 errorMessage = pinError,
                 onSubmitPin = { entered ->
                     val ok = if (pinTargetIsContinue) onUnlockActive(entered) else onSelectProfile(target.id, entered)
@@ -279,7 +284,7 @@ fun HubProfileScreen(
                         pinError = null
                     } else {
                         val lockMs = pinLockoutRemainingMs(target.id)
-                        pinError = if (lockMs > 0L) PinAttemptLimiter.message(lockMs) else "Incorrect PIN. Try again."
+                        pinError = if (lockMs > 0L) pinLockoutText(context, lockMs) else context.getString(R.string.profile_pin_incorrect)
                     }
                 },
                 onDismiss = {
@@ -381,7 +386,9 @@ fun PinEntryModal(
                 color = palette.textPrimary,
                 fontSize = 22.sp,
                 fontWeight = FontWeight.Bold,
-                textAlign = TextAlign.Center
+                textAlign = TextAlign.Center,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
             )
             Text(
                 text = subtitle,
@@ -437,14 +444,14 @@ fun PinEntryModal(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 HubGlassPill(
-                    label = "Backspace",
+                    label = stringResource(R.string.profile_pin_backspace),
                     icon = Icons.Rounded.Backspace,
                     onClick = {
                         if (digits.isNotEmpty()) digits = digits.dropLast(1)
                     }
                 )
                 HubGlassPill(
-                    label = "Cancel",
+                    label = stringResource(R.string.profile_cancel),
                     icon = Icons.Rounded.Close,
                     onClick = onDismiss
                 )
@@ -546,7 +553,7 @@ fun CreateProfileModal(
             verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
             Text(
-                text = "Create Profile",
+                text = stringResource(R.string.profile_create),
                 color = palette.textPrimary,
                 fontSize = 24.sp,
                 fontWeight = FontWeight.Bold
@@ -579,7 +586,7 @@ fun CreateProfileModal(
             ) {
                 if (name.isEmpty()) {
                     Text(
-                        text = "Press OK to type name or pick a quick preset below...",
+                        text = stringResource(R.string.profile_name_hint),
                         color = palette.textMuted,
                         fontSize = 15.sp
                     )
@@ -611,15 +618,16 @@ fun CreateProfileModal(
 
             // Quick TV-remote name presets
             LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                items(QUICK_PROFILE_NAMES, key = { it }) { preset ->
-                    val isFirst = preset == QUICK_PROFILE_NAMES.first()
+                items(QUICK_PROFILE_NAMES, key = { it }) { presetRes ->
+                    val preset = stringResource(presetRes)
+                    val isFirst = presetRes == QUICK_PROFILE_NAMES.first()
                     HubGlassPill(
                         label = preset,
                         selected = name.equals(preset, ignoreCase = true),
                         modifier = if (isFirst) Modifier.focusRequester(firstChipFocus) else Modifier,
                         onClick = {
                             name = preset
-                            if (preset.equals("Kids", ignoreCase = true)) {
+                            if (presetRes == R.string.profile_preset_kids) {
                                 isKids = true
                             }
                         }
@@ -633,7 +641,7 @@ fun CreateProfileModal(
                 horizontalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 Text(
-                    text = "Avatar Color",
+                    text = stringResource(R.string.profile_avatar_color),
                     color = palette.textSecondary,
                     fontSize = 13.sp,
                     fontWeight = FontWeight.Medium
@@ -673,22 +681,23 @@ fun CreateProfileModal(
 
             Spacer(modifier = Modifier.height(4.dp))
 
+            val defaultName = stringResource(if (isKids) R.string.profile_preset_kids else R.string.profile_default_name)
             Row(
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 HubGlassPill(
-                    label = "Create Profile",
+                    label = stringResource(R.string.profile_create),
                     icon = Icons.Rounded.Check,
                     selected = true,
                     accentBorder = successColor.copy(alpha = 0.8f),
                     onClick = {
-                        val finalName = name.trim().ifEmpty { if (isKids) "Kids" else "Profile" }
+                        val finalName = name.trim().ifEmpty { defaultName }
                         onCreate(finalName, selectedColor, isKids)
                     }
                 )
                 HubGlassPill(
-                    label = "Cancel",
+                    label = stringResource(R.string.profile_cancel),
                     icon = Icons.Rounded.Close,
                     onClick = onDismiss
                 )

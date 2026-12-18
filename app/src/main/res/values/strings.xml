@@ -170,4 +170,51 @@
     <string name="setup_card_sources_title">Film sources (optional)</string>
     <string name="setup_card_sources_detail">Built from your Real-Debrid key automatically, or paste your own addon link via QR</string>
     <string name="setup_card_open">Open Setup in Settings</string>
+    <!-- Settings phone-setup pane -->
+    <string name="phone_title">Quick Setup</string>
+    <string name="phone_lead">Scan the QR code with your phone (same Wi-Fi) — paste your Real-Debrid key and addon link with zero TV typing.</string>
+    <string name="phone_scan_camera">Scan with your phone camera (same Wi-Fi)</string>
+    <string name="phone_starting">Starting phone setup...</string>
+    <string name="phone_open_browser">Open Setup in Browser</string>
+    <string name="phone_chip_voice_optional">Voice AI (Optional)</string>
+    <string name="phone_chip_subtitles_optional">Subtitles (Optional)</string>
+    <string name="phone_chip_addon_none">Addon Link (Optional)</string>
+    <string name="phone_chip_addon_one">1 Addon</string>
+    <string name="phone_chip_addon_many">%1$d Addons</string>
+    <string name="phone_chip_tmdb_builtin">TMDB Built-in</string>
+    <string name="phone_chip_tmdb_optional">TMDB (Optional)</string>
+    <string name="phone_failover">Add 1 or more Debrid keys via Phone QR Setup — GlassPlayer automatically fails over to find instant 4K streams.</string>
+    <string name="phone_ready">Ready to watch! Press Back to browse and play movies in 4K HDR.</string>
+    <string name="phone_scan_save">Scan the QR code above on your phone and save your Real-Debrid key.</string>
+    <string name="phone_done">Done</string>
+    <string name="phone_refresh_qr">Refresh QR</string>
+    <string name="phone_reset_link">Reset phone link</string>
+    <string name="phone_reset_link_help">Use this if someone else may have your setup link. Old links stop working; scan the new QR code.</string>
+    <!-- Phone QR pop-up -->
+    <string name="qr_code_description">QR Code</string>
+    <string name="qr_server_error">Server Error</string>
+    <string name="qr_order_title">Order Magnet to Real-Debrid</string>
+    <string name="qr_order_body">Scan from your phone on the same Wi-Fi to paste a magnet link or infoHash. GlassPlayer will queue it to Real-Debrid Cloud and notify you the moment it\'s ready to play.</string>
+    <string name="qr_starting_server">Starting local server on port 8765...</string>
+    <string name="qr_close">Close</string>
+    <!-- Who\'s watching -->
+    <string name="profile_who_watching">Who\'s Watching?</string>
+    <string name="profile_who_watching_lead">Each profile keeps its own Continue Watching, My List, Quality Radar &amp; Kids filter.</string>
+    <string name="profile_continue_as">Continue as %1$s</string>
+    <string name="profile_pin_enter_title">Enter PIN for %1$s</string>
+    <string name="profile_pin_enter_subtitle">Enter the 4-digit PIN using your TV remote.</string>
+    <string name="profile_pin_incorrect">Incorrect PIN. Try again.</string>
+    <string name="profile_pin_locked_seconds">Too many attempts. Try again in %1$d s</string>
+    <string name="profile_pin_locked_minutes">Too many attempts. Try again in %1$d min</string>
+    <string name="profile_pin_backspace">Backspace</string>
+    <string name="profile_cancel">Cancel</string>
+    <string name="profile_create">Create Profile</string>
+    <string name="profile_name_hint">Press OK to type name or pick a quick preset below...</string>
+    <string name="profile_avatar_color">Avatar Color</string>
+    <string name="profile_preset_kids">Kids</string>
+    <string name="profile_preset_guest">Guest</string>
+    <string name="profile_preset_living_room">Living Room</string>
+    <string name="profile_preset_bedroom">Bedroom</string>
+    <string name="profile_preset_movies">Movies</string>
+    <string name="profile_default_name">Profile</string>
 </resources>

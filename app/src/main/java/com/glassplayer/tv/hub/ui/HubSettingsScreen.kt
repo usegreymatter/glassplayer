@@ -693,13 +693,13 @@ private fun SetupQrPane(
         item(key = "setup_header") {
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text(
-                    text = "Quick Setup",
+                    text = stringResource(R.string.phone_title),
                     color = palette.textPrimary,
                     fontSize = 22.sp,
                     fontWeight = FontWeight.SemiBold
                 )
                 Text(
-                    text = "Scan the QR code with your phone (same Wi-Fi) — paste your Real-Debrid key and addon link with zero TV typing.",
+                    text = stringResource(R.string.phone_lead),
                     color = palette.textSecondary,
                     fontSize = 13.sp
                 )
@@ -713,7 +713,7 @@ private fun SetupQrPane(
                     verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
                     Text(
-                        text = "Scan with your phone camera (same Wi-Fi)",
+                        text = stringResource(R.string.phone_scan_camera),
                         color = palette.textMuted,
                         fontSize = 12.sp,
                         fontWeight = FontWeight.Medium
@@ -721,7 +721,7 @@ private fun SetupQrPane(
                     Text(
                         text = lanUrl
                             ?: state.lanServerError
-                            ?: "Starting phone setup...",
+                            ?: stringResource(R.string.phone_starting),
                         color = if (state.lanServerError != null) dangerColor else successColor,
                         fontSize = 15.sp,
                         fontFamily = FontFamily.Monospace,
@@ -730,7 +730,7 @@ private fun SetupQrPane(
 
                     if (lanUrl != null) {
                         HubGlassPill(
-                            label = "Open Setup in Browser",
+                            label = stringResource(R.string.phone_open_browser),
                             icon = Icons.Rounded.OpenInBrowser,
                             primary = true,
                             onClick = {
@@ -755,14 +755,14 @@ private fun SetupQrPane(
                         CompactStatusPill("Premiumize", creds.hasPremiumizeKey)
                         val addonCount = creds.scraperBaseUrls.size
                         CompactStatusPill(label = addonChipLabel(addonCount), active = addonCount > 0)
-                        CompactStatusPill(SetupReadiness.tmdbChipLabel(creds), creds.hasTmdbKey)
-                        CompactStatusPill("Voice AI (Optional)", creds.hasOpenAiKey)
-                        CompactStatusPill("Subtitles (Optional)", creds.hasSubdlKey)
+                        CompactStatusPill(tmdbChipText(creds), creds.hasTmdbKey)
+                        CompactStatusPill(stringResource(R.string.phone_chip_voice_optional), creds.hasOpenAiKey)
+                        CompactStatusPill(stringResource(R.string.phone_chip_subtitles_optional), creds.hasSubdlKey)
                     }
 
                     FilmSourcesReadyLine(creds, successColor)
                     Text(
-                        text = "Add 1 or more Debrid keys via Phone QR Setup — GlassPlayer automatically fails over to find instant 4K streams.",
+                        text = stringResource(R.string.phone_failover),
                         color = palette.textMuted,
                         fontSize = 11.sp,
                         lineHeight = 15.sp
@@ -848,9 +848,9 @@ private fun SetupQrPane(
                 )
                 Text(
                     text = if (isReady) {
-                        "Ready to watch! Press Back to browse and play movies in 4K HDR."
+                        stringResource(R.string.phone_ready)
                     } else {
-                        "Scan the QR code above on your phone and save your Real-Debrid key."
+                        stringResource(R.string.phone_scan_save)
                     },
                     color = bannerContentColor,
                     fontSize = 14.sp,
@@ -858,7 +858,7 @@ private fun SetupQrPane(
                     modifier = Modifier.weight(1f)
                 )
                 Text(
-                    text = if (isReady) "Done" else "Refresh QR",
+                    text = stringResource(if (isReady) R.string.phone_done else R.string.phone_refresh_qr),
                     color = if (bannerFocused) palette.focusText else palette.textSecondary,
                     fontSize = 12.sp,
                     fontWeight = FontWeight.SemiBold

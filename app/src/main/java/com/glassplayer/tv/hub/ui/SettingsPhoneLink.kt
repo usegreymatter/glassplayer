@@ -9,8 +9,10 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.glassplayer.tv.R
 
 /** Settings -> Phone setup: one plain button that revokes the current phone link and shows a new QR. */
 @Composable
@@ -18,13 +20,13 @@ internal fun ResetPhoneLinkRow(onReset: () -> Unit, leftSidebarFocus: FocusReque
     val palette = hubThemePalette(LocalHubThemeMode.current)
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
         HubGlassPill(
-            label = "Reset phone link",
+            label = stringResource(R.string.phone_reset_link),
             icon = Icons.Rounded.Refresh,
             onClick = onReset,
             modifier = Modifier.focusProperties { start = leftSidebarFocus }
         )
         Text(
-            text = "Use this if someone else may have your setup link. Old links stop working; scan the new QR code.",
+            text = stringResource(R.string.phone_reset_link_help),
             color = palette.textMuted,
             fontSize = 11.sp
         )

@@ -899,7 +899,7 @@ fun HubHomeScreen(
                             borderless = true,
                             horizontalPadding = 12.dp,
                             verticalPadding = 7.dp,
-                            onClick = onNavigateProfiles
+                            onClick = onNavigateProfiles, modifier = Modifier.widthIn(max = 220.dp)
                         )
                     }
                 }

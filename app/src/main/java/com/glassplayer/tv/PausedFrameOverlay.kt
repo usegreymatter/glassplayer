@@ -271,7 +271,7 @@ fun PausedFrameOverlay(
             Column(
                 modifier = Modifier
                     .align(Alignment.BottomStart)
-                    .padding(start = (56 + insetDp).dp, bottom = (56 + insetDp).dp)
+                    .padding(start = (56 + insetDp).dp, end = (56 + insetDp).dp, bottom = (56 + insetDp).dp)
                     .graphicsLayer {
                         val (dx, dy) = driftOffsetDp(phaseState?.value ?: 0f)
                         translationX = dx * driftAmount * density
@@ -300,7 +300,7 @@ fun PausedFrameOverlay(
                 } else {
                     Text(title, color = CaptionInk, fontSize = 30.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
-                caption?.episodeLine?.let { Text(it, color = CaptionInk.copy(alpha = 0.78f), fontSize = 16.sp) }
+                caption?.episodeLine?.let { Text(it, color = CaptionInk.copy(alpha = 0.78f), fontSize = 16.sp, maxLines = 1, overflow = TextOverflow.Ellipsis) }
                 // Quiet chip line (start-aligned, so it mirrors under RTL like the title and episode lines).
                 if (hdrBadge.isNotBlank()) {
                     Text(hdrBadge, color = CaptionInk.copy(alpha = 0.66f), fontSize = 13.sp, fontWeight = FontWeight.Medium, maxLines = 1)
