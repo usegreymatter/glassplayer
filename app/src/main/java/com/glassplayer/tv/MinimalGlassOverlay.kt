@@ -65,7 +65,6 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.res.stringResource
 import com.glassplayer.tv.hub.data.TvProfile
 import com.glassplayer.tv.hub.ui.HubSafeArea
 import com.glassplayer.tv.hub.ui.HubType
@@ -268,44 +267,17 @@ fun MinimalGlassOverlay(
         if (state.chapterPositions.isNotEmpty()) state.chapterPositions else resolvedChapters.map { it.timeSec }
     }
     val chaptersPillVisible = resolvedChapters.isNotEmpty() || onGenerateAiChapters != null
-    var settingsMoreExpanded by remember { mutableStateOf(false) }
-    var engineConfirmIdx by remember { mutableIntStateOf(-1) }
-    var engineConfirmAtMs by remember { mutableLongStateOf(0L) }
-    val settingsSheetRows = remember(chaptersPillVisible, castMembers.isNotEmpty(), state.supportedSettings, settingsMoreExpanded) {
+    // D1 additions live in PlayerOverlayD1Support.kt: this function is at the dex register limit (see RegisterBudgetTest).
+    val settingsSheetState = rememberPlayerSettingsSheetState(activeSheet)
+    val settingsSheetRows = remember(chaptersPillVisible, castMembers.isNotEmpty(), state.supportedSettings, settingsSheetState.moreExpanded) {
         PlayerSettingsSheetModel.buildRows(
             hasChapters = chaptersPillVisible,
             hasCast = castMembers.isNotEmpty(),
             settings = state.supportedSettings.toList(),
-            moreExpanded = settingsMoreExpanded
+            moreExpanded = settingsSheetState.moreExpanded
         )
     }
-    val toastNoOtherVersions = stringResource(R.string.sheet_version_toast_none)
-    val timeLeftHmTemplate = stringResource(R.string.hud_time_left_hm)
-    val timeLeftMTemplate = stringResource(R.string.hud_time_left_m)
-    val timeLeftUnknown = stringResource(R.string.hud_time_left_unknown)
-    val labelPlay = stringResource(R.string.hud_pill_play)
-    val labelPause = stringResource(R.string.hud_pill_pause)
-    val labelSubtitlesOff = stringResource(R.string.hud_pill_subtitles_off)
-    val labelSound = stringResource(R.string.hud_pill_sound)
-    val labelOtherVersions = stringResource(R.string.hud_pill_other_versions)
-    val labelSettings = stringResource(R.string.hud_pill_settings)
-    val cdSubtitlesTemplate = stringResource(R.string.hud_cd_subtitles)
-    val cdSoundTemplate = stringResource(R.string.hud_cd_sound)
-    LaunchedEffect(activeSheet) {
-        // The "More options" expansion and an armed video-mode confirmation never outlive the sheet.
-        if (activeSheet == ActiveSheet.NONE) {
-            settingsMoreExpanded = false
-            engineConfirmIdx = -1
-            engineConfirmAtMs = 0L
-        }
-    }
-    LaunchedEffect(engineConfirmAtMs) {
-        if (engineConfirmAtMs > 0L) {
-            delay(PlayerSettingsSheetModel.ENGINE_CONFIRM_WINDOW_MS)
-            engineConfirmIdx = -1
-            engineConfirmAtMs = 0L
-        }
-    }
+    val hudStrings = rememberPlayerHudStrings()
 
     val hasOnlineSubSearch = onSearchOnlineSubtitles != null || onSearchOnlineSubtitlesForLang != null
     val subTrackCount = state.subtitleTracks.size
@@ -1083,62 +1055,26 @@ fun MinimalGlassOverlay(
     }
 
     /** One OK/click handler for the D1 settings sheet rows; same existing actions as before, plus the video-mode confirm. */
-    fun activateSettingsRow(row: SettingsSheetRow?) {
-        when (row) {
-            SettingsSheetRow.Header, null -> Unit
-            SettingsSheetRow.QuickFixAudioDelay -> openTrackSheet(ActiveSheet.AUDIO)
-            SettingsSheetRow.QuickFixEngine -> {
-                val rowIdx = settingsSheetRows.indexOf(SettingsSheetRow.QuickFixEngine)
-                if (PlayerSettingsSheetModel.isEngineConfirmArmed(engineConfirmIdx, engineConfirmAtMs, SystemClock.uptimeMillis(), rowIdx)) {
-                    engineConfirmIdx = -1
-                    engineConfirmAtMs = 0L
-                    onCycleSetting(PlayerSetting.ENGINE)
-                } else {
-                    engineConfirmIdx = rowIdx
-                    engineConfirmAtMs = SystemClock.uptimeMillis()
-                }
-                bumpHud()
-            }
-            SettingsSheetRow.QuickFixVersion -> {
-                if (availableSources.size > 1) {
-                    openSourcesSheet()
-                } else {
-                    seekToast = toastNoOtherVersions
-                    seekToastNonce++
-                    bumpHud()
-                }
-            }
-            SettingsSheetRow.MoreOptions -> {
-                settingsMoreExpanded = !settingsMoreExpanded
-                bumpHud()
-            }
-            SettingsSheetRow.Chapters -> {
-                sheetFocusIndex = currentChapterIdx.coerceAtLeast(0)
-                activeSheet = ActiveSheet.CHAPTERS
-                bumpHud()
-            }
-            SettingsSheetRow.Cast -> {
-                sheetFocusIndex = 0
-                activeSheet = ActiveSheet.CAST
-                bumpHud()
-            }
-            is SettingsSheetRow.Setting -> {
-                when (row.setting) {
-                    PlayerSetting.LANGUAGE_FILTER -> {
-                        sheetFocusIndex = 0
-                        activeSheet = ActiveSheet.LANGUAGES
-                    }
-                    PlayerSetting.SLEEP_TIMER -> onSetSleepTimer?.invoke(sleepTimerMode.next())
-                    PlayerSetting.SUB_DELAY -> {
-                        onCycleSetting(PlayerSetting.SUB_DELAY)
-                        onSubDelayChanged?.invoke(0.0)
-                    }
-                    else -> onCycleSetting(row.setting)
-                }
-                bumpHud()
-            }
-        }
-    }
+    fun activateSettingsRow(row: SettingsSheetRow?) = activateSettingsRowAction(
+        row = row,
+        engineRowIdx = settingsSheetRows.indexOf(SettingsSheetRow.QuickFixEngine),
+        sheetState = settingsSheetState,
+        hasOtherSources = availableSources.size > 1,
+        noOtherVersionsToast = hudStrings.toastNoOtherVersions,
+        chapterFocusIdx = currentChapterIdx,
+        sleepTimerMode = sleepTimerMode,
+        nowMs = SystemClock.uptimeMillis(),
+        ops = SettingsRowOps(
+            openAudioSheet = { openTrackSheet(ActiveSheet.AUDIO) },
+            openSourcesSheet = { openSourcesSheet() },
+            showToast = { seekToast = it; seekToastNonce++ },
+            openSheet = { sheet, idx -> sheetFocusIndex = idx; activeSheet = sheet },
+            bumpHud = { bumpHud() },
+            cycleSetting = onCycleSetting,
+            setSleepTimer = onSetSleepTimer,
+            subDelayChanged = onSubDelayChanged
+        )
+    )
 
     fun visiblePills(): List<HudPill> = buildList {
         add(HudPill.PLAY)
@@ -2205,8 +2141,8 @@ fun MinimalGlassOverlay(
                         val remainingSec = (state.durationSec - displayPos).coerceAtLeast(0.0)
                         Text(
                             text = if (state.durationSec > 0) {
-                                formatTimeLeftLine(remainingSec, state.playbackSpeed, LocalTime.now(), use24h, timeLeftHmTemplate, timeLeftMTemplate)
-                            } else timeLeftUnknown,
+                                formatTimeLeftLine(remainingSec, state.playbackSpeed, LocalTime.now(), use24h, hudStrings.timeLeftHmTemplate, hudStrings.timeLeftMTemplate)
+                            } else hudStrings.timeLeftUnknown,
                             color = Color.White.copy(alpha = 0.78f),
                             style = TextStyle(
                                 fontSize = HubType.Body,
@@ -2321,7 +2257,7 @@ fun MinimalGlassOverlay(
                     ) {
                         GlassControlPill(
                             icon = if (state.isPaused) Icons.Rounded.PlayArrow else Icons.Rounded.Pause,
-                            label = if (state.isPaused) labelPlay else labelPause,
+                            label = if (state.isPaused) hudStrings.labelPlay else hudStrings.labelPause,
                             accent = accent,
                             focused = !focusOnTimeline && activeSheet == ActiveSheet.NONE && focusedPill == HudPill.PLAY,
                             onClick = { onTogglePlayPause(); bumpHud() }
@@ -2347,20 +2283,20 @@ fun MinimalGlassOverlay(
                                 }
                             )
                         }
-                        val subtitleChoice = hudSubtitleChoice(state.subtitleTracks.firstOrNull { it.selected }, labelSubtitlesOff)
+                        val subtitleChoice = hudSubtitleChoice(state.subtitleTracks.firstOrNull { it.selected }, hudStrings.labelSubtitlesOff)
                         GlassControlPill(
                             icon = Icons.Rounded.Subtitles,
                             label = subtitleChoice,
-                            contentDescription = String.format(cdSubtitlesTemplate, subtitleChoice),
+                            contentDescription = String.format(hudStrings.cdSubtitlesTemplate, subtitleChoice),
                             accent = accent,
                             focused = !focusOnTimeline && activeSheet == ActiveSheet.NONE && focusedPill == HudPill.SUBTITLES,
                             onClick = { openTrackSheet(ActiveSheet.SUBTITLES) }
                         )
-                        val soundChoice = hudAudioChoice(state.audioTracks.firstOrNull { it.selected }, labelSound)
+                        val soundChoice = hudAudioChoice(state.audioTracks.firstOrNull { it.selected }, hudStrings.labelSound)
                         GlassControlPill(
                             icon = Icons.Rounded.GraphicEq,
                             label = soundChoice,
-                            contentDescription = String.format(cdSoundTemplate, soundChoice),
+                            contentDescription = String.format(hudStrings.cdSoundTemplate, soundChoice),
                             accent = accent,
                             focused = !focusOnTimeline && activeSheet == ActiveSheet.NONE && focusedPill == HudPill.AUDIO,
                             onClick = { openTrackSheet(ActiveSheet.AUDIO) }
@@ -2368,7 +2304,7 @@ fun MinimalGlassOverlay(
                         if (availableSources.size > 1) {
                             GlassControlPill(
                                 icon = Icons.Rounded.SwapHoriz,
-                                label = labelOtherVersions,
+                                label = hudStrings.labelOtherVersions,
                                 accent = accent,
                                 focused = !focusOnTimeline && activeSheet == ActiveSheet.NONE && focusedPill == HudPill.SOURCES,
                                 onClick = { openSourcesSheet() }
@@ -2392,7 +2328,7 @@ fun MinimalGlassOverlay(
                         }
                         GlassControlPill(
                             icon = Icons.Rounded.Tune,
-                            label = labelSettings,
+                            label = hudStrings.labelSettings,
                             accent = accent,
                             focused = !focusOnTimeline && activeSheet == ActiveSheet.NONE && focusedPill == HudPill.SETTINGS,
                             onClick = { sheetFocusIndex = SettingsFocusPolicy.PLAYER_SHEET_HEADER_INDEX; activeSheet = ActiveSheet.SETTINGS; bumpHud() }
@@ -2766,10 +2702,10 @@ fun MinimalGlassOverlay(
             onSeekAbsolute = { seekAbsoluteWithTracking(it) },
             castMembers = castMembers,
             settingsRows = settingsSheetRows,
-            settingsMoreExpanded = settingsMoreExpanded,
-            // Display only: the LaunchedEffect above clears the arm when the window ends.
-            engineConfirmArmed = engineConfirmAtMs > 0L &&
-                engineConfirmIdx == settingsSheetRows.indexOf(SettingsSheetRow.QuickFixEngine),
+            settingsMoreExpanded = settingsSheetState.moreExpanded,
+            engineConfirmArmed = settingsSheetState.isEngineArmedForDisplay(
+                settingsSheetRows.indexOf(SettingsSheetRow.QuickFixEngine)
+            ),
             onActivateSettingsRow = { idx ->
                 sheetFocusIndex = idx
                 activateSettingsRow(settingsSheetRows.getOrNull(idx))

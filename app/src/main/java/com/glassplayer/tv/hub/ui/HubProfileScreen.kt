@@ -11,6 +11,7 @@ import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -93,8 +94,17 @@ fun HubProfileScreen(
     val firstProfileFocus = remember { FocusRequester() }
     val addProfileFocus = remember { FocusRequester() }
 
-    LaunchedEffect(Unit) {
+    val profileRowState = rememberLazyListState()
+    // Root cause: a lazy item off-screen is not composed, so its FocusRequester is unattached and requestFocus fails.
+    // Scroll the active profile into the composed window first.
+    suspend fun focusInitialProfile() {
+        val idx = profiles.indexOfFirst { it.id == initialFocusProfileId }
+        if (idx >= 0) runCatching { profileRowState.scrollToItem(idx) }
         runCatching { firstProfileFocus.requestFocus() }
+    }
+
+    LaunchedEffect(Unit) {
+        focusInitialProfile()
     }
 
     var hadPinModal by remember { mutableStateOf(false) }
@@ -103,7 +113,7 @@ fun HubProfileScreen(
             hadPinModal = true
         } else if (hadPinModal) {
             hadPinModal = false
-            runCatching { firstProfileFocus.requestFocus() }
+            focusInitialProfile()
         }
     }
 
@@ -161,7 +171,7 @@ fun HubProfileScreen(
                 .then(if (isCompact) Modifier.verticalScroll(rememberScrollState()) else Modifier)
                 .padding(
                     horizontal = if (isCompact) 16.dp else 56.dp,
-                    vertical = if (isCompact) 24.dp else 44.dp
+                    vertical = if (isCompact) 24.dp else 28.dp
                 ),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.Center
@@ -188,17 +198,18 @@ fun HubProfileScreen(
                 fontSize = if (isCompact) 13.sp else 14.sp,
                 lineHeight = 20.sp,
                 textAlign = TextAlign.Center,
-                modifier = Modifier.widthIn(max = 560.dp)
+                modifier = Modifier.widthIn(max = if (isCompact) 560.dp else 820.dp)
             )
 
-            Spacer(modifier = Modifier.height(if (isCompact) 28.dp else 40.dp))
+            Spacer(modifier = Modifier.height(if (isCompact) 28.dp else 16.dp))
 
             LazyRow(
+                state = profileRowState,
                 horizontalArrangement = Arrangement.spacedBy(if (isCompact) 14.dp else 22.dp, Alignment.CenterHorizontally),
                 verticalAlignment = Alignment.CenterVertically,
                 contentPadding = PaddingValues(
                     horizontal = if (isCompact) 8.dp else 24.dp,
-                    vertical = 12.dp
+                    vertical = if (isCompact) 12.dp else 8.dp
                 )
             ) {
                 items(
@@ -235,7 +246,7 @@ fun HubProfileScreen(
                 }
             }
 
-            Spacer(modifier = Modifier.height(if (isCompact) 28.dp else 38.dp))
+            Spacer(modifier = Modifier.height(if (isCompact) 28.dp else 18.dp))
 
             HubGlassPill(
                 label = "Continue as ${activeProfile.name}",
@@ -333,8 +344,8 @@ private fun ProfileAvatarTile(
             )
         }
     }
-    val cardWidth = if (isCompact) 156.dp else 208.dp
-    val avatarSize = if (isCompact) 96.dp else 136.dp
+    val cardWidth = if (isCompact) 156.dp else 184.dp
+    val avatarSize = if (isCompact) 96.dp else 120.dp
 
     Column(
         modifier = modifier
@@ -363,7 +374,7 @@ private fun ProfileAvatarTile(
                 if (state.isFocused) onFocused()
             }
             .clickable(onClick = onClick)
-            .padding(horizontal = if (isCompact) 12.dp else 16.dp, vertical = if (isCompact) 16.dp else 20.dp),
+            .padding(horizontal = if (isCompact) 12.dp else 16.dp, vertical = if (isCompact) 16.dp else 14.dp),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
         Box(
@@ -485,8 +496,8 @@ private fun AddProfileTile(
             Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.28f), Color.White.copy(alpha = 0.07f)))
         }
     }
-    val cardWidth = if (isCompact) 156.dp else 208.dp
-    val avatarSize = if (isCompact) 96.dp else 136.dp
+    val cardWidth = if (isCompact) 156.dp else 184.dp
+    val avatarSize = if (isCompact) 96.dp else 120.dp
 
     Column(
         modifier = modifier
@@ -515,7 +526,7 @@ private fun AddProfileTile(
                 if (state.isFocused) onFocused()
             }
             .clickable(onClick = onClick)
-            .padding(horizontal = if (isCompact) 12.dp else 16.dp, vertical = if (isCompact) 16.dp else 20.dp),
+            .padding(horizontal = if (isCompact) 12.dp else 16.dp, vertical = if (isCompact) 16.dp else 14.dp),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
         Box(

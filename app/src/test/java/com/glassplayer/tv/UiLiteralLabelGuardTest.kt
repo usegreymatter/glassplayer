@@ -23,7 +23,8 @@ class UiLiteralLabelGuardTest {
         "java/com/glassplayer/tv/hub/ui/HubSettingsScreen.kt" to 26,
         "java/com/glassplayer/tv/hub/ui/HubSettingsPlaybackPane.kt" to 10,
         "java/com/glassplayer/tv/hub/ui/SettingsPlaybackParts.kt" to 0,
-        "java/com/glassplayer/tv/hub/ui/SpatialCinemaStageHome.kt" to 1
+        "java/com/glassplayer/tv/hub/ui/SpatialCinemaStageHome.kt" to 1,
+        "java/com/glassplayer/tv/hub/ui/SpatialHeroInfo.kt" to 0
     )
 
     private fun readAppSource(relativePath: String): String {

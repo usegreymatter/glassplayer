@@ -8,6 +8,8 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
@@ -290,7 +292,7 @@ fun HubSettingsScreen(
                 onTestOpenAiKey = onTestOpenAiKey
             )
 
-            else -> PlaybackAppPane(
+            else -> key(selectedCategory) { PlaybackAppPane(
                 part = selectedCategory.part ?: PlaybackPart.PICTURE_SOUND,
                 creds = creds,
                 currentAppVersion = currentAppVersion,
@@ -320,7 +322,7 @@ fun HubSettingsScreen(
                 onSelectRegion = onSelectRegion,
                 onCheckForUpdate = onCheckForUpdate,
                 onInstallUpdate = onInstallUpdate
-            )
+            ) }
         }
     }
 
@@ -510,8 +512,16 @@ fun HubSettingsScreen(
                             .background(sidebarGlassFill)
                             .border(1.dp, glassContainerBorder, sidebarShape)
                             .padding(14.dp),
-                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
+                        // Category list scrolls (focus brings the focused item into view); footer stays pinned.
+                        Column(
+                            modifier = Modifier
+                                .weight(1f)
+                                .fillMaxWidth()
+                                .verticalScroll(rememberScrollState()),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
                         SettingsCategory.entries.forEach { category ->
                             key(category.name) {
                                 SidebarCategoryItem(
@@ -537,8 +547,7 @@ fun HubSettingsScreen(
                                 )
                             }
                         }
-
-                        Spacer(modifier = Modifier.weight(1f))
+                        }
 
                         Row(
                             modifier = Modifier

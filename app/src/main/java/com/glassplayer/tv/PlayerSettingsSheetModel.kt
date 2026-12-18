@@ -98,26 +98,9 @@ internal fun playerSettingValue(
     sleepTimerMode: SleepTimerMode,
     sleepTimerRemainingMs: Long?
 ): Pair<String, Boolean> = when (setting) {
-    PlayerSetting.NIGHT_MODE -> {
-        val dialogueBoostActive = state.supportedSettings.contains(PlayerSetting.DIALOGUE_BOOST) && !state.audioPassthrough
-        val label = when {
-            !state.nightMode -> "Off"
-            dialogueBoostActive -> "On · Dialogue Boost + Dim Subs"
-            else -> "On · Dim Subs"
-        }
-        label to state.nightMode
-    }
-    PlayerSetting.SLEEP_TIMER -> {
-        val label = when (sleepTimerMode) {
-            SleepTimerMode.OFF -> "Off"
-            SleepTimerMode.END_OF_EPISODE -> "End of Episode"
-            else -> {
-                val remMs = sleepTimerRemainingMs ?: sleepTimerMode.durationMs ?: 0L
-                "${((remMs + 59_999L) / 60_000L).coerceAtLeast(1L)} min"
-            }
-        }
-        label to (sleepTimerMode != SleepTimerMode.OFF)
-    }
+    // Night mode and sleep timer rows are rendered from string resources in PlayerSettingsSheetD1; they never reach here.
+    PlayerSetting.NIGHT_MODE -> "" to state.nightMode
+    PlayerSetting.SLEEP_TIMER -> "" to (sleepTimerMode != SleepTimerMode.OFF)
     PlayerSetting.ENGINE -> engineLabel(state.engineName) to false
     PlayerSetting.LANGUAGE_FILTER -> formatLanguageFilter(state.preferredLanguages) to false
     PlayerSetting.SUB_SIZE -> state.subSize to false
