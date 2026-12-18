@@ -144,5 +144,11 @@
     <string name="home_row_family_films">Family films</string>
     <string name="home_row_animation">Animation</string>
     <string name="home_row_kids_tv">Kids TV</string>
+    <string name="home_row_genre_action">Action</string>
+    <string name="home_row_genre_scifi">Sci-Fi</string>
+    <string name="home_row_genre_comedy">Comedy</string>
+    <string name="home_row_genre_thriller">Thriller</string>
+    <string name="home_row_genre_horror">Horror</string>
+    <string name="home_row_genre_drama">Drama</string>
     <string name="home_row_explore">Explore</string>
 </resources>

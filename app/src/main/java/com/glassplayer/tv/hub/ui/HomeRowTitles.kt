@@ -41,6 +41,12 @@ internal fun homeRowTitle(row: HomeRow, kids: Boolean): String = when (row.kind)
         "genre_10751" -> stringResource(R.string.home_row_family_films)
         "genre_16" -> stringResource(R.string.home_row_animation)
         "kidstv_10762" -> stringResource(R.string.home_row_kids_tv)
+        "genre_28" -> stringResource(R.string.home_row_genre_action)
+        "genre_878" -> stringResource(R.string.home_row_genre_scifi)
+        "genre_35" -> stringResource(R.string.home_row_genre_comedy)
+        "genre_53" -> stringResource(R.string.home_row_genre_thriller)
+        "genre_27" -> stringResource(R.string.home_row_genre_horror)
+        "genre_18" -> stringResource(R.string.home_row_genre_drama)
         else -> row.label.orEmpty()
     }
 }

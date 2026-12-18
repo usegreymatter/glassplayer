@@ -11,6 +11,11 @@ import com.glassplayer.tv.hub.home.DeckInput
 import com.glassplayer.tv.hub.home.HomeInputs
 import com.glassplayer.tv.hub.home.HomeRowBuilder
 import com.glassplayer.tv.hub.home.ARABIC_PICKS_DECK
+import com.glassplayer.tv.hub.home.BYW_DECK_PREFIX
+import com.glassplayer.tv.hub.home.NEXT_IN_SERIES_PREFIX
+import com.glassplayer.tv.hub.home.NEXT_IN_SERIES_SEED_PREFIX
+import com.glassplayer.tv.hub.policy.ViewerGate
+import kotlinx.coroutines.flow.update
 import com.glassplayer.tv.hub.home.newEpisodeMetas
 import com.glassplayer.tv.hub.home.parseTitleKey
 import com.glassplayer.tv.hub.home.seedRecsFromDecks
@@ -18,7 +23,6 @@ import com.glassplayer.tv.hub.home.titleKey
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
@@ -114,17 +118,54 @@ internal fun HubViewModel.collectHomeStateWithRows(): State<HubHomeUiState> {
 internal fun homeDeckKeysToPreload(inputs: HomeInputs): List<String> =
     if (inputs.profile.isKids) inputs.kidsDecks.map { it.deckKey } else inputs.genreDecks.map { it.deckKey }
 
-/** Fetches the decks the builder needs, one at a time (loadSpatialDeck keeps a single in-flight job). */
+/** The one "may this viewer see this title" check for home/grid code paths (adults: always true). */
+internal fun MediaItemMeta.allowedFor(profile: UserProfile): Boolean = ViewerGate.isAllowed(this, profile)
+
+/** Decks that have no next page (single fetch, derived, or per-seed): their poster grid must never try to load more. */
+internal fun homeDeckPaginates(deckKey: String): Boolean =
+    deckKey != ARABIC_PICKS_DECK && listOf("pick_up_again", "new_episodes", "continue_watching", "my_library", BYW_DECK_PREFIX,
+        NEXT_IN_SERIES_PREFIX, NEXT_IN_SERIES_SEED_PREFIX).none { deckKey.startsWith(it) }
+
+/**
+ * The viewer changed (Kids toggle, active profile deleted): same reset a profile switch does. Bumps the generation so
+ * in-flight loads are dropped, cancels profile-scoped jobs (incl. the deck preload), and clears deck caches, hero,
+ * taste DNA and new-episode badges. [clearWatched]: also forget the previous viewer's finished-title keys.
+ */
+internal fun HubViewModel.resetViewerState(clearWatched: Boolean) {
+    profileGeneration.incrementAndGet()
+    cancelProfileScopedJobs()
+    providerPicksCache.clear()
+    lastTasteDnaProfileId = null
+    _tasteDnaTitle.value = null
+    _tasteDnaItems.value = emptyList()
+    _newEpisodeBadges.value = emptyMap()
+    if (clearWatched) _watchedKeys.value = emptySet()
+    _homeState.update { it.resetForViewer() }
+}
+
+/** Makes [active] the active profile; when that is a different profile than before, resets everything viewer-scoped. */
+internal fun HubViewModel.adoptActiveProfile(active: UserProfile) {
+    val changed = _activeProfile.value.id != active.id
+    _activeProfile.value = active
+    if (changed) resetViewerState(clearWatched = true)
+}
+
+/**
+ * Fetches the decks the builder needs, one at a time. The whole preload (extras included) is ONE job in
+ * [HubViewModel.preloadJob]: a second refreshHome, a profile change or close() cancels it. It waits for each deck's
+ * own load job, so a failed or cancelled deck moves on at once instead of stalling the loop.
+ */
 internal fun HubViewModel.preloadHomeDecks(gen: Long) {
-    loadHomeExtras(gen)
-    scope.launch {
+    preloadJob?.cancel()
+    preloadJob = scope.launch {
+        launch { loadHomeExtras(gen) }
         val inputs = buildHomeInputs(_homeState.value, _watchlist.value, _watchedKeys.value, _hiddenKeys.value, _activeProfile.value)
         // "for_you" first: its per-seed recommendations feed the Because-you-watched rows (no extra calls).
         for (key in listOf("for_you") + homeDeckKeysToPreload(inputs)) {
             if (profileGeneration.get() != gen) return@launch
             if (!_homeState.value.spatialDeckItems[key].isNullOrEmpty()) continue
             loadSpatialDeck(key)
-            withTimeoutOrNull(10_000L) { _homeState.first { it.spatialDeckItems.containsKey(key) } }
+            withTimeoutOrNull(10_000L) { spatialDeckJob?.join() }
         }
     }
 }

@@ -22,11 +22,16 @@ var kidsTvCertificationCap: String? = null
  * One page of kid-safe titles. [mediaType] is "movie", "tv" or "all" (movie + tv interleaved).
  * [genres] is a TMDB `with_genres` expression ("10751", "10762|10751"); null = no genre restriction.
  */
-suspend fun TmdbClient.kidsDiscover(mediaType: String, page: Int = 1, genres: String? = null): List<MediaItemMeta> {
+suspend fun TmdbClient.kidsDiscover(
+    mediaType: String,
+    page: Int = 1,
+    genres: String? = null,
+    originalLanguage: String? = null
+): List<MediaItemMeta> {
     if (!hasApiKey()) return emptyList()
     if (mediaType.equals("all", ignoreCase = true)) {
-        val movies = kidsDiscover("movie", page, genres)
-        val shows = kidsDiscover("tv", page, genres)
+        val movies = kidsDiscover("movie", page, genres, originalLanguage)
+        val shows = kidsDiscover("tv", page, genres, originalLanguage)
         return buildList {
             for (i in 0 until maxOf(movies.size, shows.size)) {
                 movies.getOrNull(i)?.let { add(it) }
@@ -44,6 +49,7 @@ suspend fun TmdbClient.kidsDiscover(mediaType: String, page: Int = 1, genres: St
         "page" to page.coerceAtLeast(1).toString()
     )
     (genres ?: KIDS_TV_GENRES.takeIf { isTv })?.let { params["with_genres"] = it } // kids TV is never unfiltered
+    originalLanguage?.takeIf { it.isNotBlank() }?.let { params["with_original_language"] = it }
     if (isTv) {
         params["first_air_date.lte"] = today.toString()
         kidsTvCertificationCap?.let {

@@ -353,7 +353,7 @@ class HubViewModel(context: Context) {
     internal var lastNewEpisodeCheckAtMs: Long = 0L
     internal var lastNewEpisodeCheckKey: String = ""
     private val shownSurpriseIds = LinkedHashSet<Int>()
-    private val providerPicksCache = LinkedHashMap<String, List<MediaItemMeta>>()
+    internal val providerPicksCache = LinkedHashMap<String, List<MediaItemMeta>>()
     internal var activePlayerChapters: List<MediaChapter> = emptyList()
     internal var activePlayerSrtPath: String? = null
     internal var lastVoiceMovieContext: ActiveMovieContext? = null
@@ -728,7 +728,7 @@ class HubViewModel(context: Context) {
         return verifyPinLimited(profileId, attempt)
     }
 
-    private fun cancelProfileScopedJobs() {
+    internal fun cancelProfileScopedJobs() {
         homeRefreshJob?.cancel()
         traktSyncJob?.cancel()
         continueWatchingRefreshJob?.cancel()
@@ -813,8 +813,7 @@ class HubViewModel(context: Context) {
         _profiles.value = profileStore.getProfiles()
         if (_activeProfile.value.id == updated.id) {
             _activeProfile.value = updated
-            providerPicksCache.clear()
-            _homeState.update { it.resetForViewer() }
+            resetViewerState(clearWatched = false) // gen bump + jobs + taste DNA + deck/hero reset, like a profile switch
             refreshHome()
         }
         showToast(if (updated.isKids) "${updated.name}: Kids Mode ON" else "${updated.name}: Kids Mode OFF")
@@ -868,7 +867,7 @@ class HubViewModel(context: Context) {
         warmedSubtitleCache.clear()
         clearNextEpisodePrefetchCaches()
         _profiles.value = profileStore.getProfiles()
-        _activeProfile.value = active
+        adoptActiveProfile(active) // resets viewer-scoped state when the active profile changed
         launchAuthenticated = ProfilePinPolicy.initialLaunchAuthenticated(active.hasPin)
         if (ProfilePinPolicy.mustRelockAfterActiveChange(active.hasPin, launchAuthenticated)) {
             // Deletion auto-activated a PIN-protected profile nobody unlocked: re-show the picker and
@@ -1188,15 +1187,15 @@ class HubViewModel(context: Context) {
                 val base = state.copy(continueWatching = cw, credentials = creds)
                 if (cached != null && (cached.movies.isNotEmpty() || cached.shows.isNotEmpty())) {
                     val cMovies = cached.movies.filter {
-                        !isMetaHidden(it, hidden) && TmdbClient.isReleasedYet(null, year = it.year)
+                        !isMetaHidden(it, hidden) && TmdbClient.isReleasedYet(null, year = it.year) && it.allowedFor(_activeProfile.value)
                     }
                     val cShows = cached.shows.filter {
-                        !isMetaHidden(it, hidden) && TmdbClient.isReleasedYet(null, year = it.year)
+                        !isMetaHidden(it, hidden) && TmdbClient.isReleasedYet(null, year = it.year) && it.allowedFor(_activeProfile.value)
                     }
                     base.copy(
                         trendingMovies = cMovies,
                         trendingShows = cShows,
-                        heroMeta = base.heroMeta ?: cMovies.firstOrNull() ?: cShows.firstOrNull(),
+                        heroMeta = base.heroMeta?.takeIf { it.allowedFor(_activeProfile.value) } ?: cMovies.firstOrNull() ?: cShows.firstOrNull(),
                         isOfflineCache = true
                     )
                 } else base
@@ -1246,7 +1245,7 @@ class HubViewModel(context: Context) {
                     state.copy(
                         trendingMovies = movies,
                         trendingShows = shows,
-                        heroMeta = state.heroMeta ?: movies.firstOrNull() ?: shows.firstOrNull(),
+                        heroMeta = state.heroMeta?.takeIf { it.allowedFor(_activeProfile.value) } ?: movies.firstOrNull() ?: shows.firstOrNull(),
                         isLoadingHome = false,
                         isOfflineCache = false,
                         hasNetworkError = false,
@@ -1858,6 +1857,7 @@ class HubViewModel(context: Context) {
         val deckKey = current.deckKey
         val provider = current.providerFilter?.takeIf { it != StreamingProvider.ALL }
         if (deckKey == null && provider == null) return
+        if (deckKey != null && !homeDeckPaginates(deckKey)) return updateCurrentPosterGrid { it.copy(hasMore = false) }
         val nextPage = current.page + 1
         if (nextPage > 500) {
             updateCurrentPosterGrid { it.copy(hasMore = false) }
@@ -1887,17 +1887,10 @@ class HubViewModel(context: Context) {
                         page = nextPage,
                         kidsMode = isKids
                     )
-                    deckKey != null && deckKey.startsWith("genre_") -> {
-                        val genreId = deckKey.removePrefix("genre_").toIntOrNull()
-                        if (genreId != null) {
-                            tmdbClient.discoverByGenre(
-                                mediaType = "movie",
-                                genreId = genreId,
-                                page = nextPage,
-                                kidsMode = isKids
-                            )
-                        } else emptyList()
-                    }
+                    deckKey != null && deckKey.startsWith("genre_") ->
+                        deckKey.removePrefix("genre_").toIntOrNull()?.let { tmdbClient.homeGenreDeck(it, nextPage, isKids) } ?: emptyList()
+                    deckKey != null && deckKey.startsWith("kidstv_") && isKids ->
+                        tmdbClient.kidsDiscover("tv", nextPage, deckKey.removePrefix("kidstv_"))
                     provider != null -> fetchProviderPage(
                         provider = provider,
                         mediaType = current.providerMediaType,
@@ -1906,7 +1899,7 @@ class HubViewModel(context: Context) {
                         kidsMode = isKids
                     )
                     else -> emptyList()
-                }.filterNot { isMetaHidden(it, _hiddenKeys.value) }
+                }.filterNot { isMetaHidden(it, _hiddenKeys.value) }.filter { it.allowedFor(_activeProfile.value) }
                 updateCurrentPosterGrid { grid ->
                     if (grid.routeKey != current.routeKey) return@updateCurrentPosterGrid grid
                     val merged = (grid.items + more).distinctBy { "${it.mediaType}_${it.tmdbId}" }

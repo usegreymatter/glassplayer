@@ -47,6 +47,17 @@ class ViewerGateTest {
     }
 
     @Test
+    fun strictMode_kidsNeedAKnownAllowedRating_adultsUnchanged() {
+        assertFalse(ViewerGate.isAllowedStrict(item(null, "Animation"), kid))
+        assertFalse(ViewerGate.isAllowedStrict(item("NR", "Family"), kid))
+        assertFalse(ViewerGate.isAllowedStrict(item("R", "Animation"), kid))
+        assertFalse(ViewerGate.isAllowedStrict(item("PG", "Horror"), kid))
+        assertTrue(ViewerGate.isAllowedStrict(item("PG", "Animation"), kid))
+        assertTrue(ViewerGate.isAllowedStrict(item("TV-Y7", "Kids", type = "tv"), kid))
+        assertTrue(ViewerGate.isAllowedStrict(item(null, "Action"), adult))
+    }
+
+    @Test
     fun adultsSeeEverything() {
         assertTrue(isAllowedForViewer(item("R", "Horror"), adult))
         assertTrue(isAllowedForViewer(item("TV-MA", "Thriller", type = "tv"), adult))

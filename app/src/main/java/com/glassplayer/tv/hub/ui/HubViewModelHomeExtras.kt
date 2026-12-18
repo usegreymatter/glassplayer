@@ -2,6 +2,7 @@ package com.glassplayer.tv.hub.ui
 
 import com.glassplayer.tv.hub.data.MediaItemMeta
 import com.glassplayer.tv.hub.data.arabicDiscover
+import com.glassplayer.tv.hub.data.kidsDiscover
 import com.glassplayer.tv.hub.data.nextInSeriesAfter
 import com.glassplayer.tv.hub.home.ARABIC_PICKS_DECK
 import com.glassplayer.tv.hub.home.BYW_DECK_PREFIX
@@ -11,7 +12,6 @@ import com.glassplayer.tv.hub.home.parseTitleKey
 import com.glassplayer.tv.hub.home.titleKey
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.update
-import kotlinx.coroutines.launch
 
 /** Newly finished collection films examined per home load (each costs one cached details + one cached collection call). */
 internal const val NEXT_IN_SERIES_MAX_PER_LOAD = 3
@@ -29,33 +29,32 @@ internal fun HubViewModel.publishSeedRecs(gen: Long, seed: MediaItemMeta, recs: 
 }
 
 /**
- * Lazy, background: Arabic picks (adults only) and next-in-series candidates for newly finished collection films.
+ * Lazy, background (runs inside the preload job, see preloadHomeDecks): Arabic picks and next-in-series candidates
+ * for newly finished collection films. Kids get Arabic picks only through the rating-capped kids discover.
  * A key present in the deck map (even with an empty list) means "already looked up" - nothing is re-fetched.
  */
-internal fun HubViewModel.loadHomeExtras(gen: Long) {
-    scope.launch {
-        val kids = _activeProfile.value.isKids
-        try {
-            if (!kids && !_homeState.value.spatialDeckItems.containsKey(ARABIC_PICKS_DECK)) {
-                val picks = tmdbClient.arabicDiscover(1).filterNot { isMetaHidden(it, _hiddenKeys.value) }
-                publishHomeDeck(gen, ARABIC_PICKS_DECK, picks)
-            }
-            val watched = _watchedKeys.value
-            val pending = watched.mapNotNull { k -> parseTitleKey(k)?.takeIf { it.first == "movie" }?.second }
-                .distinct()
-                .filter { !_homeState.value.spatialDeckItems.containsKey(NEXT_IN_SERIES_PREFIX + titleKey("movie", it)) }
-                .takeLast(NEXT_IN_SERIES_MAX_PER_LOAD)
-            for (id in pending) {
-                if (profileGeneration.get() != gen) return@launch
-                val key = titleKey("movie", id)
-                val found = tmdbClient.nextInSeriesAfter(id, watched)
-                found?.finished?.let { publishHomeDeck(gen, NEXT_IN_SERIES_SEED_PREFIX + key, listOf(it)) }
-                publishHomeDeck(gen, NEXT_IN_SERIES_PREFIX + key, listOfNotNull(found?.next))
-            }
-        } catch (ce: CancellationException) {
-            throw ce
-        } catch (_: Throwable) {
-            // Best effort: rows simply stay absent.
+internal suspend fun HubViewModel.loadHomeExtras(gen: Long) {
+    val kids = _activeProfile.value.isKids
+    try {
+        if (!_homeState.value.spatialDeckItems.containsKey(ARABIC_PICKS_DECK)) {
+            val raw = if (kids) tmdbClient.kidsDiscover("all", 1, originalLanguage = "ar") else tmdbClient.arabicDiscover(1)
+            publishHomeDeck(gen, ARABIC_PICKS_DECK, raw.filterNot { isMetaHidden(it, _hiddenKeys.value) })
         }
+        val watched = _watchedKeys.value
+        val pending = watched.mapNotNull { k -> parseTitleKey(k)?.takeIf { it.first == "movie" }?.second }
+            .distinct()
+            .filter { !_homeState.value.spatialDeckItems.containsKey(NEXT_IN_SERIES_PREFIX + titleKey("movie", it)) }
+            .takeLast(NEXT_IN_SERIES_MAX_PER_LOAD)
+        for (id in pending) {
+            if (profileGeneration.get() != gen) return
+            val key = titleKey("movie", id)
+            val found = tmdbClient.nextInSeriesAfter(id, watched)
+            found?.finished?.let { publishHomeDeck(gen, NEXT_IN_SERIES_SEED_PREFIX + key, listOf(it)) }
+            publishHomeDeck(gen, NEXT_IN_SERIES_PREFIX + key, listOfNotNull(found?.next))
+        }
+    } catch (ce: CancellationException) {
+        throw ce
+    } catch (_: Throwable) {
+        // Best effort: rows simply stay absent.
     }
 }

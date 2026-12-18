@@ -41,7 +41,8 @@ class UiLiteralLabelGuardTest {
         "java/com/glassplayer/tv/hub/ui/GlassHubNavHost.kt",
         "java/com/glassplayer/tv/hub/ui/ProfileInitialFocus.kt",
         "java/com/glassplayer/tv/hub/ui/SettingsEntry.kt",
-        "java/com/glassplayer/tv/hub/ui/HubLongPressHint.kt"
+        "java/com/glassplayer/tv/hub/ui/HubLongPressHint.kt",
+        "java/com/glassplayer/tv/hub/ui/HomeRowTitles.kt"
     )
 
     // Counts of ALL guarded forms (text/title/subtitle/contentDescription, Capitalised label, Text("..."), Toast). May only shrink.

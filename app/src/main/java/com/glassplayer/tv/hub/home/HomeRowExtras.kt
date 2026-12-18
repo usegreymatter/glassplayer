@@ -68,8 +68,13 @@ fun newEpisodeMetas(
 /**
  * Next unwatched film of a collection. [parts] in any order (sorted by release here); returns the first unwatched
  * part that has at least one watched part before it, or null (nothing finished yet, or all finished).
+ * Unreleased parts (no release date, or a date after [todayIso]) are never surfaced, for any profile.
  */
-fun nextInCollection(parts: List<MediaItemMeta>, watchedKeys: Set<String>): MediaItemMeta? {
+fun nextInCollection(
+    parts: List<MediaItemMeta>,
+    watchedKeys: Set<String>,
+    todayIso: String = java.time.LocalDate.now().toString()
+): MediaItemMeta? {
     fun watched(p: MediaItemMeta): Boolean {
         val k = titleKey(p.mediaType, p.tmdbId)
         return k in watchedKeys || k.replace(':', '_') in watchedKeys
@@ -80,5 +85,6 @@ fun nextInCollection(parts: List<MediaItemMeta>, watchedKeys: Set<String>): Medi
     )
     val lastWatched = ordered.indexOfLast(::watched)
     if (lastWatched < 0) return null
-    return ordered.drop(lastWatched + 1).firstOrNull { !watched(it) }
+    fun released(p: MediaItemMeta) = p.releaseDate?.trim()?.takeIf { it.isNotEmpty() }?.let { it.take(10) <= todayIso } == true
+    return ordered.drop(lastWatched + 1).firstOrNull { !watched(it) && released(it) }
 }

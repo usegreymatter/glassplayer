@@ -9,7 +9,8 @@ import com.glassplayer.tv.hub.home.nextInCollection
 
 /**
  * One page of Arabic-original titles: /discover movie + tv with `with_original_language=ar`, interleaved.
- * Never called for Kids viewers (the row is also gated by ViewerGate in the builder).
+ * Never called for Kids viewers (they use kidsDiscover(originalLanguage = "ar"): rating cap + exclusions; the row is
+ * also gated by ViewerGate in the builder).
  */
 suspend fun TmdbClient.arabicDiscover(page: Int = 1): List<MediaItemMeta> {
     if (!hasApiKey()) return emptyList()
@@ -45,6 +46,6 @@ data class NextInSeries(val finished: MediaItemMeta?, val next: MediaItemMeta)
 suspend fun TmdbClient.nextInSeriesAfter(movieId: Int, watchedKeys: Set<String>): NextInSeries? {
     val collectionId = runCatching { movieDetails(movieId).collectionId }.getOrNull() ?: return null
     val info = getCollection(collectionId) ?: return null
-    val next = nextInCollection(info.parts, watchedKeys) ?: return null
+    val next = nextInCollection(info.parts, watchedKeys, todayProvider().toString()) ?: return null
     return NextInSeries(info.parts.firstOrNull { it.tmdbId == movieId && it.isMovie }, next)
 }

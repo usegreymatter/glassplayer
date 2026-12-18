@@ -84,6 +84,31 @@ class HomeRowBuilderTest {
         assertEquals(2, adultRows.row(HomeRowKind.CONTINUE_WATCHING)!!.size)
     }
 
+    @Test
+    fun kids_recommendationRows_needAKnownAllowedRating_adultsUnchanged() {
+        val unratedAnimation = movie(1, null, "Animation")
+        val stamped = movie(2, "PG", "Animation")
+        val recs = listOf(SeedRecs("movie:9", "Seed", listOf(unratedAnimation, stamped)))
+        val kidRows = HomeRowBuilder.build(
+            HomeInputs(profile = kid, becauseYouWatched = recs, newEpisodes = listOf(show(20, null, "Animation"), show(21, "TV-Y7", "Animation"))), now
+        )
+        assertEquals(listOf("movie:2"), kidRows.row(HomeRowKind.BECAUSE_YOU_WATCHED)!!.keys())
+        assertEquals(listOf("tv:21"), kidRows.row(HomeRowKind.NEW_EPISODES)!!.keys())
+        val adultRows = HomeRowBuilder.build(HomeInputs(profile = adult, becauseYouWatched = recs), now)
+        assertEquals(listOf("movie:1", "movie:2"), adultRows.row(HomeRowKind.BECAUSE_YOU_WATCHED)!!.keys())
+    }
+
+    @Test
+    fun posterlessWatchlistItems_areDroppedFromMyList() {
+        val rows = HomeRowBuilder.build(
+            HomeInputs(profile = adult, watchlist = listOf(
+                WatchlistItem(tmdbId = 1, mediaType = "movie", title = "M1"),
+                WatchlistItem(tmdbId = 2, mediaType = "movie", title = "M2", posterPath = "/p.jpg")
+            )), now
+        )
+        assertEquals(listOf("movie:2"), rows.row(HomeRowKind.MY_LIST)!!.keys())
+    }
+
     // (b) dedupe / caps / order ------------------------------------------------------------------------------------
 
     @Test
@@ -114,7 +139,7 @@ class HomeRowBuilderTest {
                 becauseYouWatched = listOf(
                     SeedRecs("a", "A", many(100, 5)), SeedRecs("b", "B", many(200, 5)), SeedRecs("c", "C", many(300, 5))
                 ),
-                watchlist = listOf(WatchlistItem(2, "movie", "M2")),
+                watchlist = listOf(WatchlistItem(tmdbId = 2, mediaType = "movie", title = "M2", posterPath = "/p.jpg")),
                 arabicPicks = many(400, 3),
                 trendingMovies = many(500, 30),
                 trendingShows = (600 until 630).map { show(it) },
@@ -170,7 +195,7 @@ class HomeRowBuilderTest {
         val rows = HomeRowBuilder.build(
             HomeInputs(
                 profile = adult,
-                watchlist = listOf(WatchlistItem(1, "movie", "M1")),
+                watchlist = listOf(WatchlistItem(tmdbId = 1, mediaType = "movie", title = "M1", posterPath = "/p.jpg")),
                 trendingMovies = listOf(movie(1), movie(2)),
                 arabicPicks = listOf(movie(1), movie(5)),
                 becauseYouWatched = listOf(SeedRecs("s", "S", listOf(movie(1), movie(6)))),

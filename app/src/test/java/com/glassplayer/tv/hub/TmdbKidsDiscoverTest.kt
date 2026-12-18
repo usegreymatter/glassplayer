@@ -106,6 +106,18 @@ class TmdbKidsDiscoverTest {
     }
 
     @Test
+    fun kidsArabicPicks_areCappedAndExcludedLikeEveryKidsDiscover_neverRawDiscover() = runBlocking {
+        val items = tmdb.kidsDiscover("all", 1, originalLanguage = "ar")
+        assertEquals(listOf("movie", "tv"), items.map { it.mediaType })
+        val movie = seen.single { it.startsWith("/discover/movie") }
+        assertTrue(movie, movie.contains("with_original_language=ar") && movie.contains("without_genres=") &&
+            Regex("certification\\.lte=PG(&|$)").containsMatchIn(movie))
+        val tv = seen.single { it.startsWith("/discover/tv") }
+        assertTrue(tv, tv.contains("with_original_language=ar") && tv.contains("with_genres=10762%7C10751") && tv.contains("without_genres="))
+        assertEquals(KIDS_CAP_CERTIFICATION, items.first { it.mediaType == "movie" }.certification)
+    }
+
+    @Test
     fun kidsDiscoverAll_interleavesMovieAndTv() = runBlocking {
         val items = tmdb.kidsDiscover("all")
         assertEquals(listOf("movie", "tv"), items.map { it.mediaType })

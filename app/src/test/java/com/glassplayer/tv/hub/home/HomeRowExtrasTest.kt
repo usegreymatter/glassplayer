@@ -81,6 +81,21 @@ class HomeRowExtrasTest {
     }
 
     @Test
+    fun derivedAndSinglePageDecks_neverPaginate_realDecksDo() {
+        listOf("arabic_picks", "pick_up_again", "new_episodes", "byw_movie:1", "byw_next_movie:1", "nextcol_movie:1")
+            .forEach { assertFalse(it, com.glassplayer.tv.hub.ui.homeDeckPaginates(it)) }
+        listOf("trending_movies", "trending_shows", "for_you", "genre_28", "kidstv_10762")
+            .forEach { assertTrue(it, com.glassplayer.tv.hub.ui.homeDeckPaginates(it)) }
+    }
+
+    @Test
+    fun nextInCollection_skipsUnreleasedAndUndatedParts() {
+        val parts = listOf(movie(1, date = "1999-01-01"), movie(2, date = "2999-01-01"), movie(3, date = null), movie(4, date = "2005-01-01"))
+        assertEquals(4, nextInCollection(parts, setOf("movie:1"), todayIso = "2026-12-18")?.tmdbId)
+        assertNull(nextInCollection(parts.filter { it.tmdbId != 4 }, setOf("movie:1"), todayIso = "2026-12-18"))
+    }
+
+    @Test
     fun nextInCollection_nothingFinishedOrAllFinished_isNull() {
         val parts = listOf(movie(1, date = "1999-01-01"), movie(2, date = "2002-01-01"))
         assertNull(nextInCollection(parts, emptySet()))

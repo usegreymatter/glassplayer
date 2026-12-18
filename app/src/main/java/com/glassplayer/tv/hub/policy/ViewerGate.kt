@@ -33,6 +33,19 @@ object ViewerGate {
         if (rating in UNRATED_MARKERS) return genres.any { it in KIDS_FRIENDLY_GENRES }
         return rating in KIDS_ALLOWED_RATINGS
     }
+
+    /**
+     * Strict mode for recommendation-derived rows (Because you watched, Next in series, New episodes): recommendations
+     * are not rating-filtered by the server, so Kids need a KNOWN allowed rating (a real one, or the cap stamped by the
+     * PG-capped kids discover). Unrated Animation / Family is NOT enough here. Adults: always allowed.
+     */
+    fun isAllowedStrict(item: MediaItemMeta, profile: UserProfile): Boolean =
+        !profile.isKids || isAllowedForKidsStrict(item)
+
+    fun isAllowedForKidsStrict(item: MediaItemMeta): Boolean {
+        val rating = item.certification?.trim()?.uppercase().orEmpty()
+        return rating !in UNRATED_MARKERS && isAllowedForKids(item)
+    }
 }
 
 /** Free-function form requested by the home/search/voice call sites: `isAllowedForViewer(item, profile)`. */

@@ -83,9 +83,10 @@ object HomeRowBuilder {
         fun hidden(k: String) = k in inputs.hiddenKeys || k.replace(':', '_') in inputs.hiddenKeys
         fun entryAllowed(mediaType: String, id: Int) =
             !kids || inputs.knownMeta[titleKey(mediaType, id)]?.let(ViewerGate::isAllowedForKids) == true
-        fun discovery(items: List<MediaItemMeta>) = items.filter {
+        // strict = recommendation-derived rows: Kids need a KNOWN allowed rating (unrated Animation/Family is not enough).
+        fun discovery(items: List<MediaItemMeta>, strict: Boolean = false) = items.filter {
             val k = titleKey(it.mediaType, it.tmdbId)
-            ViewerGate.isAllowed(it, profile) && !watched(k) && !hidden(k)
+            (if (strict) ViewerGate.isAllowedStrict(it, profile) else ViewerGate.isAllowed(it, profile)) && !watched(k) && !hidden(k)
         }
 
         val (stale, fresh) = inputs.continueWatching
@@ -96,15 +97,15 @@ object HomeRowBuilder {
         candidates += HomeRow(HomeRowKind.CONTINUE_WATCHING, "continue_watching", entries = fresh)
         candidates += HomeRow(
             HomeRowKind.NEW_EPISODES, "new_episodes",
-            metas = inputs.newEpisodes.filter { ViewerGate.isAllowed(it, profile) && !hidden(titleKey(it.mediaType, it.tmdbId)) }
+            metas = inputs.newEpisodes.filter { ViewerGate.isAllowedStrict(it, profile) && !hidden(titleKey(it.mediaType, it.tmdbId)) }
         )
         candidates += HomeRow(HomeRowKind.PICK_UP_AGAIN, "pick_up_again", metas = stale.map { it.toMeta() })
         inputs.becauseYouWatched.forEach {
-            candidates += HomeRow(HomeRowKind.BECAUSE_YOU_WATCHED, "byw_${it.seedKey}", it.seedTitle, metas = discovery(it.items))
+            candidates += HomeRow(HomeRowKind.BECAUSE_YOU_WATCHED, "byw_${it.seedKey}", it.seedTitle, metas = discovery(it.items, strict = true))
         }
         candidates += HomeRow(
             HomeRowKind.MY_LIST, "my_library",
-            watchlist = inputs.watchlist.filter { entryAllowed(it.mediaType, it.tmdbId) }
+            watchlist = inputs.watchlist.filter { !it.posterPath.isNullOrBlank() && entryAllowed(it.mediaType, it.tmdbId) }
         )
         if (kids) {
             inputs.kidsDecks.forEach { candidates += it.toRow(::discovery) }
