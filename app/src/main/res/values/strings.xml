@@ -1,3 +1,54 @@
 <resources>
     <string name="app_name">GlassPlayer</string>
+
+    <!-- Player HUD (D1) -->
+    <string name="hud_title_unknown">Now playing</string>
+    <string name="hud_time_left_hm">%1$d h %2$d m left · ends %3$s</string>
+    <string name="hud_time_left_m">%1$d m left · ends %2$s</string>
+    <string name="hud_time_left_unknown">--:--</string>
+    <string name="hud_pill_play">Play</string>
+    <string name="hud_pill_pause">Pause</string>
+    <string name="hud_pill_subtitles_off">Off</string>
+    <string name="hud_pill_sound">Sound</string>
+    <string name="hud_pill_other_versions">Other versions</string>
+    <string name="hud_pill_settings">Settings</string>
+    <string name="hud_cd_subtitles">Subtitles: %1$s</string>
+    <string name="hud_cd_sound">Sound: %1$s</string>
+    <string name="hud_fact_surround">Surround</string>
+    <string name="hud_sleep_end_of_episode">🌙 End of episode</string>
+    <string name="hud_sleep_minutes">🌙 %1$d m</string>
+
+    <!-- Player settings sheet (D1) -->
+    <string name="sheet_title">Settings</string>
+    <string name="sheet_close">Close</string>
+    <string name="sheet_group_something_wrong">Something wrong?</string>
+    <string name="sheet_group_comfort">Comfort</string>
+    <string name="sheet_sound_title">Sound doesn\'t match the picture</string>
+    <string name="sheet_sound_helper">Nudge the voices earlier or later</string>
+    <string name="sheet_sound_value_later">Voices %1$d ms later</string>
+    <string name="sheet_sound_value_earlier">Voices %1$d ms earlier</string>
+    <string name="sheet_picture_title">Picture is black or jerky</string>
+    <string name="sheet_picture_helper">Restarts from the same spot in safe mode</string>
+    <string name="sheet_picture_confirm">Press OK again to restart in %1$s mode</string>
+    <string name="sheet_mode_fast">Fast</string>
+    <string name="sheet_mode_compatibility">Compatibility</string>
+    <string name="sheet_version_title">Try another version</string>
+    <string name="sheet_version_helper_some">%1$d more ready · keeps your place</string>
+    <string name="sheet_version_helper_none">No other versions for this stream</string>
+    <string name="sheet_version_toast_none">No other versions for this stream</string>
+    <string name="sheet_night_title">Quiet sound at night</string>
+    <string name="sheet_night_helper">Lifts voices and dims subtitles</string>
+    <string name="sheet_sleep_title">Turn off automatically</string>
+    <string name="sheet_sleep_helper">Stops playing after a set time</string>
+    <string name="sheet_sleep_end_of_episode">End of episode</string>
+    <string name="sheet_sleep_minutes">%1$d min</string>
+    <string name="sheet_value_on">On</string>
+    <string name="sheet_value_off">Off</string>
+    <string name="sheet_more_title">More options</string>
+    <string name="sheet_more_helper">Chapters, cast, speed, subtitle style</string>
+    <string name="sheet_chapters_title">Chapters</string>
+    <string name="sheet_chapters_helper">Jump to any scene</string>
+    <string name="sheet_chapters_helper_auto">Find scenes automatically</string>
+    <string name="sheet_cast_title">Cast &amp; info</string>
+    <string name="sheet_cast_helper">Who is in this film</string>
 </resources>

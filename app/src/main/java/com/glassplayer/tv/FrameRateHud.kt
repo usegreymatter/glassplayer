@@ -7,7 +7,7 @@ import com.glassplayer.tv.hub.data.trimmedHz
  * Plain-words HUD line for the frame-rate decision, with the evidence behind it:
  *  - display runs the content rate:  "23.976 · TV 23.976 Hz"
  *  - kept steady by the evidence guard: "TV 60 Hz (HDR10+ — kept steady)", "TV 60 Hz (colour unknown — kept steady)",
- *    unproven PQ on an HDR10+ display: "TV 60 Hz (HDR: set Match frame rate On once)"
+ *    unproven PQ on an HDR10+ display: "TV 60 Hz (HDR — kept steady)" (no instruction text on screen; D1)
  *  - Auto switched because the display is proven: "24 · TV 24 Hz" (no "(manual)")
  *  - matching off: "TV 60 Hz (match off)"; the owner's per-title On/Off choice appends " (manual)"
  * Without a [decision] (engine has not decided yet / MPV) it falls back to [formatFrameRateBadge]. Blank when content fps is unknown.
@@ -27,9 +27,6 @@ private fun frameRateHudBase(contentFps: Float, displayHz: Float, decision: Fram
     return when {
         decision.policy == FrameRatePolicy.OFF -> "$tv (match off)"
         decision.policy == FrameRatePolicy.ALWAYS -> "$content · $tv (switch requested)"
-        decision.hdrBlocked && !decision.tagged && decision.learningEnabled &&
-            decision.evidence == ContentHdrEvidence.PQ_NO_HDR10PLUS_EVIDENCE_POSSIBLE ->
-            "$tv (HDR: set Match frame rate On once)"
         decision.hdrBlocked -> "$tv (${hdrReason(decision)} — kept steady)"
         else -> "$tv (kept steady)"
     }

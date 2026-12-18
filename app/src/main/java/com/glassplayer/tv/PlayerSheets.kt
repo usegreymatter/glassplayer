@@ -28,14 +28,10 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.AutoFixHigh
 import androidx.compose.material.icons.rounded.Check
-import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.GraphicEq
-import androidx.compose.material.icons.rounded.HighQuality
 import androidx.compose.material.icons.rounded.Person
-import androidx.compose.material.icons.rounded.SwapHoriz
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
@@ -50,7 +46,6 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
@@ -94,6 +89,8 @@ internal sealed interface SettingsSheetRow {
     data object QuickFixAudioDelay : SettingsSheetRow
     data object Chapters : SettingsSheetRow
     data object Cast : SettingsSheetRow
+    /** Expands/collapses the rarely-used rows in place; never mutates a setting. */
+    data object MoreOptions : SettingsSheetRow
     data class Setting(val setting: PlayerSetting) : SettingsSheetRow
 }
 
@@ -297,6 +294,10 @@ internal fun BoxScope.PlayerActiveSheetHost(
     // Cast sheet
     castMembers: List<XRayCastMember>,
     // Settings & Languages sheets
+    settingsRows: List<SettingsSheetRow>,
+    settingsMoreExpanded: Boolean,
+    engineConfirmArmed: Boolean,
+    onActivateSettingsRow: (Int) -> Unit,
     sleepTimerMode: SleepTimerMode,
     sleepTimerRemainingMs: Long?,
     onSetSleepTimer: ((SleepTimerMode) -> Unit)?,
@@ -447,24 +448,18 @@ internal fun BoxScope.PlayerActiveSheetHost(
                     onBumpHud = onBumpHud,
                     onCloseSheet = closeSheetAction
                 )
-                ActiveSheet.SETTINGS -> PlayerSettingsSheetContent(
+                ActiveSheet.SETTINGS -> PlayerSettingsSheetD1(
                     state = state,
-                    accent = accent,
-                    sheetFocusIndex = sheetFocusIndex,
-                    availableSourcesCount = availableSources.size,
-                    hasChapters = resolvedChapters.isNotEmpty() || onGenerateAiChapters != null,
+                    rows = settingsRows,
+                    focusIndex = sheetFocusIndex,
+                    engineConfirmArmed = engineConfirmArmed,
+                    otherVersionsCount = (availableSources.size - 1).coerceAtLeast(0),
                     chapterCount = resolvedChapters.size,
-                    currentChapterIdx = currentChapterIdx,
                     castCount = castMembers.size,
                     sleepTimerMode = sleepTimerMode,
                     sleepTimerRemainingMs = sleepTimerRemainingMs,
-                    onSetSheetFocusIndex = onSetSheetFocusIndex,
-                    onSetActiveSheet = onSetActiveSheet,
-                    onSetSleepTimer = onSetSleepTimer,
-                    onCycleSetting = onCycleSetting,
-                    onSubDelayChanged = onSubDelayChanged,
-                    onShowToast = onShowToast,
-                    onBumpHud = onBumpHud,
+                    moreExpanded = settingsMoreExpanded,
+                    onActivate = onActivateSettingsRow,
                     onCloseSheet = closeSheetAction
                 )
                 ActiveSheet.LANGUAGES -> LanguageFilterSheetContent(
@@ -1507,260 +1502,6 @@ private fun CastSheetContent(
 }
 
 @Composable
-private fun PlayerSettingsSheetContent(
-    state: PlayerUiState,
-    accent: Color,
-    sheetFocusIndex: Int,
-    availableSourcesCount: Int,
-    hasChapters: Boolean,
-    chapterCount: Int,
-    currentChapterIdx: Int,
-    castCount: Int,
-    sleepTimerMode: SleepTimerMode,
-    sleepTimerRemainingMs: Long?,
-    onSetSheetFocusIndex: (Int) -> Unit,
-    onSetActiveSheet: (ActiveSheet) -> Unit,
-    onSetSleepTimer: ((SleepTimerMode) -> Unit)?,
-    onCycleSetting: (PlayerSetting) -> Unit,
-    onSubDelayChanged: ((Double) -> Unit)?,
-    onShowToast: (String) -> Unit,
-    onBumpHud: () -> Unit,
-    onCloseSheet: (() -> Unit)? = null
-) {
-    // Focus index 0 is the non-mutating Quick Fix header (sheet opens here); rows follow (see SettingsFocusPolicy).
-    val headerIdx = SettingsFocusPolicy.PLAYER_SHEET_HEADER_INDEX
-    val quickFixEngineIdx = headerIdx + 1
-    val quickFixVersionIdx = headerIdx + 2
-    val quickFixAudioIdx = headerIdx + 3
-    val quickFixCount = 3
-    val firstShortcutIdx = headerIdx + 1 + quickFixCount
-    val chaptersRowIdx = if (hasChapters) firstShortcutIdx else -1
-    val castRowIdx = if (castCount > 0) firstShortcutIdx + (if (hasChapters) 1 else 0) else -1
-    val shortcutsCount = (if (hasChapters) 1 else 0) + (if (castCount > 0) 1 else 0)
-    // Lazy item layout: 0 = Quick Fix header (focusable, no action), 1..3 = one item per Quick Fix row, then
-    // chapters/cast, the "ALL SETTINGS" header, and the settings rows. Every focus index maps to its own item
-    // so the focus-driven scroll always reveals the focused row (even on short 640x360dp viewports).
-    val listFocusIndex = SettingsFocusPolicy.listItemIndex(sheetFocusIndex, quickFixCount, shortcutsCount)
-    Column {
-        GlassSheetHeader(
-            title = "Player Settings",
-            subtitle = "Quick playback fixes, chapters, cast & comfort controls",
-            onClose = onCloseSheet
-        )
-        Spacer(modifier = Modifier.height(14.dp))
-        GlassSheetList(
-            focusIndex = listFocusIndex
-        ) {
-            item(key = "settings-quick-fix-header") {
-                // No outer card: rows sit directly on the sheet surface (no box inside a box).
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .background(
-                            if (sheetFocusIndex == headerIdx) Color.White.copy(alpha = 0.10f) else Color.Transparent,
-                            RoundedCornerShape(10.dp)
-                        )
-                        .padding(horizontal = 4.dp, vertical = 4.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.AutoFixHigh,
-                        contentDescription = null,
-                        tint = accent,
-                        modifier = Modifier.size(16.dp)
-                    )
-                    Column {
-                        Text(
-                            text = "Quick Fix",
-                            color = Color.White,
-                            fontSize = 13.sp,
-                            fontWeight = FontWeight.SemiBold
-                        )
-                        Text(
-                            text = "If video or audio has issues, fix it in 1 click",
-                            color = Color.White.copy(alpha = 0.65f),
-                            fontSize = 11.sp
-                        )
-                    }
-                }
-            }
-            item(key = "settings-quick-fix-engine") {
-                QuickFixActionRow(
-                    icon = Icons.Rounded.SwapHoriz,
-                    title = "Switch Video Mode",
-                    subtitle = "Fix black screen or stuttering · ${engineLabel(state.engineName)}",
-                    accent = accent,
-                    focused = sheetFocusIndex == quickFixEngineIdx,
-                    onClick = {
-                        onSetSheetFocusIndex(quickFixEngineIdx)
-                        onCycleSetting(PlayerSetting.ENGINE)
-                        onBumpHud()
-                    }
-                )
-            }
-            item(key = "settings-quick-fix-version") {
-                QuickFixActionRow(
-                    icon = Icons.Rounded.HighQuality,
-                    title = "Try Another Version",
-                    subtitle = "Switch to a faster or sharper stream",
-                    accent = accent,
-                    focused = sheetFocusIndex == quickFixVersionIdx,
-                    onClick = {
-                        onSetSheetFocusIndex(quickFixVersionIdx)
-                        if (availableSourcesCount > 1) {
-                            onSetSheetFocusIndex(0)
-                            onSetActiveSheet(ActiveSheet.SOURCES)
-                        } else {
-                            onShowToast("No alternate versions available for this stream")
-                        }
-                        onBumpHud()
-                    }
-                )
-            }
-            item(key = "settings-quick-fix-audio") {
-                QuickFixActionRow(
-                    icon = Icons.Rounded.GraphicEq,
-                    title = "Fix Audio Delay",
-                    subtitle = "Line up voices with lips",
-                    accent = accent,
-                    focused = sheetFocusIndex == quickFixAudioIdx,
-                    onClick = {
-                        onSetSheetFocusIndex(0)
-                        onSetActiveSheet(ActiveSheet.AUDIO)
-                        onBumpHud()
-                    }
-                )
-            }
-            if (hasChapters) {
-                item(key = "settings-chapters") {
-                    val chapterSubtitle = if (chapterCount > 0) {
-                        "$chapterCount chapter${if (chapterCount == 1) "" else "s"} · Jump to any scene"
-                    } else {
-                        "Auto-detect key scenes with AI"
-                    }
-                    GlassSheetRow(
-                        title = "Chapters",
-                        subtitle = chapterSubtitle,
-                        badges = if (chapterCount > 0) listOf("$chapterCount") else listOf("AI"),
-                        selected = false,
-                        focused = sheetFocusIndex == chaptersRowIdx,
-                        onClick = {
-                            onSetSheetFocusIndex(currentChapterIdx.coerceAtLeast(0))
-                            onSetActiveSheet(ActiveSheet.CHAPTERS)
-                            onBumpHud()
-                        }
-                    )
-                }
-            }
-            if (castCount > 0) {
-                item(key = "settings-cast") {
-                    GlassSheetRow(
-                        title = "Cast & Info",
-                        subtitle = "$castCount actor${if (castCount == 1) "" else "s"} in this title",
-                        badges = listOf("X-RAY"),
-                        selected = false,
-                        focused = sheetFocusIndex == castRowIdx,
-                        onClick = {
-                            onSetSheetFocusIndex(0)
-                            onSetActiveSheet(ActiveSheet.CAST)
-                            onBumpHud()
-                        }
-                    )
-                }
-            }
-            item(key = "settings-all-header") {
-                Text(
-                    text = "ALL SETTINGS",
-                    color = Color.White.copy(alpha = 0.50f),
-                    fontSize = 11.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    letterSpacing = 1.1.sp,
-                    modifier = Modifier.padding(top = 6.dp, start = 4.dp)
-                )
-            }
-            itemsIndexed(
-                items = state.supportedSettings,
-                key = { _, setting -> "setting-${setting.name}" }
-            ) { idx, setting ->
-                val rowIdx = firstShortcutIdx + shortcutsCount + idx
-                val (value, on) = when (setting) {
-                    PlayerSetting.NIGHT_MODE -> {
-                        val dialogueBoostActive = state.supportedSettings.contains(PlayerSetting.DIALOGUE_BOOST) &&
-                            !state.audioPassthrough
-                        val nightLabel = when {
-                            !state.nightMode -> "Off"
-                            dialogueBoostActive -> "On · Dialogue Boost + Dim Subs"
-                            else -> "On · Dim Subs"
-                        }
-                        nightLabel to state.nightMode
-                    }
-                    PlayerSetting.SLEEP_TIMER -> {
-                        val label = when (sleepTimerMode) {
-                            SleepTimerMode.OFF -> "Off"
-                            SleepTimerMode.END_OF_EPISODE -> "End of Episode"
-                            else -> {
-                                val remMs = sleepTimerRemainingMs ?: sleepTimerMode.durationMs ?: 0L
-                                val mins = ((remMs + 59_999L) / 60_000L).coerceAtLeast(1L)
-                                "${mins} min"
-                            }
-                        }
-                        label to (sleepTimerMode != SleepTimerMode.OFF)
-                    }
-                    PlayerSetting.ENGINE -> engineLabel(state.engineName) to false
-                    PlayerSetting.LANGUAGE_FILTER -> formatLanguageFilter(state.preferredLanguages) to false
-                    PlayerSetting.SUB_SIZE -> state.subSize to false
-                    PlayerSetting.SUB_BRIGHTNESS -> state.subBrightness to false
-                    PlayerSetting.SUB_DELAY -> String.format(Locale.US, "%+.1fs", state.subDelaySec) to false
-                    PlayerSetting.SPEED -> "${state.playbackSpeed}x" to false
-                    PlayerSetting.ASPECT -> state.aspectMode to false
-                    PlayerSetting.FRAME_RATE_OVERRIDE -> state.frameRateOverride.label to false
-                    PlayerSetting.HWDEC -> state.hwdecMode to false
-                    PlayerSetting.AUDIO_PASSTHROUGH ->
-                        (if (state.passthroughMode == com.glassplayer.tv.hub.data.PassthroughMode.AUTO) {
-                            if (state.audioPassthrough) "Auto (Bitstream)" else "Auto (PCM)"
-                        } else state.passthroughMode.label) to state.audioPassthrough
-                    PlayerSetting.AUTO_SKIP_INTRO ->
-                        (if (state.autoSkipIntro) "On (Automatic)" else "Off (Show Button)") to state.autoSkipIntro
-                    PlayerSetting.DIALOGUE_BOOST -> when {
-                        // Only explicit ON blocks the DSP; AUTO drops to PCM when Dialogue Boost is enabled.
-                        state.passthroughMode == com.glassplayer.tv.hub.data.PassthroughMode.ON &&
-                            state.audioPassthrough -> "Off (Passthrough On)" to false
-                        state.dialogueBoost -> "On" to true
-                        else -> "Off" to false
-                    }
-                    PlayerSetting.STATS -> (if (state.showStats) "On" else "Off") to state.showStats
-                }
-                GlassSheetRow(
-                    title = setting.label,
-                    subtitle = value,
-                    selected = on,
-                    focused = sheetFocusIndex == rowIdx,
-                    onClick = {
-                        onSetSheetFocusIndex(rowIdx)
-                        when (setting) {
-                            PlayerSetting.LANGUAGE_FILTER -> {
-                                onSetSheetFocusIndex(0)
-                                onSetActiveSheet(ActiveSheet.LANGUAGES)
-                            }
-                            PlayerSetting.SLEEP_TIMER -> {
-                                onSetSleepTimer?.invoke(sleepTimerMode.next())
-                            }
-                            PlayerSetting.SUB_DELAY -> {
-                                onCycleSetting(PlayerSetting.SUB_DELAY)
-                                onSubDelayChanged?.invoke(0.0)
-                            }
-                            else -> onCycleSetting(setting)
-                        }
-                        onBumpHud()
-                    }
-                )
-            }
-        }
-    }
-}
-
-@Composable
 private fun LanguageFilterSheetContent(
     state: PlayerUiState,
     sheetFocusIndex: Int,
@@ -1901,83 +1642,6 @@ private fun GlassSheetHeader(
                 overflow = TextOverflow.Ellipsis
             )
         }
-    }
-}
-
-@Composable
-private fun QuickFixActionRow(
-    icon: ImageVector,
-    title: String,
-    subtitle: String,
-    accent: Color,
-    focused: Boolean = false,
-    onClick: () -> Unit
-) {
-    val rowShape = RoundedCornerShape(14.dp)
-    val rowBorderModifier = if (focused) {
-        Modifier.border(1.5.dp, Color.White, rowShape)
-    } else {
-        Modifier.border(
-            width = 1.dp,
-            brush = Brush.verticalGradient(
-                listOf(Color.White.copy(alpha = 0.18f), Color.White.copy(alpha = 0.05f))
-            ),
-            shape = rowShape
-        )
-    }
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(rowShape)
-            .background(if (focused) Color(0x38FFFFFF) else Color(0x1CFFFFFF))
-            .then(rowBorderModifier)
-            .clickable(onClick = onClick)
-            .padding(horizontal = 12.dp, vertical = 10.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(10.dp)
-    ) {
-        Box(
-            modifier = Modifier
-                .size(30.dp)
-                .clip(RoundedCornerShape(9.dp))
-                .background(accent.copy(alpha = if (focused) 0.30f else 0.18f))
-                .border(
-                    width = 1.dp,
-                    color = if (focused) Color.White.copy(alpha = 0.55f) else accent.copy(alpha = 0.35f),
-                    shape = RoundedCornerShape(9.dp)
-                ),
-            contentAlignment = Alignment.Center
-        ) {
-            Icon(
-                imageVector = icon,
-                contentDescription = null,
-                tint = Color.White,
-                modifier = Modifier.size(16.dp)
-            )
-        }
-        Column(modifier = Modifier.weight(1f)) {
-            Text(
-                text = title,
-                color = Color.White,
-                fontSize = 13.sp,
-                fontWeight = FontWeight.SemiBold,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-            Text(
-                text = subtitle,
-                color = Color.White.copy(alpha = if (focused) 0.85f else 0.68f),
-                fontSize = 11.sp,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-        }
-        Icon(
-            imageVector = Icons.Rounded.ChevronRight,
-            contentDescription = null,
-            tint = Color.White.copy(alpha = if (focused) 0.95f else 0.55f),
-            modifier = Modifier.size(16.dp)
-        )
     }
 }
 

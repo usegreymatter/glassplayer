@@ -296,12 +296,27 @@ class V79VoiceMpvUnreleasedTest {
         )
 
         val playerSheets = readAppSource("java/com/glassplayer/tv/PlayerSheets.kt")
+        // D1 moved the quick fixes into the "Something wrong?" group of the new settings sheet.
+        val sheetModel = readAppSource("java/com/glassplayer/tv/PlayerSettingsSheetModel.kt")
+        val sheetD1 = readAppSource("java/com/glassplayer/tv/PlayerSettingsSheetD1.kt")
+        val strings = readAppSource("res/values/strings.xml")
         assertTrue(
-            "PlayerSheets must include the 1-click Quick Fix section",
-            playerSheets.contains("Quick Fix") &&
-                playerSheets.contains("Switch Video Mode") &&
-                playerSheets.contains("Try Another Version") &&
-                playerSheets.contains("Fix Audio Delay")
+            "Settings sheet must keep rows for audio delay, video-mode switch and another version",
+            sheetModel.contains("SettingsSheetRow.QuickFixAudioDelay") &&
+                sheetModel.contains("SettingsSheetRow.QuickFixEngine") &&
+                sheetModel.contains("SettingsSheetRow.QuickFixVersion") &&
+                sheetD1.contains("R.string.sheet_sound_title") &&
+                sheetD1.contains("R.string.sheet_picture_title") &&
+                sheetD1.contains("R.string.sheet_version_title") &&
+                strings.contains("name=\"sheet_sound_title\"") &&
+                strings.contains("name=\"sheet_picture_title\"") &&
+                strings.contains("name=\"sheet_version_title\"")
+        )
+        assertTrue(
+            "Video-mode switch must keep its confirm step",
+            sheetD1.contains("R.string.sheet_picture_confirm") &&
+                sheetD1.contains("engineConfirmArmed") &&
+                sheetModel.contains("isEngineConfirmArmed")
         )
 
         val hubSearch = readAppSource("java/com/glassplayer/tv/hub/ui/HubSearchScreen.kt")

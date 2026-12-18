@@ -65,7 +65,10 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.res.stringResource
 import com.glassplayer.tv.hub.data.TvProfile
+import com.glassplayer.tv.hub.ui.HubSafeArea
+import com.glassplayer.tv.hub.ui.HubType
 import com.glassplayer.tv.hub.ui.isDedicatedVoiceHardwareKeyCode
 import com.glassplayer.tv.hub.ui.isVoiceShortcutKeyCode
 import kotlinx.coroutines.Job
@@ -265,12 +268,43 @@ fun MinimalGlassOverlay(
         if (state.chapterPositions.isNotEmpty()) state.chapterPositions else resolvedChapters.map { it.timeSec }
     }
     val chaptersPillVisible = resolvedChapters.isNotEmpty() || onGenerateAiChapters != null
-    val settingsSheetRows = remember(chaptersPillVisible, castMembers.isNotEmpty(), state.supportedSettings) {
-        SettingsFocusPolicy.buildPlayerSheetRows(
+    var settingsMoreExpanded by remember { mutableStateOf(false) }
+    var engineConfirmIdx by remember { mutableIntStateOf(-1) }
+    var engineConfirmAtMs by remember { mutableLongStateOf(0L) }
+    val settingsSheetRows = remember(chaptersPillVisible, castMembers.isNotEmpty(), state.supportedSettings, settingsMoreExpanded) {
+        PlayerSettingsSheetModel.buildRows(
             hasChapters = chaptersPillVisible,
             hasCast = castMembers.isNotEmpty(),
-            settings = state.supportedSettings.toList()
+            settings = state.supportedSettings.toList(),
+            moreExpanded = settingsMoreExpanded
         )
+    }
+    val toastNoOtherVersions = stringResource(R.string.sheet_version_toast_none)
+    val timeLeftHmTemplate = stringResource(R.string.hud_time_left_hm)
+    val timeLeftMTemplate = stringResource(R.string.hud_time_left_m)
+    val timeLeftUnknown = stringResource(R.string.hud_time_left_unknown)
+    val labelPlay = stringResource(R.string.hud_pill_play)
+    val labelPause = stringResource(R.string.hud_pill_pause)
+    val labelSubtitlesOff = stringResource(R.string.hud_pill_subtitles_off)
+    val labelSound = stringResource(R.string.hud_pill_sound)
+    val labelOtherVersions = stringResource(R.string.hud_pill_other_versions)
+    val labelSettings = stringResource(R.string.hud_pill_settings)
+    val cdSubtitlesTemplate = stringResource(R.string.hud_cd_subtitles)
+    val cdSoundTemplate = stringResource(R.string.hud_cd_sound)
+    LaunchedEffect(activeSheet) {
+        // The "More options" expansion and an armed video-mode confirmation never outlive the sheet.
+        if (activeSheet == ActiveSheet.NONE) {
+            settingsMoreExpanded = false
+            engineConfirmIdx = -1
+            engineConfirmAtMs = 0L
+        }
+    }
+    LaunchedEffect(engineConfirmAtMs) {
+        if (engineConfirmAtMs > 0L) {
+            delay(PlayerSettingsSheetModel.ENGINE_CONFIRM_WINDOW_MS)
+            engineConfirmIdx = -1
+            engineConfirmAtMs = 0L
+        }
     }
 
     val hasOnlineSubSearch = onSearchOnlineSubtitles != null || onSearchOnlineSubtitlesForLang != null
@@ -1048,6 +1082,64 @@ fun MinimalGlassOverlay(
         }
     }
 
+    /** One OK/click handler for the D1 settings sheet rows; same existing actions as before, plus the video-mode confirm. */
+    fun activateSettingsRow(row: SettingsSheetRow?) {
+        when (row) {
+            SettingsSheetRow.Header, null -> Unit
+            SettingsSheetRow.QuickFixAudioDelay -> openTrackSheet(ActiveSheet.AUDIO)
+            SettingsSheetRow.QuickFixEngine -> {
+                val rowIdx = settingsSheetRows.indexOf(SettingsSheetRow.QuickFixEngine)
+                if (PlayerSettingsSheetModel.isEngineConfirmArmed(engineConfirmIdx, engineConfirmAtMs, SystemClock.uptimeMillis(), rowIdx)) {
+                    engineConfirmIdx = -1
+                    engineConfirmAtMs = 0L
+                    onCycleSetting(PlayerSetting.ENGINE)
+                } else {
+                    engineConfirmIdx = rowIdx
+                    engineConfirmAtMs = SystemClock.uptimeMillis()
+                }
+                bumpHud()
+            }
+            SettingsSheetRow.QuickFixVersion -> {
+                if (availableSources.size > 1) {
+                    openSourcesSheet()
+                } else {
+                    seekToast = toastNoOtherVersions
+                    seekToastNonce++
+                    bumpHud()
+                }
+            }
+            SettingsSheetRow.MoreOptions -> {
+                settingsMoreExpanded = !settingsMoreExpanded
+                bumpHud()
+            }
+            SettingsSheetRow.Chapters -> {
+                sheetFocusIndex = currentChapterIdx.coerceAtLeast(0)
+                activeSheet = ActiveSheet.CHAPTERS
+                bumpHud()
+            }
+            SettingsSheetRow.Cast -> {
+                sheetFocusIndex = 0
+                activeSheet = ActiveSheet.CAST
+                bumpHud()
+            }
+            is SettingsSheetRow.Setting -> {
+                when (row.setting) {
+                    PlayerSetting.LANGUAGE_FILTER -> {
+                        sheetFocusIndex = 0
+                        activeSheet = ActiveSheet.LANGUAGES
+                    }
+                    PlayerSetting.SLEEP_TIMER -> onSetSleepTimer?.invoke(sleepTimerMode.next())
+                    PlayerSetting.SUB_DELAY -> {
+                        onCycleSetting(PlayerSetting.SUB_DELAY)
+                        onSubDelayChanged?.invoke(0.0)
+                    }
+                    else -> onCycleSetting(row.setting)
+                }
+                bumpHud()
+            }
+        }
+    }
+
     fun visiblePills(): List<HudPill> = buildList {
         add(HudPill.PLAY)
         if (familySkipPillVisible) add(HudPill.FAMILY_SKIP)
@@ -1502,52 +1594,7 @@ fun MinimalGlassOverlay(
                                 true
                             }
                             activeSheet == ActiveSheet.SETTINGS -> {
-                                when (val row = settingsSheetRows.getOrNull(sheetFocusIndex)) {
-                                    SettingsSheetRow.Header -> Unit
-                                    SettingsSheetRow.QuickFixEngine -> {
-                                        onCycleSetting(PlayerSetting.ENGINE)
-                                        bumpHud()
-                                    }
-                                    SettingsSheetRow.QuickFixVersion -> {
-                                        if (availableSources.size > 1) {
-                                            openSourcesSheet()
-                                        } else {
-                                            seekToast = "No alternate versions available for this stream"
-                                            seekToastNonce++
-                                            bumpHud()
-                                        }
-                                    }
-                                    SettingsSheetRow.QuickFixAudioDelay -> {
-                                        openTrackSheet(ActiveSheet.AUDIO)
-                                    }
-                                    SettingsSheetRow.Chapters -> {
-                                        sheetFocusIndex = currentChapterIdx.coerceAtLeast(0)
-                                        activeSheet = ActiveSheet.CHAPTERS
-                                        bumpHud()
-                                    }
-                                    SettingsSheetRow.Cast -> {
-                                        sheetFocusIndex = 0
-                                        activeSheet = ActiveSheet.CAST
-                                        bumpHud()
-                                    }
-                                    is SettingsSheetRow.Setting -> {
-                                        when (row.setting) {
-                                            PlayerSetting.LANGUAGE_FILTER -> {
-                                                sheetFocusIndex = 0
-                                                activeSheet = ActiveSheet.LANGUAGES
-                                            }
-                                            PlayerSetting.SLEEP_TIMER -> {
-                                                onSetSleepTimer?.invoke(sleepTimerMode.next())
-                                            }
-                                            PlayerSetting.SUB_DELAY -> {
-                                                onCycleSetting(PlayerSetting.SUB_DELAY)
-                                                onSubDelayChanged?.invoke(0.0)
-                                            }
-                                            else -> onCycleSetting(row.setting)
-                                        }
-                                    }
-                                    null -> Unit
-                                }
+                                activateSettingsRow(settingsSheetRows.getOrNull(sheetFocusIndex))
                                 true
                             }
                             activeSheet == ActiveSheet.LANGUAGES -> {
@@ -2082,66 +2129,11 @@ fun MinimalGlassOverlay(
                 // Top shaped vignette (<=40% over 140 dp, nothing at frame centre)
                 Box(Modifier.fillMaxSize().pausedTopVignette())
 
-                // Top-left Title + Monochrome Badges
-                Column(
-                    modifier = Modifier
-                        .align(Alignment.TopStart)
-                        .padding(
-                            start = if (isCompactWidth) 16.dp else 52.dp,
-                            top = if (isCompactWidth) 16.dp else 40.dp,
-                            end = if (isCompactWidth) 96.dp else 240.dp
-                        )
-                ) {
-                    Text(
-                        text = state.title,
-                        color = Color.White,
-                        fontSize = if (isCompactWidth) 20.sp else 28.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                    Spacer(modifier = Modifier.height(if (isCompactWidth) 6.dp else 10.dp))
-                    val hudContext = LocalContext.current
-                    val fpsBadge = frameRateHudLine(state.videoFrameRate, TvProfile.current(hudContext).currentRefreshHz, state.frameRateDecision)
-                    val surroundBadge = when {
-                        state.audioBadge.contains("ATMOS", ignoreCase = true) -> "Dolby Atmos"
-                        state.audioBadge.contains("5.1") || state.audioBadge.contains("7.1") ||
-                            state.audioBadge.equals("TRUEHD", ignoreCase = true) ||
-                            state.audioBadge.equals("DD+", ignoreCase = true) ||
-                            state.audioBadge.equals("DTS", ignoreCase = true) -> "Surround"
-                        else -> ""
-                    }
-                    val speedBadge = if (abs(state.playbackSpeed - 1.0) > 0.01) "${state.playbackSpeed}x" else ""
-                    val sleepBadge = when (sleepTimerMode) {
-                        SleepTimerMode.OFF -> ""
-                        SleepTimerMode.END_OF_EPISODE -> "🌙 End of Ep"
-                        else -> {
-                            val remMs = sleepTimerRemainingMs ?: sleepTimerMode.durationMs ?: 0L
-                            val mins = ((remMs + 59_999L) / 60_000L).coerceAtLeast(1L)
-                            "🌙 ${mins}m"
-                        }
-                    }
-                    Row(
-                        modifier = Modifier.horizontalScroll(rememberScrollState()),
-                        horizontalArrangement = Arrangement.spacedBy(if (isCompactWidth) 6.dp else 8.dp)
-                    ) {
-                        listOf(
-                            state.resolutionBadge,
-                            state.hdrBadge,
-                            surroundBadge,
-                            fpsBadge,
-                            speedBadge,
-                            sleepBadge
-                        )
-                            .filter { it.isNotBlank() }
-                            .forEach { badge ->
-                                HudQualityLabel(text = badge)
-                            }
-                    }
-                }
+                // Title + year (start), short quality facts (end), inside the safe area
+                PlayerHudTop(state, isCompactWidth, sleepTimerMode, sleepTimerRemainingMs)
 
-                // Bottom-left radial + 120 dp bottom band (replaces the flat 250 dp band)
-                Box(Modifier.fillMaxSize().pausedBottomVignette())
+                // Single bottom scrim behind the timeline and pills
+                HudBottomScrim()
 
                 // Bottom Timeline + Glass Pills
                 Column(
@@ -2149,7 +2141,7 @@ fun MinimalGlassOverlay(
                         .align(Alignment.BottomCenter)
                         .fillMaxWidth()
                         .padding(
-                            horizontal = if (isCompactWidth) 16.dp else 52.dp,
+                            horizontal = if (isCompactWidth) 16.dp else HubSafeArea.Horizontal,
                             vertical = if (isCompactWidth) 20.dp else 38.dp
                         )
                 ) {
@@ -2205,7 +2197,7 @@ fun MinimalGlassOverlay(
                             text = formatTime(displayPos),
                             color = Color.White.copy(alpha = 0.92f),
                             style = TextStyle(
-                                fontSize = if (isCompactWidth) 12.sp else 14.sp,
+                                fontSize = HubType.Body,
                                 fontFamily = FontFamily.Monospace,
                                 fontFeatureSettings = "tnum"
                             )
@@ -2213,12 +2205,11 @@ fun MinimalGlassOverlay(
                         val remainingSec = (state.durationSec - displayPos).coerceAtLeast(0.0)
                         Text(
                             text = if (state.durationSec > 0) {
-                                "-${formatTime(remainingSec)} · Ends ${formatEndsAt(remainingSec / state.playbackSpeed.coerceAtLeast(0.1), use24h)}"
-                            } else "--:--",
-                            color = Color.White.copy(alpha = 0.72f),
+                                formatTimeLeftLine(remainingSec, state.playbackSpeed, LocalTime.now(), use24h, timeLeftHmTemplate, timeLeftMTemplate)
+                            } else timeLeftUnknown,
+                            color = Color.White.copy(alpha = 0.78f),
                             style = TextStyle(
-                                fontSize = if (isCompactWidth) 12.sp else 14.sp,
-                                fontFamily = FontFamily.Monospace,
+                                fontSize = HubType.Body,
                                 fontFeatureSettings = "tnum"
                             )
                         )
@@ -2322,13 +2313,15 @@ fun MinimalGlassOverlay(
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .horizontalScroll(pillRowScrollState),
+                            .horizontalScroll(pillRowScrollState)
+                            // Room for the scaled focus outline inside the scroll container's clip bounds.
+                            .padding(vertical = 4.dp, horizontal = 4.dp),
                         horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         GlassControlPill(
                             icon = if (state.isPaused) Icons.Rounded.PlayArrow else Icons.Rounded.Pause,
-                            label = if (state.isPaused) "Play" else "Pause",
+                            label = if (state.isPaused) labelPlay else labelPause,
                             accent = accent,
                             focused = !focusOnTimeline && activeSheet == ActiveSheet.NONE && focusedPill == HudPill.PLAY,
                             onClick = { onTogglePlayPause(); bumpHud() }
@@ -2354,16 +2347,20 @@ fun MinimalGlassOverlay(
                                 }
                             )
                         }
+                        val subtitleChoice = hudSubtitleChoice(state.subtitleTracks.firstOrNull { it.selected }, labelSubtitlesOff)
                         GlassControlPill(
                             icon = Icons.Rounded.Subtitles,
-                            label = "Subtitles",
+                            label = subtitleChoice,
+                            contentDescription = String.format(cdSubtitlesTemplate, subtitleChoice),
                             accent = accent,
                             focused = !focusOnTimeline && activeSheet == ActiveSheet.NONE && focusedPill == HudPill.SUBTITLES,
                             onClick = { openTrackSheet(ActiveSheet.SUBTITLES) }
                         )
+                        val soundChoice = hudAudioChoice(state.audioTracks.firstOrNull { it.selected }, labelSound)
                         GlassControlPill(
                             icon = Icons.Rounded.GraphicEq,
-                            label = "Audio",
+                            label = soundChoice,
+                            contentDescription = String.format(cdSoundTemplate, soundChoice),
                             accent = accent,
                             focused = !focusOnTimeline && activeSheet == ActiveSheet.NONE && focusedPill == HudPill.AUDIO,
                             onClick = { openTrackSheet(ActiveSheet.AUDIO) }
@@ -2371,7 +2368,7 @@ fun MinimalGlassOverlay(
                         if (availableSources.size > 1) {
                             GlassControlPill(
                                 icon = Icons.Rounded.SwapHoriz,
-                                label = "Versions",
+                                label = labelOtherVersions,
                                 accent = accent,
                                 focused = !focusOnTimeline && activeSheet == ActiveSheet.NONE && focusedPill == HudPill.SOURCES,
                                 onClick = { openSourcesSheet() }
@@ -2395,7 +2392,7 @@ fun MinimalGlassOverlay(
                         }
                         GlassControlPill(
                             icon = Icons.Rounded.Tune,
-                            label = "Settings",
+                            label = labelSettings,
                             accent = accent,
                             focused = !focusOnTimeline && activeSheet == ActiveSheet.NONE && focusedPill == HudPill.SETTINGS,
                             onClick = { sheetFocusIndex = SettingsFocusPolicy.PLAYER_SHEET_HEADER_INDEX; activeSheet = ActiveSheet.SETTINGS; bumpHud() }
@@ -2412,7 +2409,8 @@ fun MinimalGlassOverlay(
             exit = fadeOut(),
             modifier = Modifier
                 .align(Alignment.TopEnd)
-                .padding(top = 36.dp, end = 48.dp)
+                // Below the quality facts in the top-right corner, inside the safe area.
+                .padding(top = 72.dp, end = HubSafeArea.Horizontal)
         ) {
             Row(
                 modifier = Modifier
@@ -2767,6 +2765,15 @@ fun MinimalGlassOverlay(
             onGenerateAiChapters = onGenerateAiChapters,
             onSeekAbsolute = { seekAbsoluteWithTracking(it) },
             castMembers = castMembers,
+            settingsRows = settingsSheetRows,
+            settingsMoreExpanded = settingsMoreExpanded,
+            // Display only: the LaunchedEffect above clears the arm when the window ends.
+            engineConfirmArmed = engineConfirmAtMs > 0L &&
+                engineConfirmIdx == settingsSheetRows.indexOf(SettingsSheetRow.QuickFixEngine),
+            onActivateSettingsRow = { idx ->
+                sheetFocusIndex = idx
+                activateSettingsRow(settingsSheetRows.getOrNull(idx))
+            },
             sleepTimerMode = sleepTimerMode,
             sleepTimerRemainingMs = sleepTimerRemainingMs,
             onSetSleepTimer = onSetSleepTimer,
@@ -3026,58 +3033,6 @@ internal fun GlassBadge(text: String) {
             fontSize = 11.sp,
             fontWeight = FontWeight.SemiBold,
             letterSpacing = 0.8.sp
-        )
-    }
-}
-
-/** Quiet text-only HUD quality label (no fill, no border); soft shadow keeps it legible over video. */
-@Composable
-private fun HudQualityLabel(text: String) {
-    Text(
-        text = text,
-        color = Color.White.copy(alpha = 0.72f),
-        fontSize = 14.sp,
-        fontWeight = FontWeight.Medium,
-        letterSpacing = 0.6.sp,
-        style = TextStyle(shadow = Shadow(Color(0x99000000), Offset(0f, 1f), 4f))
-    )
-}
-
-@Composable
-private fun GlassControlPill(
-    icon: ImageVector,
-    label: String,
-    focused: Boolean,
-    onClick: () -> Unit,
-    accent: Color = DefaultMoodAccent
-) {
-    Row(
-        modifier = Modifier
-            .clip(RoundedCornerShape(999.dp))
-            .background(if (focused) GlassFillFocused else GlassFill)
-            .border(
-                width = if (focused) 2.dp else 1.dp,
-                color = if (focused) GlassBorderFocused else accent.copy(alpha = 0.28f),
-                shape = RoundedCornerShape(999.dp)
-            )
-            .clickable(onClick = onClick)
-            .padding(horizontal = 14.dp, vertical = 10.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(6.dp)
-    ) {
-        Icon(
-            imageVector = icon,
-            contentDescription = label,
-            tint = Color.White,
-            modifier = Modifier.size(17.dp)
-        )
-        Text(
-            text = label,
-            color = Color.White,
-            fontSize = 13.sp,
-            fontWeight = if (focused) FontWeight.SemiBold else FontWeight.Medium,
-            maxLines = 1,
-            softWrap = false
         )
     }
 }

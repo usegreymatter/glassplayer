@@ -178,7 +178,8 @@ class HdrSwitchProofTest {
     fun hudStringsAreShortAndHonest() {
         val kept = decide(PQ_NO_HDR10PLUS_EVIDENCE_POSSIBLE, proven = false)
         val keptLine = frameRateHudLine(23.976f, 60f, kept)
-        assertEquals("TV 60 Hz (HDR: set Match frame rate On once)", keptLine)
+        assertEquals("TV 60 Hz (HDR — kept steady)", keptLine)
+        assertFalse("no instruction text on the HUD", keptLine.contains("set Match frame rate"))
         assertTrue(keptLine.length <= 60)
         val proven = frameRateHudLine(24f, 24f, decide(PQ_NO_HDR10PLUS_EVIDENCE_POSSIBLE, proven = true).copy())
         assertEquals("24 · TV 24 Hz", proven)

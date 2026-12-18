@@ -15,7 +15,8 @@ internal object SettingsFocusPolicy {
         SettingsSheetRow.QuickFixVersion,
         SettingsSheetRow.QuickFixAudioDelay,
         SettingsSheetRow.Chapters,
-        SettingsSheetRow.Cast -> false
+        SettingsSheetRow.Cast,
+        SettingsSheetRow.MoreOptions -> false
         is SettingsSheetRow.Setting -> row.setting != PlayerSetting.LANGUAGE_FILTER
     }
 
