@@ -267,7 +267,7 @@ fun MinimalGlassOverlay(
         if (state.chapterPositions.isNotEmpty()) state.chapterPositions else resolvedChapters.map { it.timeSec }
     }
     val chaptersPillVisible = resolvedChapters.isNotEmpty() || onGenerateAiChapters != null
-    // D1 additions live in PlayerOverlayD1Support.kt: this function is at the dex register limit (see RegisterBudgetTest).
+    // New overlay state lives in PlayerOverlayState.kt: this function is at the dex register limit.
     val settingsSheetState = rememberPlayerSettingsSheetState(activeSheet)
     val settingsSheetRows = remember(chaptersPillVisible, castMembers.isNotEmpty(), state.supportedSettings, settingsSheetState.moreExpanded) {
         PlayerSettingsSheetModel.buildRows(
@@ -1054,7 +1054,7 @@ fun MinimalGlassOverlay(
         }
     }
 
-    /** One OK/click handler for the D1 settings sheet rows; same existing actions as before, plus the video-mode confirm. */
+    /** One OK/click handler for the settings panel rows; same existing actions as before, plus the video-mode confirm. */
     fun activateSettingsRow(row: SettingsSheetRow?) = activateSettingsRowAction(
         row = row,
         engineRowIdx = settingsSheetRows.indexOf(SettingsSheetRow.QuickFixEngine),

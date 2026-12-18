@@ -125,7 +125,6 @@ internal fun BoxScope.SpatialCinemaStageHome(
     updateDismissed: Boolean,
     updateDownloadProgress: Int?,
     updateDownloadProgressFlow: StateFlow<Int?>? = null,
-    hasUsedLongPress: Boolean,
     topNavFocus: FocusRequester,
     onNavigateSearch: () -> Unit,
     onVoiceClick: () -> Unit,

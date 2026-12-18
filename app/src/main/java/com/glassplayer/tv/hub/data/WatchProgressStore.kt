@@ -143,14 +143,7 @@ class WatchProgressStore(
     @Synchronized
     fun getContinueWatching(limit: Int = 20): List<WatchProgressEntry> {
         ensureLoaded()
-        val eligible = entries.values
-            .filter { entry ->
-                entry.durationMs > 0L &&
-                    !entry.isCompleted &&
-                    (entry.progressPercent >= MIN_CONTINUE_PERCENT || entry.positionMs >= 15_000L)
-            }
-            .sortedByDescending { it.updatedAtMs }
-
+        val eligible = entries.values.filter { isResumable(it) }.sortedByDescending { it.updatedAtMs }
         val dedupedByShow = LinkedHashMap<String, WatchProgressEntry>()
         for (item in eligible) {
             val groupKey = if (item.mediaType.equals("tv", ignoreCase = true)) {
@@ -755,6 +748,12 @@ class WatchProgressStore(
         private const val HIDDEN_ITEMS_FILE_NAME = "hub_hidden_items.json"
         private const val HOME_CACHE_FILE_NAME = "hub_home_cache.json"
         const val MIN_CONTINUE_PERCENT = 3f
+
+        /** The one rule for "started but not finished" (Continue Watching rail and the detail Resume button). */
+        fun isResumable(entry: WatchProgressEntry): Boolean =
+            entry.durationMs > 0L &&
+                !entry.isCompleted &&
+                (entry.progressPercent >= MIN_CONTINUE_PERCENT || entry.positionMs >= 15_000L)
 
         internal fun encodeSubtitleDelaysJson(items: Map<String, Double>): String {
             val sb = StringBuilder()

@@ -9,7 +9,7 @@ import androidx.compose.ui.composed
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.graphicsLayer
 
-/** The one D1 focus treatment: white outline + gentle scale. Reused by the player HUD pills and the settings sheet. */
+/** The one focus treatment: white outline + gentle scale. Reused by the player HUD pills and the settings sheet. */
 fun Modifier.hubFocus(focused: Boolean, shape: Shape, scale: Float = HubFocus.Scale): Modifier = composed {
     val s by animateFloatAsState(
         targetValue = if (focused) scale else 1f,

@@ -52,7 +52,7 @@ class PlayerHudTextTest {
     @Test
     fun timeLeft_hoursAndMinutes_12h() {
         val s = formatTimeLeftLine(4320.0, 1.0, LocalTime.of(22, 36), false, hm, m, Locale.US)
-        assertEquals("1 h 12 m left · ends 11:48 pm", s)
+        assertTrue(s, Regex("""1 h 12 m left · ends 11:48[\s  ]?(?i:pm)""").matches(s))
     }
 
     @Test

@@ -148,13 +148,13 @@ internal fun PlaybackAppPane(
                 Text(
                     text = stringResource(playbackPartTitleRes(part)),
                     color = palette.textPrimary,
-                    fontSize = 22.sp,
+                    fontSize = HubType.SheetTitle,
                     fontWeight = FontWeight.SemiBold
                 )
                 Text(
                     text = stringResource(playbackPartLeadRes(part)),
                     color = palette.textSecondary,
-                    fontSize = 14.sp
+                    fontSize = HubType.Body
                 )
             }
         }

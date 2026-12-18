@@ -1,7 +1,7 @@
 <resources>
     <string name="app_name">GlassPlayer</string>
 
-    <!-- Player HUD (D1) -->
+    <!-- Player HUD -->
     <string name="hud_title_unknown">Now playing</string>
     <string name="hud_time_left_hm">%1$d h %2$d m left · ends %3$s</string>
     <string name="hud_time_left_m">%1$d m left · ends %2$s</string>
@@ -18,7 +18,7 @@
     <string name="hud_sleep_end_of_episode">🌙 End of episode</string>
     <string name="hud_sleep_minutes">🌙 %1$d m</string>
 
-    <!-- Player settings sheet (D1) -->
+    <!-- Player settings panel -->
     <string name="sheet_title">Settings</string>
     <string name="sheet_close">Close</string>
     <string name="sheet_group_something_wrong">Something wrong?</string>
@@ -62,13 +62,12 @@
     <string name="detail_my_list">My List</string>
     <string name="detail_in_my_list">In My List</string>
     <string name="detail_more">More</string>
-    <string name="detail_more_options">More options</string>
     <string name="detail_cast_and_crew">Cast &amp; Crew</string>
     <string name="detail_directed_by">Directed by %1$s</string>
     <string name="detail_setup_sentence">Streams aren\'t set up on this TV yet. Finish setup with your phone and they\'ll appear here.</string>
     <string name="detail_no_streams">No streams returned by your Addon Link. Retry or send a magnet link from your phone.</string>
     <string name="detail_setup_button">Finish setup on your phone</string>
-    <!-- Settings landing (D1 item 6) -->
+    <!-- Settings -->
     <string name="settings_title">Settings</string>
     <string name="settings_screen_tagline">Picture and sound, languages, profiles and connected accounts</string>
     <string name="settings_lead">Everything here is automatic. GlassPlayer picks the best picture and sound for each film on this TV. Change something only if it looks or sounds wrong.</string>
@@ -93,7 +92,7 @@
     <string name="settings_row_family_value">Family safe mode · %1$s</string>
     <string name="settings_value_on">On</string>
     <string name="settings_value_off">Off</string>
-    <!-- Home hero facts (D1 item 7) -->
+    <!-- Home hero facts and top bar -->
     <string name="home_runtime_hm">%1$d h %2$d m</string>
     <string name="home_runtime_h">%1$d h</string>
     <string name="home_runtime_m">%1$d m</string>

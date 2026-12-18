@@ -82,8 +82,6 @@ internal sealed interface AudioSheetRow {
 }
 
 internal sealed interface SettingsSheetRow {
-    /** Non-mutating title row; the sheet opens focused here so a stray OK cannot change anything. */
-    data object Header : SettingsSheetRow
     data object QuickFixEngine : SettingsSheetRow
     data object QuickFixVersion : SettingsSheetRow
     data object QuickFixAudioDelay : SettingsSheetRow
@@ -448,7 +446,7 @@ internal fun BoxScope.PlayerActiveSheetHost(
                     onBumpHud = onBumpHud,
                     onCloseSheet = closeSheetAction
                 )
-                ActiveSheet.SETTINGS -> PlayerSettingsSheetD1(
+                ActiveSheet.SETTINGS -> PlayerSettingsPanel(
                     state = state,
                     rows = settingsRows,
                     focusIndex = sheetFocusIndex,

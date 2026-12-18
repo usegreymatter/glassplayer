@@ -48,7 +48,7 @@ import com.glassplayer.tv.hub.ui.HubType
 import com.glassplayer.tv.hub.ui.hubFocus
 
 /** What one rendered row shows. Built per row from existing state only (no new data, no saved-for-this-film claims). */
-private data class SheetRowText(
+private data class PanelRowText(
     val title: String,
     val helper: String,
     val value: String = "",
@@ -58,12 +58,12 @@ private data class SheetRowText(
 )
 
 /**
- * D1 player settings sheet: "Settings" with two groups, "Something wrong?" and "Comfort". Each row has a plain title,
+ * Player settings panel: "Settings" with two groups, "Something wrong?" and "Comfort". Each row has a plain title,
  * one helper line and (where it has one) the current value. Row actions live in the overlay's single
  * `activateSettingsRow`, shared by the remote's OK key and touch clicks ([onActivate] gets the row index).
  */
 @Composable
-internal fun PlayerSettingsSheetD1(
+internal fun PlayerSettingsPanel(
     state: PlayerUiState,
     rows: List<SettingsSheetRow>,
     focusIndex: Int,
@@ -131,7 +131,7 @@ internal fun PlayerSettingsSheetD1(
                             row, state, engineConfirmArmed, otherVersionsCount, chapterCount, castCount,
                             sleepTimerMode, sleepTimerRemainingMs, moreExpanded
                         )
-                        SettingsRowD1(text, focused = item.index == focusIndex, onClick = { onActivate(item.index) })
+                        PanelRow(text, focused = item.index == focusIndex, onClick = { onActivate(item.index) })
                     }
                 }
             }
@@ -163,12 +163,12 @@ private fun rowText(
     sleepTimerMode: SleepTimerMode,
     sleepTimerRemainingMs: Long?,
     moreExpanded: Boolean
-): SheetRowText {
+): PanelRowText {
     val chevron = Icons.AutoMirrored.Rounded.KeyboardArrowRight
     return when (row) {
         SettingsSheetRow.QuickFixAudioDelay -> {
             val ms = PlayerSettingsSheetModel.audioDelayMs(state.audioDelaySec)
-            SheetRowText(
+            PanelRowText(
                 title = stringResource(R.string.sheet_sound_title),
                 helper = stringResource(R.string.sheet_sound_helper),
                 value = when {
@@ -184,7 +184,7 @@ private fun rowText(
             val fast = stringResource(R.string.sheet_mode_fast)
             val compatibility = stringResource(R.string.sheet_mode_compatibility)
             val isMpv = state.engineName == ENGINE_MPV
-            SheetRowText(
+            PanelRowText(
                 title = stringResource(R.string.sheet_picture_title),
                 helper = if (engineConfirmArmed) {
                     String.format(stringResource(R.string.sheet_picture_confirm), if (isMpv) fast else compatibility)
@@ -194,7 +194,7 @@ private fun rowText(
                 trailing = chevron
             )
         }
-        SettingsSheetRow.QuickFixVersion -> SheetRowText(
+        SettingsSheetRow.QuickFixVersion -> PanelRowText(
             title = stringResource(R.string.sheet_version_title),
             helper = if (otherVersionsCount > 0) {
                 String.format(stringResource(R.string.sheet_version_helper_some), otherVersionsCount)
@@ -202,59 +202,58 @@ private fun rowText(
             icon = Icons.Rounded.HighQuality,
             trailing = chevron
         )
-        SettingsSheetRow.MoreOptions -> SheetRowText(
+        SettingsSheetRow.MoreOptions -> PanelRowText(
             title = stringResource(R.string.sheet_more_title),
             helper = stringResource(R.string.sheet_more_helper),
             icon = Icons.Rounded.MoreHoriz,
             trailing = if (moreExpanded) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore
         )
-        SettingsSheetRow.Chapters -> SheetRowText(
+        SettingsSheetRow.Chapters -> PanelRowText(
             title = stringResource(R.string.sheet_chapters_title),
             helper = stringResource(if (chapterCount > 0) R.string.sheet_chapters_helper else R.string.sheet_chapters_helper_auto),
             value = if (chapterCount > 0) chapterCount.toString() else "",
             icon = Icons.Rounded.FormatListBulleted,
             trailing = chevron
         )
-        SettingsSheetRow.Cast -> SheetRowText(
+        SettingsSheetRow.Cast -> PanelRowText(
             title = stringResource(R.string.sheet_cast_title),
             helper = stringResource(R.string.sheet_cast_helper),
             value = castCount.toString(),
             icon = Icons.Rounded.Person,
             trailing = chevron
         )
-        SettingsSheetRow.Header -> SheetRowText(title = stringResource(R.string.sheet_title), helper = "", icon = Icons.Rounded.Tune)
         is SettingsSheetRow.Setting -> when (row.setting) {
-            PlayerSetting.NIGHT_MODE -> SheetRowText(
+            PlayerSetting.NIGHT_MODE -> PanelRowText(
                 title = stringResource(R.string.sheet_night_title),
                 helper = stringResource(R.string.sheet_night_helper),
                 value = stringResource(if (state.nightMode) R.string.sheet_value_on else R.string.sheet_value_off),
                 icon = Icons.Rounded.DarkMode,
                 checked = state.nightMode
             )
-            PlayerSetting.SLEEP_TIMER -> SheetRowText(
+            PlayerSetting.SLEEP_TIMER -> PanelRowText(
                 title = stringResource(R.string.sheet_sleep_title),
                 helper = stringResource(R.string.sheet_sleep_helper),
                 value = when (sleepTimerMode) {
                     SleepTimerMode.OFF -> stringResource(R.string.sheet_value_off)
                     SleepTimerMode.END_OF_EPISODE -> stringResource(R.string.sheet_sleep_end_of_episode)
-                    else -> {
-                        val remMs = sleepTimerRemainingMs ?: sleepTimerMode.durationMs ?: 0L
-                        String.format(stringResource(R.string.sheet_sleep_minutes), ((remMs + 59_999L) / 60_000L).coerceAtLeast(1L))
-                    }
+                    else -> String.format(
+                        stringResource(R.string.sheet_sleep_minutes),
+                        PlayerSettingsSheetModel.sleepMinutesLeft(sleepTimerMode, sleepTimerRemainingMs)
+                    )
                 },
                 icon = Icons.Rounded.Timer,
                 checked = sleepTimerMode != SleepTimerMode.OFF
             )
             else -> {
-                val (value, on) = playerSettingValue(state, row.setting, sleepTimerMode, sleepTimerRemainingMs)
-                SheetRowText(title = row.setting.label, helper = value, icon = Icons.Rounded.Tune, checked = on)
+                val (value, on) = playerSettingValue(state, row.setting, sleepTimerMode)
+                PanelRowText(title = row.setting.label, helper = value, icon = Icons.Rounded.Tune, checked = on)
             }
         }
     }
 }
 
 @Composable
-private fun SettingsRowD1(text: SheetRowText, focused: Boolean, onClick: () -> Unit) {
+private fun PanelRow(text: PanelRowText, focused: Boolean, onClick: () -> Unit) {
     val shape = RoundedCornerShape(14.dp)
     Row(
         modifier = Modifier

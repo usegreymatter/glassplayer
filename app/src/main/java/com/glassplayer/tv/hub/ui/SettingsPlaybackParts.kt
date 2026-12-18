@@ -5,7 +5,7 @@ import androidx.compose.foundation.lazy.LazyItemScope
 import androidx.compose.foundation.lazy.LazyListScope
 
 /**
- * D1 item 6: the old "Look & Playback" pane is shown as three plain-named sections. Presentation only:
+ * The old "Look & Playback" pane is shown as three plain-named sections. Presentation only:
  * each existing row keeps its own state/prefs and is assigned to exactly one part (the "more options"
  * toggle is offered in the two parts that own gated rows). Nothing is added, removed or migrated.
  */

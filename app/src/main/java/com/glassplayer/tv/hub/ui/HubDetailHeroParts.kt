@@ -2,8 +2,14 @@ package com.glassplayer.tv.hub.ui
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.unit.sp
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.PhoneAndroid
+import androidx.compose.material.icons.rounded.Replay
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.State
@@ -32,16 +38,9 @@ internal fun formatResumeTime(positionMs: Long): String {
     return String.format(Locale.US, "%d:%02d:%02d", h, m, s)
 }
 
-/**
- * Returns [entry] only when it is a real, resumable position (started, not finished).
- * Mirrors the Continue Watching thresholds (>= 15 s in, known duration, below 90 %).
- */
-internal fun resumableProgressOrNull(entry: WatchProgressEntry?): WatchProgressEntry? {
-    if (entry == null) return null
-    if (entry.durationMs <= 0L || entry.isCompleted) return null
-    if (entry.positionMs < 15_000L) return null
-    return entry
-}
+/** Returns [entry] only when the store's own rule ([WatchProgressStore.isResumable]) says it is resumable. */
+internal fun resumableProgressOrNull(entry: WatchProgressEntry?): WatchProgressEntry? =
+    entry?.takeIf { WatchProgressStore.isResumable(it) }
 
 /** Cast photos are only useful if at least one exists; otherwise a names line is calmer than grey circles. */
 internal fun castHasAnyPhoto(cast: List<CastMember>): Boolean = cast.any { it.profileUrl() != null }
@@ -86,6 +85,45 @@ internal fun rememberResumeEntry(
     }
 }
 
+@Composable
+internal fun DetailCastSection(
+    castList: List<CastMember>,
+    directorName: String?,
+    onOpenPersonCredits: (CastMember) -> Unit
+) {
+    val palette = hubThemePalette(LocalHubThemeMode.current)
+    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Text(
+                text = stringResource(R.string.detail_cast_and_crew),
+                color = palette.textPrimary,
+                fontSize = 18.sp,
+                fontWeight = FontWeight.SemiBold
+            )
+            if (directorName != null) {
+                HubBadge(
+                    text = stringResource(R.string.detail_directed_by, directorName),
+                    tint = palette.pillSelectedFill,
+                    borderTint = palette.borderSubtle,
+                    textColor = palette.textSecondary
+                )
+            }
+        }
+        if (castList.isNotEmpty() && !castHasAnyPhoto(castList)) {
+            DetailCastNamesLine(castList)
+        } else if (castList.isNotEmpty()) {
+            LazyRow(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                items(castList, key = { it.personId }) { person ->
+                    CastMemberCard(person = person, onClick = { onOpenPersonCredits(person) })
+                }
+            }
+        }
+    }
+}
+
 /** Cast with no photos: heading + one names line instead of empty grey circles. */
 @Composable
 internal fun DetailCastNamesLine(castList: List<CastMember>) {
@@ -98,6 +136,48 @@ internal fun DetailCastNamesLine(castList: List<CastMember>) {
             maxLines = 3,
             overflow = TextOverflow.Ellipsis,
             fontWeight = FontWeight.Normal
+        )
+    }
+}
+
+/** Primary button text: "Resume from h:mm:ss", else "Play S1E2" for episodes, else "Play". */
+@Composable
+internal fun detailPlayLabel(resumeEntry: WatchProgressEntry?, episode: TvEpisodeMeta?): String = when {
+    resumeEntry != null -> stringResource(R.string.detail_resume_from, formatResumeTime(resumeEntry.positionMs))
+    episode != null -> stringResource(R.string.detail_play_episode, episode.seasonNumber, episode.episodeNumber)
+    else -> stringResource(R.string.detail_play)
+}
+
+@Composable
+internal fun DetailStartOverPill(onStartOver: () -> Unit) {
+    HubGlassPill(
+        label = stringResource(R.string.detail_start_over),
+        icon = Icons.Rounded.Replay,
+        onClick = onStartOver
+    )
+}
+
+/** No streams yet: finish-setup prompt when no Addon Link exists, otherwise the retry sentence and recovery pills. */
+@Composable
+internal fun DetailNoStreams(
+    hasConfiguredAddons: Boolean,
+    onRetryStreams: (() -> Unit)?,
+    onOpenSettings: (() -> Unit)?,
+    onPasteMagnetQr: () -> Unit
+) {
+    if (!hasConfiguredAddons) {
+        // Opens Settings, where Quick Setup (phone QR) lives.
+        DetailFinishSetupPrompt(onFinishSetup = onOpenSettings)
+        return
+    }
+    val palette = hubThemePalette(LocalHubThemeMode.current)
+    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Text(text = stringResource(R.string.detail_no_streams), color = palette.textMuted, fontSize = HubType.Body)
+        DetailStreamRecoveryPills(
+            hasConfiguredAddons = true,
+            onRetryStreams = onRetryStreams,
+            onOpenSettings = onOpenSettings,
+            onPasteMagnetQr = onPasteMagnetQr
         )
     }
 }

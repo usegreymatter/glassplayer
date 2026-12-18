@@ -3,7 +3,7 @@ package com.glassplayer.tv
 import kotlin.math.roundToLong
 
 /**
- * Pure row model for the D1 player settings sheet ("Something wrong?" / "Comfort"). The row list is the single
+ * Pure row model for the player settings panel ("Something wrong?" / "Comfort"). The row list is the single
  * source of truth for D-pad focus, OK handling and rendering, so what is drawn at index N is what OK acts on.
  * Nothing here touches preferences: every row calls the same existing action it did before the restructure.
  */
@@ -71,7 +71,6 @@ internal object PlayerSettingsSheetModel {
 
     fun rowKey(row: SettingsSheetRow): String = when (row) {
         is SettingsSheetRow.Setting -> "setting-${row.setting.name}"
-        SettingsSheetRow.Header -> "header"
         SettingsSheetRow.QuickFixAudioDelay -> "audio-delay"
         SettingsSheetRow.QuickFixEngine -> "engine"
         SettingsSheetRow.QuickFixVersion -> "version"
@@ -86,6 +85,10 @@ internal object PlayerSettingsSheetModel {
 
     /** Audio delay in whole milliseconds; positive = voices shifted later. */
     fun audioDelayMs(delaySec: Double): Long = (delaySec * 1000.0).roundToLong()
+
+    /** Whole minutes left on a running sleep timer, rounded up and never below 1 (HUD chip and settings row share it). */
+    fun sleepMinutesLeft(mode: SleepTimerMode, remainingMs: Long?): Long =
+        (((remainingMs ?: mode.durationMs ?: 0L) + 59_999L) / 60_000L).coerceAtLeast(1L)
 }
 
 /**
@@ -95,10 +98,9 @@ internal object PlayerSettingsSheetModel {
 internal fun playerSettingValue(
     state: PlayerUiState,
     setting: PlayerSetting,
-    sleepTimerMode: SleepTimerMode,
-    sleepTimerRemainingMs: Long?
+    sleepTimerMode: SleepTimerMode
 ): Pair<String, Boolean> = when (setting) {
-    // Night mode and sleep timer rows are rendered from string resources in PlayerSettingsSheetD1; they never reach here.
+    // Night mode and sleep timer rows are rendered from string resources in PlayerSettingsPanel; they never reach here.
     PlayerSetting.NIGHT_MODE -> "" to state.nightMode
     PlayerSetting.SLEEP_TIMER -> "" to (sleepTimerMode != SleepTimerMode.OFF)
     PlayerSetting.ENGINE -> engineLabel(state.engineName) to false

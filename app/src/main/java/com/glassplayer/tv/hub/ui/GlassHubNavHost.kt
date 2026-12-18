@@ -8,7 +8,6 @@ import android.content.SharedPreferences
 import android.content.pm.PackageManager
 import android.speech.RecognizerIntent
 import android.speech.SpeechRecognizer
-import android.view.KeyEvent
 import android.view.View
 import android.view.inputmethod.InputMethodManager
 import androidx.activity.compose.BackHandler
@@ -33,9 +32,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
-import androidx.compose.ui.input.key.nativeKeyCode
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.platform.LocalConfiguration
@@ -64,65 +61,8 @@ import com.glassplayer.tv.hub.data.matchMediaItemsInCloud
 import com.glassplayer.tv.hub.voice.ActiveMovieContext
 import com.glassplayer.tv.hub.voice.LocalVoiceCommandParser
 import com.glassplayer.tv.hub.voice.VoiceSessionState
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
-
-/**
- * Returns true if [keyCode] is a dedicated TV remote voice/assistant key that never
- * collides with text-field typing (`KEYCODE_VOICE_ASSIST`, `KEYCODE_ASSIST`, `KEYCODE_BOOKMARK`,
- * Google TV Streamer Star/Favorite `KEYCODE_MACRO_1`).
- */
-fun isDedicatedVoiceHardwareKeyCode(keyCode: Int): Boolean = when (keyCode) {
-    KeyEvent.KEYCODE_VOICE_ASSIST,
-    KeyEvent.KEYCODE_ASSIST,
-    KeyEvent.KEYCODE_BOOKMARK,
-    KeyEvent.KEYCODE_MACRO_1,
-    KeyEvent.KEYCODE_MACRO_2,
-    KeyEvent.KEYCODE_MACRO_3,
-    KeyEvent.KEYCODE_MACRO_4,
-    KeyEvent.KEYCODE_SEARCH -> true
-    else -> false
-}
-
-/**
- * Pure-Kotlin helper identifying TV remote buttons that invoke GlassPlayer Voice AI:
- * Star / Favorite (`KEYCODE_MACRO_1` on Google TV Streamer, `KEYCODE_STAR`, `KEYCODE_BOOKMARK`),
- * Voice Assist (`KEYCODE_VOICE_ASSIST`, `KEYCODE_ASSIST`), Search (`KEYCODE_SEARCH`), Menu, Info, and Guide.
- */
-fun isVoiceShortcutKeyCode(keyCode: Int): Boolean = when (keyCode) {
-    KeyEvent.KEYCODE_SEARCH,
-    KeyEvent.KEYCODE_STAR,
-    KeyEvent.KEYCODE_MACRO_1,
-    KeyEvent.KEYCODE_MACRO_2,
-    KeyEvent.KEYCODE_MACRO_3,
-    KeyEvent.KEYCODE_MACRO_4,
-    KeyEvent.KEYCODE_VOICE_ASSIST,
-    KeyEvent.KEYCODE_ASSIST,
-    KeyEvent.KEYCODE_BOOKMARK,
-    KeyEvent.KEYCODE_MENU,
-    KeyEvent.KEYCODE_INFO,
-    KeyEvent.KEYCODE_GUIDE -> true
-    else -> false
-}
-
-fun isVoiceShortcutKey(key: Key): Boolean = isVoiceShortcutKeyCode(key.nativeKeyCode)
-
-/**
- * Determines whether a hardware key press should invoke Voice, ensuring keys that can
- * occur while typing in a text field (e.g. `KEYCODE_STAR` or `KEYCODE_SEARCH`) are never
- * hijacked when text input is active.
- */
-fun shouldHandleVoiceShortcutKey(
-    keyCode: Int,
-    isTextInputActive: Boolean
-): Boolean {
-    if (!isVoiceShortcutKeyCode(keyCode)) return false
-    if (isDedicatedVoiceHardwareKeyCode(keyCode)) return true
-    return !isTextInputActive
-}
 
 private fun isTextInputActiveForRoute(
     route: HubRoute,
@@ -822,32 +762,12 @@ private fun DetailRouteHost(
     val measuredWifiMbps by viewModel.measuredWifiMbps.collectAsState()
     val collectionInfo by viewModel.collectionInfo.collectAsState()
 
-    val resumeEntry by rememberResumeEntry(
-        store = viewModel.watchProgressStore,
-        meta = detailState.meta,
-        episode = if (detailState.meta?.isTv == true) detailState.selectedEpisode else null,
-        refreshKey = detailState.episodeProgressMap
-    )
-    val startOverScope = androidx.compose.runtime.rememberCoroutineScope()
+    val resume = rememberDetailResumeActions(viewModel, detailState, current.meta)
 
     HubDetailScreen(
         state = detailState,
-        resumeEntry = resumeEntry,
-        onStartOver = {
-            val m = detailState.meta ?: current.meta
-            val ep = if (m.isTv) detailState.selectedEpisode else null
-            startOverScope.launch {
-                // Existing store API: drop this title's saved position so playback begins at 0:00.
-                withContext(Dispatchers.IO) {
-                    runCatching {
-                        viewModel.watchProgressStore.removeEntry(
-                            m.tmdbId, m.mediaType, ep?.seasonNumber, ep?.episodeNumber
-                        )
-                    }
-                }
-                viewModel.smartPlay(m, ep?.seasonNumber, ep?.episodeNumber, ep?.title)
-            }
-        },
+        resumeEntry = resume.resumeEntry,
+        onStartOver = resume.onStartOver,
         lanServerUrl = settingsState.lanServerUrl,
         lanServerError = settingsState.lanServerError,
         tvSupportsDolbyVision = DisplayCapabilities.resolveDolbyVisionSupport(

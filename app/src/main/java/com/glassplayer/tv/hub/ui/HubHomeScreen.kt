@@ -292,7 +292,6 @@ fun HubHomeScreen(
                 updateDismissed = updateDismissed,
                 updateDownloadProgress = updateDownloadProgress,
                 updateDownloadProgressFlow = updateDownloadProgressFlow,
-                hasUsedLongPress = hasUsedLongPress,
                 topNavFocus = topNavFocus,
                 onNavigateSearch = onNavigateSearch,
                 onVoiceClick = onVoiceClick,

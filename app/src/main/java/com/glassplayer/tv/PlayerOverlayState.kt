@@ -14,13 +14,13 @@ import androidx.compose.ui.res.stringResource
 import kotlinx.coroutines.delay
 
 /*
- * D1 additions to the player overlay, kept OUT of the MinimalGlassOverlay composable body on purpose:
+ * Player overlay state and handlers, kept OUT of the MinimalGlassOverlay composable body on purpose:
  * that function is so large that every extra local pushes its dex register count toward the 256 limit,
  * and ART's verifier then rejects the class (VerifyError "copy1 ... MutableState"). One holder object
- * here costs the overlay one local instead of ~15. See MinimalGlassOverlayRegisterBudgetTest.
+ * here costs the overlay one local instead of ~15.
  */
 
-/** Every plain-words string the D1 HUD pills / settings toast need, resolved once per composition. */
+/** Every plain-words string the HUD pills / settings toast need, resolved once per composition. */
 @Immutable
 internal data class PlayerHudStrings(
     val toastNoOtherVersions: String,
@@ -103,7 +103,7 @@ internal class SettingsRowOps(
     val subDelayChanged: ((Double) -> Unit)?
 )
 
-/** One OK/click handler for the D1 settings sheet rows; same existing actions as before, plus the video-mode confirm. */
+/** One OK/click handler for the settings panel rows; same existing actions as before, plus the video-mode confirm. */
 internal fun activateSettingsRowAction(
     row: SettingsSheetRow?,
     engineRowIdx: Int,
@@ -116,7 +116,7 @@ internal fun activateSettingsRowAction(
     ops: SettingsRowOps
 ) {
     when (row) {
-        SettingsSheetRow.Header, null -> Unit
+        null -> Unit
         SettingsSheetRow.QuickFixAudioDelay -> ops.openAudioSheet()
         SettingsSheetRow.QuickFixEngine -> {
             if (PlayerSettingsSheetModel.isEngineConfirmArmed(sheetState.engineConfirmIdx, sheetState.engineConfirmAtMs, nowMs, engineRowIdx)) {

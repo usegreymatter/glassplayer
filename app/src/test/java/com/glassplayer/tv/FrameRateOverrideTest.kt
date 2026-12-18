@@ -118,11 +118,11 @@ class FrameRateOverrideTest {
         assertTrue(PlayerSetting.FRAME_RATE_OVERRIDE in MPV_SETTINGS)
         assertTrue(MEDIA3_SETTINGS.first() != PlayerSetting.FRAME_RATE_OVERRIDE)
         for (ch in listOf(false, true)) for (cast in listOf(false, true)) {
-            val rows = SettingsFocusPolicy.buildPlayerSheetRows(ch, cast, MEDIA3_SETTINGS)
+            val rows = PlayerSettingsSheetModel.buildRows(ch, cast, MEDIA3_SETTINGS, moreExpanded = true)
             val idx = rows.indexOf(SettingsSheetRow.Setting(PlayerSetting.FRAME_RATE_OVERRIDE))
             assertTrue("row present and not first", idx > 0)
             assertEquals(SettingsFocusPolicy.PLAYER_SHEET_HEADER_INDEX, SettingsFocusPolicy.initialFocusIndex(rows))
-            assertEquals(SettingsSheetRow.Header, rows[SettingsFocusPolicy.initialFocusIndex(rows)])
+            assertFalse(SettingsFocusPolicy.isMutating(rows[SettingsFocusPolicy.initialFocusIndex(rows)]))
         }
     }
 }

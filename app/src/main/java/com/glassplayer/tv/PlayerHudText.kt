@@ -2,7 +2,6 @@ package com.glassplayer.tv
 
 import java.time.LocalDate
 import java.time.LocalTime
-import java.time.format.DateTimeFormatter
 import java.util.Locale
 import kotlin.math.ceil
 
@@ -24,7 +23,6 @@ private val COMMON_TLDS = setOf(
     "link", "live", "site", "online", "top", "club", "vip", "pro", "fun", "uk", "de", "fr", "ru", "cn", "in",
     "local", "lan"
 )
-private const val NARROW_NO_BREAK_SPACE = ' '
 
 /** True when [raw] looks like a URL, host, query string or IP rather than a title a person would read. */
 internal fun looksLikeHostOrQuery(raw: String): Boolean {
@@ -89,16 +87,12 @@ internal fun formatTimeLeftLine(
 ): String {
     val wallSec = (remainingSec / speed.coerceAtLeast(0.1)).coerceAtLeast(0.0)
     val totalMin = ceil(wallSec / 60.0).toLong().coerceAtLeast(1L)
-    val ends = formatEndsAtClock(now.plusSeconds(wallSec.toLong()), use24h, locale)
+    // The one existing "ends at" clock (also used by the paused-frame caption).
+    val ends = formatEndsAt(wallSec, use24h, now)
     val h = totalMin / 60
     val m = totalMin % 60
     return if (h > 0) String.format(locale, hmTemplate, h, m, ends) else String.format(locale, mTemplate, m, ends)
 }
-
-/** "11:48 pm" (12 h, lowercase am/pm) or "23:48". */
-internal fun formatEndsAtClock(time: LocalTime, use24h: Boolean, locale: Locale = Locale.getDefault()): String =
-    if (use24h) time.format(DateTimeFormatter.ofPattern("HH:mm", locale))
-    else time.format(DateTimeFormatter.ofPattern("h:mm a", locale)).replace(NARROW_NO_BREAK_SPACE, ' ').lowercase(locale)
 
 /** Short quality facts for the top-right corner, e.g. "4K · HDR10 · Atmos". Blank parts are dropped. */
 internal fun hudQualityFacts(

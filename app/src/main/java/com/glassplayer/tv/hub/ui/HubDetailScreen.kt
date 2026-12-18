@@ -161,12 +161,7 @@ fun HubDetailScreen(
     }
 
     val activeEpisode = if (meta.isTv) state.selectedEpisode else null
-    val playLabel = when {
-        resumeEntry != null -> stringResource(R.string.detail_resume_from, formatResumeTime(resumeEntry.positionMs))
-        meta.isTv && activeEpisode != null ->
-            stringResource(R.string.detail_play_episode, activeEpisode.seasonNumber, activeEpisode.episodeNumber)
-        else -> stringResource(R.string.detail_play)
-    }
+    val playLabel = detailPlayLabel(resumeEntry, activeEpisode)
     val showRecapModal = state.isLoadingRecap || state.recapBullets != null || !state.recapError.isNullOrBlank()
     val anyModalOpen = showMoreModal || showOrderQrModal || showRecapModal || showEndingModal
     val firstOrderableStream = state.rankedStreams.firstOrNull { it.stream.infoHash.isNotBlank() }
@@ -429,13 +424,7 @@ fun HubDetailScreen(
                                 )
                             }
 
-                            if (resumeEntry != null && onStartOver != null && !state.isResolvingStream) {
-                                HubGlassPill(
-                                    label = stringResource(R.string.detail_start_over),
-                                    icon = Icons.Rounded.Replay,
-                                    onClick = onStartOver
-                                )
-                            }
+                            if (resumeEntry != null && onStartOver != null && !state.isResolvingStream) DetailStartOverPill(onStartOver)
 
                             val versionsLabel = if (state.rankedStreams.isNotEmpty()) {
                                 "Versions (${state.rankedStreams.size})"
@@ -639,24 +628,9 @@ fun HubDetailScreen(
             }
             if (state.rankedStreams.isEmpty() && !state.isLoadingStreams) {
                 item(key = "no_streams") {
-                    if (!hasConfiguredAddons) {
-                        // Opens Settings, where Quick Setup (phone QR) lives: same action as the old "Open Settings" button.
-                        DetailFinishSetupPrompt(onFinishSetup = onOpenSettings)
-                    } else Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                        Text(
-                            text = stringResource(R.string.detail_no_streams),
-                            color = palette.textMuted,
-                            fontSize = 14.sp
-                        )
-                        DetailStreamRecoveryPills(
-                            hasConfiguredAddons = hasConfiguredAddons,
-                            onRetryStreams = onRetryStreams,
-                            onOpenSettings = onOpenSettings,
-                            onPasteMagnetQr = {
-                                onEnsureLanServer()
-                                showOrderQrModal = true
-                            }
-                        )
+                    DetailNoStreams(hasConfiguredAddons, onRetryStreams, onOpenSettings) {
+                        onEnsureLanServer()
+                        showOrderQrModal = true
                     }
                 }
             } else if (!showAllRawVersions) {
@@ -905,7 +879,7 @@ fun HubDetailScreen(
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun DetailStreamRecoveryPills(
+internal fun DetailStreamRecoveryPills(
     hasConfiguredAddons: Boolean,
     onRetryStreams: (() -> Unit)?,
     onOpenSettings: (() -> Unit)?,

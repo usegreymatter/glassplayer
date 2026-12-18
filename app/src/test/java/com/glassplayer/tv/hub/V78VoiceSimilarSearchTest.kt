@@ -177,7 +177,9 @@ class V78VoiceSimilarSearchTest {
 
     @Test
     fun sourceInvariants_voiceRemoteKeysAndLuxurySearchBackdropPresent() {
-        val navHostSource = readAppSource("java/com/glassplayer/tv/hub/ui/GlassHubNavHost.kt")
+        // The key tables live in VoiceShortcutKeys.kt; the NavHost must still call the guard.
+        val navHostSource = readAppSource("java/com/glassplayer/tv/hub/ui/GlassHubNavHost.kt") + "\n" +
+            readAppSource("java/com/glassplayer/tv/hub/ui/VoiceShortcutKeys.kt")
         assertTrue(
             "GlassHubNavHost.kt must handle KEYCODE_STAR for voice launch",
             navHostSource.contains("KEYCODE_STAR")

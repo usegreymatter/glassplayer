@@ -41,7 +41,7 @@ import com.glassplayer.tv.hub.ui.HubType
 import com.glassplayer.tv.hub.ui.hubFocus
 import kotlin.math.abs
 
-/** D1 player HUD chrome (title + year, quality facts, bottom scrim, control pill). Kept out of the 3k-line overlay file. */
+/** Player HUD chrome (title + year, quality facts, bottom scrim, control pill). Kept out of the 3k-line overlay file. */
 
 private const val HUD_SCRIM_HEIGHT_DP = 200
 private const val HUD_SCRIM_MAX_ALPHA = 0.8f
@@ -90,10 +90,9 @@ internal fun BoxScope.PlayerHudTop(
         when (sleepTimerMode) {
             SleepTimerMode.OFF -> Unit
             SleepTimerMode.END_OF_EPISODE -> add(sleepEndOfEpisode)
-            else -> {
-                val remMs = sleepTimerRemainingMs ?: sleepTimerMode.durationMs ?: 0L
-                add(String.format(sleepMinutesTemplate, ((remMs + 59_999L) / 60_000L).coerceAtLeast(1L)))
-            }
+            else -> add(
+                String.format(sleepMinutesTemplate, PlayerSettingsSheetModel.sleepMinutesLeft(sleepTimerMode, sleepTimerRemainingMs))
+            )
         }
         // Frame-rate diagnostics stay available, but only when the owner turns Stream Stats on.
         if (state.showStats) {
@@ -159,7 +158,7 @@ internal fun BoxScope.PlayerHudTop(
     }
 }
 
-/** Rounded control pill with the one D1 focus treatment (white outline + [HubFocus.Scale]). */
+/** Rounded control pill with the shared focus treatment (white outline + [HubFocus.Scale]). */
 @Composable
 internal fun GlassControlPill(
     icon: ImageVector,
