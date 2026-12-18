@@ -556,7 +556,7 @@ class HubViewModel(context: Context) {
 
     private fun cancelPlayerBackgroundJobs() {
         stagedNextProgress = null // leaving the player: a stale staged Next must never commit later
-        bingeGuard.reset()
+        bingeGuard.reset(); playbackWatchClock.reset() // exit save already read watchedMs by value
         // True exit only (both call sites are Player -> non-Player); Player -> Player hand-offs never reach here.
         sleepTimerClock.cancel()
         resolveJob?.cancel()
@@ -764,7 +764,7 @@ class HubViewModel(context: Context) {
         }
         val switched = profileStore.setActiveProfile(target.id) ?: return false
         launchAuthenticated = true // PIN (if any) was verified above
-        profileGeneration.incrementAndGet()
+        profileGeneration.incrementAndGet(); playbackWatchClock.reset()
         cancelProfileScopedJobs()
         watchProgressStore.setActiveProfileId(switched.id)
         multiDebridRouter.clearAllCaches()
@@ -872,7 +872,7 @@ class HubViewModel(context: Context) {
             return false
         }
         pinAttemptLimiter.reset(profileId)
-        profileGeneration.incrementAndGet()
+        profileGeneration.incrementAndGet(); playbackWatchClock.reset()
         cancelProfileScopedJobs()
         val active = profileStore.getActiveProfile()
         watchProgressStore.setActiveProfileId(active.id)

@@ -38,8 +38,9 @@ internal fun shouldWriteProgress(
 /**
  * Accumulates REAL playback time for the current title (only while actually playing: not paused, buffering or seeking).
  * Fed by a 1 s sampler; time counts only between two consecutive "playing" samples, so a gap (app suspended) adds at most
- * [MAX_SAMPLE_GAP_MS]. Every [beginSession] (player mount or title change) resets; it is NOT cleared on dispose so the exit
- * save still reads the finished session's time.
+ * [MAX_SAMPLE_GAP_MS]. [beginSession] with the same key keeps accumulating (remount / source switch of one title); a different
+ * key resets. The lifecycle owner calls [reset] at player exit (after the exit save read [watchedMs]), profile switch and
+ * profile delete, so the next session of the same title starts from zero.
  */
 class PlaybackWatchClock {
     private var key: String? = null
@@ -47,13 +48,15 @@ class PlaybackWatchClock {
     private var lastSampleMs = -1L
     private var lastPlaying = false
 
-    /** Every player mount is a NEW session: always starts from zero (never carries a previous session's play time). */
+    /** Same key = same session (keeps accumulating); a different key starts fresh. */
     @Synchronized
     fun beginSession(sessionKey: String) {
+        if (sessionKey == key) return
         reset()
         key = sessionKey
     }
 
+    /** Clears time AND key, so the next [beginSession] (even of the same title) starts from zero. */
     @Synchronized
     fun reset() {
         key = null

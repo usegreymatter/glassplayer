@@ -57,6 +57,16 @@ class ProgressWriteSingleRuleGuardTest {
         assertTrue("old ad-hoc guard must stay removed", !body.contains("session.startPosMs >") && !body.contains("resumeFraction != null"))
     }
 
+    @Test fun watchClock_isResetAtPlayerExitAndProfileChange() {
+        val src = File(mainRoot(), ui + "HubViewModel.kt").readText()
+        listOf("fun cancelPlayerBackgroundJobs(", "fun switchProfile(", "fun deleteProfile(").forEach { sig ->
+            val start = src.indexOf(sig)
+            assertTrue("$sig missing", start >= 0)
+            val end = src.indexOf("\n    }\n", start).let { if (it < 0) src.length else it }
+            assertTrue("$sig must call playbackWatchClock.reset()", src.substring(start, end).contains("playbackWatchClock.reset()"))
+        }
+    }
+
     @Test fun realCallSite_passesAccumulatedWatchedTime() {
         val host = File(mainRoot(), ui + "GlassHubNavHost.kt").readText()
         val line = host.lines().first { it.contains("recordPlaybackProgress(") }

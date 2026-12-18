@@ -17,7 +17,7 @@ internal fun HubPlaybackSession.watchSessionKey(): String? =
 internal fun PlayerUiState.isActuallyPlaying(): Boolean =
     !isPaused && !isBuffering && !hasEnded && errorMessage == null && videoWidth > 0
 
-/** Feeds [clock] once a second with whether the player is really playing; the clock resets per title. */
+/** Feeds [clock] once a second with whether the player is really playing; the clock is reset by the player-exit / profile lifecycle, not here. */
 @Composable
 internal fun PlaybackWatchSampler(clock: PlaybackWatchClock?, session: HubPlaybackSession?, playing: Boolean) {
     val isPlaying by rememberUpdatedState(playing)
