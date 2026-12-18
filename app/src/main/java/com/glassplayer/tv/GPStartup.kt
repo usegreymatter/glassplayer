@@ -54,6 +54,7 @@ class StartupTimeline(
         const val STALE_MS = 60_000L
         private const val TITLE_MAX = 36
         private const val VALUE_MAX = 48
+        private const val KEY_MAX = 32
 
         private val WHITESPACE = Regex("\\s+")
         private val KEY_CHARS = Regex("[^A-Za-z0-9_]")
@@ -73,11 +74,18 @@ class StartupTimeline(
 
         fun formatLine(pressId: Int, sinceMs: Long, stage: String, fields: List<Pair<String, Any?>>): String {
             val sb = StringBuilder()
-            sb.append("id=").append(pressId).append(" +").append(sinceMs).append("ms ").append(stage.replace(KEY_CHARS, "_"))
+            sb.append("id=").append(pressId).append(" +").append(sinceMs).append("ms ").append(safeKey(stage))
             for ((k, v) in fields) {
-                sb.append(' ').append(k.replace(KEY_CHARS, "_")).append('=').append(safeValue(v))
+                sb.append(' ').append(safeKey(k)).append('=').append(safeValue(v))
             }
             return sb.toString()
+        }
+
+        /** Stage and field names are code constants; a link-like or token-like one is dropped, not sanitised into the log. */
+        fun safeKey(key: String): String {
+            val raw = key.trim()
+            if (SENSITIVE.containsMatchIn(raw)) return "redacted"
+            return raw.replace(KEY_CHARS, "_").take(KEY_MAX)
         }
     }
 }

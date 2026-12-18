@@ -1,6 +1,5 @@
 package com.glassplayer.tv.hub
 
-import com.glassplayer.tv.StartSeekPlan
 import com.glassplayer.tv.hub.data.AllDebridClient
 import com.glassplayer.tv.hub.data.DebridException
 import com.glassplayer.tv.hub.data.DirectStreamProber
@@ -12,7 +11,6 @@ import kotlinx.coroutines.runBlocking
 import okhttp3.OkHttpClient
 import org.junit.After
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -78,23 +76,5 @@ class NotProvenFallbackTest {
         DirectStreamProber.probeOverrideForTest = { _, _ -> error("must not probe again") }
         val result = client().resolveBestCachedStream(listOf(hashless(0)))
         assertEquals("https://cdn.example.com/m.mkv", result.unrestrictedLink.downloadUrl)
-    }
-
-    @Test
-    fun startSeekPlan_resumeUsesPendingSeekWithPreviousSync() {
-        val plan = StartSeekPlan.of(754_000L)
-        assertNull(plan.startPositionInMediaItem)
-        assertEquals(754_000L, plan.seekBeforePrepareMs)
-        assertTrue(plan.previousSync)
-    }
-
-    @Test
-    fun startSeekPlan_noResumeKeepsPlainStart() {
-        for (pos in listOf(0L, -5L)) {
-            val plan = StartSeekPlan.of(pos)
-            assertEquals(0L, plan.startPositionInMediaItem)
-            assertNull(plan.seekBeforePrepareMs)
-            assertEquals(false, plan.previousSync)
-        }
     }
 }

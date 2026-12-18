@@ -108,10 +108,13 @@ object LastGoodStreams {
 
     private fun isPlainToken(s: String): Boolean = s.all { it.isLetterOrDigit() }
 
-    /** Short plain label; anything that looks like a link is dropped so no URL can reach the file. */
+    private val SAFE_LABEL = Regex("[A-Za-z0-9 _+-]{1,40}")
+    private val LONG_TOKEN = Regex("[A-Za-z0-9_-]{24,}")
+
+    /** Short plain label (letters, digits, space, _ + -); anything host/path/IP/query-like or key-like is dropped. */
     private fun safeLabel(s: String): String {
         val t = clean(s)
-        return if (t.contains("://") || t.contains('?') || t.contains('=') || t.length > 60) "" else t
+        return if (SAFE_LABEL.matches(t) && !LONG_TOKEN.containsMatchIn(t)) t else ""
     }
 }
 

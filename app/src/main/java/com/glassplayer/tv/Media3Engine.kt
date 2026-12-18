@@ -151,6 +151,22 @@ class Media3Engine(
     private var fallbackTriggered = false
     private var firstReady = false
     private val engineCreatedElapsedMs = SystemClock.elapsedRealtime()
+    private val resumeSeek = ResumeSeekDriver(
+        port = object : ResumeSeekPort {
+            override fun setMediaItem(startPositionMs: Long?) {
+                if (startPositionMs != null) player.setMediaItem(buildMediaItem(), startPositionMs) else player.setMediaItem(buildMediaItem())
+            }
+            override fun prepare() = player.prepare()
+            override fun setSeekParameters(params: SeekParameters) = player.setSeekParameters(params)
+            override fun seekTo(positionMs: Long) = player.seekTo(positionMs)
+        },
+        resumeMs = startHandoff.positionMs,
+        scrubParams = SeekParameters(SCRUB_SNAP_TOLERANCE_US, 0L),
+        onResumeSeek = { target, landed ->
+            GPStartup.mark("resume_seek", "target" to target, "landed" to landed)
+            FlightRecorder.playback("resume_seek", "target=$target landed=$landed")
+        }
+    )
     private var rebufferCount = 0
     private var analyticsDropped = 0L
     private var attachedSurface: Surface? = null
@@ -387,20 +403,10 @@ class Media3Engine(
                             "first_frame",
                             "engine=Media3 ttff=${ttffMs}ms title=${cleanInitialTitle.take(40)}"
                         )
-                        // 1-shot resume safety net: if an MKV/HTTP stream ignored setMediaItem's initial
-                        // start position before its seek table was parsed, force-seek back to the saved spot.
-                        val targetResumeMs = startHandoff.positionMs
-                        val durMs = player.duration
-                        if (targetResumeMs > 15_000L &&
-                            player.currentPosition < 5_000L &&
-                            (durMs <= 0L || targetResumeMs < durMs - 5_000L)
-                        ) {
-                            player.seekTo(targetResumeMs)
-                        }
-                        // The resume seek used PREVIOUS_SYNC (keyframe at or before the saved spot). From here scrubs may
-                        // snap to a keyframe up to 1.5 s early (fast on remuxes with 1-2 s GOPs) but never further,
-                        // so the overlay's scrub preview never snaps back.
-                        player.setSeekParameters(SeekParameters(SCRUB_SNAP_TOLERANCE_US, 0L))
+                        // Resume seek (PREVIOUS_SYNC) is done or finished here, then the safety net (position still
+                        // < 5 s) and the scrub tolerance: scrubs may snap to a keyframe up to 1.5 s early but never
+                        // further, so the overlay's scrub preview never snaps back.
+                        resumeSeek.onReady({ player.currentPosition }, { player.duration })
                     }
                 }
                 Player.STATE_ENDED -> {
@@ -466,8 +472,12 @@ class Media3Engine(
 
         override fun onMediaMetadataChanged(mediaMetadata: MediaMetadata) = refreshTitle()
 
-        override fun onTimelineChanged(timeline: androidx.media3.common.Timeline, reason: Int) =
+        override fun onTimelineChanged(timeline: androidx.media3.common.Timeline, reason: Int) {
             reevaluateFrameRateForDuration()
+            val prepared = !timeline.isEmpty &&
+                timeline.getWindow(0, androidx.media3.common.Timeline.Window()).let { !it.isPlaceholder && it.durationUs != C.TIME_UNSET }
+            resumeSeek.onTimeline(prepared)
+        }
 
         override fun onPlayerError(error: PlaybackException) {
             Log.e(TAG, "PlaybackException ${error.errorCodeName} (${error.errorCode})", error)
@@ -596,21 +606,12 @@ class Media3Engine(
         player.addAnalyticsListener(analyticsListener)
         player.setVideoFrameMetadataListener { presentationTimeUs, _, _, _ -> onFramePts(presentationTimeUs) }
         player.setPlaybackSpeed(startHandoff.playbackSpeed.toFloat())
-        // Resume lands on the previous keyframe (fast, no decode-from-far-keyframe). SeekParameters do not govern
-        // setMediaItem's start position, so with a resume point the item is set without one and a pending seek
-        // is issued before prepare(). The 1.5 s snap tolerance replaces PREVIOUS_SYNC at first READY.
-        val seekPlan = StartSeekPlan.of(startHandoff.positionMs)
-        if (seekPlan.previousSync) player.setSeekParameters(SeekParameters.PREVIOUS_SYNC)
-        val startItem = buildMediaItem()
-        if (seekPlan.startPositionInMediaItem != null) {
-            player.setMediaItem(startItem, seekPlan.startPositionInMediaItem)
-        } else {
-            player.setMediaItem(startItem)
-        }
-        seekPlan.seekBeforePrepareMs?.let { player.seekTo(it) }
+        // Resume lands on the previous keyframe: ResumeSeekDriver seeks with PREVIOUS_SYNC once the period is
+        // prepared (SeekParameters do not govern a start position or a pre-prepare seek). The 1.5 s snap
+        // tolerance replaces PREVIOUS_SYNC at first READY.
         player.playWhenReady = !startHandoff.isPaused
         GPStartup.mark("engine_create", "resumeMs" to startHandoff.positionMs)
-        player.prepare()
+        resumeSeek.start()
         startTicker()
         probeChapters()
     }
