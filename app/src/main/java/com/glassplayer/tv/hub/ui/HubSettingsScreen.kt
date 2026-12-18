@@ -758,7 +758,10 @@ private fun SetupQrPane(
                             },
                             active = addonCount > 0
                         )
-                        CompactStatusPill("TMDB (Optional)", creds.hasTmdbKey)
+                        CompactStatusPill(
+                            if (creds.usesBuiltInTmdbKey) "TMDB Built-in" else "TMDB (Optional)",
+                            creds.hasTmdbKey
+                        )
                         CompactStatusPill("Voice AI (Optional)", creds.hasOpenAiKey)
                         CompactStatusPill("Subtitles (Optional)", creds.hasSubdlKey)
                     }

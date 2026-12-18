@@ -51,6 +51,9 @@ jobs:
           KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
           KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
           KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+          GP_TMDB_API_KEY: ${{ secrets.GP_TMDB_API_KEY }}
+          GP_SOURCE_CONFIG_URL: ${{ secrets.GP_SOURCE_CONFIG_URL || vars.GP_SOURCE_CONFIG_URL }}
+          GP_SOURCE_CONFIG_PUBKEY: ${{ vars.GP_SOURCE_CONFIG_PUBKEY || secrets.GP_SOURCE_CONFIG_PUBKEY }}
         run: ./gradlew testDebugUnitTest testReleaseUnitTest assembleRelease
       - name: Upload release APK artifact
         if: github.event_name == 'push' && startsWith(github.ref, 'refs/heads/hermes/')

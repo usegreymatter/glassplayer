@@ -380,8 +380,16 @@ data class HubCredentials(
     val autoDayNightTheme: Boolean = false,
     val torBoxApiKey: String = "",
     val allDebridApiKey: String = "",
-    val premiumizeApiKey: String = ""
+    val premiumizeApiKey: String = "",
+    /** Build-time TMDB key (BuildConfig). Never exported or shown; a user key always wins over it. */
+    val builtInTmdbKey: String = ""
 ) {
+    /** User-entered TMDB key if present, otherwise the built-in one, otherwise null. */
+    val effectiveTmdbKey: String?
+        get() = tmdbApiKey?.trim()?.takeIf { it.isNotEmpty() }
+            ?: builtInTmdbKey.trim().takeIf { it.isNotEmpty() }
+    val usesBuiltInTmdbKey: Boolean
+        get() = tmdbApiKey.isNullOrBlank() && builtInTmdbKey.isNotBlank()
     val hasRdAuth: Boolean get() = !rdAccessToken.isNullOrBlank()
     val hasTorBoxKey: Boolean get() = torBoxApiKey.isNotBlank()
     val hasAllDebridKey: Boolean get() = allDebridApiKey.isNotBlank()
@@ -390,7 +398,7 @@ data class HubCredentials(
     val hasTraktAuth: Boolean get() = !traktAccessToken.isNullOrBlank()
     val hasTraktClientCreds: Boolean get() = !traktClientId.isNullOrBlank() && !traktClientSecret.isNullOrBlank()
     val hasOpenAiKey: Boolean get() = !openAiApiKey.isNullOrBlank()
-    val hasTmdbKey: Boolean get() = !tmdbApiKey.isNullOrBlank()
+    val hasTmdbKey: Boolean get() = effectiveTmdbKey != null
     val hasSubdlKey: Boolean get() = !subdlApiKey.isNullOrBlank()
 
     companion object {

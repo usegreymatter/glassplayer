@@ -49,7 +49,7 @@ class TmdbClient(
     private val diskCache: TmdbDiskCache? = null
 ) {
     constructor(keyStore: SecureKeyStore) : this(
-        apiKeyProvider = { keyStore.getTmdbApiKey() },
+        apiKeyProvider = { keyStore.getEffectiveTmdbApiKey() },
         diskCache = HubHttpClient.tmdbCacheDir?.let { TmdbDiskCache(it) }
     )
 

@@ -4,6 +4,15 @@ plugins {
     id("org.jetbrains.kotlin.plugin.compose")
 }
 
+// Build-time configuration: Gradle property first, then environment, empty default (feature simply off).
+fun buildConfigString(name: String): String {
+    val raw = (project.findProperty(name) as String?)?.takeIf { it.isNotBlank() }
+        ?: System.getenv(name)?.takeIf { it.isNotBlank() }
+        ?: ""
+    val escaped = raw.trim().replace("\\", "\\\\").replace("\"", "\\\"")
+    return "\"$escaped\""
+}
+
 android {
     namespace = "com.glassplayer.tv"
     compileSdk = 36
@@ -14,6 +23,10 @@ android {
         targetSdk = 35
         versionCode = 111
         versionName = "8.9.16"
+
+        buildConfigField("String", "TMDB_API_KEY", buildConfigString("GP_TMDB_API_KEY"))
+        buildConfigField("String", "SOURCE_CONFIG_URL", buildConfigString("GP_SOURCE_CONFIG_URL"))
+        buildConfigField("String", "SOURCE_CONFIG_PUBKEY", buildConfigString("GP_SOURCE_CONFIG_PUBKEY"))
 
         ndk {
             abiFilters += listOf("arm64-v8a", "armeabi-v7a")
@@ -56,6 +69,7 @@ android {
 
     buildFeatures {
         compose = true
+        buildConfig = true
     }
 
     packaging {

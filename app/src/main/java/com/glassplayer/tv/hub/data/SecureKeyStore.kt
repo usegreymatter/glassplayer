@@ -223,7 +223,8 @@ class SecureKeyStore(context: Context) : CredentialStore {
             autoDayNightTheme = autoDayNightTheme,
             torBoxApiKey = getEncrypted(KEY_TORBOX_API_KEY).orEmpty(),
             allDebridApiKey = getEncrypted(KEY_ALLDEBRID_API_KEY).orEmpty(),
-            premiumizeApiKey = getEncrypted(KEY_PREMIUMIZE_API_KEY).orEmpty()
+            premiumizeApiKey = getEncrypted(KEY_PREMIUMIZE_API_KEY).orEmpty(),
+            builtInTmdbKey = com.glassplayer.tv.BuildConfig.TMDB_API_KEY
         )
         cachedCredentials = creds
         return creds
@@ -297,7 +298,10 @@ class SecureKeyStore(context: Context) : CredentialStore {
         cachedCredentials = null
     }
 
+    /** The key the user saved (never the built-in one); used by backup/LAN pages. */
     fun getTmdbApiKey(): String? = getCredentials().tmdbApiKey
+    /** User key if set, else the built-in build-time key. Use this for TMDB requests. */
+    fun getEffectiveTmdbApiKey(): String? = getCredentials().effectiveTmdbKey
     @Synchronized
     fun setTmdbApiKey(key: String?) {
         putEncrypted(KEY_TMDB_API_KEY, key?.trim())
