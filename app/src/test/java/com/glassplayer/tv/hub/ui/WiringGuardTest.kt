@@ -55,6 +55,18 @@ class WiringGuardTest {
         assertTrue(read("$uiDir/DetailNoStreamsState.kt").contains("DetailFinishSetupPrompt(onFinishSetup = onOpenSettings)"))
     }
 
+    @Test fun homeFinishTvSetup_usesTheSamePhoneSetupRouteAsDetail() {
+        val nav = read("$uiDir/GlassHubNavHost.kt")
+        assertTrue(nav.contains("onFinishSetup = { viewModel.openSettingsAtPhoneSetup() }"))
+        // Gear/Update keep the plain Settings route; only the Finish-setup pill and card use the QR route.
+        assertTrue(nav.contains("onNavigateSettings = { viewModel.navigateTo(HubRoute.Settings) }"))
+        val stage = read("$uiDir/SpatialCinemaStageHome.kt")
+        val pill = stage.indexOf("label = \"Finish TV Setup\"")
+        assertTrue(pill >= 0)
+        assertTrue(stage.substring(pill, pill + 300).contains("onClick = onFinishSetup"))
+        assertTrue(read("$uiDir/HubHomeScreen.kt").contains("onOpenSettings = onFinishSetup"))
+    }
+
     @Test fun profileFocusGuard_stillPresent() {
         val t = File("src/test/java/com/glassplayer/tv/hub/ui/ProfileFocusNeverCrashesTest.kt")
         val alt = File("app/src/test/java/com/glassplayer/tv/hub/ui/ProfileFocusNeverCrashesTest.kt")

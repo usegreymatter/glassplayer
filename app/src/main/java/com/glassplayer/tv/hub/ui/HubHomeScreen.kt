@@ -87,7 +87,7 @@ fun HubHomeScreen(
     listState: LazyListState = rememberLazyListState(),
     onNavigateSearch: () -> Unit,
     onNavigateCloud: () -> Unit = {},
-    onNavigateSettings: () -> Unit,
+    onNavigateSettings: () -> Unit, onFinishSetup: () -> Unit = onNavigateSettings,
     onNavigateProfiles: () -> Unit = {},
     onOpenLibrary: () -> Unit = {},
     onDismissUpdateBanner: () -> Unit = {},
@@ -330,7 +330,7 @@ fun HubHomeScreen(
                 onNavigateSearch = onNavigateSearch,
                 onVoiceClick = onVoiceClick,
                 onOpenLibrary = onOpenLibrary,
-                onNavigateSettings = onNavigateSettings,
+                onNavigateSettings = onNavigateSettings, onFinishSetup = onFinishSetup,
                 onNavigateProfiles = onNavigateProfiles,
                 onInstallUpdate = onInstallUpdate,
                 onRefresh = onRefresh,
@@ -468,7 +468,7 @@ fun HubHomeScreen(
                     SetupOnboardingCard(
                         hasRd = state.credentials.hasRdAuth,
                         hasAddon = state.credentials.scraperBaseUrls.isNotEmpty(),
-                        onOpenSettings = onNavigateSettings,
+                        onOpenSettings = onFinishSetup,
                         ctaFocusRequester = initialFocus
                     )
                 }

@@ -625,7 +625,7 @@ private fun HomeRouteHost(
         listState = homeListState,
         onNavigateSearch = { viewModel.navigateTo(HubRoute.Search) },
         onNavigateCloud = { viewModel.navigateTo(HubRoute.Cloud) },
-        onNavigateSettings = { viewModel.navigateTo(HubRoute.Settings) },
+        onNavigateSettings = { viewModel.navigateTo(HubRoute.Settings) }, onFinishSetup = { viewModel.openSettingsAtPhoneSetup() },
         onNavigateProfiles = { viewModel.navigateTo(HubRoute.Profiles) },
         onOpenLibrary = { viewModel.navigateTo(HubRoute.Library) },
         onDismissUpdateBanner = viewModel::dismissUpdateBanner,

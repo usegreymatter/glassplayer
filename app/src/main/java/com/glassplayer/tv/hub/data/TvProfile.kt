@@ -202,6 +202,9 @@ data class TvProfile(
                     manufactureYear = year,
                     acceptedPassthroughFormats = readPassthrough(app)
                 )
+                // Single place that reads the display's max mode for ranking (see DisplayCaps).
+                val maxMode = display.supportedModes?.maxByOrNull { it.physicalWidth.toLong() * it.physicalHeight }
+                DisplayCaps.publish(DisplayCaps.from(profile.hdrTypes, maxMode?.physicalWidth ?: 0, maxMode?.physicalHeight ?: 0))
                 Log.i(TAG, "profile hdr=${profile.hdrTypes} hz=${profile.refreshRatesHz} " +
                     "cur=${profile.currentRefreshHz} passthrough=${profile.acceptedPassthroughFormats}")
                 profile

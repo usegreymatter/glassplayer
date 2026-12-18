@@ -1,4 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="setup_film_sources_ready">مصادر الأفلام: جاهزة ✓ (من حسابك في Real-Debrid)</string>
+    <string name="kids_home_setup_title">اطلب من أحد البالغين إكمال الإعداد</string>
+    <string name="kids_home_setup_body">ستظهر برامجك هنا قريبًا.</string>
 </resources>

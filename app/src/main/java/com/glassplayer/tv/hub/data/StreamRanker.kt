@@ -149,14 +149,14 @@ object StreamRanker {
         tvSupportsDolbyVision: Boolean = false,
         hideCamStreams: Boolean = false,
         preferredAudioLang: String = "en",
-        tvSupportsHdr10Plus: Boolean = false
+        tvSupportsHdr10Plus: Boolean = false, caps: DisplayCaps = DisplayCaps.current
     ): List<RankedStream> {
         return streams
             .map {
                 scoreStream(
                     it,
                     tvSupportsDolbyVision = tvSupportsDolbyVision,
-                    tvSupportsHdr10Plus = tvSupportsHdr10Plus,
+                    tvSupportsHdr10Plus = tvSupportsHdr10Plus, caps = caps,
                     preferredAudioLang = preferredAudioLang
                 )
             }
@@ -176,7 +176,7 @@ object StreamRanker {
         stream: ScraperStream,
         tvSupportsDolbyVision: Boolean = false,
         preferredAudioLang: String = "en",
-        tvSupportsHdr10Plus: Boolean = false
+        tvSupportsHdr10Plus: Boolean = false, caps: DisplayCaps = DisplayCaps.current
     ): RankedStream {
         var score = 0
         val badges = mutableListOf<String>()
@@ -399,9 +399,9 @@ object StreamRanker {
 
         return RankedStream(
             stream = stream,
-            score = score,
+            score = score + StreamDisplayFit.delta(stream, caps, tvSupportsDolbyVision),
             badges = badges.distinct(),
-            reasons = reasons,
+            reasons = reasons + StreamDisplayFit.reasons(stream, caps, tvSupportsDolbyVision),
             isCam = isCam
         )
     }

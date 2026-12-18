@@ -134,7 +134,7 @@ internal fun BoxScope.SpatialCinemaStageHome(
     onNavigateSearch: () -> Unit,
     onVoiceClick: () -> Unit,
     onOpenLibrary: () -> Unit,
-    onNavigateSettings: () -> Unit,
+    onNavigateSettings: () -> Unit, onFinishSetup: () -> Unit,
     onNavigateProfiles: () -> Unit,
     onInstallUpdate: (() -> Unit)?,
     onRefresh: () -> Unit,
@@ -285,10 +285,10 @@ internal fun BoxScope.SpatialCinemaStageHome(
         }
     }
 
-    val heroMeta = state.heroMeta
-        ?: firstMetaForDeck(resolvedActiveDeck)
-        ?: state.trendingMovies.firstOrNull()
-        ?: state.trendingShows.firstOrNull()
+    val kidsEmpty = kidsHomeNeedsSetupMessage(kidsViewer, availableDecks.isNotEmpty(), state.isLoadingHome)
+    // Kids with nothing to show never fall back to adult trending as the hero.
+    val heroMeta = (state.heroMeta ?: firstMetaForDeck(resolvedActiveDeck) ?: state.trendingMovies.firstOrNull() ?: state.trendingShows.firstOrNull())
+        .takeUnless { kidsEmpty }
 
     val targetGlowColor = remember(heroMeta?.tmdbId, heroMeta?.genres, heroMeta?.title) {
         resolveMovieAmbientGlow(heroMeta)
@@ -366,7 +366,7 @@ internal fun BoxScope.SpatialCinemaStageHome(
                     accentBorder = warnColor.copy(alpha = 0.7f),
                     horizontalPadding = 14.dp,
                     verticalPadding = 8.dp,
-                    onClick = onNavigateSettings
+                    onClick = onFinishSetup
                 )
             }
             if (showUpdateBanner) {
@@ -424,23 +424,12 @@ internal fun BoxScope.SpatialCinemaStageHome(
                 .padding(bottom = 14.dp),
             contentAlignment = Alignment.BottomStart
         ) {
-            if (heroMeta != null) {
+            if (kidsEmpty) {
+                KidsSetupMessage()
+            } else if (heroMeta != null) {
                 SpatialHeroInfo(meta = heroMeta)
-            } else if (state.isLoadingHome) {
-                CircularProgressIndicator(
-                    color = palette.textPrimary,
-                    strokeWidth = 2.5.dp,
-                    modifier = Modifier.size(28.dp)
-                )
-            } else if (!state.errorMessage.isNullOrBlank()) {
-                Text(
-                    text = state.errorMessage,
-                    color = palette.textSecondary,
-                    fontSize = 14.sp,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.widthIn(max = 560.dp)
-                )
+            } else {
+                SpatialHeroStatus(state.isLoadingHome, state.errorMessage)
             }
         }
 
