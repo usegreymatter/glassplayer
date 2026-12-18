@@ -1089,10 +1089,10 @@ class MainActivity : ComponentActivity() {
                 )
             ) {
                 prefs.nightMode = next
-                switchEngine(engine.engineName, engine.handoff(), SettingsFocusPolicy.lateNightToast(next))
+                switchEngine(engine.engineName, engine.handoff(), getString(SettingsFocusPolicy.lateNightToastRes(next)))
             } else {
                 engine.setNightMode(next)
-                engineToast = SettingsFocusPolicy.lateNightToast(next)
+                engineToast = getString(SettingsFocusPolicy.lateNightToastRes(next))
                 engineToastNonce++
             }
         }

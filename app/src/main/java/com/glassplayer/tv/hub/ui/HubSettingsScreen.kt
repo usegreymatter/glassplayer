@@ -132,7 +132,8 @@ internal fun HubSettingsScreen(
     val landingCategory = remember { resolveInitialSettingsCategory(initialCategory) }
     var selectedCategory by remember { mutableStateOf(landingCategory) }
     val sidebarScrollState = rememberScrollState()
-
+    val isCompact = LocalConfiguration.current.screenWidthDp < 600
+    val compactRowState = androidx.compose.foundation.lazy.rememberLazyListState() // compact chip row: off-screen chips have no focus target until scrolled in
     val sidebarRequesters = remember {
         SettingsCategory.entries.associateWith { FocusRequester() }
     }
@@ -162,7 +163,7 @@ internal fun HubSettingsScreen(
     var hadSetPinModal by remember { mutableStateOf(false) }
 
     LaunchedEffect(Unit) {
-        runCatching { sidebarRequesters.getValue(landingCategory).requestFocus() }
+        focusSettingsCategory(sidebarRequesters.getValue(landingCategory), compactRowState.takeIf { isCompact }, landingCategory)
         // A landing category near the end of the list must be fully visible above the pinned footer.
         if (landingCategory != SettingsCategory.PICTURE_SOUND) {
             withFrameNanos { }
@@ -197,8 +198,6 @@ internal fun HubSettingsScreen(
     val themeMode = LocalHubThemeMode.current
     val palette = hubThemePalette(themeMode)
     val canvasColor = palette.canvas
-    val isCompact = LocalConfiguration.current.screenWidthDp < 600
-
     val ambientGlowColor = when (themeMode) {
         HubThemeMode.PURE_OLED -> Color(0xFF1E3A5F)
         HubThemeMode.MINIMAL_GLASS -> Color(0xFF1E3A5F)
@@ -444,6 +443,7 @@ internal fun HubSettingsScreen(
 
             if (isCompact) {
                 LazyRow(
+                    state = compactRowState,
                     modifier = Modifier
                         .fillMaxWidth()
                         .clip(RoundedCornerShape(999.dp))

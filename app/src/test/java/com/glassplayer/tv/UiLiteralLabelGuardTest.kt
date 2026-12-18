@@ -53,8 +53,8 @@ class UiLiteralLabelGuardTest {
         "java/com/glassplayer/tv/hub/ui/HubDetailSections.kt" to 42,
         "java/com/glassplayer/tv/hub/ui/HubHomeScreen.kt" to 36,
         "java/com/glassplayer/tv/hub/ui/HubLibraryScreen.kt" to 18,
-        "java/com/glassplayer/tv/hub/ui/HubSettingsScreen.kt" to 43,
-        "java/com/glassplayer/tv/hub/ui/HubSettingsPlaybackPane.kt" to 43,
+        "java/com/glassplayer/tv/hub/ui/HubSettingsScreen.kt" to 45, // 43 + 2 interpolated labels the stricter scanner now sees (pre-existing)
+        "java/com/glassplayer/tv/hub/ui/HubSettingsPlaybackPane.kt" to 45, // 43 + 2 interpolated labels (pre-existing)
         "java/com/glassplayer/tv/hub/ui/HubTheme.kt" to 5,
         "java/com/glassplayer/tv/hub/ui/SpatialCinemaStageHome.kt" to 5
     )
@@ -63,6 +63,14 @@ class UiLiteralLabelGuardTest {
     // stays honestly counted here instead of strict. May only shrink.
     private val legacyStringReturnBaseline = mapOf(
         "java/com/glassplayer/tv/FrameRateHud.kt" to 12
+    )
+
+    // Strict files whose `-> "literal"` branches are non-UI identity keys (route keys, LazyList keys), never shown on screen.
+    // Counted, not exempt: may only shrink, and any other strict file must stay at zero.
+    private val identityKeyReturnBaseline = mapOf(
+        "java/com/glassplayer/tv/hub/ui/GlassHubNavHost.kt" to 9,
+        "java/com/glassplayer/tv/PlayerSettingsSheetModel.kt" to 7,
+        "java/com/glassplayer/tv/PlayerSettingsPanel.kt" to 1
     )
 
     private fun readAppSource(relativePath: String): String {
@@ -79,6 +87,61 @@ class UiLiteralLabelGuardTest {
             if (hits.isNotEmpty()) "$path has literal labels (use stringResource): $hits" else null
         }
         assertTrue(failures.joinToString("\n"), failures.isEmpty())
+    }
+
+    // Every strict file, not a subset: code-built English (`-> "x"`, `return "x"`) must come from resources too.
+    @Test
+    fun strictFiles_haveNoLiteralStringReturns() {
+        val failures = strictFiles.mapNotNull { path ->
+            val hits = findLiteralStringReturns(readAppSource(path))
+            val allowed = identityKeyReturnBaseline[path] ?: 0
+            if (hits.size > allowed) "$path has ${hits.size} literal string branches/returns (max $allowed): $hits" else null
+        }
+        assertTrue(failures.joinToString("\n"), failures.isEmpty())
+    }
+
+    @Test
+    fun strictFiles_haveNoLiteralValueKeysOrPositionalLabels() {
+        val failures = strictFiles.flatMap { path ->
+            val src = readAppSource(path)
+            listOfNotNull(
+                findLiteralValueKeys(src).takeIf { it.isNotEmpty() }?.let { "$path value/helper literals: $it" },
+                findPositionalLiterals(src).takeIf { it.isNotEmpty() }?.let { "$path positional label literals: $it" }
+            )
+        }
+        assertTrue(failures.joinToString("\n"), failures.isEmpty())
+    }
+
+    @Test
+    fun scan_flagsPlantedValueKeyLiterals() {
+        assertEquals(1, findLiteralValueKeys("""Row(value = "Automatic")""").size)
+        assertEquals(1, findLiteralValueKeys("""Row(helper = "Pick one")""").size)
+        assertEquals(1, findLiteralValueKeys("""fun hdrValueText(x: Int): String = "Auto"""").size)
+        assertEquals(1, findLiteralValueKeys("""fun rowHelper(x: Int) = "Pick one"""").size)
+        assertTrue(findLiteralValueKeys("""Row(value = stringResource(R.string.a))""").isEmpty())
+        assertTrue(findLiteralValueKeys("""Row(value = "")""").isEmpty())
+        assertTrue(findLiteralValueKeys("""// Row(value = "Automatic")""").isEmpty())
+    }
+
+    @Test
+    fun scan_flagsPlantedPositionalLiterals() {
+        assertEquals(1, findPositionalLiterals("""HubGlassPill("Close", onClick = x)""").size)
+        assertEquals(1, findPositionalLiterals("""Text("Hello")""").size)
+        assertEquals(1, findPositionalLiterals("HubGlassPill(\n    \"Close\",\n    onClick = x\n)").size)
+        assertTrue(findPositionalLiterals("""HubGlassPill(label = stringResource(R.string.close))""").isEmpty())
+        assertTrue(findPositionalLiterals("""Text(stringResource(R.string.a))""").isEmpty())
+        assertTrue(findPositionalLiterals("""SettingsRowValue.Text("SDR")""").isEmpty())
+        assertTrue(findPositionalLiterals("""// Text("Hello")""").isEmpty())
+    }
+
+    @Test
+    fun scan_flagsPlantedLowercaseAndInterpolatedLabels() {
+        assertEquals(1, findLiteralLabels("""HubGlassPill(label = "watch party", onClick = x)""").size)
+        assertEquals(1, findLiteralLabels("""HubGlassPill(label = "${'$'}{n} events", onClick = x)""").size)
+        assertEquals(1, findLiteralLabels("""HubGlassPill(label = "${'$'}name", onClick = x)""").size)
+        assertEquals(1, findLiteralLabels("""Text(text = "${'$'}{n} items")""").size)
+        assertTrue(findLiteralLabels("""animateFloatAsState(1f, label = "pill_focus_scale")""").isEmpty())
+        assertTrue(findLiteralLabels("""animateFloatAsState(1f, label = "hubFocusScale")""").isEmpty())
     }
 
     @Test
@@ -166,13 +229,36 @@ internal fun findLiteralLabels(source: String, keys: Set<String> = LABEL_KEYS): 
     val directText = Regex("""\bText\(\s*"[^"]""")
     // `label = "Close"` is a visible slot (HubGlassPill); `label = "pill_focus_scale"` is an animation tag (lowercase start).
     val uppercaseLabel = Regex("""\blabel\s*=\s*"[A-Z]""")
+    // ...but an interpolated label ("${n} events") or a multi-word lowercase one ("watch party") is visible text too.
+    val dynamicLabel = Regex("""\blabel\s*=\s*"(?:[^"]*\$|[a-z][^"]*\s)""")
     val toast = Regex("""Toast\.makeText\([^"]*"[^"]""")
     return source.lines().filter { line ->
         val t = line.trim()
         !isCommentLine(t) &&
             (keyPattern.containsMatchIn(t) || (keys.contains("text") && directText.containsMatchIn(t)) ||
-                uppercaseLabel.containsMatchIn(t) || toast.containsMatchIn(t))
+                uppercaseLabel.containsMatchIn(t) || dynamicLabel.containsMatchIn(t) || toast.containsMatchIn(t))
     }.map { it.trim() }
+}
+
+private val VALUE_KEYS = listOf("value", "helper", "helperText", "hint", "placeholder", "message", "description", "summary", "caption", "valueText")
+
+/**
+ * Helper/value slots that carry a literal: `value = "..."`-style named arguments (keys in [VALUE_KEYS]) and expression-bodied
+ * `fun fooValue(...) = "..."` helpers. Empty strings and comment lines are ignored.
+ */
+internal fun findLiteralValueKeys(source: String): List<String> {
+    val keyed = Regex("""\b(${VALUE_KEYS.joinToString("|")})\s*=\s*"[^"]""")
+    val exprFun = Regex("""\bfun\s+\w*(?:Value|Helper|Hint|Label|Text|Title|Summary)\w*\s*\([^)]*\)\s*(?::\s*String\??\s*)?=\s*"[^"]""")
+    return source.lines().map { it.trim() }.filter { t ->
+        !isCommentLine(t) && (keyed.containsMatchIn(t) || exprFun.containsMatchIn(t))
+    }
+}
+
+/** First positional argument that is a string literal: `HubGlassPill("Close")` / `Text("Hi")`, also when the literal is on the next line. */
+internal fun findPositionalLiterals(source: String): List<String> {
+    val code = source.lines().filterNot { isCommentLine(it.trim()) }.joinToString("\n")
+    val positional = Regex("""(?<![.\w])(?:HubGlassPill|Text)\(\s*"[^"]""")
+    return positional.findAll(code).map { it.value.replace(Regex("""\s+"""), " ") }.toList()
 }
 
 /** Code-built English: `-> "literal"` when-branches and `return "literal"`. Comment lines and empty strings ignored. */

@@ -99,13 +99,14 @@ internal fun hudQualityFacts(
     resolutionBadge: String,
     hdrBadge: String,
     audioBadge: String,
-    surroundLabel: String
+    surroundLabel: String,
+    atmosLabel: String
 ): String {
     val res = resolutionBadge.trim()
     val digits = res.dropLast(1)
     val resolution = if (res.endsWith("P") && digits.isNotEmpty() && digits.all(Char::isDigit)) "${digits}p" else res
     val audio = when {
-        audioBadge.contains("ATMOS", ignoreCase = true) -> "Atmos"
+        audioBadge.contains("ATMOS", ignoreCase = true) -> atmosLabel
         audioBadge.contains("5.1") || audioBadge.contains("7.1") ||
             audioBadge.equals("TRUEHD", ignoreCase = true) ||
             audioBadge.equals("DD+", ignoreCase = true) ||

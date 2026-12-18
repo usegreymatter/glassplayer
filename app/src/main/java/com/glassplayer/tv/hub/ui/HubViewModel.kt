@@ -305,6 +305,7 @@ class HubViewModel(context: Context) {
     internal var searchJob: Job? = null
     private var detailJob: Job? = null
     private var seasonJob: Job? = null
+    private val detailRefreshGate = DetailRefreshGate()
     internal var streamsJob: Job? = null
     internal var episodeStreamJob: Job? = null
     internal var introDbJob: Job? = null
@@ -2429,16 +2430,15 @@ class HubViewModel(context: Context) {
     internal fun refreshDetailWatchlistAndProgress() {
         val current = _detailState.value
         val meta = current.meta ?: return
+        val ticket = detailRefreshGate.begin(current.refreshKey() ?: return)
         scope.launch(Dispatchers.IO) {
             val inList = watchProgressStore.isInWatchlist(meta.tmdbId, meta.mediaType)
             val onRadar = watchProgressStore.isOnRadar(meta.tmdbId, meta.mediaType)
-            val epMap = if (meta.isTv) {
-                watchProgressStore.getEpisodeProgressMap(meta.tmdbId, current.selectedSeason)
-            } else emptyMap()
+            val epMap = if (meta.isTv) watchProgressStore.getEpisodeProgressMap(meta.tmdbId, current.selectedSeason) else emptyMap()
             val titleEntry = if (meta.isTv) null else watchProgressStore.getEntry(meta.tmdbId, meta.mediaType)
             withContext(Dispatchers.Main.immediate) {
                 _detailState.update {
-                    if (it.meta?.tmdbId != meta.tmdbId) return@update it
+                    if (!detailRefreshGate.admits(ticket, it.refreshKey())) return@update it
                     it.copy(
                         isInWatchlist = inList, isOnRadar = onRadar, episodeProgressMap = epMap,
                         resumeEntry = resumableForSelection(it.meta, it.selectedEpisode, epMap, titleEntry)
@@ -2558,7 +2558,7 @@ class HubViewModel(context: Context) {
 
     fun selectSeason(seasonNumber: Int) {
         val meta = _detailState.value.meta ?: return
-        _detailState.update { it.copy(selectedSeason = seasonNumber, rankedStreams = emptyList()) }
+        _detailState.update { it.withSeasonSelected(seasonNumber) }
         loadSeasonEpisodes(meta, seasonNumber, preferredEpisodeNum = null)
     }
 

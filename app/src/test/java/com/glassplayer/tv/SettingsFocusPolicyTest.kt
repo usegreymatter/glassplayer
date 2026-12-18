@@ -32,8 +32,8 @@ class SettingsFocusPolicyTest {
         assertEquals(0, SettingsFocusPolicy.initialFocusIndex(emptyList()))
     }
 
-    @Test fun lateNightToastText() {
-        assertEquals("Late-Night Audio: On", SettingsFocusPolicy.lateNightToast(true))
-        assertEquals("Late-Night Audio: Off", SettingsFocusPolicy.lateNightToast(false))
+    @Test fun lateNightToast_isResourceBacked() {
+        assertEquals(R.string.toast_late_night_on, SettingsFocusPolicy.lateNightToastRes(true))
+        assertEquals(R.string.toast_late_night_off, SettingsFocusPolicy.lateNightToastRes(false))
     }
 }

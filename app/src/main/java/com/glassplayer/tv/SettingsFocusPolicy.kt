@@ -1,5 +1,7 @@
 package com.glassplayer.tv
 
+import androidx.annotation.StringRes
+
 /**
  * Focus-safety rules for settings surfaces. A settings sheet must open on a NON-mutating element so a
  * single stray OK press can never flip a persisted setting (Late-Night Audio, Switch Video Mode, ...).
@@ -23,5 +25,7 @@ internal object SettingsFocusPolicy {
     fun initialFocusIndex(rows: List<SettingsSheetRow>): Int =
         rows.indexOfFirst { !isMutating(it) }.coerceAtLeast(0)
 
-    fun lateNightToast(on: Boolean): String = "Late-Night Audio: ${if (on) "On" else "Off"}"
+    /** String resource for the Late-Night Audio confirmation toast; callers resolve it with their own Context. */
+    @StringRes
+    fun lateNightToastRes(on: Boolean): Int = if (on) R.string.toast_late_night_on else R.string.toast_late_night_off
 }

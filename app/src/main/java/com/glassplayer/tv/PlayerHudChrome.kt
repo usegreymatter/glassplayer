@@ -108,7 +108,7 @@ internal fun BoxScope.PlayerHudTop(
                 .takeIf { it.isNotBlank() }?.let { add(it) }
         }
     }
-    val facts = (listOf(hudQualityFacts(state.resolutionBadge, state.hdrBadge, state.audioBadge, surround)) + extras)
+    val facts = (listOf(hudQualityFacts(state.resolutionBadge, state.hdrBadge, state.audioBadge, surround, stringResource(R.string.hud_fact_atmos))) + extras)
         .filter { it.isNotBlank() }
         .joinToString(" · ")
     val start = if (isCompactWidth) 16.dp else HubSafeArea.Horizontal

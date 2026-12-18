@@ -69,10 +69,11 @@ class PlayerHudTextTest {
 
     @Test
     fun qualityFacts_joinsAndDropsBlanks() {
-        assertEquals("4K · HDR10 · Atmos", hudQualityFacts("4K", "HDR10", "ATMOS", "Surround"))
-        assertEquals("1080p · 5.1 sound", hudQualityFacts("1080P", "", "DD+", "5.1 sound"))
-        assertEquals("720p", hudQualityFacts("720P", "", "AAC", "Surround"))
-        assertEquals("", hudQualityFacts("", "", "", ""))
+        assertEquals("4K · HDR10 · Atmos", hudQualityFacts("4K", "HDR10", "ATMOS", "Surround", "Atmos"))
+        assertEquals("4K · Atmos-lokalisiert", hudQualityFacts("4K", "", "ATMOS", "Surround", "Atmos-lokalisiert"))
+        assertEquals("1080p · 5.1 sound", hudQualityFacts("1080P", "", "DD+", "5.1 sound", "Atmos"))
+        assertEquals("720p", hudQualityFacts("720P", "", "AAC", "Surround", "Atmos"))
+        assertEquals("", hudQualityFacts("", "", "", "", ""))
     }
 
     @Test

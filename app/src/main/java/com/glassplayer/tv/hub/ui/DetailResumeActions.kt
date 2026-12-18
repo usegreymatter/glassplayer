@@ -1,6 +1,5 @@
 package com.glassplayer.tv.hub.ui
 
-import androidx.compose.runtime.Composable
 import com.glassplayer.tv.hub.data.MediaItemMeta
 import com.glassplayer.tv.hub.data.WatchProgressEntry
 
@@ -15,8 +14,7 @@ internal class DetailResumeActions(
  * hands a start-from-beginning intent to `smartPlay`; the saved position is left untouched until
  * playback actually runs and normal progress saving replaces it.
  */
-@Composable
-internal fun rememberDetailResumeActions(
+internal fun detailResumeActionsFor(
     viewModel: HubViewModel,
     detailState: HubDetailUiState,
     fallbackMeta: MediaItemMeta

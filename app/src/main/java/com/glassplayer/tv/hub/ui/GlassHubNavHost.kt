@@ -762,7 +762,7 @@ private fun DetailRouteHost(
     val measuredWifiMbps by viewModel.measuredWifiMbps.collectAsState()
     val collectionInfo by viewModel.collectionInfo.collectAsState()
 
-    val resume = rememberDetailResumeActions(viewModel, detailState, current.meta)
+    val resume = detailResumeActionsFor(viewModel, detailState, current.meta)
 
     HubDetailScreen(
         state = detailState,

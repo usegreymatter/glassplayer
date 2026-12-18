@@ -846,7 +846,7 @@ private fun HubViewModel.executeLocalVoiceCommand(cmd: LocalVoiceCommand, openAi
             livePlayerBridge?.let { bridge ->
                 if (bridge.isNightMode() != cmd.enabled) bridge.toggleNightMode()
                 if (bridge.isPaused()) bridge.togglePause()
-                showToast(com.glassplayer.tv.SettingsFocusPolicy.lateNightToast(cmd.enabled))
+                showToast(appContext.getString(com.glassplayer.tv.SettingsFocusPolicy.lateNightToastRes(cmd.enabled)))
             }
         }
         LocalVoiceCommand.OpenHome -> {

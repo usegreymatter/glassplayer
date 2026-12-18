@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.CloudQueue
@@ -28,9 +29,11 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -41,20 +44,40 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.glassplayer.tv.R
+import kotlin.coroutines.cancellation.CancellationException
 
 /** Settings sidebar entries, in display order. Titles and subtitles are plain-word string resources. */
 internal enum class SettingsCategory(
     @StringRes val titleRes: Int,
-    @StringRes val subtitleRes: Int,
+    /** Static description for rows whose [settingsRowValue] can be null; null when the row always shows a live value. */
+    @StringRes val subtitleRes: Int?,
     val icon: ImageVector,
     val part: PlaybackPart? = null
 ) {
-    PICTURE_SOUND(R.string.settings_cat_picture_sound, R.string.settings_cat_picture_sound_sub, Icons.Rounded.Tune, PlaybackPart.PICTURE_SOUND),
-    SUBTITLES_LANG(R.string.settings_cat_subtitles, R.string.settings_cat_subtitles_sub, Icons.Rounded.Subtitles, PlaybackPart.SUBTITLES_LANGUAGE),
+    PICTURE_SOUND(R.string.settings_cat_picture_sound, null, Icons.Rounded.Tune, PlaybackPart.PICTURE_SOUND),
+    SUBTITLES_LANG(R.string.settings_cat_subtitles, null, Icons.Rounded.Subtitles, PlaybackPart.SUBTITLES_LANGUAGE),
     PROFILES_PIN(R.string.settings_cat_profiles, R.string.settings_cat_profiles_sub, Icons.Rounded.People),
     ACCOUNTS_ADDONS(R.string.settings_cat_sources, R.string.settings_cat_sources_sub, Icons.Rounded.CloudQueue),
-    HELP(R.string.settings_cat_help, R.string.settings_cat_help_sub, Icons.Rounded.Info, PlaybackPart.HELP),
+    HELP(R.string.settings_cat_help, null, Icons.Rounded.Info, PlaybackPart.HELP),
     SETUP_QR(R.string.settings_cat_phone, R.string.settings_cat_phone_sub, Icons.Rounded.QrCode2)
+}
+
+/**
+ * Focuses [category]'s sidebar entry. In the compact (<600dp) chip row [rowState] is non-null and the chip may be
+ * off-screen (no focus target), so it is scrolled into view first. Never throws; cancellation is rethrown.
+ */
+internal suspend fun focusSettingsCategory(requester: FocusRequester, rowState: LazyListState?, category: SettingsCategory) {
+    try {
+        if (rowState != null) {
+            rowState.scrollToItem(category.ordinal)
+            withFrameNanos { }
+        }
+        requester.requestFocus()
+    } catch (e: CancellationException) {
+        throw e
+    } catch (_: Exception) {
+        // Focus target not attached yet; the user can still navigate to it.
+    }
 }
 
 @Composable
@@ -157,7 +180,7 @@ internal fun SidebarCategoryItem(
                 overflow = TextOverflow.Ellipsis
             )
             Text(
-                text = value ?: stringResource(category.subtitleRes),
+                text = value ?: category.subtitleRes?.let { stringResource(it) }.orEmpty(),
                 color = subtitleColor,
                 fontSize = HubType.Caption,
                 maxLines = 1,

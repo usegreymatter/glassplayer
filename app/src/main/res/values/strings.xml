@@ -15,6 +15,7 @@
     <string name="hud_sound_mono">Mono</string>
     <string name="hud_sound_stereo">Stereo</string>
     <string name="hud_fact_surround">Surround</string>
+    <string name="hud_fact_atmos">Atmos</string>
     <string name="hud_sleep_end_of_episode">🌙 End of episode</string>
     <string name="hud_sleep_minutes">🌙 %1$d m</string>
 
@@ -74,19 +75,18 @@
     <string name="detail_no_streams">No streams returned by your Addon Link. Retry or send a magnet link from your phone.</string>
     <string name="detail_setup_button">Finish setup on your phone</string>
     <!-- Settings -->
+    <string name="toast_late_night_on">Late-Night Audio: On</string>
+    <string name="toast_late_night_off">Late-Night Audio: Off</string>
     <string name="settings_title">Settings</string>
     <string name="settings_screen_tagline">Picture and sound, languages, profiles and connected accounts</string>
     <string name="settings_lead">Everything here is automatic. GlassPlayer picks the best picture and sound for each film on this TV. Change something only if it looks or sounds wrong.</string>
     <string name="settings_cat_picture_sound">Picture &amp; sound</string>
-    <string name="settings_cat_picture_sound_sub">Look, motion and clarity</string>
     <string name="settings_cat_subtitles">Subtitles &amp; language</string>
-    <string name="settings_cat_subtitles_sub">Subtitles, audio and region</string>
     <string name="settings_cat_profiles">Profiles &amp; Kids</string>
     <string name="settings_cat_profiles_sub">Who\'s watching and PIN lock</string>
     <string name="settings_cat_sources">Sources &amp; accounts</string>
     <string name="settings_cat_sources_sub">Real-Debrid, Trakt and add-ons</string>
     <string name="settings_cat_help">Help</string>
-    <string name="settings_cat_help_sub">Updates and about</string>
     <string name="settings_cat_phone">Phone setup</string>
     <string name="settings_cat_phone_sub">Scan the QR code with your phone</string>
     <string name="settings_subtitles_lead">Pick your languages once. GlassPlayer remembers them for every film.</string>
