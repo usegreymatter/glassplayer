@@ -1,5 +1,8 @@
 package com.glassplayer.tv.hub.data
 
+import com.glassplayer.tv.hub.versions.Availability
+import com.glassplayer.tv.hub.versions.AvailabilityResolver
+
 /**
  * Ranks Stremio-protocol streams specifically for Samsung 4K HDR10+ TVs.
  *
@@ -46,7 +49,7 @@ object StreamRanker {
     private val HEVC_REGEX = Regex("(?i)\\b(HEVC|H\\.?265|x265|AV1|10bit|10-bit)\\b")
     private val H264_REGEX = Regex("(?i)\\b(H\\.?264|x264|AVC)\\b")
     private val BLURAY_REGEX = Regex("(?i)\\b(Blu-?Ray|UHD[.\\s_-]?Blu-?Ray|BDRip)\\b")
-    private val WEBDL_REGEX = Regex("(?i)\\b(WEB-?DL|WEBRip)\\b")
+    internal val WEBDL_REGEX = Regex("(?i)\\b(WEB-?DL|WEBRip)\\b")
     private val IMAX_OR_EXTENDED_REGEX = Regex("(?i)\\b(IMAX|EXTENDED)\\b")
     private val MULTI_DUAL_REGEX = Regex(
         "\\b(MULTI|DUAL[.\\s_-]?AUDIO|DUAL)\\b",
@@ -74,7 +77,7 @@ object StreamRanker {
         "\\b(cam|hdcam|camrip|ts|telesync|hdts|tc|telecine|screener|dvdscr|scr|workprint|r5|hqcam)\\b",
         RegexOption.IGNORE_CASE
     )
-    private val REMUX_REGEX = Regex("(?i)(?:^|[^A-Za-z0-9])(REMUX|BDRemux|BluRay[.\\s_-]?REMUX)(?:$|[^A-Za-z0-9])")
+    internal val REMUX_REGEX = Regex("(?i)(?:^|[^A-Za-z0-9])(REMUX|BDRemux|BluRay[.\\s_-]?REMUX)(?:$|[^A-Za-z0-9])")
 
     private val EDITION_MARKER_PATTERNS: List<Pair<String, Regex>> = listOf(
         "extended" to Regex("\\bextended\\b", RegexOption.IGNORE_CASE),
@@ -101,9 +104,6 @@ object StreamRanker {
     )
     private val AUDIO_TIER_1_REGEX = Regex(
         "(?i)(?:(?<![a-z])stereo(?![a-z])|(?<![a-z])aac(?![a-z])|(?<![0-9])2\\.0(?![0-9]))"
-    )
-    private val CACHED_INSTANT_REGEX = Regex(
-        "(?i)(?:\\[?(?:RD|AD|PM|TB|DL|EN)\\+\\]?|⚡|\\bcached\\b|\\binstant\\b)"
     )
     private val EXPLICIT_UNCACHED_PROXY_REGEX = Regex(
         "(?i)(?:⏳|⬇\\uFE0F?|📥|☁\\uFE0F?|❌|🔴|🔎|⚪|🟡|🟠|❓|🐢|💤|🔄|\\b(?:rd|ad|tb|pm)[\\s_-]+download\\b|\\buncached\\b|\\bnot[\\s_-]+cached\\b|\\bnot[\\s_-]+ready\\b|\\bdownload[\\s_-]+in[\\s_-]+progress\\b|\\bdownload[\\s_-]+to[\\s_-]+debrid\\b|\\bqueued\\b|\\[dl\\])"
@@ -674,12 +674,8 @@ object StreamRanker {
         return false
     }
 
-    private fun isLikelyInstantOrCached(stream: ScraperStream): Boolean {
-        if (isExplicitlyUncachedProxy(stream)) return false
-        if (!stream.directUrl.isNullOrBlank()) return true
-        val meta = "${stream.title} ${stream.source}"
-        return CACHED_INSTANT_REGEX.containsMatchIn(meta)
-    }
+    private fun isLikelyInstantOrCached(stream: ScraperStream): Boolean =
+        AvailabilityResolver.resolve(stream) == Availability.READY
 
     private fun resolutionOrdinal(res: String?): Int = when (res?.lowercase()) {
         "2160p", "4k" -> 4

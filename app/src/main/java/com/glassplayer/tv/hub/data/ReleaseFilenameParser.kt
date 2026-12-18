@@ -1,5 +1,7 @@
 package com.glassplayer.tv.hub.data
 
+import com.glassplayer.tv.hub.versions.Availability
+import com.glassplayer.tv.hub.versions.AvailabilityResolver
 import java.util.Locale
 
 data class ParsedReleaseFilename(
@@ -235,11 +237,11 @@ fun formatStreamHeadline(ranked: RankedStream, tvSupportsDv: Boolean): Pair<Stri
     }
 
     val qualityPrefix = listOfNotNull(resLabel, hdrLabel).joinToString(" ").ifBlank { "HD" }
-    val isUncachedProxy = StreamRanker.isExplicitlyUncachedProxy(stream)
-    val speedLabel = when {
-        isUncachedProxy -> "Caching"
-        !stream.directUrl.isNullOrBlank() || ranked.score >= 50 -> "Instant"
-        else -> "Stream"
+    // Same resolver as every availability badge: a high score alone never means "Instant" (UNKNOWN claims nothing).
+    val speedLabel = when (AvailabilityResolver.resolve(stream)) {
+        Availability.NEEDS_DOWNLOAD -> "Caching"
+        Availability.READY -> "Instant"
+        Availability.UNKNOWN -> null
     }
 
     val compatibilityNote = when {

@@ -56,6 +56,14 @@ import com.glassplayer.tv.hub.data.WatchProgressEntry
 import com.glassplayer.tv.hub.data.WatchlistItem
 import androidx.compose.ui.res.stringResource
 import com.glassplayer.tv.R
+import com.glassplayer.tv.hub.versions.AvailabilityResolver
+import com.glassplayer.tv.hub.versions.LabelLang
+import com.glassplayer.tv.hub.versions.VersionMapper
+import com.glassplayer.tv.hub.versions.VersionsPanelList
+import com.glassplayer.tv.hub.versions.VersionsStyle
+import com.glassplayer.tv.hub.versions.VersionsText
+import com.glassplayer.tv.hub.versions.rememberVersionsEnv
+import com.glassplayer.tv.hub.versions.rememberVersionsPanel
 import kotlinx.coroutines.yield
 import java.util.Locale
 
@@ -111,9 +119,6 @@ fun HubDetailScreen(
     var showSources by remember(meta.tmdbId, focusSourcesOnOpen) {
         mutableStateOf(focusSourcesOnOpen)
     }
-    var showAllRawVersions by remember(meta.tmdbId, focusSourcesOnOpen) {
-        mutableStateOf(false)
-    }
 
     LaunchedEffect(meta.tmdbId) {
         showMoreModal = false
@@ -152,7 +157,11 @@ fun HubDetailScreen(
             runCatching { detailListState.scrollToItem(index = sourcesHeaderIndex) }
             if (state.rankedStreams.isNotEmpty()) {
                 yield()
-                runCatching { firstStreamFocus.requestFocus() }
+                // The shared panel's rows compose a frame later (nested list): retry until the entry row is attached.
+                for (attempt in 0 until 4) {
+                    if (runCatching { firstStreamFocus.requestFocus(); true }.getOrDefault(false)) break
+                    withFrameNanos { }
+                }
                 pendingSourceFocus = false
             } else if (!state.isLoadingDetails && !state.isLoadingStreams && state.details != null && (!meta.isTv || state.seasonEpisodes.isNotEmpty())) {
                 pendingSourceFocus = false
@@ -165,6 +174,34 @@ fun HubDetailScreen(
     val showRecapModal = state.isLoadingRecap || state.recapBullets != null || !state.recapError.isNullOrBlank()
     val anyModalOpen = showMoreModal || showOrderQrModal || showRecapModal || showEndingModal
     val firstOrderableStream = state.rankedStreams.firstOrNull { it.stream.infoHash.isNotBlank() }
+    // ONE versions model (shared with the in-player sheet): same VersionItem list, same availability resolver.
+    val versionsEnv = rememberVersionsEnv()
+    val versionsStyle = VersionsStyle.hub(hubThemePalette(LocalHubThemeMode.current))
+    val versionItems = remember(state.rankedStreams, versionsEnv) {
+        VersionMapper.fromRankedList(
+            sortVersionsInstantFirst(state.rankedStreams), versionsEnv.caps, preferArabic = versionsEnv.lang == LabelLang.AR
+        ).distinctBy { it.id }
+    }
+    val rankedByVersionId = remember(state.rankedStreams) {
+        HashMap<String, RankedStream>().also { m -> state.rankedStreams.forEach { m.putIfAbsent(rankedSourceId(it), it) } }
+    }
+    val versionsListState = rememberLazyListState()
+    val versionsPanel = rememberVersionsPanel(
+        items = versionItems, env = versionsEnv, style = versionsStyle, listState = versionsListState,
+        resetKey = meta.tmdbId, entryFocus = firstStreamFocus,
+        onPlay = { v ->
+            rankedByVersionId[v.id]?.let {
+                onPlayStream(meta, it, activeEpisode?.seasonNumber, activeEpisode?.episodeNumber, activeEpisode?.title)
+            }
+        },
+        onOrder = { v ->
+            rankedByVersionId[v.id]?.let { r ->
+                // No info hash (a caching proxy link) cannot be ordered: playing it starts the caching itself.
+                if (AvailabilityResolver.canOrder(r.stream)) onOrderUncachedStream(r)
+                else onPlayStream(meta, r, activeEpisode?.seasonNumber, activeEpisode?.episodeNumber, activeEpisode?.title)
+            }
+        }
+    )
     val showRadarPill = state.isOnRadar || (
         !state.isLoadingStreams && (
             state.rankedStreams.isEmpty() ||
@@ -438,7 +475,6 @@ fun HubDetailScreen(
                                 onClick = {
                                     val nextShow = !showSources
                                     showSources = nextShow
-                                    showAllRawVersions = nextShow
                                     pendingSourceFocus = nextShow
                                 }
                             )
@@ -571,58 +607,29 @@ fun HubDetailScreen(
                 }
             }
 
-            // Available Versions: Plain-English Horizontal Quality Cards by default + toggle to full power-user list
+            // Available Versions: the shared panel (3 "For this TV" picks by default, grouped full list on demand)
             if (showSources || !hasConfiguredAddons) {
             item(key = "stream_picker_header") {
                 Row(
-                    modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
-                        Text(
-                            text = "Available Versions",
-                            color = palette.textPrimary,
-                            fontSize = 18.sp,
-                            fontWeight = FontWeight.SemiBold
-                        )
-                        if (state.rankedStreams.isNotEmpty()) {
-                            Text(
-                                text = "${state.rankedStreams.size} ranked for your TV",
-                                color = palette.textMuted,
-                                fontSize = 13.sp
-                            )
-                        }
-                        if (state.isLoadingStreams) {
-                            CircularProgressIndicator(
-                                color = palette.textPrimary,
-                                strokeWidth = 2.dp,
-                                modifier = Modifier.size(16.dp)
-                            )
-                        }
+                    Text(
+                        text = VersionsText.title(versionsEnv.lang),
+                        color = palette.textPrimary,
+                        fontSize = 18.sp,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                    // Counts come from the same availability resolver as every row (never "Instant" next to "Needs Download").
+                    VersionsText.headerSummary(versionItems, versionsEnv.lang).takeIf { it.isNotBlank() }?.let {
+                        Text(text = it, color = palette.textMuted, fontSize = 13.sp)
                     }
-                    if (state.rankedStreams.isNotEmpty() && showAllRawVersions) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(12.dp)
-                        ) {
-                            HubGlassPill(
-                                label = "← Simple Picks",
-                                horizontalPadding = 12.dp,
-                                verticalPadding = 6.dp,
-                                onClick = { showAllRawVersions = false }
-                            )
-                            Text(
-                                text = "SIZE",
-                                color = palette.textMuted,
-                                fontSize = 11.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                modifier = Modifier.padding(end = 18.dp)
-                            )
-                        }
+                    if (state.isLoadingStreams) {
+                        CircularProgressIndicator(
+                            color = palette.textPrimary,
+                            strokeWidth = 2.dp,
+                            modifier = Modifier.size(16.dp)
+                        )
                     }
                 }
             }
@@ -633,68 +640,9 @@ fun HubDetailScreen(
                         showOrderQrModal = true
                     }
                 }
-            } else if (!showAllRawVersions) {
-                item(key = "plain_quality_cards") {
-                    val qualityPicks = remember(state.rankedStreams, measuredWifiMbps) {
-                        buildPlainQualityPicks(state.rankedStreams, measuredWifiMbps)
-                    }
-                    LazyRow(
-                        horizontalArrangement = Arrangement.spacedBy(14.dp),
-                        contentPadding = PaddingValues(vertical = 4.dp),
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        itemsIndexed(
-                            qualityPicks,
-                            key = { idx, pick -> "pick_${idx}_${pick.tierLabel}" }
-                        ) { idx, pick ->
-                            PlainQualityPickCard(
-                                pick = pick,
-                                isBestPick = idx == 0,
-                                modifier = if (idx == 0) Modifier.focusRequester(firstStreamFocus) else Modifier,
-                                onClick = {
-                                    onPlayStream(
-                                        meta,
-                                        pick.ranked,
-                                        activeEpisode?.seasonNumber,
-                                        activeEpisode?.episodeNumber,
-                                        activeEpisode?.title
-                                    )
-                                }
-                            )
-                        }
-                        item(key = "all_versions_card") {
-                            AllVersionsToggleCard(
-                                totalCount = state.rankedStreams.size,
-                                onClick = { showAllRawVersions = true }
-                            )
-                        }
-                    }
-                }
-            } else {
-                val sortedVersions = sortVersionsInstantFirst(state.rankedStreams)
-                itemsIndexed(
-                    sortedVersions.take(25),
-                    key = { idx, it -> "${idx}_${it.stream.infoHash}_${it.stream.directUrl?.hashCode() ?: 0}_${it.stream.fileIdx}" }
-                ) { idx, ranked ->
-                    StreamRowCard(
-                        rankIndex = idx + 1,
-                        ranked = ranked,
-                        isBestMatch = idx == 0,
-                        tvSupportsDolbyVision = tvSupportsDolbyVision,
-                        playFocusRequester = if (idx == 0) firstStreamFocus else null,
-                        onPlay = {
-                            onPlayStream(
-                                meta,
-                                ranked,
-                                activeEpisode?.seasonNumber,
-                                activeEpisode?.episodeNumber,
-                                activeEpisode?.title
-                            )
-                        },
-                        onOrder = if (ranked.stream.infoHash.isNotBlank() && !isLikelyCachedOrDirect(ranked)) {
-                            { onOrderUncachedStream(ranked) }
-                        } else null
-                    )
+            } else if (versionItems.isNotEmpty()) {
+                item(key = "versions_panel") {
+                    VersionsPanelList(versionsPanel, versionsListState, Modifier.fillMaxWidth().heightIn(max = 560.dp))
                 }
             }
             }

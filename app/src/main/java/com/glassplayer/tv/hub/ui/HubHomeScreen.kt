@@ -37,7 +37,9 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.layout.ContentScale
@@ -148,6 +150,7 @@ fun HubHomeScreen(
     }
     var lastInteractionMs by remember { mutableLongStateOf(System.currentTimeMillis()) }
     var screensaverActive by remember { mutableStateOf(false) }
+    val wakeGate = remember { com.glassplayer.tv.hub.versions.ScreensaverWakeGate() }
 
     val trendingById = remember(state.trendingMovies, state.trendingShows) {
         buildMap<Int, MediaItemMeta>(state.trendingMovies.size + state.trendingShows.size) {
@@ -311,10 +314,13 @@ fun HubHomeScreen(
             .fillMaxSize()
             .background(canvasColor)
             .onPreviewKeyEvent { ev ->
-                if (ev.type == KeyEventType.KeyDown) {
-                    lastInteractionMs = System.currentTimeMillis()
-                }
-                false
+                val down = ev.type == KeyEventType.KeyDown
+                val ok = ev.key == Key.DirectionCenter || ev.key == Key.Enter || ev.key == Key.NumPadEnter
+                if (down) lastInteractionMs = System.currentTimeMillis()
+                // The key that wakes the screensaver never also clicks what is focused underneath.
+                val swallow = wakeGate.swallowsWakeKey(down, screensaverActive, ok)
+                if (swallow) screensaverActive = false
+                swallow
             }
     ) {
         if (isSpatialStage) {

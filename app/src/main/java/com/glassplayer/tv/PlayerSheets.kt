@@ -51,6 +51,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.glassplayer.tv.hub.versions.PlayerVersionsList
 import coil3.compose.AsyncImage
 import coil3.request.CachePolicy
 import coil3.request.ImageRequest
@@ -1235,30 +1236,17 @@ private fun SourcesSheetContent(
             onClose = onCloseSheet
         )
         Spacer(modifier = Modifier.height(14.dp))
-        GlassSheetList(focusIndex = sheetFocusIndex) {
-            itemsIndexed(
-                items = availableSources,
-                key = { idx, source -> "source-${source.id}-$idx" }
-            ) { idx, source ->
-                val isActive = source.id == activeSourceId
-                GlassSheetRow(
-                    title = source.label,
-                    subtitle = listOf(source.sizeBadge, source.audioBadge)
-                        .filter { it.isNotBlank() }
-                        .joinToString(" · "),
-                    badges = listOf(source.qualityBadge).filter { it.isNotBlank() },
-                    selected = isActive,
-                    focused = sheetFocusIndex == idx,
-                    onClick = {
-                        if (!isActive) {
-                            onSwitchSource?.invoke(source, positionMs())
-                        }
-                        onSetActiveSheet(ActiveSheet.NONE)
-                        onBumpHud()
-                    }
-                )
-            }
-        }
+        PlayerVersionsList(
+            sources = availableSources,
+            activeSourceId = activeSourceId,
+            positionMs = positionMs,
+            onSwitchSource = onSwitchSource,
+            onDone = {
+                onSetActiveSheet(ActiveSheet.NONE)
+                onBumpHud()
+            },
+            modifier = Modifier.fillMaxWidth().height(480.dp)
+        )
     }
 }
 
