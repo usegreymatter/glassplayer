@@ -57,12 +57,15 @@ internal fun buildHomeInputs(
     watchedKeys: Set<String>,
     hiddenKeys: Set<String>,
     profile: UserProfile,
+    hasApiKey: Boolean,
     newEpisodeBadges: Map<Int, String> = emptyMap()
 ): HomeInputs {
     // Everything stored in state was admitted at store time; this read-side pass is the idempotent safety net for knownMeta.
-    val decks = if (profile.isKids) home.spatialDeckItems.mapValues { (_, v) -> admit(v, profile, AdmitSource.CAPPED) } else home.spatialDeckItems
+    val decks = if (profile.isKids) home.spatialDeckItems.mapValues { (k, v) -> admit(v, profile, deckAdmitSource(k, hasApiKey)) } else home.spatialDeckItems
+    val trendingSource = trendingAdmitSource(hasApiKey)
     val catalog: List<MediaItemMeta> =
-        admit(home.trendingMovies + home.trendingShows + decks.values.flatten() + home.providerPicks, profile, AdmitSource.CAPPED)
+        admit(home.trendingMovies + home.trendingShows, profile, trendingSource) +
+            decks.values.flatten() + admit(home.providerPicks, profile, AdmitSource.RAW)
     val known = HashMap<String, MediaItemMeta>(catalog.size * 2)
     catalog.forEach { known.putIfAbsent(titleKey(it.mediaType, it.tmdbId), it) }
     fun seedTitle(seed: String): String? = known[seed]?.title
@@ -84,8 +87,8 @@ internal fun buildHomeInputs(
         becauseYouWatched = seedRecsFromDecks(decks, ::seedTitle),
         arabicPicks = decks[ARABIC_PICKS_DECK].orEmpty(),
         watchlist = watchlist,
-        trendingMovies = home.trendingMovies,
-        trendingShows = home.trendingShows,
+        trendingMovies = admit(home.trendingMovies, profile, trendingSource),
+        trendingShows = admit(home.trendingShows, profile, trendingSource),
         genreDecks = genreDecks,
         kidsDecks = KIDS_HOME_DECKS.map { (key, label) -> DeckInput(key, label, decks[key].orEmpty()) },
         watchedKeys = watchedKeys,
@@ -97,7 +100,7 @@ internal fun buildHomeInputs(
 /** Home state with [HubHomeUiState.homeRows] filled by the one builder. Rebuilds only when its inputs change. */
 internal fun HubViewModel.homeStateWithRows(): Flow<HubHomeUiState> {
     val base = combine(_homeState, _watchlist, _watchedKeys, _hiddenKeys, _activeProfile) { h, wl, w, hid, p ->
-        buildHomeInputs(h, wl, w, hid, p)
+        buildHomeInputs(h, wl, w, hid, p, tmdbClient.hasApiKey())
     }
     val rows = combine(base, _newEpisodeBadges) { b, badges ->
         b.copy(newEpisodes = newEpisodeMetas(badges, b.continueWatching, b.watchlist, b.knownMeta))
@@ -111,7 +114,7 @@ internal fun HubViewModel.collectHomeStateWithRows(): State<HubHomeUiState> {
     // Synchronous first frame: rows must exist before the spatial stage picks its initial deck.
     val initial = remember(this) {
         val h = _homeState.value
-        val inputs = buildHomeInputs(h, _watchlist.value, _watchedKeys.value, _hiddenKeys.value, _activeProfile.value, _newEpisodeBadges.value)
+        val inputs = buildHomeInputs(h, _watchlist.value, _watchedKeys.value, _hiddenKeys.value, _activeProfile.value, tmdbClient.hasApiKey(), _newEpisodeBadges.value)
         h.copy(homeRows = HomeRowBuilder.build(inputs, System.currentTimeMillis()))
     }
     return flow.collectAsState(initial = initial)
@@ -129,9 +132,18 @@ internal fun homePreloadKeys(inputs: HomeInputs): List<String> =
  * Which [AdmitSource] a deck's data is: only genre / kids-TV / Arabic-kids / trending decks are server rating-capped;
  * everything else (for_you, byw_*, nextcol_*, provider_*, ...) is raw and needs a known allowed rating for Kids.
  */
-internal fun deckAdmitSource(deckKey: String?): AdmitSource =
-    if (deckKey != null && (deckKey == ARABIC_PICKS_DECK || deckKey.startsWith("genre_") || deckKey.startsWith("kidstv_") ||
-            deckKey == "trending_movies" || deckKey == "trending_shows")) AdmitSource.CAPPED else AdmitSource.RAW
+internal fun deckAdmitSource(deckKey: String?, hasApiKey: Boolean): AdmitSource = when {
+    deckKey == null -> AdmitSource.RAW
+    deckKey == "trending_movies" || deckKey == "trending_shows" -> trendingAdmitSource(hasApiKey)
+    deckKey == ARABIC_PICKS_DECK || deckKey.startsWith("genre_") || deckKey.startsWith("kidstv_") -> AdmitSource.CAPPED
+    else -> AdmitSource.RAW
+}
+
+/**
+ * Trending data is rating-stamped / capped only on the TMDB path (kids discover). Without a TMDB key
+ * TmdbClient.trending returns raw Cinemeta (no rating), so it is RAW: Kids see only known-allowed ratings (fail-closed).
+ */
+internal fun trendingAdmitSource(hasApiKey: Boolean): AdmitSource = if (hasApiKey) AdmitSource.CAPPED else AdmitSource.RAW
 
 /** Decks that have no next page (single fetch, derived, or per-seed): their poster grid must never try to load more. */
 internal fun homeDeckPaginates(deckKey: String): Boolean =
@@ -173,7 +185,7 @@ internal fun HubViewModel.preloadHomeDecks(gen: Long) {
     preloadJob?.cancel()
     preloadJob = scope.launch {
         launch { loadHomeExtras(gen) }
-        val inputs = buildHomeInputs(_homeState.value, _watchlist.value, _watchedKeys.value, _hiddenKeys.value, _activeProfile.value)
+        val inputs = buildHomeInputs(_homeState.value, _watchlist.value, _watchedKeys.value, _hiddenKeys.value, _activeProfile.value, tmdbClient.hasApiKey())
         // "for_you" first (adults only): its per-seed recommendations feed the Because-you-watched rows (no extra calls).
         // Preload loads live in their OWN job slot (deckJobs.preloadJob): they never cancel a user-started deck load.
         for (key in homePreloadKeys(inputs)) {

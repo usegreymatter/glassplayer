@@ -1237,15 +1237,16 @@ class HubViewModel(context: Context) {
                     { tmdbClient.trending("movie", "week", kidsMode = isKids) },
                     { tmdbClient.trending("tv", "week", kidsMode = isKids) }
                 )
-                // Kids trending comes from the PG-capped kids discover (stamped), so the capped gate applies.
-                val movies = admit(movies0.filterNot { isMetaHidden(it, _hiddenKeys.value) }, _activeProfile.value, AdmitSource.CAPPED)
-                val shows = admit(shows0.filterNot { isMetaHidden(it, _hiddenKeys.value) }, _activeProfile.value, AdmitSource.CAPPED)
+                // Kids trending is PG-capped + stamped only with a TMDB key; the Cinemeta fallback is raw (see trendingAdmitSource).
+                val trendSource = trendingAdmitSource(tmdbClient.hasApiKey())
+                val movies = admit(movies0.filterNot { isMetaHidden(it, _hiddenKeys.value) }, _activeProfile.value, trendSource)
+                val shows = admit(shows0.filterNot { isMetaHidden(it, _hiddenKeys.value) }, _activeProfile.value, trendSource)
                 if (profileGeneration.get() != gen) return@launch
                 _homeState.update { state ->
                     state.copy(
                         trendingMovies = movies,
                         trendingShows = shows,
-                        heroMeta = admit(listOfNotNull(state.heroMeta), _activeProfile.value, AdmitSource.CAPPED).firstOrNull() ?: movies.firstOrNull() ?: shows.firstOrNull(),
+                        heroMeta = admit(listOfNotNull(state.heroMeta), _activeProfile.value, trendSource).firstOrNull() ?: movies.firstOrNull() ?: shows.firstOrNull(),
                         isLoadingHome = false,
                         isOfflineCache = false,
                         hasNetworkError = false,
@@ -1307,7 +1308,7 @@ class HubViewModel(context: Context) {
             } else {
                 meta
             }
-            state.copy(heroMeta = admit(listOf(updatedHero), _activeProfile.value, AdmitSource.CAPPED).firstOrNull() ?: state.heroMeta)
+            state.copy(heroMeta = admit(listOf(updatedHero), _activeProfile.value, trendingAdmitSource(tmdbClient.hasApiKey())).firstOrNull() ?: state.heroMeta)
         }
     }
 
@@ -1574,7 +1575,7 @@ class HubViewModel(context: Context) {
                 if (profileGeneration.get() != gen) return@launch
                 _homeState.update { state ->
                     if (isTv) {
-                        val merged = admit((state.trendingShows + more).distinctBy { it.tmdbId }, _activeProfile.value, AdmitSource.CAPPED)
+                        val merged = admit((state.trendingShows + more).distinctBy { it.tmdbId }, _activeProfile.value, trendingAdmitSource(tmdbClient.hasApiKey()))
                         state.copy(
                             trendingShows = merged,
                             trendingShowsPage = nextPage,
@@ -1582,7 +1583,7 @@ class HubViewModel(context: Context) {
                             isLoadingMoreTrendingShows = false
                         )
                     } else {
-                        val merged = admit((state.trendingMovies + more).distinctBy { it.tmdbId }, _activeProfile.value, AdmitSource.CAPPED)
+                        val merged = admit((state.trendingMovies + more).distinctBy { it.tmdbId }, _activeProfile.value, trendingAdmitSource(tmdbClient.hasApiKey()))
                         state.copy(
                             trendingMovies = merged,
                             trendingMoviesPage = nextPage,
@@ -1705,7 +1706,7 @@ class HubViewModel(context: Context) {
                 if (profileGeneration.get() != gen) return@launch
                 _homeState.update { state ->
                     val prior = if (loadMore) state.spatialDeckItems[deckKey].orEmpty() else emptyList()
-                    val merged = admit((prior + fetched).distinctBy { "${it.mediaType}_${it.tmdbId}" }, _activeProfile.value, deckAdmitSource(deckKey))
+                    val merged = admit((prior + fetched).distinctBy { "${it.mediaType}_${it.tmdbId}" }, _activeProfile.value, deckAdmitSource(deckKey, tmdbClient.hasApiKey()))
                     state.copy(
                         spatialDeckItems = state.spatialDeckItems + (deckKey to merged),
                         spatialDeckPages = state.spatialDeckPages + (deckKey to nextPage),
@@ -1896,7 +1897,7 @@ class HubViewModel(context: Context) {
                         kidsMode = isKids
                     )
                     else -> emptyList()
-                }.filterNot { isMetaHidden(it, _hiddenKeys.value) }.let { admit(it, _activeProfile.value, deckAdmitSource(deckKey)) }
+                }.filterNot { isMetaHidden(it, _hiddenKeys.value) }.let { admit(it, _activeProfile.value, deckAdmitSource(deckKey, tmdbClient.hasApiKey())) }
                 updateCurrentPosterGrid { grid ->
                     if (grid.routeKey != current.routeKey) return@updateCurrentPosterGrid grid
                     val merged = (grid.items + more).distinctBy { "${it.mediaType}_${it.tmdbId}" }

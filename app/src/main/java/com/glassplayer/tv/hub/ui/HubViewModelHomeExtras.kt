@@ -20,7 +20,7 @@ internal const val NEXT_IN_SERIES_MAX_PER_LOAD = 3
 /** Stores [items] under a synthetic [HubHomeUiState.spatialDeckItems] key; dropped if the viewer changed meanwhile. */
 internal fun HubViewModel.publishHomeDeck(gen: Long, key: String, items: List<MediaItemMeta>) {
     if (profileGeneration.get() != gen) return
-    val admitted = admit(items, _activeProfile.value, deckAdmitSource(key)) // choke point: nothing reaches deck state un-admitted
+    val admitted = admit(items, _activeProfile.value, deckAdmitSource(key, tmdbClient.hasApiKey())) // choke point: nothing reaches deck state un-admitted
     _homeState.update { it.copy(spatialDeckItems = it.spatialDeckItems + (key to admitted)) }
 }
 

@@ -119,7 +119,7 @@ class AdmitSourceGuardTest {
         val good = """
             val merged = admit((state.trendingMovies + more).distinctBy { it.tmdbId }, profile, AdmitSource.CAPPED)
             _homeState.update { state -> state.copy(trendingMovies = merged) }
-            val admitted = admit(items, profile, deckAdmitSource(key))
+            val admitted = admit(items, profile, deckAdmitSource(key, hasKey))
             _homeState.update { it.copy(spatialDeckItems = it.spatialDeckItems + (key to admitted)) }
             _tasteDnaItems.value = admit(resolved, profile, AdmitSource.RAW)
             _homeState.update { it.copy(providerPicks = emptyList(), isLoadingProvider = false) }
