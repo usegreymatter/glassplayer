@@ -13,6 +13,12 @@ interface ResumeSeekPort {
 }
 
 /**
+ * A real (non-empty, non-placeholder) timeline means the period is prepared and a seek is valid. The duration may
+ * legitimately be unset (live / unknown-length streams): requiring it would defer the resume seek to first READY.
+ */
+fun isTimelinePrepared(isEmpty: Boolean, isPlaceholder: Boolean): Boolean = !isEmpty && !isPlaceholder
+
+/**
  * Call order for resuming playback on the previous keyframe.
  *
  * INVARIANT: while a resume seek is pending, the engine's reported position == the resume target and nothing
@@ -67,14 +73,18 @@ class ResumeSeekDriver(
         if (!pending) intent = playWhenReady
     }
 
-    /** The user seeks manually (or the engine is released) while pending: no resume seek, restore the intent. */
-    fun cancelPending() {
+    /**
+     * The user seeks manually while pending: no resume seek, restore the intent. Callers must issue their own
+     * seekTo/setMediaItem BEFORE this so the player is never un-held while still positioned at 0.
+     * [restoreIntent] is false on release(): a released engine must not start playing again.
+     */
+    fun cancelPending(restoreIntent: Boolean = true) {
         if (!pending) return
         cancelled = true
-        port.setPlayWhenReady(intent)
+        if (restoreIntent) port.setPlayWhenReady(intent)
     }
 
-    /** [prepared]: the timeline is non-empty, not a placeholder and its duration is known. */
+    /** [prepared]: see [isTimelinePrepared]. */
     fun onTimeline(prepared: Boolean) {
         if (prepared) seekOnce()
     }

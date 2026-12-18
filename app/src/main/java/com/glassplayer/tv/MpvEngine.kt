@@ -54,6 +54,7 @@ class MpvEngine(
     private val hdrBadgeCoalesced = CoalescedTask(nativeWorker) { withNativeRead { updateHdrBadge() } }
     // A field so the event-thread callback needs no MPVLib reference
     private val playbackRestartEvent = MPVLib.MPV_EVENT_PLAYBACK_RESTART
+    private val firstFrameOnce = FirstFrameOnce()
     // Newer user actions bump these so slower startup work does not override them
     private val seekEpoch = AtomicInteger()
     private val trackChoiceEpoch = AtomicInteger()
@@ -965,6 +966,8 @@ class MpvEngine(
             // Playback (re)started: the cache stall is over, but a frame-rate hold may still be in flight.
             cacheBuffering = false
             refreshBuffering()
+            // First restart of the load = first video frame ready; later ones are seeks (no-op if already finished)
+            if (firstFrameOnce.onPlaybackRestart()) GPStartup.finish("rendered_first_frame", "engine" to "mpv")
             return
         }
         nativeWorker.post(onError = { Log.w(TAG, "mpv event handler failed", it) }) {

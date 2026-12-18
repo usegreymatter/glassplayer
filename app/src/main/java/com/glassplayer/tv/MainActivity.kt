@@ -371,6 +371,9 @@ class MainActivity : ComponentActivity() {
             rawMediaUrl
         }
 
+        // External VIEW playback is timed too: title is the last path segment only (never host, query or full URI).
+        if (mediaUrl.isNotBlank()) GPStartup.beginIfIdle("intent", startupTitleFromUri(mediaUrl), 0L)
+
         android.util.Log.i("GlassPlayerIntent", "Extra keys: ${intent?.extras?.keySet().orEmpty()}")
 
         val rawTitles = listOf(

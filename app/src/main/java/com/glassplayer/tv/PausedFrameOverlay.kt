@@ -241,9 +241,9 @@ fun PausedFrameOverlay(
     remainingLine: String?,
     insetDp: Int = 0,
     oledDimEnabled: Boolean = false,
-    modifier: Modifier = Modifier,
     /** The HDR chip ("HDR10", "HDR10+", "HLG", "Dolby Vision"); blank = nothing drawn. */
-    hdrBadge: String = ""
+    hdrBadge: String = "",
+    modifier: Modifier = Modifier
 ) {
     val fade = tween<Float>(FADE_MS, easing = LinearOutSlowInEasing)
     val vignette by animateFloatAsState(vignetteStrengthFor(stage), fade, label = "pauseVignette")

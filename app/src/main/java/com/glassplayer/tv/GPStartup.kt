@@ -90,6 +90,28 @@ class StartupTimeline(
     }
 }
 
+/**
+ * The only part of a VIEW-intent URI that may reach GPStartup: the last path segment (a file name such as
+ * `clip.mp4`). Scheme, host/IP, port, userinfo, query and fragment are never read. Anything that still looks like a
+ * link, key or token yields "" (logged as "-"). Pure; no Android classes.
+ */
+fun startupTitleFromUri(raw: String?): String {
+    var s = raw?.trim().orEmpty()
+    if (s.isEmpty()) return ""
+    s = s.substringBefore('#').substringBefore('?')
+    val schemeEnd = s.indexOf("://")
+    if (schemeEnd >= 0) {
+        val afterScheme = s.substring(schemeEnd + 3)
+        val slash = afterScheme.indexOf('/')
+        if (slash < 0) return "" // host only: no path segment
+        s = afterScheme.substring(slash) // drop authority (host, IP, port, userinfo)
+    }
+    val segment = s.trimEnd('/').substringAfterLast('/').trim()
+    if (segment.isEmpty() || segment.contains(':') || segment.contains('@')) return ""
+    if (StartupTimeline.safeValue(segment) == "<redacted>") return ""
+    return segment.take(36)
+}
+
 /** Process-wide timeline used by the hub and the engines. */
 object GPStartup {
     const val TAG = "GPStartup"

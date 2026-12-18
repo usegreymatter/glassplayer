@@ -145,6 +145,8 @@ class Media3Engine(
     private val prefs = PlayerPrefs(context)
     private val cleanInitialTitle = cleanTitle(request.title)
     private val mainHandler = Handler(Looper.getMainLooper())
+    /** One Handler on the playback thread, reused by every seek's PTS-meter reset (was allocated per seek). */
+    private val playbackHandler by lazy { Handler(player.playbackLooper) }
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
 
     @Volatile private var released = false
@@ -485,8 +487,11 @@ class Media3Engine(
 
         override fun onTimelineChanged(timeline: androidx.media3.common.Timeline, reason: Int) {
             reevaluateFrameRateForDuration()
-            val prepared = !timeline.isEmpty &&
-                timeline.getWindow(0, androidx.media3.common.Timeline.Window()).let { !it.isPlaceholder && it.durationUs != C.TIME_UNSET }
+            val prepared = isTimelinePrepared(
+                isEmpty = timeline.isEmpty,
+                isPlaceholder = !timeline.isEmpty &&
+                    timeline.getWindow(0, androidx.media3.common.Timeline.Window()).isPlaceholder
+            )
             resumeSeek.onTimeline(prepared)
         }
 
@@ -592,7 +597,7 @@ class Media3Engine(
                 bitrateBaseBytes = transferredBytes.get()
                 bitrateBaseMs = maxOf(newPosition.positionMs, player.bufferedPosition)
                 // First 2 s after a seek are discarded and the PTS window restarts.
-                postMeterReset({ r -> Handler(player.playbackLooper).post(r) }, ptsMeter)
+                postMeterReset({ r -> playbackHandler.post(r) }, ptsMeter)
             }
         }
     }
@@ -974,18 +979,25 @@ class Media3Engine(
         if (released) return
         if (shouldResumePlayAfterEndedSeek(player.playbackState == Player.STATE_ENDED)) {
             // Replay after the end: seek to 0 and keep playing (toggling would leave playWhenReady=false).
-            resumeSeek.cancelPending()
             player.seekTo(0)
+            resumeSeek.cancelPending()
             resumeSeek.setIntent(true)
             _state.update { it.copy(hasEnded = false, positionSec = 0.0) }
             return
         }
         resumeSeek.setIntent(!resumeSeek.intent) // INVARIANT: intent, not the held player value
+        syncPausedFromIntent()
     }
 
     override fun setPaused(paused: Boolean) {
         if (released) return
         resumeSeek.setIntent(!paused)
+        syncPausedFromIntent()
+    }
+
+    /** While a resume seek is pending the player's playWhenReady never changes, so no listener callback updates the UI. */
+    private fun syncPausedFromIntent() {
+        _state.update { it.copy(isPaused = !resumeSeek.intent) }
     }
 
     override fun seekRelative(seconds: Double) {
@@ -995,11 +1007,11 @@ class Media3Engine(
 
     override fun seekAbsolute(seconds: Double) {
         if (released) return
-        resumeSeek.cancelPending() // the user's seek wins over the deferred resume seek
         val durSec = _state.value.durationSec
         val clamped = if (durSec > 0) seconds.coerceIn(0.0, durSec) else seconds.coerceAtLeast(0.0)
         Log.i(TAG, "seek -> ${"%.1f".format(clamped)} s")
         player.seekTo((clamped * 1000).toLong())
+        resumeSeek.cancelPending() // the user's seek wins over the deferred resume seek; un-hold only after it
         _state.update { it.copy(positionSec = clamped, hasEnded = false) }
     }
 
@@ -1052,8 +1064,8 @@ class Media3Engine(
         // exact start supersedes the deferred resume seek, so cancel it (restores the intent first).
         val pos = resumeSeek.effectivePositionMs(player.currentPosition).coerceAtLeast(0L)
         val wasPlaying = resumeSeek.intent
-        resumeSeek.cancelPending()
         player.setMediaItem(buildMediaItem(), pos)
+        resumeSeek.cancelPending()
         resumeSeek.setIntent(wasPlaying)
         player.prepare()
     }
@@ -1214,7 +1226,7 @@ class Media3Engine(
     override fun release() {
         if (released) return
         frameRateMatcher.restoreAndReset(attachedSurface)
-        resumeSeek.cancelPending()
+        resumeSeek.cancelPending(restoreIntent = false) // never un-hold a player that is being released
         released = true
         attachedSurface = null
         lastAppliedFrameRate = 0f

@@ -55,10 +55,25 @@ class HdrSwitchProofTracker(
 
     /** Proves once enough playing time has accumulated. */
     fun check() {
-        if (!armed || playedMs() < KEEP_MS) return
+        if (!armed || KEEP_MS - playedMs() > TOLERANCE_MS) return
         val key = displayKey
         cancel()
         onProven(key)
+    }
+
+    /**
+     * The scheduled timer. A Handler delay (uptime clock) can fire a hair before the elapsedRealtime-based
+     * [playedMs] reaches [KEEP_MS]; a plain `played < KEEP_MS` check then dropped the proof for good because
+     * nothing re-armed the timer. Within [TOLERANCE_MS] it proves; otherwise, while still playing, it re-arms.
+     */
+    private fun onTimer() {
+        if (!armed) return
+        val remaining = KEEP_MS - playedMs()
+        if (remaining <= TOLERANCE_MS) {
+            check()
+        } else if (playingSinceMs >= 0L) {
+            cancelTimer = scheduler.schedule(remaining) { onTimer() }
+        }
     }
 
     private fun playedMs(): Long =
@@ -67,7 +82,7 @@ class HdrSwitchProofTracker(
     private fun startRun() {
         playingSinceMs = clock.nowMs()
         cancelTimer()
-        cancelTimer = scheduler.schedule((KEEP_MS - accumulatedMs).coerceAtLeast(0L)) { check() }
+        cancelTimer = scheduler.schedule((KEEP_MS - accumulatedMs).coerceAtLeast(0L)) { onTimer() }
     }
 
     private fun stopRun() {
@@ -77,5 +92,8 @@ class HdrSwitchProofTracker(
         playingSinceMs = -1L
     }
 
-    companion object { const val KEEP_MS = 10L * 60_000L }
+    companion object {
+        const val KEEP_MS = 10L * 60_000L
+        const val TOLERANCE_MS = 50L
+    }
 }
