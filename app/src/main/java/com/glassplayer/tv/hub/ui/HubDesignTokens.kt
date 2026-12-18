@@ -24,11 +24,22 @@ object HubSafeArea {
     val Vertical: Dp = 27.dp
 }
 
-/** Single focus treatment: white outline + scale (wide rows use [WideScale] so the outline is not clipped). */
+/**
+ * Single focus treatment: palette-colored outline + scale (wide rows use [WideScale] so the outline is not clipped).
+ * The outline color comes from the theme palette (see [hubFocusOutlineColor]), never a hard-coded white.
+ */
 object HubFocus {
     const val Scale = 1.06f
     const val WideScale = 1.02f
     const val DurationMs = 150
     val OutlineWidth: Dp = 2.dp
-    val OutlineColor = Color.White
+}
+
+/**
+ * Focus outline color for [mode]. [onDarkScrim] is for chrome that always sits on a dark video scrim (player HUD/panel):
+ * a light theme's dark outline would vanish there, so it falls back to the dark palette's focus color.
+ */
+fun hubFocusOutlineColor(mode: HubThemeMode, onDarkScrim: Boolean = false): Color {
+    val palette = hubThemePalette(mode)
+    return if (onDarkScrim && palette.isLight) hubThemePalette(HubThemeMode.PURE_OLED).focusFill else palette.focusFill
 }

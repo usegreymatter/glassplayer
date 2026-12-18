@@ -278,7 +278,7 @@ private fun PanelRow(text: PanelRowText, focused: Boolean, onClick: () -> Unit) 
             .fillMaxWidth()
             // Side padding leaves room for the scaled focus outline inside the lazy list's clip bounds.
             .padding(horizontal = 6.dp)
-            .hubFocus(focused, shape, HubFocus.WideScale)
+            .hubFocus(focused, shape, HubFocus.WideScale, onDarkScrim = true)
             .clip(shape)
             .background(if (focused) Color(0x38FFFFFF) else Color(0x12FFFFFF))
             .clickable(onClick = onClick)

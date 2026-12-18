@@ -63,7 +63,9 @@ private enum class PinGate { CHANGE, REMOVE, DELETE }
 
 @OptIn(ExperimentalComposeUiApi::class, ExperimentalLayoutApi::class)
 @Composable
-fun HubSettingsScreen(
+internal fun HubSettingsScreen(
+    /** Category to land on; null = default (Picture & sound). Only the Finish-setup entry passes SETUP_QR. */
+    initialCategory: SettingsCategory? = null,
     state: HubSettingsUiState,
     profiles: List<UserProfile> = emptyList(),
     activeProfile: UserProfile? = null,
@@ -127,7 +129,9 @@ fun HubSettingsScreen(
         onStartLanServer()
     }
 
-    var selectedCategory by remember { mutableStateOf(SettingsCategory.PICTURE_SOUND) }
+    val landingCategory = remember { resolveInitialSettingsCategory(initialCategory) }
+    var selectedCategory by remember { mutableStateOf(landingCategory) }
+    val sidebarScrollState = rememberScrollState()
 
     val sidebarRequesters = remember {
         SettingsCategory.entries.associateWith { FocusRequester() }
@@ -158,7 +162,12 @@ fun HubSettingsScreen(
     var hadSetPinModal by remember { mutableStateOf(false) }
 
     LaunchedEffect(Unit) {
-        runCatching { sidebarRequesters.getValue(SettingsCategory.PICTURE_SOUND).requestFocus() }
+        runCatching { sidebarRequesters.getValue(landingCategory).requestFocus() }
+        // A landing category near the end of the list must be fully visible above the pinned footer.
+        if (landingCategory != SettingsCategory.PICTURE_SOUND) {
+            withFrameNanos { }
+            sidebarScrollState.animateScrollTo(sidebarScrollState.maxValue)
+        }
     }
 
     LaunchedEffect(showOrderQrModal) {
@@ -505,7 +514,10 @@ fun HubSettingsScreen(
                             modifier = Modifier
                                 .weight(1f)
                                 .fillMaxWidth()
-                                .verticalScroll(rememberScrollState()),
+                                .verticalScroll(sidebarScrollState)
+                                // Inner padding keeps the scaled focus outline inside the scroll clip and lets the
+                                // last item scroll fully above the pinned footer.
+                                .padding(horizontal = 6.dp, vertical = 6.dp),
                             verticalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
                         SettingsCategory.entries.forEach { category ->

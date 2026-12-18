@@ -574,6 +574,9 @@ class HubViewModel(context: Context) {
         onlineSubtitleCandidates = emptyList()
     }
 
+    /** One-shot "land on this category" request read by the Settings route (see openSettingsAtPhoneSetup). */
+    internal val pendingSettingsCategory = PendingSettingsCategory()
+
     fun navigateTo(target: HubRoute) {
         // Single PIN choke point: every caller (voice, LAN, deep link, UI, auto-play) lands here.
         if (!ProfilePinPolicy.isRouteAllowed(target, _activeProfile.value.hasPin, launchAuthenticated)) {

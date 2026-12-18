@@ -125,14 +125,13 @@ internal fun ProfileAvatarTile(
                         )
                     )
                 )
-                .border(
-                    width = if (focused) 2.5.dp else if (isActive) 2.dp else 1.dp,
-                    color = when {
-                        focused -> Color.White.copy(alpha = 0.90f)
-                        isActive -> successColor
-                        else -> Color.White.copy(alpha = 0.32f)
-                    },
-                    shape = CircleShape
+                // Focus is the card's single [hubFocus] outline; the avatar only shows the resting active/idle ring.
+                .then(
+                    if (focused) Modifier else Modifier.border(
+                        width = if (isActive) 2.dp else 1.dp,
+                        color = if (isActive) successColor else (if (palette.isLight) Color.Black.copy(alpha = 0.18f) else Color.White.copy(alpha = 0.32f)),
+                        shape = CircleShape
+                    )
                 ),
             contentAlignment = Alignment.Center
         ) {
@@ -251,11 +250,7 @@ internal fun AddProfileTile(
                 .size(avatarSize)
                 .clip(CircleShape)
                 .background(if (focused) palette.focusFill else palette.pillFill)
-                .border(
-                    width = if (focused) 2.5.dp else 1.2.dp,
-                    color = if (focused) palette.focusFill else palette.borderSubtle,
-                    shape = CircleShape
-                ),
+                .then(if (focused) Modifier else Modifier.border(1.2.dp, palette.borderSubtle, CircleShape)),
             contentAlignment = Alignment.Center
         ) {
             Icon(

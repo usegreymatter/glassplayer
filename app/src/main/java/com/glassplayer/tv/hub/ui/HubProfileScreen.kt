@@ -54,6 +54,8 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.res.stringResource
 import com.glassplayer.tv.R
 import com.glassplayer.tv.hub.data.UserProfile
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.withTimeoutOrNull
 
 private val PROFILE_AVATAR_COLORS = listOf(
     0xFF4A90E2L, // Sky Blue
@@ -94,11 +96,27 @@ fun HubProfileScreen(
 
     val profileRowState = rememberLazyListState()
     // Root cause: a lazy item off-screen is not composed, so its FocusRequester is unattached and requestFocus fails.
-    // Scroll the active profile into the composed window first.
+    // Scroll the target into the composed window, wait for layout to show it, then request focus (one retry next frame).
     suspend fun focusInitialProfile() {
-        val idx = profiles.indexOfFirst { it.id == initialFocusProfileId }
-        if (idx >= 0) runCatching { profileRowState.scrollToItem(idx) }
-        runCatching { firstProfileFocus.requestFocus() }
+        val plan = profileFocusPlan(
+            profileIds = profiles.map { it.id },
+            targetId = initialFocusProfileId,
+            visibleIndices = profileRowState.layoutInfo.visibleItemsInfo.map { it.index }
+        ) ?: return
+        if (plan.needsScroll) {
+            profileRowState.scrollToItem(plan.index)
+            withTimeoutOrNull(1_000L) {
+                snapshotFlow { profileRowState.layoutInfo.visibleItemsInfo.any { it.index == plan.index } }.first { it }
+            }
+        }
+        withFrameNanos { }
+        try {
+            firstProfileFocus.requestFocus()
+        } catch (notAttached: IllegalStateException) {
+            // Requester not attached yet (tile still composing): retry once after another frame; a second failure propagates.
+            withFrameNanos { }
+            firstProfileFocus.requestFocus()
+        }
     }
 
     LaunchedEffect(Unit) {
@@ -207,7 +225,7 @@ fun HubProfileScreen(
                 verticalAlignment = Alignment.CenterVertically,
                 contentPadding = PaddingValues(
                     horizontal = if (isCompact) 8.dp else 24.dp,
-                    vertical = if (isCompact) 12.dp else 8.dp
+                    vertical = 14.dp // room for the scaled focus outline inside the lazy clip
                 )
             ) {
                 items(

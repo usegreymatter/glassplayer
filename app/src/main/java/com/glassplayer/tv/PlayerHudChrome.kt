@@ -171,7 +171,7 @@ internal fun GlassControlPill(
     val shape = RoundedCornerShape(999.dp)
     Row(
         modifier = Modifier
-            .hubFocus(focused, shape)
+            .hubFocus(focused, shape, onDarkScrim = true)
             .clip(shape)
             .background(if (focused) GlassFillFocused else GlassFill)
             .then(if (focused) Modifier else Modifier.border(1.dp, accent.copy(alpha = 0.28f), shape))

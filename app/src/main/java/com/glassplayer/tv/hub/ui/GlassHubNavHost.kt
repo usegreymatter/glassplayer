@@ -801,7 +801,7 @@ private fun DetailRouteHost(
         onHideFromDiscovery = viewModel::hideFromDiscovery,
         onOpenSimilar = { sim -> viewModel.navigateTo(HubRoute.Detail(sim)) },
         onRetryStreams = { viewModel.loadDetails(current.meta) },
-        onOpenSettings = { viewModel.navigateTo(HubRoute.Settings) },
+        onOpenSettings = { viewModel.openSettingsAtPhoneSetup() },
         onPlayFocused = { focused ->
             val activeEp = if (detailState.meta?.isTv == true) detailState.selectedEpisode else null
             viewModel.onPlayButtonFocused(
@@ -857,7 +857,11 @@ private fun SettingsRouteHost(
     val isTestingWifiSpeed by viewModel.isTestingWifiSpeed.collectAsState()
     val watchPartyState by viewModel.watchPartyState.collectAsState()
 
+    // Consumed once per Settings open; null means the default landing (Picture & sound).
+    val initialCategory = remember { viewModel.pendingSettingsCategory.consume() }
+
     HubSettingsScreen(
+        initialCategory = initialCategory,
         state = settingsState,
         profiles = profiles,
         activeProfile = activeProfile,

@@ -9,8 +9,14 @@ import androidx.compose.ui.composed
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.graphicsLayer
 
-/** The one focus treatment: white outline + gentle scale. Reused by the player HUD pills and the settings sheet. */
-fun Modifier.hubFocus(focused: Boolean, shape: Shape, scale: Float = HubFocus.Scale): Modifier = composed {
+/** The one focus treatment: theme-palette outline + gentle scale. Reused by the player HUD pills and the settings sheet. */
+fun Modifier.hubFocus(
+    focused: Boolean,
+    shape: Shape,
+    scale: Float = HubFocus.Scale,
+    onDarkScrim: Boolean = false
+): Modifier = composed {
+    val outline = hubFocusOutlineColor(LocalHubThemeMode.current, onDarkScrim)
     val s by animateFloatAsState(
         targetValue = if (focused) scale else 1f,
         animationSpec = tween(HubFocus.DurationMs),
@@ -18,5 +24,5 @@ fun Modifier.hubFocus(focused: Boolean, shape: Shape, scale: Float = HubFocus.Sc
     )
     Modifier
         .graphicsLayer { scaleX = s; scaleY = s }
-        .then(if (focused) Modifier.border(HubFocus.OutlineWidth, HubFocus.OutlineColor, shape) else Modifier)
+        .then(if (focused) Modifier.border(HubFocus.OutlineWidth, outline, shape) else Modifier)
 }
