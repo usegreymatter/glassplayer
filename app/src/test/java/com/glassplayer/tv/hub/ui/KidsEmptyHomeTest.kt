@@ -19,6 +19,12 @@ class KidsEmptyHomeTest {
         assertFalse(kidsHomeNeedsSetupMessage(kidsViewer = false, hasDecks = false, isLoading = false))
     }
 
+    @Test fun kidsWithoutRows_hidesTheHero_evenBeforeLoadingEnds() {
+        assertTrue(kidsHidesHero(kidsViewer = true, hasRows = false))
+        assertFalse(kidsHidesHero(kidsViewer = true, hasRows = true))
+        assertFalse(kidsHidesHero(kidsViewer = false, hasRows = false))
+    }
+
     private fun res(rel: String): String =
         listOf(File("src/main/res/$rel"), File("app/src/main/res/$rel")).first { it.exists() }.readText()
 

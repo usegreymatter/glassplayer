@@ -265,8 +265,12 @@ private const val STICKY_CHIPS_HEIGHT_DP = 60
 @Composable
 fun rememberVersionsEnv(): VersionsEnv {
     val context = LocalContext.current
-    val tag = LocalConfiguration.current.locales.get(0)?.toLanguageTag()
-    return remember(context, tag) {
+    val config = LocalConfiguration.current
+    val tag = config.locales.get(0)?.toLanguageTag()
+    // The activity handles these changes itself (no recreate), so each one must be a key or the read goes stale.
+    val density = androidx.compose.ui.platform.LocalDensity.current.density
+    val direction = androidx.compose.ui.platform.LocalLayoutDirection.current
+    return remember(context, tag, config.fontScale, density, direction) {
         VersionsEnv(caps = VersionDisplayCaps.from(DeviceCaps.read(context)), lang = LabelLang.of(tag))
     }
 }

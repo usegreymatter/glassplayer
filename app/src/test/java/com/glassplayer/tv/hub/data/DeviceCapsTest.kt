@@ -106,6 +106,17 @@ class DeviceCapsTest {
         }
     }
 
+    /** The activity handles config changes itself (no recreate), so both readers must react to them. */
+    @Test
+    fun configChangesRefreshTheCachedCaps() {
+        val root = listOf(File("src/main/java"), File("app/src/main/java")).first { it.isDirectory }
+        val app = File(root, "com/glassplayer/tv")
+        val hook = File(app, "MainActivity.kt").readText().substringAfter("fun onConfigurationChanged(", "")
+        assertTrue(hook.substringBefore("\n").contains("DeviceCaps.read(this)"))
+        val env = File(app, "hub/versions/VersionsPanel.kt").readText().substringAfter("fun rememberVersionsEnv()")
+        assertTrue(env.contains("remember(context, tag, config.fontScale, density, direction)"))
+    }
+
     @Test
     fun onlyDeviceCapsMayAskWhoMadeTheTv() {
         val root = listOf(File("src/main/java"), File("app/src/main/java")).first { it.isDirectory }

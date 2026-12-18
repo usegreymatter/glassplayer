@@ -220,22 +220,23 @@ class ScreenMatrixActivity : ComponentActivity() {
     private companion object {
         /**
          * The controls a D-pad walk on a TV must be able to focus, per screen: resource-id "reach:<screen>:<name>".
-         * Dump with `adb shell uiautomator dump` and look for `focused="true"` on each. Phone layouts differ.
+         * Dump with `adb shell uiautomator dump` and look for `focused="true"` on each. Phone layouts differ: controls
+         * drawn only under `if (isCompact)` (the on-screen Back button) do not belong here; a TV uses the BACK key.
          */
         @Suppress("unused") // read by the walk script and ReachabilitySourceTest
         val REQUIRED_TAGS: Map<String, List<String>> = mapOf(
             "home" to listOf("finish_setup", "search", "voice", "surprise", "library", "settings", "profile"),
             "kids" to listOf("finish_setup", "search", "voice", "surprise", "library", "settings", "profile"),
-            "detail" to listOf("back", "play", "versions", "my_list", "more"),
+            "detail" to listOf("play", "versions", "my_list", "more"),
             "versions_simple" to listOf("version_pick_BEST_PICTURE", "version_seeall"),
             "versions_full" to listOf("version_chip_simple", "version_chip_sort"),
             "player" to listOf("surface"),
             "settings" to listOf(
-                "back", "watch_party", "movie_night_qr", "sidebar_picture_sound", "sidebar_subtitles_lang",
+                "watch_party", "movie_night_qr", "sidebar_picture_sound", "sidebar_subtitles_lang",
                 "sidebar_profiles_pin", "sidebar_accounts_addons", "sidebar_help", "sidebar_setup_qr"
             ),
             "profiles" to listOf("profile_0", "profile_1", "profile_add", "profile_continue"),
-            "qr" to listOf("back", "sidebar_setup_qr", "phone_primary", "phone_status", "phone_reset_link"),
+            "qr" to listOf("sidebar_setup_qr", "phone_primary", "phone_status", "phone_reset_link"),
             "qr_modal" to listOf("close"),
             "screensaver" to listOf("surface")
         )

@@ -42,9 +42,25 @@ class ReachabilitySourceTest {
         }
     }
 
+    /**
+     * [src] as a TV composes it: every `if (isCompact) { … }` block (phone only) is cut out; an `else` branch stays.
+     * Counts braces, so a brace inside a string or comment of such a block must be balanced.
+     */
+    private fun tvLayout(src: String): String {
+        val guard = Regex("""\bif\s*\(\s*isCompact\s*\)\s*\{""").find(src) ?: return src
+        var depth = 1
+        var i = guard.range.last + 1
+        while (depth > 0) {
+            if (src[i] == '{') depth++
+            if (src[i] == '}') depth--
+            i++
+        }
+        return src.substring(0, guard.range.first) + tvLayout(src.substring(i))
+    }
+
     /** Each `.reach(...)` argument as a pattern: literal text stays, `$x` / `${…}` / `+ expr` match one name part. */
     private fun patterns(files: List<String>): List<Regex> = files.flatMap { file ->
-        val src = tv(file)
+        val src = tvLayout(tv(file))
         val literal = Regex("""\breach\("((?:\$\{[^}]*\}|[^"])*)"(\s*\+)?""").findAll(src).map { m ->
             val parts = m.groupValues[1].split(Regex("""\$\{[^}]*\}|\$\w+"""))
             val tail = if (m.groupValues[2].isNotEmpty()) "\\w+" else ""
@@ -73,14 +89,36 @@ class ReachabilitySourceTest {
     }
 
     @Test
+    fun phoneOnlyControlsDoNotSatisfyTheTvContract() {
+        val src = """A() if (isCompact) { Row { B(reach("back")) } } else { C(reach("tv")) } D()"""
+        assertEquals("""A()  else { C(reach("tv")) } D()""", tvLayout(src))
+        listOf("detail", "settings", "qr").forEach { screen ->
+            assertTrue(screen, patterns(screenFiles.getValue(screen)).none { it.matches("back") })
+        }
+    }
+
+    @Test
     fun matrixNamesTheScreenAndExposesTagsAsResourceIds() {
         assertTrue(matrix.contains("LocalReachScreen provides screen"))
         assertTrue(matrix.contains("testTagsAsResourceId = true"))
     }
 
+    /** Also while loading: the guard looks at the rows, never at the loading flag. */
     @Test
-    fun kidsNeverGetsTheAdultHeroBackdropOnTheClassicHome() {
-        val call = tv("hub/ui/HubHomeScreen.kt").lines().single { it.trim().endsWith("HeroBackdropLayer(") && "fun " !in it }
-        assertTrue(call, call.contains("!= EmptyHome.KIDS"))
+    fun kidsWithoutRowsNeverGetsTheAdultHeroOnEitherHome() {
+        val lines = tv("hub/ui/HubHomeScreen.kt").lines().filter { "fun " !in it }
+        listOf("HeroBackdropLayer(", "PinnedHeroOverlay(").forEach { layer ->
+            val call = lines.single { it.trim().endsWith(layer) }
+            assertTrue(call, call.contains("!kidsHidesHero(kidsViewer, homeRowsFiltered.isNotEmpty())"))
+        }
+        val stage = tv("hub/ui/SpatialCinemaStageHome.kt")
+        assertTrue(stage.contains("val kidsEmpty = kidsHidesHero(kidsViewer, availableDecks.isNotEmpty())"))
+    }
+
+    /** A 960x540dp TV at font scale 1.3 (or Arabic) is shorter than the picker: the column must scroll there too. */
+    @Test
+    fun profilePickerScrollsOnEveryScreenSize() {
+        val screen = tv("hub/ui/HubProfileScreen.kt").substringBefore("fun PinEntryModal(")
+        assertTrue(screen.contains(Regex("""\.fillMaxSize\(\)\s*\.verticalScroll\(rememberScrollState\(\)\)""")))
     }
 }

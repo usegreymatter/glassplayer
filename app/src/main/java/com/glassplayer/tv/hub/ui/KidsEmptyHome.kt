@@ -24,6 +24,9 @@ import com.glassplayer.tv.R
 internal fun kidsHomeNeedsSetupMessage(kidsViewer: Boolean, hasDecks: Boolean, isLoading: Boolean): Boolean =
     kidsViewer && !hasDecks && !isLoading
 
+/** No adult hero for a Kids viewer without rows. Ignores loading on purpose: trending can arrive before the rows. */
+internal fun kidsHidesHero(kidsViewer: Boolean, hasRows: Boolean): Boolean = kidsViewer && !hasRows
+
 /** Text-only on purpose: it takes no focus, so the top capsule stays the focus target (focus-safe). */
 @Composable
 internal fun KidsSetupMessage() {

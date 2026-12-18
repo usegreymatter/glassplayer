@@ -355,7 +355,7 @@ fun HubHomeScreen(
             )
         } else {
         // Isolated Hero Backdrop & Scrims (state.heroMeta changes never recompose the LazyColumn)
-        if (emptyHomeState(kidsViewer, homeRowsFiltered.isNotEmpty(), state.isLoadingHome) != EmptyHome.KIDS) HeroBackdropLayer(
+        if (!kidsHidesHero(kidsViewer, homeRowsFiltered.isNotEmpty())) HeroBackdropLayer(
             state = state,
             listState = listState,
             canvasColor = canvasColor
@@ -787,7 +787,7 @@ fun HubHomeScreen(
             }
 
             // Pinned & Isolated Hero Spotlight (melts away on scroll; zero top-edge slicing or rail recomposition)
-            if (emptyHomeState(kidsViewer, homeRowsFiltered.isNotEmpty(), state.isLoadingHome) != EmptyHome.KIDS) PinnedHeroOverlay(
+            if (!kidsHidesHero(kidsViewer, homeRowsFiltered.isNotEmpty())) PinnedHeroOverlay(
                 state = state,
                 listState = listState,
                 isLeftRail = isLeftRail,

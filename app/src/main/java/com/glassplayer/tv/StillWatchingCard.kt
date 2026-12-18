@@ -76,7 +76,9 @@ private fun Pill(label: String, focused: Boolean, onClick: () -> Unit, modifier:
             text = label,
             color = if (focused) Color.Black else Color.White,
             fontSize = 14.sp,
-            fontWeight = FontWeight.SemiBold
+            fontWeight = FontWeight.SemiBold,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
         )
     }
 }

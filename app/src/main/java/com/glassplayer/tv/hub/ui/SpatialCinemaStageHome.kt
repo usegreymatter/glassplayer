@@ -50,7 +50,6 @@ import com.glassplayer.tv.hub.data.WatchlistItem
 import com.glassplayer.tv.hub.focus.SafeFocus
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.StateFlow
-import java.util.Locale
 
 internal enum class SpatialDeckKind(
     val label: String,
@@ -79,31 +78,6 @@ internal enum class SpatialDeckKind(
     FAMILY("Family films", "genre_10751", isLazyRemote = true),
     KIDS_TV("Kids TV", "kidstv_10762", isLazyRemote = true),
     EXPLORE("Explore", "explore")
-}
-
-internal fun resolveMovieAmbientGlow(meta: MediaItemMeta?): Color {
-    if (meta == null) return Color(0xFF1E293B)
-    val genresLower = meta.genres.map { it.lowercase(Locale.US) }
-    return when {
-        genresLower.any { it.contains("sci") || it.contains("science") } -> Color(0xFF1E3A5F)
-        genresLower.any { it.contains("action") || it.contains("adventure") || it.contains("western") || it.contains("war") } -> Color(0xFF4A3219)
-        genresLower.any { it.contains("horror") || it.contains("thriller") || it.contains("crime") || it.contains("mystery") } -> Color(0xFF3D1622)
-        genresLower.any { it.contains("animation") || it.contains("family") || it.contains("fantasy") } -> Color(0xFF2A2352)
-        genresLower.any { it.contains("comedy") || it.contains("romance") || it.contains("music") } -> Color(0xFF382442)
-        genresLower.any { it.contains("drama") || it.contains("history") || it.contains("documentary") } -> Color(0xFF1B3340)
-        else -> {
-            // Deterministic atmospheric fallback when genre tags are sparse
-            val palette = listOf(
-                Color(0xFF1E3A5F),
-                Color(0xFF4A3219),
-                Color(0xFF3D1622),
-                Color(0xFF2A2352),
-                Color(0xFF1E293B)
-            )
-            val hash = (meta.title.hashCode() and Int.MAX_VALUE) % palette.size
-            palette[hash]
-        }
-    }
 }
 
 @OptIn(ExperimentalComposeUiApi::class)
@@ -221,8 +195,8 @@ internal fun BoxScope.SpatialCinemaStageHome(
     val activeLazyFirst = resolvedActiveDeck?.takeIf { it.isLazyRemote }?.let { deckMetas(it).firstOrNull() }
     LaunchedEffect(resolvedActiveDeck, activeLazyFirst?.tmdbId) { activeLazyFirst?.let(onFocusHero) }
 
-    val kidsEmpty = kidsHomeNeedsSetupMessage(kidsViewer, availableDecks.isNotEmpty(), state.isLoadingHome)
-    // Kids with nothing to show never fall back to adult trending as the hero.
+    // Kids with nothing to show (also while still loading) never fall back to adult trending as the hero.
+    val kidsEmpty = kidsHidesHero(kidsViewer, availableDecks.isNotEmpty())
     val heroMeta = (state.heroMeta ?: firstMetaForDeck(resolvedActiveDeck) ?: state.trendingMovies.firstOrNull() ?: state.trendingShows.firstOrNull())
         .takeUnless { kidsEmpty }
 
@@ -323,7 +297,7 @@ internal fun BoxScope.SpatialCinemaStageHome(
                 .padding(bottom = 8.dp),
             contentAlignment = Alignment.BottomStart
         ) {
-            if (kidsEmpty) {
+            if (kidsHomeNeedsSetupMessage(kidsViewer, availableDecks.isNotEmpty(), state.isLoadingHome)) {
                 KidsSetupMessage()
             } else if (heroMeta != null) {
                 SpatialHeroInfo(meta = heroMeta)

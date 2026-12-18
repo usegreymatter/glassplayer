@@ -173,7 +173,7 @@ fun HubProfileScreen(
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .then(if (isCompact) Modifier.verticalScroll(rememberScrollState()) else Modifier)
+                .verticalScroll(rememberScrollState()) // large font / Arabic overflows 540dp: Continue must stay reachable
                 .padding(
                     horizontal = if (isCompact) 16.dp else 56.dp,
                     vertical = if (isCompact) 24.dp else 28.dp
@@ -459,37 +459,6 @@ fun PinEntryModal(
                 )
             }
         }
-    }
-}
-
-@Composable
-private fun PinDigitKey(
-    label: String,
-    modifier: Modifier = Modifier,
-    onClick: () -> Unit
-) {
-    val palette = hubThemePalette(LocalHubThemeMode.current)
-    var focused by remember { mutableStateOf(false) }
-    Box(
-        modifier = modifier
-            .size(46.dp)
-            .clip(RoundedCornerShape(12.dp))
-            .background(if (focused) palette.focusFill else palette.pillFill)
-            .border(
-                width = if (focused) 2.dp else 1.dp,
-                color = if (focused) palette.focusFill else palette.borderSubtle,
-                shape = RoundedCornerShape(12.dp)
-            )
-            .onFocusChanged { focused = it.isFocused }
-            .clickable(onClick = onClick),
-        contentAlignment = Alignment.Center
-    ) {
-        Text(
-            text = label,
-            color = if (focused) palette.focusText else palette.textPrimary,
-            fontSize = 18.sp,
-            fontWeight = FontWeight.SemiBold
-        )
     }
 }
 
