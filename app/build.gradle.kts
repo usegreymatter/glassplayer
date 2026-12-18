@@ -12,8 +12,8 @@ android {
         applicationId = "com.glassplayer.tv"
         minSdk = 26
         targetSdk = 35
-        versionCode = 109
-        versionName = "8.9.14"
+        versionCode = 110
+        versionName = "8.9.15"
 
         ndk {
             abiFilters += listOf("arm64-v8a", "armeabi-v7a")
