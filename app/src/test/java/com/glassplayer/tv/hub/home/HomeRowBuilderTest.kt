@@ -152,7 +152,11 @@ class HomeRowBuilderTest {
         )
         assertEquals(HomeRowBuilder.MAX_ROWS, rows.size)
         assertTrue(rows.none { it.size == 0 })
-        assertTrue(rows.all { it.size <= HomeRowBuilder.MAX_CARDS })
+        assertTrue(
+            "non-paginating rows stay at the first-page cap",
+            rows.filter { rowMetaCap(it.kind) == HomeRowBuilder.MAX_CARDS }.all { it.size <= HomeRowBuilder.MAX_CARDS }
+        )
+        assertTrue("paginating rows may hold up to the soft cap", rows.all { it.size <= ROW_SOFT_CAP })
         assertEquals(
             listOf(
                 HomeRowKind.CONTINUE_WATCHING, HomeRowKind.BECAUSE_YOU_WATCHED, HomeRowKind.BECAUSE_YOU_WATCHED,
@@ -161,8 +165,35 @@ class HomeRowBuilderTest {
             ),
             rows.map { it.kind }
         )
-        assertEquals(20, rows.row(HomeRowKind.TRENDING_MOVIES)!!.size)
-        assertEquals(20, rows.row(HomeRowKind.TRENDING_SHOWS)!!.size)
+        // Trending is paginating: the builder keeps all 30 (cap 200), not 20.
+        assertEquals(30, rows.row(HomeRowKind.TRENDING_MOVIES)!!.size)
+        assertEquals(30, rows.row(HomeRowKind.TRENDING_SHOWS)!!.size)
+    }
+
+    @Test
+    fun nonPaginatingRows_stillCapAtTwenty_paginatingRowsCapAtTwoHundred() {
+        val rows = HomeRowBuilder.build(
+            HomeInputs(
+                profile = adult,
+                continueWatching = (1..30).map { entry(it, 50, 1) },
+                watchlist = (100..130).map { WatchlistItem(tmdbId = it, mediaType = "movie", title = "M$it", posterPath = "/p.jpg") },
+                trendingMovies = (1000 until 1250).map { movie(it) }
+            ), now
+        )
+        assertEquals(HomeRowBuilder.MAX_CARDS, rows.row(HomeRowKind.CONTINUE_WATCHING)!!.size)
+        assertEquals(HomeRowBuilder.MAX_CARDS, rows.row(HomeRowKind.MY_LIST)!!.size)
+        assertEquals(ROW_SOFT_CAP, rows.row(HomeRowKind.TRENDING_MOVIES)!!.size)
+    }
+
+    @Test
+    fun longTrendingRow_claimsOnlyItsFirstPage_soGenreRowsAreNotStarved() {
+        // Trending holds 200 titles; the genre deck overlaps trending only beyond the first 20.
+        val trending = (1 .. 200).map { movie(it) }
+        val genre = DeckInput("genre_28", "Action", (150 .. 160).map { movie(it) } + listOf(movie(5)))
+        val rows = HomeRowBuilder.build(HomeInputs(profile = adult, trendingMovies = trending, genreDecks = listOf(genre)), now)
+        assertEquals(ROW_SOFT_CAP, rows.row(HomeRowKind.TRENDING_MOVIES)!!.size)
+        // movie:5 is on trending's visible first page -> de-duped out of genre; 150..160 are not claimed -> kept.
+        assertEquals((150 .. 160).map { "movie:$it" }, rows.row(HomeRowKind.GENRE)!!.keys())
     }
 
     @Test

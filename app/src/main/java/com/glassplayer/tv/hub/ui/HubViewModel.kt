@@ -13,6 +13,9 @@ import com.glassplayer.tv.SwitchableSource
 import com.glassplayer.tv.XRayCastMember
 import com.glassplayer.tv.hub.data.*
 import com.glassplayer.tv.hub.policy.*
+import com.glassplayer.tv.hub.home.ROW_SOFT_CAP
+import com.glassplayer.tv.hub.home.mergeRowPage
+import com.glassplayer.tv.hub.home.rowPageInFlight
 import com.glassplayer.tv.hub.voice.*
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -1576,19 +1579,19 @@ class HubViewModel(context: Context) {
                 if (profileGeneration.get() != gen) return@launch
                 _homeState.update { state ->
                     if (isTv) {
-                        val merged = admit((state.trendingShows + more).distinctBy { it.tmdbId }, _activeProfile.value, trendingAdmitSource(tmdbClient.hasApiKey()))
+                        val merged = admit(mergeRowPage(state.trendingShows, more), _activeProfile.value, trendingAdmitSource(tmdbClient.hasApiKey()))
                         state.copy(
                             trendingShows = merged,
                             trendingShowsPage = nextPage,
-                            trendingShowsHasMore = more.isNotEmpty() && nextPage < 500,
+                            trendingShowsHasMore = more.isNotEmpty() && nextPage < 500 && merged.size < ROW_SOFT_CAP,
                             isLoadingMoreTrendingShows = false
                         )
                     } else {
-                        val merged = admit((state.trendingMovies + more).distinctBy { it.tmdbId }, _activeProfile.value, trendingAdmitSource(tmdbClient.hasApiKey()))
+                        val merged = admit(mergeRowPage(state.trendingMovies, more), _activeProfile.value, trendingAdmitSource(tmdbClient.hasApiKey()))
                         state.copy(
                             trendingMovies = merged,
                             trendingMoviesPage = nextPage,
-                            trendingMoviesHasMore = more.isNotEmpty() && nextPage < 500,
+                            trendingMoviesHasMore = more.isNotEmpty() && nextPage < 500 && merged.size < ROW_SOFT_CAP,
                             isLoadingMoreTrendingMovies = false
                         )
                     }
@@ -1607,7 +1610,7 @@ class HubViewModel(context: Context) {
         val home = _homeState.value
         val existing = home.spatialDeckItems[deckKey].orEmpty()
         if (!loadMore && existing.isNotEmpty()) return
-        if (home.spatialDeckLoadingKey == deckKey) return
+        if (home.spatialDeckLoadingKey == deckKey || (loadMore && rowPageInFlight(deckJobs.userJob?.isActive == true))) return
         val currentPage = home.spatialDeckPages[deckKey] ?: 0
         val hasMore = home.spatialDeckHasMore[deckKey] ?: true
         if (loadMore && (!hasMore || currentPage >= 500)) return
@@ -1707,11 +1710,11 @@ class HubViewModel(context: Context) {
                 if (profileGeneration.get() != gen) return@launch
                 _homeState.update { state ->
                     val prior = if (loadMore) state.spatialDeckItems[deckKey].orEmpty() else emptyList()
-                    val merged = admit((prior + fetched).distinctBy { "${it.mediaType}_${it.tmdbId}" }, _activeProfile.value, deckAdmitSource(deckKey, tmdbClient.hasApiKey()))
+                    val merged = admit(mergeRowPage(prior, fetched), _activeProfile.value, deckAdmitSource(deckKey, tmdbClient.hasApiKey()))
                     state.copy(
                         spatialDeckItems = state.spatialDeckItems + (deckKey to merged),
                         spatialDeckPages = state.spatialDeckPages + (deckKey to nextPage),
-                        spatialDeckHasMore = state.spatialDeckHasMore + (deckKey to (fetched.isNotEmpty() && nextPage < 500)),
+                        spatialDeckHasMore = state.spatialDeckHasMore + (deckKey to (fetched.isNotEmpty() && nextPage < 500 && merged.size < ROW_SOFT_CAP)),
                         spatialDeckLoadingKey = if (state.spatialDeckLoadingKey == deckKey) null else state.spatialDeckLoadingKey
                     )
                 }

@@ -139,10 +139,10 @@ object HomeRowBuilder {
         val list = row.watchlist.distinctBy { titleKey(it.mediaType, it.tmdbId) }
             .filter { titleKey(it.mediaType, it.tmdbId) !in seen }.take(MAX_CARDS)
         val metas = row.metas.filter { it.hasPoster() }.distinctBy { titleKey(it.mediaType, it.tmdbId) }
-            .filter { titleKey(it.mediaType, it.tmdbId) !in seen }.take(MAX_CARDS)
+            .filter { titleKey(it.mediaType, it.tmdbId) !in seen }.take(rowMetaCap(row.kind))
         entries.forEach { seen += titleKey(it.mediaType, it.tmdbId) }
         list.forEach { seen += titleKey(it.mediaType, it.tmdbId) }
-        metas.forEach { seen += titleKey(it.mediaType, it.tmdbId) }
+        metas.take(MAX_CARDS).forEach { seen += titleKey(it.mediaType, it.tmdbId) } // claim only the visible first page
         return row.copy(entries = entries, watchlist = list, metas = metas)
     }
 

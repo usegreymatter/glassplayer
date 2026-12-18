@@ -742,9 +742,7 @@ internal fun BoxScope.SpatialCinemaStageHome(
                                             onFocusHero(item)
                                             prefetchBackdrop(context, items.getOrNull(index + 1)?.backdropUrl("w1280"), fullBleed = true)
                                             prefetchBackdrop(context, items.getOrNull(index - 1)?.backdropUrl("w1280"), fullBleed = true)
-                                            if (index >= items.lastIndex - 4 && resolvedActiveDeck !in rowByDeck && resolvedActiveDeck.isLazyRemote) {
-                                                onLoadSpatialDeck?.invoke(deckKey, true)
-                                            }
+                                            requestRowPageIfNeeded(deckKey, index, items.size, resolvedActiveDeck.isLazyRemote, onLoadMoreTrending, onLoadSpatialDeck)
                                         }
                                     )
                                 }
