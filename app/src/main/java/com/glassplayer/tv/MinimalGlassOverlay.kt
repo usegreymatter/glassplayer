@@ -2056,7 +2056,7 @@ fun MinimalGlassOverlay(
 
         // Main Minimal Glass HUD (Top + Bottom vignettes & controls)
         AnimatedVisibility(
-            visible = hudVisible && !isTouchLocked,
+            visible = hudChromeVisible(hudVisible, isTouchLocked, activeSheet),
             enter = fadeIn(tween(180)),
             exit = fadeOut(tween(if (pauseStage != PauseStage.Hud) 900 else 200)), // calm 900 ms fade into the pure frame
             modifier = Modifier.fillMaxSize()

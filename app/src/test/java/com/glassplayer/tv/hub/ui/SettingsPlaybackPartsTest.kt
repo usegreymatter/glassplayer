@@ -23,6 +23,35 @@ class SettingsPlaybackPartsTest {
     }
 
     @Test
+    fun everydayRowsLeadThePane_andLookIsCollapsedAtTheBottom() {
+        val src = paneSource()
+        fun at(key: String) = src.indexOf("partItem(part, \"$key\")").also { assertTrue("$key missing", it >= 0) }
+        val everyday = listOf("everyday_picture", "everyday_sound", "everyday_voices", "everyday_night", "everyday_engine")
+        assertEquals(everyday, everyday.sortedBy { at(it) })
+        listOf("subtitle_lang", "cinema_display", "hdr_profile", "app_updates").forEach {
+            assertTrue("everyday rows must precede $it", at("everyday_engine") < at(it))
+        }
+        assertTrue(at("legal_footer") < at("look_toggle"))
+        assertTrue(at("look_toggle") < at("theme_mode") && at("theme_mode") < at("home_layout"))
+        assertTrue(src.contains("var showLook by remember { mutableStateOf(false) }"))
+        assertTrue(src.contains("if (showLook) {"))
+        // Look must not live inside the "more options" block any more.
+        assertTrue(at("theme_mode") > at("legal_footer"))
+        assertTrue(src.lines().size <= 902)
+    }
+
+    @Test
+    fun everydayRowHelpers_mapExistingPrefsToResourceValues() {
+        assertEquals(com.glassplayer.tv.R.string.settings_value_automatic, passthroughValueRes(com.glassplayer.tv.hub.data.PassthroughMode.AUTO))
+        assertEquals(com.glassplayer.tv.R.string.settings_value_on, passthroughValueRes(com.glassplayer.tv.hub.data.PassthroughMode.ON))
+        assertEquals(com.glassplayer.tv.R.string.settings_value_off, passthroughValueRes(com.glassplayer.tv.hub.data.PassthroughMode.OFF))
+        assertEquals(com.glassplayer.tv.R.string.settings_value_automatic, engineValueRes(com.glassplayer.tv.ENGINE_MEDIA3))
+        assertEquals(com.glassplayer.tv.R.string.settings_value_compat, engineValueRes(com.glassplayer.tv.ENGINE_MPV))
+        assertEquals(com.glassplayer.tv.ENGINE_MPV, nextEngine(com.glassplayer.tv.ENGINE_MEDIA3))
+        assertEquals(com.glassplayer.tv.ENGINE_MEDIA3, nextEngine(com.glassplayer.tv.ENGINE_MPV))
+    }
+
+    @Test
     fun noRawItemCallsBypassTheSplit() {
         assertTrue(!Regex("""\bitem\(key = """).containsMatchIn(paneSource()))
     }

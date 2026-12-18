@@ -47,6 +47,13 @@ private const val HUD_SCRIM_HEIGHT_DP = 200
 private const val HUD_SCRIM_MAX_ALPHA = 0.8f
 private val HudTextShadow = Shadow(Color(0x99000000), Offset(0f, 1f), 4f)
 
+/**
+ * The HUD (title, facts, timeline, control pills incl. the Settings pill) is drawn only when no full-height settings
+ * panel is open: while [ActiveSheet.SETTINGS] is up its pills must be neither visible nor focusable. Other sheets keep the HUD.
+ */
+internal fun hudChromeVisible(hudVisible: Boolean, isTouchLocked: Boolean, activeSheet: ActiveSheet): Boolean =
+    hudVisible && !isTouchLocked && activeSheet != ActiveSheet.SETTINGS
+
 /** Single bottom scrim: transparent -> 80 % black over the lower 200 dp, so time labels and pills stay readable on bright video. */
 @Composable
 internal fun HudBottomScrim(modifier: Modifier = Modifier) {
@@ -84,9 +91,10 @@ internal fun BoxScope.PlayerHudTop(
     val surround = stringResource(R.string.hud_fact_surround)
     val sleepEndOfEpisode = stringResource(R.string.hud_sleep_end_of_episode)
     val sleepMinutesTemplate = stringResource(R.string.hud_sleep_minutes)
+    val speedLabel = stringResource(R.string.sheet_value_speed, state.playbackSpeed.toString())
     val context = LocalContext.current
     val extras = buildList {
-        if (abs(state.playbackSpeed - 1.0) > 0.01) add("${state.playbackSpeed}x")
+        if (abs(state.playbackSpeed - 1.0) > 0.01) add(speedLabel)
         when (sleepTimerMode) {
             SleepTimerMode.OFF -> Unit
             SleepTimerMode.END_OF_EPISODE -> add(sleepEndOfEpisode)

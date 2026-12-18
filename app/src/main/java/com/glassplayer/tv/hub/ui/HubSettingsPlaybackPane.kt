@@ -103,6 +103,7 @@ internal fun PlaybackAppPane(
     val playerPrefs = remember(context) { PlayerPrefs(context) }
     val successColor = if (palette.isLight) Color(0xFF15803D) else HubTokens.AccentSuccess
     var showMoreOptions by remember { mutableStateOf(false) }
+    var showLook by remember { mutableStateOf(false) }
 
     // 0ms optimistic local state backed immediately by PlayerPrefs
     var preferredSubLang by remember(playerPrefs) { mutableStateOf(playerPrefs.preferredSubtitleLanguage) }
@@ -159,76 +160,22 @@ internal fun PlaybackAppPane(
             }
         }
 
-        partItem(part, "theme_mode") {
-            val activeTheme = HubThemeMode.fromKey(creds.themeMode)
-            SettingsRowSection(
-                title = "Theme · ${activeTheme.label}",
-                subtitle = "Pure OLED, Minimal Glass, Warm Cinema, or Daylight Paper for bright rooms."
-            ) {
-                FlowRow(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    HubThemeMode.entries.forEachIndexed { idx, mode ->
-                        val isSelected = activeTheme == mode
-                        HubGlassPill(
-                            label = mode.label,
-                            icon = when (mode) {
-                                HubThemeMode.PURE_OLED -> Icons.Rounded.DarkMode
-                                HubThemeMode.MINIMAL_GLASS -> Icons.Rounded.NightsStay
-                                HubThemeMode.WARM_CINEMA -> Icons.Rounded.LocalMovies
-                                HubThemeMode.DAYLIGHT_PAPER -> Icons.Rounded.WbSunny
-                            },
-                            selected = isSelected,
-                            primary = isSelected,
-                            onClick = { onSelectThemeMode(mode.key) },
-                            modifier = if (idx == 0) {
-                                Modifier.focusProperties { left = leftSidebarFocus }
-                            } else {
-                                Modifier
-                            }
-                        )
-                    }
-                }
+        // Everyday automatic rows lead the pane; each shows its current value (existing prefs only).
+        partItem(part, "everyday_picture") {
+            EverydayPictureRow(creds.hdrMode, detectedHdrLabel, leftSidebarFocus, onSelectHdrMode)
+        }
+        partItem(part, "everyday_sound") { EverydaySoundRow(playerPrefs, leftSidebarFocus) }
+        partItem(part, "everyday_voices") {
+            EverydayToggleRow(R.string.settings_row_voices, R.string.settings_row_voices_sub, playerPrefs.dialogueBoost, leftSidebarFocus) {
+                playerPrefs.dialogueBoost = it
             }
         }
-
-        partItem(part, "home_layout") {
-            val activeLayout = HubHomeLayout.fromKey(creds.homeLayout)
-            SettingsRowSection(
-                title = "Home Style · ${activeLayout.label}",
-                subtitle = when (activeLayout) {
-                    HubHomeLayout.SPATIAL_STAGE -> "Full-screen cinema backdrop with bottom carousel."
-                    HubHomeLayout.LEFT_RAIL -> "Classic grid with 1-click Left Rail navigation · Try Spatial Stage for a full-screen cinema backdrop."
-                    HubHomeLayout.TOP_BAR -> "Classic grid with borderless Top Bar tabs · Try Spatial Stage for a full-screen cinema backdrop."
-                }
-            ) {
-                FlowRow(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    HubHomeLayout.entries.forEachIndexed { idx, layout ->
-                        val isSelected = activeLayout == layout
-                        HubGlassPill(
-                            label = layout.label,
-                            icon = when (layout) {
-                                HubHomeLayout.LEFT_RAIL -> Icons.Rounded.ViewSidebar
-                                HubHomeLayout.TOP_BAR -> Icons.Rounded.ViewStream
-                                HubHomeLayout.SPATIAL_STAGE -> Icons.Rounded.ViewCarousel
-                            },
-                            selected = isSelected,
-                            primary = isSelected,
-                            onClick = { onSelectHomeLayout(layout.key) },
-                            modifier = if (idx == 0) {
-                                Modifier.focusProperties { left = leftSidebarFocus }
-                            } else {
-                                Modifier
-                            }
-                        )
-                    }
-                }
+        partItem(part, "everyday_night") {
+            EverydayToggleRow(R.string.settings_row_night, R.string.settings_row_night_sub, playerPrefs.nightMode, leftSidebarFocus) {
+                playerPrefs.nightMode = it
             }
         }
+        partItem(part, "everyday_engine") { EverydayEngineRow(playerPrefs, leftSidebarFocus) }
 
         // Auto Subtitles (1-click language pills + Auto-Download toggle)
         partItem(part, "subtitle_lang") {
@@ -866,11 +813,26 @@ internal fun PlaybackAppPane(
                 )
             }
         }
+
+        // "Look" (Theme + Home Style): collapsed section at the very bottom of the pane.
+        partItem(part, "look_toggle") {
+            HubGlassPill(
+                label = stringResource(if (showLook) R.string.settings_look_hide else R.string.settings_look_title),
+                icon = if (showLook) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
+                selected = showLook,
+                onClick = { showLook = !showLook },
+                modifier = Modifier.focusProperties { left = leftSidebarFocus }
+            )
+        }
+        if (showLook) {
+            partItem(part, "theme_mode") { ThemeModeRow(creds.themeMode, leftSidebarFocus, onSelectThemeMode) }
+            partItem(part, "home_layout") { HomeStyleRow(creds.homeLayout, leftSidebarFocus, onSelectHomeLayout) }
+        }
     }
 }
 
 @Composable
-private fun SettingsRowSection(
+internal fun SettingsRowSection(
     title: String,
     subtitle: String,
     content: @Composable () -> Unit

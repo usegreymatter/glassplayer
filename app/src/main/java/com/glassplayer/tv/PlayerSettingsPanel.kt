@@ -306,7 +306,7 @@ private fun PanelRow(text: PanelRowText, focused: Boolean, onClick: () -> Unit) 
                     text = text.helper,
                     color = Color.White.copy(alpha = if (focused) 0.85f else 0.68f),
                     fontSize = HubType.Caption,
-                    maxLines = 1,
+                    maxLines = 2,
                     overflow = TextOverflow.Ellipsis
                 )
             }

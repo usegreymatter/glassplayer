@@ -21,27 +21,42 @@ class UiLiteralLabelGuardTest {
         "java/com/glassplayer/tv/PlayerSettingsSheetModel.kt",
         "java/com/glassplayer/tv/PlayerSettingValueLabels.kt",
         "java/com/glassplayer/tv/PlayerSheetFrame.kt",
-        "java/com/glassplayer/tv/FrameRateHud.kt",
+        "java/com/glassplayer/tv/SettingsFocusPolicy.kt",
         "java/com/glassplayer/tv/hub/ui/HubDetailHeroParts.kt",
         "java/com/glassplayer/tv/hub/ui/SettingsPlaybackParts.kt",
         "java/com/glassplayer/tv/hub/ui/SettingsRowValues.kt",
+        "java/com/glassplayer/tv/hub/ui/SettingsEverydayRows.kt",
+        "java/com/glassplayer/tv/hub/ui/SettingsLookRows.kt",
         "java/com/glassplayer/tv/hub/ui/SpatialHeroInfo.kt",
         "java/com/glassplayer/tv/hub/ui/ProfileTiles.kt",
         "java/com/glassplayer/tv/hub/ui/SettingsSidebar.kt",
         "java/com/glassplayer/tv/hub/ui/DetailResumeActions.kt",
+        "java/com/glassplayer/tv/hub/ui/DetailResumeState.kt",
+        "java/com/glassplayer/tv/hub/ui/GlassHubNavHost.kt",
+        "java/com/glassplayer/tv/hub/ui/ProfileInitialFocus.kt",
+        "java/com/glassplayer/tv/hub/ui/SettingsEntry.kt",
         "java/com/glassplayer/tv/hub/ui/HubLongPressHint.kt"
     )
 
-    // Baselines = counts at or below cca950f.
+    // Counts of ALL guarded forms (text/title/subtitle/contentDescription, Capitalised label, Text("..."), Toast). May only shrink.
     private val legacyBaseline = mapOf(
-        "java/com/glassplayer/tv/PlayerSheets.kt" to 18,
-        "java/com/glassplayer/tv/MinimalGlassOverlay.kt" to 10,
-        "java/com/glassplayer/tv/hub/ui/HubProfileScreen.kt" to 7,
-        "java/com/glassplayer/tv/hub/ui/HubDetailScreen.kt" to 6,
-        "java/com/glassplayer/tv/hub/ui/HubDetailSections.kt" to 24,
-        "java/com/glassplayer/tv/hub/ui/HubSettingsScreen.kt" to 28,
-        "java/com/glassplayer/tv/hub/ui/HubSettingsPlaybackPane.kt" to 10,
-        "java/com/glassplayer/tv/hub/ui/SpatialCinemaStageHome.kt" to 1
+        "java/com/glassplayer/tv/PlayerSheets.kt" to 52,
+        "java/com/glassplayer/tv/MinimalGlassOverlay.kt" to 14,
+        "java/com/glassplayer/tv/hub/ui/HubProfileScreen.kt" to 13,
+        "java/com/glassplayer/tv/hub/ui/HubDetailScreen.kt" to 14,
+        "java/com/glassplayer/tv/hub/ui/HubDetailSections.kt" to 42,
+        "java/com/glassplayer/tv/hub/ui/HubHomeScreen.kt" to 36,
+        "java/com/glassplayer/tv/hub/ui/HubLibraryScreen.kt" to 18,
+        "java/com/glassplayer/tv/hub/ui/HubSettingsScreen.kt" to 43,
+        "java/com/glassplayer/tv/hub/ui/HubSettingsPlaybackPane.kt" to 43,
+        "java/com/glassplayer/tv/hub/ui/HubTheme.kt" to 5,
+        "java/com/glassplayer/tv/hub/ui/SpatialCinemaStageHome.kt" to 5
+    )
+
+    // Code-built English (when-branch / return string literals). Needs a Context signature change to localise, so it
+    // stays honestly counted here instead of strict. May only shrink.
+    private val legacyStringReturnBaseline = mapOf(
+        "java/com/glassplayer/tv/FrameRateHud.kt" to 12
     )
 
     private fun readAppSource(relativePath: String): String {
@@ -63,10 +78,37 @@ class UiLiteralLabelGuardTest {
     @Test
     fun legacyFiles_literalTextLabelsDoNotGrow() {
         val failures = legacyBaseline.mapNotNull { (path, max) ->
-            val count = findLiteralLabels(readAppSource(path), keys = setOf("text")).size
-            if (count > max) "$path has $count literal text = \"...\" labels (max $max); use stringResource" else null
+            val count = findLiteralLabels(readAppSource(path)).size
+            if (count > max) "$path has $count literal labels (max $max); use stringResource" else null
         }
         assertTrue(failures.joinToString("\n"), failures.isEmpty())
+    }
+
+    @Test
+    fun legacyFiles_literalStringReturnsDoNotGrow() {
+        val failures = legacyStringReturnBaseline.mapNotNull { (path, max) ->
+            val count = findLiteralStringReturns(readAppSource(path)).size
+            if (count > max) "$path has $count literal string branches/returns (max $max); localise" else null
+        }
+        assertTrue(failures.joinToString("\n"), failures.isEmpty())
+    }
+
+    @Test
+    fun scan_flagsPlantedLabelAndToast() {
+        assertEquals(1, findLiteralLabels("""HubGlassPill(label = "Close", onClick = x)""").size)
+        assertEquals(1, findLiteralLabels("""Toast.makeText(ctx, "Saved", Toast.LENGTH_SHORT).show()""").size)
+        assertTrue(findLiteralLabels("""animateFloatAsState(1f, label = "pill_focus_scale")""").isEmpty())
+        assertTrue(findLiteralLabels("""Toast.makeText(ctx, R.string.saved, Toast.LENGTH_SHORT)""").isEmpty())
+    }
+
+    @Test
+    fun scan_flagsPlantedStringReturns() {
+        assertEquals(1, findLiteralStringReturns("    fmt == 1 -> \"(match off)\"").size)
+        assertEquals(1, findLiteralStringReturns("    return \"Native 24p\"").size)
+        assertEquals(1, findLiteralStringReturns("    else -> \"\${rate}\"").size)
+        assertTrue(findLiteralStringReturns("    x -> \"\"").isEmpty())
+        assertTrue(findLiteralStringReturns("    // a -> \"comment\"").isEmpty())
+        assertTrue(findLiteralStringReturns("    x -> context.getString(R.string.a)").isEmpty())
     }
 
     // Self-test: the scan must actually fail on a planted literal, and stay quiet on resource-backed code.
@@ -77,6 +119,21 @@ class UiLiteralLabelGuardTest {
         assertEquals(1, findLiteralLabels("""Icon(imageVector = x, contentDescription = "Add Profile")""").size)
         assertEquals(1, findLiteralLabels("""Row(title = "Theme")""").size)
         assertEquals(2, findLiteralLabels("Text(text = \"A\")\nText(text = \"B\")").size)
+    }
+
+    // One planted literal per guarded key, so no key can silently drop out of LABEL_KEYS.
+    @Test
+    fun scan_flagsPlantedLiteral_forEachKey() {
+        assertEquals(setOf("text", "title", "subtitle", "contentDescription"), LABEL_KEYS)
+        LABEL_KEYS.forEach { key ->
+            assertEquals("key $key", 1, findLiteralLabels("""Thing($key = "Planted")""").size)
+            assertEquals("key $key (only)", 1, findLiteralLabels("""Thing($key = "Planted")""", keys = setOf(key)).size)
+        }
+    }
+
+    @Test
+    fun speedSuffix_comesFromResources() {
+        assertTrue(!readAppSource("java/com/glassplayer/tv/PlayerHudChrome.kt").contains("playbackSpeed}x"))
     }
 
     @Test
@@ -101,9 +158,24 @@ private val LABEL_KEYS = setOf("text", "title", "subtitle", "contentDescription"
 internal fun findLiteralLabels(source: String, keys: Set<String> = LABEL_KEYS): List<String> {
     val keyPattern = Regex("""\b(${keys.joinToString("|")})\s*=\s*"[^"]""")
     val directText = Regex("""\bText\(\s*"[^"]""")
+    // `label = "Close"` is a visible slot (HubGlassPill); `label = "pill_focus_scale"` is an animation tag (lowercase start).
+    val uppercaseLabel = Regex("""\blabel\s*=\s*"[A-Z]""")
+    val toast = Regex("""Toast\.makeText\([^"]*"[^"]""")
     return source.lines().filter { line ->
         val t = line.trim()
-        !(t.startsWith("//") || t.startsWith("*") || t.startsWith("/*")) &&
-            (keyPattern.containsMatchIn(t) || (keys.contains("text") && directText.containsMatchIn(t)))
+        !isCommentLine(t) &&
+            (keyPattern.containsMatchIn(t) || (keys.contains("text") && directText.containsMatchIn(t)) ||
+                uppercaseLabel.containsMatchIn(t) || toast.containsMatchIn(t))
     }.map { it.trim() }
 }
+
+/** Code-built English: `-> "literal"` when-branches and `return "literal"`. Comment lines and empty strings ignored. */
+internal fun findLiteralStringReturns(source: String): List<String> {
+    val branch = Regex("""->\s*"[A-Za-z$(]""")
+    val ret = Regex("""\breturn\s+"[A-Za-z$]""")
+    return source.lines().map { it.trim() }.filter { t ->
+        !isCommentLine(t) && (branch.containsMatchIn(t) || ret.containsMatchIn(t))
+    }
+}
+
+private fun isCommentLine(t: String) = t.startsWith("//") || t.startsWith("*") || t.startsWith("/*")

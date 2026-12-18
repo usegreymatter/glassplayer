@@ -15,6 +15,12 @@ internal object PlaybackParts {
     /** Row key -> the part(s) that show it. Every key used by PlaybackAppPane must be listed here. */
     val rows: Map<String, Set<PlaybackPart>> = mapOf(
         "playback_header" to PlaybackPart.entries.toSet(),
+        "everyday_picture" to setOf(PlaybackPart.PICTURE_SOUND),
+        "everyday_sound" to setOf(PlaybackPart.PICTURE_SOUND),
+        "everyday_voices" to setOf(PlaybackPart.PICTURE_SOUND),
+        "everyday_night" to setOf(PlaybackPart.PICTURE_SOUND),
+        "everyday_engine" to setOf(PlaybackPart.PICTURE_SOUND),
+        "look_toggle" to setOf(PlaybackPart.PICTURE_SOUND),
         "theme_mode" to setOf(PlaybackPart.PICTURE_SOUND),
         "home_layout" to setOf(PlaybackPart.PICTURE_SOUND),
         "cinema_display" to setOf(PlaybackPart.PICTURE_SOUND),
