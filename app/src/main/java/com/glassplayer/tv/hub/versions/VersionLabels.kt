@@ -152,31 +152,17 @@ object VersionLabels {
         else -> null
     }
 
-    // ---- device badge ("Best for Samsung") ----
-
-    private data class Brand(val key: String, val label: String, val native: HdrType)
-
-    private val BRANDS = listOf(
-        Brand("samsung", "Samsung", HdrType.HDR10_PLUS),
-        Brand("lg", "LG", HdrType.DV),
-        Brand("sony", "Sony", HdrType.DV),
-        Brand("tcl", "TCL", HdrType.DV),
-        Brand("hisense", "Hisense", HdrType.DV),
-        Brand("philips", "Philips", HdrType.DV)
-    )
+    // ---- device badge ("Best for this TV") ----
 
     /**
-     * "Best for <brand>" only when THIS device's manufacturer matches the brand AND the copy is in the
-     * format that brand's TVs are built around AND it really plays that way here (not capped, shown natively).
+     * "Best for this TV" only for a dynamic-HDR copy (Dolby Vision or HDR10+) that this display really plays
+     * natively and uncapped. Derived from caps alone.
      */
-    fun deviceBadge(item: VersionItem, caps: VersionDisplayCaps, device: DeviceInfo, lang: LabelLang): String? {
-        val maker = device.manufacturer.trim().lowercase(Locale.ROOT)
-        if (maker.isEmpty()) return null
-        val brand = BRANDS.firstOrNull { maker.startsWith(it.key) } ?: return null
-        val matches = item.hdr == brand.native && item.fit.effectiveHdr == brand.native &&
-            caps.supports(brand.native) && !item.fit.resolutionCapped
-        if (!matches) return null
-        return t(lang, "Best for ${brand.label}", "الأنسب لجهاز ${ltr(brand.label)}")
+    fun deviceBadge(item: VersionItem, caps: VersionDisplayCaps, lang: LabelLang): String? {
+        val dynamic = item.hdr == HdrType.DV || item.hdr == HdrType.HDR10_PLUS
+        val native = item.fit.effectiveHdr == item.hdr && caps.supports(item.hdr) && !item.fit.resolutionCapped
+        if (!dynamic || !native) return null
+        return t(lang, "Best for this TV", "الأنسب لهذا التلفزيون")
     }
 
     // ---- details line (jargon allowed here) ----

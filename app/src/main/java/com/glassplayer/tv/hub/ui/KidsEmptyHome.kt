@@ -43,14 +43,37 @@ internal fun KidsSetupMessage() {
     }
 }
 
-/**
- * Classic (list) home: the same [KidsSetupMessage] the spatial stage shows, as one list item. Without it a Kids
- * profile with nothing to show rendered a blank list. [show] comes from [kidsHomeNeedsSetupMessage].
- */
-internal fun LazyListScope.kidsEmptyHomeItem(show: Boolean) {
-    if (!show) return
-    item(key = "kids_empty_home") {
-        Box(modifier = Modifier.padding(horizontal = 48.dp, vertical = 24.dp)) { KidsSetupMessage() }
+/** Which calm message an empty home shows. A Kids viewer only ever gets the Kids one. */
+internal enum class EmptyHome { NONE, KIDS, GENERAL }
+
+internal fun emptyHomeState(kidsViewer: Boolean, hasRows: Boolean, isLoading: Boolean): EmptyHome = when {
+    hasRows || isLoading -> EmptyHome.NONE
+    kidsViewer -> EmptyHome.KIDS
+    else -> EmptyHome.GENERAL
+}
+
+/** Offline, or nothing set up yet: one plain sentence instead of a black area. Takes no focus. */
+@Composable
+internal fun GeneralEmptyMessage() {
+    val palette = hubThemePalette(LocalHubThemeMode.current)
+    Column(modifier = Modifier.widthIn(max = 560.dp)) {
+        Text(
+            text = stringResource(R.string.home_empty_title),
+            color = palette.textPrimary,
+            fontSize = 22.sp,
+            fontWeight = FontWeight.SemiBold
+        )
+        Text(text = stringResource(R.string.home_empty_body), color = palette.textSecondary, fontSize = 15.sp)
+    }
+}
+
+/** Classic (list) home: the empty-state message as one list item; without it the list renders blank. */
+internal fun LazyListScope.emptyHomeItem(state: EmptyHome) {
+    if (state == EmptyHome.NONE) return
+    item(key = "empty_home") {
+        Box(modifier = Modifier.padding(horizontal = 48.dp, vertical = 24.dp)) {
+            if (state == EmptyHome.KIDS) KidsSetupMessage() else GeneralEmptyMessage()
+        }
     }
 }
 
@@ -69,5 +92,7 @@ internal fun SpatialHeroStatus(isLoading: Boolean, errorMessage: String?) {
             overflow = TextOverflow.Ellipsis,
             modifier = Modifier.widthIn(max = 560.dp)
         )
+    } else {
+        GeneralEmptyMessage()
     }
 }

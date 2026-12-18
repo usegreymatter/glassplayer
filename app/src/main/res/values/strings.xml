@@ -159,4 +159,15 @@
     <string name="setup_film_sources_ready">Film sources: ready ✓ (from your Real-Debrid)</string>
     <string name="kids_home_setup_title">Ask a grown-up to finish setup</string>
     <string name="kids_home_setup_body">Your shows will appear here soon.</string>
+    <string name="home_empty_title">Nothing to show yet</string>
+    <string name="home_empty_body">Check the internet connection, or finish setup from Settings.</string>
+    <string name="home_offline_banner">Can\'t reach the internet. Check your connection, then press Retry.</string>
+    <string name="home_offline_retry">Retry</string>
+    <string name="setup_card_title">Quick TV Setup</string>
+    <string name="setup_card_body">Posters &amp; search work out of the box. Scan one QR code from your phone to start playing.</string>
+    <string name="setup_card_rd_title">Connect Real-Debrid</string>
+    <string name="setup_card_rd_detail">Instant cached 4K HDR streaming &amp; RD Cloud</string>
+    <string name="setup_card_sources_title">Film sources (optional)</string>
+    <string name="setup_card_sources_detail">Built from your Real-Debrid key automatically, or paste your own addon link via QR</string>
+    <string name="setup_card_open">Open Setup in Settings</string>
 </resources>

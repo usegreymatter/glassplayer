@@ -6,7 +6,6 @@ import com.glassplayer.tv.hub.versions.VersionLabels.t
 /** What the shared versions panel knows about the viewer's TV and language. */
 data class VersionsEnv(
     val caps: VersionDisplayCaps,
-    val device: DeviceInfo,
     val lang: LabelLang
 )
 

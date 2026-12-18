@@ -51,7 +51,7 @@ internal fun ThemeModeRow(themeModeKey: String, leftFocus: FocusRequester, onSel
                     selected = isSelected,
                     primary = isSelected,
                     onClick = { onSelectThemeMode(mode.key) },
-                    modifier = if (idx == 0) Modifier.focusProperties { left = leftFocus } else Modifier
+                    modifier = if (idx == 0) Modifier.focusProperties { start = leftFocus } else Modifier
                 )
             }
         }
@@ -82,7 +82,7 @@ internal fun HomeStyleRow(homeLayoutKey: String, leftFocus: FocusRequester, onSe
                     selected = isSelected,
                     primary = isSelected,
                     onClick = { onSelectHomeLayout(layout.key) },
-                    modifier = if (idx == 0) Modifier.focusProperties { left = leftFocus } else Modifier
+                    modifier = if (idx == 0) Modifier.focusProperties { start = leftFocus } else Modifier
                 )
             }
         }

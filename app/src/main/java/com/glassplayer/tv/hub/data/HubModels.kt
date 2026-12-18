@@ -163,7 +163,9 @@ data class ScraperStream(
     val source: String = "",
     val seeders: Int? = null,
     val bingeGroup: String? = null,
-    val directUrl: String? = null
+    val directUrl: String? = null,
+    /** Addon `name` line; often the only carrier of the cached marker. Never log it. */
+    val name: String = ""
 )
 
 data class RankedStream(

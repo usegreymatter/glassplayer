@@ -121,36 +121,29 @@ class VersionLabelsTest {
     )
 
     @Test
-    fun deviceBadgeOnlyWhenTheDeviceManufacturerMatches() {
-        val samsung = DeviceInfo("samsung", "QN90")
-        assertEquals("Best for Samsung", VersionLabels.deviceBadge(hdr10PlusCopy, caps4kHdr10Plus, samsung, LabelLang.EN))
-        // different device, same copy: no brand claim
-        assertNull(VersionLabels.deviceBadge(hdr10PlusCopy, caps4kHdr10Plus, DeviceInfo("Sony"), LabelLang.EN))
-        assertNull(VersionLabels.deviceBadge(hdr10PlusCopy, caps4kHdr10Plus, DeviceInfo("Google", "Chromecast"), LabelLang.EN))
-        assertNull(VersionLabels.deviceBadge(hdr10PlusCopy, caps4kHdr10Plus, DeviceInfo(""), LabelLang.EN))
+    fun deviceBadgeFollowsCapsOnly() {
+        assertEquals("Best for this TV", VersionLabels.deviceBadge(hdr10PlusCopy, caps4kHdr10Plus, LabelLang.EN))
+        assertEquals("Best for this TV", VersionLabels.deviceBadge(atmosRemux, caps4kDv, LabelLang.EN))
+        // A display without that dynamic format gets no claim.
+        val noPlus = mapped(
+            "Movie.2021.2160p.WEB-DL.HDR10+.HEVC.DDP5.1-GRP", "2160p", "HDR10+", "DDP5.1", 20.0, caps4kDv
+        )
+        assertNull(VersionLabels.deviceBadge(noPlus, caps4kDv, LabelLang.EN))
     }
 
     @Test
     fun deviceBadgeNeedsTheFormatToReallyPlayThatWayOnThisDisplay() {
-        val samsung = DeviceInfo("Samsung Electronics")
-        // Samsung device but the copy is Dolby Vision (not Samsung's format)
-        assertNull(VersionLabels.deviceBadge(atmosRemux, caps4kDv, samsung, LabelLang.EN))
-        // Samsung device but the display is capped to 1080p: the 4K copy is not "best" here
-        val capsCapped = VersionDisplayCaps(1080, false, true, true, "Samsung")
+        val capsCapped = VersionDisplayCaps(1080, false, true, true)
         val cappedCopy = mapped(
             "Movie.2021.2160p.WEB-DL.HDR10+.HEVC.DDP5.1-GRP", "2160p", "HDR10+", "DDP5.1", 20.0, capsCapped
         )
-        assertNull(VersionLabels.deviceBadge(cappedCopy, capsCapped, samsung, LabelLang.EN))
-        // Sony/LG device with a Dolby Vision copy it can show
-        assertEquals("Best for Sony", VersionLabels.deviceBadge(atmosRemux, caps4kDv, DeviceInfo("Sony"), LabelLang.EN))
-        assertEquals("Best for LG", VersionLabels.deviceBadge(atmosRemux, caps4kDv, DeviceInfo("LGE"), LabelLang.EN))
+        assertNull(VersionLabels.deviceBadge(cappedCopy, capsCapped, LabelLang.EN))
     }
 
     @Test
-    fun deviceBadgeIsArabicWithTheBrandIsolated() {
-        val badge = VersionLabels.deviceBadge(hdr10PlusCopy, caps4kHdr10Plus, DeviceInfo("Samsung"), LabelLang.AR)
+    fun deviceBadgeIsArabic() {
+        val badge = VersionLabels.deviceBadge(hdr10PlusCopy, caps4kHdr10Plus, LabelLang.AR)
         assertNotNull(badge)
         assertTrue(arabicChars.containsMatchIn(badge!!))
-        assertTrue(badge.contains("\u2066Samsung\u2069"))
     }
 }

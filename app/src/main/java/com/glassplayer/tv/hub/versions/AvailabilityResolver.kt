@@ -22,7 +22,7 @@ object AvailabilityResolver {
     fun resolve(stream: ScraperStream): Availability {
         if (StreamRanker.isExplicitlyUncachedProxy(stream)) return Availability.NEEDS_DOWNLOAD
         if (!stream.directUrl.isNullOrBlank()) return Availability.READY
-        return if (CACHED_INSTANT_REGEX.containsMatchIn("${stream.title} ${stream.source}")) {
+        return if (CACHED_INSTANT_REGEX.containsMatchIn("${stream.name} ${stream.title} ${stream.source}")) {
             Availability.READY
         } else {
             Availability.UNKNOWN

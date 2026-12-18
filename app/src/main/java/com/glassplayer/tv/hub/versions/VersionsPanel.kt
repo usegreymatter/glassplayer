@@ -1,6 +1,5 @@
 package com.glassplayer.tv.hub.versions
 
-import android.os.Build
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
@@ -24,8 +23,8 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
+import com.glassplayer.tv.hub.data.DeviceCaps
 import com.glassplayer.tv.hub.data.ProfileStore
-import com.glassplayer.tv.hub.data.TvProfile
 import com.glassplayer.tv.hub.data.UserProfile
 import com.glassplayer.tv.hub.focus.FocusMemory
 import com.glassplayer.tv.hub.focus.SafeFocus
@@ -268,14 +267,6 @@ fun rememberVersionsEnv(): VersionsEnv {
     val context = LocalContext.current
     val tag = LocalConfiguration.current.locales.get(0)?.toLanguageTag()
     return remember(context, tag) {
-        val maker = Build.MANUFACTURER.orEmpty()
-        VersionsEnv(
-            caps = VersionDisplayCaps.current(
-                supportsHdr10Plus = runCatching { TvProfile.current(context).supportsHdr10Plus }.getOrDefault(false),
-                deviceLabel = maker
-            ),
-            device = DeviceInfo(maker, Build.MODEL.orEmpty()),
-            lang = LabelLang.of(tag)
-        )
+        VersionsEnv(caps = VersionDisplayCaps.from(DeviceCaps.read(context)), lang = LabelLang.of(tag))
     }
 }

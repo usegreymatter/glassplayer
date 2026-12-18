@@ -155,7 +155,7 @@ class R6bRegressionTest {
     @Test fun classicHome_reusesTheSamePaginatorAndKidsComponent_andTheReadinessRule() {
         val classic = src("ui/HubHomeScreen.kt")
         assertTrue(classic.contains("requestPageOnFocus")) // -> requestRowPageIfNeeded, same as the spatial stage
-        assertTrue(classic.contains("kidsEmptyHomeItem(")) // -> KidsSetupMessage, same as the spatial stage
+        assertTrue(classic.contains("emptyHomeItem(")) // -> KidsSetupMessage, same as the spatial stage
         assertTrue(src("ui/HomeRowPaging.kt").contains("requestRowPageIfNeeded("))
         assertTrue(src("ui/KidsEmptyHome.kt").contains("KidsSetupMessage()"))
         for (f in listOf("ui/HubHomeScreen.kt", "ui/SpatialCinemaStageHome.kt")) {

@@ -846,7 +846,7 @@ internal fun HubViewModel.startLanConfigServerImpl() {
                 } else null
             },
             onRemoteCommand = { cmd, value ->
-                bingeGuard.onUserInput() // phone remote = someone is there
+                bingeGuard.onUserInput().also { screensaverKeys.wake() } // phone remote = someone is there
                 when (cmd.lowercase()) {
                     "play_pause" -> {
                         val bridge = livePlayerBridge

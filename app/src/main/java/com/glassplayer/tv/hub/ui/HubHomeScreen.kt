@@ -369,7 +369,7 @@ fun HubHomeScreen(
             LazyColumn(
                 state = listState,
                 modifier = Modifier.fillMaxSize(),
-                contentPadding = PaddingValues(top = if (isLeftRail) 18.dp else 76.dp, bottom = 36.dp)
+                contentPadding = PaddingValues(top = if (isLeftRail) 18.dp else 89.dp, bottom = 36.dp)
             ) {
             // 1. Fixed-height transparent spacer reserving space for PinnedHeroOverlay (zero height jumps)
             item(key = "hero_spacer", contentType = "spacer") {
@@ -506,7 +506,7 @@ fun HubHomeScreen(
                         horizontalArrangement = Arrangement.SpaceBetween
                     ) {
                         Text(
-                            text = state.errorMessage ?: "Unable to reach TMDB. Check your connection.",
+                            text = state.errorMessage ?: stringResource(R.string.home_offline_banner),
                             color = palette.textPrimary,
                             fontSize = 13.sp,
                             modifier = Modifier.weight(1f)
@@ -514,7 +514,7 @@ fun HubHomeScreen(
                         if (state.hasNetworkError) {
                             Spacer(modifier = Modifier.width(12.dp))
                             HubGlassPill(
-                                label = "Retry",
+                                label = stringResource(R.string.home_offline_retry),
                                 icon = Icons.Rounded.Refresh,
                                 selected = isEmptyCatalog,
                                 onClick = onRefresh
@@ -769,7 +769,7 @@ fun HubHomeScreen(
 
             // 8. Remaining builder rails: trending, genres, Arabic, because-you-watched ... (same order as the spatial decks)
             metaRows(railsAfterList)
-            kidsEmptyHomeItem(kidsHomeNeedsSetupMessage(kidsViewer, homeRowsFiltered.isNotEmpty(), state.isLoadingHome))
+            emptyHomeItem(emptyHomeState(kidsViewer, homeRowsFiltered.isNotEmpty(), state.isLoadingHome))
 
             // Quiet discoverability footer hint for TV remote long-press (auto-hides once learned)
             if (!hasUsedLongPress) {
@@ -811,7 +811,7 @@ fun HubHomeScreen(
                     modifier = Modifier
                         .fillMaxWidth()
                         .align(Alignment.TopCenter)
-                        .padding(top = 14.dp, start = 24.dp, end = 24.dp),
+                        .padding(top = tvSafeVertical(14.dp), start = tvSafeHorizontal(24.dp), end = tvSafeHorizontal(24.dp)),
                     contentAlignment = Alignment.Center
                 ) {
                     Row(
@@ -1597,13 +1597,13 @@ private fun SetupOnboardingCard(
         ) {
             Column(modifier = Modifier.weight(1f)) {
                 Text(
-                    text = "Quick TV Setup",
+                    text = stringResource(R.string.setup_card_title),
                     color = palette.textPrimary,
                     fontSize = 24.sp,
                     fontWeight = FontWeight.SemiBold
                 )
                 Text(
-                    text = "Posters & search work out of the box. Scan one QR code from your phone to start playing.",
+                    text = stringResource(R.string.setup_card_body),
                     color = palette.textSecondary,
                     fontSize = 13.sp
                 )
@@ -1619,14 +1619,14 @@ private fun SetupOnboardingCard(
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             SetupStepRow(
                 stepNumber = 1,
-                title = "Connect Real-Debrid",
-                detail = "Instant cached 4K HDR streaming & RD Cloud",
+                title = stringResource(R.string.setup_card_rd_title),
+                detail = stringResource(R.string.setup_card_rd_detail),
                 completed = hasRd
             )
             SetupStepRow(
                 stepNumber = 2,
-                title = "Film sources (optional)",
-                detail = "Built from your Real-Debrid key automatically, or paste your own addon link via QR",
+                title = stringResource(R.string.setup_card_sources_title),
+                detail = stringResource(R.string.setup_card_sources_detail),
                 completed = hasAddon,
                 optional = true
             )
@@ -1634,7 +1634,7 @@ private fun SetupOnboardingCard(
 
         Spacer(modifier = Modifier.height(2.dp))
         HubGlassPill(
-            label = "Open Setup in Settings",
+            label = stringResource(R.string.setup_card_open),
             icon = Icons.Rounded.QrCode2,
             selected = true,
             onClick = onOpenSettings,

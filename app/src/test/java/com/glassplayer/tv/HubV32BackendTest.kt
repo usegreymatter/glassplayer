@@ -245,9 +245,9 @@ class HubV32BackendTest {
             tvSupportsDolbyVision = false,
             tvSupportsHdr10Plus = true
         )
-        val (primary, secondary) = formatStreamHeadline(hdr10Plus, tvSupportsDv = false)
+        val (primary, secondary) = formatStreamHeadline(hdr10Plus, false, com.glassplayer.tv.hub.data.DeviceCaps(hdrTypes = setOf(4)))
         assertTrue(primary.contains("4K HDR10+"))
-        assertTrue(primary.contains("Best for Samsung"))
+        assertTrue(primary.contains("Best for this TV"))
         assertTrue(secondary.contains("24.0 GB"))
         assertTrue(secondary.contains("Atmos"))
         assertTrue(secondary.contains("Torrentio"))
@@ -264,7 +264,7 @@ class HubV32BackendTest {
         )
         val (dvPrimarySamsung, _) = formatStreamHeadline(dvOnly, tvSupportsDv = false)
         assertTrue(dvPrimarySamsung.contains("DV Only"))
-        assertTrue(dvPrimarySamsung.contains("Samsung"))
+        assertTrue(dvPrimarySamsung.contains("on this TV"))
     }
 
     // -------------------------------------------------------------------------

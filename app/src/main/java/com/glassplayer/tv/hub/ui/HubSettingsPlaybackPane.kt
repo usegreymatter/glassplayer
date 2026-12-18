@@ -133,7 +133,7 @@ internal fun PlaybackAppPane(
             Column(
                 modifier = Modifier
                     .focusRequester(firstFocusRequester)
-                    .focusProperties { left = leftSidebarFocus }
+                    .focusProperties { start = leftSidebarFocus }
                     .onFocusChanged { headerFocused = it.isFocused }
                     .then(
                         if (headerFocused) {
@@ -205,7 +205,7 @@ internal fun PlaybackAppPane(
                                 horizontalPadding = 14.dp,
                                 verticalPadding = 8.dp,
                                 modifier = if (idx == 0) {
-                                    Modifier.focusProperties { left = leftSidebarFocus }
+                                    Modifier.focusProperties { start = leftSidebarFocus }
                                 } else {
                                     Modifier
                                 }
@@ -227,7 +227,7 @@ internal fun PlaybackAppPane(
                             autoDownloadSubs = next
                             playerPrefs.autoDownloadSubtitles = next
                         },
-                        modifier = Modifier.focusProperties { left = leftSidebarFocus }
+                        modifier = Modifier.focusProperties { start = leftSidebarFocus }
                     )
                 }
             }
@@ -258,7 +258,7 @@ internal fun PlaybackAppPane(
                                 familyAutoSkipExplicit = next
                                 playerPrefs.familyAutoSkipExplicit = next
                             },
-                            modifier = Modifier.focusProperties { left = leftSidebarFocus }
+                            modifier = Modifier.focusProperties { start = leftSidebarFocus }
                         )
                         HubGlassPill(
                             label = if (familyMuteProfanity) {
@@ -302,7 +302,7 @@ internal fun PlaybackAppPane(
                                 horizontalPadding = 14.dp,
                                 verticalPadding = 8.dp,
                                 modifier = if (idx == 0) {
-                                    Modifier.focusProperties { left = leftSidebarFocus }
+                                    Modifier.focusProperties { start = leftSidebarFocus }
                                 } else {
                                     Modifier
                                 }
@@ -332,7 +332,7 @@ internal fun PlaybackAppPane(
                                     playerPrefs.familySkipListUrl = ""
                                     familySkipListUrl = ""
                                 },
-                                modifier = Modifier.focusProperties { left = leftSidebarFocus }
+                                modifier = Modifier.focusProperties { start = leftSidebarFocus }
                             )
                         }
                     } else {
@@ -380,7 +380,7 @@ internal fun PlaybackAppPane(
                                 horizontalPadding = 14.dp,
                                 verticalPadding = 8.dp,
                                 modifier = if (idx == 0) {
-                                    Modifier.focusProperties { left = leftSidebarFocus }
+                                    Modifier.focusProperties { start = leftSidebarFocus }
                                 } else {
                                     Modifier
                                 }
@@ -413,7 +413,7 @@ internal fun PlaybackAppPane(
                                 horizontalPadding = 14.dp,
                                 verticalPadding = 8.dp,
                                 modifier = if (idx == 0) {
-                                    Modifier.focusProperties { left = leftSidebarFocus }
+                                    Modifier.focusProperties { start = leftSidebarFocus }
                                 } else {
                                     Modifier
                                 }
@@ -446,7 +446,7 @@ internal fun PlaybackAppPane(
                                 horizontalPadding = 14.dp,
                                 verticalPadding = 8.dp,
                                 modifier = if (idx == 0) {
-                                    Modifier.focusProperties { left = leftSidebarFocus }
+                                    Modifier.focusProperties { start = leftSidebarFocus }
                                 } else {
                                     Modifier
                                 }
@@ -475,7 +475,7 @@ internal fun PlaybackAppPane(
                             horizontalPadding = 14.dp,
                             verticalPadding = 8.dp,
                             modifier = if (idx == 0) {
-                                Modifier.focusProperties { left = leftSidebarFocus }
+                                Modifier.focusProperties { start = leftSidebarFocus }
                             } else {
                                 Modifier
                             }
@@ -503,7 +503,7 @@ internal fun PlaybackAppPane(
                         selected = measuredWifiMbps > 0 && !isTestingWifiSpeed,
                         accentBorder = if (measuredWifiMbps > 0 && !isTestingWifiSpeed) successColor.copy(alpha = 0.7f) else null,
                         onClick = { if (!isTestingWifiSpeed) onTestWifiSpeed() },
-                        modifier = Modifier.focusProperties { left = leftSidebarFocus }
+                        modifier = Modifier.focusProperties { start = leftSidebarFocus }
                     )
                 }
             }
@@ -515,7 +515,7 @@ internal fun PlaybackAppPane(
                 icon = if (showMoreOptions) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
                 selected = showMoreOptions,
                 onClick = { showMoreOptions = !showMoreOptions },
-                modifier = Modifier.focusProperties { left = leftSidebarFocus }
+                modifier = Modifier.focusProperties { start = leftSidebarFocus }
             )
         }
 
@@ -532,7 +532,7 @@ internal fun PlaybackAppPane(
                         selected = creds.ambientScreensaverEnabled,
                         primary = creds.ambientScreensaverEnabled,
                         onClick = { onSelectAmbientScreensaver(true) },
-                        modifier = Modifier.focusProperties { left = leftSidebarFocus }
+                        modifier = Modifier.focusProperties { start = leftSidebarFocus }
                     )
                     HubGlassPill(
                         label = "Off",
@@ -556,7 +556,7 @@ internal fun PlaybackAppPane(
                         selected = creds.autoDayNightTheme,
                         primary = creds.autoDayNightTheme,
                         onClick = { onSelectAutoDayNightTheme(true) },
-                        modifier = Modifier.focusProperties { left = leftSidebarFocus }
+                        modifier = Modifier.focusProperties { start = leftSidebarFocus }
                     )
                     HubGlassPill(
                         label = "Manual",
@@ -585,7 +585,7 @@ internal fun PlaybackAppPane(
                             selected = isSelected,
                             primary = isSelected,
                             onClick = { onSelectHdrMode(mode.key) },
-                            modifier = if (idx == 0) Modifier.focusProperties { left = leftSidebarFocus } else Modifier
+                            modifier = if (idx == 0) Modifier.focusProperties { start = leftSidebarFocus } else Modifier
                         )
                     }
                 }
@@ -609,7 +609,7 @@ internal fun PlaybackAppPane(
                             selected = isSelected,
                             primary = isSelected,
                             onClick = { onSelectCinemaClarity(clarity.key) },
-                            modifier = if (idx == 0) Modifier.focusProperties { left = leftSidebarFocus } else Modifier
+                            modifier = if (idx == 0) Modifier.focusProperties { start = leftSidebarFocus } else Modifier
                         )
                     }
                 }
@@ -632,7 +632,7 @@ internal fun PlaybackAppPane(
                         selected = creds.hideCamStreams,
                         accentBorder = if (creds.hideCamStreams) successColor.copy(alpha = 0.7f) else null,
                         onClick = { onSelectHideCamStreams(true) },
-                        modifier = Modifier.focusProperties { left = leftSidebarFocus }
+                        modifier = Modifier.focusProperties { start = leftSidebarFocus }
                     )
                     HubGlassPill(
                         label = "Show with ⚠ Warning",
@@ -660,7 +660,7 @@ internal fun PlaybackAppPane(
                         selected = !creds.alwaysChooseSource,
                         accentBorder = if (!creds.alwaysChooseSource) successColor.copy(alpha = 0.7f) else null,
                         onClick = { onSelectAlwaysChooseSource(false) },
-                        modifier = Modifier.focusProperties { left = leftSidebarFocus }
+                        modifier = Modifier.focusProperties { start = leftSidebarFocus }
                     )
                     HubGlassPill(
                         label = "Choose Version",
@@ -688,7 +688,7 @@ internal fun PlaybackAppPane(
                             horizontalPadding = 14.dp,
                             verticalPadding = 8.dp,
                             modifier = if (idx == 0) {
-                                Modifier.focusProperties { left = leftSidebarFocus }
+                                Modifier.focusProperties { start = leftSidebarFocus }
                             } else {
                                 Modifier
                             }
@@ -774,7 +774,7 @@ internal fun PlaybackAppPane(
                             selected = true,
                             accentBorder = successColor.copy(alpha = 0.8f),
                             onClick = onInstallUpdate,
-                            modifier = Modifier.focusProperties { left = leftSidebarFocus }
+                            modifier = Modifier.focusProperties { start = leftSidebarFocus }
                         )
                     }
                     HubGlassPill(
@@ -782,7 +782,7 @@ internal fun PlaybackAppPane(
                         icon = Icons.Rounded.Refresh,
                         onClick = onCheckForUpdate,
                         modifier = if (!hasInstall) {
-                            Modifier.focusProperties { left = leftSidebarFocus }
+                            Modifier.focusProperties { start = leftSidebarFocus }
                         } else {
                             Modifier
                         }
@@ -821,7 +821,7 @@ internal fun PlaybackAppPane(
                 icon = if (showLook) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
                 selected = showLook,
                 onClick = { showLook = !showLook },
-                modifier = Modifier.focusProperties { left = leftSidebarFocus }
+                modifier = Modifier.focusProperties { start = leftSidebarFocus }
             )
         }
         if (showLook) {

@@ -21,7 +21,7 @@ internal fun ResetPhoneLinkRow(onReset: () -> Unit, leftSidebarFocus: FocusReque
             label = "Reset phone link",
             icon = Icons.Rounded.Refresh,
             onClick = onReset,
-            modifier = Modifier.focusProperties { left = leftSidebarFocus }
+            modifier = Modifier.focusProperties { start = leftSidebarFocus }
         )
         Text(
             text = "Use this if someone else may have your setup link. Old links stop working; scan the new QR code.",

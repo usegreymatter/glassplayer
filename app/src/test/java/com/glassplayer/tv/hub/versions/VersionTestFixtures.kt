@@ -10,10 +10,10 @@ internal object VersionTestFixtures {
     private const val READY_MARK = "[RD+] "
     private const val UNCACHED_MARK = "\u23F3 "
 
-    val caps1080 = VersionDisplayCaps(1080, supportsDolbyVision = false, supportsHdr10 = true, supportsHdr10Plus = false, deviceLabel = "Generic")
+    val caps1080 = VersionDisplayCaps(1080, supportsDolbyVision = false, supportsHdr10 = true, supportsHdr10Plus = false)
     val capsSdr1080 = VersionDisplayCaps(1080, supportsDolbyVision = false, supportsHdr10 = false, supportsHdr10Plus = false)
-    val caps4kDv = VersionDisplayCaps(2160, supportsDolbyVision = true, supportsHdr10 = true, supportsHdr10Plus = false, deviceLabel = "LG")
-    val caps4kHdr10Plus = VersionDisplayCaps(2160, supportsDolbyVision = false, supportsHdr10 = true, supportsHdr10Plus = true, deviceLabel = "Samsung")
+    val caps4kDv = VersionDisplayCaps(2160, supportsDolbyVision = true, supportsHdr10 = true, supportsHdr10Plus = false)
+    val caps4kHdr10Plus = VersionDisplayCaps(2160, supportsDolbyVision = false, supportsHdr10 = true, supportsHdr10Plus = true)
     private val rankerCaps1080 = DisplayCaps(1920, 1080, supportsHdr10 = true, supportsDv = false, supportsHlg = false)
 
     fun stream(

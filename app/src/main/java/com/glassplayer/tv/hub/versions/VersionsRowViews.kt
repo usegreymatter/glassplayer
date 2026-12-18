@@ -191,7 +191,7 @@ private fun PickCard(row: VersionsRow.Pick, panel: VersionsPanel) {
                     fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f, fill = false)
                 )
-                VersionLabels.deviceBadge(item, env.caps, env.device, env.lang)?.let { Pill(it, st.success) }
+                VersionLabels.deviceBadge(item, env.caps, env.lang)?.let { Pill(it, st.success) }
             }
             Text(VersionsText.pickLine(item, env.lang), color = if (focused) st.focusText else st.textSecondary, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Text(

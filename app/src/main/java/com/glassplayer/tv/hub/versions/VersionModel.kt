@@ -1,5 +1,6 @@
 package com.glassplayer.tv.hub.versions
 
+import com.glassplayer.tv.hub.data.DeviceCaps
 import com.glassplayer.tv.hub.data.DisplayCaps
 
 /** Resolution tier of one copy (ordered low -> high by [height]). */
@@ -71,9 +72,7 @@ data class VersionDisplayCaps(
     val maxHeight: Int,
     val supportsDolbyVision: Boolean,
     val supportsHdr10: Boolean,
-    val supportsHdr10Plus: Boolean,
-    /** Device label for the UI, e.g. "Samsung"; empty when unknown. */
-    val deviceLabel: String = ""
+    val supportsHdr10Plus: Boolean
 ) {
     val maxResolution: ResolutionTier
         get() = when {
@@ -94,20 +93,14 @@ data class VersionDisplayCaps(
         val UNLIMITED = VersionDisplayCaps(Int.MAX_VALUE, true, true, true)
 
         /** Reuses [DisplayCaps] (display max mode + HDR types) so no capability is derived twice. */
-        fun from(base: DisplayCaps, supportsHdr10Plus: Boolean = false, deviceLabel: String = "") =
+        fun from(base: DisplayCaps, supportsHdr10Plus: Boolean = false) =
             VersionDisplayCaps(
                 maxHeight = base.maxHeight,
                 supportsDolbyVision = base.supportsDv,
                 supportsHdr10 = base.supportsHdr10,
-                supportsHdr10Plus = supportsHdr10Plus && base.supportsHdr10,
-                deviceLabel = deviceLabel
+                supportsHdr10Plus = supportsHdr10Plus && base.supportsHdr10
             )
 
-        /** Snapshot of the published display caps (see TvProfile.read). HDR10+ comes from TvProfile.supportsHdr10Plus. */
-        fun current(supportsHdr10Plus: Boolean = false, deviceLabel: String = "") =
-            from(DisplayCaps.current, supportsHdr10Plus, deviceLabel)
+        fun from(device: DeviceCaps) = from(device.displayCaps(), device.supportsHdr10Plus)
     }
 }
-
-/** Device facts for the "Best for <brand>" badge; the UI builds it from android.os.Build. */
-data class DeviceInfo(val manufacturer: String, val model: String = "")

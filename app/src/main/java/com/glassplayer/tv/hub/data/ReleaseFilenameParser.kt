@@ -192,7 +192,11 @@ fun parseReleaseFilename(raw: String): ParsedReleaseFilename {
  * - `first`  (primary):   e.g. `"4K HDR10+ · Instant · Best for Samsung"`
  * - `second` (secondary): e.g. `"24.5 GB · Atmos · Torrentio"`
  */
-fun formatStreamHeadline(ranked: RankedStream, tvSupportsDv: Boolean): Pair<String, String> {
+fun formatStreamHeadline(
+    ranked: RankedStream,
+    tvSupportsDv: Boolean,
+    caps: DeviceCaps = DeviceCaps.current
+): Pair<String, String> {
     val stream = ranked.stream
     val resLabel = when (stream.resolution?.lowercase()) {
         "2160p", "4k" -> "4K"
@@ -245,9 +249,9 @@ fun formatStreamHeadline(ranked: RankedStream, tvSupportsDv: Boolean): Pair<Stri
     }
 
     val compatibilityNote = when {
-        !tvSupportsDv && hdrRaw == "HDR10+" -> "Best for Samsung"
-        !tvSupportsDv && hdrRaw == "DV" -> "May show tint on Samsung"
-        tvSupportsDv && (hdrRaw == "DV" || hdrRaw == "HDR+DV" || hdrRaw == "HDR10+DV" || hdrRaw == "DV+HDR") -> "Best for TV"
+        !tvSupportsDv && hdrRaw == "HDR10+" && caps.supportsHdr10Plus -> "Best for this TV"
+        !tvSupportsDv && hdrRaw == "DV" -> "May show tint on this TV"
+        tvSupportsDv && (hdrRaw == "DV" || hdrRaw == "HDR+DV" || hdrRaw == "HDR10+DV" || hdrRaw == "DV+HDR") -> "Best for this TV"
         ranked.score >= 100 -> "Top Pick"
         else -> null
     }

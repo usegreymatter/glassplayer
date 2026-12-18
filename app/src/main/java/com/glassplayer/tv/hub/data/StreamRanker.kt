@@ -105,13 +105,6 @@ object StreamRanker {
     private val AUDIO_TIER_1_REGEX = Regex(
         "(?i)(?:(?<![a-z])stereo(?![a-z])|(?<![a-z])aac(?![a-z])|(?<![0-9])2\\.0(?![0-9]))"
     )
-    private val EXPLICIT_UNCACHED_PROXY_REGEX = Regex(
-        "(?i)(?:⏳|⬇\\uFE0F?|📥|☁\\uFE0F?|❌|🔴|🔎|⚪|🟡|🟠|❓|🐢|💤|🔄|\\b(?:rd|ad|tb|pm)[\\s_-]+download\\b|\\buncached\\b|\\bnot[\\s_-]+cached\\b|\\bnot[\\s_-]+ready\\b|\\bdownload[\\s_-]+in[\\s_-]+progress\\b|\\bdownload[\\s_-]+to[\\s_-]+debrid\\b|\\bqueued\\b|\\[dl\\])"
-    )
-    private val EXPLICIT_CACHED_MARKER_REGEX = Regex(
-        "(?i)(?:⚡|(?<![a-z0-9])(?:rd|ad|tb|pm)\\+|(?<!not[\\s_-])\\bcached\\b)"
-    )
-    private val WHITESPACE_COLLAPSE_REGEX = Regex("\\s+")
     private val LABEL_ATMOS_REGEX = Regex("(?i)(?<![a-z])atmos(?![a-z])")
     private val LABEL_TRUEHD_REGEX = Regex("(?i)(?<![a-z])truehd(?![a-z])")
     private val LABEL_DTS_HD_REGEX = Regex("(?i)(?<![a-z])dts[.\\s_-]?hd(?:[.\\s_-]?ma)?(?![a-z])")
@@ -126,23 +119,9 @@ object StreamRanker {
         return CAM_REGEX.containsMatchIn(raw.replace('_', ' '))
     }
 
-    /**
-     * Returns `true` when a stream (e.g., an ElfHosted / MediaFusion / Comet / StremThru /
-     * Debridio / Torrentio debrid proxy) explicitly advertises uncached/download-on-demand status
-     * (`⏳`, `⬇️`, `📥`, `☁️`, `❌`, `🔴`, `🔎`, `RD download`, `uncached`, `not cached`,
-     * `download to debrid`, `[DL]`) AND does NOT contain an explicit cached marker
-     * (`⚡`, `RD+`, `AD+`, `TB+`, `PM+`, `cached`).
-     */
-    fun isExplicitlyUncachedProxy(stream: ScraperStream): Boolean {
-        val rawMeta = listOfNotNull(stream.title, stream.source, stream.filename, stream.bingeGroup)
-            .filter { it.isNotBlank() }
-            .joinToString(" ")
-        if (rawMeta.isBlank()) return false
-        val normalized = WHITESPACE_COLLAPSE_REGEX.replace(rawMeta, " ")
-        if (!EXPLICIT_UNCACHED_PROXY_REGEX.containsMatchIn(normalized)) return false
-        if (EXPLICIT_CACHED_MARKER_REGEX.containsMatchIn(normalized)) return false
-        return true
-    }
+    /** True when the addon advertises uncached/download-on-demand status; precedence lives in [UncachedMarkers]. */
+    fun isExplicitlyUncachedProxy(stream: ScraperStream): Boolean =
+        com.glassplayer.tv.hub.versions.UncachedMarkers.isUncached(stream)
 
     fun rank(
         streams: List<ScraperStream>,

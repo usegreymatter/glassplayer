@@ -19,7 +19,6 @@ import androidx.compose.ui.unit.sp
 import com.glassplayer.tv.hub.data.DisplayCaps
 import com.glassplayer.tv.hub.data.ScraperStream
 import com.glassplayer.tv.hub.data.StreamRanker
-import com.glassplayer.tv.hub.versions.DeviceInfo
 import com.glassplayer.tv.hub.versions.LabelLang
 import com.glassplayer.tv.hub.versions.PlayerVersionsList
 import com.glassplayer.tv.hub.versions.SwitchableMapping
@@ -49,7 +48,7 @@ class VersionsFixtureActivity : ComponentActivity() {
                         onSwitchSource = { _, _ -> }, onDone = {}, modifier = Modifier.fillMaxWidth()
                     )
                 } else {
-                    val env = remember { VersionsEnv(CAPS, DeviceInfo("Generic"), LabelLang.of("en")) }
+                    val env = remember { VersionsEnv(CAPS, LabelLang.of("en")) }
                     val items = remember(streams) {
                         val ranked = StreamRanker.rank(streams, caps = DisplayCaps(1920, 1080, supportsHdr10 = false, supportsDv = false, supportsHlg = false))
                         VersionMapper.fromRankedList(ranked, CAPS).distinctBy { it.id }
@@ -68,7 +67,7 @@ class VersionsFixtureActivity : ComponentActivity() {
 
     private companion object {
         const val GB = 1024L * 1024L * 1024L
-        val CAPS = VersionDisplayCaps(1080, supportsDolbyVision = false, supportsHdr10 = false, supportsHdr10Plus = false, deviceLabel = "Generic")
+        val CAPS = VersionDisplayCaps(1080, supportsDolbyVision = false, supportsHdr10 = false, supportsHdr10Plus = false)
 
         /** Dune-like shape, synthetic names: 4K remux 60-90 GB cluster (incl. 86 GB DV), 4K WEB, 1080p, 720p, 10 uncached. */
         fun fixture(): List<ScraperStream> {

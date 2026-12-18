@@ -45,7 +45,7 @@ private fun EverydayRow(
         HubGlassPill(
             label = pillLabel,
             onClick = onClick,
-            modifier = Modifier.focusProperties { left = leftFocus }
+            modifier = Modifier.focusProperties { start = leftFocus }
         )
     }
 }

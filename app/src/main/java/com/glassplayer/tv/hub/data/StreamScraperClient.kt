@@ -468,7 +468,7 @@ class StreamScraperClient(
                 source = source,
                 seeders = seeders,
                 bingeGroup = bingeGroup,
-                directUrl = directUrl
+                directUrl = directUrl, name = name.orEmpty()
             )
         }
 

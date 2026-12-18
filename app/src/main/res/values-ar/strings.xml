@@ -3,10 +3,24 @@
     <string name="setup_film_sources_ready">مصادر الأفلام: جاهزة ✓ (من حسابك في Real-Debrid)</string>
     <string name="kids_home_setup_title">اطلب من أحد البالغين إكمال الإعداد</string>
     <string name="kids_home_setup_body">ستظهر برامجك هنا قريبًا.</string>
+    <string name="home_empty_title">لا يوجد ما يُعرض بعد</string>
+    <string name="home_empty_body">تحقق من اتصال الإنترنت، أو أكمل الإعداد من الإعدادات.</string>
     <string name="home_row_explore">استكشاف</string>
     <string name="home_row_view_all">عرض الكل</string>
     <string name="home_row_loading">جارٍ التحميل…</string>
     <string name="home_row_retry">إعادة المحاولة</string>
     <string name="home_cw_percent_watched">تمت مشاهدة %1$d%%</string>
     <string name="home_cw_episode_progress">م%1$d ح%2$d · %3$d%%</string>
+    <string name="detail_setup_sentence">لم يتم إعداد البث على هذا التلفزيون بعد. أكمل الإعداد من هاتفك وستظهر النسخ هنا.</string>
+    <string name="detail_no_streams">لم يُرجع رابط الإضافة أي نسخ. أعد المحاولة أو أرسل رابط magnet من هاتفك.</string>
+    <string name="detail_setup_button">أكمل الإعداد من هاتفك</string>
+    <string name="home_offline_banner">تعذّر الاتصال بالإنترنت. تحقق من الاتصال ثم اضغط إعادة المحاولة.</string>
+    <string name="home_offline_retry">إعادة المحاولة</string>
+    <string name="setup_card_title">الإعداد السريع للتلفزيون</string>
+    <string name="setup_card_body">الملصقات والبحث يعملان مباشرة. امسح رمز QR واحدًا بهاتفك لتبدأ المشاهدة.</string>
+    <string name="setup_card_rd_title">اربط Real-Debrid</string>
+    <string name="setup_card_rd_detail">بث فوري مخزّن بدقة 4K HDR مع سحابة RD</string>
+    <string name="setup_card_sources_title">مصادر الأفلام (اختياري)</string>
+    <string name="setup_card_sources_detail">تُنشأ تلقائيًا من مفتاح Real-Debrid، أو الصق رابط إضافتك عبر رمز QR</string>
+    <string name="setup_card_open">افتح الإعداد من الإعدادات</string>
 </resources>

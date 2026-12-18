@@ -27,6 +27,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil3.compose.AsyncImage
 import com.glassplayer.tv.hub.data.MediaItemMeta
+import com.glassplayer.tv.hub.focus.SafeFocus
 import kotlinx.coroutines.delay
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -60,7 +61,13 @@ fun AmbientScreensaverOverlay(
     val context = LocalContext.current
 
     LaunchedEffect(Unit) {
-        runCatching { focusRequester.requestFocus() }
+        SafeFocus.requestWhenAttached(focusRequester)
+    }
+
+    val latestDismiss by rememberUpdatedState(onDismiss)
+    DisposableEffect(Unit) {
+        screensaverKeys.bind { latestDismiss() }
+        onDispose { screensaverKeys.unbind() }
     }
 
     LaunchedEffect(gallery.size) {
@@ -147,7 +154,7 @@ fun AmbientScreensaverOverlay(
                 Column(
                     modifier = Modifier
                         .align(Alignment.BottomStart)
-                        .padding(start = 56.dp, bottom = 52.dp, end = 56.dp),
+                        .padding(start = tvSafeHorizontal(56.dp), bottom = tvSafeVertical(52.dp), end = tvSafeHorizontal(56.dp)),
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     HubTitleLogoOrText(
@@ -182,7 +189,7 @@ fun AmbientScreensaverOverlay(
                 letterSpacing = 1.5.sp,
                 modifier = Modifier
                     .align(Alignment.TopEnd)
-                    .padding(top = 36.dp, end = 48.dp)
+                    .padding(top = tvSafeVertical(36.dp), end = tvSafeHorizontal(48.dp))
             )
         }
     }

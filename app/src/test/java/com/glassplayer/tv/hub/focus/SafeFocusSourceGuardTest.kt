@@ -37,6 +37,6 @@ class SafeFocusSourceGuardTest {
     }
 
     private companion object {
-        val HOME_FILES = listOf("hub/ui/StackedHomeRows.kt", "hub/ui/SpatialCinemaStageHome.kt")
+        val HOME_FILES = listOf("hub/ui/StackedHomeRows.kt", "hub/ui/SpatialCinemaStageHome.kt", "hub/ui/AmbientScreensaverOverlay.kt")
     }
 }

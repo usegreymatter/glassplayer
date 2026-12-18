@@ -1,5 +1,4 @@
 package com.glassplayer.tv
-
 import android.app.Activity
 import android.app.PictureInPictureParams
 import android.app.UiModeManager
@@ -423,7 +422,7 @@ class MainActivity : ComponentActivity() {
 
         val launchKey = Any()
         setContent {
-            key(launchKey) {
+            com.glassplayer.tv.hub.ui.ScreenFit(launchKey) {
                 if (mediaUrl.isNotBlank()) {
                     // External Player Mode (Stremio, Kodi, File Managers via ACTION_VIEW) — 100% intact
                     val request = remember(mediaUrl) {
@@ -1871,6 +1870,7 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        if (com.glassplayer.tv.hub.ui.screensaverKeys.intercept(event.keyCode, event.action == KeyEvent.ACTION_DOWN)) return true
         val vm = activeHubViewModel
         if (vm != null &&
             event.action == KeyEvent.ACTION_DOWN &&

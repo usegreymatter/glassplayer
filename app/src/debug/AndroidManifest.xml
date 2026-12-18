@@ -2,6 +2,11 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
     <application>
         <activity
+            android:name=".debug.ScreenMatrixActivity"
+            android:exported="true"
+            android:launchMode="singleTop"
+            android:theme="@style/Theme.GlassPlayer" />
+        <activity
             android:name=".debug.VersionsFixtureActivity"
             android:exported="true"
             android:theme="@style/Theme.GlassPlayer" />

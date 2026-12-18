@@ -8,6 +8,7 @@ import coil3.SingletonImageLoader
 import coil3.disk.DiskCache
 import coil3.memory.MemoryCache
 import coil3.network.okhttp.OkHttpNetworkFetcherFactory
+import com.glassplayer.tv.hub.data.DeviceCaps
 import com.glassplayer.tv.hub.data.DisplayCapabilities
 import com.glassplayer.tv.hub.data.FlightRecorder
 import com.glassplayer.tv.hub.data.HubHttpClient
@@ -29,7 +30,7 @@ class GlassPlayerApp : Application(), SingletonImageLoader.Factory {
             packageManager.getPackageInfo(packageName, 0).versionName.orEmpty()
         }.getOrDefault("")
         val memoryBudget = DisplayCapabilities.currentMemoryBudget(this)
-        val deviceSummary = "${Build.MANUFACTURER} ${Build.MODEL} (Android ${Build.VERSION.RELEASE}, API ${Build.VERSION.SDK_INT}, tier=${memoryBudget.tierLabel})"
+        val deviceSummary = "${DeviceCaps.deviceName()} (Android ${Build.VERSION.RELEASE}, API ${Build.VERSION.SDK_INT}, tier=${memoryBudget.tierLabel})"
         FlightRecorder.init(
             file = File(filesDir, "flight_recorder.log"),
             appVersion = versionName.ifBlank { "unknown" },

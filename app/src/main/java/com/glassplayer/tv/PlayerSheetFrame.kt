@@ -47,6 +47,7 @@ internal fun rememberSidePanelFrame(activeSheet: ActiveSheet, isCompactWidth: Bo
 }
 
 /** Placement of the sheet host inside the overlay. */
+@Composable
 internal fun BoxScope.sheetHostModifier(sidePanel: Boolean, isCompactWidth: Boolean): Modifier = when {
     sidePanel -> Modifier.align(Alignment.CenterEnd).fillMaxHeight().fillMaxWidth(SIDE_PANEL_WIDTH_FRACTION)
     else -> Modifier
@@ -55,7 +56,7 @@ internal fun BoxScope.sheetHostModifier(sidePanel: Boolean, isCompactWidth: Bool
             start = if (isCompactWidth) 12.dp else 0.dp,
             end = if (isCompactWidth) 12.dp else 52.dp,
             // TV: keep the card above the bottom HUD buttons (Audio/Settings stay visible and reachable).
-            top = if (isCompactWidth) 0.dp else 24.dp,
+            top = if (isCompactWidth) 0.dp else com.glassplayer.tv.hub.ui.tvSafeVertical(24.dp),
             bottom = if (isCompactWidth) 0.dp else 96.dp
         )
 }
@@ -71,7 +72,8 @@ internal fun Modifier.sheetFrame(sidePanel: Boolean): Modifier {
             .background(Color(0xF70D1119))
             .border(1.dp, Color.White.copy(alpha = 0.10f), shape)
             .consumeTaps()
-            .padding(horizontal = 20.dp, vertical = 16.dp)
+            // TV-safe: the panel touches the right, top and bottom screen edges.
+            .padding(start = 20.dp, end = 48.dp, top = 28.dp, bottom = 28.dp)
     }
     val shape = RoundedCornerShape(24.dp)
     val specularBorder = Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.24f), Color.White.copy(alpha = 0.06f)))

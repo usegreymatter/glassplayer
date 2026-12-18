@@ -1107,10 +1107,10 @@ fun QrCodeCard(
     size: Dp = 156.dp,
     modifier: Modifier = Modifier
 ) {
-    val bitmap = remember(content) { generateQrImageBitmap(content, 384) }
+    val bitmap = remember(content) { generateQrImageBitmap(content, 768) }
     Box(
         modifier = modifier
-            .size(size)
+            .size(size.coerceAtLeast(ScreenFitRules.QR_MIN_DP.dp))
             .clip(RoundedCornerShape(14.dp))
             .background(Color.White)
             .padding(10.dp),

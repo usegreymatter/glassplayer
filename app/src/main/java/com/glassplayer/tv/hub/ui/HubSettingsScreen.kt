@@ -523,6 +523,7 @@ internal fun HubSettingsScreen(
                                 .padding(horizontal = 6.dp, vertical = 6.dp),
                             verticalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
+                        val towardPaneKey = rememberEndwardKey()
                         SettingsCategory.entries.forEach { category ->
                             key(category.name) {
                                 SidebarCategoryItem(
@@ -533,8 +534,7 @@ internal fun HubSettingsScreen(
                                         .focusRequester(sidebarRequesters.getValue(category))
                                         .onPreviewKeyEvent { keyEvent ->
                                             if (selectedCategory == category &&
-                                                keyEvent.type == KeyEventType.KeyDown &&
-                                                keyEvent.key == Key.DirectionRight
+                                                keyEvent.type == KeyEventType.KeyDown && keyEvent.key == towardPaneKey
                                             ) {
                                                 runCatching { activeRightPaneFocus.requestFocus() }.isSuccess
                                             } else {
@@ -741,7 +741,7 @@ private fun SetupQrPane(
                                     context.startActivity(intent)
                                 }
                             },
-                            modifier = Modifier.focusProperties { left = leftSidebarFocus }
+                            modifier = Modifier.focusProperties { start = leftSidebarFocus }
                         )
                     }
 
@@ -833,7 +833,7 @@ private fun SetupQrPane(
                     .background(bannerBg)
                     .then(bannerBorderModifier)
                     .focusRequester(firstFocusRequester)
-                    .focusProperties { left = leftSidebarFocus }
+                    .focusProperties { start = leftSidebarFocus }
                     .onFocusChanged { bannerFocused = it.isFocused }
                     .clickable(onClick = if (isReady) onDone else onRefreshQr)
                     .padding(horizontal = 20.dp, vertical = 16.dp),
@@ -1025,7 +1025,7 @@ private fun ProfilesPinPane(
                         onClick = onOpenCreateProfile,
                         modifier = Modifier
                             .focusRequester(addProfileFocus)
-                            .focusProperties { left = leftSidebarFocus }
+                            .focusProperties { start = leftSidebarFocus }
                     )
                     HubGlassPill(
                         label = "Switch Profile",
@@ -1046,7 +1046,7 @@ private fun ProfilesPinPane(
                             onClick = onOpenSetPin,
                             modifier = Modifier
                                 .focusRequester(pinPillFocus)
-                                .focusProperties { left = leftSidebarFocus }
+                                .focusProperties { start = leftSidebarFocus }
                         )
                         if (activeProfile.hasPin) {
                             HubGlassPill(
@@ -1069,7 +1069,7 @@ private fun ProfilesPinPane(
                             selected = activeProfile.isKids,
                             accentBorder = if (activeProfile.isKids) successColor.copy(alpha = 0.75f) else null,
                             onClick = onToggleActiveKidsMode,
-                            modifier = Modifier.focusProperties { left = leftSidebarFocus }
+                            modifier = Modifier.focusProperties { start = leftSidebarFocus }
                         )
                         if (activeProfile.id != "default") {
                             HubGlassPill(
@@ -1242,7 +1242,7 @@ private fun AccountsAddonsPane(
                             onClick = onOpenCloud,
                             modifier = Modifier
                                 .focusRequester(firstFocusRequester)
-                                .focusProperties { left = leftSidebarFocus }
+                                .focusProperties { start = leftSidebarFocus }
                         )
                         HubGlassPill(
                             label = "Disconnect",
@@ -1258,7 +1258,7 @@ private fun AccountsAddonsPane(
                             onClick = onStartRdAuth,
                             modifier = Modifier
                                 .focusRequester(firstFocusRequester)
-                                .focusProperties { left = leftSidebarFocus }
+                                .focusProperties { start = leftSidebarFocus }
                         )
                         HubGlassPill(
                             label = "Open RD Cloud Library",
@@ -1537,7 +1537,7 @@ private fun AccountsAddonsPane(
                                         }
                                     }
                                 },
-                                modifier = Modifier.focusProperties { left = leftSidebarFocus }
+                                modifier = Modifier.focusProperties { start = leftSidebarFocus }
                             )
                         }
                         HubGlassPill(
@@ -1545,14 +1545,14 @@ private fun AccountsAddonsPane(
                             icon = Icons.Rounded.LinkOff,
                             accentBorder = dangerColor.copy(alpha = 0.55f),
                             onClick = onDisconnectTrakt,
-                            modifier = if (onSyncTraktNow == null) Modifier.focusProperties { left = leftSidebarFocus } else Modifier
+                            modifier = if (onSyncTraktNow == null) Modifier.focusProperties { start = leftSidebarFocus } else Modifier
                         )
                     } else {
                         HubGlassPill(
                             label = if (state.isPollingTrakt) "Waiting..." else "Connect Trakt",
                             icon = Icons.Rounded.Sync,
                             onClick = onStartTraktAuth,
-                            modifier = Modifier.focusProperties { left = leftSidebarFocus }
+                            modifier = Modifier.focusProperties { start = leftSidebarFocus }
                         )
                     }
                 }
@@ -1585,7 +1585,7 @@ private fun AccountsAddonsPane(
                         label = if (isCheckingAddons) "Checking..." else "Refresh Health",
                         icon = Icons.Rounded.Refresh,
                         onClick = onRecheckAddons,
-                        modifier = Modifier.focusProperties { left = leftSidebarFocus }
+                        modifier = Modifier.focusProperties { start = leftSidebarFocus }
                     )
                 }
 
@@ -1732,7 +1732,7 @@ private fun AccountsAddonsPane(
                         label = if (isTestingOpenAiKey) "Testing..." else "Test OpenAI",
                         icon = Icons.Rounded.VpnKey,
                         onClick = onTestOpenAiKey,
-                        modifier = Modifier.focusProperties { left = leftSidebarFocus }
+                        modifier = Modifier.focusProperties { start = leftSidebarFocus }
                     )
                 }
                 if (!openAiKeyTestStatus.isNullOrBlank()) {
