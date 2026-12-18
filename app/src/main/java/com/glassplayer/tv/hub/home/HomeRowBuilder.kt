@@ -5,6 +5,7 @@ import com.glassplayer.tv.hub.data.UserProfile
 import com.glassplayer.tv.hub.data.WatchProgressEntry
 import com.glassplayer.tv.hub.data.WatchlistItem
 import com.glassplayer.tv.hub.policy.ViewerGate
+import com.glassplayer.tv.hub.policy.admitEntries
 
 /** What a home row is. Layouts map kind (+ [HomeRow.deckKey]) to a title and a renderer; they never re-derive rows. */
 enum class HomeRowKind {
@@ -89,8 +90,7 @@ object HomeRowBuilder {
             (if (strict) ViewerGate.isAllowedStrict(it, profile) else ViewerGate.isAllowed(it, profile)) && !watched(k) && !hidden(k)
         }
 
-        val (stale, fresh) = inputs.continueWatching
-            .filter { entryAllowed(it.mediaType, it.tmdbId) }
+        val (stale, fresh) = admitEntries(inputs.continueWatching, profile) { inputs.knownMeta[titleKey(it.mediaType, it.tmdbId)] }
             .partition { nowMs - it.updatedAtMs > STALE_AFTER_MS && it.progressPercent < STALE_BELOW_PERCENT }
 
         val candidates = ArrayList<HomeRow>()

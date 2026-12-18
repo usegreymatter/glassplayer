@@ -10,6 +10,7 @@ import com.glassplayer.tv.hub.home.NEXT_IN_SERIES_PREFIX
 import com.glassplayer.tv.hub.home.NEXT_IN_SERIES_SEED_PREFIX
 import com.glassplayer.tv.hub.home.parseTitleKey
 import com.glassplayer.tv.hub.home.titleKey
+import com.glassplayer.tv.hub.policy.admit
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.update
 
@@ -19,7 +20,8 @@ internal const val NEXT_IN_SERIES_MAX_PER_LOAD = 3
 /** Stores [items] under a synthetic [HubHomeUiState.spatialDeckItems] key; dropped if the viewer changed meanwhile. */
 internal fun HubViewModel.publishHomeDeck(gen: Long, key: String, items: List<MediaItemMeta>) {
     if (profileGeneration.get() != gen) return
-    _homeState.update { it.copy(spatialDeckItems = it.spatialDeckItems + (key to items)) }
+    val admitted = admit(items, _activeProfile.value, deckAdmitSource(key)) // choke point: nothing reaches deck state un-admitted
+    _homeState.update { it.copy(spatialDeckItems = it.spatialDeckItems + (key to admitted)) }
 }
 
 /** Per-seed recommendations the For You fetch already made: becomes a "Because you watched" row. No extra call. */
@@ -41,7 +43,8 @@ internal suspend fun HubViewModel.loadHomeExtras(gen: Long) {
             publishHomeDeck(gen, ARABIC_PICKS_DECK, raw.filterNot { isMetaHidden(it, _hiddenKeys.value) })
         }
         val watched = _watchedKeys.value
-        val pending = watched.mapNotNull { k -> parseTitleKey(k)?.takeIf { it.first == "movie" }?.second }
+        // Kids: next-in-series data is unrated/uncapped, so it never enters the deck map for them.
+        val pending = (if (kids) emptyList() else watched.mapNotNull { k -> parseTitleKey(k)?.takeIf { it.first == "movie" }?.second })
             .distinct()
             .filter { !_homeState.value.spatialDeckItems.containsKey(NEXT_IN_SERIES_PREFIX + titleKey("movie", it)) }
             .takeLast(NEXT_IN_SERIES_MAX_PER_LOAD)

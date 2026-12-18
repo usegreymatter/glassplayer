@@ -14,7 +14,8 @@ import com.glassplayer.tv.hub.home.ARABIC_PICKS_DECK
 import com.glassplayer.tv.hub.home.BYW_DECK_PREFIX
 import com.glassplayer.tv.hub.home.NEXT_IN_SERIES_PREFIX
 import com.glassplayer.tv.hub.home.NEXT_IN_SERIES_SEED_PREFIX
-import com.glassplayer.tv.hub.policy.ViewerGate
+import com.glassplayer.tv.hub.policy.AdmitSource
+import com.glassplayer.tv.hub.policy.admit
 import kotlinx.coroutines.flow.update
 import com.glassplayer.tv.hub.home.newEpisodeMetas
 import com.glassplayer.tv.hub.home.parseTitleKey
@@ -58,8 +59,10 @@ internal fun buildHomeInputs(
     profile: UserProfile,
     newEpisodeBadges: Map<Int, String> = emptyMap()
 ): HomeInputs {
-    val decks = home.spatialDeckItems
-    val catalog: List<MediaItemMeta> = home.trendingMovies + home.trendingShows + decks.values.flatten() + home.providerPicks
+    // Everything stored in state was admitted at store time; this read-side pass is the idempotent safety net for knownMeta.
+    val decks = if (profile.isKids) home.spatialDeckItems.mapValues { (_, v) -> admit(v, profile, AdmitSource.CAPPED) } else home.spatialDeckItems
+    val catalog: List<MediaItemMeta> =
+        admit(home.trendingMovies + home.trendingShows + decks.values.flatten() + home.providerPicks, profile, AdmitSource.CAPPED)
     val known = HashMap<String, MediaItemMeta>(catalog.size * 2)
     catalog.forEach { known.putIfAbsent(titleKey(it.mediaType, it.tmdbId), it) }
     fun seedTitle(seed: String): String? = known[seed]?.title
@@ -118,8 +121,17 @@ internal fun HubViewModel.collectHomeStateWithRows(): State<HubHomeUiState> {
 internal fun homeDeckKeysToPreload(inputs: HomeInputs): List<String> =
     if (inputs.profile.isKids) inputs.kidsDecks.map { it.deckKey } else inputs.genreDecks.map { it.deckKey }
 
-/** The one "may this viewer see this title" check for home/grid code paths (adults: always true). */
-internal fun MediaItemMeta.allowedFor(profile: UserProfile): Boolean = ViewerGate.isAllowed(this, profile)
+/** Deck keys preloaded for this viewer. Kids never load the unrated/uncapped "for_you" recommendation deck. */
+internal fun homePreloadKeys(inputs: HomeInputs): List<String> =
+    (if (inputs.profile.isKids) emptyList() else listOf("for_you")) + homeDeckKeysToPreload(inputs)
+
+/**
+ * Which [AdmitSource] a deck's data is: only genre / kids-TV / Arabic-kids / trending decks are server rating-capped;
+ * everything else (for_you, byw_*, nextcol_*, provider_*, ...) is raw and needs a known allowed rating for Kids.
+ */
+internal fun deckAdmitSource(deckKey: String?): AdmitSource =
+    if (deckKey != null && (deckKey == ARABIC_PICKS_DECK || deckKey.startsWith("genre_") || deckKey.startsWith("kidstv_") ||
+            deckKey == "trending_movies" || deckKey == "trending_shows")) AdmitSource.CAPPED else AdmitSource.RAW
 
 /** Decks that have no next page (single fetch, derived, or per-seed): their poster grid must never try to load more. */
 internal fun homeDeckPaginates(deckKey: String): Boolean =
@@ -134,6 +146,8 @@ internal fun homeDeckPaginates(deckKey: String): Boolean =
 internal fun HubViewModel.resetViewerState(clearWatched: Boolean) {
     profileGeneration.incrementAndGet()
     cancelProfileScopedJobs()
+    lastNewEpisodeCheckAtMs = 0L
+    lastNewEpisodeCheckKey = ""
     providerPicksCache.clear()
     lastTasteDnaProfileId = null
     _tasteDnaTitle.value = null
@@ -160,12 +174,13 @@ internal fun HubViewModel.preloadHomeDecks(gen: Long) {
     preloadJob = scope.launch {
         launch { loadHomeExtras(gen) }
         val inputs = buildHomeInputs(_homeState.value, _watchlist.value, _watchedKeys.value, _hiddenKeys.value, _activeProfile.value)
-        // "for_you" first: its per-seed recommendations feed the Because-you-watched rows (no extra calls).
-        for (key in listOf("for_you") + homeDeckKeysToPreload(inputs)) {
+        // "for_you" first (adults only): its per-seed recommendations feed the Because-you-watched rows (no extra calls).
+        // Preload loads live in their OWN job slot (deckJobs.preloadJob): they never cancel a user-started deck load.
+        for (key in homePreloadKeys(inputs)) {
             if (profileGeneration.get() != gen) return@launch
             if (!_homeState.value.spatialDeckItems[key].isNullOrEmpty()) continue
-            loadSpatialDeck(key)
-            withTimeoutOrNull(10_000L) { spatialDeckJob?.join() }
+            loadSpatialDeck(key, fromPreload = true)
+            withTimeoutOrNull(10_000L) { deckJobs.preloadJob?.join() }
         }
     }
 }

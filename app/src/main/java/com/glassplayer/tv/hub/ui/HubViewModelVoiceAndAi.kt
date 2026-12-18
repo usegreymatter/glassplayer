@@ -492,7 +492,7 @@ internal fun HubViewModel.refreshTasteDnaAsync(creds: HubCredentials) {
                 if (profileGeneration.get() != gen) return@withContext
                 lastTasteDnaProfileId = profileId
                 _tasteDnaTitle.value = dna.rowTitle
-                _tasteDnaItems.value = resolved
+                _tasteDnaItems.value = com.glassplayer.tv.hub.policy.admit(resolved, _activeProfile.value, com.glassplayer.tv.hub.policy.AdmitSource.RAW)
             }
         }
     }

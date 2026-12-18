@@ -12,6 +12,7 @@ import com.glassplayer.tv.SkippableSegment
 import com.glassplayer.tv.SwitchableSource
 import com.glassplayer.tv.XRayCastMember
 import com.glassplayer.tv.hub.data.*
+import com.glassplayer.tv.hub.policy.*
 import com.glassplayer.tv.hub.voice.*
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -334,7 +335,7 @@ class HubViewModel(context: Context) {
     internal var trendingMoreJob: Job? = null
     private var searchMoreJob: Job? = null
     private var searchPaginationSource: SearchPaginationSource? = null
-    internal var spatialDeckJob: Job? = null
+    internal val deckJobs = DeckJobSlots() // user-started and preload deck loads never cancel each other
     internal var warmDetailReadOnlyJob: Job? = null
     internal var playFocusDwellJob: Job? = null
     internal val warmedSubtitleCache = ConcurrentHashMap<String, Pair<Long, File>>()
@@ -751,7 +752,7 @@ class HubViewModel(context: Context) {
         tasteDnaJob?.cancel()
         preloadJob?.cancel()
         trendingMoreJob?.cancel()
-        spatialDeckJob?.cancel()
+        deckJobs.cancelAll()
         rdAccountJob?.cancel()
         cancelDetailWarmUp()
     }
@@ -1122,10 +1123,11 @@ class HubViewModel(context: Context) {
             .filterKeys { it != "for_you" }
             .values
             .flatten()
-        val basePool = (forYouItems + state.trendingMovies + state.providerPicks.filter { it.isMovie } + extraDeckItems)
-            .filterNot { isMetaHidden(it, hidden) }
+        // Kids: the pool is built only from admitted data (strict, so even a stray unrated title can't be picked).
+        val basePool = admit(forYouItems + state.trendingMovies + state.providerPicks.filter { it.isMovie } + extraDeckItems, _activeProfile.value, AdmitSource.RAW)
+            .filter { !isMetaHidden(it, hidden) }
             .distinctBy { "${it.mediaType}_${it.tmdbId}" }
-            .ifEmpty { state.trendingShows.filterNot { isMetaHidden(it, hidden) }.distinctBy { it.tmdbId } }
+            .ifEmpty { admit(state.trendingShows, _activeProfile.value, AdmitSource.RAW).filterNot { isMetaHidden(it, hidden) }.distinctBy { it.tmdbId } }
 
         if (basePool.isEmpty()) {
             showToast("Catalog is still loading — try Surprise Me in a moment")
@@ -1186,16 +1188,13 @@ class HubViewModel(context: Context) {
             _homeState.update { state ->
                 val base = state.copy(continueWatching = cw, credentials = creds)
                 if (cached != null && (cached.movies.isNotEmpty() || cached.shows.isNotEmpty())) {
-                    val cMovies = cached.movies.filter {
-                        !isMetaHidden(it, hidden) && TmdbClient.isReleasedYet(null, year = it.year) && it.allowedFor(_activeProfile.value)
-                    }
-                    val cShows = cached.shows.filter {
-                        !isMetaHidden(it, hidden) && TmdbClient.isReleasedYet(null, year = it.year) && it.allowedFor(_activeProfile.value)
-                    }
+                    // The disk cache is raw (may predate a Kids toggle / hold unrated data): strict admit for Kids.
+                    val cMovies = admit(cached.movies.filter { !isMetaHidden(it, hidden) && TmdbClient.isReleasedYet(null, year = it.year) }, _activeProfile.value, AdmitSource.RAW)
+                    val cShows = admit(cached.shows.filter { !isMetaHidden(it, hidden) && TmdbClient.isReleasedYet(null, year = it.year) }, _activeProfile.value, AdmitSource.RAW)
                     base.copy(
                         trendingMovies = cMovies,
                         trendingShows = cShows,
-                        heroMeta = base.heroMeta?.takeIf { it.allowedFor(_activeProfile.value) } ?: cMovies.firstOrNull() ?: cShows.firstOrNull(),
+                        heroMeta = admit(listOfNotNull(base.heroMeta), _activeProfile.value, AdmitSource.RAW).firstOrNull() ?: cMovies.firstOrNull() ?: cShows.firstOrNull(),
                         isOfflineCache = true
                     )
                 } else base
@@ -1238,14 +1237,15 @@ class HubViewModel(context: Context) {
                     { tmdbClient.trending("movie", "week", kidsMode = isKids) },
                     { tmdbClient.trending("tv", "week", kidsMode = isKids) }
                 )
-                val movies = movies0.filterNot { isMetaHidden(it, _hiddenKeys.value) }
-                val shows = shows0.filterNot { isMetaHidden(it, _hiddenKeys.value) }
+                // Kids trending comes from the PG-capped kids discover (stamped), so the capped gate applies.
+                val movies = admit(movies0.filterNot { isMetaHidden(it, _hiddenKeys.value) }, _activeProfile.value, AdmitSource.CAPPED)
+                val shows = admit(shows0.filterNot { isMetaHidden(it, _hiddenKeys.value) }, _activeProfile.value, AdmitSource.CAPPED)
                 if (profileGeneration.get() != gen) return@launch
                 _homeState.update { state ->
                     state.copy(
                         trendingMovies = movies,
                         trendingShows = shows,
-                        heroMeta = state.heroMeta?.takeIf { it.allowedFor(_activeProfile.value) } ?: movies.firstOrNull() ?: shows.firstOrNull(),
+                        heroMeta = admit(listOfNotNull(state.heroMeta), _activeProfile.value, AdmitSource.CAPPED).firstOrNull() ?: movies.firstOrNull() ?: shows.firstOrNull(),
                         isLoadingHome = false,
                         isOfflineCache = false,
                         hasNetworkError = false,
@@ -1307,7 +1307,7 @@ class HubViewModel(context: Context) {
             } else {
                 meta
             }
-            state.copy(heroMeta = updatedHero)
+            state.copy(heroMeta = admit(listOf(updatedHero), _activeProfile.value, AdmitSource.CAPPED).firstOrNull() ?: state.heroMeta)
         }
     }
 
@@ -1380,7 +1380,7 @@ class HubViewModel(context: Context) {
             val cacheKey = "${provider.name}_${mediaType}_${region}_kids$isKids"
             val cached = providerPicksCache[cacheKey]
             if (cached != null) {
-                val visibleCached = cached.filterNot { isMetaHidden(it, _hiddenKeys.value) }
+                val visibleCached = admit(cached.filterNot { isMetaHidden(it, _hiddenKeys.value) }, _activeProfile.value, AdmitSource.RAW)
                 val pageSize = if (mediaType == "all") 40 else 20
                 _homeState.update { state ->
                     state.copy(
@@ -1397,13 +1397,11 @@ class HubViewModel(context: Context) {
             _homeState.update { it.copy(isLoadingProvider = true) }
             // Debounce rapid D-pad provider/filter switching to avoid wasted TMDB requests
             delay(180)
-            val picks = fetchProviderPage(
-                provider = provider,
-                mediaType = mediaType,
-                region = region,
-                page = 1,
-                kidsMode = isKids
-            ).filterNot { isMetaHidden(it, _hiddenKeys.value) }
+            val picks = admit(
+                fetchProviderPage(provider = provider, mediaType = mediaType, region = region, page = 1, kidsMode = isKids)
+                    .filterNot { isMetaHidden(it, _hiddenKeys.value) },
+                _activeProfile.value, AdmitSource.RAW
+            )
             if (picks.isNotEmpty()) {
                 providerPicksCache[cacheKey] = picks
             }
@@ -1493,7 +1491,7 @@ class HubViewModel(context: Context) {
                 if (current.selectedProvider != provider || current.providerMediaType != mediaType) {
                     return@update current.copy(isLoadingMoreProvider = false)
                 }
-                val merged = (current.providerPicks + more).distinctBy { "${it.mediaType}_${it.tmdbId}" }
+                val merged = admit((current.providerPicks + more).distinctBy { "${it.mediaType}_${it.tmdbId}" }, _activeProfile.value, AdmitSource.RAW)
                 val cacheKey = "${provider.name}_${mediaType}_${region}_kids$isKids"
                 if (merged.isNotEmpty()) providerPicksCache[cacheKey] = merged
                 current.copy(
@@ -1576,7 +1574,7 @@ class HubViewModel(context: Context) {
                 if (profileGeneration.get() != gen) return@launch
                 _homeState.update { state ->
                     if (isTv) {
-                        val merged = (state.trendingShows + more).distinctBy { it.tmdbId }
+                        val merged = admit((state.trendingShows + more).distinctBy { it.tmdbId }, _activeProfile.value, AdmitSource.CAPPED)
                         state.copy(
                             trendingShows = merged,
                             trendingShowsPage = nextPage,
@@ -1584,7 +1582,7 @@ class HubViewModel(context: Context) {
                             isLoadingMoreTrendingShows = false
                         )
                     } else {
-                        val merged = (state.trendingMovies + more).distinctBy { it.tmdbId }
+                        val merged = admit((state.trendingMovies + more).distinctBy { it.tmdbId }, _activeProfile.value, AdmitSource.CAPPED)
                         state.copy(
                             trendingMovies = merged,
                             trendingMoviesPage = nextPage,
@@ -1603,7 +1601,7 @@ class HubViewModel(context: Context) {
         }
     }
 
-    fun loadSpatialDeck(deckKey: String, loadMore: Boolean = false) {
+    fun loadSpatialDeck(deckKey: String, loadMore: Boolean = false, fromPreload: Boolean = false) {
         val home = _homeState.value
         val existing = home.spatialDeckItems[deckKey].orEmpty()
         if (!loadMore && existing.isNotEmpty()) return
@@ -1614,8 +1612,7 @@ class HubViewModel(context: Context) {
         val nextPage = if (loadMore) (currentPage + 1).coerceAtLeast(2) else 1
         val gen = profileGeneration.get()
         val isKids = _activeProfile.value.isKids
-        spatialDeckJob?.cancel()
-        spatialDeckJob = scope.launch {
+        deckJobs.launch(scope, fromPreload) {
             _homeState.update { it.copy(spatialDeckLoadingKey = deckKey) }
             try {
                 val region = withContext(Dispatchers.IO) { keyStore.getWatchRegion() }
@@ -1708,7 +1705,7 @@ class HubViewModel(context: Context) {
                 if (profileGeneration.get() != gen) return@launch
                 _homeState.update { state ->
                     val prior = if (loadMore) state.spatialDeckItems[deckKey].orEmpty() else emptyList()
-                    val merged = (prior + fetched).distinctBy { "${it.mediaType}_${it.tmdbId}" }
+                    val merged = admit((prior + fetched).distinctBy { "${it.mediaType}_${it.tmdbId}" }, _activeProfile.value, deckAdmitSource(deckKey))
                     state.copy(
                         spatialDeckItems = state.spatialDeckItems + (deckKey to merged),
                         spatialDeckPages = state.spatialDeckPages + (deckKey to nextPage),
@@ -1899,7 +1896,7 @@ class HubViewModel(context: Context) {
                         kidsMode = isKids
                     )
                     else -> emptyList()
-                }.filterNot { isMetaHidden(it, _hiddenKeys.value) }.filter { it.allowedFor(_activeProfile.value) }
+                }.filterNot { isMetaHidden(it, _hiddenKeys.value) }.let { admit(it, _activeProfile.value, deckAdmitSource(deckKey)) }
                 updateCurrentPosterGrid { grid ->
                     if (grid.routeKey != current.routeKey) return@updateCurrentPosterGrid grid
                     val merged = (grid.items + more).distinctBy { "${it.mediaType}_${it.tmdbId}" }
@@ -2491,7 +2488,7 @@ class HubViewModel(context: Context) {
                 val hiddenKeys = _hiddenKeys.value
                 val resolvedResult = result.copy(
                     meta = resolvedMeta,
-                    recommendations = result.recommendations.filterNot { isMetaHidden(it, hiddenKeys) },
+                    recommendations = admit(result.recommendations.filterNot { isMetaHidden(it, hiddenKeys) }, _activeProfile.value, AdmitSource.RAW),
                     similar = result.similar.filterNot { isMetaHidden(it, hiddenKeys) }
                 )
                 _detailState.update {
