@@ -1,0 +1,85 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Existing detail keys (values/strings.xml) that had no Arabic yet -->
+    <string name="detail_play">تشغيل</string>
+    <string name="detail_play_episode">تشغيل م%1$d ح%2$d</string>
+    <string name="detail_resume_from">متابعة من \u2066%1$s\u2069</string>
+    <string name="detail_resume_percent">متابعة (\u2066%1$d%%\u2069)</string>
+    <string name="detail_start_over">من البداية</string>
+    <string name="detail_my_list">قائمتي</string>
+    <string name="detail_in_my_list">في قائمتي</string>
+    <string name="detail_more">المزيد</string>
+    <string name="detail_cast_and_crew">الممثلون وطاقم العمل</string>
+    <string name="detail_directed_by">إخراج \u2068%1$s\u2069</string>
+
+    <!-- Detail hero -->
+    <string name="detail_meta_year">\u2066%1$s\u2069</string>
+    <string name="detail_meta_rating">\u2066★ %1$s\u2069</string>
+    <string name="detail_runtime_hm">\u2066%1$s\u2069 س \u2066%2$s\u2069 د</string>
+    <string name="detail_runtime_h">\u2066%1$s\u2069 س</string>
+    <string name="detail_runtime_m">\u2066%1$s\u2069 د</string>
+    <string name="detail_available_on">متوفر على \u2066%1$s\u2069</string>
+    <string name="detail_in_theaters">في السينما</string>
+    <string name="detail_versions">النسخ</string>
+    <string name="detail_versions_count">النسخ (%1$d)</string>
+    <string name="detail_trailer">الإعلان</string>
+    <string name="detail_press_back_cancel">%1$s (اضغط رجوع للإلغاء)</string>
+    <string name="detail_cloud_not_ready">ليست جاهزة للتشغيل الفوري بعد. اختر «تنزيل إلى السحابة» وارجع بعد دقائق، وسيبدأها زر التشغيل تلقائيًا.</string>
+    <string name="detail_cloud_downloading">جارٍ التنزيل إلى السحابة…</string>
+    <string name="detail_cloud_download">تنزيل إلى السحابة</string>
+    <string name="detail_retry_streams">إعادة البحث عن النسخ</string>
+    <string name="detail_open_settings">افتح الإعدادات</string>
+    <string name="detail_paste_magnet">لصق رابط \u2066magnet (QR)\u2069</string>
+    <string name="detail_title_episode">\u2068%1$s\u2069 · م%2$d ح%3$d</string>
+    <string name="detail_cd_back">رجوع</string>
+
+    <!-- Detail sections -->
+    <string name="detail_cast">الممثلون</string>
+    <string name="detail_more_like_this">أعمال مشابهة</string>
+    <string name="detail_similar_titles">عناوين مشابهة</string>
+    <string name="detail_seasons_episodes">المواسم والحلقات</string>
+    <string name="detail_season_number">الموسم %1$d</string>
+    <string name="detail_episode_badge">ح%1$d</string>
+    <string name="detail_watched_badge">✓ شوهدت</string>
+    <string name="detail_part_of">جزء من \u2068%1$s\u2069</string>
+    <plurals name="detail_films_count">
+        <item quantity="zero">%1$d أفلام</item>
+        <item quantity="one">فيلم واحد</item>
+        <item quantity="two">فيلمان</item>
+        <item quantity="few">%1$d أفلام</item>
+        <item quantity="many">%1$d فيلمًا</item>
+        <item quantity="other">%1$d فيلم</item>
+    </plurals>
+    <string name="detail_badge_current">الحالي</string>
+
+    <!-- More actions -->
+    <string name="detail_more_actions">خيارات أخرى</string>
+    <string name="detail_catch_me_up">ذكّرني بالأحداث</string>
+    <string name="detail_catch_me_up_sub">ملخص بالذكاء الاصطناعي دون حرق</string>
+    <string name="detail_explain_ending">اشرح النهاية</string>
+    <string name="detail_explain_ending_sub">شرح للقصة يحرق الأحداث، بعد موافقتك</string>
+    <string name="detail_paste_magnet_sub">أرسل رابط \u2066magnet\u2069 من هاتفك</string>
+    <string name="detail_preload_home">تحميل مسبق إلى خادم المنزل</string>
+    <string name="detail_preload_home_sub">حفظ أفضل نسخة على خادم الشبكة المنزلية</string>
+    <string name="detail_watching_4k">بانتظار \u20664K\u2069 ✓</string>
+    <string name="detail_watch_4k">نبّهني عند توفر \u20664K\u2069</string>
+    <string name="detail_watching_4k_sub">نراقب صدور نسخة \u20664K\u2069</string>
+    <string name="detail_watch_4k_sub">تنبيه عند صدور نسخة \u20664K\u2069</string>
+    <string name="detail_queueing">جارٍ الإضافة…</string>
+    <string name="detail_queue_rd">أضف أفضل نسخة إلى \u2066RD\u2069</string>
+    <string name="detail_queue_rd_sub">إرسال أفضل مصدر إلى \u2066Real-Debrid\u2069</string>
+    <string name="detail_hide_discovery">إخفاء من الاقتراحات</string>
+    <string name="detail_hide_discovery_sub">إزالته من الرئيسية والتوصيات</string>
+
+    <!-- AI recap and ending modals -->
+    <string name="detail_recap_title">ذكّرني بالأحداث · \u2068%1$s\u2069</string>
+    <string name="detail_recap_before_episode">تذكير دون حرق قبل م%1$d ح%2$d</string>
+    <string name="detail_recap_overview">نظرة عامة وتمهيد دون حرق</string>
+    <string name="detail_recap_loading">جارٍ إعداد ملخص دون حرق…</string>
+    <string name="detail_ending_title">اشرح النهاية · \u2068%1$s\u2069</string>
+    <string name="detail_ending_for_episode">شرح نهاية م%1$d ح%2$d</string>
+    <string name="detail_ending_generic">شرح النهاية والمفاجآت</string>
+    <string name="detail_ending_warning">تنبيه حرق: هذا الشرح يكشف النهاية وأهم المفاجآت ومعنى قصة \u2068%1$s\u2069.</string>
+    <string name="detail_ending_reveal">فيه حرق للأحداث — اعرض شرح النهاية</string>
+    <string name="detail_ending_loading">جارٍ تحليل النهاية…</string>
+</resources>

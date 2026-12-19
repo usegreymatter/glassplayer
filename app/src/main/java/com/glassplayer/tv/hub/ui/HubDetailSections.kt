@@ -29,6 +29,8 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
+import com.glassplayer.tv.R
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -69,7 +71,7 @@ internal fun DetailSeasonsSection(
     val palette = hubThemePalette(LocalHubThemeMode.current)
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Text(
-            text = "Seasons & Episodes",
+            text = stringResource(R.string.detail_seasons_episodes),
             color = palette.textPrimary,
             fontSize = 18.sp,
             fontWeight = FontWeight.SemiBold
@@ -77,7 +79,7 @@ internal fun DetailSeasonsSection(
         LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             items(seasons, key = { it.seasonNumber }) { s ->
                 HubGlassPill(
-                    label = "Season ${s.seasonNumber}",
+                    label = stringResource(R.string.detail_season_number, s.seasonNumber),
                     selected = s.seasonNumber == selectedSeason,
                     onClick = { onSelectSeason(s.seasonNumber) }
                 )
@@ -116,13 +118,13 @@ internal fun DetailCollectionSection(
             horizontalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             Text(
-                text = "Part of ${collectionInfo.name}",
+                text = stringResource(R.string.detail_part_of, collectionInfo.name),
                 color = palette.textPrimary,
                 fontSize = 18.sp,
                 fontWeight = FontWeight.SemiBold
             )
             HubBadge(
-                text = "${collectionInfo.parts.size} Films",
+                text = androidx.compose.ui.res.pluralStringResource(R.plurals.detail_films_count, collectionInfo.parts.size, collectionInfo.parts.size),
                 tint = palette.pillSelectedFill,
                 borderTint = palette.borderSubtle,
                 textColor = palette.textSecondary
@@ -141,7 +143,7 @@ internal fun DetailCollectionSection(
                     title = part.title,
                     subtitle = part.year?.toString().orEmpty(),
                     posterUrl = part.posterUrl("w500"),
-                    badge = if (isCurrent) "CURRENT" else null,
+                    badge = if (isCurrent) stringResource(R.string.detail_badge_current) else null,
                     badgeTint = if (isCurrent) Color(0xE00E2418) else Color(0xCC0D1017),
                     badgeBorderTint = if (isCurrent) HubTokens.AccentSuccess.copy(alpha = 0.85f) else Color(0x66FFFFFF),
                     badgeTextColor = if (isCurrent) HubTokens.AccentSuccess else Color.White,
@@ -162,7 +164,7 @@ internal fun DetailSimilarSection(
     val palette = hubThemePalette(LocalHubThemeMode.current)
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Text(
-            text = "Similar Titles",
+            text = stringResource(R.string.detail_similar_titles),
             color = palette.textPrimary,
             fontSize = 18.sp,
             fontWeight = FontWeight.SemiBold
@@ -240,7 +242,7 @@ internal fun MoreActionsModal(
                 )
                 Column {
                     Text(
-                        text = "More Actions",
+                        text = stringResource(R.string.detail_more_actions),
                         color = palette.textPrimary,
                         fontSize = 18.sp,
                         fontWeight = FontWeight.Bold
@@ -259,16 +261,16 @@ internal fun MoreActionsModal(
 
             if (hasOpenAiKey) {
                 MoreActionRow(
-                    label = "Catch Me Up",
-                    subtitle = "Spoiler-free AI recap",
+                    label = stringResource(R.string.detail_catch_me_up),
+                    subtitle = stringResource(R.string.detail_catch_me_up_sub),
                     icon = Icons.Rounded.AutoAwesome,
                     iconTint = warnColor,
                     onClick = onCatchMeUp,
                     modifier = Modifier.focusRequester(firstItemFocus)
                 )
                 MoreActionRow(
-                    label = "Explain Ending",
-                    subtitle = "Spoiler-gated plot breakdown",
+                    label = stringResource(R.string.detail_explain_ending),
+                    subtitle = stringResource(R.string.detail_explain_ending_sub),
                     icon = Icons.Rounded.Psychology,
                     iconTint = warnColor,
                     onClick = onExplainEnding
@@ -276,8 +278,8 @@ internal fun MoreActionsModal(
             }
 
             MoreActionRow(
-                label = "Paste Magnet (QR)",
-                subtitle = "Send a magnet link from your phone",
+                label = stringResource(R.string.detail_paste_magnet),
+                subtitle = stringResource(R.string.detail_paste_magnet_sub),
                 icon = Icons.Rounded.QrCode2,
                 onClick = onPasteMagnetQr,
                 modifier = if (!hasOpenAiKey) Modifier.focusRequester(firstItemFocus) else Modifier
@@ -285,8 +287,8 @@ internal fun MoreActionsModal(
 
             if (hasHomeCacheServer && onPreloadToHomeServer != null) {
                 MoreActionRow(
-                    label = "Preload to Home Server",
-                    subtitle = "Cache best stream on your LAN server",
+                    label = stringResource(R.string.detail_preload_home),
+                    subtitle = stringResource(R.string.detail_preload_home_sub),
                     icon = Icons.Rounded.DownloadForOffline,
                     iconTint = successColor,
                     accentBorder = successColor.copy(alpha = 0.55f),
@@ -296,8 +298,8 @@ internal fun MoreActionsModal(
 
             if (showRadarPill) {
                 MoreActionRow(
-                    label = if (isOnRadar) "Watching 4K ✓" else "Watch for 4K",
-                    subtitle = if (isOnRadar) "Monitoring for a 4K release" else "Alert when a 4K release appears",
+                    label = stringResource(if (isOnRadar) R.string.detail_watching_4k else R.string.detail_watch_4k),
+                    subtitle = stringResource(if (isOnRadar) R.string.detail_watching_4k_sub else R.string.detail_watch_4k_sub),
                     icon = if (isOnRadar) Icons.Rounded.Check else Icons.Rounded.Radar,
                     iconTint = if (isOnRadar) successColor else warnColor,
                     accentBorder = if (isOnRadar) {
@@ -311,8 +313,8 @@ internal fun MoreActionsModal(
 
             if (showQueueBestToRd) {
                 MoreActionRow(
-                    label = if (isOrderingStream) "Queueing..." else "Queue Best to RD",
-                    subtitle = "Send top source to Real-Debrid",
+                    label = stringResource(if (isOrderingStream) R.string.detail_queueing else R.string.detail_queue_rd),
+                    subtitle = stringResource(R.string.detail_queue_rd_sub),
                     icon = Icons.Rounded.CloudDownload,
                     iconTint = warnColor,
                     accentBorder = warnColor.copy(alpha = 0.55f),
@@ -321,8 +323,8 @@ internal fun MoreActionsModal(
             }
 
             MoreActionRow(
-                label = "Hide from Discovery",
-                subtitle = "Remove from home & recommendations",
+                label = stringResource(R.string.detail_hide_discovery),
+                subtitle = stringResource(R.string.detail_hide_discovery_sub),
                 icon = Icons.Rounded.VisibilityOff,
                 iconTint = palette.textSecondary,
                 onClick = onHideFromDiscovery
@@ -330,7 +332,7 @@ internal fun MoreActionsModal(
 
             Spacer(modifier = Modifier.height(4.dp))
             HubGlassPill(
-                label = "Close",
+                label = stringResource(R.string.qr_close),
                 onClick = onDismiss
             )
         }
@@ -417,11 +419,8 @@ internal fun AiRecapModal(
     LaunchedEffect(Unit) { com.glassplayer.tv.hub.focus.SafeFocus.requestWhenAttached(closeFocus) }
     BackHandler(onBack = onDismiss)
 
-    val subtitle = if (season != null && episode != null) {
-        "Spoiler-free catch-up before S${season}E${episode}"
-    } else {
-        "Spoiler-free overview & setup"
-    }
+    val subtitle = if (season != null && episode != null) stringResource(R.string.detail_recap_before_episode, season, episode)
+        else stringResource(R.string.detail_recap_overview)
 
     Box(
         modifier = Modifier
@@ -453,7 +452,7 @@ internal fun AiRecapModal(
                 )
                 Column {
                     Text(
-                        text = "Catch Me Up · $title",
+                        text = stringResource(R.string.detail_recap_title, title),
                         color = palette.textPrimary,
                         fontSize = 20.sp,
                         fontWeight = FontWeight.Bold,
@@ -481,7 +480,7 @@ internal fun AiRecapModal(
                             modifier = Modifier.size(20.dp)
                         )
                         Text(
-                            text = "Generating spoiler-free recap...",
+                            text = stringResource(R.string.detail_recap_loading),
                             color = palette.textSecondary,
                             fontSize = 14.sp
                         )
@@ -524,7 +523,7 @@ internal fun AiRecapModal(
 
             Spacer(modifier = Modifier.height(4.dp))
             HubGlassPill(
-                label = "Close",
+                label = stringResource(R.string.qr_close),
                 selected = true,
                 onClick = onDismiss,
                 modifier = Modifier.focusRequester(closeFocus)
@@ -556,11 +555,8 @@ internal fun ExplainEndingModal(
     }
     BackHandler(onBack = onDismiss)
 
-    val subtitle = if (season != null && episode != null) {
-        "Ending breakdown for S${season}E${episode}"
-    } else {
-        "Ending & plot twist breakdown"
-    }
+    val subtitle = if (season != null && episode != null) stringResource(R.string.detail_ending_for_episode, season, episode)
+        else stringResource(R.string.detail_ending_generic)
 
     Box(
         modifier = Modifier
@@ -596,7 +592,7 @@ internal fun ExplainEndingModal(
                 )
                 Column {
                     Text(
-                        text = "Explain Ending · $title",
+                        text = stringResource(R.string.detail_ending_title, title),
                         color = palette.textPrimary,
                         fontSize = 20.sp,
                         fontWeight = FontWeight.Bold,
@@ -613,7 +609,7 @@ internal fun ExplainEndingModal(
 
             if (!spoilerConfirmed) {
                 Text(
-                    text = "Spoiler Warning: This AI breakdown reveals the ending, key twists, and thematic meaning of $title.",
+                    text = stringResource(R.string.detail_ending_warning, title),
                     color = warnColor,
                     fontSize = 14.sp,
                     lineHeight = 20.sp
@@ -624,7 +620,7 @@ internal fun ExplainEndingModal(
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     HubGlassPill(
-                        label = "Contains Spoilers — Reveal Ending Breakdown",
+                        label = stringResource(R.string.detail_ending_reveal),
                         icon = Icons.Rounded.Visibility,
                         selected = true,
                         accentBorder = warnColor.copy(alpha = 0.85f),
@@ -632,7 +628,7 @@ internal fun ExplainEndingModal(
                         modifier = Modifier.focusRequester(primaryFocus)
                     )
                     HubGlassPill(
-                        label = "Cancel",
+                        label = stringResource(R.string.profile_cancel),
                         icon = Icons.Rounded.Close,
                         onClick = onDismiss
                     )
@@ -651,7 +647,7 @@ internal fun ExplainEndingModal(
                                 modifier = Modifier.size(20.dp)
                             )
                             Text(
-                                text = "Analyzing ending...",
+                                text = stringResource(R.string.detail_ending_loading),
                                 color = palette.textSecondary,
                                 fontSize = 14.sp
                             )
@@ -694,7 +690,7 @@ internal fun ExplainEndingModal(
 
                 Spacer(modifier = Modifier.height(4.dp))
                 HubGlassPill(
-                    label = "Close",
+                    label = stringResource(R.string.qr_close),
                     selected = true,
                     onClick = onDismiss,
                     modifier = Modifier.focusRequester(primaryFocus)
@@ -845,7 +841,7 @@ private fun EpisodeCard(
                     .padding(8.dp)
             ) {
                 HubBadge(
-                    text = "E${episode.episodeNumber}",
+                    text = stringResource(R.string.detail_episode_badge, episode.episodeNumber),
                     tint = Color(0xCC0D1017),
                     borderTint = Color(0x66FFFFFF),
                     textColor = Color.White
@@ -858,7 +854,7 @@ private fun EpisodeCard(
                         .padding(8.dp)
                 ) {
                     HubBadge(
-                        text = "✓ WATCHED",
+                        text = stringResource(R.string.detail_watched_badge),
                         tint = Color(0xCC0E2418),
                         borderTint = HubTokens.AccentSuccess.copy(alpha = 0.7f),
                         textColor = HubTokens.AccentSuccess

@@ -104,7 +104,7 @@ internal fun BoxScope.PlayerHudTop(
         }
         // Frame-rate diagnostics stay available, but only when the owner turns Stream Stats on.
         if (state.showStats) {
-            frameRateHudLine(state.videoFrameRate, TvProfile.current(context).currentRefreshHz, state.frameRateDecision)
+            frameRateHudLine(state.videoFrameRate, TvProfile.current(context).currentRefreshHz, state.frameRateDecision, context.frameRateWords())
                 .takeIf { it.isNotBlank() }?.let { add(it) }
         }
     }

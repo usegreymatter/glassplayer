@@ -20,6 +20,7 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.Backspace
 import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
@@ -447,7 +448,7 @@ fun PinEntryModal(
             ) {
                 HubGlassPill(
                     label = stringResource(R.string.profile_pin_backspace),
-                    icon = Icons.Rounded.Backspace,
+                    icon = Icons.AutoMirrored.Rounded.Backspace,
                     onClick = {
                         if (digits.isNotEmpty()) digits = digits.dropLast(1)
                     }

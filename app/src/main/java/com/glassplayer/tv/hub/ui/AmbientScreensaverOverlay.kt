@@ -167,10 +167,11 @@ fun AmbientScreensaverOverlay(
                         fallbackFontSize = 36.sp,
                         fallbackLineHeight = 40.sp
                     )
+                    val openHint = androidx.compose.ui.res.stringResource(com.glassplayer.tv.R.string.home_screensaver_open)
                     val metaLine = buildList {
                         item.year?.let { add(it.toString()) }
                         if (item.rating > 0.1) add(String.format(Locale.US, "★ %.1f", item.rating))
-                        add("Press OK to open")
+                        add(openHint)
                     }.joinToString("  ·  ")
                     Text(
                         text = metaLine,

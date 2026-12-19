@@ -14,6 +14,7 @@ import androidx.compose.material.icons.rounded.OpenInBrowser
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Modifier
@@ -24,6 +25,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.glassplayer.tv.R
+import com.glassplayer.tv.hub.focus.SafeFocus
 import com.glassplayer.tv.hub.focus.SafeFocusTarget
 import com.glassplayer.tv.hub.focus.safeFocusTarget
 import kotlinx.coroutines.launch
@@ -73,7 +75,13 @@ internal fun PhonePaneFrame(
                     .onFocusChanged { if (it.isFocused) scope.launch { scroll.animateScrollTo(0) } }
                     .reach("phone_primary")
             )
-            content()
+            val afterReset: () -> Unit = {
+                applyPhoneResetPlan(
+                    focus = { SafeFocus.requestNow(firstFocus.requester) },
+                    scrollToTop = { scope.launch { scroll.animateScrollTo(0) } }
+                )
+            }
+            CompositionLocalProvider(LocalAfterPhoneReset provides afterReset) { content() }
         }
     }
 }

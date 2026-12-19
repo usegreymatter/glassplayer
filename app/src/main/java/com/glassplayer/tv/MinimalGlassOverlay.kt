@@ -359,7 +359,7 @@ fun MinimalGlassOverlay(
         }
         onSubDelayChanged?.invoke(delay)
         tapSyncCue = null
-        seekToast = String.format(Locale.US, "Subtitles synced (%+.1fs)", delay)
+        seekToast = hudStrings.text(R.string.player_subs_synced, String.format(Locale.US, "%+.1fs", delay))
         seekToastNonce++
     }
 
@@ -371,7 +371,7 @@ fun MinimalGlassOverlay(
             tapSyncFocusConfirm = true
             hudVisible = false
         } else {
-            seekToast = "No upcoming SRT cue found"
+            seekToast = hudStrings.text(R.string.player_no_srt_cue)
             seekToastNonce++
             hudVisible = true
             interactionNonce++
@@ -388,11 +388,11 @@ fun MinimalGlassOverlay(
     }
 
     fun applyAudioPreset(presetIdx: Int) {
-        val (label, delayMs) = AUDIO_SYNC_PRESETS[presetIdx.coerceIn(0, AUDIO_SYNC_PRESETS.lastIndex)]
+        val (_, delayMs) = AUDIO_SYNC_PRESETS[presetIdx.coerceIn(0, AUDIO_SYNC_PRESETS.lastIndex)]
         audioPresetIndex = presetIdx.coerceIn(0, AUDIO_SYNC_PRESETS.lastIndex)
         audioTapSyncStage = AudioTapSyncStage.IDLE
         applyAudioDelayMs(delayMs)
-        seekToast = "Audio sync: $label"
+        seekToast = hudStrings.text(R.string.player_audio_sync_applied, hudStrings.text(audioPresetLabelRes(delayMs)))
         seekToastNonce++
     }
 
@@ -400,7 +400,7 @@ fun MinimalGlassOverlay(
         if (audioTapSyncStage == AudioTapSyncStage.WAITING_FOR_SOUND) {
             delay(3_000)
             audioTapSyncStage = AudioTapSyncStage.IDLE
-            seekToast = "Tap-to-sync timed out — try again"
+            seekToast = hudStrings.text(R.string.player_tapsync_timeout)
             seekToastNonce++
         }
     }
@@ -408,7 +408,7 @@ fun MinimalGlassOverlay(
     fun handleAudioTapSyncClick() {
         if (state.isPaused) {
             audioTapSyncStage = AudioTapSyncStage.IDLE
-            seekToast = "Unpause to use Tap to Sync"
+            seekToast = hudStrings.text(R.string.player_tapsync_unpause)
             seekToastNonce++
             return
         }
@@ -426,7 +426,7 @@ fun MinimalGlassOverlay(
                 val rawGapMs = audioTapMs - audioTapVisualMs
                 if (rawGapMs > 2_500L) {
                     audioTapSyncStage = AudioTapSyncStage.IDLE
-                    seekToast = "Tap-to-sync timed out — try again"
+                    seekToast = hudStrings.text(R.string.player_tapsync_timeout)
                     seekToastNonce++
                     return
                 }
@@ -438,9 +438,9 @@ fun MinimalGlassOverlay(
                 val nextDelayMs = AudioSyncHelper.clampAndRoundDelayMs(currentDelayMs + deltaMs)
                 applyAudioDelayMs(nextDelayMs)
                 val msg = when {
-                    deltaMs == 0 -> "Synced! Already in sync"
-                    deltaMs < 0 -> "Synced! Shifted ${-deltaMs}ms earlier"
-                    else -> "Synced! Shifted ${deltaMs}ms later"
+                    deltaMs == 0 -> hudStrings.text(R.string.player_synced_already)
+                    deltaMs < 0 -> hudStrings.text(R.string.player_synced_earlier, -deltaMs)
+                    else -> hudStrings.text(R.string.player_synced_later, deltaMs)
                 }
                 audioTapConfirmMsg = msg
                 audioTapConfirmNonce++
@@ -457,7 +457,7 @@ fun MinimalGlassOverlay(
         translate(langCode) { uri, label, lang ->
             onAddAndSelectExternalSubtitle?.invoke(uri, label, lang)
         }
-        seekToast = "Translating subtitles to $langLabel..."
+        seekToast = hudStrings.text(R.string.player_translating, languageDisplayName(langCode, hudStrings.locale).ifBlank { langLabel })
         seekToastNonce++
     }
 
@@ -535,7 +535,7 @@ fun MinimalGlassOverlay(
         if (state.autoSkipIntro && seg.id != dismissedSkipSegmentId) {
             dismissedSkipSegmentId = seg.id
             onSeekAbsolute(seg.endMs / 1000.0)
-            seekToast = "Auto-skipped ${seg.title.ifBlank { "Intro" }}"
+            seekToast = hudStrings.text(R.string.player_auto_skipped, hudStrings.skippedName(seg))
             seekToastNonce++
         }
     }
@@ -710,7 +710,7 @@ fun MinimalGlassOverlay(
             if (next != pauseStage) { pauseStage = next; if (next != PauseStage.Hud) hudVisible = false }
             val dur = latestDurationSec
             val remMs = ((dur - positionSec()) / latestPlaybackSpeed.coerceAtLeast(0.1) * 1000.0).toLong().coerceAtLeast(0L)
-            pauseRemaining = if (dur > 0.0) formatRemainingLine(remMs, System.currentTimeMillis(), use24h) else null
+            pauseRemaining = if (dur > 0.0) formatRemainingLine(remMs, System.currentTimeMillis(), use24h, words = hudStrings.pauseWords) else null
             delay(500)
         }
     }
@@ -939,7 +939,7 @@ fun MinimalGlassOverlay(
         }
         val target = resolvedChapters.getOrNull(targetIdx) ?: return false
         seekAbsoluteWithTracking(target.timeSec)
-        val title = target.title.ifBlank { "Chapter ${targetIdx + 1}" }
+        val title = target.title.ifBlank { hudStrings.text(R.string.player_chapter_number, targetIdx + 1) }
         seekToast = if (delta > 0) "⏭ $title" else "⏮ $title"
         seekToastNonce++
         bumpHud()
@@ -951,9 +951,9 @@ fun MinimalGlassOverlay(
         if (onWhatDidTheySay != null) {
             onWhatDidTheySay()
             seekToast = if (state.subtitleTracks.isNotEmpty() && state.subtitleTracks.none { it.selected }) {
-                "Replay −10s · Temp Subtitles"
+                hudStrings.text(R.string.player_replay_subs)
             } else {
-                "Replay −10s"
+                hudStrings.text(R.string.player_replay)
             }
             seekToastNonce++
             bumpHud()
@@ -973,15 +973,15 @@ fun MinimalGlassOverlay(
                 onSelectSubtitle(firstTrack.id)
                 localTempSubActive = true
                 localTempSubNonce++
-                seekToast = "Replay −10s · Temp Subtitles (15s)"
+                seekToast = hudStrings.text(R.string.player_replay_subs_timed)
             } else {
-                seekToast = "Replay −10s"
+                seekToast = hudStrings.text(R.string.player_replay)
             }
         } else if (localTempSubActive) {
             localTempSubNonce++
-            seekToast = "Replay −10s · Temp Subtitles (15s)"
+            seekToast = hudStrings.text(R.string.player_replay_subs_timed)
         } else {
-            seekToast = "Replay −10s"
+            seekToast = hudStrings.text(R.string.player_replay)
         }
         seekToastNonce++
         bumpHud()
@@ -1017,7 +1017,7 @@ fun MinimalGlassOverlay(
         } else {
             seekRelativeWithTracking(skipSec.toDouble())
         }
-        seekToast = "Family Skip +${skipSec}s"
+        seekToast = hudStrings.text(R.string.player_family_skip_seconds, skipSec)
         seekToastNonce++
         bumpHud()
     }
@@ -1031,7 +1031,7 @@ fun MinimalGlassOverlay(
             repeat(steps) { onCycleSetting(PlayerSetting.ASPECT) }
         }
         triggerTouchHaptic(HapticFeedbackType.LongPress)
-        seekToast = "Aspect: $targetMode"
+        seekToast = hudStrings.text(R.string.player_aspect, hudStrings.resources.playerValueText(targetMode))
         seekToastNonce++
     }
 
@@ -1419,7 +1419,7 @@ fun MinimalGlassOverlay(
                                     sheetFocusIndex == subTimingRowIdx -> {
                                         if (abs(state.subDelaySec) > 0.005) {
                                             setSubDelayExact(0.0)
-                                            seekToast = "Subtitle timing reset (0.0s)"
+                                            seekToast = hudStrings.text(R.string.player_sub_timing_was_reset)
                                             seekToastNonce++
                                         }
                                         bumpHud()
@@ -1462,7 +1462,7 @@ fun MinimalGlassOverlay(
                                 when (val row = audioSheetRows.getOrNull(sheetFocusIndex)) {
                                     is AudioSheetRow.ActiveExternalBanner -> {
                                         onClearExternalAudio?.invoke()
-                                        seekToast = "Restored original audio"
+                                        seekToast = hudStrings.text(R.string.player_audio_restored)
                                         seekToastNonce++
                                     }
                                     is AudioSheetRow.Track -> {
@@ -2265,7 +2265,7 @@ fun MinimalGlassOverlay(
                         if (familySkipPillVisible) {
                             GlassControlPill(
                                 icon = Icons.Rounded.FastForward,
-                                label = "Family Skip",
+                                label = hudStrings.text(R.string.player_family_skip),
                                 accent = accent,
                                 focused = !focusOnTimeline && activeSheet == ActiveSheet.NONE && focusedPill == HudPill.FAMILY_SKIP,
                                 onClick = { triggerFamilyPanicSkip() }
@@ -2274,7 +2274,7 @@ fun MinimalGlassOverlay(
                         if (nextEpPillVisible) {
                             GlassControlPill(
                                 icon = Icons.Rounded.SkipNext,
-                                label = "Next Ep",
+                                label = hudStrings.text(R.string.player_next_episode_short),
                                 accent = accent,
                                 focused = !focusOnTimeline && activeSheet == ActiveSheet.NONE && focusedPill == HudPill.NEXT_EPISODE,
                                 onClick = {
@@ -2313,7 +2313,7 @@ fun MinimalGlassOverlay(
                         if (isTouchscreenDevice) {
                             GlassControlPill(
                                 icon = Icons.Rounded.Lock,
-                                label = "Lock",
+                                label = hudStrings.text(R.string.player_lock),
                                 accent = accent,
                                 focused = !focusOnTimeline && activeSheet == ActiveSheet.NONE && focusedPill == HudPill.TOUCH_LOCK,
                                 onClick = {
@@ -2364,7 +2364,7 @@ fun MinimalGlassOverlay(
                         .background(Color(0xFF7CE8A8))
                 )
                 Text(
-                    text = "Watch Party · ${watchPartyRoomCode.orEmpty()}",
+                    text = hudStrings.text(R.string.player_watch_party, watchPartyRoomCode.orEmpty()),
                     color = Color.White,
                     fontSize = 12.sp,
                     fontWeight = FontWeight.SemiBold
@@ -2439,7 +2439,7 @@ fun MinimalGlassOverlay(
             ) {
                 Icon(Icons.Rounded.SkipNext, contentDescription = null, tint = Color.Black, modifier = Modifier.size(20.dp))
                 Text(
-                    text = seg?.kind?.label ?: SkipSegmentKind.INTRO.label,
+                    text = hudStrings.text(if (seg?.kind == SkipSegmentKind.RECAP) R.string.player_skip_recap else R.string.player_skip_intro),
                     color = Color.Black,
                     fontSize = 15.sp,
                     fontWeight = FontWeight.SemiBold
@@ -2476,14 +2476,14 @@ fun MinimalGlassOverlay(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
-                        text = "UP NEXT",
+                        text = hudStrings.text(R.string.player_up_next),
                         color = accent,
                         fontSize = 11.sp,
                         fontWeight = FontWeight.Bold,
-                        letterSpacing = 1.4.sp
+                        letterSpacing = hudStrings.headingSpacingSp.sp
                     )
                     Text(
-                        text = "Starting in ${upNextCountdownSec}s",
+                        text = hudStrings.text(R.string.player_starting_in, upNextCountdownSec),
                         color = Color.White.copy(alpha = 0.72f),
                         style = TextStyle(
                             fontSize = 12.sp,
@@ -2545,7 +2545,7 @@ fun MinimalGlassOverlay(
                         )
                         Spacer(modifier = Modifier.width(6.dp))
                         Text(
-                            text = "Play Now",
+                            text = hudStrings.text(R.string.player_play_now),
                             color = if (upNextFocusPlay) Color.Black else Color.White,
                             fontSize = 14.sp,
                             fontWeight = FontWeight.SemiBold
@@ -2566,7 +2566,7 @@ fun MinimalGlassOverlay(
                         contentAlignment = Alignment.Center
                     ) {
                         Text(
-                            text = "Cancel",
+                            text = hudStrings.text(R.string.profile_cancel),
                             color = Color.White,
                             fontSize = 14.sp,
                             fontWeight = if (!upNextFocusPlay) FontWeight.SemiBold else FontWeight.Medium
@@ -2616,7 +2616,7 @@ fun MinimalGlassOverlay(
                     .border(1.dp, GlassBorder, RoundedCornerShape(999.dp))
                     .padding(horizontal = 22.dp, vertical = 10.dp)
             ) {
-                Text("Press Back again to exit", color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.Medium)
+                Text(hudStrings.text(R.string.player_back_again_to_exit), color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.Medium)
             }
         }
 
@@ -2799,7 +2799,7 @@ fun MinimalGlassOverlay(
                     modifier = Modifier.size(18.dp)
                 )
                 Text(
-                    text = "2x Speed",
+                    text = hudStrings.text(R.string.player_speed_double),
                     color = Color.White,
                     fontSize = 15.sp,
                     fontWeight = FontWeight.SemiBold
@@ -2844,7 +2844,7 @@ fun MinimalGlassOverlay(
                         isTouchLocked = false
                         unlockPillVisible = false
                         triggerTouchHaptic(HapticFeedbackType.LongPress)
-                        seekToast = "Controls unlocked"
+                        seekToast = hudStrings.text(R.string.player_controls_unlocked)
                         seekToastNonce++
                     }
                     .padding(horizontal = 20.dp, vertical = 11.dp),
@@ -2853,12 +2853,12 @@ fun MinimalGlassOverlay(
             ) {
                 Icon(
                     imageVector = Icons.Rounded.LockOpen,
-                    contentDescription = "Unlock controls",
+                    contentDescription = hudStrings.text(R.string.player_unlock_controls),
                     tint = Color.White,
                     modifier = Modifier.size(18.dp)
                 )
                 Text(
-                    text = "Unlock",
+                    text = hudStrings.text(R.string.player_unlock),
                     color = Color.White,
                     fontSize = 14.sp,
                     fontWeight = FontWeight.SemiBold

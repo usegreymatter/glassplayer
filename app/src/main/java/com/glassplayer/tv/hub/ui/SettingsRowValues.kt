@@ -2,7 +2,10 @@ package com.glassplayer.tv.hub.ui
 
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.res.stringResource
+import com.glassplayer.tv.HdrSwitchOwner
+import com.glassplayer.tv.MatchFrameRateMode
 import com.glassplayer.tv.R
+import com.glassplayer.tv.hub.data.CinemaClarity
 import com.glassplayer.tv.hub.data.HdrMode
 import com.glassplayer.tv.languageDisplayName
 import java.util.Locale
@@ -42,6 +45,25 @@ internal fun settingsRowValue(
 
 /** The one "On"/"Off" wording for Settings values. */
 internal fun onOffRes(on: Boolean): Int = if (on) R.string.settings_value_on else R.string.settings_value_off
+
+/* Display names for option enums; their `label` stays the non-UI English name. */
+internal fun frameRateModeRes(mode: MatchFrameRateMode): Int = when (mode) {
+    MatchFrameRateMode.MOVIES -> R.string.settings_rate_movies
+    MatchFrameRateMode.SEAMLESS_ONLY -> R.string.settings_rate_seamless
+    MatchFrameRateMode.OFF -> R.string.settings_value_off
+}
+
+internal fun hdrSwitchOwnerRes(owner: HdrSwitchOwner): Int = when (owner) {
+    HdrSwitchOwner.LEARNED -> R.string.settings_hdr_learned
+    HdrSwitchOwner.ON -> R.string.settings_value_on
+    HdrSwitchOwner.OFF -> R.string.settings_value_off
+}
+
+internal fun cinemaClarityRes(clarity: CinemaClarity): Int = when (clarity) {
+    CinemaClarity.OFF -> R.string.settings_value_off
+    CinemaClarity.SUBTLE -> R.string.settings_clarity_subtle
+    CinemaClarity.CRISP -> R.string.settings_clarity_crisp
+}
 
 @Composable
 internal fun settingsRowValueText(value: SettingsRowValue?): String? = when (value) {

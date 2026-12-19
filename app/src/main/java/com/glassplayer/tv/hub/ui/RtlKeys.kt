@@ -10,3 +10,6 @@ internal fun endwardKey(rtl: Boolean): Key = if (rtl) Key.DirectionLeft else Key
 
 @Composable
 internal fun rememberEndwardKey(): Key = endwardKey(LocalLayoutDirection.current == LayoutDirection.Rtl)
+
+/** The D-pad key that points toward the layout's start (from a pane back to its sidebar). */
+internal fun startwardKey(rtl: Boolean): Key = endwardKey(!rtl)

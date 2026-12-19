@@ -8,6 +8,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.sp
 import com.glassplayer.tv.R
 import com.glassplayer.tv.hub.data.HubCredentials
+import com.glassplayer.tv.hub.data.ServiceHealthResult
 import com.glassplayer.tv.hub.data.SetupReadiness
 
 /** Pill label for the addon-link count in the setup status row. */
@@ -34,8 +35,30 @@ internal fun tmdbChipText(creds: HubCredentials): String {
  * health result existed yet, and an auto-built URL embeds the user's debrid key, so the key was drawn on
  * the TV until the first health check finished. Auto-built links never fall back to the URL.
  */
-internal fun addonRowTitle(index: Int, url: String, healthName: String?, autoBuilt: Boolean): String =
-    healthName?.takeIf { it.isNotBlank() } ?: if (autoBuilt) "Film source ${index + 1} (auto)" else url
+internal fun addonRowTitle(
+    index: Int,
+    url: String,
+    healthName: String?,
+    autoBuilt: Boolean,
+    autoTitle: String = "Film source ${index + 1} (auto)"
+): String = healthName?.takeIf { it.isNotBlank() } ?: if (autoBuilt) autoTitle else url
+
+/** Service brand names stay Latin in every language; Arabic wraps them in a short phrase. */
+@Composable
+internal fun serviceName(brand: String): String = stringResource(R.string.settings_service_name, brand)
+
+/** Display form of a health-check result: "Addon N" and "Unreachable" are app wording, the rest are tokens. */
+@Composable
+internal fun healthPillText(res: ServiceHealthResult): String {
+    val addon = res.label.removePrefix("Addon ").toIntOrNull()
+    val name = if (addon != null) stringResource(R.string.settings_addon_number, addon) else serviceName(res.label)
+    val detail = when {
+        res.ok -> stringResource(R.string.settings_latency_ms, res.latencyMs)
+        res.detail == "Unreachable" -> stringResource(R.string.settings_unreachable)
+        else -> res.detail
+    }
+    return "$name · $detail"
+}
 
 /** "Film sources: ready" line, shown only when every stored link was built automatically. */
 @Composable

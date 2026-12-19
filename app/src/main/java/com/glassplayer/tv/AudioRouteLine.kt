@@ -30,16 +30,16 @@ object AudioRouteLine {
         }
     }
 
-    fun channelLabel(channels: Int): String = when {
+    fun channelLabel(channels: Int, words: AudioWords = AudioWords()): String = when {
         channels <= 0 -> ""
-        channels == 1 -> "mono"
-        channels == 2 -> "stereo"
+        channels == 1 -> words.channelMono
+        channels == 2 -> words.channelStereo
         channels == 6 -> "5.1"
         channels == 8 -> "7.1"
         else -> "${channels}ch"
     }
 
-    private fun formatName(codec: String, title: String): String {
+    private fun formatName(codec: String, title: String, words: AudioWords): String {
         val c = normalize(codec)
         val atmos = isAtmos(codec, title)
         return when {
@@ -51,15 +51,15 @@ object AudioRouteLine {
             c.contains("aac") || c.contains("mp4a") -> "AAC"
             c.contains("opus") -> "Opus"
             c.contains("flac") -> "FLAC"
-            codec.isBlank() -> "Audio"
+            codec.isBlank() -> words.genericAudio
             else -> codec.uppercase()
         }
     }
 
-    fun sourceLabel(codec: String, channels: Int, title: String = ""): String =
-        listOf(formatName(codec, title), channelLabel(channels)).filter { it.isNotEmpty() }.joinToString(" ")
+    fun sourceLabel(codec: String, channels: Int, title: String = "", words: AudioWords = AudioWords()): String =
+        listOf(formatName(codec, title, words), channelLabel(channels, words)).filter { it.isNotEmpty() }.joinToString(" ")
 
-    private fun bitstreamName(codec: String, title: String, passthrough: Set<String>): String {
+    private fun bitstreamName(codec: String, title: String, passthrough: Set<String>, words: AudioWords): String {
         val c = normalize(codec)
         val eac3 = c.contains("eac3") || c.contains("e-ac-3")
         return when {
@@ -70,7 +70,7 @@ object AudioRouteLine {
             c.contains("truehd") -> "Dolby TrueHD"
             eac3 -> "Dolby Digital Plus"
             c.contains("ac3") || c.contains("ac-3") -> "Dolby Digital"
-            else -> formatName(codec, title)
+            else -> formatName(codec, title, words)
         }
     }
 
@@ -84,38 +84,39 @@ object AudioRouteLine {
         title: String,
         outputClass: AudioOutputClass,
         passthrough: Set<String>,
-        sinkMaxChannels: Int
+        sinkMaxChannels: Int,
+        words: AudioWords = AudioWords()
     ): String {
         val set = passthrough.map { normalize(it) }.toSet()
-        val source = sourceLabel(codec, channels, title)
+        val source = sourceLabel(codec, channels, title, words)
         val bitstream = passthroughKeys(codec, title).any { it in set }
         val output = if (bitstream) {
-            "${outputName(outputClass, bitstream = true)} (${bitstreamName(codec, title, set)} bitstream)"
+            String.format(words.routeBitstream, outputName(outputClass, bitstream = true, words = words), bitstreamName(codec, title, set, words))
         } else {
             val out = when {
                 sinkMaxChannels > 0 && channels > 0 -> minOf(channels, sinkMaxChannels)
                 sinkMaxChannels > 0 -> sinkMaxChannels
                 else -> channels
             }
-            val label = channelLabel(out)
+            val label = channelLabel(out, words)
             val detail = when {
                 label.isEmpty() -> "PCM"
-                label == "stereo" || label == "mono" -> label
+                out == 1 || out == 2 -> label
                 else -> "$label PCM"
             }
-            "${outputName(outputClass, bitstream = false)} ($detail)"
+            "${outputName(outputClass, bitstream = false, words = words)} ($detail)"
         }
-        return "Source: $source -> Output: $output"
+        return String.format(words.routeLine, source, output)
     }
 
-    private fun outputName(cls: AudioOutputClass, bitstream: Boolean): String = when (cls) {
-        AudioOutputClass.TV_SPEAKERS -> if (bitstream) "TV" else "TV speakers"
-        AudioOutputClass.SOUNDBAR_ARC -> "Soundbar"
-        AudioOutputClass.RECEIVER_EARC -> "Receiver"
-        AudioOutputClass.BLUETOOTH -> "Bluetooth"
-        AudioOutputClass.USB -> "USB audio"
-        AudioOutputClass.WIRED_HEADPHONES -> "Headphones"
-        AudioOutputClass.UNKNOWN -> "Audio output"
+    private fun outputName(cls: AudioOutputClass, bitstream: Boolean, words: AudioWords): String = when (cls) {
+        AudioOutputClass.TV_SPEAKERS -> if (bitstream) words.routeTv else words.routeTvSpeakers
+        AudioOutputClass.SOUNDBAR_ARC -> words.routeSoundbar
+        AudioOutputClass.RECEIVER_EARC -> words.routeReceiver
+        AudioOutputClass.BLUETOOTH -> words.bluetooth
+        AudioOutputClass.USB -> words.routeUsb
+        AudioOutputClass.WIRED_HEADPHONES -> words.headphones
+        AudioOutputClass.UNKNOWN -> words.routeUnknown
     }
 
     /** Max PCM channels a sink reports: highest of channelCounts and bit-counts of channelMasks. 0 = unknown. */

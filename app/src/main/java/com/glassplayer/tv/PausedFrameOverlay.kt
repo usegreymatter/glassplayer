@@ -42,6 +42,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.res.stringResource
 import coil3.compose.AsyncImage
 import coil3.network.NetworkHeaders
 import coil3.network.httpHeaders
@@ -99,8 +100,8 @@ internal fun oledDimTarget(idleMs: Long, enabled: Boolean): Float = if (enabled 
 /** Caption lines. [episodeLine] is line 2, [castLine] is the optional line 4 (plain text). */
 data class PauseCaption(val logoUrl: String?, val episodeLine: String?, val castLine: String?)
 
-internal fun formatRuntime(min: Int): String =
-    if (min >= 60) "${min / 60}h ${min % 60}m" else "${min}m"
+internal fun formatRuntime(min: Int, words: PauseWords = PauseWords()): String =
+    if (min >= 60) String.format(words.hoursMinutes, min / 60, min % 60) else String.format(words.runtimeMinutes, min)
 
 fun buildPauseCaption(
     logoUrl: String?,
@@ -109,23 +110,30 @@ fun buildPauseCaption(
     episodeTitle: String?,
     year: Int?,
     runtimeMin: Int?,
-    castNames: List<String>
+    castNames: List<String>,
+    words: PauseWords = PauseWords()
 ): PauseCaption {
     val line2 = if (season != null && episode != null) {
-        listOfNotNull("S$season", "E$episode", episodeTitle?.takeIf { it.isNotBlank() }?.let { "\"$it\"" })
+        listOfNotNull(String.format(words.season, season), String.format(words.episode, episode), episodeTitle?.takeIf { it.isNotBlank() }?.let { "\"$it\"" })
     } else {
-        listOfNotNull(year?.toString(), runtimeMin?.takeIf { it > 0 }?.let(::formatRuntime))
+        listOfNotNull(year?.toString(), runtimeMin?.takeIf { it > 0 }?.let { formatRuntime(it, words) })
     }.joinToString(" · ").ifEmpty { null }
     val cast = castNames.filter { it.isNotBlank() }.take(3).joinToString(" · ").ifEmpty { null }
     return PauseCaption(logoUrl?.takeIf { it.isNotBlank() }, line2, cast)
 }
 
 /** `47 min left · ends 11:42 PM`, honoring 12/24 h; reuses the HUD's [formatEndsAt]. */
-fun formatRemainingLine(remainingMs: Long, nowMs: Long, is24h: Boolean, zone: ZoneId = ZoneId.systemDefault()): String {
+fun formatRemainingLine(
+    remainingMs: Long,
+    nowMs: Long,
+    is24h: Boolean,
+    zone: ZoneId = ZoneId.systemDefault(),
+    words: PauseWords = PauseWords()
+): String {
     val mins = ((remainingMs + 59_999L) / 60_000L).coerceAtLeast(1L)
-    val left = if (mins >= 60) "${mins / 60}h ${mins % 60}m" else "$mins min"
+    val left = if (mins >= 60) String.format(words.hoursMinutes, mins / 60, mins % 60) else String.format(words.minutesLeft, mins)
     val now = Instant.ofEpochMilli(nowMs).atZone(zone).toLocalTime()
-    return "$left left · ends ${formatEndsAt(remainingMs / 1000.0, is24h, now)}"
+    return String.format(words.leftEnds, left, formatEndsAt(remainingMs / 1000.0, is24h, now))
 }
 
 /** One source of truth for the caption logo request, shared by the play-start prefetch and the caption. */
@@ -298,7 +306,9 @@ fun PausedFrameOverlay(
                         onError = { logoFailed = true }
                     )
                 } else {
-                    Text(title, color = CaptionInk, fontSize = 30.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    // "Now Playing" is the engines' placeholder for an unknown title.
+                    val shownTitle = if (title == "Now Playing") stringResource(R.string.hud_title_unknown) else title
+                    Text(shownTitle, color = CaptionInk, fontSize = 30.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
                 caption?.episodeLine?.let { Text(it, color = CaptionInk.copy(alpha = 0.78f), fontSize = 16.sp, maxLines = 1, overflow = TextOverflow.Ellipsis) }
                 // Quiet chip line (start-aligned, so it mirrors under RTL like the title and episode lines).

@@ -372,7 +372,7 @@ internal fun HubSettingsScreen(
                     ) {
                         val activeWp = watchPartyRoomCode?.takeIf { it.isNotBlank() }
                         HubGlassPill(
-                            label = if (activeWp != null) "Watch Party · $activeWp" else "Watch Party",
+                            label = if (activeWp != null) stringResource(R.string.settings_watch_party_room, activeWp) else stringResource(R.string.settings_watch_party),
                             icon = if (activeWp != null) Icons.Rounded.Close else Icons.Rounded.Groups,
                             selected = activeWp != null,
                             borderless = activeWp == null,
@@ -382,7 +382,7 @@ internal fun HubSettingsScreen(
                             modifier = Modifier.reach("watch_party")
                         )
                         HubGlassPill(
-                            label = "Phone Setup & Movie Night",
+                            label = stringResource(R.string.settings_phone_movie_night),
                             icon = Icons.Rounded.QrCode2,
                             borderless = true,
                             horizontalPadding = 12.dp,
@@ -430,7 +430,7 @@ internal fun HubSettingsScreen(
                     ) {
                         val activeWp = watchPartyRoomCode?.takeIf { it.isNotBlank() }
                         HubGlassPill(
-                            label = if (activeWp != null) "Watch Party · $activeWp" else "Watch Party",
+                            label = if (activeWp != null) stringResource(R.string.settings_watch_party_room, activeWp) else stringResource(R.string.settings_watch_party),
                             icon = if (activeWp != null) Icons.Rounded.Close else Icons.Rounded.Groups,
                             selected = activeWp != null,
                             borderless = activeWp == null,
@@ -438,7 +438,7 @@ internal fun HubSettingsScreen(
                             modifier = Modifier.reach("watch_party")
                         )
                         HubGlassPill(
-                            label = "Phone Setup & Movie Night",
+                            label = stringResource(R.string.settings_phone_movie_night),
                             icon = Icons.Rounded.QrCode2,
                             borderless = true,
                             onClick = {
@@ -582,7 +582,7 @@ internal fun HubSettingsScreen(
                                 fontWeight = FontWeight.Medium
                             )
                             Text(
-                                text = "v$currentAppVersion",
+                                text = stringResource(R.string.settings_version_short, currentAppVersion),
                                 color = palette.textMuted,
                                 fontSize = 12.sp,
                                 fontFamily = FontFamily.Monospace
@@ -630,12 +630,8 @@ internal fun HubSettingsScreen(
 
         if (showSetPinModal && activeProfile != null) {
             PinEntryModal(
-                title = if (activeProfile.hasPin) {
-                    "Change 4-Digit PIN for ${activeProfile.name}"
-                } else {
-                    "Set 4-Digit PIN for ${activeProfile.name}"
-                },
-                subtitle = "Choose a 4-digit PIN to lock this profile.",
+                title = stringResource(if (activeProfile.hasPin) R.string.settings_pin_change_title else R.string.settings_pin_set_title, activeProfile.name),
+                subtitle = stringResource(R.string.settings_pin_choose_subtitle),
                 onSubmitPin = { entered ->
                     onSetActiveProfilePin(entered, verifiedCurrentPin)
                     verifiedCurrentPin = null
@@ -650,18 +646,19 @@ internal fun HubSettingsScreen(
 
         val gate = pinGate
         if (gate != null && activeProfile != null) {
+            val gateContext = LocalContext.current
             PinEntryModal(
                 title = when (gate) {
-                    PinGate.CHANGE -> "Enter current PIN to change it"
-                    PinGate.REMOVE -> "Enter current PIN to remove it"
-                    PinGate.DELETE -> "Enter PIN to delete ${activeProfile.name}"
+                    PinGate.CHANGE -> stringResource(R.string.settings_pin_current_change)
+                    PinGate.REMOVE -> stringResource(R.string.settings_pin_current_remove)
+                    PinGate.DELETE -> stringResource(R.string.settings_pin_delete, activeProfile.name)
                 },
-                subtitle = "Current 4-digit PIN for ${activeProfile.name}.",
+                subtitle = stringResource(R.string.settings_pin_current_for, activeProfile.name),
                 errorMessage = pinGateError,
                 onSubmitPin = { entered ->
                     if (!onVerifyActiveProfilePin(entered)) {
                         val lockMs = activeProfilePinLockoutMs()
-                        pinGateError = if (lockMs > 0L) PinAttemptLimiter.message(lockMs) else "Incorrect PIN"
+                        pinGateError = if (lockMs > 0L) pinLockoutText(gateContext, lockMs) else gateContext.getString(R.string.settings_pin_incorrect)
                     } else {
                         pinGate = null
                         pinGateError = null
@@ -807,10 +804,10 @@ private fun SetupQrPane(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                CompactStatusPill("Real-Debrid", creds.hasRdAuth)
-                CompactStatusPill("TorBox", creds.hasTorBoxKey)
-                CompactStatusPill("AllDebrid", creds.hasAllDebridKey)
-                CompactStatusPill("Premiumize", creds.hasPremiumizeKey)
+                CompactStatusPill(serviceName("Real-Debrid"), creds.hasRdAuth)
+                CompactStatusPill(serviceName("TorBox"), creds.hasTorBoxKey)
+                CompactStatusPill(serviceName("AllDebrid"), creds.hasAllDebridKey)
+                CompactStatusPill(serviceName("Premiumize"), creds.hasPremiumizeKey)
                 val addonCount = creds.scraperBaseUrls.size
                 CompactStatusPill(label = addonChipLabel(addonCount), active = addonCount > 0)
                 CompactStatusPill(tmdbChipText(creds), creds.hasTmdbKey)
@@ -862,13 +859,13 @@ private fun ProfilesPinPane(
         item(key = "profiles_header") {
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text(
-                    text = "Profiles & PIN",
+                    text = stringResource(R.string.settings_profiles_title),
                     color = palette.textPrimary,
                     fontSize = 22.sp,
                     fontWeight = FontWeight.SemiBold
                 )
                 Text(
-                    text = "All profiles on this home Wi-Fi share your Household RD key safely.",
+                    text = stringResource(R.string.settings_profiles_lead),
                     color = palette.textSecondary,
                     fontSize = 13.sp
                 )
@@ -926,7 +923,7 @@ private fun ProfilesPinPane(
                             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                                 if (isActive) {
                                     HubBadge(
-                                        text = "Active",
+                                        text = stringResource(R.string.settings_profile_active),
                                         tint = successColor.copy(alpha = 0.16f),
                                         borderTint = successColor.copy(alpha = 0.45f),
                                         textColor = successColor
@@ -934,7 +931,7 @@ private fun ProfilesPinPane(
                                 }
                                 if (profile.isKids) {
                                     HubBadge(
-                                        text = "KIDS",
+                                        text = stringResource(R.string.profile_kids_badge).uppercase(),
                                         tint = successColor.copy(alpha = 0.16f),
                                         borderTint = successColor.copy(alpha = 0.45f),
                                         textColor = successColor
@@ -942,7 +939,7 @@ private fun ProfilesPinPane(
                                 }
                                 if (profile.hasPin) {
                                     HubBadge(
-                                        text = "🔒 PIN",
+                                        text = stringResource(R.string.settings_profile_pin_badge),
                                         tint = warnColor.copy(alpha = 0.16f),
                                         borderTint = warnColor.copy(alpha = 0.5f),
                                         textColor = warnColor
@@ -967,7 +964,7 @@ private fun ProfilesPinPane(
                 verticalArrangement = Arrangement.spacedBy(14.dp)
             ) {
                 Text(
-                    text = if (activeProfile != null) "Manage ${activeProfile.name}" else "Manage Profiles",
+                    text = if (activeProfile != null) stringResource(R.string.settings_manage_profile, activeProfile.name) else stringResource(R.string.settings_manage_profiles),
                     color = palette.textPrimary,
                     fontSize = 16.sp,
                     fontWeight = FontWeight.SemiBold
@@ -979,7 +976,7 @@ private fun ProfilesPinPane(
                     verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     HubGlassPill(
-                        label = "+ Add Profile",
+                        label = stringResource(R.string.settings_add_profile),
                         icon = Icons.Rounded.Add,
                         selected = true,
                         onClick = onOpenCreateProfile,
@@ -988,7 +985,7 @@ private fun ProfilesPinPane(
                             .reach("profiles_add")
                     )
                     HubGlassPill(
-                        label = "Switch Profile",
+                        label = stringResource(R.string.settings_switch_profile),
                         icon = Icons.Rounded.Groups,
                         onClick = onOpenProfilePicker,
                         modifier = Modifier.reach("profiles_switch")
@@ -1002,7 +999,7 @@ private fun ProfilesPinPane(
                         verticalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
                         HubGlassPill(
-                            label = if (activeProfile.hasPin) "Change 4-Digit PIN" else "Set 4-Digit PIN",
+                            label = stringResource(if (activeProfile.hasPin) R.string.settings_pin_change else R.string.settings_pin_set),
                             icon = Icons.Rounded.Lock,
                             onClick = onOpenSetPin,
                             modifier = Modifier
@@ -1011,7 +1008,7 @@ private fun ProfilesPinPane(
                         )
                         if (activeProfile.hasPin) {
                             HubGlassPill(
-                                label = "Remove PIN",
+                                label = stringResource(R.string.settings_pin_remove),
                                 icon = Icons.Rounded.LockOpen,
                                 accentBorder = warnColor.copy(alpha = 0.65f),
                                 onClick = onRemovePin,
@@ -1026,7 +1023,7 @@ private fun ProfilesPinPane(
                         verticalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
                         HubGlassPill(
-                            label = if (activeProfile.isKids) "Kids Mode: On" else "Kids Mode: Off",
+                            label = stringResource(if (activeProfile.isKids) R.string.settings_kids_mode_on else R.string.settings_kids_mode_off),
                             icon = Icons.Rounded.ChildCare,
                             selected = activeProfile.isKids,
                             accentBorder = if (activeProfile.isKids) successColor.copy(alpha = 0.75f) else null,
@@ -1035,7 +1032,7 @@ private fun ProfilesPinPane(
                         )
                         if (activeProfile.id != "default") {
                             HubGlassPill(
-                                label = "Delete Profile",
+                                label = stringResource(R.string.settings_delete_profile),
                                 icon = Icons.Rounded.DeleteOutline,
                                 accentBorder = dangerColor.copy(alpha = 0.55f),
                                 onClick = onDeleteActiveProfile,
@@ -1082,7 +1079,7 @@ private fun AccountsAddonsPane(
     ) {
         item(key = "accounts_header") {
             Text(
-                text = "Accounts & Addons",
+                text = stringResource(R.string.settings_accounts_title),
                 color = palette.textPrimary,
                 fontSize = 22.sp,
                 fontWeight = FontWeight.SemiBold
@@ -1106,7 +1103,7 @@ private fun AccountsAddonsPane(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
-                        text = "Real-Debrid",
+                        text = serviceName("Real-Debrid"),
                         color = palette.textPrimary,
                         fontSize = 17.sp,
                         fontWeight = FontWeight.SemiBold
@@ -1118,7 +1115,7 @@ private fun AccountsAddonsPane(
                         if (rdAccountInfo != null) {
                             val isLow = !rdAccountInfo.isPremium || rdAccountInfo.daysRemaining <= 5
                             HubBadge(
-                                text = if (!rdAccountInfo.isPremium || rdAccountInfo.daysRemaining <= 0) "Expired" else "${rdAccountInfo.daysRemaining}d left",
+                                text = if (!rdAccountInfo.isPremium || rdAccountInfo.daysRemaining <= 0) stringResource(R.string.settings_rd_expired) else stringResource(R.string.settings_rd_days_left, rdAccountInfo.daysRemaining),
                                 tint = if (isLow) warnColor.copy(alpha = 0.16f) else successColor.copy(alpha = 0.16f),
                                 borderTint = if (isLow) warnColor.copy(alpha = 0.45f) else successColor.copy(alpha = 0.45f),
                                 textColor = if (isLow) warnColor else successColor
@@ -1126,14 +1123,14 @@ private fun AccountsAddonsPane(
                         }
                         if (creds.hasBackupRdKey) {
                             HubBadge(
-                                text = "Backup Key",
+                                text = stringResource(R.string.settings_backup_key),
                                 tint = successColor.copy(alpha = 0.16f),
                                 borderTint = successColor.copy(alpha = 0.45f),
                                 textColor = successColor
                             )
                         }
                         CompactStatusPill(
-                            label = if (creds.hasRdAuth && creds.rdRefreshToken.isNullOrBlank()) "API Key" else "OAuth2",
+                            label = stringResource(if (creds.hasRdAuth && creds.rdRefreshToken.isNullOrBlank()) R.string.settings_api_key else R.string.settings_oauth2),
                             active = creds.hasRdAuth
                         )
                     }
@@ -1143,7 +1140,7 @@ private fun AccountsAddonsPane(
                 if (rdCode != null) {
                     QrInfoLayout(spacing = 16.dp, qr = { QrCodeCard(content = rdCode.directVerificationUrl ?: rdCode.verificationUrl) }) { infoModifier ->
                         Column(modifier = infoModifier, verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                            Text("Device Code", color = palette.textMuted, fontSize = 12.sp)
+                            Text(stringResource(R.string.settings_device_code), color = palette.textMuted, fontSize = 12.sp)
                             Text(
                                 text = rdCode.userCode,
                                 color = palette.textPrimary,
@@ -1160,11 +1157,7 @@ private fun AccountsAddonsPane(
                     }
                 } else {
                     Text(
-                        text = if (creds.hasRdAuth) {
-                            "Connected for instant cached 4K streaming & RD Cloud."
-                        } else {
-                            "Connect via Device Code QR below, or paste your API Key in Setup & QR."
-                        },
+                        text = stringResource(if (creds.hasRdAuth) R.string.settings_rd_connected_desc else R.string.settings_rd_connect_desc),
                         color = palette.textSecondary,
                         fontSize = 13.sp
                     )
@@ -1179,7 +1172,7 @@ private fun AccountsAddonsPane(
                 }
 
                 Text(
-                    text = "All profiles on your home Wi-Fi can share one key. Avoid streaming from two different networks (like home Wi-Fi + cellular/VPN) at the same time.",
+                    text = stringResource(R.string.settings_rd_share_note),
                     color = palette.textMuted,
                     fontSize = 12.sp,
                     lineHeight = scaledLineHeight(12, 16)
@@ -1191,7 +1184,7 @@ private fun AccountsAddonsPane(
                 ) {
                     if (creds.hasRdAuth) {
                         HubGlassPill(
-                            label = "Open RD Cloud Library",
+                            label = stringResource(R.string.settings_rd_cloud_open),
                             icon = Icons.Rounded.CloudQueue,
                             selected = true,
                             onClick = onOpenCloud,
@@ -1200,7 +1193,7 @@ private fun AccountsAddonsPane(
                                 .reach("rd_cloud")
                         )
                         HubGlassPill(
-                            label = "Disconnect",
+                            label = stringResource(R.string.settings_disconnect),
                             icon = Icons.Rounded.LinkOff,
                             accentBorder = dangerColor.copy(alpha = 0.55f),
                             onClick = onDisconnectRd,
@@ -1208,7 +1201,7 @@ private fun AccountsAddonsPane(
                         )
                     } else {
                         HubGlassPill(
-                            label = if (state.isPollingRd) "Waiting for Approval..." else "Connect Real-Debrid",
+                            label = stringResource(if (state.isPollingRd) R.string.settings_rd_waiting else R.string.setup_card_rd_title),
                             icon = Icons.Rounded.QrCode2,
                             selected = true,
                             onClick = onStartRdAuth,
@@ -1217,7 +1210,7 @@ private fun AccountsAddonsPane(
                                 .reach("rd_connect")
                         )
                         HubGlassPill(
-                            label = "Open RD Cloud Library",
+                            label = stringResource(R.string.settings_rd_cloud_open),
                             icon = Icons.Rounded.CloudQueue,
                             onClick = onOpenCloud,
                             modifier = Modifier.reach("rd_cloud")
@@ -1250,13 +1243,13 @@ private fun AccountsAddonsPane(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
-                        text = "Multi-Debrid Failover",
+                        text = stringResource(R.string.settings_debrid_title),
                         color = palette.textPrimary,
                         fontSize = 17.sp,
                         fontWeight = FontWeight.SemiBold
                     )
                     CompactStatusPill(
-                        label = if (connectedCount > 0) "$connectedCount Connected" else "None Set",
+                        label = if (connectedCount > 0) stringResource(R.string.settings_debrid_connected, connectedCount) else stringResource(R.string.settings_debrid_none),
                         active = connectedCount > 0
                     )
                 }
@@ -1265,14 +1258,14 @@ private fun AccountsAddonsPane(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    CompactStatusPill("Real-Debrid", creds.hasRdAuth)
-                    CompactStatusPill("TorBox", creds.hasTorBoxKey)
-                    CompactStatusPill("AllDebrid", creds.hasAllDebridKey)
-                    CompactStatusPill("Premiumize", creds.hasPremiumizeKey)
+                    CompactStatusPill(serviceName("Real-Debrid"), creds.hasRdAuth)
+                    CompactStatusPill(serviceName("TorBox"), creds.hasTorBoxKey)
+                    CompactStatusPill(serviceName("AllDebrid"), creds.hasAllDebridKey)
+                    CompactStatusPill(serviceName("Premiumize"), creds.hasPremiumizeKey)
                 }
 
                 Text(
-                    text = "Add 1 or more Debrid keys and 2–3 Addon links via Phone QR Setup — GlassPlayer automatically merges and fails over to find instant 4K streams.",
+                    text = stringResource(R.string.settings_debrid_desc),
                     color = palette.textSecondary,
                     fontSize = 12.sp,
                     lineHeight = scaledLineHeight(12, 16)
@@ -1287,7 +1280,7 @@ private fun AccountsAddonsPane(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     HubGlassPill(
-                        label = if (isCheckingHealth) "Testing..." else "Test Services & Addons",
+                        label = stringResource(if (isCheckingHealth) R.string.settings_testing else R.string.settings_health_test),
                         icon = Icons.Rounded.Speed,
                         selected = isCheckingHealth,
                         modifier = Modifier.reach("health_test"),
@@ -1303,7 +1296,7 @@ private fun AccountsAddonsPane(
                     )
                     if (creds.scraperBaseUrls.size == 1) {
                         Text(
-                            text = "Tip: Add a 2nd addon link in Phone QR for backup",
+                            text = stringResource(R.string.settings_addon_tip),
                             color = palette.textMuted,
                             fontSize = 11.sp
                         )
@@ -1317,7 +1310,7 @@ private fun AccountsAddonsPane(
                     ) {
                         healthResults.forEach { res ->
                             CompactStatusPill(
-                                label = "${res.label} · ${res.detail}",
+                                label = healthPillText(res),
                                 active = res.ok
                             )
                         }
@@ -1344,13 +1337,13 @@ private fun AccountsAddonsPane(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
-                        text = "Flight Recorder (Local Logs)",
+                        text = stringResource(R.string.settings_flight_title),
                         color = palette.textPrimary,
                         fontSize = 17.sp,
                         fontWeight = FontWeight.SemiBold
                     )
                     CompactStatusPill(
-                        label = "${flightSummary.totalEvents} / ${FlightRecorder.MAX_ENTRIES} events",
+                        label = stringResource(R.string.settings_flight_events, flightSummary.totalEvents, FlightRecorder.MAX_ENTRIES),
                         active = flightSummary.errorCount == 0 && flightSummary.crashCount == 0
                     )
                 }
@@ -1360,18 +1353,18 @@ private fun AccountsAddonsPane(
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     flightSummary.lastEngine?.let { eng ->
-                        CompactStatusPill("Engine · $eng", true)
+                        CompactStatusPill(stringResource(R.string.settings_flight_engine, eng), true)
                     }
                     flightSummary.lastTtffMs?.let { ttff ->
-                        CompactStatusPill("Start · ${ttff}ms", ttff < 4_000L)
+                        CompactStatusPill(stringResource(R.string.settings_flight_start, ttff), ttff < 4_000L)
                     }
-                    CompactStatusPill("Warnings · ${flightSummary.warnCount}", flightSummary.warnCount == 0)
-                    CompactStatusPill("Errors · ${flightSummary.errorCount}", flightSummary.errorCount == 0)
+                    CompactStatusPill(stringResource(R.string.settings_flight_warnings, flightSummary.warnCount), flightSummary.warnCount == 0)
+                    CompactStatusPill(stringResource(R.string.settings_flight_errors, flightSummary.errorCount), flightSummary.errorCount == 0)
                 }
 
                 flightSummary.lastError?.takeIf { it.isNotBlank() }?.let { err ->
                     Text(
-                        text = "Last error: $err",
+                        text = stringResource(R.string.settings_flight_last_error, err),
                         color = palette.textSecondary,
                         fontSize = 11.sp,
                         maxLines = 2
@@ -1379,7 +1372,7 @@ private fun AccountsAddonsPane(
                 }
 
                 Text(
-                    text = "100% local & secret-redacted. Open the Logs tab in Phone QR Setup to view or download the full timeline.",
+                    text = stringResource(R.string.settings_flight_note),
                     color = palette.textSecondary,
                     fontSize = 12.sp,
                     lineHeight = scaledLineHeight(12, 16)
@@ -1387,13 +1380,13 @@ private fun AccountsAddonsPane(
 
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     HubGlassPill(
-                        label = "Refresh",
+                        label = stringResource(R.string.settings_refresh),
                         selected = false,
                         onClick = { flightSummary = FlightRecorder.summary() },
                         modifier = Modifier.reach("flight_refresh")
                     )
                     HubGlassPill(
-                        label = "Clear Log",
+                        label = stringResource(R.string.settings_clear_log),
                         selected = false,
                         modifier = Modifier.reach("flight_clear"),
                         onClick = {
@@ -1422,14 +1415,14 @@ private fun AccountsAddonsPane(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
-                        text = "Trakt Sync",
+                        text = stringResource(R.string.settings_trakt_title),
                         color = palette.textPrimary,
                         fontSize = 17.sp,
                         fontWeight = FontWeight.SemiBold
                     )
                     Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        CompactStatusPill("App Keys", creds.hasTraktClientCreds)
-                        CompactStatusPill("Sync", creds.hasTraktAuth)
+                        CompactStatusPill(stringResource(R.string.settings_trakt_app_keys), creds.hasTraktClientCreds)
+                        CompactStatusPill(stringResource(R.string.settings_trakt_sync), creds.hasTraktAuth)
                     }
                 }
 
@@ -1437,7 +1430,7 @@ private fun AccountsAddonsPane(
                 if (traktCode != null) {
                     QrInfoLayout(spacing = 16.dp, qr = { QrCodeCard(content = traktCode.verificationUrl) }) { infoModifier ->
                         Column(modifier = infoModifier, verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                            Text("Activate Code", color = palette.textMuted, fontSize = 12.sp)
+                            Text(stringResource(R.string.settings_trakt_code), color = palette.textMuted, fontSize = 12.sp)
                             Text(
                                 text = traktCode.userCode,
                                 color = palette.textPrimary,
@@ -1455,9 +1448,9 @@ private fun AccountsAddonsPane(
                 } else {
                     Text(
                         text = when {
-                            creds.hasTraktAuth -> "Scrobbling & Continue Watching sync active."
-                            creds.hasTraktClientCreds -> "Trakt App keys configured. Connect to pair."
-                            else -> "Add Trakt Client ID & Secret via Setup & QR first, then pair here."
+                            creds.hasTraktAuth -> stringResource(R.string.settings_trakt_active)
+                            creds.hasTraktClientCreds -> stringResource(R.string.settings_trakt_ready)
+                            else -> stringResource(R.string.settings_trakt_setup)
                         },
                         color = palette.textSecondary,
                         fontSize = 13.sp
@@ -1478,7 +1471,7 @@ private fun AccountsAddonsPane(
                         val traktSyncScope = rememberCoroutineScope()
                         if (onSyncTraktNow != null) {
                             HubGlassPill(
-                                label = if (isSyncingTrakt) "Syncing..." else "Sync Now",
+                                label = stringResource(if (isSyncingTrakt) R.string.settings_syncing else R.string.settings_sync_now),
                                 icon = Icons.Rounded.Sync,
                                 selected = isSyncingTrakt,
                                 onClick = {
@@ -1497,7 +1490,7 @@ private fun AccountsAddonsPane(
                             )
                         }
                         HubGlassPill(
-                            label = "Disconnect",
+                            label = stringResource(R.string.settings_disconnect),
                             icon = Icons.Rounded.LinkOff,
                             accentBorder = dangerColor.copy(alpha = 0.55f),
                             onClick = onDisconnectTrakt,
@@ -1505,7 +1498,7 @@ private fun AccountsAddonsPane(
                         )
                     } else {
                         HubGlassPill(
-                            label = if (state.isPollingTrakt) "Waiting..." else "Connect Trakt",
+                            label = stringResource(if (state.isPollingTrakt) R.string.settings_waiting else R.string.settings_trakt_connect),
                             icon = Icons.Rounded.Sync,
                             onClick = onStartTraktAuth,
                             modifier = Modifier.reach("trakt_connect")
@@ -1532,13 +1525,13 @@ private fun AccountsAddonsPane(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
-                        text = "Connected Addons (${creds.scraperBaseUrls.size})",
+                        text = stringResource(R.string.settings_addons_connected, creds.scraperBaseUrls.size),
                         color = palette.textPrimary,
                         fontSize = 17.sp,
                         fontWeight = FontWeight.SemiBold
                     )
                     HubGlassPill(
-                        label = if (isCheckingAddons) "Checking..." else "Refresh Health",
+                        label = stringResource(if (isCheckingAddons) R.string.settings_checking else R.string.settings_refresh_health),
                         icon = Icons.Rounded.Refresh,
                         onClick = onRecheckAddons,
                         modifier = Modifier.reach("addons_refresh")
@@ -1547,7 +1540,7 @@ private fun AccountsAddonsPane(
 
                 if (creds.scraperBaseUrls.isEmpty()) {
                     Text(
-                        text = "No addons configured yet. Add Stremio-compatible addon URLs via Quick Setup (QR).",
+                        text = stringResource(R.string.settings_addons_empty),
                         color = palette.textSecondary,
                         fontSize = 13.sp
                     )
@@ -1575,7 +1568,7 @@ private fun AccountsAddonsPane(
                                         )
                                 )
                                 Text(
-                                    text = addonRowTitle(index, url, status?.name, creds.autoFilmSources),
+                                    text = addonRowTitle(index, url, status?.name, creds.autoFilmSources, stringResource(R.string.settings_film_source_auto, index + 1)),
                                     color = palette.textPrimary,
                                     fontSize = 13.sp,
                                     maxLines = 1,
@@ -1583,9 +1576,9 @@ private fun AccountsAddonsPane(
                                     modifier = Modifier.weight(1f)
                                 )
                                 val latencyLabel = when {
-                                    status == null -> if (isCheckingAddons) "checking..." else "—"
-                                    status.isHealthy -> "${status.latencyMs}ms"
-                                    else -> "offline (${status.latencyMs}ms)"
+                                    status == null -> if (isCheckingAddons) stringResource(R.string.settings_checking_row) else "—"
+                                    status.isHealthy -> stringResource(R.string.settings_latency_ms, status.latencyMs)
+                                    else -> stringResource(R.string.settings_addon_offline, status.latencyMs)
                                 }
                                 Text(
                                     text = latencyLabel,
@@ -1633,13 +1626,13 @@ private fun AccountsAddonsPane(
                     )
                     Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                         Text(
-                            text = "Home Cache Server",
+                            text = stringResource(R.string.settings_home_cache),
                             color = palette.textPrimary,
                             fontSize = 16.sp,
                             fontWeight = FontWeight.SemiBold
                         )
                         Text(
-                            text = if (isConfigured) homeCacheUrl else "Not configured — set via Setup & QR",
+                            text = if (isConfigured) homeCacheUrl else stringResource(R.string.settings_home_cache_none),
                             color = if (isConfigured) successColor else palette.textSecondary,
                             fontSize = 13.sp,
                             fontFamily = if (isConfigured) FontFamily.Monospace else FontFamily.Default,
@@ -1649,7 +1642,7 @@ private fun AccountsAddonsPane(
                     }
                 }
                 CompactStatusPill(
-                    label = if (isConfigured) "LAN Ready" else "Optional",
+                    label = stringResource(if (isConfigured) R.string.settings_lan_ready else R.string.settings_optional),
                     active = isConfigured
                 )
             }
@@ -1673,19 +1666,19 @@ private fun AccountsAddonsPane(
                 ) {
                     Column(modifier = Modifier.weight(1f).padding(end = 16.dp)) {
                         Text(
-                            text = "Voice AI Key (Optional)",
+                            text = stringResource(R.string.settings_voice_key_title),
                             color = palette.textPrimary,
                             fontSize = 16.sp,
                             fontWeight = FontWeight.SemiBold
                         )
                         Text(
-                            text = if (creds.hasOpenAiKey) "Connected · Tap Test to verify your OpenAI key." else "Not set · Add via Phone Setup for Voice AI & zero-spoiler Q&A.",
+                            text = stringResource(if (creds.hasOpenAiKey) R.string.settings_openai_connected else R.string.settings_openai_missing),
                             color = palette.textSecondary,
                             fontSize = 12.sp
                         )
                     }
                     HubGlassPill(
-                        label = if (isTestingOpenAiKey) "Testing..." else "Test OpenAI",
+                        label = stringResource(if (isTestingOpenAiKey) R.string.settings_testing else R.string.settings_test_openai),
                         icon = Icons.Rounded.VpnKey,
                         onClick = onTestOpenAiKey,
                         modifier = Modifier.reach("openai_test")
@@ -1773,7 +1766,7 @@ private fun SettingsCompactGlassBackButton(
     ) {
         Icon(
             imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
-            contentDescription = "Back",
+            contentDescription = stringResource(R.string.settings_cd_back),
             tint = contentColor,
             modifier = Modifier.size(19.dp)
         )

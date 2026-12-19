@@ -748,7 +748,7 @@ class MainActivity : ComponentActivity() {
             when (s.kind) {
                 ENGINE_MPV -> MpvEngine(applicationContext, request, s.handoff)
                 else -> Media3Engine(applicationContext, request, s.handoff) { handoff ->
-                    switchEngine(ENGINE_MPV, handoff, "Enhanced playback active")
+                    switchEngine(ENGINE_MPV, handoff, getString(R.string.player_toast_enhanced))
                 }
             }.also { activeEngine = it; exitProbe.attach(it) }
         }
@@ -816,11 +816,11 @@ class MainActivity : ComponentActivity() {
         val currentAudioDelayMs = (uiState.audioDelaySec * 1000.0).roundToInt()
         val audioOutputBadge = remember(detectedOutputType, currentAudioDelayMs, activeExternalAudioLabel) {
             if (!activeExternalAudioLabel.isNullOrBlank()) {
-                val offsetText = if (currentAudioDelayMs == 0) "In Sync"
-                else formatPlainAudioSync(currentAudioDelayMs / 1000.0)
-                "Dual-Stream Sync (This Movie Only) · $offsetText"
+                val offsetText = if (currentAudioDelayMs == 0) getString(R.string.player_in_sync)
+                else formatPlainAudioSync(currentAudioDelayMs / 1000.0, audioWords())
+                getString(R.string.player_dual_stream, offsetText)
             } else {
-                AudioSyncHelper.formatAutoSyncBadge(detectedOutputType, currentAudioDelayMs)
+                AudioSyncHelper.formatAutoSyncBadge(detectedOutputType, currentAudioDelayMs, audioWords())
             }
         }
 
@@ -843,15 +843,15 @@ class MainActivity : ComponentActivity() {
                             switchEngine(
                                 ENGINE_MPV,
                                 h.copy(audioDelaySec = restoredMs / 1000.0),
-                                "${nextType.displayName} · ${formatPlainAudioSync(restoredMs / 1000.0)}"
+                                "${audioWords().outputName(nextType)} · ${formatPlainAudioSync(restoredMs / 1000.0, audioWords())}"
                             )
                             return
                         }
                     }
                     engineToast = if (restoredMs == 0) {
-                        "${nextType.displayName} · In Sync"
+                        getString(R.string.player_badge_output_in_sync, audioWords().outputName(nextType))
                     } else {
-                        "${nextType.displayName} · Auto-sync ${formatPlainAudioSync(restoredMs / 1000.0)}"
+                        getString(R.string.player_badge_auto_sync, audioWords().outputName(nextType), formatPlainAudioSync(restoredMs / 1000.0, audioWords()))
                     }
                     engineToastNonce++
                 }
@@ -928,7 +928,7 @@ class MainActivity : ComponentActivity() {
                 switchEngine(
                     ENGINE_MPV,
                     h.copy(audioDelaySec = clampedMs / 1000.0),
-                    formatPlainAudioSync(clampedMs / 1000.0)
+                    formatPlainAudioSync(clampedMs / 1000.0, audioWords())
                 )
             }
         }
@@ -953,7 +953,7 @@ class MainActivity : ComponentActivity() {
                         return@launch
                     }
                     if (resolvedUrl.isNullOrBlank()) {
-                        engineToast = "Could not load external audio"
+                        engineToast = getString(R.string.player_toast_audio_load_failed)
                         engineToastNonce++
                     } else {
                         val curEngine = activeEngine ?: engine
@@ -966,10 +966,10 @@ class MainActivity : ComponentActivity() {
                             }
                             if (ok) {
                                 activeExternalAudioLabel = label
-                                engineToast = "Audio upgraded: $label"
+                                engineToast = getString(R.string.player_toast_audio_upgraded, label)
                                 engineToastNonce++
                             } else {
-                                engineToast = "Could not attach external audio"
+                                engineToast = getString(R.string.player_toast_audio_attach_failed)
                                 engineToastNonce++
                             }
                         } else {
@@ -978,13 +978,13 @@ class MainActivity : ComponentActivity() {
                                 externalAudioUrl = resolvedUrl,
                                 externalAudioLabel = label
                             )
-                            switchEngine(ENGINE_MPV, h, "Audio upgraded: $label")
+                            switchEngine(ENGINE_MPV, h, getString(R.string.player_toast_audio_upgraded, label))
                         }
                     }
                 } catch (e: Exception) {
                     android.util.Log.w("GlassPlayerDualAudio", "External audio merge failed", e)
                     if (latestRequestState.value === startRequest && latestSourceIdState.value == startSourceId) {
-                        engineToast = "Could not load external audio"
+                        engineToast = getString(R.string.player_toast_audio_load_failed)
                         engineToastNonce++
                     }
                 } finally {
@@ -1006,7 +1006,7 @@ class MainActivity : ComponentActivity() {
             if (curEngine.engineName == ENGINE_MPV) {
                 curEngine.setAudioDelayMs(restoredMs)
             }
-            engineToast = "Switched back to original audio"
+            engineToast = getString(R.string.player_toast_original_audio)
             engineToastNonce++
         }
 
@@ -1109,15 +1109,15 @@ class MainActivity : ComponentActivity() {
                     engine.selectSubtitleTrack(bestTrack.id)
                     tempSubActive = true
                     tempSubAutoOffNonce++
-                    engineToast = "Rewound 10s · Temp Subtitles On"
+                    engineToast = getString(R.string.player_toast_rewound_subs)
                 } else {
-                    engineToast = "Rewound 10s"
+                    engineToast = getString(R.string.player_toast_rewound)
                 }
             } else if (tempSubActive) {
                 tempSubAutoOffNonce++
-                engineToast = "Rewound 10s · Temp Subtitles On"
+                engineToast = getString(R.string.player_toast_rewound_subs)
             } else {
-                engineToast = "Rewound 10s"
+                engineToast = getString(R.string.player_toast_rewound)
             }
             engineToastNonce++
         }
@@ -1426,7 +1426,7 @@ class MainActivity : ComponentActivity() {
                 delay(4_000L)
                 val after10s = mpv.state.value
                 if (!after10s.isPaused && after10s.videoWidth == 0 && after10s.errorMessage.isNullOrBlank() && !after10s.hasEnded) {
-                    engineToast = "Video output recovering — switch engine in Settings if screen stays black"
+                    engineToast = getString(R.string.player_toast_video_recovering)
                     engineToastNonce++
                 }
             }
@@ -1490,8 +1490,8 @@ class MainActivity : ComponentActivity() {
                 val episode = hubSession?.episode
                 val epTitle = hubSession?.episodeTitle?.takeIf { it.isNotBlank() }
                 when {
-                    season != null && episode != null && epTitle != null -> "S${season} · E${episode} · $epTitle"
-                    season != null && episode != null -> "S${season} · E${episode}"
+                    season != null && episode != null && epTitle != null -> "${getString(R.string.player_season_tag, season)} · ${getString(R.string.player_episode_tag, episode)} · $epTitle"
+                    season != null && episode != null -> "${getString(R.string.player_season_tag, season)} · ${getString(R.string.player_episode_tag, episode)}"
                     epTitle != null -> epTitle
                     else -> null
                 }
@@ -1499,7 +1499,7 @@ class MainActivity : ComponentActivity() {
             // Paused Frame caption (w500 logo, S/E or year/runtime, top-3 cast); logo is prefetched now so pausing never hits the network.
             val pauseCaption = remember(hubSession) {
                 hubSession?.let { s ->
-                    buildPauseCaption(s.meta?.logoUrl("w500"), s.season, s.episode, s.episodeTitle, s.meta?.year, s.meta?.runtimeMin, s.castMembers.map { it.name })
+                    buildPauseCaption(s.meta?.logoUrl("w500"), s.season, s.episode, s.episodeTitle, s.meta?.year, s.meta?.runtimeMin, s.castMembers.map { it.name }, pauseWords())
                 }
             }
             LaunchedEffect(pauseCaption?.logoUrl) { prefetchPauseLogo(this@MainActivity, pauseCaption?.logoUrl) }
@@ -1554,7 +1554,7 @@ class MainActivity : ComponentActivity() {
                             color = Color.White.copy(alpha = 0.88f)
                         )
                         Text(
-                            text = "Optimizing playback…",
+                            text = androidx.compose.ui.res.stringResource(R.string.player_optimizing),
                             color = Color.White.copy(alpha = 0.92f),
                             fontSize = 13.sp,
                             fontWeight = FontWeight.Medium
@@ -1636,7 +1636,7 @@ class MainActivity : ComponentActivity() {
                         } else {
                             rawHandoff
                         }
-                        switchEngine(next, handoff, "Switched to ${engineLabel(next)}")
+                        switchEngine(next, handoff, getString(R.string.player_toast_switched_to, resources.playerValueText(engineLabel(next))))
                     } else if (setting == PlayerSetting.AUDIO_PASSTHROUGH ||
                         setting == PlayerSetting.DIALOGUE_BOOST
                     ) {
@@ -1650,20 +1650,20 @@ class MainActivity : ComponentActivity() {
                                     it.type == androidx.media3.common.C.TRACK_TYPE_AUDIO
                                 }
                             )
-                            cleaned to next.label
+                            cleaned to resources.playerValueText(next.label)
                         } else if (engine.engineName == ENGINE_MEDIA3 &&
                             AudioDspGate.dspBlocked(prefs.passthroughMode, resolvePassthroughFormats(this@MainActivity, prefs))
                         ) {
                             // Explicit ON is bitstreaming: say so instead of silently doing nothing.
-                            engineToast = "Dialogue Boost needs PCM: set Passthrough to Auto or Off"
+                            engineToast = getString(R.string.player_toast_dialogue_needs_pcm)
                             engineToastNonce++
                             return@MinimalGlassOverlay
                         } else if (engine.engineName == ENGINE_MEDIA3) {
                             val next = !prefs.dialogueBoost
                             prefs.dialogueBoost = next
-                            engine.handoff() to (if (next) "On" else "Off")
+                            engine.handoff() to getString(if (next) R.string.settings_value_on else R.string.settings_value_off)
                         } else return@MinimalGlassOverlay
-                        switchEngine(engine.engineName, handoff, "${setting.label}: $valueLabel")
+                        switchEngine(engine.engineName, handoff, "${getString(playerSettingLabelRes(setting))}: $valueLabel")
                     } else {
                         engine.cycleSetting(setting)
                         if (setting == PlayerSetting.FRAME_RATE_OVERRIDE) {

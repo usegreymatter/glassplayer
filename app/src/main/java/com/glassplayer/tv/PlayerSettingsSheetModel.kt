@@ -107,19 +107,19 @@ internal fun playerSettingValue(
     // Night mode and sleep timer rows are rendered from string resources in PlayerSettingsPanel; they never reach here.
     PlayerSetting.NIGHT_MODE -> "" to state.nightMode
     PlayerSetting.SLEEP_TIMER -> "" to (sleepTimerMode != SleepTimerMode.OFF)
-    PlayerSetting.ENGINE -> engineLabel(state.engineName) to false
-    PlayerSetting.LANGUAGE_FILTER -> formatLanguageFilter(state.preferredLanguages) to false
-    PlayerSetting.SUB_SIZE -> state.subSize to false
-    PlayerSetting.SUB_BRIGHTNESS -> state.subBrightness to false
+    PlayerSetting.ENGINE -> labels.value(engineLabel(state.engineName)) to false
+    PlayerSetting.LANGUAGE_FILTER -> labels.value(formatLanguageFilter(state.preferredLanguages)) to false
+    PlayerSetting.SUB_SIZE -> labels.value(state.subSize) to false
+    PlayerSetting.SUB_BRIGHTNESS -> labels.value(state.subBrightness) to false
     PlayerSetting.SUB_DELAY -> String.format(java.util.Locale.US, SUB_DELAY_FORMAT, state.subDelaySec) to false
     PlayerSetting.SPEED -> String.format(labels.speedTemplate, state.playbackSpeed) to false
-    PlayerSetting.ASPECT -> state.aspectMode to false
-    PlayerSetting.FRAME_RATE_OVERRIDE -> state.frameRateOverride.label to false
+    PlayerSetting.ASPECT -> labels.value(state.aspectMode) to false
+    PlayerSetting.FRAME_RATE_OVERRIDE -> labels.value(state.frameRateOverride.label) to false
     PlayerSetting.HWDEC -> state.hwdecMode to false
     PlayerSetting.AUDIO_PASSTHROUGH ->
         (if (state.passthroughMode == com.glassplayer.tv.hub.data.PassthroughMode.AUTO) {
             if (state.audioPassthrough) labels.autoBitstream else labels.autoPcm
-        } else state.passthroughMode.label) to state.audioPassthrough
+        } else labels.value(state.passthroughMode.label)) to state.audioPassthrough
     PlayerSetting.AUTO_SKIP_INTRO ->
         (if (state.autoSkipIntro) labels.onAutomatic else labels.offShowButton) to state.autoSkipIntro
     PlayerSetting.DIALOGUE_BOOST -> when {

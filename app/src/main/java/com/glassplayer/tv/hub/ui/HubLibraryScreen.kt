@@ -53,6 +53,7 @@ import androidx.compose.ui.input.key.type
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
@@ -62,15 +63,15 @@ import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil3.compose.AsyncImage
+import com.glassplayer.tv.R
 import com.glassplayer.tv.hub.data.MediaItemMeta
 import java.util.Locale
 
-private enum class LibrarySort(val label: String) {
-    RECENT("Recent"),
-    RATING("Rating"),
-    YEAR("Year"),
-    TITLE("A–Z");
-
+private enum class LibrarySort(val labelRes: Int) {
+    RECENT(R.string.home_sort_recent),
+    RATING(R.string.home_sort_rating),
+    YEAR(R.string.home_sort_year),
+    TITLE(R.string.home_sort_title);
     fun next(): LibrarySort = entries[(ordinal + 1) % entries.size]
 }
 
@@ -255,7 +256,7 @@ fun HubLibraryScreen(
                     ) {
                         LibraryGlassBackButton(isCompact = true, onClick = onBack)
                         Text(
-                            text = "Library",
+                            text = stringResource(R.string.home_top_library),
                             color = palette.textPrimary,
                             fontSize = 21.sp,
                             fontWeight = FontWeight.Bold,
@@ -268,13 +269,13 @@ fun HubLibraryScreen(
                         verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         HubGlassPill(
-                            label = "Sort: ${selectedSort.label}",
+                            label = stringResource(R.string.home_sort_label, stringResource(selectedSort.labelRes)),
                             onClick = { selectedSort = selectedSort.next() },
                             horizontalPadding = 12.dp,
                             verticalPadding = 7.dp
                         )
                         HubGlassPill(
-                            label = "Hide Watched",
+                            label = stringResource(R.string.home_hide_watched),
                             selected = hideWatched,
                             onClick = { hideWatched = !hideWatched },
                             horizontalPadding = 12.dp,
@@ -311,7 +312,7 @@ fun HubLibraryScreen(
                             horizontalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
                             Text(
-                                text = "Library",
+                                text = stringResource(R.string.home_top_library),
                                 color = palette.textPrimary,
                                 fontSize = 21.sp,
                                 fontWeight = FontWeight.Bold,
@@ -332,14 +333,14 @@ fun HubLibraryScreen(
                             horizontalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
                             HubGlassPill(
-                                label = "Sort: ${selectedSort.label}",
+                                label = stringResource(R.string.home_sort_label, stringResource(selectedSort.labelRes)),
                                 borderless = true,
                                 onClick = { selectedSort = selectedSort.next() },
                                 horizontalPadding = 14.dp,
                                 verticalPadding = 7.dp
                             )
                             HubGlassPill(
-                                label = "Hide Watched",
+                                label = stringResource(R.string.home_hide_watched),
                                 selected = hideWatched,
                                 borderless = true,
                                 onClick = { hideWatched = !hideWatched },
@@ -373,7 +374,7 @@ fun HubLibraryScreen(
                         modifier = Modifier.focusRequester(firstFilterFocus)
                     )
                     HubGlassPill(
-                        label = "Continue Watching",
+                        label = stringResource(R.string.home_chip_continue_watching),
                         icon = Icons.Rounded.PlayArrow,
                         selected = continueOnly,
                         onClick = { continueOnly = !continueOnly },
@@ -398,7 +399,7 @@ fun HubLibraryScreen(
                         modifier = Modifier.focusRequester(firstFilterFocus)
                     )
                     HubGlassPill(
-                        label = "Continue Watching",
+                        label = stringResource(R.string.home_chip_continue_watching),
                         icon = Icons.Rounded.PlayArrow,
                         selected = continueOnly,
                         onClick = { continueOnly = !continueOnly },
@@ -437,19 +438,19 @@ fun HubLibraryScreen(
                         Text(
                             text = when {
                                 hideWatched && categoryFilteredItems.isNotEmpty() ->
-                                    "All items in this view are marked watched. Toggle Hide Watched to show them."
+                                    stringResource(R.string.home_library_all_watched)
                                 continueOnly && selectedMediaType == "movie" ->
-                                    "No movies in Continue Watching right now."
+                                    stringResource(R.string.home_library_no_cw_movies)
                                 continueOnly && selectedMediaType == "tv" ->
-                                    "No TV shows in Continue Watching right now."
+                                    stringResource(R.string.home_library_no_cw_shows)
                                 continueOnly ->
-                                    "Nothing in Continue Watching right now."
+                                    stringResource(R.string.home_library_no_cw)
                                 allItems.isEmpty() || selectedMediaType == "all" ->
-                                    "Your Library is empty. Press + Library on any movie or hold OK on a poster to save it here."
+                                    stringResource(R.string.home_library_empty)
                                 selectedMediaType == "movie" ->
-                                    "No movies in your Library yet."
+                                    stringResource(R.string.home_library_no_movies)
                                 else ->
-                                    "No TV shows in your Library yet."
+                                    stringResource(R.string.home_library_no_shows)
                             },
                             color = palette.textSecondary,
                             fontSize = 15.sp,
@@ -512,8 +513,8 @@ fun HubLibraryScreen(
                                 subtitle = subtitle,
                                 posterUrl = item.posterUrl("w500"),
                                 badge = when {
-                                    isInCloud -> "✓ In Cloud"
-                                    item.isTv -> "TV"
+                                    isInCloud -> stringResource(R.string.home_badge_in_cloud)
+                                    item.isTv -> stringResource(R.string.home_badge_tv)
                                     else -> null
                                 },
                                 badgeTint = if (isInCloud) Color(0xE00E2418) else Color(0xCC0D1017),
@@ -600,7 +601,7 @@ internal fun PosterQuickMenuModal(
 
     val subtitle = listOfNotNull(
         meta.year?.toString(),
-        if (meta.isTv) "TV Series" else "Movie"
+        stringResource(if (meta.isTv) R.string.home_type_series else R.string.home_type_movie)
     ).joinToString(" · ")
 
     Box(
@@ -659,9 +660,8 @@ internal fun PosterQuickMenuModal(
             }
 
             Spacer(modifier = Modifier.height(6.dp))
-
             QuickMenuActionRow(
-                label = "Play",
+                label = stringResource(R.string.hud_pill_play),
                 icon = Icons.Rounded.PlayArrow,
                 accentColor = palette.textPrimary,
                 onClick = {
@@ -673,7 +673,7 @@ internal fun PosterQuickMenuModal(
 
             if (onOpenDetails != null) {
                 QuickMenuActionRow(
-                    label = "Open Details",
+                    label = stringResource(R.string.home_menu_open_details),
                     icon = Icons.Rounded.Info,
                     accentColor = palette.textPrimary,
                     onClick = {
@@ -685,7 +685,7 @@ internal fun PosterQuickMenuModal(
 
             if (onMoreLikeThis != null) {
                 QuickMenuActionRow(
-                    label = "More Like This",
+                    label = stringResource(R.string.home_menu_more_like_this),
                     icon = Icons.Rounded.AutoAwesome,
                     accentColor = palette.textPrimary,
                     onClick = {
@@ -696,7 +696,7 @@ internal fun PosterQuickMenuModal(
             }
 
             QuickMenuActionRow(
-                label = if (isInWatchlist) "Remove from Library" else "Add to Library",
+                label = stringResource(if (isInWatchlist) R.string.home_menu_remove_library else R.string.home_menu_add_library),
                 icon = if (isInWatchlist) Icons.Rounded.BookmarkRemove else Icons.Rounded.Add,
                 accentColor = palette.textPrimary,
                 onClick = {
@@ -707,7 +707,7 @@ internal fun PosterQuickMenuModal(
 
             if (isInContinueWatching && onRemoveContinueWatching != null) {
                 QuickMenuActionRow(
-                    label = "Remove from Continue Watching",
+                    label = stringResource(R.string.home_menu_remove_cw),
                     icon = Icons.Rounded.DeleteOutline,
                     accentColor = warnColor,
                     onClick = {
@@ -718,7 +718,7 @@ internal fun PosterQuickMenuModal(
             }
 
             QuickMenuActionRow(
-                label = "Mark Watched",
+                label = stringResource(R.string.home_menu_mark_watched),
                 icon = Icons.Rounded.CheckCircle,
                 accentColor = successColor,
                 onClick = {
@@ -728,9 +728,8 @@ internal fun PosterQuickMenuModal(
             )
 
             Spacer(modifier = Modifier.height(2.dp))
-
             QuickMenuActionRow(
-                label = "Cancel",
+                label = stringResource(R.string.profile_cancel),
                 icon = Icons.Rounded.Close,
                 accentColor = palette.textSecondary,
                 onClick = onDismiss
@@ -929,14 +928,14 @@ private fun LibraryGlassBackButton(
     ) {
         Icon(
             imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
-            contentDescription = "Back",
+            contentDescription = stringResource(R.string.settings_cd_back),
             tint = contentColor,
             modifier = Modifier.size(18.dp)
         )
         if (!isCompact) {
             Spacer(modifier = Modifier.width(6.dp))
             Text(
-                text = "Back",
+                text = stringResource(R.string.settings_cd_back),
                 color = contentColor,
                 fontSize = 14.sp,
                 fontWeight = if (focused) FontWeight.SemiBold else FontWeight.Medium,
@@ -988,14 +987,14 @@ private fun LibraryFocusedPreviewStrip(
         Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.22f), Color.White.copy(alpha = 0.07f)))
     }
 
-    val previewText = remember(meta, palette.textPrimary, palette.textSecondary, palette.textMuted) {
+    val typeTag = stringResource(if (meta.isTv) R.string.home_type_series else R.string.home_type_movie)
+    val previewText = remember(meta, typeTag, palette.textPrimary, palette.textSecondary, palette.textMuted) {
         val details = buildList {
             meta.year?.let { add(it.toString()) }
             if (meta.rating > 0.1) add(String.format(Locale.US, "★ %.1f", meta.rating))
-            val primaryGenre = meta.genres.firstOrNull() ?: if (meta.isTv) "TV Series" else "Movie"
+            val primaryGenre = meta.genres.firstOrNull() ?: typeTag
             add(primaryGenre)
         }.joinToString(" · ")
-
         buildAnnotatedString {
             withStyle(SpanStyle(color = palette.textPrimary, fontWeight = FontWeight.SemiBold)) {
                 append(meta.title)

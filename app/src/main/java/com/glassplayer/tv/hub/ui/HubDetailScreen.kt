@@ -67,7 +67,6 @@ import com.glassplayer.tv.hub.versions.VersionsText
 import com.glassplayer.tv.hub.versions.rememberVersionsEnv
 import com.glassplayer.tv.hub.versions.rememberVersionsPanel
 import kotlinx.coroutines.yield
-import java.util.Locale
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -315,7 +314,7 @@ fun HubDetailScreen(
                         }
                         if (meta.providers.isNotEmpty()) {
                             Text(
-                                text = "Available on ${meta.providers.take(3).joinToString(" · ") { it.displayName }}",
+                                text = stringResource(R.string.detail_available_on, meta.providers.take(3).joinToString(" · ") { it.displayName }),
                                 color = palette.textMuted,
                                 fontSize = 12.sp,
                                 fontWeight = FontWeight.Medium,
@@ -360,15 +359,7 @@ fun HubDetailScreen(
                             fallbackFontSize = if (isCompact) 26.sp else 34.sp,
                             fallbackLineHeight = if (isCompact) 30.sp else 38.sp
                         )
-                        val metaLine = remember(meta.year, meta.rating, meta.runtimeMin, meta.genres) {
-                            buildList {
-                                meta.year?.let { add(it.toString()) }
-                                if (meta.rating > 0.1) add(String.format(Locale.US, "★ %.1f", meta.rating))
-                                val rt = formatRuntimeMinutes(meta.runtimeMin)
-                                if (rt.isNotBlank()) add(rt)
-                                meta.genres.take(3).takeIf { it.isNotEmpty() }?.let { add(it.joinToString(", ")) }
-                            }.joinToString("  ·  ")
-                        }
+                        val metaLine = detailMetaLine(meta)
                         val isInTheaters = remember(meta.releaseDate, meta.isTv) {
                             TmdbClient.isLikelyInTheatersOnly(meta.releaseDate, meta.isTv)
                         }
@@ -403,7 +394,7 @@ fun HubDetailScreen(
                                             .padding(horizontal = 10.dp, vertical = 3.dp)
                                     ) {
                                         Text(
-                                            text = "In Theaters",
+                                            text = stringResource(R.string.detail_in_theaters),
                                             color = warnColor,
                                             fontSize = 12.sp,
                                             fontWeight = FontWeight.SemiBold,
@@ -435,7 +426,7 @@ fun HubDetailScreen(
                         ) {
                             if (state.isResolvingStream) {
                                 HubGlassPill(
-                                    label = "Cancel",
+                                    label = stringResource(R.string.profile_cancel),
                                     icon = Icons.Rounded.Close,
                                     selected = true,
                                     accentBorder = dangerColor.copy(alpha = 0.85f),
@@ -464,11 +455,8 @@ fun HubDetailScreen(
 
                             if (resumeEntry != null && onStartOver != null && !state.isResolvingStream) DetailStartOverPill(onStartOver)
 
-                            val versionsLabel = if (state.rankedStreams.isNotEmpty()) {
-                                "Versions (${state.rankedStreams.size})"
-                            } else {
-                                "Versions"
-                            }
+                            val versionsLabel = if (state.rankedStreams.isEmpty()) stringResource(R.string.detail_versions)
+                                else stringResource(R.string.detail_versions_count, state.rankedStreams.size)
                             HubGlassPill(
                                 label = versionsLabel,
                                 icon = Icons.Rounded.Tune,
@@ -502,7 +490,7 @@ fun HubDetailScreen(
                             val trailerKey = state.details?.trailerYoutubeKey?.takeIf { it.isNotBlank() }
                             if (trailerKey != null) {
                                 HubGlassPill(
-                                    label = "Trailer",
+                                    label = stringResource(R.string.detail_trailer),
                                     icon = Icons.Rounded.Movie,
                                     onClick = {
                                         val appIntent = Intent(Intent.ACTION_VIEW, Uri.parse("vnd.youtube:$trailerKey")).apply {
@@ -538,7 +526,7 @@ fun HubDetailScreen(
                                     modifier = Modifier.size(16.dp)
                                 )
                                 Text(
-                                    text = "${state.resolvingStatus} (Press Back to cancel)",
+                                    text = stringResource(R.string.detail_press_back_cancel, state.resolvingStatus.orEmpty()),
                                     color = palette.textSecondary,
                                     fontSize = 13.sp
                                 )
@@ -551,7 +539,7 @@ fun HubDetailScreen(
                             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                                 Text(
                                     text = if (canDownloadToCloud) {
-                                        "Not ready for instant playback yet. Tap Download to Cloud — come back in a few minutes and Play will start it automatically."
+                                        stringResource(R.string.detail_cloud_not_ready)
                                     } else {
                                         state.errorMessage
                                     },
@@ -565,7 +553,7 @@ fun HubDetailScreen(
                                 ) {
                                     if (canDownloadToCloud) {
                                         HubGlassPill(
-                                            label = if (state.isOrderingStream) "Downloading to Cloud…" else "Download to Cloud",
+                                            label = stringResource(if (state.isOrderingStream) R.string.detail_cloud_downloading else R.string.detail_cloud_download),
                                             icon = Icons.Rounded.CloudDownload,
                                             selected = !state.isOrderingStream,
                                             onClick = {
@@ -687,7 +675,7 @@ fun HubDetailScreen(
             // skeleton (same item key) so the page does not pop in all at once.
             val detailsPending = state.isLoadingDetails && state.details == null
             if (detailsPending) {
-                item(key = "cast_row") { DetailSectionSkeleton(title = "Cast", itemWidth = 96.dp, itemHeight = 96.dp, round = true) }
+                item(key = "cast_row") { DetailSectionSkeleton(title = stringResource(R.string.detail_cast), itemWidth = 96.dp, itemHeight = 96.dp, round = true) }
             }
             if (castList.isNotEmpty() || directorName != null) {
                 item(key = "cast_row") {
@@ -704,7 +692,7 @@ fun HubDetailScreen(
                 .distinctBy { it.tmdbId }
                 .take(16)
             if (detailsPending) {
-                item(key = "similar_row") { DetailSectionSkeleton(title = "More Like This", itemWidth = 142.dp, itemHeight = 212.dp, round = false) }
+                item(key = "similar_row") { DetailSectionSkeleton(title = stringResource(R.string.detail_more_like_this), itemWidth = 142.dp, itemHeight = 212.dp, round = false) }
             }
             if (similarList.isNotEmpty()) {
                 item(key = "similar_row") {
@@ -818,7 +806,7 @@ fun HubDetailScreen(
                 lanServerUrl = lanServerUrl,
                 lanServerError = lanServerError,
                 titleHint = if (meta.isTv && activeEpisode != null) {
-                    "${meta.title} · S${activeEpisode.seasonNumber}E${activeEpisode.episodeNumber}"
+                    stringResource(R.string.detail_title_episode, meta.title, activeEpisode.seasonNumber, activeEpisode.episodeNumber)
                 } else meta.title,
                 queryTitle = meta.title,
                 queryYear = meta.year,
@@ -842,7 +830,7 @@ internal fun DetailStreamRecoveryPills(
     ) {
         if (hasConfiguredAddons && onRetryStreams != null) {
             HubGlassPill(
-                label = "Retry Streams",
+                label = stringResource(R.string.detail_retry_streams),
                 icon = Icons.Rounded.Refresh,
                 horizontalPadding = 14.dp,
                 verticalPadding = 8.dp,
@@ -851,7 +839,7 @@ internal fun DetailStreamRecoveryPills(
         }
         if (!hasConfiguredAddons && onOpenSettings != null) {
             HubGlassPill(
-                label = "Open Settings",
+                label = stringResource(R.string.detail_open_settings),
                 icon = Icons.Rounded.Settings,
                 horizontalPadding = 14.dp,
                 verticalPadding = 8.dp,
@@ -859,7 +847,7 @@ internal fun DetailStreamRecoveryPills(
             )
         }
         HubGlassPill(
-            label = "Paste Magnet (QR)",
+            label = stringResource(R.string.detail_paste_magnet),
             icon = Icons.Rounded.QrCode2,
             horizontalPadding = 14.dp,
             verticalPadding = 8.dp,

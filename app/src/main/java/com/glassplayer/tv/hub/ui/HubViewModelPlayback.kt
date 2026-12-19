@@ -4,6 +4,7 @@ import android.net.Uri
 import com.glassplayer.tv.GPStartup
 import com.glassplayer.tv.MediaRequest
 import com.glassplayer.tv.OnlineSubtitleOption
+import com.glassplayer.tv.R
 import com.glassplayer.tv.SkipSegmentKind
 import com.glassplayer.tv.SkippableSegment
 import com.glassplayer.tv.SwitchableSource
@@ -260,13 +261,13 @@ internal suspend fun HubViewModel.loadStreamsForEpisodeInternal(imdbId: String, 
 
 internal fun HubViewModel.orderUncachedStreamImpl(stream: RankedStream) {
     if (!keyStore.getCredentials().hasAnyDebridAuth) {
-        showToast("Connect a Debrid service in Settings first")
+        showToast(str(R.string.home_toast_debrid_first))
         navigateTo(HubRoute.Settings)
         return
     }
     val hashOrMagnet = stream.stream.infoHash.trim()
     if (hashOrMagnet.isBlank()) {
-        showToast("This stream does not have a magnet/infoHash to order")
+        showToast(str(R.string.home_toast_no_magnet))
         return
     }
     scope.launch {
@@ -276,15 +277,15 @@ internal fun HubViewModel.orderUncachedStreamImpl(stream: RankedStream) {
         result.onSuccess { torrent ->
             val name = torrent.filename.ifBlank { stream.stream.filename ?: "Torrent" }
             if (torrent.status.equals("downloaded", ignoreCase = true)) {
-                showToast("Ready to Play: $name", 4_500L)
+                showToast(str(R.string.home_toast_ready_to_play, name), 4_500L)
             } else {
                 trackedOrderingIds.add(torrent.id)
-                showToast("Ordered to Debrid Cloud: $name")
+                showToast(str(R.string.home_toast_ordered, name))
                 startCloudPollingIfNeeded()
             }
             refreshCloudTorrents(silent = true)
         }.onFailure { err ->
-            showToast(err.message ?: "Failed to order torrent to Debrid Cloud")
+            showToast(err.message ?: str(R.string.home_toast_order_failed))
         }
     }
 }
@@ -297,7 +298,7 @@ internal fun HubViewModel.cancelSmartPlayImpl() {
     _detailState.update {
         it.copy(isResolvingStream = false, resolvingStatus = null)
     }
-    showToast("Cancelled")
+    showToast(str(R.string.home_toast_cancelled))
 }
 
 /**
@@ -321,7 +322,7 @@ internal fun HubViewModel.smartPlay(
     val homeCacheBaseUrl = HomeCacheClient.normalizeServerUrl(creds.homeCacheServerUrl)
     val checkLocalCache = homeCacheBaseUrl.isNotEmpty() && !meta.isTv && meta.tmdbId > 0
     if (!creds.hasAnyDebridAuth && !checkLocalCache) {
-        showToast("Connect a Debrid service in Settings to stream")
+        showToast(str(R.string.home_toast_debrid_stream))
         navigateTo(HubRoute.Settings)
         return
     }
@@ -346,12 +347,12 @@ internal fun HubViewModel.smartPlay(
         _detailState.update {
             it.copy(
                 isResolvingStream = true,
-                resolvingStatus = if (checkLocalCache) "Checking Local Cache..." else "Finding best $hdrLabel stream...",
+                resolvingStatus = if (checkLocalCache) str(R.string.home_status_checking_cache) else str(R.string.home_status_finding, hdrLabel),
                 errorMessage = null
             )
         }
         if (!checkLocalCache) {
-            showToast("Finding best $hdrLabel stream for ${meta.title}...")
+            showToast(str(R.string.home_toast_finding_for, hdrLabel, meta.title))
         }
         try {
             if (checkLocalCache) {
@@ -388,7 +389,7 @@ internal fun HubViewModel.smartPlay(
                         .takeIf { it.meta?.tmdbId == meta.tmdbId }
                         ?.rankedStreams
                         .orEmpty()
-                    showToast("Playing from $LOCAL_CACHE_SOURCE_LABEL")
+                    showToast(str(R.string.home_toast_playing_from, str(R.string.home_local_cache)))
                     resolveAndLaunch(
                         meta = meta,
                         candidates = listOf(localRanked),
@@ -404,19 +405,19 @@ internal fun HubViewModel.smartPlay(
                 }
                 if (!creds.hasAnyDebridAuth) {
                     _detailState.update { it.copy(isResolvingStream = false, resolvingStatus = null) }
-                    showToast("Connect a Debrid service in Settings to stream")
+                    showToast(str(R.string.home_toast_debrid_stream))
                     navigateTo(HubRoute.Settings)
                     return@launch
                 }
                 _detailState.update {
-                    it.copy(resolvingStatus = "Finding best $hdrLabel stream...")
+                    it.copy(resolvingStatus = str(R.string.home_status_finding, hdrLabel))
                 }
-                showToast("Finding best $hdrLabel stream for ${meta.title}...")
+                showToast(str(R.string.home_toast_finding_for, hdrLabel, meta.title))
             }
 
             val resolvedMeta = deadline.bound { ensureImdbId(meta) }
             val imdbId = resolvedMeta.imdbId
-                ?: throw IllegalStateException("No IMDb ID found for ${resolvedMeta.title}")
+                ?: throw IllegalStateException(str(R.string.home_error_no_imdb, resolvedMeta.title))
             GPStartup.mark("imdb_ok")
 
             val targetSeason = if (resolvedMeta.isTv) season ?: 1 else null
@@ -454,7 +455,7 @@ internal fun HubViewModel.smartPlay(
                     tryResolveFromDebridCloudFallback(resolvedMeta, targetSeason, targetEpisode)
                 }
                 if (cloudFallback != null) {
-                    showToast("Playing ready copy from your Debrid Cloud")
+                    showToast(str(R.string.home_toast_cloud_copy))
                     resolveAndLaunch(
                         meta = resolvedMeta,
                         candidates = listOf(cloudFallback.rankedStream),
@@ -470,9 +471,9 @@ internal fun HubViewModel.smartPlay(
                     return@launch
                 }
                 val emptyMsg = if (creds.scraperBaseUrls.isEmpty()) {
-                    "No addons configured. Open Settings → Phone LAN Config to add an addon URL, or use Paste Magnet (QR)."
+                    str(R.string.home_error_no_addons)
                 } else {
-                    "No streams found from configured addons. Use Paste Magnet (QR) to send a magnet from your phone."
+                    str(R.string.home_error_no_streams)
                 }
                 throw IllegalStateException(emptyMsg)
             }
@@ -517,7 +518,7 @@ internal fun HubViewModel.smartPlay(
             throw ce
         } catch (e: Exception) {
             GPStartup.finish("failed", "err" to e.javaClass.simpleName)
-            val msg = e.message ?: "Unable to resolve stream"
+            val msg = e.message ?: str(R.string.home_error_resolve)
             _detailState.update {
                 it.copy(
                     isResolvingStream = false,
@@ -544,14 +545,14 @@ fun HubViewModel.playManualStream(
     episodeTitle: String? = null
 ) {
     if (!keyStore.getCredentials().hasAnyDebridAuth) {
-        showToast("Connect a Debrid service in Settings to stream")
+        showToast(str(R.string.home_toast_debrid_stream))
         navigateTo(HubRoute.Settings)
         return
     }
     resolveJob?.cancel()
     resolveJob = scope.launch {
         _detailState.update {
-            it.copy(isResolvingStream = true, resolvingStatus = "Unrestricting selected stream...", errorMessage = null)
+            it.copy(isResolvingStream = true, resolvingStatus = str(R.string.home_status_unrestricting), errorMessage = null)
         }
         try {
             val allRanked = _detailState.value.rankedStreams.ifEmpty { listOf(rankedStream) }
@@ -568,7 +569,7 @@ fun HubViewModel.playManualStream(
             _detailState.update { it.copy(isResolvingStream = false, resolvingStatus = null) }
             throw ce
         } catch (e: Exception) {
-            val msg = e.message ?: "Stream resolution failed"
+            val msg = e.message ?: str(R.string.home_error_resolve_failed)
             _detailState.update { it.copy(isResolvingStream = false, resolvingStatus = null, errorMessage = msg) }
             val toastDuration = if (
                 (e is RealDebridException && e.isSingleIpError) ||
@@ -583,16 +584,16 @@ fun HubViewModel.preloadBestToHomeServer(meta: MediaItemMeta) {
     val creds = keyStore.getCredentials()
     val baseUrl = HomeCacheClient.normalizeServerUrl(creds.homeCacheServerUrl)
     if (baseUrl.isEmpty()) {
-        showToast("Configure Home Cache Server in Settings → Setup & QR")
+        showToast(str(R.string.home_toast_configure_cache))
         return
     }
     preloadJob?.cancel()
     preloadJob = scope.launch {
-        showToast("Preloading ${meta.title} on Home Server...")
+        showToast(str(R.string.home_toast_preloading, meta.title))
         try {
             val resolvedMeta = ensureImdbId(meta)
             val imdbId = resolvedMeta.imdbId
-                ?: throw IllegalStateException("No IMDb ID found for ${resolvedMeta.title}")
+                ?: throw IllegalStateException(str(R.string.home_error_no_imdb, resolvedMeta.title))
 
             val currentDetail = _detailState.value
             val matchingDetail = currentDetail.takeIf { it.meta?.tmdbId == resolvedMeta.tmdbId }
@@ -628,7 +629,7 @@ fun HubViewModel.preloadBestToHomeServer(meta: MediaItemMeta) {
                 )
             }
             if (ranked.isEmpty()) {
-                throw IllegalStateException("No streams found to preload for ${resolvedMeta.title}")
+                throw IllegalStateException(str(R.string.home_error_no_preload, resolvedMeta.title))
             }
 
             val streamUrl = if (creds.hasAnyDebridAuth) {
@@ -639,7 +640,7 @@ fun HubViewModel.preloadBestToHomeServer(meta: MediaItemMeta) {
                 ).unrestrictedLink.downloadUrl
             } else {
                 ranked.firstNotNullOfOrNull { it.stream.directUrl?.takeIf { url -> url.isNotBlank() } }
-                    ?: throw IllegalStateException("Connect a Debrid service in Settings to resolve streams")
+                    ?: throw IllegalStateException(str(R.string.home_error_debrid_resolve))
             }
 
             val displayTitle = if (resolvedMeta.isTv && targetSeason != null && targetEpisode != null) {
@@ -657,17 +658,17 @@ fun HubViewModel.preloadBestToHomeServer(meta: MediaItemMeta) {
             result.onSuccess { job ->
                 val statusLower = job.status.lowercase()
                 if (statusLower in setOf("ready", "completed", "complete", "done") || job.progress >= 99.0) {
-                    showToast("Ready on Home Server!")
+                    showToast(str(R.string.home_toast_cache_ready))
                 } else {
-                    showToast("Preloading ${meta.title} on Home Server...")
+                    showToast(str(R.string.home_toast_preloading, meta.title))
                 }
             }.onFailure { err ->
-                showToast("Home Server preload failed: ${err.message ?: "unreachable"}")
+                showToast(str(R.string.home_toast_preload_failed, err.message ?: str(R.string.home_unreachable)))
             }
         } catch (ce: CancellationException) {
             throw ce
         } catch (e: Exception) {
-            showToast("Home Server preload failed: ${e.message ?: "unable to resolve stream"}")
+            showToast(str(R.string.home_toast_preload_failed, e.message ?: str(R.string.home_error_resolve)))
         }
     }
 }
@@ -721,19 +722,19 @@ internal fun HubViewModel.translateSubtitlesForActiveSessionImpl(
     onLoaded: (uri: String, label: String, lang: String) -> Unit
 ) {
     if (!keyStore.getCredentials().hasOpenAiKey) {
-        showToast("Add an OpenAI API key in Settings to use AI subtitle translation")
+        showToast(str(R.string.home_toast_key_translate))
         return
     }
     val session = (_currentRoute.value as? HubRoute.Player)?.session ?: return
     translateSubtitlesJob?.cancel()
     translateSubtitlesJob = scope.launch {
         _isTranslatingSubtitles.value = true
-        showToast("Translating subtitles to $targetLang...")
+        showToast(str(R.string.player_translating, targetLang))
         try {
             val langCode = mapLanguageNameToCode(targetLang)
             val translated = withContext(Dispatchers.IO) {
                 val sourceSrt = ensureActiveSrtFile(null, session)
-                    ?: throw IllegalStateException("No source subtitles available to translate")
+                    ?: throw IllegalStateException(str(R.string.home_error_no_source_subs))
                 val outDir = File(appContext.cacheDir, "ai_subtitles").apply { mkdirs() }
                 val outputFile = File(outDir, "${sourceSrt.nameWithoutExtension}_ai_${langCode}.srt")
                 openAiClient.translateSrtFile(sourceSrt, targetLang, outputFile).getOrThrow()
@@ -741,14 +742,14 @@ internal fun HubViewModel.translateSubtitlesForActiveSessionImpl(
             if (translated.exists()) {
                 activePlayerSrtPath = translated.absolutePath
                 onLoaded(Uri.fromFile(translated).toString(), "AI · $targetLang", langCode)
-                showToast("AI $targetLang subtitles loaded")
+                showToast(str(R.string.home_toast_ai_subs_loaded, targetLang))
             } else {
-                showToast("Subtitle translation produced no file")
+                showToast(str(R.string.home_toast_translate_no_file))
             }
         } catch (ce: CancellationException) {
             throw ce
         } catch (e: Exception) {
-            showToast(e.message ?: "AI subtitle translation failed")
+            showToast(e.message ?: str(R.string.home_toast_translate_failed))
         } finally {
             _isTranslatingSubtitles.value = false
         }
@@ -830,8 +831,8 @@ internal fun HubViewModel.autoRescueMissingSubtitlesImpl(
         if (file != null && file.exists()) {
             activePlayerSrtPath = file.absolutePath
             FlightRecorder.subtitle("auto_rescue_ok", "lang=$cleanLang bytes=${file.length()} title=${title.take(36)}")
-            onLoaded(Uri.fromFile(file).toString(), "Auto · ${preferredLang.uppercase()}", preferredLang)
-            showToast("Auto-loaded ${preferredLang.uppercase()} subtitles")
+            onLoaded(Uri.fromFile(file).toString(), str(R.string.player_track_auto, preferredLang.uppercase()), preferredLang)
+            showToast(str(R.string.player_toast_subs_auto_loaded, preferredLang.uppercase()))
         } else {
             FlightRecorder.subtitle("auto_rescue_miss", "lang=$cleanLang title=${title.take(36)}", FlightRecorder.Level.WARN)
         }
@@ -896,16 +897,16 @@ fun HubViewModel.searchOnlineSubtitlesForActiveSession(languageOverride: String?
             }
             if (candidates.isEmpty()) {
                 val toastMsg = if (isAllLanguages) {
-                    "No online subtitles found"
+                    str(R.string.home_toast_no_online_subs)
                 } else {
-                    "No online subtitles found for ${displayLang.uppercase()}"
+                    str(R.string.player_no_online_subs, displayLang.uppercase())
                 }
                 showToast(toastMsg)
             }
         } catch (ce: CancellationException) {
             throw ce
         } catch (e: Exception) {
-            showToast(e.message ?: "Online subtitle search failed")
+            showToast(e.message ?: str(R.string.home_toast_sub_search_failed))
         } finally {
             _isSearchingOnlineSubtitles.value = false
         }
@@ -918,12 +919,12 @@ internal fun HubViewModel.downloadOnlineSubtitleImpl(
 ) {
     val candidate = onlineSubtitleCandidates.firstOrNull { it.id == option.id }
     if (candidate == null) {
-        showToast("Subtitle option expired — search again")
+        showToast(str(R.string.home_toast_sub_expired))
         return
     }
     val session = (_currentRoute.value as? HubRoute.Player)?.session
     scope.launch {
-        showToast("Downloading ${option.language.uppercase()} subtitle...")
+        showToast(str(R.string.home_toast_sub_downloading, option.language.uppercase()))
         val file = withContext(Dispatchers.IO) {
             val baseKey = session?.meta?.imdbId?.takeIf { it.isNotBlank() }
                 ?: session?.meta?.tmdbId?.toString()
@@ -938,9 +939,9 @@ internal fun HubViewModel.downloadOnlineSubtitleImpl(
         if (file != null && file.exists()) {
             activePlayerSrtPath = file.absolutePath
             onLoaded(Uri.fromFile(file).toString(), option.label, option.language)
-            showToast("Subtitle loaded (${option.language.uppercase()})")
+            showToast(str(R.string.home_toast_sub_loaded, option.language.uppercase()))
         } else {
-            showToast("Could not download selected subtitle")
+            showToast(str(R.string.home_toast_sub_download_failed))
         }
     }
 }
@@ -986,14 +987,14 @@ fun HubViewModel.switchPlaybackSource(
     val currentSession = (_currentRoute.value as? HubRoute.Player)?.session ?: return
     val targetRanked = SwitchableMapping.rankedForSwitch(currentSession.rankedCandidates, source)
     if (targetRanked == null) {
-        showToast("Selected source is no longer available")
+        showToast(str(R.string.home_toast_source_gone))
         return
     }
     val deadline = ResolveDeadline()
     resolveJob?.cancel()
     resolveJob = scope.launch {
         showToast(
-            statusToastOverride ?: "Switching to ${source.qualityBadge} ${source.label.take(28)}...",
+            statusToastOverride ?: str(R.string.home_toast_switching, source.qualityBadge, source.label.take(28)),
             if (statusToastOverride != null) 4_000L else 3_200L
         )
         try {
@@ -1041,11 +1042,11 @@ fun HubViewModel.switchPlaybackSource(
                 initialFrameRateOverride = liveHandoff?.frameRateOverride ?: currentSession.initialFrameRateOverride
             )
             navigateTo(HubRoute.Player(updatedSession))
-            showToast("Switched source (${source.qualityBadge})")
+            showToast(str(R.string.home_toast_switched_source, source.qualityBadge))
         } catch (ce: CancellationException) {
             throw ce
         } catch (e: Exception) {
-            showToast(e.message ?: "Could not switch to that source")
+            showToast(e.message ?: str(R.string.home_toast_switch_failed))
         }
     }
 }
@@ -1101,7 +1102,7 @@ internal fun HubViewModel.onSuspectedPlaceholderClipImpl(streamUrl: String, dura
             "title=${currentSession.request.title.take(36)} durSec=${"%.1f".format(durationSec)} attempt=${placeholderAutoSkipCount + 1}/${MAX_PLACEHOLDER_AUTO_SKIPS}",
             FlightRecorder.Level.WARN
         )
-        showToast("That version is still caching — trying next instant version…", 4_000L)
+        showToast(str(R.string.home_toast_still_caching), 4_000L)
         var lastError: Exception? = null
         for (candidate in candidatesToTry) {
             if (decidePlaceholderSkip(placeholderAutoSkipCount, skipElapsedMs(), 1) == SkipDecision.ASK_VIEWER) break
@@ -1153,7 +1154,7 @@ internal fun HubViewModel.onSuspectedPlaceholderClipImpl(streamUrl: String, dura
                     initialFrameRateOverride = liveHandoff?.frameRateOverride ?: currentSession.initialFrameRateOverride
                 )
                 navigateTo(HubRoute.Player(updatedSession))
-                showToast("Switched source (${candidateSwitchable.qualityBadge})")
+                showToast(str(R.string.home_toast_switched_source, candidateSwitchable.qualityBadge))
                 return@launch
             } catch (ce: CancellationException) {
                 throw ce
@@ -1174,7 +1175,7 @@ internal fun HubViewModel.onSuspectedPlaceholderClipImpl(streamUrl: String, dura
 /** The auto-skip is spent (cap, deadline or nothing left to try): hand the choice to the viewer. */
 private fun HubViewModel.askViewerToChooseVersion() {
     GPStartup.mark("placeholder_choice", "skips" to placeholderAutoSkipCount)
-    showToast("No ready version found automatically. Open Versions and pick another one.", 8_000L)
+    showToast(str(R.string.home_toast_no_ready_version), 8_000L)
 }
 
 /**
@@ -1210,7 +1211,7 @@ internal fun HubViewModel.onPlaybackNetworkErrorImpl(
         stillFailing = { failedPlayback() != null }
     ) {
         FlightRecorder.stream("network_retry", "code=$errorCode skip=${plan.skipProvider}", FlightRecorder.Level.WARN)
-        showToast("Connection lost — reconnecting…", 4_000L)
+        showToast(str(R.string.home_toast_reconnecting), 4_000L)
         reconnect(
             playback = playbackGeneration,
             live = ::failedPlayback,
@@ -1429,7 +1430,7 @@ fun HubViewModel.playNextEpisode(currentSession: HubPlaybackSession, exitOnFailu
     if (preResolvedDeferred != null || !preScraped.isNullOrEmpty()) {
         val creds = keyStore.getCredentials()
         if (!creds.hasAnyDebridAuth) {
-            showToast("Connect a Debrid service in Settings to stream")
+            showToast(str(R.string.home_toast_debrid_stream))
             navigateTo(HubRoute.Settings)
             return
         }
@@ -1460,7 +1461,7 @@ fun HubViewModel.playNextEpisode(currentSession: HubPlaybackSession, exitOnFailu
                     return@launch
                 }
                 if (ranked.isNotEmpty()) {
-                    showToast("Loading next episode: S${next.seasonNumber}E${next.episodeNumber}...")
+                    showToast(str(R.string.home_toast_next_episode, next.seasonNumber, next.episodeNumber))
                     resolveAndLaunch(
                         meta = resolvedMeta,
                         candidates = ranked,
@@ -1477,7 +1478,7 @@ fun HubViewModel.playNextEpisode(currentSession: HubPlaybackSession, exitOnFailu
                 throw ce
             } catch (e: Exception) {
                 stagedNextProgress = null // resolution failed: stored progress stays untouched
-                val msg = e.message ?: "Unable to resolve next episode"
+                val msg = e.message ?: str(R.string.home_error_next_episode)
                 val toastDuration = if (
                     (e is RealDebridException && e.isSingleIpError) ||
                     (e is DebridException && e.isSingleIpViolation)
@@ -1657,7 +1658,7 @@ internal suspend fun HubViewModel.resolveAndLaunch(
                             "title=${meta.title.take(36)} candidates=${candidates.size}",
                             FlightRecorder.Level.WARN
                         )
-                        showToast("Playing ready copy from your Debrid Cloud")
+                        showToast(str(R.string.home_toast_cloud_copy))
                     } ?: run {
                         FlightRecorder.error(
                             FlightRecorder.Category.STREAM,

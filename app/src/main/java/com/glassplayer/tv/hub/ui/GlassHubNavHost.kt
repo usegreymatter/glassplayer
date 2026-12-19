@@ -103,7 +103,7 @@ private fun routeSpokenTranscript(
         } else {
             query
         }
-        viewModel.showToast("Searching \"$toastLabel\"")
+        viewModel.showToast(viewModel.appContext.getString(com.glassplayer.tv.R.string.home_toast_searching, toastLabel))
         return
     }
     // Instant local routing for explicit actor/director filmography + timeframe queries
@@ -114,7 +114,7 @@ private fun routeSpokenTranscript(
         viewModel.navigateTo(HubRoute.Search)
         viewModel.submitSearch(clean)
         val toastLabel = listOfNotNull(parsedPerson.personName, parsedPerson.timeframeLabel).joinToString(" · ")
-        viewModel.showToast("Searching \"$toastLabel\"")
+        viewModel.showToast(viewModel.appContext.getString(com.glassplayer.tv.R.string.home_toast_searching, toastLabel))
         return
     }
     if (!viewModel.openAiUsable()) {
@@ -129,7 +129,7 @@ private fun routeSpokenTranscript(
             viewModel.dismissVoice()
             viewModel.navigateTo(HubRoute.Search)
             viewModel.submitSearch(query)
-            viewModel.showToast("Searching \"$query\"")
+            viewModel.showToast(viewModel.appContext.getString(com.glassplayer.tv.R.string.home_toast_searching, query))
             return
         }
     }
@@ -265,7 +265,7 @@ fun GlassHubNavHost(
         pendingVoiceContext = activeMovie to chapters
         val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
             putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
-            putExtra(RecognizerIntent.EXTRA_PROMPT, "Say a movie, show, or command...")
+            putExtra(RecognizerIntent.EXTRA_PROMPT, context.getString(com.glassplayer.tv.R.string.home_voice_prompt))
             putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1)
             putExtra(RecognizerIntent.EXTRA_CALLING_PACKAGE, context.packageName)
         }
@@ -291,7 +291,7 @@ fun GlassHubNavHost(
             } else {
                 pendingVoiceContext = null
                 viewModel.dismissVoice()
-                viewModel.showToast("Voice recognition unavailable on this device")
+                viewModel.showToast(context.getString(com.glassplayer.tv.R.string.home_toast_voice_unavailable))
             }
         }
     }

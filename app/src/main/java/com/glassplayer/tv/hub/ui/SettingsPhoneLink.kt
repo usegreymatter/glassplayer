@@ -16,11 +16,15 @@ import com.glassplayer.tv.R
 @Composable
 internal fun ResetPhoneLinkRow(onReset: () -> Unit) {
     val palette = hubThemePalette(LocalHubThemeMode.current)
+    val leaveResetButton = LocalAfterPhoneReset.current
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
         HubGlassPill(
             label = stringResource(R.string.phone_reset_link),
             icon = Icons.Rounded.Refresh,
-            onClick = onReset,
+            onClick = {
+                leaveResetButton()
+                onReset()
+            },
             modifier = Modifier.reach("phone_reset_link")
         )
         Text(

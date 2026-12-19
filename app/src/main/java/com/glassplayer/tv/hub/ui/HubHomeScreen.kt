@@ -304,8 +304,8 @@ fun HubHomeScreen(
     val isEmptyCatalog = state.trendingMovies.isEmpty() && state.trendingShows.isEmpty()
 
     val profileLabel = when {
-        activeProfile == null -> "Main"
-        activeProfile.isKids -> "${activeProfile.name} · Kids"
+        activeProfile == null -> stringResource(R.string.home_profile_main)
+        activeProfile.isKids -> "${activeProfile.name} · ${stringResource(R.string.profile_kids_badge)}"
         else -> activeProfile.name
     }
 
@@ -403,7 +403,7 @@ fun HubHomeScreen(
                                 modifier = Modifier.size(18.dp)
                             )
                             Text(
-                                text = "Update Available: v${availableUpdate!!.versionName}",
+                                text = stringResource(R.string.home_update_available, availableUpdate!!.versionName),
                                 color = palette.textPrimary,
                                 fontSize = 13.sp,
                                 fontWeight = FontWeight.SemiBold
@@ -424,9 +424,9 @@ fun HubHomeScreen(
                 item(key = "rd_expiry_banner") {
                     val info = rdAccountInfo!!
                     val warningText = if (!info.isPremium || info.daysRemaining <= 0) {
-                        "Real-Debrid Premium expired · Renew your account to keep streaming in 4K."
+                        stringResource(R.string.home_rd_expired)
                     } else {
-                        "Real-Debrid expires in ${info.daysRemaining} day(s) · Renew soon to avoid interruptions."
+                        androidx.compose.ui.res.pluralStringResource(R.plurals.home_rd_expires_days, info.daysRemaining, info.daysRemaining)
                     }
                     Row(
                         modifier = Modifier
@@ -459,7 +459,7 @@ fun HubHomeScreen(
                         }
                         Spacer(modifier = Modifier.width(12.dp))
                         HubGlassPill(
-                            label = "Settings",
+                            label = stringResource(R.string.settings_title),
                             icon = Icons.Rounded.Settings,
                             accentBorder = warnColor.copy(alpha = 0.7f),
                             onClick = onNavigateSettings
@@ -545,13 +545,13 @@ fun HubHomeScreen(
                                 modifier = Modifier.size(20.dp)
                             )
                             Text(
-                                text = "Quality Radar · Now Available!",
+                                text = stringResource(R.string.home_radar_ready_title),
                                 color = palette.textPrimary,
                                 fontSize = 18.sp,
                                 fontWeight = FontWeight.SemiBold
                             )
                             HubBadge(
-                                text = "${readyRadarItems.size} READY",
+                                text = stringResource(R.string.home_radar_ready_badge, readyRadarItems.size),
                                 tint = successColor.copy(alpha = 0.16f),
                                 borderTint = successColor.copy(alpha = 0.45f),
                                 textColor = successColor
@@ -559,7 +559,7 @@ fun HubHomeScreen(
                         }
                         focusedRadarItem?.let { activeRadar ->
                             HubGlassPill(
-                                label = "Clear Radar",
+                                label = stringResource(R.string.home_radar_clear),
                                 icon = Icons.Rounded.Close,
                                 accentBorder = dangerColor.copy(alpha = 0.45f),
                                 onClick = { onRemoveRadarItem(activeRadar.tmdbId, activeRadar.mediaType) }
@@ -624,9 +624,9 @@ fun HubHomeScreen(
                             }
                             val sub = remember(entry.season, entry.episode, entry.progressPercent) {
                                 if (entry.season != null && entry.episode != null) {
-                                    "S${entry.season}E${entry.episode} · ${entry.progressPercent.toInt()}%"
+                                    context.getString(R.string.home_cw_episode_progress, entry.season, entry.episode, entry.progressPercent.toInt())
                                 } else {
-                                    "${entry.progressPercent.toInt()}% watched"
+                                    context.getString(R.string.home_cw_percent_watched, entry.progressPercent.toInt())
                                 }
                             }
                             val newEpBadge = if (entry.mediaType.equals("tv", true)) {
@@ -646,7 +646,7 @@ fun HubHomeScreen(
                                 title = entry.title,
                                 subtitle = sub,
                                 posterUrl = cardArtworkUrl,
-                                badge = newEpBadge ?: if (entry.mediaType.equals("tv", true)) "TV" else null,
+                                badge = newEpBadge ?: if (entry.mediaType.equals("tv", true)) stringResource(R.string.home_badge_tv) else null,
                                 badgeTint = if (newEpBadge != null) Color(0xE61F2A12) else Color(0xCC0D1017),
                                 badgeBorderTint = if (newEpBadge != null) HubTokens.AccentWarn.copy(alpha = 0.9f) else Color(0x66FFFFFF),
                                 badgeTextColor = if (newEpBadge != null) HubTokens.AccentWarn else Color.White,
@@ -695,9 +695,9 @@ fun HubHomeScreen(
                     RailSectionHeader(
                         title = stringResource(R.string.home_row_my_list),
                         trailing = if (!hasUsedLongPress) {
-                            "${filteredWatchlist.size} saved · Hold OK to remove"
+                            stringResource(R.string.home_list_saved_hint, filteredWatchlist.size)
                         } else {
-                            "${filteredWatchlist.size} saved"
+                            stringResource(R.string.home_list_saved, filteredWatchlist.size)
                         }
                     )
                     LazyRow(
@@ -725,7 +725,7 @@ fun HubHomeScreen(
                                 title = item.title,
                                 subtitle = item.year.orEmpty(),
                                 posterUrl = item.posterUrl("w500"),
-                                badge = newEpBadge ?: if (item.mediaType.equals("tv", true)) "TV" else null,
+                                badge = newEpBadge ?: if (item.mediaType.equals("tv", true)) stringResource(R.string.home_badge_tv) else null,
                                 badgeTint = if (newEpBadge != null) Color(0xE61F2A12) else Color(0xCC0D1017),
                                 badgeBorderTint = if (newEpBadge != null) HubTokens.AccentWarn.copy(alpha = 0.9f) else Color(0x66FFFFFF),
                                 badgeTextColor = if (newEpBadge != null) HubTokens.AccentWarn else Color.White,
@@ -751,11 +751,11 @@ fun HubHomeScreen(
             if (filteredTasteDna.isNotEmpty()) {
                 item(key = "taste_dna_rail") {
                     val dnaHeading = tasteDnaTitle?.takeIf { it.isNotBlank() }?.let {
-                        "For You Tonight · $it"
-                    } ?: "For You Tonight"
+                        stringResource(R.string.home_dna_heading_named, it)
+                    } ?: stringResource(R.string.home_dna_heading)
                     RailSectionHeader(
                         title = dnaHeading,
-                        trailing = "Taste DNA"
+                        trailing = stringResource(R.string.home_dna_tag)
                     )
                     MediaPosterRail(
                         items = filteredTasteDna,
@@ -831,7 +831,7 @@ fun HubHomeScreen(
                         horizontalArrangement = Arrangement.spacedBy(4.dp)
                     ) {
                         HubGlassPill(
-                            label = "Home",
+                            label = stringResource(R.string.home_nav_home),
                             selected = state.providerMediaType == "all",
                             borderless = true,
                             horizontalPadding = 14.dp,
@@ -856,14 +856,14 @@ fun HubHomeScreen(
                             }
                         )
                         HubGlassPill(
-                            label = "Library",
+                            label = stringResource(R.string.home_top_library),
                             borderless = true,
                             horizontalPadding = 14.dp,
                             verticalPadding = 7.dp,
                             onClick = onOpenLibrary, modifier = Modifier.reach("library")
                         )
                         HubGlassPill(
-                            label = "Search",
+                            label = stringResource(R.string.home_top_search),
                             icon = Icons.Rounded.Search,
                             borderless = true,
                             horizontalPadding = 12.dp,
@@ -871,7 +871,7 @@ fun HubHomeScreen(
                             onClick = onNavigateSearch, modifier = Modifier.reach("search")
                         )
                         HubGlassPill(
-                            label = "Mic",
+                            label = stringResource(R.string.home_nav_mic),
                             icon = Icons.Rounded.Mic,
                             borderless = true,
                             horizontalPadding = 12.dp,
@@ -879,7 +879,7 @@ fun HubHomeScreen(
                             onClick = onVoiceClick, modifier = Modifier.reach("voice")
                         )
                         HubGlassPill(
-                            label = "Settings",
+                            label = stringResource(R.string.settings_title),
                             icon = Icons.Rounded.Settings,
                             borderless = true,
                             horizontalPadding = 12.dp,
@@ -1084,7 +1084,7 @@ private fun SurprisePickModal(
                         .padding(16.dp)
                 ) {
                     HubBadge(
-                        text = "SURPRISE PICK",
+                        text = stringResource(R.string.home_surprise_badge),
                         tint = if (palette.isLight) Color(0xE6FFFBEB) else Color(0xD91F2414),
                         borderTint = warnColor.copy(alpha = 0.8f),
                         textColor = warnColor
@@ -1118,7 +1118,7 @@ private fun SurprisePickModal(
                             textColor = warnColor
                         )
                     }
-                    HubBadge(text = if (pick.isTv) "TV SERIES" else "MOVIE")
+                    HubBadge(text = stringResource(if (pick.isTv) R.string.home_type_series else R.string.home_type_movie).uppercase())
                     pick.genres.take(2).forEach { g -> HubBadge(text = g) }
                 }
 
@@ -1139,7 +1139,7 @@ private fun SurprisePickModal(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     HubGlassPill(
-                        label = "Play Now",
+                        label = stringResource(R.string.player_play_now),
                         icon = Icons.Rounded.PlayArrow,
                         selected = true,
                         accentBorder = palette.focusFill.copy(alpha = 0.85f),
@@ -1147,17 +1147,17 @@ private fun SurprisePickModal(
                         modifier = Modifier.focusRequester(playNowFocus)
                     )
                     HubGlassPill(
-                        label = "Next Pick",
+                        label = stringResource(R.string.home_surprise_next),
                         icon = Icons.Rounded.Shuffle,
                         onClick = onNextPick
                     )
                     HubGlassPill(
-                        label = "Details",
+                        label = stringResource(R.string.home_details),
                         icon = Icons.Rounded.Info,
                         onClick = onDetails
                     )
                     HubGlassPill(
-                        label = "Close",
+                        label = stringResource(R.string.sheet_close),
                         icon = Icons.Rounded.Close,
                         onClick = onClose
                     )
@@ -1203,13 +1203,13 @@ private fun HomeLeftIconRail(
                 .fillMaxHeight()
                 .background(
                     if (railExpanded) {
-                        Brush.horizontalGradient(
+                        startToEndGradient(androidx.compose.ui.platform.LocalLayoutDirection.current,
                             0f to canvasColor.copy(alpha = 0.96f),
                             0.68f to canvasColor.copy(alpha = 0.88f),
                             1f to Color.Transparent
                         )
                     } else {
-                        Brush.horizontalGradient(
+                        startToEndGradient(androidx.compose.ui.platform.LocalLayoutDirection.current,
                             0f to canvasColor.copy(alpha = 0.88f),
                             0.52f to canvasColor.copy(alpha = 0.64f),
                             0.80f to canvasColor.copy(alpha = 0.24f),
@@ -1228,21 +1228,21 @@ private fun HomeLeftIconRail(
         ) {
             HomeRailNavItem(
                 icon = Icons.Rounded.Search,
-                label = "Search",
+                label = stringResource(R.string.home_top_search),
                 selected = false,
                 expanded = railExpanded,
                 onClick = onSearch, modifier = Modifier.reach("search")
             )
             HomeRailNavItem(
                 icon = Icons.Rounded.Mic,
-                label = "Voice",
+                label = stringResource(R.string.home_top_voice),
                 selected = false,
                 expanded = railExpanded,
                 onClick = onVoice, modifier = Modifier.reach("voice")
             )
             HomeRailNavItem(
                 icon = Icons.Rounded.Home,
-                label = "Home",
+                label = stringResource(R.string.home_nav_home),
                 selected = activeMediaType == "all",
                 expanded = railExpanded,
                 onClick = onHome,
@@ -1250,21 +1250,21 @@ private fun HomeLeftIconRail(
             )
             HomeRailNavItem(
                 icon = Icons.Rounded.Movie,
-                label = "Movies",
+                label = stringResource(R.string.home_nav_movies),
                 selected = activeMediaType == "movie",
                 expanded = railExpanded,
                 onClick = onMovies
             )
             HomeRailNavItem(
                 icon = Icons.Rounded.Tv,
-                label = "TV Shows",
+                label = stringResource(R.string.home_nav_tv_shows),
                 selected = activeMediaType == "tv",
                 expanded = railExpanded,
                 onClick = onTv
             )
             HomeRailNavItem(
                 icon = Icons.Rounded.VideoLibrary,
-                label = "Library",
+                label = stringResource(R.string.home_top_library),
                 selected = false,
                 expanded = railExpanded,
                 onClick = onLibrary, modifier = Modifier.reach("library")
@@ -1274,7 +1274,7 @@ private fun HomeLeftIconRail(
 
             HomeRailNavItem(
                 icon = Icons.Rounded.Settings,
-                label = "Settings",
+                label = stringResource(R.string.settings_title),
                 selected = false,
                 expanded = railExpanded,
                 onClick = onSettings, modifier = Modifier.reach("settings")
@@ -1409,14 +1409,14 @@ private fun BoxScope.HeroBackdropLayer(
         }
     }
     if (hero != null && heroBackdropUrl != null) {
-        // Left-to-right 5-stop cubic vignette anchored to palette.canvas for title legibility
+        // Start-to-end 5-stop cubic vignette anchored to palette.canvas for title legibility
         Box(
             modifier = Modifier
                 .fillMaxWidth()
                 .fillMaxHeight(0.64f)
                 .align(Alignment.TopCenter)
                 .background(
-                    Brush.horizontalGradient(
+                    startToEndGradient(androidx.compose.ui.platform.LocalLayoutDirection.current,
                         0.0f to canvasColor.copy(alpha = 1.0f),
                         0.22f to canvasColor.copy(alpha = 0.76f),
                         0.48f to canvasColor.copy(alpha = 0.38f),
@@ -1511,17 +1511,17 @@ private fun HeroSpotlightSection(
     meta: MediaItemMeta
 ) {
     val palette = hubThemePalette(LocalHubThemeMode.current)
-    val metaLine = remember(meta.year, meta.rating, meta.isTv, meta.runtimeMin, meta.genres) {
+    val typeTag = stringResource(if (meta.isTv) R.string.home_type_series else R.string.home_type_movie)
+    val rt = runtimeLabel(meta.runtimeMin)
+    val metaLine = remember(meta.year, meta.rating, typeTag, rt, meta.genres) {
         buildList {
             meta.year?.let { add(it.toString()) }
             if (meta.rating > 0.1) add(String.format(Locale.US, "★ %.1f", meta.rating))
-            add(if (meta.isTv) "TV Series" else "Movie")
-            val rt = formatRuntimeMinutes(meta.runtimeMin)
-            if (rt.isNotBlank()) add(rt)
+            add(typeTag)
+            rt?.let { add(it) }
             meta.genres.take(2).takeIf { it.isNotEmpty() }?.let { add(it.joinToString(", ")) }
         }.joinToString("  ·  ")
     }
-
     Column(
         modifier = Modifier
             .fillMaxWidth()
@@ -1609,7 +1609,7 @@ private fun SetupOnboardingCard(
                 )
             }
             HubBadge(
-                text = "$completedCount/1 complete",
+                text = stringResource(R.string.home_setup_progress, completedCount),
                 tint = badgeAccent.copy(alpha = 0.16f),
                 borderTint = badgeAccent.copy(alpha = 0.45f),
                 textColor = badgeAccent
@@ -1642,7 +1642,7 @@ private fun SetupOnboardingCard(
         )
 
         Text(
-            text = "GlassPlayer is a clean media player and does not host or provide content. Users are solely responsible for the cloud accounts and third-party addons they connect.",
+            text = stringResource(R.string.home_legal_disclaimer),
             color = palette.textMuted,
             fontSize = 11.sp,
             lineHeight = scaledLineHeight(11, 16),
@@ -1691,7 +1691,7 @@ private fun SetupStepRow(
             if (completed) {
                 Icon(
                     imageVector = Icons.Rounded.Check,
-                    contentDescription = "Done",
+                    contentDescription = stringResource(R.string.phone_done),
                     tint = successColor,
                     modifier = Modifier.size(16.dp)
                 )
@@ -1803,7 +1803,7 @@ private fun MediaPosterRail(
                 title = item.title,
                 subtitle = sub,
                 posterUrl = item.posterUrl("w500"),
-                badge = if (item.isTv) "TV" else null,
+                badge = if (item.isTv) stringResource(R.string.home_badge_tv) else null,
                 onClick = { onItemClick(item) },
                 onLongClick = onItemLongClick?.let { cb -> { cb(item) } },
                 onFocused = {
@@ -1854,9 +1854,9 @@ private fun HomeUpdateBannerActions(
         val isDownloading = progress != null
         HubGlassPill(
             label = if (isDownloading) {
-                "Downloading ${progress}%"
+                stringResource(R.string.home_update_downloading, progress ?: 0)
             } else {
-                "Update Now"
+                stringResource(R.string.home_update_now)
             },
             icon = Icons.Rounded.Download,
             accentBorder = successColor.copy(alpha = 0.7f),
@@ -1868,7 +1868,7 @@ private fun HomeUpdateBannerActions(
         )
         if (!isDownloading) {
             HubGlassPill(
-                label = "Dismiss",
+                label = stringResource(R.string.home_update_dismiss),
                 icon = Icons.Rounded.Close,
                 onClick = onDismissUpdateBanner
             )

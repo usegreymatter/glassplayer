@@ -61,9 +61,14 @@ class WiringGuardTest {
         // Gear/Update keep the plain Settings route; only the Finish-setup pill and card use the QR route.
         assertTrue(nav.contains("onNavigateSettings = { viewModel.navigateTo(HubRoute.Settings) }"))
         val stage = read("$uiDir/SpatialCinemaStageHome.kt")
-        val pill = stage.indexOf("label = \"Finish TV Setup\"")
-        assertTrue(pill >= 0)
-        assertTrue(stage.substring(pill, pill + 300).contains("onClick = onFinishSetup"))
+        assertTrue(
+            read("res/values/strings_d6_home.xml").contains("<string name=\"home_finish_setup\">Finish TV Setup</string>")
+        )
+        val pill = stage.indexOf("label = stringResource(R.string.home_finish_setup)")
+        assertTrue("Finish TV Setup pill not found", pill >= 0)
+        // Bounded by the pill's own call, so a neighbouring control can never satisfy the check.
+        val call = stage.substring(stage.lastIndexOf("HubGlassPill(", pill), stage.indexOf("\n                )", pill))
+        assertTrue(call, call.contains("onClick = onFinishSetup"))
         assertTrue(read("$uiDir/HubHomeScreen.kt").contains("onOpenSettings = onFinishSetup"))
     }
 

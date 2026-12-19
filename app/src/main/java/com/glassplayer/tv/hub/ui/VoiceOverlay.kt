@@ -29,12 +29,14 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.key.*
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil3.compose.AsyncImage
+import com.glassplayer.tv.R
 import com.glassplayer.tv.hub.voice.SceneCandidate
 import com.glassplayer.tv.hub.voice.SceneSource
 import com.glassplayer.tv.hub.voice.VoiceMediaCandidate
@@ -133,7 +135,7 @@ fun VoiceOverlay(
                     MessageActionBar(
                         icon = Icons.Rounded.Mic,
                         title = voiceState.message,
-                        primaryLabel = "Try Again",
+                        primaryLabel = stringResource(R.string.home_voice_try_again),
                         onPrimary = onRetryVoice,
                         onDismiss = onDismiss,
                         modifier = Modifier.align(Alignment.BottomCenter)
@@ -144,7 +146,7 @@ fun VoiceOverlay(
                     MessageActionBar(
                         icon = Icons.Rounded.ErrorOutline,
                         title = voiceState.message,
-                        primaryLabel = "Retry Voice",
+                        primaryLabel = stringResource(R.string.home_voice_retry),
                         onPrimary = onRetryVoice,
                         onDismiss = onDismiss,
                         modifier = Modifier.align(Alignment.BottomCenter)
@@ -178,11 +180,10 @@ private fun ListeningBar(
     ) {
         Icon(
             imageVector = Icons.Rounded.Mic,
-            contentDescription = "Listening",
+            contentDescription = stringResource(R.string.home_voice_listening_cd),
             tint = Color.White,
             modifier = Modifier.size(24.dp)
         )
-
         // PowerVR-safe amplitude bars
         Row(
             horizontalArrangement = Arrangement.spacedBy(5.dp),
@@ -202,30 +203,29 @@ private fun ListeningBar(
                 )
             }
         }
-
         Column {
             Text(
-                text = "Listening...",
+                text = stringResource(R.string.home_voice_listening),
                 color = Color.White,
                 fontSize = 16.sp,
                 fontWeight = FontWeight.SemiBold
             )
             Text(
-                text = "Say a title, \"movies like Interstellar\", or \"skip to the docking scene\"",
+                text = stringResource(R.string.home_voice_listening_hint),
                 color = HubTokens.TextSecondary,
                 fontSize = 12.sp
             )
         }
 
         HubGlassPill(
-            label = "Done",
+            label = stringResource(R.string.phone_done),
             icon = Icons.Rounded.Stop,
             selected = true,
             onClick = onStop,
             modifier = Modifier.focusRequester(stopFocus)
         )
         HubGlassPill(
-            label = "Cancel",
+            label = stringResource(R.string.profile_cancel),
             onClick = onCancel
         )
     }
@@ -255,7 +255,7 @@ private fun ProcessingBar(
             modifier = Modifier.size(20.dp)
         )
         Text(
-            text = if (!transcript.isNullOrBlank()) "\"$transcript\"" else "Thinking...",
+            text = if (!transcript.isNullOrBlank()) "\"$transcript\"" else stringResource(R.string.home_voice_thinking),
             color = Color.White,
             fontSize = 15.sp,
             fontWeight = FontWeight.Medium,
@@ -263,7 +263,7 @@ private fun ProcessingBar(
             overflow = TextOverflow.Ellipsis
         )
         HubGlassPill(
-            label = "Cancel",
+            label = stringResource(R.string.profile_cancel),
             onClick = onCancel,
             modifier = Modifier.focusRequester(cancelFocus)
         )
@@ -306,19 +306,19 @@ private fun DisambiguationStrip(
                     overflow = TextOverflow.Ellipsis
                 )
                 Text(
-                    text = "Select with OK, or tap Refine to say \"the animated one\" / \"the 2016 one\"",
+                    text = stringResource(R.string.home_voice_select_hint),
                     color = HubTokens.TextSecondary,
                     fontSize = 12.sp
                 )
             }
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 HubGlassPill(
-                    label = "Refine by Voice",
+                    label = stringResource(R.string.home_voice_refine),
                     icon = Icons.Rounded.Mic,
                     onClick = onVoiceRefine
                 )
                 HubGlassPill(
-                label = "Close",
+                label = stringResource(R.string.sheet_close),
                 onClick = onDismiss,
                 modifier = if (candidates.isEmpty()) Modifier.focusRequester(firstFocus) else Modifier
             )
@@ -402,7 +402,7 @@ private fun DisambiguationCard(
                 candidate.year?.let { HubBadge(text = it.toString()) }
                 if (candidate.isAnimated) {
                     HubBadge(
-                        text = "ANIMATED",
+                        text = stringResource(R.string.home_voice_animated),
                         tint = Color(0x337CE8A8),
                         textColor = HubTokens.AccentSuccess
                     )
@@ -448,19 +448,19 @@ private fun SceneMatchesBar(
         ) {
             Column {
                 Text(
-                    text = "Scene Matches · \"$sceneQuery\"",
+                    text = stringResource(R.string.home_voice_scene_matches, sceneQuery),
                     color = Color.White,
                     fontSize = 17.sp,
                     fontWeight = FontWeight.SemiBold
                 )
                 Text(
-                    text = "Pick a timestamp to jump immediately (includes 5s pre-roll)",
+                    text = stringResource(R.string.home_voice_scene_hint),
                     color = HubTokens.TextSecondary,
                     fontSize = 12.sp
                 )
             }
             HubGlassPill(
-                label = "Close",
+                label = stringResource(R.string.sheet_close),
                 onClick = onDismiss,
                 modifier = if (candidates.isEmpty()) Modifier.focusRequester(firstFocus) else Modifier
             )
@@ -468,7 +468,7 @@ private fun SceneMatchesBar(
 
         if (candidates.isEmpty()) {
             Text(
-                text = "No matching scenes found for \"$sceneQuery\".",
+                text = stringResource(R.string.home_voice_no_scenes, sceneQuery),
                 color = HubTokens.TextMuted,
                 fontSize = 14.sp
             )
@@ -499,9 +499,9 @@ private fun SceneMatchPillCard(
 ) {
     var focused by remember { mutableStateOf(false) }
     val sourceLabel = when (candidate.source) {
-        SceneSource.CHAPTER -> "CHAPTER"
-        SceneSource.SUBTITLE -> "SUBTITLE"
-        SceneSource.ESTIMATE -> "ESTIMATE"
+        SceneSource.CHAPTER -> stringResource(R.string.home_voice_source_chapter)
+        SceneSource.SUBTITLE -> stringResource(R.string.home_voice_source_subtitle)
+        SceneSource.ESTIMATE -> stringResource(R.string.home_voice_source_estimate)
     }
     val pct = (candidate.confidence * 100.0).roundToInt().coerceIn(0, 100)
 
@@ -584,7 +584,7 @@ private fun MessageActionBar(
             onClick = onPrimary,
             modifier = Modifier.focusRequester(focus)
         )
-        HubGlassPill(label = "Close", onClick = onDismiss)
+        HubGlassPill(label = stringResource(R.string.sheet_close), onClick = onDismiss)
     }
 }
 
@@ -598,9 +598,9 @@ private fun VoiceRecapCard(
     LaunchedEffect(recap) { com.glassplayer.tv.hub.focus.SafeFocus.requestWhenAttached(closeFocus) }
 
     val epLabel = if (recap.season != null && recap.episode != null) {
-        "Before S${recap.season}E${recap.episode} · Spoiler-Free"
+        stringResource(R.string.home_voice_before_episode, recap.season, recap.episode)
     } else {
-        "Spoiler-Free Catch-Up"
+        stringResource(R.string.home_voice_catch_up)
     }
 
     Column(
@@ -645,7 +645,7 @@ private fun VoiceRecapCard(
                 }
             }
             HubGlassPill(
-                label = "Close",
+                label = stringResource(R.string.sheet_close),
                 selected = true,
                 onClick = onDismiss,
                 modifier = Modifier.focusRequester(closeFocus)
@@ -724,7 +724,7 @@ private fun ZeroSpoilerAnswerCard(
                             overflow = TextOverflow.Ellipsis
                         )
                         HubBadge(
-                            text = "Zero-Spoiler Answer (up to ${answer.cutoffLabel})",
+                            text = stringResource(R.string.home_voice_zero_spoiler, answer.cutoffLabel),
                             tint = Color(0x337CE8A8),
                             textColor = HubTokens.AccentSuccess
                         )
@@ -740,7 +740,7 @@ private fun ZeroSpoilerAnswerCard(
             }
             Spacer(modifier = Modifier.width(12.dp))
             HubGlassPill(
-                label = "Done",
+                label = stringResource(R.string.phone_done),
                 selected = true,
                 onClick = onDismiss,
                 modifier = Modifier.focusRequester(doneFocus)

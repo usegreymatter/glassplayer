@@ -1,0 +1,385 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Navigation and browse -->
+    <string name="home_nav_all">الكل</string>
+    <string name="home_nav_home">الرئيسية</string>
+    <string name="home_nav_mic">صوت</string>
+    <string name="home_nav_movies">أفلام</string>
+    <string name="home_nav_tv_shows">مسلسلات</string>
+    <string name="home_label_shows">مسلسلات</string>
+    <string name="home_top_picks">أفضل الاختيارات</string>
+    <string name="home_profile_main">الرئيسي</string>
+    <string name="home_browse_genres">التصنيفات</string>
+    <string name="home_browse_services">الخدمات</string>
+    <string name="home_browse_vibes">الأجواء</string>
+    <string name="home_genre_documentary">وثائقي</string>
+    <string name="home_vibe_hidden_gems">جواهر خفية</string>
+    <string name="home_vibe_quick_watch">أقل من 95 دقيقة</string>
+    <string name="home_vibe_critics">تقييم \u20668.0+\u2069</string>
+    <string name="home_vibe_mind_bending">يحيّر العقل</string>
+    <string name="home_vibe_feel_good">يرفع المعنويات</string>
+    <string name="home_vibe_edge_of_seat">تشويق على أعصابك</string>
+
+    <!-- Badges -->
+    <string name="home_badge_tv">مسلسل</string>
+    <string name="home_badge_movie">فيلم</string>
+    <string name="home_badge_in_cloud">✓ في السحابة</string>
+    <string name="home_badge_new_episode">جديد م%1$d ح%2$d</string>
+
+    <!-- Home screen -->
+    <string name="home_loading">جارٍ التحميل…</string>
+    <string name="home_press_ok_details">اضغط موافق للتفاصيل</string>
+    <string name="home_ok_for_details">موافق للتفاصيل</string>
+    <string name="home_offline_cached">دون اتصال · نعرض القائمة المحفوظة</string>
+    <string name="home_more_like_title">أعمال مشابهة لـ \u2068%1$s\u2069</string>
+    <string name="home_provider_title">%1$s · %2$s</string>
+    <string name="home_provider_picks">مختارات \u2068%1$s\u2069</string>
+    <string name="home_region_press_ok">المنطقة \u2066%1$s\u2069 · اضغط موافق للتفاصيل</string>
+    <string name="home_similar_to">مشابه لـ \u2068%1$s\u2069</string>
+    <string name="home_known_for">معروف بـ \u2068%1$s\u2069</string>
+    <string name="home_filmography">الأعمال</string>
+    <plurals name="home_title_count">
+        <item quantity="zero">%1$d عنوان</item>
+        <item quantity="one">%1$d عنوان</item>
+        <item quantity="two">%1$d عنوان</item>
+        <item quantity="few">%1$d عناوين</item>
+        <item quantity="many">%1$d عنوانًا</item>
+        <item quantity="other">%1$d عنوان</item>
+    </plurals>
+    <string name="home_list_saved">المحفوظ: %1$d</string>
+    <string name="home_list_saved_hint">المحفوظ: %1$d · اضغط مطوّلًا على موافق للإزالة</string>
+    <string name="home_dna_heading">لك الليلة</string>
+    <string name="home_dna_heading_named">لك الليلة · \u2068%1$s\u2069</string>
+    <string name="home_dna_tag">بصمة ذوقك</string>
+    <string name="home_radar_ready_title">رادار الجودة · متوفر الآن!</string>
+    <string name="home_radar_ready_badge">الجاهز: %1$d</string>
+    <string name="home_radar_clear">إزالة من الرادار</string>
+    <string name="home_surprise_badge">اختيار مفاجئ</string>
+    <string name="home_surprise_next">اختيار آخر</string>
+    <string name="home_details">التفاصيل</string>
+    <string name="home_setup_progress">اكتمل \u2066%1$d/1\u2069</string>
+    <string name="home_finish_setup">أكمل إعداد التلفزيون</string>
+    <string name="home_legal_disclaimer">\u2066GlassPlayer\u2069 مشغّل وسائط فقط، ولا يستضيف أي محتوى ولا يوفّره. المستخدم وحده مسؤول عن الحسابات السحابية والإضافات الخارجية التي يربطها.</string>
+    <string name="home_screensaver_open">اضغط موافق للفتح</string>
+
+    <!-- Updates -->
+    <string name="home_update_available">يتوفر تحديث: \u2066v%1$s\u2069</string>
+    <string name="home_update_downloading">جارٍ التنزيل \u2066%1$d%%\u2069</string>
+    <string name="home_update_updating">جارٍ التحديث \u2066%1$d%%\u2069</string>
+    <string name="home_update_pill">تحديث \u2066v%1$s\u2069</string>
+    <string name="home_update_now">حدّث الآن</string>
+    <string name="home_update_dismiss">لاحقًا</string>
+
+    <!-- Library, quick menu and grid -->
+    <string name="home_sort_label">الترتيب: %1$s</string>
+    <string name="home_sort_recent">الأحدث</string>
+    <string name="home_sort_rating">التقييم</string>
+    <string name="home_sort_year">السنة</string>
+    <string name="home_sort_title">أبجديًا</string>
+    <string name="home_hide_watched">إخفاء المشاهَد</string>
+    <string name="home_chip_continue_watching">متابعة المشاهدة</string>
+    <string name="home_library_all_watched">كل ما هنا تمت مشاهدته. ألغِ «إخفاء المشاهَد» لعرضه.</string>
+    <string name="home_library_no_cw_movies">لا توجد أفلام في متابعة المشاهدة حاليًا.</string>
+    <string name="home_library_no_cw_shows">لا توجد مسلسلات في متابعة المشاهدة حاليًا.</string>
+    <string name="home_library_no_cw">لا يوجد شيء في متابعة المشاهدة حاليًا.</string>
+    <string name="home_library_empty">مكتبتك فارغة. أضف أي عمل إلى المكتبة، أو اضغط مطوّلًا على موافق فوق ملصقه لحفظه هنا.</string>
+    <string name="home_library_no_movies">لا توجد أفلام في مكتبتك بعد.</string>
+    <string name="home_library_no_shows">لا توجد مسلسلات في مكتبتك بعد.</string>
+    <string name="home_menu_open_details">فتح التفاصيل</string>
+    <string name="home_menu_more_like_this">أعمال مشابهة</string>
+    <string name="home_menu_add_library">أضف إلى المكتبة</string>
+    <string name="home_menu_remove_library">إزالة من المكتبة</string>
+    <string name="home_menu_remove_cw">إزالة من متابعة المشاهدة</string>
+    <string name="home_menu_mark_watched">تحديد كمشاهَد</string>
+    <string name="home_grid_empty">لا توجد نتائج مطابقة. جرّب طلبًا صوتيًا آخر أو تصفية مختلفة.</string>
+    <string name="home_grid_refine">تحسين</string>
+    <string name="home_grid_refine_cd">تحسين النتائج بالصوت</string>
+
+    <!-- Search -->
+    <string name="home_search_placeholder">ابحث عن أفلام أو مسلسلات أو ممثلين…</string>
+    <string name="home_search_placeholder_short">ابحث عن أفلام ومسلسلات…</string>
+    <string name="home_search_clear_cd">مسح البحث</string>
+    <string name="home_search_voice_cd">بحث صوتي</string>
+    <string name="home_search_speak">تحدّث</string>
+    <string name="home_search_trending">الرائج</string>
+    <string name="home_search_trending_movies">أفلام رائجة</string>
+    <string name="home_search_trending_tv">مسلسلات رائجة</string>
+    <!-- Must start with %1$s: the selected genre/service chip is matched by the heading prefix. -->
+    <string name="home_search_heading_movies">%1$s · أفلام</string>
+    <string name="home_search_heading_tv">%1$s · مسلسلات</string>
+    <string name="home_search_results">عدد النتائج %1$d لـ \"\u2068%2$s\u2069\"</string>
+    <string name="home_search_results_movies">عدد النتائج %1$d لـ \"\u2068%2$s\u2069\" (أفلام)</string>
+    <string name="home_search_results_tv">عدد النتائج %1$d لـ \"\u2068%2$s\u2069\" (مسلسلات)</string>
+    <string name="home_search_no_results_movies">لا توجد أفلام تطابق \"\u2068%1$s\u2069\".</string>
+    <string name="home_search_no_results_tv">لا توجد مسلسلات تطابق \"\u2068%1$s\u2069\".</string>
+    <string name="home_search_no_results_all">لا توجد أفلام أو مسلسلات تطابق \"\u2068%1$s\u2069\".</string>
+    <string name="home_search_show_all_types">عرض كل الأنواع</string>
+    <string name="home_search_loading_more">جارٍ تحميل المزيد…</string>
+    <string name="home_search_prompt">اكتب اسم العمل أعلاه، أو تصفّح حسب التصنيف أو الخدمة أو الأجواء.</string>
+    <string name="home_trending_add_key">الرائج: %1$s · أضف مفتاح \u2066TMDB\u2069 في الإعدادات لعرض \u2068%2$s\u2069</string>
+
+    <!-- Voice -->
+    <string name="home_voice_prompt">قل اسم فيلم أو مسلسل أو أمرًا…</string>
+    <string name="home_voice_listening">أستمع إليك…</string>
+    <string name="home_voice_listening_cd">جارٍ الاستماع</string>
+    <string name="home_voice_listening_hint">قل اسم عمل، أو \"\u2066movies like Interstellar\u2069\"، أو \"\u2066skip to the docking scene\u2069\"</string>
+    <string name="home_voice_thinking">لحظة…</string>
+    <string name="home_voice_try_again">حاول مجددًا</string>
+    <string name="home_voice_retry">إعادة المحاولة بالصوت</string>
+    <string name="home_voice_select_hint">اختر بزر موافق، أو اضغط «تحسين» وقل \"\u2066the animated one\u2069\" أو \"\u2066the 2016 one\u2069\"</string>
+    <string name="home_voice_refine">تحسين بالصوت</string>
+    <string name="home_voice_animated">رسوم متحركة</string>
+    <string name="home_voice_scene_matches">المشاهد المطابقة · \"\u2068%1$s\u2069\"</string>
+    <string name="home_voice_scene_hint">اختر التوقيت للانتقال فورًا (يبدأ قبله بـ 5 ثوانٍ)</string>
+    <string name="home_voice_no_scenes">لم نجد مشاهد تطابق \"\u2068%1$s\u2069\".</string>
+    <string name="home_voice_source_chapter">فصل</string>
+    <string name="home_voice_source_subtitle">ترجمة</string>
+    <string name="home_voice_source_estimate">تقدير</string>
+    <string name="home_voice_before_episode">قبل م%1$d ح%2$d · دون حرق</string>
+    <string name="home_voice_catch_up">تذكير بالأحداث دون حرق</string>
+    <string name="home_voice_zero_spoiler">إجابة دون حرق (حتى \u2066%1$s\u2069)</string>
+    <string name="home_scene_start">بداية الفيلم</string>
+    <string name="home_scene_halfway">منتصف الفيلم (\u2066%1$s\u2069)</string>
+    <string name="home_scene_jump_to">الانتقال إلى \u2066%1$s\u2069</string>
+    <string name="home_in_rd_cloud">في سحابة \u2066RD\u2069: %1$d</string>
+    <string name="home_none_in_rd_cloud">لا شيء في سحابة \u2066RD\u2069 (نعرض الكل)</string>
+    <string name="home_filter_under_min">أقل من %1$d د</string>
+    <string name="home_press_ok_smart_play">اضغط موافق للتشغيل الذكي الفوري</string>
+    <string name="home_follow_up_hint">اطلب تصفية إضافية · اضغط موافق للتشغيل الذكي</string>
+    <string name="home_speech_nothing_heard">لم نسمع شيئًا — اضغط زر الصوت وتحدّث في الريموت.</string>
+    <string name="home_speech_permission">اسمح باستخدام الميكروفون من الإعدادات لاستخدام الأوامر الصوتية.</string>
+    <string name="home_speech_error">تعذّر على الميكروفون الاستماع (رمز %1$d) — حاول مجددًا.</string>
+    <string name="home_speech_not_caught">لم نفهم ما قلت — حاول مرة أخرى.</string>
+
+    <!-- Real-Debrid account and cloud -->
+    <string name="home_rd_expired">انتهى اشتراك \u2066Real-Debrid Premium\u2069 · جدّده لمواصلة المشاهدة بدقة \u20664K\u2069.</string>
+    <plurals name="home_rd_expires_days">
+        <item quantity="zero">ينتهي \u2066Real-Debrid\u2069 بعد %1$d يوم · جدّده قريبًا.</item>
+        <item quantity="one">ينتهي \u2066Real-Debrid\u2069 بعد %1$d يوم · جدّده قريبًا.</item>
+        <item quantity="two">ينتهي \u2066Real-Debrid\u2069 بعد %1$d يوم · جدّده قريبًا.</item>
+        <item quantity="few">ينتهي \u2066Real-Debrid\u2069 بعد %1$d أيام · جدّده قريبًا.</item>
+        <item quantity="many">ينتهي \u2066Real-Debrid\u2069 بعد %1$d يومًا · جدّده قريبًا.</item>
+        <item quantity="other">ينتهي \u2066Real-Debrid\u2069 بعد %1$d يوم · جدّده قريبًا.</item>
+    </plurals>
+    <string name="home_rd_cloud_title">سحابة \u2066Real-Debrid\u2069</string>
+    <string name="home_rd_cloud_summary">عدد الملفات في السحابة: %1$d · اختيار الحلقات، ومتابعة التقدم، والطلب عبر \u2066QR\u2069</string>
+    <string name="home_rd_order_magnet">طلب رابط \u2066magnet (QR)\u2069</string>
+    <string name="home_rd_empty">سحابة \u2066Real-Debrid\u2069 فارغة. اختر «طلب رابط \u2066magnet (QR)\u2069» لإرساله من هاتفك.</string>
+    <string name="home_rd_ready">جاهز</string>
+    <string name="home_rd_status_downloading">جارٍ التنزيل</string>
+    <string name="home_rd_status_queued">في الانتظار</string>
+    <string name="home_rd_status_magnet">جارٍ تحويل الرابط</string>
+    <string name="home_rd_status_compressing">جارٍ الضغط</string>
+    <string name="home_rd_status_uploading">جارٍ الرفع</string>
+    <string name="home_rd_status_select_files">بانتظار اختيار الملفات</string>
+    <string name="home_rd_status_failed">فشل</string>
+    <plurals name="home_rd_files">
+        <item quantity="zero">%1$d ملف</item>
+        <item quantity="one">%1$d ملف</item>
+        <item quantity="two">%1$d ملف</item>
+        <item quantity="few">%1$d ملفات</item>
+        <item quantity="many">%1$d ملفًا</item>
+        <item quantity="other">%1$d ملف</item>
+    </plurals>
+    <string name="home_rd_opening">جارٍ الفتح…</string>
+    <string name="home_rd_episodes">الحلقات (%1$d)</string>
+    <string name="home_rd_delete">حذف</string>
+    <string name="home_rd_delete_title">حذف من سحابة \u2066Real-Debrid\u2069؟</string>
+    <string name="home_rd_delete_forever">حذف نهائي</string>
+    <string name="home_rd_picker_title">اختيار الحلقة من حزمة الموسم</string>
+    <string name="home_rd_no_files">لا توجد ملفات فيديو قابلة للتشغيل في هذا التورنت.</string>
+    <string name="home_rd_badge_play">تشغيل</string>
+    <string name="home_rd_badge_unselected">غير محدد</string>
+    <string name="home_season_number">الموسم %1$d</string>
+
+    <!-- Accounts -->
+    <string name="home_rd_requesting_code">جارٍ طلب رمز \u2066Real-Debrid\u2069…</string>
+    <string name="home_rd_connected">تم ربط \u2066Real-Debrid\u2069!</string>
+    <string name="home_rd_code_expired">انتهت صلاحية الرمز. ابدأ من جديد.</string>
+    <string name="home_rd_auth_failed">تعذّر تسجيل الدخول إلى \u2066Real-Debrid\u2069</string>
+    <string name="home_auth_scan_qr">امسح رمز \u2066QR\u2069 أو افتح \u2066%1$s\u2069 وأدخل \u2066%2$s\u2069</string>
+    <string name="home_disconnected">تم قطع الربط</string>
+    <string name="home_trakt_set_creds">أدخل أولًا \u2066Trakt Client ID\u2069 و\u2066Secret\u2069 عبر رمز \u2066QR\u2069 لإعداد الهاتف.</string>
+    <string name="home_trakt_requesting_code">جارٍ طلب رمز \u2066Trakt\u2069…</string>
+    <string name="home_trakt_connected">تم ربط \u2066Trakt\u2069!</string>
+    <string name="home_trakt_code_expired">انتهت صلاحية رمز \u2066Trakt\u2069. حاول مجددًا.</string>
+    <string name="home_trakt_auth_failed">تعذّر تسجيل الدخول إلى \u2066Trakt\u2069</string>
+    <string name="home_trakt_connect_first">اربط \u2066Trakt\u2069 أولًا للمزامنة</string>
+    <string name="home_trakt_synced">تمت مزامنة \u2066Trakt\u2069 (قائمة المشاهدة: %1$d · متابعة المشاهدة: %2$d)</string>
+    <string name="home_trakt_sync_failed">تعذّرت مزامنة \u2066Trakt\u2069</string>
+    <string name="home_openai_testing">جارٍ فحص مفتاح \u2066OpenAI\u2069…</string>
+    <string name="home_openai_verify_failed">تعذّر التحقق من مفتاح \u2066OpenAI\u2069.</string>
+
+    <!-- Watch party -->
+    <string name="home_party_opening">المشاهدة الجماعية: جارٍ فتح \u2068%1$s\u2069…</string>
+    <string name="home_party_movie">الفيلم</string>
+    <string name="home_party_shared_title">عنوان مشترك</string>
+    <string name="home_party_friend_joined">انضم صديق إلى المشاهدة الجماعية!</string>
+    <string name="home_party_live">مباشر</string>
+    <string name="home_party_reconnecting">جارٍ إعادة الاتصال…</string>
+    <string name="home_party_connecting">جارٍ الاتصال…</string>
+    <string name="home_party_room">غرفة المشاهدة الجماعية: \u2066%1$s\u2069</string>
+    <string name="home_party_left">غادرت المشاهدة الجماعية</string>
+
+    <!-- Errors -->
+    <string name="home_error_catalog">تعذّر تحميل قائمة \u2066TMDB\u2069</string>
+    <string name="home_error_failed_load">تعذّر تحميل \u2068%1$s\u2069</string>
+    <string name="home_error_could_not_load">تعذّر تحميل \u2068%1$s\u2069</string>
+    <string name="home_error_search">تعذّر البحث</string>
+    <string name="home_error_details">تعذّر تحميل التفاصيل</string>
+    <string name="home_error_no_imdb">لا يوجد معرّف \u2066IMDb\u2069 لـ \u2068%1$s\u2069</string>
+    <string name="home_error_no_addons">لا توجد إضافات. افتح الإعدادات ← إعداد الهاتف لإضافة رابط إضافة، أو استخدم «لصق رابط \u2066magnet (QR)\u2069».</string>
+    <string name="home_error_no_streams">لم تُرجع الإضافات أي نسخة. استخدم «لصق رابط \u2066magnet (QR)\u2069» لإرسال رابط من هاتفك.</string>
+    <string name="home_error_resolve">تعذّر تجهيز البث</string>
+    <string name="home_error_resolve_failed">فشل تجهيز البث</string>
+    <string name="home_error_no_preload">لا توجد نسخة للتحميل المسبق لـ \u2068%1$s\u2069</string>
+    <string name="home_error_debrid_resolve">اربط خدمة \u2066Debrid\u2069 من الإعدادات لتجهيز البث</string>
+    <string name="home_error_no_source_subs">لا توجد ترجمة أصلية يمكن ترجمتها</string>
+    <string name="home_error_next_episode">تعذّر تجهيز الحلقة التالية</string>
+    <string name="home_error_recap">تعذّر إعداد الملخص</string>
+    <string name="home_error_answer">تعذّرت الإجابة عن السؤال</string>
+    <string name="home_error_ending">تعذّر شرح النهاية</string>
+    <string name="home_error_no_transcript">لا يوجد نص ترجمة لإنشاء الفصول بالذكاء الاصطناعي</string>
+    <string name="home_error_no_debrid">لم يتم ربط أي خدمة \u2066Debrid\u2069. اربط \u2066Real-Debrid\u2069 أو \u2066TorBox\u2069 أو \u2066AllDebrid\u2069 أو \u2066Premiumize\u2069 من الإعدادات.</string>
+    <string name="home_error_cloud_load">تعذّر تحميل السحابة</string>
+    <string name="home_error_torrent_files">تعذّر تحميل ملفات التورنت</string>
+    <string name="home_error_file_not_ready">الملف غير جاهز للتنزيل بعد (\u2066%1$s\u2069).</string>
+    <string name="home_error_play_file">تعذّر تشغيل الملف المحدد</string>
+    <string name="home_error_no_links">لا توجد روابط تنزيل لهذا التورنت بعد (\u2066%1$s\u2069).</string>
+    <string name="home_error_play_cloud">تعذّر تشغيل التورنت من السحابة</string>
+    <string name="home_error_lan_server">تعذّر تشغيل الخادم المحلي على المنفذ \u2066%1$d\u2069: \u2066%2$s\u2069</string>
+
+    <!-- Status and fallbacks used inside messages -->
+    <string name="home_status_checking_cache">جارٍ فحص الذاكرة المحلية…</string>
+    <string name="home_status_finding">جارٍ البحث عن أفضل نسخة \u2066%1$s\u2069…</string>
+    <string name="home_status_unrestricting">جارٍ تجهيز النسخة المحددة…</string>
+    <string name="home_local_cache">الذاكرة المحلية</string>
+    <string name="home_unreachable">تعذّر الوصول</string>
+    <string name="home_allow_unknown_apps">اسمح بالتطبيقات غير المعروفة من إعدادات \u2066Android TV\u2069</string>
+    <string name="home_your_torrent">ملفك</string>
+    <string name="home_speed_tier_cinema">جاهز لسينما \u20664K\u2069</string>
+    <string name="home_speed_tier_balanced">الأنسب: \u20664K\u2069 متوازن</string>
+    <string name="home_speed_tier_hd">الأنسب: \u2066HD\u2069 سريع</string>
+
+    <!-- Toasts: profiles and library -->
+    <string name="home_toast_profile_created">تم إنشاء الملف: \u2068%1$s\u2069</string>
+    <string name="home_toast_profile_deleted">تم حذف الملف · الملف الحالي: \u2068%1$s\u2069</string>
+    <string name="home_toast_pin_for_kids">أدخل الرمز السري المكوّن من 4 أرقام لتغيير وضع الأطفال</string>
+    <string name="home_toast_kids_on">\u2068%1$s\u2069: وضع الأطفال مفعّل</string>
+    <string name="home_toast_kids_off">\u2068%1$s\u2069: وضع الأطفال متوقف</string>
+    <string name="home_toast_pin_current_first">أدخل الرمز السري الحالي أولًا</string>
+    <string name="home_toast_pin_cleared">تمت إزالة الرمز السري</string>
+    <string name="home_toast_pin_saved">تم حفظ الرمز السري</string>
+    <string name="home_toast_pin_format">يجب أن يتكوّن الرمز السري من 4 أرقام</string>
+    <string name="home_toast_pin_delete">أدخل الرمز السري لحذف هذا الملف</string>
+    <string name="home_toast_main_profile">لا يمكن حذف الملف الرئيسي</string>
+    <string name="home_toast_hidden">تم إخفاؤه من الاقتراحات</string>
+    <string name="home_toast_list_added">تمت الإضافة إلى قائمتي</string>
+    <string name="home_toast_list_removed">تمت الإزالة من قائمتي</string>
+    <string name="home_toast_cw_removed">تمت الإزالة من متابعة المشاهدة</string>
+    <string name="home_toast_marked_watched">تم تحديده كمشاهَد</string>
+    <string name="home_toast_catalog_loading">القائمة لا تزال قيد التحميل — جرّب «فاجئني» بعد لحظات</string>
+    <string name="home_toast_finding_similar">جارٍ البحث عن أعمال مثل \u2068%1$s\u2069…</string>
+    <string name="home_toast_no_similar">لا توجد أعمال مشابهة لـ \u2068%1$s\u2069</string>
+    <string name="home_toast_filmography_loading">جارٍ تحميل أعمال \u2068%1$s\u2069…</string>
+    <string name="home_toast_no_credits">لا توجد أعمال لـ \u2068%1$s\u2069</string>
+
+    <!-- Toasts: settings -->
+    <string name="home_toast_sub_lang">لغة الترجمة: \u2066%1$s\u2069</string>
+    <string name="home_toast_audio_lang">لغة الصوت: \u2066%1$s\u2069</string>
+    <string name="home_toast_hdr_dv">وضع \u2066HDR\u2069: تلفزيون \u2066Dolby Vision\u2069</string>
+    <string name="home_toast_hdr_plus">وضع \u2066HDR\u2069: تلفزيون \u2066HDR10+\u2069</string>
+    <string name="home_toast_hdr_auto">\u2066HDR\u2069: تلقائي (\u2066%1$s\u2069)</string>
+    <string name="home_toast_hdr_mode">\u2066HDR\u2069: \u2068%1$s\u2069</string>
+    <string name="home_toast_cam_hidden">تم إخفاء نسخ \u2066CAM / Screener\u2069</string>
+    <string name="home_toast_cam_shown">نعرض كل النسخ (مع تمييز نسخ \u2066CAM\u2069)</string>
+    <string name="home_toast_play_choose">زر التشغيل: اختيار المصدر دائمًا</string>
+    <string name="home_toast_play_instant">زر التشغيل: أفضل نسخة فورًا</string>
+    <string name="home_toast_theme">المظهر: \u2068%1$s\u2069</string>
+    <string name="home_toast_layout">تصميم الرئيسية: \u2068%1$s\u2069</string>
+    <string name="home_toast_screensaver_on">شاشة التوقف \u20664K\u2069: مفعّلة</string>
+    <string name="home_toast_screensaver_off">شاشة التوقف \u20664K\u2069: متوقفة</string>
+    <string name="home_toast_day_night_on">المظهر التلقائي نهارًا وليلًا: مفعّل</string>
+    <string name="home_toast_day_night_off">المظهر التلقائي نهارًا وليلًا: متوقف</string>
+    <string name="home_toast_clarity">وضوح السينما: \u2068%1$s\u2069</string>
+    <string name="home_toast_wifi_speed">\u2066Wi-Fi: %1$d Mbps\u2069 · %2$s</string>
+    <string name="home_toast_wifi_failed">تعذّر فحص سرعة \u2066Wi-Fi\u2069 — تأكد من اتصال الإنترنت</string>
+    <string name="home_toast_settings_from_phone">تم حفظ الإعدادات من الهاتف!</string>
+
+    <!-- Toasts: playback -->
+    <string name="home_toast_debrid_first">اربط خدمة \u2066Debrid\u2069 من الإعدادات أولًا</string>
+    <string name="home_toast_debrid_stream">اربط خدمة \u2066Debrid\u2069 من الإعدادات للمشاهدة</string>
+    <string name="home_toast_no_magnet">لا يوجد رابط \u2066magnet/infoHash\u2069 لطلب هذه النسخة</string>
+    <string name="home_toast_ready_to_play">جاهز للتشغيل: \u2068%1$s\u2069</string>
+    <string name="home_toast_ordered">تم الطلب إلى السحابة: \u2068%1$s\u2069</string>
+    <string name="home_toast_order_failed">تعذّر طلب التورنت إلى السحابة</string>
+    <string name="home_toast_cancelled">تم الإلغاء</string>
+    <string name="home_toast_finding_for">جارٍ البحث عن أفضل نسخة \u2066%1$s\u2069 لـ \u2068%2$s\u2069…</string>
+    <string name="home_toast_playing_from">التشغيل من \u2068%1$s\u2069</string>
+    <string name="home_toast_cloud_copy">نشغّل النسخة الجاهزة من سحابتك</string>
+    <string name="home_toast_configure_cache">أعدّ خادم التخزين المنزلي من الإعدادات ← الإعداد و\u2066QR\u2069</string>
+    <string name="home_toast_preloading">جارٍ التحميل المسبق لـ \u2068%1$s\u2069 على خادم المنزل…</string>
+    <string name="home_toast_cache_ready">جاهز على خادم المنزل!</string>
+    <string name="home_toast_preload_failed">تعذّر التحميل المسبق على خادم المنزل: \u2068%1$s\u2069</string>
+    <string name="home_toast_switching">جارٍ التبديل إلى \u2066%1$s %2$s\u2069…</string>
+    <string name="home_toast_switched_source">تم تبديل المصدر (\u2066%1$s\u2069)</string>
+    <string name="home_toast_source_gone">المصدر المحدد لم يعد متوفرًا</string>
+    <string name="home_toast_switch_failed">تعذّر التبديل إلى هذا المصدر</string>
+    <string name="home_toast_still_caching">هذه النسخة لا تزال قيد التجهيز — نجرّب النسخة الفورية التالية…</string>
+    <string name="home_toast_no_ready_version">لم نجد نسخة جاهزة تلقائيًا. افتح «النسخ» واختر نسخة أخرى.</string>
+    <string name="home_toast_reconnecting">انقطع الاتصال — جارٍ إعادة الاتصال…</string>
+    <string name="home_toast_next_episode">جارٍ تحميل الحلقة التالية: م%1$d ح%2$d…</string>
+    <string name="home_toast_now_available">متوفر الآن: \u2068%1$s\u2069 (\u2066%2$s\u2069)</string>
+    <string name="home_toast_radar_removed">تمت الإزالة من رادار الجودة</string>
+    <string name="home_toast_radar_watching">رادار الجودة يترقّب نسخة \u2066%1$s\u2069</string>
+    <string name="home_toast_cloud_deleted">تم الحذف من السحابة</string>
+    <string name="home_toast_sent_from_phone">أُرسل من الهاتف: \u2068%1$s\u2069</string>
+    <string name="home_toast_movie_night">اختيار ليلة الفيلم: \u2068%1$s\u2069!</string>
+
+    <!-- Toasts: subtitles and AI -->
+    <string name="home_toast_key_translate">أضف مفتاح \u2066OpenAI\u2069 من الإعدادات لترجمة النصوص بالذكاء الاصطناعي</string>
+    <string name="home_toast_key_recap">أضف مفتاح \u2066OpenAI\u2069 من الإعدادات (عبر \u2066QR\u2069) لاستخدام الملخص الذكي</string>
+    <string name="home_toast_key_ending">أضف مفتاح \u2066OpenAI\u2069 من الإعدادات (عبر \u2066QR\u2069) لشرح النهاية</string>
+    <string name="home_toast_key_chapters">أضف مفتاح \u2066OpenAI\u2069 من الإعدادات لإنشاء الفصول بالذكاء الاصطناعي</string>
+    <string name="home_toast_ai_subs_loaded">تم تحميل الترجمة الذكية: \u2068%1$s\u2069</string>
+    <string name="home_toast_translate_no_file">لم ينتج عن الترجمة أي ملف</string>
+    <string name="home_toast_translate_failed">تعذّرت الترجمة بالذكاء الاصطناعي</string>
+    <string name="home_toast_no_online_subs">لا توجد ترجمات على الإنترنت</string>
+    <string name="home_toast_sub_search_failed">تعذّر البحث عن الترجمة</string>
+    <string name="home_toast_sub_expired">انتهت صلاحية خيار الترجمة — ابحث مجددًا</string>
+    <string name="home_toast_sub_downloading">جارٍ تنزيل الترجمة (\u2066%1$s\u2069)…</string>
+    <string name="home_toast_sub_loaded">تم تحميل الترجمة (\u2066%1$s\u2069)</string>
+    <string name="home_toast_sub_download_failed">تعذّر تنزيل الترجمة المحددة</string>
+    <string name="home_toast_chapters_generating">جارٍ إنشاء الفصول…</string>
+    <string name="home_toast_chapters_ready">الفصول الجاهزة: %1$d</string>
+    <string name="home_toast_chapters_none">تعذّر إنشاء فصول لهذا الفيديو</string>
+    <string name="home_toast_chapters_failed">تعذّر إنشاء الفصول بالذكاء الاصطناعي</string>
+
+    <!-- Toasts: voice commands -->
+    <string name="home_toast_voice_unavailable">التعرّف على الصوت غير متوفر في هذا الجهاز</string>
+    <string name="home_toast_openai_voice_fallback">صوت \u2066OpenAI\u2069 غير متوفر — أعد قولها لاستخدام صوت \u2066Google\u2069</string>
+    <string name="home_toast_transcribe_failed">تعذّر تحويل الصوت إلى نص عبر \u2066OpenAI\u2069</string>
+    <string name="home_toast_searching">جارٍ البحث عن \"\u2068%1$s\u2069\"</string>
+    <string name="home_toast_finding">نبحث عن \"\u2068%1$s\u2069\"…</string>
+    <string name="home_toast_showing_results">نتائج \"\u2068%1$s\u2069\"</string>
+    <string name="home_toast_no_results">لا توجد نتائج لـ \"\u2068%1$s\u2069\"</string>
+    <string name="home_toast_playing">تشغيل \u2068%1$s\u2069</string>
+    <string name="home_toast_paused">إيقاف مؤقت</string>
+    <string name="home_toast_resumed">استئناف التشغيل</string>
+    <string name="home_toast_skipped">تقديم %1$d ث</string>
+    <string name="home_toast_rewound">ترجيع %1$d ث</string>
+    <string name="home_toast_subs_on">الترجمة مفعّلة</string>
+    <string name="home_toast_subs_off">الترجمة متوقفة</string>
+    <string name="home_toast_rewinding_subs">ترجيع 10 ثوانٍ مع الترجمة</string>
+    <string name="home_toast_command_unsupported">هذا الأمر غير متاح أثناء التشغيل</string>
+    <string name="home_toast_nothing_playing">لا يوجد شيء قيد التشغيل للتحكم به</string>
+    <string name="home_toast_jumped">تم الانتقال إلى: \u2068%1$s\u2069</string>
+    <string name="home_toast_jumping">جارٍ الانتقال إلى \u2068%1$s\u2069 (\u2066%2$s\u2069)</string>
+
+    <!-- Toasts: app updates -->
+    <string name="home_toast_up_to_date">\u2066GlassPlayer v%1$s\u2069 هو أحدث إصدار</string>
+    <string name="home_toast_update_check_failed">تعذّر البحث عن تحديثات</string>
+    <string name="home_toast_update_signature">فشل التحقق من التحديث — التوقيع غير مطابق</string>
+    <string name="home_toast_installer_error">خطأ في التثبيت: \u2068%1$s\u2069</string>
+    <string name="home_toast_update_download_failed">تعذّر تنزيل التحديث</string>
+</resources>

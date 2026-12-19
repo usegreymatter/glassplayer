@@ -84,6 +84,23 @@ class VersionLabelsTest {
     }
 
     @Test
+    fun arabicHasNoLatinOutsideLtrIsolates() {
+        val ar = LabelLang.AR
+        val isolate = Regex("\u2066[^\u2069]*\u2069")
+        val latin = Regex("[A-Za-z]")
+        val texts = HdrType.entries.mapNotNull { VersionLabels.hdrLabel(it, ar) } +
+            ResolutionTier.entries.mapNotNull { VersionLabels.resolutionLabel(it, ar) } +
+            GroupKey.entries.map { VersionLabels.groupTitle(it, ar) } +
+            VersionsChips.build(VersionFilterState(arabicOnly = true), caps4kDv, ar).map { it.label } +
+            VersionsText.pickLine(atmosRemux, ar) +
+            VersionsText.rowTitle(atmosRemux, ar)
+        for (text in texts) assertFalse("'$text' has bare Latin text", latin.containsMatchIn(text.replace(isolate, "")))
+        val lossless = vi("x").copy(rawFilename = "Movie", lossless = true)
+        assertTrue(VersionLabels.details(lossless, LabelLang.EN).technical.contains("Lossless"))
+        assertFalse(VersionLabels.details(lossless, ar).technical.contains("Lossless"))
+    }
+
+    @Test
     fun groupHeaderShowsCountAndSizeRange() {
         val a = vi("a", gb = 14.0)
         val b = vi("b", gb = 86.0).copy(similarCount = 2)

@@ -12,33 +12,33 @@ import com.glassplayer.tv.hub.data.trimmedHz
  *  - matching off: "TV 60 Hz (match off)"; the owner's per-title On/Off choice appends " (manual)"
  * Without a [decision] (engine has not decided yet / MPV) it falls back to [formatFrameRateBadge]. Blank when content fps is unknown.
  */
-fun frameRateHudLine(contentFps: Float, displayHz: Float, decision: FrameRateDecision?): String {
-    val line = frameRateHudBase(contentFps, displayHz, decision)
-    return if (decision?.manual == true && line.isNotEmpty()) "$line (manual)" else line
+fun frameRateHudLine(contentFps: Float, displayHz: Float, decision: FrameRateDecision?, words: FrameRateWords = FrameRateWords()): String {
+    val line = frameRateHudBase(contentFps, displayHz, decision, words)
+    return if (decision?.manual == true && line.isNotEmpty()) String.format(words.manual, line) else line
 }
 
-private fun frameRateHudBase(contentFps: Float, displayHz: Float, decision: FrameRateDecision?): String {
+private fun frameRateHudBase(contentFps: Float, displayHz: Float, decision: FrameRateDecision?, words: FrameRateWords): String {
     if (decision == null) return formatFrameRateBadge(contentFps, displayHz)
     if (!contentFps.isFinite() || contentFps <= 0f) return ""
     val content = trimmedHz(contentFps)
-    if (!displayHz.isFinite() || displayHz <= 0f) return "$content content"
+    if (!displayHz.isFinite() || displayHz <= 0f) return String.format(words.content, content)
     val tv = "TV ${trimmedHz(displayHz)} Hz"
     if (FrameRatePolicyRules.hasMatchingRate(contentFps, listOf(displayHz))) return "$content · $tv"
     return when {
-        decision.policy == FrameRatePolicy.OFF -> "$tv (match off)"
-        decision.policy == FrameRatePolicy.ALWAYS -> "$content · $tv (switch requested)"
-        decision.hdrBlocked -> "$tv (${hdrReason(decision)} — kept steady)"
-        else -> "$tv (kept steady)"
+        decision.policy == FrameRatePolicy.OFF -> String.format(words.matchOff, tv)
+        decision.policy == FrameRatePolicy.ALWAYS -> String.format(words.switchRequested, "$content · $tv")
+        decision.hdrBlocked -> String.format(words.keptSteadyBecause, tv, hdrReason(decision, words))
+        else -> String.format(words.keptSteady, tv)
     }
 }
 
-private fun hdrReason(d: FrameRateDecision): String = when {
+private fun hdrReason(d: FrameRateDecision, words: FrameRateWords): String = when {
     d.tagged -> "HDR10+"
     else -> when (d.evidence) {
         ContentHdrEvidence.PQ_HDR10PLUS_PRESENT -> "HDR10+"
         ContentHdrEvidence.PQ_NO_HDR10PLUS_EVIDENCE_POSSIBLE -> "HDR"
         ContentHdrEvidence.DV -> "Dolby Vision"
-        ContentHdrEvidence.UNKNOWN -> "colour unknown"
+        ContentHdrEvidence.UNKNOWN -> words.colourUnknown
         ContentHdrEvidence.SDR_CONFIRMED, ContentHdrEvidence.HLG -> "HDR"
     }
 }

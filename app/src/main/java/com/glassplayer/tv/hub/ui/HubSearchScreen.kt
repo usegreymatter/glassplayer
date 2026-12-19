@@ -57,6 +57,8 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.res.pluralStringResource
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.buildAnnotatedString
@@ -67,16 +69,17 @@ import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil3.compose.AsyncImage
+import com.glassplayer.tv.R
 import com.glassplayer.tv.hub.data.MediaItemMeta
 import com.glassplayer.tv.hub.data.StreamingProvider
 import com.glassplayer.tv.hub.data.TmdbClient
 import kotlinx.coroutines.launch
 import java.util.Locale
 
-private enum class SearchBrowseMode(val label: String) {
-    GENRES("Genres"),
-    SERVICES("Services"),
-    VIBES("Vibes")
+private enum class SearchBrowseMode(val labelRes: Int) {
+    GENRES(R.string.home_browse_genres),
+    SERVICES(R.string.home_browse_services),
+    VIBES(R.string.home_browse_vibes)
 }
 
 private val SEARCH_SERVICE_CHIPS: List<StreamingProvider> =
@@ -94,7 +97,7 @@ private fun StreamingProvider.brandAccentColor(isLight: Boolean): Color = when (
 }
 
 private data class SearchGenreChip(
-    val label: String,
+    val labelRes: Int,
     val tmdbGenreName: String,
     val movieGenreId: Int,
     val tvGenreId: Int
@@ -104,14 +107,14 @@ private data class SearchGenreChip(
 }
 
 private val SEARCH_GENRE_CHIPS = listOf(
-    SearchGenreChip("Action", "Action", movieGenreId = 28, tvGenreId = 10759),
-    SearchGenreChip("Sci-Fi", "Science Fiction", movieGenreId = 878, tvGenreId = 10765),
-    SearchGenreChip("Comedy", "Comedy", movieGenreId = 35, tvGenreId = 35),
-    SearchGenreChip("Thriller", "Thriller", movieGenreId = 53, tvGenreId = 80),
-    SearchGenreChip("Horror", "Horror", movieGenreId = 27, tvGenreId = 9648),
-    SearchGenreChip("Drama", "Drama", movieGenreId = 18, tvGenreId = 18),
-    SearchGenreChip("Animation", "Animation", movieGenreId = 16, tvGenreId = 16),
-    SearchGenreChip("Documentary", "Documentary", movieGenreId = 99, tvGenreId = 99)
+    SearchGenreChip(R.string.home_row_genre_action, "Action", movieGenreId = 28, tvGenreId = 10759),
+    SearchGenreChip(R.string.home_row_genre_scifi, "Science Fiction", movieGenreId = 878, tvGenreId = 10765),
+    SearchGenreChip(R.string.home_row_genre_comedy, "Comedy", movieGenreId = 35, tvGenreId = 35),
+    SearchGenreChip(R.string.home_row_genre_thriller, "Thriller", movieGenreId = 53, tvGenreId = 80),
+    SearchGenreChip(R.string.home_row_genre_horror, "Horror", movieGenreId = 27, tvGenreId = 9648),
+    SearchGenreChip(R.string.home_row_genre_drama, "Drama", movieGenreId = 18, tvGenreId = 18),
+    SearchGenreChip(R.string.home_row_animation, "Animation", movieGenreId = 16, tvGenreId = 16),
+    SearchGenreChip(R.string.home_genre_documentary, "Documentary", movieGenreId = 99, tvGenreId = 99)
 )
 
 /**
@@ -146,8 +149,8 @@ fun HubSearchScreen(
     val isCompact = LocalConfiguration.current.screenWidthDp < 600
     val keyboardController = LocalSoftwareKeyboardController.current
     val coroutineScope = rememberCoroutineScope()
-    // 4 explicit vertical focus tiers for TV D-pad navigation:
-    // Tier 0: searchFieldFocus (Top Bar: Back / Search Capsule / Clear / Mic Orb)
+    val endwardKey = rememberEndwardKey()
+    // 4 vertical focus tiers for TV D-pad. Tier 0: searchFieldFocus (Top Bar: Back / Search Capsule / Clear / Mic Orb)
     // Tier 1: modeBarFocus (All | Movies | TV Shows + Genres | Services | Vibes)
     // Tier 2: activeChipRowFocus (Horizontal chip row: selected chip or index 0)
     // Tier 3: firstResultFocus (Poster Grid: top row idx < columns returns Up -> Tier 2)
@@ -173,7 +176,7 @@ fun HubSearchScreen(
     val inferredGenre = remember(state.activeChip, inferredProvider) {
         if (inferredProvider == null) {
             SEARCH_GENRE_CHIPS.firstOrNull { genre ->
-                state.activeChip?.startsWith(genre.label, ignoreCase = true) == true
+                state.activeChip?.startsWith(context.getString(genre.labelRes), ignoreCase = true) == true
             }
         } else {
             null
@@ -186,7 +189,7 @@ fun HubSearchScreen(
     val inferredVibe = remember(state.activeChip, inferredProvider, inferredGenre) {
         if (inferredProvider == null && inferredGenre == null) {
             TmdbClient.DiscoveryVibe.entries.firstOrNull { vibe ->
-                state.activeChip?.startsWith(vibe.label, ignoreCase = true) == true
+                state.activeChip?.startsWith(context.getString(vibe.labelRes), ignoreCase = true) == true
             }
         } else {
             null
@@ -207,7 +210,6 @@ fun HubSearchScreen(
         selectedType = next
         onTypeChanged?.invoke(next)
     }
-
     val displayedResults = remember(state.results, state.query, selectedType) {
         if (state.query.isNotBlank() && selectedType != "all") {
             state.results.filter { item ->
@@ -217,13 +219,11 @@ fun HubSearchScreen(
             state.results
         }
     }
-
     val hasRecoveryActions = !state.errorMessage.isNullOrBlank() ||
         (!state.isSearching && state.query.isNotBlank() && displayedResults.isEmpty())
     val hasFocusableResults = (state.errorMessage.isNullOrBlank() && displayedResults.isNotEmpty()) || hasRecoveryActions
     val modeBarDownTarget = if (isCompact) browseModeFocus else activeChipRowFocus
     val tier2UpTarget = if (isCompact) browseModeFocus else modeBarFocus
-
     var focusedResultMeta by remember { mutableStateOf<MediaItemMeta?>(null) }
     val activePreviewMeta = remember(focusedResultMeta, displayedResults) {
         val current = focusedResultMeta
@@ -233,7 +233,6 @@ fun HubSearchScreen(
             displayedResults.firstOrNull()
         }
     }
-
     val targetGlowColor = remember(activePreviewMeta?.tmdbId, activePreviewMeta?.genres, activePreviewMeta?.title) {
         resolveMovieAmbientGlow(activePreviewMeta)
     }
@@ -242,12 +241,11 @@ fun HubSearchScreen(
         animationSpec = tween(420),
         label = "search_ambient_glow"
     )
-
     fun triggerGenreBrowse(mediaType: String, genre: SearchGenreChip) {
         val browseType = if (mediaType == "tv") "tv" else "movie"
         val genreId = genre.genreIdFor(browseType)
-        val typeSuffix = if (browseType == "tv") "TV Shows" else "Movies"
-        val label = "${genre.label} $typeSuffix"
+        val headingRes = if (browseType == "tv") R.string.home_search_heading_tv else R.string.home_search_heading_movies
+        val label = context.getString(headingRes, context.getString(genre.labelRes))
         if (onBrowseByGenre != null) {
             onBrowseByGenre(browseType, genreId, label)
         } else {
@@ -260,8 +258,8 @@ fun HubSearchScreen(
         if (onBrowseByProvider != null) {
             onBrowseByProvider(browseType, provider)
         } else {
-            val typeSuffix = if (browseType == "tv") "TV Shows" else "Movies"
-            onSelectQuickChip("${provider.displayName} $typeSuffix", null, browseType)
+            val headingRes = if (browseType == "tv") R.string.home_search_heading_tv else R.string.home_search_heading_movies
+            onSelectQuickChip(context.getString(headingRes, provider.displayName), null, browseType)
         }
     }
 
@@ -389,7 +387,7 @@ fun HubSearchScreen(
                 ) {
                     Icon(
                         imageVector = Icons.Rounded.Search,
-                        contentDescription = "Search",
+                        contentDescription = stringResource(R.string.home_top_search),
                         tint = if (fieldFocused) palette.textPrimary else palette.textSecondary,
                         modifier = Modifier.size(20.dp)
                     )
@@ -401,7 +399,7 @@ fun HubSearchScreen(
                     ) {
                         if (state.query.isEmpty()) {
                             Text(
-                                text = if (isCompact) "Search movies & TV..." else "Search movies, TV shows, actors...",
+                                text = stringResource(if (isCompact) R.string.home_search_placeholder_short else R.string.home_search_placeholder),
                                 color = palette.textMuted,
                                 fontSize = if (isCompact) 14.sp else 15.sp,
                                 maxLines = 1,
@@ -433,9 +431,9 @@ fun HubSearchScreen(
                                 .focusProperties {
                                     down = modeBarFocus
                                     if (showClear) {
-                                        right = clearButtonFocus
+                                        end = clearButtonFocus
                                     } else if (onVoiceClick != null) {
-                                        right = voiceMicFocus
+                                        end = voiceMicFocus
                                     }
                                 }
                                 .onFocusChanged { fieldFocused = it.isFocused }
@@ -454,7 +452,7 @@ fun HubSearchScreen(
                                                 }
                                                 true
                                             }
-                                            Key.DirectionRight -> {
+                                            endwardKey -> {
                                                 if (showClear) {
                                                     com.glassplayer.tv.hub.focus.SafeFocus.requestNow(clearButtonFocus)
                                                 } else if (onVoiceClick != null) {
@@ -506,9 +504,9 @@ fun HubSearchScreen(
                                 )
                                 .focusRequester(clearButtonFocus)
                                 .focusProperties {
-                                    left = searchFieldFocus
+                                    start = searchFieldFocus
                                     down = modeBarFocus
-                                    if (onVoiceClick != null) right = voiceMicFocus
+                                    if (onVoiceClick != null) end = voiceMicFocus
                                 }
                                 .onFocusChanged { clearFocused = it.isFocused }
                                 .clickable {
@@ -526,12 +524,12 @@ fun HubSearchScreen(
                         ) {
                             Icon(
                                 imageVector = Icons.Rounded.Close,
-                                contentDescription = "Clear search",
+                                contentDescription = stringResource(R.string.home_search_clear_cd),
                                 tint = if (clearFocused) palette.focusText else palette.textSecondary,
                                 modifier = Modifier.size(14.dp)
                             )
                             Text(
-                                text = "Clear",
+                                text = stringResource(R.string.settings_clear),
                                 color = if (clearFocused) palette.focusText else palette.textSecondary,
                                 fontSize = 12.sp,
                                 fontWeight = FontWeight.SemiBold
@@ -558,7 +556,7 @@ fun HubSearchScreen(
                             .focusRequester(voiceMicFocus)
                             .focusProperties {
                                 down = modeBarFocus
-                                right = FocusRequester.Cancel
+                                end = FocusRequester.Cancel
                             }
                     )
                 }
@@ -574,7 +572,7 @@ fun HubSearchScreen(
                 val currentVibe = activeVibe
                 val activeGenre = selectedGenre ?: if (currentProvider == null && currentVibe == null) {
                     SEARCH_GENRE_CHIPS.firstOrNull { genre ->
-                        state.activeChip?.startsWith(genre.label, ignoreCase = true) == true
+                        state.activeChip?.startsWith(context.getString(genre.labelRes), ignoreCase = true) == true
                     }
                 } else {
                     null
@@ -586,9 +584,9 @@ fun HubSearchScreen(
                     activeProvider = null
                     activeVibe = null
                     if (onBrowseByGenre != null) {
-                        onBrowseByGenre("all", 0, "Trending")
+                        onBrowseByGenre("all", 0, context.getString(R.string.home_search_trending))
                     } else {
-                        onSelectQuickChip("Trending", null, "all")
+                        onSelectQuickChip(context.getString(R.string.home_search_trending), null, "all")
                     }
                 } else if (currentVibe != null && onBrowseByVibe != null) {
                     onBrowseByVibe(nextType, currentVibe)
@@ -598,7 +596,7 @@ fun HubSearchScreen(
                     selectedGenre = activeGenre
                     triggerGenreBrowse(nextType, activeGenre)
                 } else {
-                    val trendingLabel = if (nextType == "tv") "Trending TV Shows" else "Trending Movies"
+                    val trendingLabel = context.getString(if (nextType == "tv") R.string.home_search_trending_tv else R.string.home_search_trending_movies)
                     if (onBrowseByGenre != null) {
                         onBrowseByGenre(nextType, 0, trendingLabel)
                     } else {
@@ -638,7 +636,7 @@ fun HubSearchScreen(
                     )
                     if (displayedResults.isNotEmpty() && state.query.isBlank()) {
                         Text(
-                            text = "${displayedResults.size} ${if (displayedResults.size == 1) "title" else "titles"}",
+                            text = pluralStringResource(R.plurals.home_title_count, displayedResults.size, displayedResults.size),
                             color = palette.textMuted,
                             fontSize = 12.sp,
                             fontWeight = FontWeight.Medium,
@@ -679,7 +677,7 @@ fun HubSearchScreen(
 
                     if (displayedResults.isNotEmpty() && state.query.isBlank()) {
                         Text(
-                            text = "${displayedResults.size} ${if (displayedResults.size == 1) "title" else "titles"}",
+                            text = pluralStringResource(R.plurals.home_title_count, displayedResults.size, displayedResults.size),
                             color = palette.textMuted,
                             fontSize = 12.sp,
                             fontWeight = FontWeight.Medium,
@@ -696,8 +694,8 @@ fun HubSearchScreen(
                 SearchBrowseMode.GENRES -> {
                     val selectedGenreIdx = remember(selectedGenre, activeProvider, activeVibe, state.activeChip) {
                         SEARCH_GENRE_CHIPS.indexOfFirst { genre ->
-                            selectedGenre?.label == genre.label ||
-                                (activeProvider == null && activeVibe == null && state.activeChip?.startsWith(genre.label, ignoreCase = true) == true)
+                            selectedGenre?.labelRes == genre.labelRes ||
+                                (activeProvider == null && activeVibe == null && state.activeChip?.startsWith(context.getString(genre.labelRes), ignoreCase = true) == true)
                         }
                     }
                     val genreAnchorIndex by remember(selectedGenreIdx, genresRowState) {
@@ -719,13 +717,13 @@ fun HubSearchScreen(
                     ) {
                         itemsIndexed(
                             SEARCH_GENRE_CHIPS,
-                            key = { _, genre -> "genre_${genre.label}" },
+                            key = { _, genre -> "genre_${genre.tmdbGenreName}" },
                             contentType = { _, _ -> "search_genre_chip" }
                         ) { idx, genre ->
-                            val isSelected = selectedGenre?.label == genre.label ||
-                                (activeProvider == null && activeVibe == null && state.activeChip?.startsWith(genre.label, ignoreCase = true) == true)
+                            val isSelected = selectedGenre?.labelRes == genre.labelRes ||
+                                (activeProvider == null && activeVibe == null && state.activeChip?.startsWith(context.getString(genre.labelRes), ignoreCase = true) == true)
                             HubGlassPill(
-                                label = genre.label,
+                                label = stringResource(genre.labelRes),
                                 selected = isSelected,
                                 horizontalPadding = 14.dp,
                                 verticalPadding = 7.dp,
@@ -838,7 +836,7 @@ fun HubSearchScreen(
                         ) { idx, vibe ->
                             val isSelected = activeVibe == vibe
                             HubGlassPill(
-                                label = vibe.label,
+                                label = stringResource(vibe.labelRes),
                                 icon = Icons.Rounded.AutoAwesome,
                                 selected = isSelected,
                                 horizontalPadding = 14.dp,
@@ -886,7 +884,7 @@ fun HubSearchScreen(
                     ) {
                         Text(text = state.errorMessage, color = palette.textPrimary, fontSize = 14.sp)
                         HubGlassPill(
-                            label = "Retry",
+                            label = stringResource(R.string.home_row_retry),
                             icon = Icons.Rounded.Refresh,
                             horizontalPadding = 14.dp,
                             verticalPadding = 8.dp,
@@ -910,9 +908,9 @@ fun HubSearchScreen(
                                     }
                                     else -> {
                                         val fallbackLabel = when (selectedType) {
-                                            "movie" -> "Trending Movies"
-                                            "tv" -> "Trending TV Shows"
-                                            else -> "Trending"
+                                            "movie" -> context.getString(R.string.home_search_trending_movies)
+                                            "tv" -> context.getString(R.string.home_search_trending_tv)
+                                            else -> context.getString(R.string.home_search_trending)
                                         }
                                         if (onBrowseByGenre != null) {
                                             onBrowseByGenre(selectedType, 0, fallbackLabel)
@@ -927,18 +925,19 @@ fun HubSearchScreen(
                 }
 
                 displayedResults.isNotEmpty() -> {
+                    val titleCount = pluralStringResource(R.plurals.home_title_count, displayedResults.size, displayedResults.size)
                     val heading = when {
-                        !activeBrowseHeading.isNullOrBlank() -> "$activeBrowseHeading · ${displayedResults.size} titles"
+                        !activeBrowseHeading.isNullOrBlank() -> "$activeBrowseHeading · $titleCount"
                         state.query.isNotBlank() -> {
-                            val typeSuffix = when (selectedType) {
-                                "movie" -> " (Movies)"
-                                "tv" -> " (TV Shows)"
-                                else -> ""
+                            val resultsRes = when (selectedType) {
+                                "movie" -> R.string.home_search_results_movies
+                                "tv" -> R.string.home_search_results_tv
+                                else -> R.string.home_search_results
                             }
-                            "${displayedResults.size} results for \"${state.query}\"$typeSuffix"
+                            stringResource(resultsRes, displayedResults.size, state.query)
                         }
-                        !state.activeChip.isNullOrBlank() -> "${state.activeChip} · ${displayedResults.size} titles"
-                        else -> "${displayedResults.size} titles"
+                        !state.activeChip.isNullOrBlank() -> "${state.activeChip} · $titleCount"
+                        else -> titleCount
                     }
 
                     // Quiet 1-Line Cinema Preview Strip for the Currently Focused Poster
@@ -996,7 +995,7 @@ fun HubSearchScreen(
                                     title = item.title,
                                     subtitle = sub,
                                     posterUrl = item.posterUrl("w500"),
-                                    badge = if (item.isTv) "TV" else "MOVIE",
+                                    badge = stringResource(if (item.isTv) R.string.home_badge_tv else R.string.home_badge_movie),
                                     width = cardWidth,
                                     height = cardHeight,
                                     modifier = Modifier
@@ -1038,7 +1037,7 @@ fun HubSearchScreen(
                                         )
                                         Spacer(modifier = Modifier.width(10.dp))
                                         Text(
-                                            text = "Loading more titles…",
+                                            text = stringResource(R.string.home_search_loading_more),
                                             color = palette.textSecondary,
                                             fontSize = 13.sp
                                         )
@@ -1056,10 +1055,10 @@ fun HubSearchScreen(
                 }
 
                 state.query.isNotBlank() -> {
-                    val emptyTarget = when (selectedType) {
-                        "movie" -> "movies"
-                        "tv" -> "TV shows"
-                        else -> "movies or TV shows"
+                    val emptyRes = when (selectedType) {
+                        "movie" -> R.string.home_search_no_results_movies
+                        "tv" -> R.string.home_search_no_results_tv
+                        else -> R.string.home_search_no_results_all
                     }
                     // Top-anchored (not centered): the on-screen keyboard covers the lower half of the
                     // window on TV, which hid this message when it was vertically centered.
@@ -1074,7 +1073,7 @@ fun HubSearchScreen(
                             verticalArrangement = Arrangement.spacedBy(14.dp)
                         ) {
                             Text(
-                                text = "No results for \"${state.query}\" in $emptyTarget.",
+                                text = stringResource(emptyRes, state.query),
                                 color = palette.textSecondary,
                                 fontSize = 18.sp
                             )
@@ -1084,7 +1083,7 @@ fun HubSearchScreen(
                             ) {
                                 if (selectedType != "all") {
                                     HubGlassPill(
-                                        label = "Show All Types",
+                                        label = stringResource(R.string.home_search_show_all_types),
                                         icon = Icons.Rounded.Apps,
                                         horizontalPadding = 14.dp,
                                         verticalPadding = 8.dp,
@@ -1095,7 +1094,7 @@ fun HubSearchScreen(
                                     )
                                 }
                                 HubGlassPill(
-                                    label = "Clear",
+                                    label = stringResource(R.string.settings_clear),
                                     icon = Icons.Rounded.Close,
                                     horizontalPadding = 14.dp,
                                     verticalPadding = 8.dp,
@@ -1141,7 +1140,7 @@ fun HubSearchScreen(
                                 modifier = Modifier.size(34.dp)
                             )
                             Text(
-                                text = "Type a title above or browse by genre, service, or vibe.",
+                                text = stringResource(R.string.home_search_prompt),
                                 color = palette.textSecondary,
                                 fontSize = 15.sp
                             )
@@ -1299,14 +1298,14 @@ private fun SearchGlassBackButton(
     ) {
         Icon(
             imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
-            contentDescription = "Back",
+            contentDescription = stringResource(R.string.settings_cd_back),
             tint = contentColor,
             modifier = Modifier.size(19.dp)
         )
         if (!isCompact) {
             Spacer(modifier = Modifier.width(6.dp))
             Text(
-                text = "Back",
+                text = stringResource(R.string.settings_cd_back),
                 color = contentColor,
                 fontSize = 14.sp,
                 fontWeight = if (focused) FontWeight.SemiBold else FontWeight.Medium,
@@ -1404,7 +1403,7 @@ private fun SearchVoiceMicOrb(
             )
             .onFocusChanged { focused = it.isFocused }
             .clickable(
-                onClickLabel = "Voice Search",
+                onClickLabel = stringResource(R.string.home_search_voice_cd),
                 onClick = handleMicClick
             )
             .padding(horizontal = if (focused) 15.dp else 12.dp),
@@ -1413,7 +1412,7 @@ private fun SearchVoiceMicOrb(
     ) {
         Icon(
             imageVector = Icons.Rounded.Mic,
-            contentDescription = "Voice Search",
+            contentDescription = stringResource(R.string.home_search_voice_cd),
             tint = contentColor,
             modifier = Modifier.size(20.dp)
         )
@@ -1423,7 +1422,7 @@ private fun SearchVoiceMicOrb(
             exit = fadeOut(tween(100)) + shrinkHorizontally(tween(140))
         ) {
             Text(
-                text = "Speak",
+                text = stringResource(R.string.home_search_speak),
                 color = contentColor,
                 fontSize = 14.sp,
                 fontWeight = FontWeight.SemiBold,
@@ -1446,14 +1445,15 @@ private fun SearchFocusedCinemaStrip(
     val stripFill = if (palette.isLight) Color(0xCCFFFFFF) else Color(0x8C10141D)
     val stripBorder = if (palette.isLight) Color.Black.copy(alpha = 0.09f) else Color.White.copy(alpha = 0.14f)
 
-    val previewText = remember(meta, palette.textPrimary, palette.textSecondary, palette.textMuted) {
+    val typeLabel = stringResource(if (meta?.isTv == true) R.string.home_type_series else R.string.home_type_movie)
+    val previewText = remember(meta, typeLabel, palette.textPrimary, palette.textSecondary, palette.textMuted) {
         if (meta == null) {
             null
         } else {
             val details = buildList {
                 meta.year?.let { add(it.toString()) }
                 if (meta.rating > 0.1) add(String.format(Locale.US, "★ %.1f", meta.rating))
-                val primaryGenre = meta.genres.firstOrNull() ?: if (meta.isTv) "TV Series" else "Movie"
+                val primaryGenre = meta.genres.firstOrNull() ?: typeLabel
                 add(primaryGenre)
             }.joinToString(" · ")
 
@@ -1621,7 +1621,7 @@ private fun SearchBrowseModeToggle(
                 contentAlignment = Alignment.Center
             ) {
                 Text(
-                    text = mode.label,
+                    text = stringResource(mode.labelRes),
                     color = textColor,
                     fontSize = 13.sp,
                     fontWeight = if (isSelected || isFocused) FontWeight.SemiBold else FontWeight.Medium,

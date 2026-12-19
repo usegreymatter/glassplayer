@@ -511,7 +511,7 @@ class Media3Engine(
                 }
                 isEngineLimitation(error.errorCode) -> triggerFallback("${error.errorCodeName}")
                 else -> _state.update {
-                    it.copy(isBuffering = false, errorCode = error.errorCode, errorMessage = "Stream error (${error.errorCodeName.removePrefix("ERROR_CODE_")}) — press Back")
+                    it.copy(isBuffering = false, errorCode = error.errorCode, errorMessage = context.getString(R.string.player_error_stream, error.errorCodeName.removePrefix("ERROR_CODE_")))
                 }
             }
         }
@@ -613,7 +613,7 @@ class Media3Engine(
                 val config = MediaItem.SubtitleConfiguration.Builder(parsedUri)
                     .setMimeType(subtitleMimeFor(spec.uri))
                     .setId(subId)
-                    .setLabel(spec.label.ifBlank { "Online $n" })
+                    .setLabel(spec.label.ifBlank { context.getString(R.string.player_track_online_number, n) })
                     .apply { spec.lang?.takeIf { it.isNotBlank() }?.let { setLanguage(it) } }
                     .apply { if (selectThis) setSelectionFlags(C.SELECTION_FLAG_DEFAULT) }
                     .build()
@@ -642,7 +642,7 @@ class Media3Engine(
             MediaItem.SubtitleConfiguration.Builder(Uri.parse(url))
                 .setMimeType(subtitleMimeFor(url))
                 .setId("glass-ext-$i")
-                .setLabel("External ${i + 1}")
+                .setLabel(context.getString(R.string.player_track_external_number, i + 1))
                 .build()
         }
         val subs = initialSubs + extraSubtitles
@@ -1038,7 +1038,7 @@ class Media3Engine(
         val config = MediaItem.SubtitleConfiguration.Builder(parsedUri)
             .setMimeType(subtitleMimeFor(uri))
             .setId(subId)
-            .setLabel(label.ifBlank { "Online $n" })
+            .setLabel(label.ifBlank { context.getString(R.string.player_track_online_number, n) })
             .apply { language?.takeIf { it.isNotBlank() }?.let { setLanguage(it) } }
             .setSelectionFlags(C.SELECTION_FLAG_DEFAULT)
             .build()

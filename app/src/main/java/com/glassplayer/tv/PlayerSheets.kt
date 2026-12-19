@@ -47,6 +47,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.res.pluralStringResource
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -158,14 +160,14 @@ internal fun BoxScope.TapToSyncSubtitlesModal(
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 Text(
-                    text = "TAP-TO-SYNC SUBTITLES",
+                    text = stringResource(R.string.player_tapsync_heading),
                     color = accent,
                     fontSize = 11.sp,
                     fontWeight = FontWeight.Bold,
-                    letterSpacing = 1.4.sp
+                    letterSpacing = headingSpacing()
                 )
                 Text(
-                    text = "Press OK the moment you hear: \"${cue.second}\"",
+                    text = stringResource(R.string.player_tapsync_prompt, cue.second),
                     color = Color.White,
                     fontSize = 16.sp,
                     fontWeight = FontWeight.Medium,
@@ -191,7 +193,7 @@ internal fun BoxScope.TapToSyncSubtitlesModal(
                         contentAlignment = Alignment.Center
                     ) {
                         Text(
-                            text = "OK · Sync Now",
+                            text = stringResource(R.string.player_tapsync_now),
                             color = if (tapSyncFocusConfirm) Color.Black else Color.White,
                             fontSize = 14.sp,
                             fontWeight = FontWeight.SemiBold
@@ -212,7 +214,7 @@ internal fun BoxScope.TapToSyncSubtitlesModal(
                         contentAlignment = Alignment.Center
                     ) {
                         Text(
-                            text = "Cancel",
+                            text = stringResource(R.string.profile_cancel),
                             color = Color.White,
                             fontSize = 14.sp,
                             fontWeight = if (!tapSyncFocusConfirm) FontWeight.SemiBold else FontWeight.Medium
@@ -470,10 +472,11 @@ private fun SubtitlesSheetContent(
     onBumpHud: () -> Unit,
     onCloseSheet: (() -> Unit)? = null
 ) {
+    val context = LocalContext.current
     Column {
         GlassSheetHeader(
-            title = "Subtitles",
-            subtitle = "Pick a language, adjust timing, or search online",
+            title = stringResource(R.string.player_subtitles),
+            subtitle = stringResource(R.string.player_subtitles_helper),
             onClose = onCloseSheet
         )
         Spacer(modifier = Modifier.height(14.dp))
@@ -481,8 +484,8 @@ private fun SubtitlesSheetContent(
             item(key = "sub-off") {
                 val noneSelected = state.subtitleTracks.none { it.selected }
                 GlassSheetRow(
-                    title = "Off",
-                    subtitle = "Disable subtitles",
+                    title = stringResource(R.string.settings_value_off),
+                    subtitle = stringResource(R.string.player_subtitles_disable),
                     selected = noneSelected,
                     focused = sheetFocusIndex == 0,
                     onClick = {
@@ -498,12 +501,12 @@ private fun SubtitlesSheetContent(
                 key = { idx, track -> "sub-${track.id}-$idx" }
             ) { idx, track ->
                 GlassSheetRow(
-                    title = track.title.ifBlank { track.lang.uppercase().ifBlank { "Track ${track.id}" } },
+                    title = track.title.ifBlank { track.lang.uppercase().ifBlank { stringResource(R.string.player_track_number, track.id) } },
                     subtitle = listOf(track.lang.uppercase(), track.codec.uppercase()).filter { it.isNotBlank() }.joinToString(" · "),
                     badges = buildList {
-                        if (track.forced) add("FORCED")
+                        if (track.forced) add(stringResource(R.string.player_badge_forced))
                         if (track.sdh) add("SDH")
-                        if (track.external) add("EXT")
+                        if (track.external) add(stringResource(R.string.player_badge_external))
                     },
                     selected = track.selected,
                     focused = sheetFocusIndex == idx + 1,
@@ -518,9 +521,9 @@ private fun SubtitlesSheetContent(
             if (hasOnlineSubSearch) {
                 item(key = "sub-search-online") {
                     GlassSheetRow(
-                        title = "Search Online Subtitles...",
-                        subtitle = "Download & load live in any language",
-                        badges = listOf("ONLINE"),
+                        title = stringResource(R.string.player_sub_search),
+                        subtitle = stringResource(R.string.player_sub_search_helper),
+                        badges = listOf(stringResource(R.string.player_badge_online)),
                         selected = false,
                         focused = sheetFocusIndex == subSearchRowIdx,
                         onClick = {
@@ -559,7 +562,7 @@ private fun SubtitlesSheetContent(
                 ) {
                     Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                         Text(
-                            text = "Subtitle Timing · ${formatSubDelay(state.subDelaySec)}",
+                            text = stringResource(R.string.player_sub_timing, formatSubDelay(state.subDelaySec)),
                             color = Color.White,
                             fontSize = 14.sp,
                             fontWeight = if (rowFocused) FontWeight.SemiBold else FontWeight.Medium,
@@ -568,8 +571,8 @@ private fun SubtitlesSheetContent(
                         )
                         Text(
                             text = when {
-                                isTouchscreen -> "Tap to nudge subtitle sync"
-                                hasOffset -> "◀ -0.25s   |   +0.25s ▶  ·  OK to reset"
+                                isTouchscreen -> stringResource(R.string.player_sub_timing_touch)
+                                hasOffset -> stringResource(R.string.player_sub_timing_reset_hint, "◀ -0.25s   |   +0.25s ▶")
                                 else -> "◀ -0.25s   |   +0.25s ▶"
                             },
                             color = Color.White.copy(alpha = 0.62f),
@@ -617,14 +620,14 @@ private fun SubtitlesSheetContent(
                                 .clickable(enabled = hasOffset) {
                                     onSetSheetFocusIndex(subTimingRowIdx)
                                     onResetSubDelay()
-                                    onShowToast("Subtitle timing reset (0.0s)")
+                                    onShowToast(context.getString(R.string.player_sub_timing_was_reset))
                                     onBumpHud()
                                 }
                                 .padding(vertical = 7.dp),
                             contentAlignment = Alignment.Center
                         ) {
                             Text(
-                                text = "Reset",
+                                text = stringResource(R.string.player_reset),
                                 color = if (hasOffset) Color.White else Color.White.copy(alpha = 0.45f),
                                 fontSize = 12.sp,
                                 fontWeight = FontWeight.SemiBold,
@@ -659,9 +662,9 @@ private fun SubtitlesSheetContent(
             if (onRequestNextSrtCueAvailable) {
                 item(key = "sub-tap-sync") {
                     GlassSheetRow(
-                        title = "Tap-to-Sync Subtitles",
-                        subtitle = "Press OK when you hear the next line",
-                        badges = listOf("SYNC"),
+                        title = stringResource(R.string.player_sub_tapsync_title),
+                        subtitle = stringResource(R.string.player_sub_tapsync_helper),
+                        badges = listOf(stringResource(R.string.player_badge_sync)),
                         selected = false,
                         focused = sheetFocusIndex == subTapSyncRowIdx,
                         onClick = { onStartTapToSync() }
@@ -698,7 +701,7 @@ private fun SubtitlesSheetContent(
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Text(
-                                text = "AI Translate Subtitles →",
+                                text = stringResource(R.string.player_ai_translate),
                                 color = Color.White,
                                 fontSize = 14.sp,
                                 fontWeight = if (rowFocused) FontWeight.SemiBold else FontWeight.Medium
@@ -715,7 +718,8 @@ private fun SubtitlesSheetContent(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
-                            AI_TRANSLATE_LANGS.forEachIndexed { pillIdx, (code, label) ->
+                            AI_TRANSLATE_LANGS.forEachIndexed { pillIdx, (code, englishName) ->
+                                val label = languageDisplayName(code, uiLocale()).ifBlank { englishName }
                                 val pillFocused = rowFocused && aiTranslateLangIndex == pillIdx
                                 Box(
                                     modifier = Modifier
@@ -768,24 +772,25 @@ private fun OnlineSubtitlesSheetContent(
     onBumpHud: () -> Unit,
     onCloseSheet: (() -> Unit)? = null
 ) {
-    val (activeLangCode, activeLangLabel) = ONLINE_SUB_LANG_OPTIONS[
+    val activeLangCode = ONLINE_SUB_LANG_OPTIONS[
         onlineSubLangIndex.coerceIn(0, ONLINE_SUB_LANG_OPTIONS.lastIndex)
-    ]
+    ].first
+    val activeLangLabel = onlineSubLanguageText(activeLangCode, uiLocale(), stringResource(R.string.player_language_all_short))
     Column {
         GlassSheetHeader(
-            title = "Online Subtitles",
-            subtitle = "Download and apply subtitles without leaving playback",
+            title = stringResource(R.string.player_online_subs),
+            subtitle = stringResource(R.string.player_online_subs_helper),
             onClose = onCloseSheet
         )
         Spacer(modifier = Modifier.height(14.dp))
         GlassSheetList(focusIndex = sheetFocusIndex) {
             item(key = "online-sub-lang-filter") {
                 GlassSheetRow(
-                    title = "Language: $activeLangLabel  ◀ / ▶ to switch",
+                    title = stringResource(R.string.player_online_language, activeLangLabel),
                     subtitle = if (isSearchingOnlineSubtitles) {
-                        "Searching..."
+                        stringResource(R.string.player_searching)
                     } else {
-                        "${onlineSubtitles.size} result${if (onlineSubtitles.size == 1) "" else "s"} · Press OK or ◀ / ▶"
+                        pluralStringResource(R.plurals.player_online_results, onlineSubtitles.size, onlineSubtitles.size)
                     },
                     badges = listOf(activeLangCode.uppercase()),
                     selected = false,
@@ -810,7 +815,7 @@ private fun OnlineSubtitlesSheetContent(
                                 modifier = Modifier.size(20.dp)
                             )
                             Text(
-                                text = "Searching $activeLangLabel subtitles...",
+                                text = stringResource(R.string.player_searching_language, activeLangLabel),
                                 color = Color.White.copy(alpha = 0.78f),
                                 fontSize = 14.sp
                             )
@@ -820,7 +825,7 @@ private fun OnlineSubtitlesSheetContent(
                 onlineSubtitles.isEmpty() -> {
                     item(key = "online-sub-empty") {
                         Text(
-                            text = "No online subtitles found for $activeLangLabel",
+                            text = stringResource(R.string.player_no_online_subs, activeLangLabel),
                             color = Color.White.copy(alpha = 0.6f),
                             fontSize = 14.sp,
                             modifier = Modifier.padding(vertical = 12.dp)
@@ -883,10 +888,13 @@ private fun AudioSyncSheetContent(
     onBumpHud: () -> Unit,
     onCloseSheet: (() -> Unit)? = null
 ) {
+    val routeContext = LocalContext.current
+    val words = remember(routeContext) { routeContext.audioWords() }
+    val locale = uiLocale()
     Column {
         GlassSheetHeader(
-            title = "Audio & Sync",
-            subtitle = "Sync: ${formatPlainAudioSync(state.audioDelaySec)}",
+            title = stringResource(R.string.player_audio_sync_title),
+            subtitle = stringResource(R.string.player_sync_status, formatPlainAudioSync(state.audioDelaySec, words)),
             subtitleColor = if (abs(state.audioDelaySec) > 0.005) Color(0xFF93C5FD) else Color.White.copy(alpha = 0.62f),
             onClose = onCloseSheet
         )
@@ -917,7 +925,6 @@ private fun AudioSyncSheetContent(
                 )
             }
         }
-        val routeContext = LocalContext.current
         val routeTrack = state.audioTracks.firstOrNull { it.selected }
         val routeLine = remember(routeTrack, audioOutputBadge) {
             routeTrack?.let {
@@ -927,7 +934,7 @@ private fun AudioSyncSheetContent(
                     title = it.title,
                     outputClass = AudioRouteLine.currentClass(routeContext),
                     passthrough = resolvePassthroughFormats(routeContext, PlayerPrefs(routeContext)),
-                    sinkMaxChannels = AudioRouteLine.currentSinkMaxChannels(routeContext)
+                    sinkMaxChannels = AudioRouteLine.currentSinkMaxChannels(routeContext), words = words
                 )
             }
         }
@@ -977,14 +984,14 @@ private fun AudioSyncSheetContent(
                                 .clickable {
                                     onSetSheetFocusIndex(rowIdx)
                                     onClearExternalAudio?.invoke()
-                                    onShowToast("Restored original audio")
+                                    onShowToast(routeContext.getString(R.string.player_audio_restored))
                                     onBumpHud()
                                 }
                                 .padding(horizontal = 14.dp, vertical = 12.dp),
                             verticalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
                             Text(
-                                text = "Using audio from: ${row.label}",
+                                text = stringResource(R.string.player_using_audio_from, row.label),
                                 color = Color(0xFFDCFCE7),
                                 fontSize = 13.sp,
                                 fontWeight = FontWeight.SemiBold,
@@ -1002,7 +1009,7 @@ private fun AudioSyncSheetContent(
                                         .padding(horizontal = 10.dp, vertical = 4.dp)
                                 ) {
                                     Text(
-                                        text = "Back to Original Audio",
+                                        text = stringResource(R.string.player_back_to_original),
                                         color = if (rowFocused) Color.Black else Color.White,
                                         fontSize = 11.sp,
                                         fontWeight = FontWeight.SemiBold
@@ -1012,7 +1019,7 @@ private fun AudioSyncSheetContent(
                         }
                     }
                     is AudioSheetRow.Track -> {
-                        val (friendlyTitle, friendlySubtitle) = formatFriendlyAudioTrack(row.track)
+                        val (friendlyTitle, friendlySubtitle) = formatFriendlyAudioTrack(row.track, words, locale)
                         GlassSheetRow(
                             title = friendlyTitle,
                             subtitle = friendlySubtitle,
@@ -1028,19 +1035,19 @@ private fun AudioSyncSheetContent(
                     AudioSheetRow.TapToSync -> {
                         val (title, subtitle, badge) = when (audioTapSyncStage) {
                             AudioTapSyncStage.IDLE -> Triple(
-                                "Tap to Sync",
-                                audioTapConfirmMsg ?: "Auto-measure delay in 2 taps",
-                                "2-TAP"
+                                stringResource(R.string.player_tap_sync),
+                                audioTapConfirmMsg ?: stringResource(R.string.player_tap_sync_helper),
+                                stringResource(R.string.player_badge_two_tap)
                             )
                             AudioTapSyncStage.WAITING_FOR_LIPS -> Triple(
-                                "1. Tap when lips move / clap",
-                                "Press OK or tap at the exact visual cue",
-                                "STEP 1/2"
+                                stringResource(R.string.player_tap_lips),
+                                stringResource(R.string.player_tap_lips_helper),
+                                stringResource(R.string.player_badge_step_one)
                             )
                             AudioTapSyncStage.WAITING_FOR_SOUND -> Triple(
-                                "2. Tap when you hear the sound",
-                                "Press OK or tap the instant you hear it",
-                                "STEP 2/2"
+                                stringResource(R.string.player_tap_sound),
+                                stringResource(R.string.player_tap_sound_helper),
+                                stringResource(R.string.player_badge_step_two)
                             )
                         }
                         GlassSheetRow(
@@ -1079,7 +1086,7 @@ private fun AudioSyncSheetContent(
                             verticalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
                             Text(
-                                text = "Quick Presets",
+                                text = stringResource(R.string.player_quick_presets),
                                 color = Color.White.copy(alpha = 0.78f),
                                 fontSize = 12.sp,
                                 fontWeight = if (rowFocused) FontWeight.SemiBold else FontWeight.Medium
@@ -1088,7 +1095,7 @@ private fun AudioSyncSheetContent(
                                 modifier = Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
-                                AUDIO_SYNC_PRESETS.forEachIndexed { chipIdx, (label, delayMs) ->
+                                AUDIO_SYNC_PRESETS.forEachIndexed { chipIdx, (_, delayMs) ->
                                     val chipFocused = rowFocused && audioPresetIndex == chipIdx
                                     val isCurrentPreset = currentDelayMs == delayMs
                                     Box(
@@ -1120,7 +1127,7 @@ private fun AudioSyncSheetContent(
                                         contentAlignment = Alignment.Center
                                     ) {
                                         Text(
-                                            text = label,
+                                            text = stringResource(audioPresetLabelRes(delayMs)),
                                             color = if (chipFocused) Color.Black else Color.White,
                                             fontSize = 11.sp,
                                             fontWeight = if (chipFocused || isCurrentPreset) FontWeight.SemiBold else FontWeight.Medium,
@@ -1134,8 +1141,8 @@ private fun AudioSyncSheetContent(
                     }
                     AudioSheetRow.SoundTooEarly -> {
                         GlassSheetRow(
-                            title = "Sound is Too Early",
-                            subtitle = "Push audio 50ms later so voices match lips",
+                            title = stringResource(R.string.player_sound_early),
+                            subtitle = stringResource(R.string.player_sound_early_helper),
                             selected = false,
                             focused = rowFocused,
                             onClick = {
@@ -1147,8 +1154,8 @@ private fun AudioSyncSheetContent(
                     }
                     AudioSheetRow.SoundTooLate -> {
                         GlassSheetRow(
-                            title = "Sound is Too Late",
-                            subtitle = "Pull audio 50ms earlier so voices match lips",
+                            title = stringResource(R.string.player_sound_late),
+                            subtitle = stringResource(R.string.player_sound_late_helper),
                             selected = false,
                             focused = rowFocused,
                             onClick = {
@@ -1160,8 +1167,8 @@ private fun AudioSyncSheetContent(
                     }
                     AudioSheetRow.ResetSync -> {
                         GlassSheetRow(
-                            title = "Reset Audio Sync (0 ms)",
-                            subtitle = "Return to original timing",
+                            title = stringResource(R.string.player_reset_audio_sync),
+                            subtitle = stringResource(R.string.player_reset_audio_sync_helper),
                             selected = false,
                             focused = rowFocused,
                             onClick = {
@@ -1174,17 +1181,17 @@ private fun AudioSyncSheetContent(
                     AudioSheetRow.ExternalAudioToggle -> {
                         val count = externalAudioCandidates.size
                         GlassSheetRow(
-                            title = "Upgrade Audio From Another Version",
+                            title = stringResource(R.string.player_upgrade_audio),
                             subtitle = when {
-                                isMergingExternalAudio -> "Merging audio..."
-                                externalAudioExpanded -> "Pick a version to borrow its sound"
-                                else -> "$count version${if (count == 1) "" else "s"} with better audio"
+                                isMergingExternalAudio -> stringResource(R.string.player_merging_audio)
+                                externalAudioExpanded -> stringResource(R.string.player_pick_audio_version)
+                                else -> pluralStringResource(R.plurals.player_better_audio_versions, count, count)
                             },
                             badges = listOf(
                                 when {
-                                    isMergingExternalAudio -> "MERGING"
-                                    externalAudioExpanded -> "HIDE"
-                                    else -> "SHOW"
+                                    isMergingExternalAudio -> stringResource(R.string.player_badge_merging)
+                                    externalAudioExpanded -> stringResource(R.string.player_badge_hide)
+                                    else -> stringResource(R.string.player_badge_show)
                                 }
                             ),
                             selected = false,
@@ -1201,7 +1208,7 @@ private fun AudioSyncSheetContent(
                             activeExternalAudioLabel == row.label
                         GlassSheetRow(
                             title = row.label,
-                            subtitle = if (isMergingExternalAudio) "Merging audio..." else "Use audio from this version",
+                            subtitle = stringResource(if (isMergingExternalAudio) R.string.player_merging_audio else R.string.player_use_version_audio),
                             badges = if (isMergingExternalAudio) listOf("...") else emptyList(),
                             selected = isSelected,
                             focused = rowFocused,
@@ -1269,8 +1276,8 @@ private fun ChaptersSheetContent(
 ) {
     Column {
         GlassSheetHeader(
-            title = "Chapters",
-            subtitle = "Jump straight to any scene",
+            title = stringResource(R.string.sheet_chapters_title),
+            subtitle = stringResource(R.string.player_chapters_jump),
             trailing = if (state.chapters.isEmpty() && aiChapters.isNotEmpty()) {
                 { GlassBadge(text = "AI") }
             } else null,
@@ -1288,7 +1295,7 @@ private fun ChaptersSheetContent(
                         GlassSheetRow(
                             title = chap.title,
                             subtitle = formatTime(chap.timeSec),
-                            badges = if (isCurrent) listOf("NOW") else emptyList(),
+                            badges = if (isCurrent) listOf(stringResource(R.string.player_badge_now)) else emptyList(),
                             selected = isCurrent,
                             focused = sheetFocusIndex == idx,
                             onClick = {
@@ -1312,7 +1319,7 @@ private fun ChaptersSheetContent(
                         modifier = Modifier.size(20.dp)
                     )
                     Text(
-                        text = "Generating AI chapters...",
+                        text = stringResource(R.string.player_ai_chapters_generating),
                         color = Color.White.copy(alpha = 0.78f),
                         fontSize = 14.sp
                     )
@@ -1320,8 +1327,8 @@ private fun ChaptersSheetContent(
             }
             onGenerateAiChapters != null -> {
                 GlassSheetRow(
-                    title = "✨ Generate AI Chapters",
-                    subtitle = "Auto-detect key scenes & timestamps",
+                    title = stringResource(R.string.player_ai_chapters_generate),
+                    subtitle = stringResource(R.string.player_ai_chapters_helper),
                     badges = listOf("AI"),
                     selected = false,
                     focused = sheetFocusIndex == 0,
@@ -1333,7 +1340,7 @@ private fun ChaptersSheetContent(
             }
             else -> {
                 Text(
-                    text = "No chapters available",
+                    text = stringResource(R.string.player_no_chapters),
                     color = Color.White.copy(alpha = 0.6f),
                     fontSize = 14.sp
                 )
@@ -1355,8 +1362,8 @@ private fun CastSheetContent(
     val avatarPx = with(density) { 44.dp.roundToPx().coerceAtLeast(1) }
     Column {
         GlassSheetHeader(
-            title = "Cast",
-            subtitle = "Actors featured in this title",
+            title = stringResource(R.string.player_cast_title),
+            subtitle = stringResource(R.string.player_cast_helper),
             trailing = { GlassBadge(text = "X-RAY") },
             onClose = onCloseSheet
         )
@@ -1465,16 +1472,16 @@ private fun LanguageFilterSheetContent(
 ) {
     Column {
         GlassSheetHeader(
-            title = "Language Filter",
-            subtitle = "Choose which audio and subtitle languages appear",
+            title = stringResource(R.string.player_setting_language_filter),
+            subtitle = stringResource(R.string.player_language_filter_helper),
             onClose = onCloseSheet
         )
         Spacer(modifier = Modifier.height(14.dp))
         GlassSheetList(focusIndex = sheetFocusIndex) {
             item(key = "lang-all") {
                 GlassSheetRow(
-                    title = "All Languages",
-                    subtitle = "Show every audio & subtitle track",
+                    title = stringResource(R.string.player_all_languages),
+                    subtitle = stringResource(R.string.player_all_languages_helper),
                     selected = state.preferredLanguages.isEmpty(),
                     focused = sheetFocusIndex == 0,
                     onClick = {
@@ -1489,7 +1496,7 @@ private fun LanguageFilterSheetContent(
                 key = { _, option -> "lang-${option.code}" }
             ) { idx, option ->
                 GlassSheetRow(
-                    title = option.label,
+                    title = languageDisplayName(option.code, uiLocale()).ifBlank { option.label },
                     subtitle = option.code.uppercase(),
                     selected = option.code in state.preferredLanguages,
                     focused = sheetFocusIndex == idx + 1,
@@ -1577,7 +1584,7 @@ private fun GlassSheetHeader(
                         ) {
                             Icon(
                                 imageVector = Icons.Rounded.Close,
-                                contentDescription = "Close",
+                                contentDescription = stringResource(R.string.sheet_close),
                                 tint = Color.White.copy(alpha = 0.9f),
                                 modifier = Modifier.size(16.dp)
                             )
@@ -1671,7 +1678,7 @@ internal fun GlassSheetRow(
         if (selected) {
             Icon(
                 imageVector = Icons.Rounded.Check,
-                contentDescription = "Selected",
+                contentDescription = stringResource(R.string.player_selected),
                 tint = Color.White,
                 modifier = Modifier.size(18.dp)
             )
@@ -1688,35 +1695,35 @@ internal fun formatSubDelay(delaySec: Double): String {
     }
 }
 
-internal fun formatFriendlyAudioTrack(track: MediaTrack): Pair<String, String> {
+internal fun formatFriendlyAudioTrack(track: MediaTrack, words: AudioWords = AudioWords(), locale: Locale = Locale.US): Pair<String, String> {
     val langCode = track.lang.trim().lowercase(Locale.US)
-    val langName = languageDisplayName(track.lang, Locale.US)
-        .ifBlank { track.lang.uppercase(Locale.US).ifBlank { "Original Audio" } }
+    val langName = languageDisplayName(track.lang, locale)
+        .ifBlank { track.lang.uppercase(Locale.US).ifBlank { words.originalAudio } }
     val chLabel = when (track.channels) {
         8 -> "7.1"
         6 -> "5.1"
         2 -> "2.0"
-        1 -> "Mono"
+        1 -> words.monoLayout
         else -> ""
     }
     val rawCodec = track.codec.trim().lowercase(Locale.US)
     val rawTitle = track.title.trim().lowercase(Locale.US)
     val isAtmos = rawTitle.contains("atmos") || rawCodec.contains("atmos") || rawCodec.contains("joc")
     val qualityLabel = when {
-        isAtmos && (track.channels == 0 || track.channels >= 6) -> "Cinema Surround (Dolby Atmos)"
-        track.channels == 2 -> "Clear Stereo (2.0)"
-        track.channels == 1 -> "Clear Mono"
-        rawCodec.contains("truehd") || rawCodec.contains("mlp") -> "Studio Lossless (TrueHD)"
-        rawCodec.contains("dts-hd") || rawCodec.contains("dtshd") || rawCodec.contains("dts:x") -> "Studio Lossless (DTS-HD)"
-        rawCodec.contains("flac") || rawCodec.contains("pcm") -> "Studio Lossless"
+        isAtmos && (track.channels == 0 || track.channels >= 6) -> words.atmosSurround
+        track.channels == 2 -> words.clearStereo
+        track.channels == 1 -> words.clearMono
+        rawCodec.contains("truehd") || rawCodec.contains("mlp") -> words.losslessTrueHd
+        rawCodec.contains("dts-hd") || rawCodec.contains("dtshd") || rawCodec.contains("dts:x") -> words.losslessDtsHd
+        rawCodec.contains("flac") || rawCodec.contains("pcm") -> words.lossless
         track.channels >= 6 || rawCodec.contains("eac3") || rawCodec.contains("ec-3") || rawCodec.contains("ac3") || rawCodec.contains("ac-3") || rawCodec.contains("dts") ->
-            if (chLabel.isNotBlank()) "Home Theater Surround ($chLabel)" else "Home Theater Surround"
-        else -> "Standard Audio"
+            if (chLabel.isNotBlank()) String.format(words.homeSurroundLayout, chLabel) else words.homeSurround
+        else -> words.standardAudio
     }
     val isBest = isAtmos || rawCodec.contains("truehd") || rawCodec.contains("dts-hd") || rawCodec.contains("dtshd")
     val displayTitle = "$langName · $qualityLabel"
     val techParts = listOfNotNull(
-        if (isBest) "Best Quality" else null,
+        if (isBest) words.bestQuality else null,
         track.title.takeIf { it.isNotBlank() && !it.equals(langName, ignoreCase = true) && !it.equals(langCode, ignoreCase = true) },
         track.codec.uppercase(Locale.US).takeIf { it.isNotBlank() },
         chLabel.takeIf { it.isNotBlank() }
@@ -1724,11 +1731,11 @@ internal fun formatFriendlyAudioTrack(track: MediaTrack): Pair<String, String> {
     return displayTitle to techParts.joinToString(" · ")
 }
 
-internal fun formatPlainAudioSync(delaySec: Double): String {
+internal fun formatPlainAudioSync(delaySec: Double, words: AudioWords = AudioWords()): String {
     val ms = Math.round(delaySec * 1000.0)
     return when {
-        ms == 0L -> "In Sync (0 ms)"
-        ms > 0L -> "Shifted ${ms}ms later (fixes early sound)"
-        else -> "Shifted ${abs(ms)}ms earlier (fixes late sound)"
+        ms == 0L -> words.inSyncZero
+        ms > 0L -> String.format(words.shiftedLater, ms)
+        else -> String.format(words.shiftedEarlier, abs(ms))
     }
 }

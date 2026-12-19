@@ -292,7 +292,7 @@ internal fun PlayerAutoTrackSelectionEffect(
         }
     }
 
-    // Auto-Configured Subtitles (Arabic / English / User Preference)
+    val context = LocalContext.current // Auto-Configured Subtitles (Arabic / English / User Preference)
     var autoEmbeddedSelected by remember(request) { mutableStateOf(false) }
     var autoDownloadAttempted by remember(request) { mutableStateOf(false) }
     var autoSubsOffApplied by remember(request) { mutableStateOf(false) }
@@ -346,10 +346,10 @@ internal fun PlayerAutoTrackSelectionEffect(
                 onExternalSrtResolved(downloaded)
                 activeEngineProvider()?.addAndSelectExternalSubtitle(
                     Uri.fromFile(downloaded).toString(),
-                    "Auto · ${prefLang.uppercase()}",
+                    context.getString(R.string.player_track_auto, prefLang.uppercase()),
                     prefLang
                 )
-                onShowToast("Auto-loaded ${prefLang.uppercase()} subtitles")
+                onShowToast(context.getString(R.string.player_toast_subs_auto_loaded, prefLang.uppercase()))
             }
         } else if (onAutoRescueMissingSubtitles != null) {
             onAutoRescueMissingSubtitles(prefLang) { uri, label, lang ->
@@ -378,6 +378,7 @@ internal fun FamilySkipRuntimeEffect(
     onShowToast: (String) -> Unit
 ) {
     val uiState by engineState
+    val context = LocalContext.current
     var profanityRanges by remember(request) { mutableStateOf<List<FamilySkipRange>>(emptyList()) }
     LaunchedEffect(request, activeExternalSrtFile, prefs.familyMuteProfanity) {
         if (!prefs.familyMuteProfanity) {
@@ -533,10 +534,8 @@ internal fun FamilySkipRuntimeEffect(
                     lastSkipTargetSec = targetSec
                     lastSkipAtMs = nowMs
                     engine.seekAbsolute(targetSec)
-                    val label = active.label.ifBlank {
-                        active.category.name.lowercase().replaceFirstChar { it.uppercase() }
-                    }
-                    onShowToast("Family Skip · $label")
+                    val label = active.label.ifBlank { context.skipCategoryText(active.category) }
+                    onShowToast(context.getString(R.string.player_toast_family_skip, label))
                 }
             }
             SkipAction.MUTE -> {
@@ -561,10 +560,8 @@ internal fun FamilySkipRuntimeEffect(
                 val rangeKey = "warn:${active.startSec}:${active.endSec}"
                 if (lastFamilyRangeKey != rangeKey) {
                     lastFamilyRangeKey = rangeKey
-                    val label = active.label.ifBlank {
-                        active.category.name.lowercase().replaceFirstChar { it.uppercase() }
-                    }
-                    onShowToast("Advisory · $label")
+                    val label = active.label.ifBlank { context.skipCategoryText(active.category) }
+                    onShowToast(context.getString(R.string.player_toast_advisory, label))
                 }
             }
         }

@@ -212,7 +212,9 @@ class V710GoatTierTest {
         assertTrue(
             "HubDetailScreen must render In Theaters pill via TmdbClient.isLikelyInTheatersOnly",
             detailScreen.contains("TmdbClient.isLikelyInTheatersOnly") &&
-                detailScreen.contains("\"In Theaters\"")
+                detailScreen.contains("stringResource(R.string.detail_in_theaters)") &&
+                readAppSource("res/values/strings_d6_detail.xml")
+                    .contains("<string name=\"detail_in_theaters\">In Theaters</string>")
         )
     }
 }

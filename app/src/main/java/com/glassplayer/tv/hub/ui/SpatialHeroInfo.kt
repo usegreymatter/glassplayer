@@ -39,15 +39,20 @@ internal fun heroFacts(meta: MediaItemMeta, maxGenres: Int = 2): HeroFacts = Her
 internal fun runtimeHoursMinutes(totalMin: Int?): Pair<Int, Int>? =
     totalMin?.takeIf { it > 0 }?.let { it / 60 to it % 60 }
 
+/** Localised "2 h 46 m"; null when the runtime is unknown. */
 @Composable
-internal fun SpatialHeroInfo(meta: MediaItemMeta) {
-    val palette = hubThemePalette(LocalHubThemeMode.current)
-    val facts = remember(meta.year, meta.runtimeMin, meta.genres, meta.rating, meta.isTv) { heroFacts(meta) }
-    val runtime = runtimeHoursMinutes(facts.runtimeMin)?.let { (h, m) ->
+internal fun runtimeLabel(totalMin: Int?): String? =
+    runtimeHoursMinutes(totalMin)?.let { (h, m) ->
         if (h > 0 && m > 0) stringResource(R.string.home_runtime_hm, h, m)
         else if (h > 0) stringResource(R.string.home_runtime_h, h)
         else stringResource(R.string.home_runtime_m, m)
     }
+
+@Composable
+internal fun SpatialHeroInfo(meta: MediaItemMeta) {
+    val palette = hubThemePalette(LocalHubThemeMode.current)
+    val facts = remember(meta.year, meta.runtimeMin, meta.genres, meta.rating, meta.isTv) { heroFacts(meta) }
+    val runtime = runtimeLabel(facts.runtimeMin)
     val typeTag = stringResource(if (facts.isTv) R.string.home_type_series else R.string.home_type_movie)
     val metaLine = listOfNotNull(
         facts.year?.toString(),

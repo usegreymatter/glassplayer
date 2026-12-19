@@ -25,10 +25,14 @@ import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.pluralStringResource
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.glassplayer.tv.R
 import com.glassplayer.tv.hub.data.ParsedReleaseFilename
 import com.glassplayer.tv.hub.data.RdTorrent
 import com.glassplayer.tv.hub.data.RdTorrentDetails
@@ -36,12 +40,12 @@ import com.glassplayer.tv.hub.data.RdTorrentFile
 import com.glassplayer.tv.hub.data.parseReleaseFilename
 import java.util.Locale
 
-private fun formatCleanReleaseTitle(parsed: ParsedReleaseFilename, fallback: String): String {
+private fun formatCleanReleaseTitle(context: android.content.Context, parsed: ParsedReleaseFilename, fallback: String): String {
     val base = parsed.title.ifBlank { fallback }
     val epPart = if (parsed.season != null && parsed.episode != null) {
         String.format(Locale.US, " · S%02dE%02d", parsed.season, parsed.episode)
     } else if (parsed.season != null) {
-        String.format(Locale.US, " · Season %d", parsed.season)
+        " · " + context.getString(R.string.home_season_number, parsed.season)
     } else ""
     val yearPart = if (epPart.isEmpty() && parsed.year != null) " (${parsed.year})" else ""
     return "$base$yearPart$epPart"
@@ -62,6 +66,7 @@ fun RdCloudScreen(
     onDeleteTorrent: (RdTorrent) -> Unit
 ) {
     val palette = hubThemePalette(LocalHubThemeMode.current)
+    val context = LocalContext.current
     val successColor = if (palette.isLight) Color(0xFF15803D) else HubTokens.AccentSuccess
     val warnColor = if (palette.isLight) Color(0xFFB45309) else HubTokens.AccentWarn
     val initialFocus = remember { FocusRequester() }
@@ -72,7 +77,6 @@ fun RdCloudScreen(
 
     val showSeasonPicker = state.activeDetailsTorrent != null && (state.isLoadingDetails || state.activeTorrentDetails != null)
     val anyModalOpen = showOrderQrModal || pendingDeleteTorrent != null || showSeasonPicker
-
     // Target first torrent card when non-empty (fallback Refresh pill)
     LaunchedEffect(state.isLoading, state.torrents.isNotEmpty()) {
         if (!state.isLoading && !anyModalOpen) {
@@ -92,7 +96,6 @@ fun RdCloudScreen(
             com.glassplayer.tv.hub.focus.SafeFocus.requestWhenAttached(target)
         }
     }
-
     Box(
         modifier = Modifier
             .fillMaxSize()
@@ -113,19 +116,19 @@ fun RdCloudScreen(
                     horizontalArrangement = Arrangement.spacedBy(14.dp)
                 ) {
                     HubGlassPill(
-                        label = "Back",
+                        label = stringResource(R.string.settings_cd_back),
                         icon = Icons.AutoMirrored.Rounded.ArrowBack,
                         onClick = onBack
                     )
                     Column {
                         Text(
-                            text = "Real-Debrid Cloud",
+                            text = stringResource(R.string.home_rd_cloud_title),
                             color = palette.textPrimary,
                             fontSize = 26.sp,
                             fontWeight = FontWeight.Bold
                         )
                         Text(
-                            text = "${state.torrents.size} cloud items · Season-pack picker, live progress & QR ordering",
+                            text = stringResource(R.string.home_rd_cloud_summary, state.torrents.size),
                             color = palette.textSecondary,
                             fontSize = 13.sp
                         )
@@ -134,7 +137,7 @@ fun RdCloudScreen(
 
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     HubGlassPill(
-                        label = "Order Magnet (QR)",
+                        label = stringResource(R.string.home_rd_order_magnet),
                         icon = Icons.Rounded.QrCode2,
                         accentBorder = palette.textPrimary.copy(alpha = 0.45f),
                         onClick = {
@@ -145,14 +148,13 @@ fun RdCloudScreen(
                         modifier = Modifier.focusRequester(orderQrPillFocus)
                     )
                     HubGlassPill(
-                        label = "Refresh",
+                        label = stringResource(R.string.settings_refresh),
                         icon = Icons.Rounded.Refresh,
                         onClick = onRefresh,
                         modifier = if (state.torrents.isEmpty()) Modifier.focusRequester(initialFocus) else Modifier
                     )
                 }
             }
-
             Spacer(modifier = Modifier.height(20.dp))
 
             if (state.isLoading) {
@@ -173,7 +175,7 @@ fun RdCloudScreen(
             } else if (state.torrents.isEmpty()) {
                 Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                     Text(
-                        text = "Your Real-Debrid cloud is empty. Tap \"Order Magnet (QR)\" to send one from your phone.",
+                        text = stringResource(R.string.home_rd_empty),
                         color = palette.textMuted,
                         fontSize = 15.sp
                     )
@@ -198,7 +200,7 @@ fun RdCloudScreen(
                         val isMultiFile = torrent.links.size > 1
                         val rawName = torrent.filename.ifBlank { torrent.hash }
                         val parsed = remember(rawName) { parseReleaseFilename(rawName) }
-                        val cleanTitle = remember(parsed, rawName) { formatCleanReleaseTitle(parsed, rawName) }
+                        val cleanTitle = remember(parsed, rawName) { formatCleanReleaseTitle(context, parsed, rawName) }
                         val primaryPillFocus = remember(torrent.id) { FocusRequester() }
                         val deletePillFocus = remember(torrent.id) { FocusRequester() }
 
@@ -229,10 +231,11 @@ fun RdCloudScreen(
                                         overflow = TextOverflow.Ellipsis
                                     )
                                     Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                        val statusName = rdStatusRes(torrent.status)?.let { stringResource(it) } ?: torrent.status.uppercase()
                                         val statusLabel = when {
-                                            ready -> "Ready"
-                                            inProgress -> "${torrent.status.uppercase()} · $progressPct%"
-                                            else -> torrent.status.uppercase()
+                                            ready -> stringResource(R.string.home_rd_ready)
+                                            inProgress -> "$statusName · $progressPct%"
+                                            else -> statusName
                                         }
                                         HubBadge(
                                             text = statusLabel,
@@ -260,7 +263,7 @@ fun RdCloudScreen(
                                         val sizeStr = formatFileSize(torrent.bytes)
                                         if (sizeStr.isNotBlank()) HubBadge(text = sizeStr)
                                         if (torrent.links.size > 1) {
-                                            HubBadge(text = "${torrent.links.size} files")
+                                            HubBadge(text = pluralStringResource(R.plurals.home_rd_files, torrent.links.size, torrent.links.size))
                                         }
                                     }
                                     Text(
@@ -283,7 +286,7 @@ fun RdCloudScreen(
                                     if (ready) {
                                         if (isMultiFile) {
                                             HubGlassPill(
-                                                label = if (isResolving) "Opening..." else "Episodes (${torrent.links.size})",
+                                                label = if (isResolving) stringResource(R.string.home_rd_opening) else stringResource(R.string.home_rd_episodes, torrent.links.size),
                                                 icon = Icons.Rounded.FolderOpen,
                                                 selected = isResolving,
                                                 onClick = {
@@ -296,7 +299,7 @@ fun RdCloudScreen(
                                             )
                                         } else {
                                             HubGlassPill(
-                                                label = if (isResolving) "Opening..." else "Play",
+                                                label = stringResource(if (isResolving) R.string.home_rd_opening else R.string.hud_pill_play),
                                                 icon = Icons.Rounded.PlayArrow,
                                                 selected = isResolving,
                                                 onClick = { if (!isResolving) onPlayTorrent(torrent) },
@@ -305,7 +308,7 @@ fun RdCloudScreen(
                                         }
                                     }
                                     HubGlassPill(
-                                        label = "Delete",
+                                        label = stringResource(R.string.home_rd_delete),
                                         icon = Icons.Rounded.Delete,
                                         accentBorder = HubTokens.AccentDanger.copy(alpha = 0.55f),
                                         onClick = {
@@ -344,7 +347,6 @@ fun RdCloudScreen(
                 }
             }
         }
-
         // Season-Pack File Picker Glass Dialog
         val detailsTorrent = state.activeDetailsTorrent
         if (detailsTorrent != null && (state.isLoadingDetails || state.activeTorrentDetails != null)) {
@@ -358,7 +360,6 @@ fun RdCloudScreen(
                 onDismiss = onDismissTorrentDetails
             )
         }
-
         // Delete Confirmation Glass Dialog
         pendingDeleteTorrent?.let { target ->
             DeleteTorrentConfirmModal(
@@ -370,7 +371,6 @@ fun RdCloudScreen(
                 onCancel = { pendingDeleteTorrent = null }
             )
         }
-
         // Order Magnet QR Modal
         if (showOrderQrModal) {
             OrderMagnetQrModal(
@@ -393,6 +393,7 @@ private fun SeasonPackFilePickerModal(
 ) {
     val palette = hubThemePalette(LocalHubThemeMode.current)
     val successColor = if (palette.isLight) Color(0xFF15803D) else HubTokens.AccentSuccess
+    val context = LocalContext.current
     val firstFocus = remember { FocusRequester() }
     val files = details?.files.orEmpty()
     val firstPlayableId = remember(files, details?.links?.size) {
@@ -400,7 +401,6 @@ private fun SeasonPackFilePickerModal(
     }
     LaunchedEffect(details, isLoading, firstPlayableId) { com.glassplayer.tv.hub.focus.SafeFocus.requestWhenAttached(firstFocus) }
     BackHandler(onBack = onDismiss)
-
     Box(
         modifier = Modifier
             .fillMaxSize()
@@ -427,7 +427,7 @@ private fun SeasonPackFilePickerModal(
             ) {
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = "Season-Pack File Picker",
+                        text = stringResource(R.string.home_rd_picker_title),
                         color = palette.textPrimary,
                         fontSize = 20.sp,
                         fontWeight = FontWeight.Bold
@@ -442,7 +442,7 @@ private fun SeasonPackFilePickerModal(
                 }
                 Spacer(modifier = Modifier.width(12.dp))
                 HubGlassPill(
-                    label = "Close",
+                    label = stringResource(R.string.sheet_close),
                     onClick = onDismiss,
                     modifier = if (isLoading || firstPlayableId == null) Modifier.focusRequester(firstFocus) else Modifier
                 )
@@ -460,7 +460,7 @@ private fun SeasonPackFilePickerModal(
             } else {
                 if (files.isEmpty()) {
                     Text(
-                        text = "No playable video files found in this torrent.",
+                        text = stringResource(R.string.home_rd_no_files),
                         color = palette.textMuted,
                         fontSize = 14.sp
                     )
@@ -474,7 +474,7 @@ private fun SeasonPackFilePickerModal(
                             var focused by remember { mutableStateOf(false) }
                             val fileName = file.path.substringAfterLast('/').ifBlank { file.path }
                             val parsedFile = remember(fileName) { parseReleaseFilename(fileName) }
-                            val cleanFileTitle = remember(parsedFile, fileName) { formatCleanReleaseTitle(parsedFile, fileName) }
+                            val cleanFileTitle = remember(parsedFile, fileName) { formatCleanReleaseTitle(context, parsedFile, fileName) }
                             val playable = file.linkIndex != null || (details?.links?.size == 1)
 
                             Row(
@@ -525,7 +525,7 @@ private fun SeasonPackFilePickerModal(
                                     val sizeStr = formatFileSize(file.bytes)
                                     if (sizeStr.isNotBlank()) HubBadge(text = sizeStr)
                                     HubBadge(
-                                        text = if (playable) "PLAY" else "UNSELECTED",
+                                        text = stringResource(if (playable) R.string.home_rd_badge_play else R.string.home_rd_badge_unselected),
                                         tint = if (playable) successColor.copy(alpha = 0.16f) else palette.pillSelectedFill,
                                         borderTint = if (playable) successColor.copy(alpha = 0.45f) else palette.borderSubtle,
                                         textColor = if (playable) successColor else palette.textMuted
@@ -571,7 +571,7 @@ private fun DeleteTorrentConfirmModal(
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
             Text(
-                text = "Delete from Real-Debrid Cloud?",
+                text = stringResource(R.string.home_rd_delete_title),
                 color = palette.textPrimary,
                 fontSize = 20.sp,
                 fontWeight = FontWeight.Bold
@@ -585,13 +585,13 @@ private fun DeleteTorrentConfirmModal(
             )
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 HubGlassPill(
-                    label = "Cancel",
+                    label = stringResource(R.string.profile_cancel),
                     selected = true,
                     onClick = onCancel,
                     modifier = Modifier.focusRequester(cancelFocus)
                 )
                 HubGlassPill(
-                    label = "Delete Permanently",
+                    label = stringResource(R.string.home_rd_delete_forever),
                     icon = Icons.Rounded.Delete,
                     accentBorder = HubTokens.AccentDanger.copy(alpha = 0.85f),
                     onClick = onConfirm

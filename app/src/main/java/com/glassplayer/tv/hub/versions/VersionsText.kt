@@ -31,10 +31,13 @@ object VersionsText {
 
     fun backToSimpleLabel(lang: LabelLang) = t(lang, "Simple view", "العرض المبسّط")
 
-    /** Points toward "more" (the reading direction's end) and back toward its start: mirrored for Arabic. */
-    fun forwardChevron(lang: LabelLang) = if (lang == LabelLang.AR) "‹" else "›"
+    /**
+     * Point toward "more" (the reading direction's end) and back toward its start. One glyph for every language:
+     * U+203A/U+2039 are bidi-mirrored, so right-to-left text flips them itself and a hand swap would flip them back.
+     */
+    const val FORWARD_CHEVRON = "›"
 
-    fun backChevron(lang: LabelLang) = if (lang == LabelLang.AR) "›" else "‹"
+    const val BACK_CHEVRON = "‹"
 
     /** Header of the in-player Switch Version sheet. */
     fun switchVersionTitle(lang: LabelLang) = t(lang, "Switch Version", "تبديل النسخة")

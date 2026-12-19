@@ -34,8 +34,12 @@ class ArabicScreensGuardTest {
 
     private fun keys(src: String) = Regex("""R\.string\.(\w+)""").findAll(src).map { it.groupValues[1] }.toSet()
 
-    private fun defined(dir: String) =
-        Regex("""<string name="(\w+)"""").findAll(main("res/$dir/strings.xml")).map { it.groupValues[1] }.toList()
+    /** Every string name in every XML file of [dir] (strings live in more than one file), repeats included. */
+    private fun defined(dir: String): List<String> =
+        listOf(File("src/main/res/$dir"), File("app/src/main/res/$dir")).first { it.isDirectory }
+            .listFiles { f -> f.extension == "xml" }.orEmpty().flatMap { file ->
+                Regex("""<string name="(\w+)"""").findAll(file.readText()).map { it.groupValues[1] }.toList()
+            }
 
     @Test fun everyKeyUsedByTheseScreens_existsInEnglishAndArabic() {
         // The pane's sidebar title and subtitle live in SettingsSidebar.

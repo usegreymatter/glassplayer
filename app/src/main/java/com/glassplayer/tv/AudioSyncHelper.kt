@@ -76,12 +76,12 @@ object AudioSyncHelper {
     /**
      * Formats a plain-English status badge for the active audio output and saved delay.
      */
-    fun formatAutoSyncBadge(outputType: AudioOutputType, delayMs: Int): String {
+    fun formatAutoSyncBadge(outputType: AudioOutputType, delayMs: Int, words: AudioWords = AudioWords()): String {
         return if (delayMs == 0) {
-            "${outputType.displayName} · In Sync"
+            String.format(words.badgeInSync, words.outputName(outputType))
         } else {
-            val direction = if (delayMs < 0) "${-delayMs}ms earlier" else "${delayMs}ms later"
-            "Auto-saved for ${outputType.displayName} ($direction)"
+            val direction = if (delayMs < 0) String.format(words.msEarlier, -delayMs) else String.format(words.msLater, delayMs)
+            String.format(words.badgeAutoSaved, words.outputName(outputType), direction)
         }
     }
 }

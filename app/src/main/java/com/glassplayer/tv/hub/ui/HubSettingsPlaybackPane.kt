@@ -38,29 +38,29 @@ import com.glassplayer.tv.hub.data.LanConfigServer
 private val WATCH_REGIONS = listOf("US", "GB", "CA", "AE", "SA", "KW", "DE", "FR", "AU", "JP")
 
 private val AUTO_SUBTITLE_PILLS = listOf(
-    "off" to "Off",
-    "en" to "English",
-    "ar" to "Arabic",
-    "es" to "Spanish",
-    "fr" to "French"
+    "off" to R.string.settings_value_off,
+    "en" to R.string.settings_lang_english,
+    "ar" to R.string.settings_lang_arabic,
+    "es" to R.string.settings_lang_spanish,
+    "fr" to R.string.settings_lang_french
 )
 
 private val PANIC_SKIP_OPTIONS = listOf(30, 45, 60)
 
 private val TV_SAFE_MARGIN_OPTIONS = listOf(
-    0 to "Off",
-    16 to "Medium",
-    28 to "Wide"
+    0 to R.string.settings_value_off,
+    16 to R.string.settings_margin_medium,
+    28 to R.string.settings_margin_wide
 )
 
 private val AUDIO_LANGS = listOf(
-    "en" to "English",
-    "ar" to "Arabic",
-    "es" to "Spanish",
-    "fr" to "French",
-    "de" to "German",
-    "ja" to "Japanese",
-    "ko" to "Korean"
+    "en" to R.string.settings_lang_english,
+    "ar" to R.string.settings_lang_arabic,
+    "es" to R.string.settings_lang_spanish,
+    "fr" to R.string.settings_lang_french,
+    "de" to R.string.settings_lang_german,
+    "ja" to R.string.settings_lang_japanese,
+    "ko" to R.string.settings_lang_korean
 )
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -177,10 +177,10 @@ internal fun PlaybackAppPane(
         partItem(part, "subtitle_lang") {
             val activeSubLabel = AUTO_SUBTITLE_PILLS.firstOrNull {
                 it.first.equals(preferredSubLang, ignoreCase = true)
-            }?.second ?: preferredSubLang.uppercase()
+            }?.second?.let { stringResource(it) } ?: preferredSubLang.uppercase()
             SettingsRowSection(
-                title = "Auto Subtitles · $activeSubLabel",
-                subtitle = "Pick your subtitle language once — Arabic, English, and other languages load automatically and are remembered."
+                title = stringResource(R.string.settings_subs_title, activeSubLabel),
+                subtitle = stringResource(R.string.settings_subs_sub)
             ) {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     FlowRow(
@@ -190,7 +190,7 @@ internal fun PlaybackAppPane(
                         AUTO_SUBTITLE_PILLS.forEach { (code, label) ->
                             val isSelected = preferredSubLang.equals(code, ignoreCase = true)
                             HubGlassPill(
-                                label = label,
+                                label = stringResource(label),
                                 selected = isSelected,
                                 primary = isSelected,
                                 onClick = {
@@ -205,11 +205,7 @@ internal fun PlaybackAppPane(
                     }
 
                     HubGlassPill(
-                        label = if (autoDownloadSubs) {
-                            "Auto-Download Matching Subtitles: On"
-                        } else {
-                            "Auto-Download Matching Subtitles: Off"
-                        },
+                        label = stringResource(if (autoDownloadSubs) R.string.settings_subs_download_on else R.string.settings_subs_download_off),
                         icon = Icons.Rounded.Subtitles,
                         selected = autoDownloadSubs,
                         accentBorder = if (autoDownloadSubs) successColor.copy(alpha = 0.7f) else null,
@@ -227,7 +223,7 @@ internal fun PlaybackAppPane(
         partItem(part, "family_safe_mode") {
             SettingsRowSection(
                 title = stringResource(R.string.settings_row_family_value, stringResource(onOffRes(familyAutoSkipExplicit || familyMuteProfanity))),
-                subtitle = "Automatically skip marked explicit scenes, mute profanity offline using subtitles, or jump ahead with Panic Skip."
+                subtitle = stringResource(R.string.settings_family_sub)
             ) {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     FlowRow(
@@ -235,11 +231,7 @@ internal fun PlaybackAppPane(
                         verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         HubGlassPill(
-                            label = if (familyAutoSkipExplicit) {
-                                "Auto-Skip Marked Explicit Scenes: On"
-                            } else {
-                                "Auto-Skip Marked Explicit Scenes: Off"
-                            },
+                            label = stringResource(if (familyAutoSkipExplicit) R.string.settings_skip_explicit_on else R.string.settings_skip_explicit_off),
                             icon = Icons.Rounded.Shield,
                             selected = familyAutoSkipExplicit,
                             accentBorder = if (familyAutoSkipExplicit) successColor.copy(alpha = 0.7f) else null,
@@ -250,11 +242,7 @@ internal fun PlaybackAppPane(
                             }
                         )
                         HubGlassPill(
-                            label = if (familyMuteProfanity) {
-                                "Mute Profanity in Subtitles (Offline): On"
-                            } else {
-                                "Mute Profanity in Subtitles (Offline): Off"
-                            },
+                            label = stringResource(if (familyMuteProfanity) R.string.settings_mute_profanity_on else R.string.settings_mute_profanity_off),
                             icon = Icons.Rounded.VolumeOff,
                             selected = familyMuteProfanity,
                             accentBorder = if (familyMuteProfanity) successColor.copy(alpha = 0.7f) else null,
@@ -267,7 +255,7 @@ internal fun PlaybackAppPane(
                     }
 
                     Text(
-                        text = "Panic Skip Jump (${panicSkipSeconds}s)",
+                        text = stringResource(R.string.settings_panic_skip, panicSkipSeconds),
                         color = palette.textMuted,
                         fontSize = 12.sp,
                         fontWeight = FontWeight.Medium
@@ -280,7 +268,7 @@ internal fun PlaybackAppPane(
                         PANIC_SKIP_OPTIONS.forEach { seconds ->
                             val isSelected = panicSkipSeconds == seconds
                             HubGlassPill(
-                                label = "${seconds}s",
+                                label = stringResource(R.string.settings_seconds, seconds),
                                 icon = Icons.Rounded.FastForward,
                                 selected = isSelected,
                                 primary = isSelected,
@@ -302,13 +290,13 @@ internal fun PlaybackAppPane(
                             horizontalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
                             HubBadge(
-                                text = "Custom Skip-List Connected",
+                                text = stringResource(R.string.settings_skiplist_connected),
                                 tint = successColor.copy(alpha = 0.16f),
                                 borderTint = successColor.copy(alpha = 0.45f),
                                 textColor = successColor
                             )
                             HubGlassPill(
-                                label = "Clear",
+                                label = stringResource(R.string.settings_clear),
                                 icon = Icons.Rounded.Close,
                                 horizontalPadding = 12.dp,
                                 verticalPadding = 6.dp,
@@ -320,7 +308,7 @@ internal fun PlaybackAppPane(
                         }
                     } else {
                         Text(
-                            text = "Add a custom skip-list link via Quick Setup (QR).",
+                            text = stringResource(R.string.settings_skiplist_hint),
                             color = palette.textMuted,
                             fontSize = 12.sp,
                             lineHeight = scaledLineHeight(12, 17)
@@ -332,14 +320,14 @@ internal fun PlaybackAppPane(
 
         // Cinema Display (24Hz Match + TV Edge Safe Margin)
         partItem(part, "cinema_display") {
-            val activeMarginLabel = TV_SAFE_MARGIN_OPTIONS.firstOrNull { it.first == tvSafeAreaDp }?.second ?: "Off"
+            val activeMarginLabel = stringResource(TV_SAFE_MARGIN_OPTIONS.firstOrNull { it.first == tvSafeAreaDp }?.second ?: R.string.settings_value_off)
             SettingsRowSection(
-                title = stringResource(R.string.settings_row_picture_motion, frameRateMode.label),
-                subtitle = "Match Frame Rate: Movies switches the TV to the film's cadence for features (20+ min); Seamless only never blanks the screen. Also prevents TV edges from clipping subtitles or menus."
+                title = stringResource(R.string.settings_row_picture_motion, stringResource(frameRateModeRes(frameRateMode))),
+                subtitle = stringResource(R.string.settings_picture_motion_sub)
             ) {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Text(
-                        text = "Match Frame Rate · ${frameRateMode.label}",
+                        text = stringResource(R.string.settings_match_rate, stringResource(frameRateModeRes(frameRateMode))),
                         color = palette.textMuted,
                         fontSize = 12.sp,
                         fontWeight = FontWeight.Medium
@@ -352,7 +340,7 @@ internal fun PlaybackAppPane(
                         MatchFrameRateMode.entries.forEach { mode ->
                             val isSelected = frameRateMode == mode
                             HubGlassPill(
-                                label = mode.label,
+                                label = stringResource(frameRateModeRes(mode)),
                                 icon = Icons.Rounded.Movie,
                                 selected = isSelected,
                                 primary = isSelected,
@@ -367,7 +355,7 @@ internal fun PlaybackAppPane(
                     }
 
                     Text(
-                        text = "Smooth film motion for HDR on this TV · ${hdrOwner.label}",
+                        text = stringResource(R.string.settings_hdr_motion, stringResource(hdrSwitchOwnerRes(hdrOwner))),
                         color = palette.textMuted,
                         fontSize = 12.sp,
                         fontWeight = FontWeight.Medium
@@ -380,7 +368,7 @@ internal fun PlaybackAppPane(
                         HdrSwitchOwner.entries.forEach { owner ->
                             val isSelected = hdrOwner == owner
                             HubGlassPill(
-                                label = owner.label,
+                                label = stringResource(hdrSwitchOwnerRes(owner)),
                                 icon = Icons.Rounded.Movie,
                                 selected = isSelected,
                                 primary = isSelected,
@@ -395,7 +383,7 @@ internal fun PlaybackAppPane(
                     }
 
                     Text(
-                        text = "TV Edge Safe Margin · $activeMarginLabel",
+                        text = stringResource(R.string.settings_margin_title, activeMarginLabel),
                         color = palette.textMuted,
                         fontSize = 12.sp,
                         fontWeight = FontWeight.Medium
@@ -408,7 +396,7 @@ internal fun PlaybackAppPane(
                         TV_SAFE_MARGIN_OPTIONS.forEach { (dpValue, label) ->
                             val isSelected = tvSafeAreaDp == dpValue
                             HubGlassPill(
-                                label = label,
+                                label = stringResource(label),
                                 icon = Icons.Rounded.AspectRatio,
                                 selected = isSelected,
                                 primary = isSelected,
@@ -428,13 +416,13 @@ internal fun PlaybackAppPane(
         // Preferred Audio Language
         partItem(part, "audio_lang") {
             SettingsRowSection(
-                title = "Preferred Audio Language (${creds.preferredAudioLang.uppercase()})",
-                subtitle = "Boosts matching & multi-audio streams and penalizes foreign-dub-only releases."
+                title = stringResource(R.string.settings_audio_lang_title, creds.preferredAudioLang.uppercase()),
+                subtitle = stringResource(R.string.settings_audio_lang_sub)
             ) {
                 LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     items(AUDIO_LANGS, key = { it.first }) { (code, name) ->
                         HubGlassPill(
-                            label = "$name (${code.uppercase()})",
+                            label = "${stringResource(name)} (${code.uppercase()})",
                             selected = creds.preferredAudioLang.equals(code, ignoreCase = true),
                             onClick = {
                                 playerPrefs.preferredAudioLanguage = code
@@ -452,13 +440,13 @@ internal fun PlaybackAppPane(
         if (onTestWifiSpeed != null) {
             partItem(part, "wifi_speed_check") {
                 SettingsRowSection(
-                    title = if (measuredWifiMbps > 0) "Wi-Fi: $measuredWifiMbps Mbps" else "Wi-Fi Speed Check",
-                    subtitle = "Measures your download speed so GlassPlayer can mark which 4K or HD version streams smoothly on this Wi-Fi."
+                    title = if (measuredWifiMbps > 0) stringResource(R.string.settings_wifi_result, measuredWifiMbps) else stringResource(R.string.settings_wifi_title),
+                    subtitle = stringResource(R.string.settings_wifi_sub)
                 ) {
                     val wifiLabel = when {
-                        isTestingWifiSpeed -> "Testing..."
-                        measuredWifiMbps > 0 -> "Wi-Fi: $measuredWifiMbps Mbps"
-                        else -> "Test My Wi-Fi"
+                        isTestingWifiSpeed -> stringResource(R.string.settings_testing)
+                        measuredWifiMbps > 0 -> stringResource(R.string.settings_wifi_result, measuredWifiMbps)
+                        else -> stringResource(R.string.settings_wifi_test)
                     }
                     HubGlassPill(
                         label = wifiLabel,
@@ -483,19 +471,19 @@ internal fun PlaybackAppPane(
         if (showMoreOptions) {
         partItem(part, "ambient_screensaver") {
             SettingsRowSection(
-                title = "4K Ambient Screensaver",
-                subtitle = "After 2 minutes idle on Home, turns your TV into a full-screen 4K movie art gallery."
+                title = stringResource(R.string.settings_screensaver_title),
+                subtitle = stringResource(R.string.settings_screensaver_sub)
             ) {
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     HubGlassPill(
-                        label = "On",
+                        label = stringResource(R.string.settings_value_on),
                         icon = Icons.Rounded.PhotoLibrary,
                         selected = creds.ambientScreensaverEnabled,
                         primary = creds.ambientScreensaverEnabled,
                         onClick = { onSelectAmbientScreensaver(true) }
                     )
                     HubGlassPill(
-                        label = "Off",
+                        label = stringResource(R.string.settings_value_off),
                         selected = !creds.ambientScreensaverEnabled,
                         primary = !creds.ambientScreensaverEnabled,
                         onClick = { onSelectAmbientScreensaver(false) }
@@ -506,19 +494,19 @@ internal fun PlaybackAppPane(
 
         partItem(part, "auto_day_night") {
             SettingsRowSection(
-                title = "Auto Day / Night Theme",
-                subtitle = "Uses Daylight Paper during daytime (7 AM – 6 PM) and your dark theme at night."
+                title = stringResource(R.string.settings_day_night_title),
+                subtitle = stringResource(R.string.settings_day_night_sub)
             ) {
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     HubGlassPill(
-                        label = "Auto",
+                        label = stringResource(R.string.settings_auto),
                         icon = Icons.Rounded.BrightnessAuto,
                         selected = creds.autoDayNightTheme,
                         primary = creds.autoDayNightTheme,
                         onClick = { onSelectAutoDayNightTheme(true) }
                     )
                     HubGlassPill(
-                        label = "Manual",
+                        label = stringResource(R.string.settings_manual),
                         selected = !creds.autoDayNightTheme,
                         primary = !creds.autoDayNightTheme,
                         onClick = { onSelectAutoDayNightTheme(false) }
@@ -530,8 +518,8 @@ internal fun PlaybackAppPane(
         partItem(part, "hdr_profile") {
             val activeHdr = HdrMode.fromKey(creds.hdrMode)
             SettingsRowSection(
-                title = if (activeHdr == HdrMode.AUTO) "Display HDR Profile · Auto ($detectedHdrLabel)" else "Display HDR Profile · ${activeHdr.label}",
-                subtitle = "Auto-detects Dolby Vision, HDR10+, or SDR on any TV, monitor, or tablet."
+                title = if (activeHdr == HdrMode.AUTO) stringResource(R.string.settings_hdr_profile_auto, detectedHdrLabel) else stringResource(R.string.settings_hdr_profile, activeHdr.label),
+                subtitle = stringResource(R.string.settings_hdr_profile_sub)
             ) {
                 FlowRow(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -540,7 +528,7 @@ internal fun PlaybackAppPane(
                     HdrMode.entries.forEach { mode ->
                         val isSelected = activeHdr == mode
                         HubGlassPill(
-                            label = mode.label,
+                            label = if (mode == HdrMode.AUTO) stringResource(R.string.settings_auto) else mode.label,
                             selected = isSelected,
                             primary = isSelected,
                             onClick = { onSelectHdrMode(mode.key) }
@@ -553,8 +541,8 @@ internal fun PlaybackAppPane(
         partItem(part, "cinema_clarity") {
             val activeClarity = CinemaClarity.fromKey(creds.cinemaClarity)
             SettingsRowSection(
-                title = "Cinema Clarity & Debanding · ${activeClarity.label}",
-                subtitle = "Reduces dark-scene banding and adds subtle sharpness on 1080p & 4K screens."
+                title = stringResource(R.string.settings_clarity_title, stringResource(cinemaClarityRes(activeClarity))),
+                subtitle = stringResource(R.string.settings_clarity_sub)
             ) {
                 FlowRow(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -563,7 +551,7 @@ internal fun PlaybackAppPane(
                     CinemaClarity.entries.forEach { clarity ->
                         val isSelected = activeClarity == clarity
                         HubGlassPill(
-                            label = clarity.label,
+                            label = stringResource(cinemaClarityRes(clarity)),
                             selected = isSelected,
                             primary = isSelected,
                             onClick = { onSelectCinemaClarity(clarity.key) }
@@ -576,22 +564,22 @@ internal fun PlaybackAppPane(
         // Hide CAM / Screener Streams
         partItem(part, "hide_cam_streams") {
             SettingsRowSection(
-                title = "Hide Low-Quality CAM Releases (${if (creds.hideCamStreams) "On" else "Off"})",
-                subtitle = "Automatically hides theater-recorded CAM / screener copies."
+                title = stringResource(R.string.settings_hide_cam_title, stringResource(onOffRes(creds.hideCamStreams))),
+                subtitle = stringResource(R.string.settings_hide_cam_sub)
             ) {
                 FlowRow(
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     HubGlassPill(
-                        label = "Hide CAMs",
+                        label = stringResource(R.string.settings_hide_cams),
                         icon = Icons.Rounded.VisibilityOff,
                         selected = creds.hideCamStreams,
                         accentBorder = if (creds.hideCamStreams) successColor.copy(alpha = 0.7f) else null,
                         onClick = { onSelectHideCamStreams(true) }
                     )
                     HubGlassPill(
-                        label = "Show with ⚠ Warning",
+                        label = stringResource(R.string.settings_show_warning),
                         icon = Icons.Rounded.Warning,
                         selected = !creds.hideCamStreams,
                         onClick = { onSelectHideCamStreams(false) }
@@ -603,22 +591,22 @@ internal fun PlaybackAppPane(
         // Play Button Behavior
         partItem(part, "play_button_behavior") {
             SettingsRowSection(
-                title = "Play Button (${if (creds.alwaysChooseSource) "Choose Version" else "Instant Best"})",
-                subtitle = "Instant Best starts the highest-quality 4K stream immediately. Choose Version shows the file list first."
+                title = stringResource(R.string.settings_play_button_title, stringResource(if (creds.alwaysChooseSource) R.string.settings_choose_version else R.string.settings_instant_best)),
+                subtitle = stringResource(R.string.settings_play_button_sub)
             ) {
                 FlowRow(
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     HubGlassPill(
-                        label = "Instant Best",
+                        label = stringResource(R.string.settings_instant_best),
                         icon = Icons.Rounded.PlayArrow,
                         selected = !creds.alwaysChooseSource,
                         accentBorder = if (!creds.alwaysChooseSource) successColor.copy(alpha = 0.7f) else null,
                         onClick = { onSelectAlwaysChooseSource(false) }
                     )
                     HubGlassPill(
-                        label = "Choose Version",
+                        label = stringResource(R.string.settings_choose_version),
                         icon = Icons.Rounded.HighQuality,
                         selected = creds.alwaysChooseSource,
                         accentBorder = if (creds.alwaysChooseSource) successColor.copy(alpha = 0.7f) else null,
@@ -631,8 +619,8 @@ internal fun PlaybackAppPane(
         // Watch Region
         partItem(part, "watch_region") {
             SettingsRowSection(
-                title = "Watch Region (${creds.watchRegion})",
-                subtitle = "Streaming catalogs for Netflix, Disney+, Apple TV+, Max & Prime Video."
+                title = stringResource(R.string.settings_region_title, creds.watchRegion),
+                subtitle = stringResource(R.string.settings_region_sub)
             ) {
                 LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     items(WATCH_REGIONS, key = { it }) { region ->
@@ -666,14 +654,14 @@ internal fun PlaybackAppPane(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
-                        text = "App Updates (v$currentAppVersion)",
+                        text = stringResource(R.string.settings_updates_title, currentAppVersion),
                         color = palette.textPrimary,
                         fontSize = 16.sp,
                         fontWeight = FontWeight.SemiBold
                     )
                     if (availableUpdate != null) {
                         HubBadge(
-                            text = "v${availableUpdate.versionName} Available",
+                            text = stringResource(R.string.settings_update_available, availableUpdate.versionName),
                             tint = successColor.copy(alpha = 0.16f),
                             borderTint = successColor.copy(alpha = 0.45f),
                             textColor = successColor
@@ -683,11 +671,11 @@ internal fun PlaybackAppPane(
 
                 Text(
                     text = when {
-                        updateDownloadProgress != null -> "Downloading GlassPlayer v${availableUpdate?.versionName}... $updateDownloadProgress%"
+                        updateDownloadProgress != null -> stringResource(R.string.settings_update_downloading, availableUpdate?.versionName.toString(), updateDownloadProgress)
                         availableUpdate != null -> availableUpdate.releaseNotes.takeIf { it.isNotBlank() }?.take(160)
-                            ?: "GlassPlayer v${availableUpdate.versionName} is ready to install."
-                        isCheckingUpdate -> "Checking GitHub Releases..."
-                        else -> "Check GitHub Releases for the latest GlassPlayer APK."
+                            ?: stringResource(R.string.settings_update_ready, availableUpdate.versionName)
+                        isCheckingUpdate -> stringResource(R.string.settings_update_checking)
+                        else -> stringResource(R.string.settings_update_check_hint)
                     },
                     color = palette.textSecondary,
                     fontSize = 12.sp,
@@ -719,7 +707,7 @@ internal fun PlaybackAppPane(
                     val hasInstall = availableUpdate != null && updateDownloadProgress == null
                     if (hasInstall) {
                         HubGlassPill(
-                            label = "Install Update (v${availableUpdate!!.versionName})",
+                            label = stringResource(R.string.settings_update_install, availableUpdate!!.versionName),
                             icon = Icons.Rounded.SystemUpdate,
                             selected = true,
                             accentBorder = successColor.copy(alpha = 0.8f),
@@ -727,7 +715,7 @@ internal fun PlaybackAppPane(
                         )
                     }
                     HubGlassPill(
-                        label = if (isCheckingUpdate) "Checking..." else "Check for Updates",
+                        label = stringResource(if (isCheckingUpdate) R.string.settings_checking else R.string.settings_update_check),
                         icon = Icons.Rounded.Refresh,
                         onClick = onCheckForUpdate
                     )
@@ -744,13 +732,13 @@ internal fun PlaybackAppPane(
                 verticalArrangement = Arrangement.spacedBy(4.dp)
             ) {
                 Text(
-                    text = "GlassPlayer is a BYO-source media player and does not host or provide content. Users are responsible for the accounts and addons they connect.",
+                    text = stringResource(R.string.settings_legal_byo),
                     color = palette.textMuted,
                     fontSize = 11.sp,
                     lineHeight = scaledLineHeight(11, 16)
                 )
                 Text(
-                    text = "This product uses the TMDB API but is not endorsed or certified by TMDB.",
+                    text = stringResource(R.string.settings_legal_tmdb),
                     color = palette.textMuted,
                     fontSize = 11.sp,
                     lineHeight = scaledLineHeight(11, 16)

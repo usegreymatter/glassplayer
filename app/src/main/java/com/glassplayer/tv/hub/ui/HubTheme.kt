@@ -373,13 +373,11 @@ fun HubMediaSegmentControl(
     modifier: Modifier = Modifier
 ) {
     val palette = hubThemePalette(LocalHubThemeMode.current)
-    val segments = remember {
-        listOf(
-            "All" to "all",
-            "Movies" to "movie",
-            "TV Shows" to "tv"
-        )
-    }
+    val segments = listOf(
+        androidx.compose.ui.res.stringResource(com.glassplayer.tv.R.string.home_nav_all) to "all",
+        androidx.compose.ui.res.stringResource(com.glassplayer.tv.R.string.home_nav_movies) to "movie",
+        androidx.compose.ui.res.stringResource(com.glassplayer.tv.R.string.home_nav_tv_shows) to "tv"
+    )
     val selectedIndex = when (selectedType.lowercase()) {
         "movie" -> 1
         "tv" -> 2

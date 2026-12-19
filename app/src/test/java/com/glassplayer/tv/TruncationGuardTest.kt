@@ -27,7 +27,7 @@ class TruncationGuardTest {
 
     private val lineLimited = listOf(
         "PlayerHudChrome.kt" to "text = shownTitle",
-        "PausedFrameOverlay.kt" to "Text(title,",
+        "PausedFrameOverlay.kt" to "Text(shownTitle,",
         "PausedFrameOverlay.kt" to "Text(it, color = CaptionInk.copy(alpha = 0.78f)",
         "MinimalGlassOverlay.kt" to "text = effectiveNextLabel.orEmpty()",
         "StillWatchingCard.kt" to "R.string.still_watching_show",

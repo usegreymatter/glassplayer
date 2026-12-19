@@ -24,7 +24,8 @@ import kotlinx.coroutines.withContext
  */
 class SceneJumpResolver(
     private val matcherClient: SceneMatcherClient,
-    private val cacheDir: File? = null
+    private val cacheDir: File? = null,
+    private val labels: SceneTimeLabels = SceneTimeLabels()
 ) {
     data class SrtCue(
         val startSec: Double,
@@ -60,8 +61,7 @@ class SceneJumpResolver(
         episode: Int? = null
     ): List<SceneCandidate> {
         val durationSec = (durationMs / 1000.0).coerceAtLeast(0.0)
-        resolveDirectTimeQuery(sceneQuery, durationSec)?.let { return listOf(it) }
-
+        resolveDirectTimeQuery(sceneQuery, durationSec, labels)?.let { return listOf(it) }
         val afterScene = isAfterSceneQuery(sceneQuery)
         val beforeScene = !afterScene && isBeforeSceneQuery(sceneQuery)
         fun adjustTimestamp(ts: Double): Double = when {
@@ -263,13 +263,13 @@ class SceneJumpResolver(
          * Resolves deterministic time-jump queries (beginning, halfway, explicit timestamps,
          * or time before the end) in 0 ms without calling OpenAI.
          */
-        fun resolveDirectTimeQuery(sceneQuery: String, durationSec: Double): SceneCandidate? {
+        fun resolveDirectTimeQuery(sceneQuery: String, durationSec: Double, labels: SceneTimeLabels = SceneTimeLabels()): SceneCandidate? {
             val trimmed = sceneQuery.trim()
             if (trimmed.isEmpty()) return null
 
             if (DIRECT_BEGINNING_REGEX.matches(trimmed)) {
                 return SceneCandidate(
-                    label = "Start of movie",
+                    label = labels.start(),
                     timestampSec = 0.0,
                     confidence = 1.0,
                     source = SceneSource.CHAPTER
@@ -279,7 +279,7 @@ class SceneJumpResolver(
             if (durationSec > 0.0 && DIRECT_HALFWAY_REGEX.matches(trimmed)) {
                 val midSec = durationSec * 0.5
                 return SceneCandidate(
-                    label = "Halfway (${formatBlockTime(midSec.toInt())})",
+                    label = labels.halfway(formatBlockTime(midSec.toInt())),
                     timestampSec = midSec,
                     confidence = 1.0,
                     source = SceneSource.CHAPTER
@@ -294,7 +294,7 @@ class SceneJumpResolver(
                     val offsetSec = hours * 3600.0 + (minsAfterHours + minsOnly) * 60.0
                     val targetSec = (durationSec - offsetSec).coerceAtLeast(0.0)
                     return SceneCandidate(
-                        label = "Jump to ${formatBlockTime(targetSec.toInt())}",
+                        label = labels.jumpTo(formatBlockTime(targetSec.toInt())),
                         timestampSec = targetSec,
                         confidence = 1.0,
                         source = SceneSource.CHAPTER
@@ -319,7 +319,7 @@ class SceneJumpResolver(
                 }
                 val targetSec = clampTarget(rawSec)
                 return SceneCandidate(
-                    label = "Jump to ${formatBlockTime(targetSec.toInt())}",
+                    label = labels.jumpTo(formatBlockTime(targetSec.toInt())),
                     timestampSec = targetSec,
                     confidence = 1.0,
                     source = SceneSource.CHAPTER
@@ -332,7 +332,7 @@ class SceneJumpResolver(
                 val secs = m.groupValues[3].toIntOrNull() ?: 0
                 val targetSec = clampTarget(hours * 3600.0 + mins * 60.0 + secs)
                 return SceneCandidate(
-                    label = "Jump to ${formatBlockTime(targetSec.toInt())}",
+                    label = labels.jumpTo(formatBlockTime(targetSec.toInt())),
                     timestampSec = targetSec,
                     confidence = 1.0,
                     source = SceneSource.CHAPTER
@@ -344,7 +344,7 @@ class SceneJumpResolver(
                 val secs = m.groupValues[2].toIntOrNull() ?: 0
                 val targetSec = clampTarget(mins * 60.0 + secs)
                 return SceneCandidate(
-                    label = "Jump to ${formatBlockTime(targetSec.toInt())}",
+                    label = labels.jumpTo(formatBlockTime(targetSec.toInt())),
                     timestampSec = targetSec,
                     confidence = 1.0,
                     source = SceneSource.CHAPTER

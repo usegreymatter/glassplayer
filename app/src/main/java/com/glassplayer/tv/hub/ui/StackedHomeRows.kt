@@ -102,6 +102,7 @@ internal fun buildRowCards(
     fallbackItems: List<MediaItemMeta>,
     trendingById: Map<Int, MediaItemMeta>,
     newEpisodeBadges: Map<Int, String>,
+    tvBadge: String = "TV",
     cwSubtitle: (WatchProgressEntry) -> String
 ): List<RowCardModel> = when (deck) {
     SpatialDeckKind.CONTINUE_WATCHING -> row?.entries.orEmpty().map { e ->
@@ -109,7 +110,7 @@ internal fun buildRowCards(
         RowCardModel(
             key = "spatial_cw_${e.storageKey}", title = e.title, subtitle = cwSubtitle(e),
             artUrl = tmdbImageUrl(e.backdropPath, "w780") ?: tmdbImageUrl(e.posterPath, "w500"),
-            badge = newEp ?: if (e.mediaType.equals("tv", true)) "TV" else null, newEpisode = newEp != null,
+            badge = newEp ?: if (e.mediaType.equals("tv", true)) tvBadge else null, newEpisode = newEp != null,
             progress = e.progressPercent / 100f, meta = e.toMeta(), resume = e
         )
     }
@@ -118,7 +119,7 @@ internal fun buildRowCards(
         RowCardModel(
             key = "spatial_wl_${w.mediaType}_${w.tmdbId}", title = w.title, subtitle = w.year.orEmpty(),
             artUrl = w.posterUrl("w500"),
-            badge = newEp ?: if (w.mediaType.equals("tv", true)) "TV" else null, newEpisode = newEp != null,
+            badge = newEp ?: if (w.mediaType.equals("tv", true)) tvBadge else null, newEpisode = newEp != null,
             progress = null,
             meta = trendingById[w.tmdbId] ?: MediaItemMeta(
                 tmdbId = w.tmdbId, mediaType = w.mediaType, title = w.title,
@@ -134,7 +135,7 @@ internal fun buildRowCards(
                 m.year?.toString(),
                 if (m.rating > 0.1) String.format(Locale.US, "★ %.1f", m.rating) else null
             ).joinToString(" · "),
-            artUrl = m.posterUrl("w500"), badge = if (m.isTv) "TV" else null, newEpisode = false,
+            artUrl = m.posterUrl("w500"), badge = if (m.isTv) tvBadge else null, newEpisode = false,
             progress = null, meta = m, resume = null
         )
     }
@@ -242,8 +243,9 @@ internal fun StackedHomeRows(
             val title = row?.let { homeRowTitle(it, kidsViewer) }
                 ?: if (deck == SpatialDeckKind.EXPLORE) stringResource(R.string.home_row_explore) else deck.label
             val fallback = state.spatialDeckItems[deck.deckKey].orEmpty()
-            val cards = remember(deck, row, fallback, trendingById, newEpisodeBadges) {
-                buildRowCards(deck, row, fallback, trendingById, newEpisodeBadges) { cwSubtitleFor(ctx, it) }
+            val tvBadge = stringResource(R.string.home_badge_tv)
+            val cards = remember(deck, row, fallback, trendingById, newEpisodeBadges, tvBadge) {
+                buildRowCards(deck, row, fallback, trendingById, newEpisodeBadges, tvBadge) { cwSubtitleFor(ctx, it) }
             }
             val isLoading = state.spatialDeckLoadingKey == deck.deckKey
             // Remote decks ask to load only while their row is composed (scrolled near view), never all at once.

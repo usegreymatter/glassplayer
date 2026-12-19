@@ -1,0 +1,69 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Detail hero -->
+    <string name="detail_meta_year">%1$s</string>
+    <string name="detail_meta_rating">★ %1$s</string>
+    <string name="detail_runtime_hm">%1$sh %2$sm</string>
+    <string name="detail_runtime_h">%1$sh</string>
+    <string name="detail_runtime_m">%1$sm</string>
+    <string name="detail_available_on">Available on %1$s</string>
+    <string name="detail_in_theaters">In Theaters</string>
+    <string name="detail_versions">Versions</string>
+    <string name="detail_versions_count">Versions (%1$d)</string>
+    <string name="detail_trailer">Trailer</string>
+    <string name="detail_press_back_cancel">%1$s (Press Back to cancel)</string>
+    <string name="detail_cloud_not_ready">Not ready for instant playback yet. Tap Download to Cloud — come back in a few minutes and Play will start it automatically.</string>
+    <string name="detail_cloud_downloading">Downloading to Cloud…</string>
+    <string name="detail_cloud_download">Download to Cloud</string>
+    <string name="detail_retry_streams">Retry Streams</string>
+    <string name="detail_open_settings">Open Settings</string>
+    <string name="detail_paste_magnet">Paste Magnet (QR)</string>
+    <string name="detail_title_episode">%1$s · S%2$dE%3$d</string>
+    <string name="detail_cd_back">Back</string>
+
+    <!-- Detail sections -->
+    <string name="detail_cast">Cast</string>
+    <string name="detail_more_like_this">More Like This</string>
+    <string name="detail_similar_titles">Similar Titles</string>
+    <string name="detail_seasons_episodes">Seasons &amp; Episodes</string>
+    <string name="detail_season_number">Season %1$d</string>
+    <string name="detail_episode_badge">E%1$d</string>
+    <string name="detail_watched_badge">✓ WATCHED</string>
+    <string name="detail_part_of">Part of %1$s</string>
+    <plurals name="detail_films_count">
+        <item quantity="one">%1$d Film</item>
+        <item quantity="other">%1$d Films</item>
+    </plurals>
+    <string name="detail_badge_current">CURRENT</string>
+
+    <!-- More actions -->
+    <string name="detail_more_actions">More Actions</string>
+    <string name="detail_catch_me_up">Catch Me Up</string>
+    <string name="detail_catch_me_up_sub">Spoiler-free AI recap</string>
+    <string name="detail_explain_ending">Explain Ending</string>
+    <string name="detail_explain_ending_sub">Spoiler-gated plot breakdown</string>
+    <string name="detail_paste_magnet_sub">Send a magnet link from your phone</string>
+    <string name="detail_preload_home">Preload to Home Server</string>
+    <string name="detail_preload_home_sub">Cache best stream on your LAN server</string>
+    <string name="detail_watching_4k">Watching 4K ✓</string>
+    <string name="detail_watch_4k">Watch for 4K</string>
+    <string name="detail_watching_4k_sub">Monitoring for a 4K release</string>
+    <string name="detail_watch_4k_sub">Alert when a 4K release appears</string>
+    <string name="detail_queueing">Queueing...</string>
+    <string name="detail_queue_rd">Queue Best to RD</string>
+    <string name="detail_queue_rd_sub">Send top source to Real-Debrid</string>
+    <string name="detail_hide_discovery">Hide from Discovery</string>
+    <string name="detail_hide_discovery_sub">Remove from home &amp; recommendations</string>
+
+    <!-- AI recap and ending modals -->
+    <string name="detail_recap_title">Catch Me Up · %1$s</string>
+    <string name="detail_recap_before_episode">Spoiler-free catch-up before S%1$dE%2$d</string>
+    <string name="detail_recap_overview">Spoiler-free overview &amp; setup</string>
+    <string name="detail_recap_loading">Generating spoiler-free recap...</string>
+    <string name="detail_ending_title">Explain Ending · %1$s</string>
+    <string name="detail_ending_for_episode">Ending breakdown for S%1$dE%2$d</string>
+    <string name="detail_ending_generic">Ending &amp; plot twist breakdown</string>
+    <string name="detail_ending_warning">Spoiler Warning: This AI breakdown reveals the ending, key twists, and thematic meaning of %1$s.</string>
+    <string name="detail_ending_reveal">Contains Spoilers — Reveal Ending Breakdown</string>
+    <string name="detail_ending_loading">Analyzing ending...</string>
+</resources>

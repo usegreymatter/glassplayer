@@ -266,7 +266,7 @@ private fun rowText(
             )
             else -> {
                 val (value, on) = playerSettingValue(state, row.setting, sleepTimerMode, valueLabels)
-                PanelRowText(title = row.setting.label, helper = value, icon = Icons.Rounded.Tune, checked = on)
+                PanelRowText(title = stringResource(playerSettingLabelRes(row.setting)), helper = value, icon = Icons.Rounded.Tune, checked = on)
             }
         }
     }

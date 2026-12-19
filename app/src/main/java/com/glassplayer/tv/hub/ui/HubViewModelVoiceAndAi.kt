@@ -6,6 +6,7 @@ import android.speech.RecognitionListener
 import android.speech.RecognizerIntent
 import android.speech.SpeechRecognizer
 import com.glassplayer.tv.MediaChapter
+import com.glassplayer.tv.R
 import com.glassplayer.tv.hub.data.*
 import com.glassplayer.tv.hub.voice.*
 import kotlinx.coroutines.*
@@ -26,7 +27,7 @@ internal fun HubViewModel.createVoiceHubDelegate(): VoiceHubDelegate = object : 
             MediaKind.ANY -> raw
         }
         return filtered.mapIndexed { idx, item ->
-            item.toVoiceCandidate(popularityRank = (filtered.size - idx).toDouble())
+            item.toVoiceCandidate(popularityRank = (filtered.size - idx).toDouble(), typeLabel = str(if (item.isTv) R.string.home_type_series else R.string.home_type_movie))
         }
     }
 
@@ -64,7 +65,7 @@ internal fun HubViewModel.createVoiceHubDelegate(): VoiceHubDelegate = object : 
         }.ifEmpty { collected.values.toList() }
 
         return filtered.take(20).mapIndexed { idx, item ->
-            item.toVoiceCandidate(popularityRank = (20 - idx).toDouble())
+            item.toVoiceCandidate(popularityRank = (20 - idx).toDouble(), typeLabel = str(if (item.isTv) R.string.home_type_series else R.string.home_type_movie))
         }
     }
 
@@ -162,7 +163,7 @@ internal fun HubViewModel.createVoiceHubDelegate(): VoiceHubDelegate = object : 
             )
         }.getOrDefault(emptyList())
         return items.take(20).mapIndexed { idx, item ->
-            item.toVoiceCandidate(popularityRank = (20 - idx).toDouble())
+            item.toVoiceCandidate(popularityRank = (20 - idx).toDouble(), typeLabel = str(if (item.isTv) R.string.home_type_series else R.string.home_type_movie))
         }
     }
 
@@ -186,7 +187,7 @@ internal fun HubViewModel.createVoiceHubDelegate(): VoiceHubDelegate = object : 
             overview = match?.overview
         )
         return result.getOrElse { err ->
-            throw IllegalStateException(err.message ?: "Unable to generate recap")
+            throw IllegalStateException(err.message ?: str(R.string.home_error_recap))
         }
     }
 
@@ -254,7 +255,7 @@ internal fun HubViewModel.createVoiceHubDelegate(): VoiceHubDelegate = object : 
             dialogueUpToNow = dialogueUpToNow,
             cutoffLabel = cutoffLabel
         ).getOrElse { err ->
-            throw IllegalStateException(err.message ?: "Unable to answer question")
+            throw IllegalStateException(err.message ?: str(R.string.home_error_answer))
         }
         return VoiceSessionState.ResolvedMovieAnswer(
             title = movie.title,
@@ -289,7 +290,7 @@ internal fun HubViewModel.requestRecapImpl(
 ) {
     recapJob?.cancel()
     if (!keyStore.getCredentials().hasOpenAiKey) {
-        showToast("Add your OpenAI API key in Settings (LAN QR) for AI Recap")
+        showToast(str(R.string.home_toast_key_recap))
         return
     }
     recapJob = scope.launch {
@@ -312,7 +313,7 @@ internal fun HubViewModel.requestRecapImpl(
                 it.copy(
                     isLoadingRecap = false,
                     recapBullets = null,
-                    recapError = err.message ?: "Unable to generate recap"
+                    recapError = err.message ?: str(R.string.home_error_recap)
                 )
             }
         }
@@ -334,7 +335,7 @@ internal fun HubViewModel.requestExplainEndingImpl(
 ) {
     explainEndingJob?.cancel()
     if (!keyStore.getCredentials().hasOpenAiKey) {
-        val msg = "Add your OpenAI API key in Settings (LAN QR) for Explain Ending"
+        val msg = str(R.string.home_toast_key_ending)
         _detailState.update {
             it.copy(isLoadingEnding = false, endingBullets = null, endingError = msg)
         }
@@ -361,7 +362,7 @@ internal fun HubViewModel.requestExplainEndingImpl(
                 it.copy(
                     isLoadingEnding = false,
                     endingBullets = null,
-                    endingError = err.message ?: "Unable to explain ending"
+                    endingError = err.message ?: str(R.string.home_error_ending)
                 )
             }
         }
@@ -373,21 +374,20 @@ internal fun HubViewModel.dismissExplainEndingImpl() {
     _detailState.update { it.copy(isLoadingEnding = false, endingBullets = null, endingError = null) }
 }
 
-
 internal fun HubViewModel.generateAiChaptersForActiveSessionImpl() {
     if (!keyStore.getCredentials().hasOpenAiKey) {
-        showToast("Add an OpenAI API key in Settings to generate AI chapters")
+        showToast(str(R.string.home_toast_key_chapters))
         return
     }
     val session = (_currentRoute.value as? HubRoute.Player)?.session ?: return
     aiChaptersJob?.cancel()
     aiChaptersJob = scope.launch {
         _isGeneratingAiChapters.value = true
-        showToast("Generating AI chapters...")
+        showToast(str(R.string.home_toast_chapters_generating))
         try {
             val chapters = withContext(Dispatchers.IO) {
                 val srtFile = ensureActiveSrtFile(null, session)
-                    ?: throw IllegalStateException("No subtitle transcript available for AI chapters")
+                    ?: throw IllegalStateException(str(R.string.home_error_no_transcript))
                 val durationSec = livePlayerBridge?.getDurationMs()?.takeIf { it > 0L }?.let { it / 1000.0 }
                     ?: 7200.0
                 val compactTranscript = SceneJumpResolver.extractDialogueUpTo(srtFile, durationSec, 18_000)
@@ -403,14 +403,14 @@ internal fun HubViewModel.generateAiChaptersForActiveSessionImpl() {
             }
             _aiChapters.value = chapters
             if (chapters.isNotEmpty()) {
-                showToast("${chapters.size} AI chapters ready")
+                showToast(str(R.string.home_toast_chapters_ready, chapters.size))
             } else {
-                showToast("Could not generate chapters for this video")
+                showToast(str(R.string.home_toast_chapters_none))
             }
         } catch (ce: CancellationException) {
             throw ce
         } catch (e: Exception) {
-            showToast(e.message ?: "AI chapter generation failed")
+            showToast(e.message ?: str(R.string.home_toast_chapters_failed))
         } finally {
             _isGeneratingAiChapters.value = false
         }
@@ -588,7 +588,7 @@ fun HubViewModel.startVoiceCapture(
                     is SttOutcome.Transcript -> outcome.text
                     is SttOutcome.UseSystemRecognizer -> {
                         FlightRecorder.error(FlightRecorder.Category.NETWORK, "voice_stt_openai_failed", "fallback=system", outcome.cause)
-                        showToast("OpenAI voice unavailable — say it again for Google voice")
+                        showToast(str(R.string.home_toast_openai_voice_fallback))
                         openAiSttFailed = true
                         voiceController.reset()
                         _speechFallbackNonce.update { it + 1 }
@@ -596,7 +596,7 @@ fun HubViewModel.startVoiceCapture(
                     }
                     is SttOutcome.Failed -> {
                         FlightRecorder.error(FlightRecorder.Category.NETWORK, "voice_stt_openai_failed", "", outcome.cause)
-                        showToast(outcome.cause.message ?: "OpenAI voice transcription failed")
+                        showToast(outcome.cause.message ?: str(R.string.home_toast_transcribe_failed))
                         voiceController.reset()
                         return@launch
                     }
@@ -654,9 +654,9 @@ private fun HubViewModel.launchHeadlessSpeechFallback() {
                 if (error != SpeechRecognizer.ERROR_CLIENT) {
                     val msg = when (error) {
                         SpeechRecognizer.ERROR_NO_MATCH,
-                        SpeechRecognizer.ERROR_SPEECH_TIMEOUT -> "Didn't hear anything — click Ask and speak into your remote."
-                        SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS -> "Allow microphone permission in Settings to use Voice."
-                        else -> "Voice mic couldn't listen (code $error) — try again."
+                        SpeechRecognizer.ERROR_SPEECH_TIMEOUT -> str(R.string.home_speech_nothing_heard)
+                        SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS -> str(R.string.home_speech_permission)
+                        else -> str(R.string.home_speech_error, error)
                     }
                     showToast(msg)
                 }
@@ -673,7 +673,7 @@ private fun HubViewModel.launchHeadlessSpeechFallback() {
                 if (transcript.isNotBlank()) {
                     handleFallbackSpeechTranscript(transcript)
                 } else {
-                    showToast("Didn't catch that — try speaking again.")
+                    showToast(str(R.string.home_speech_not_caught))
                     voiceController.reset()
                 }
             }
@@ -790,7 +790,7 @@ private suspend fun HubViewModel.dispatchVoiceTranscript(
                 navigateTo(HubRoute.Search)
             }
             submitSearch(plan.query, allowSmartBrain = openAiUsable)
-            showToast("Searching \"${plan.toastLabel}\"")
+            showToast(str(R.string.home_toast_searching, plan.toastLabel))
         }
         TranscriptRoute.SmartBrain -> processVoiceTranscript(transcript, activeMovie)
         TranscriptRoute.Drop -> voiceController.reset()
@@ -803,13 +803,13 @@ private fun HubViewModel.executeLocalVoiceCommand(cmd: LocalVoiceCommand, openAi
         LocalVoiceCommand.Pause -> {
             livePlayerBridge?.let { bridge ->
                 if (!bridge.isPaused()) bridge.togglePause()
-                showToast("Paused")
+                showToast(str(R.string.home_toast_paused))
             }
         }
         LocalVoiceCommand.Resume -> {
             livePlayerBridge?.let { bridge ->
                 if (bridge.isPaused()) bridge.togglePause()
-                showToast("Resumed")
+                showToast(str(R.string.home_toast_resumed))
             }
         }
         is LocalVoiceCommand.SeekRelative -> {
@@ -817,9 +817,9 @@ private fun HubViewModel.executeLocalVoiceCommand(cmd: LocalVoiceCommand, openAi
                 bridge.seekRelativeMs(cmd.deltaSec * 1000L)
                 if (bridge.isPaused()) bridge.togglePause()
                 val label = if (cmd.deltaSec >= 0) {
-                    "Skipped +${cmd.deltaSec}s"
+                    str(R.string.home_toast_skipped, cmd.deltaSec)
                 } else {
-                    "Rewound ${-cmd.deltaSec}s"
+                    str(R.string.home_toast_rewound, -cmd.deltaSec)
                 }
                 showToast(label)
             }
@@ -829,17 +829,17 @@ private fun HubViewModel.executeLocalVoiceCommand(cmd: LocalVoiceCommand, openAi
                 bridge.setSubtitlesEnabled(cmd.enabled)
                 if (bridge.isPaused()) bridge.togglePause()
             }
-            showToast(if (cmd.enabled) "Subtitles ON" else "Subtitles OFF")
+            showToast(str(if (cmd.enabled) R.string.home_toast_subs_on else R.string.home_toast_subs_off))
         }
         LocalVoiceCommand.WhatDidTheySay -> {
             val bridge = livePlayerBridge
             if (bridge != null) {
                 bridge.triggerWhatDidTheySay()
                 if (bridge.isPaused()) bridge.togglePause()
-                showToast("Rewinding 10s with subtitles")
+                showToast(str(R.string.home_toast_rewinding_subs))
             } else if (_currentRoute.value is HubRoute.Player) {
                 _whatDidTheySayNonce.update { it + 1 }
-                showToast("Rewinding 10s with subtitles")
+                showToast(str(R.string.home_toast_rewinding_subs))
             }
         }
         is LocalVoiceCommand.SetNightMode -> {
@@ -851,29 +851,29 @@ private fun HubViewModel.executeLocalVoiceCommand(cmd: LocalVoiceCommand, openAi
         }
         LocalVoiceCommand.OpenHome -> {
             navigateTo(HubRoute.Home)
-            showToast("Home")
+            showToast(str(R.string.home_nav_home))
         }
         LocalVoiceCommand.OpenLibrary -> {
             navigateTo(HubRoute.Library)
-            showToast("Library")
+            showToast(str(R.string.home_top_library))
         }
         LocalVoiceCommand.OpenSettings -> {
             navigateTo(HubRoute.Settings)
-            showToast("Settings")
+            showToast(str(R.string.settings_title))
         }
         LocalVoiceCommand.OpenSearch -> {
             navigateTo(HubRoute.Search)
-            showToast("Search")
+            showToast(str(R.string.home_top_search))
         }
         LocalVoiceCommand.UnsupportedInPlayer -> showToast(
-            if (onScreenSession() != null) "Command not supported while playing" else "Nothing is playing to control"
+            str(if (onScreenSession() != null) R.string.home_toast_command_unsupported else R.string.home_toast_nothing_playing)
         )
         is LocalVoiceCommand.SearchQuery -> {
             val open = {
                 _activeBrowseHeading.value = null
                 navigateTo(HubRoute.Search)
                 submitSearch(cmd.query, allowSmartBrain = openAiUsable)
-                showToast("Searching \"${cmd.query}\"")
+                showToast(str(R.string.home_toast_searching, cmd.query))
             }
             if (_currentRoute.value is HubRoute.Player) {
                 lookUpDuringPlayback(
@@ -892,7 +892,7 @@ private fun HubViewModel.executeLocalVoiceCommand(cmd: LocalVoiceCommand, openAi
                         voiceTitleMatch(cmd.query, results)
                     },
                     open = { match ->
-                        showToast("Playing ${match.title}")
+                        showToast(str(R.string.home_toast_playing, match.title))
                         smartPlay(match)
                     }
                 )
@@ -913,7 +913,7 @@ private fun <T : Any> HubViewModel.lookUpDuringPlayback(lookup: suspend () -> T?
             lookup = lookup,
             stillPlaying = { onScreenSession() != null && !playbackReplaced(boundTo, onScreenSession()) },
             open = open,
-            reject = { showToast("Command not supported while playing") }
+            reject = { showToast(str(R.string.home_toast_command_unsupported)) }
         )
     }
 }
@@ -954,7 +954,7 @@ private fun HubViewModel.executeVoicePlayTitle(query: String) {
     _searchState.update {
         it.copy(query = trimmed, activeChip = null, isSearching = true, errorMessage = null)
     }
-    showToast("Finding \"$trimmed\"...")
+    showToast(str(R.string.home_toast_finding, trimmed))
     searchJob = scope.launch {
         try {
             val results = tmdbClient.searchMulti(trimmed, kidsMode = _activeProfile.value.isKids)
@@ -969,18 +969,18 @@ private fun HubViewModel.executeVoicePlayTitle(query: String) {
                     }
             }
             if (clearTopMatch != null) {
-                showToast("Playing ${clearTopMatch.title}")
+                showToast(str(R.string.home_toast_playing, clearTopMatch.title))
                 smartPlay(clearTopMatch)
             } else if (results.isNotEmpty()) {
-                showToast("Showing results for \"$trimmed\"")
+                showToast(str(R.string.home_toast_showing_results, trimmed))
             } else {
-                showToast("No results for \"$trimmed\"")
+                showToast(str(R.string.home_toast_no_results, trimmed))
             }
         } catch (ce: CancellationException) {
             throw ce
         } catch (e: Exception) {
             _searchState.update {
-                it.copy(isSearching = false, errorMessage = e.message ?: "Search failed")
+                it.copy(isSearching = false, errorMessage = e.message ?: str(R.string.home_error_search))
             }
         }
     }
@@ -1083,7 +1083,7 @@ internal fun HubViewModel.triggerPendingSceneJumpIfNeededImpl(
         val best = selectBestSceneCandidate(candidates)
         if (best != null) {
             _pendingSceneSeekSec.value = best.timestampSec
-            showToast("Jumped to: ${best.label}")
+            showToast(str(R.string.home_toast_jumped, best.label))
         }
     }
 }
@@ -1127,7 +1127,7 @@ private fun HubViewModel.handleVoiceResolution(state: VoiceSessionState) {
             voiceController.reset()
             navigateTo(
                 HubRoute.PosterGrid(
-                    title = "Similar to ${state.referenceTitle}",
+                    title = str(R.string.home_similar_to, state.referenceTitle),
                     subtitle = buildFilterSummary(state.filters),
                     items = items,
                     referenceTitle = state.referenceTitle
@@ -1139,9 +1139,9 @@ private fun HubViewModel.handleVoiceResolution(state: VoiceSessionState) {
             voiceController.reset()
             val cloudCount = state.items.count { "${it.mediaType}:${it.tmdbId}" in inCloud }
             val sub = buildString {
-                append("${state.items.size} titles")
-                if (cloudCount > 0) append(" · $cloudCount in RD Cloud")
-                if (state.onlyInCloud && cloudCount == 0) append(" · None in RD Cloud (showing all)")
+                append(plural(R.plurals.home_title_count, state.items.size))
+                if (cloudCount > 0) append(" · ${str(R.string.home_in_rd_cloud, cloudCount)}")
+                if (state.onlyInCloud && cloudCount == 0) append(" · ${str(R.string.home_none_in_rd_cloud)}")
             }
             navigateTo(
                 HubRoute.PosterGrid(
@@ -1158,14 +1158,14 @@ private fun HubViewModel.handleVoiceResolution(state: VoiceSessionState) {
             voiceController.reset()
             navigateTo(
                 HubRoute.PosterGrid(
-                    title = "${provider?.displayName ?: state.providerName} Picks",
+                    title = str(R.string.home_provider_picks, provider?.displayName ?: state.providerName),
                     subtitle = listOfNotNull(
                         state.genre,
                         state.minYear?.let { "$it+" },
                         state.maxYear?.let { "≤$it" },
                         state.originalLanguage?.uppercase(),
-                        state.maxRuntimeMin?.let { "Under ${it}m" }
-                    ).joinToString(" · ").ifBlank { "Press OK for instant Smart Play" },
+                        state.maxRuntimeMin?.let { str(R.string.home_filter_under_min, it) }
+                    ).joinToString(" · ").ifBlank { str(R.string.home_press_ok_smart_play) },
                     items = items,
                     providerFilter = provider
                 )
@@ -1175,7 +1175,7 @@ private fun HubViewModel.handleVoiceResolution(state: VoiceSessionState) {
             val top = state.candidates.firstOrNull()
             if (state.candidates.size == 1 && top != null && top.confidence >= 0.80) {
                 _pendingSceneSeekSec.value = top.timestampSec
-                showToast("Jumping to ${top.label} (${formatSecondsClock(top.timestampSec)})")
+                showToast(str(R.string.home_toast_jumping, top.label, formatSecondsClock(top.timestampSec)))
                 voiceController.reset()
             }
         }
@@ -1189,18 +1189,18 @@ private fun HubViewModel.handleVoiceResolution(state: VoiceSessionState) {
     }
 }
 
-private fun buildFilterSummary(filters: RecommendationFilters): String =
+private fun HubViewModel.buildFilterSummary(filters: RecommendationFilters): String =
     listOfNotNull(
         filters.genre,
         filters.minYear?.let { "$it+" },
         filters.maxYear?.let { "≤$it" },
         filters.originalLanguage?.uppercase(),
-        filters.maxRuntimeMin?.let { "Under ${it}m" },
+        filters.maxRuntimeMin?.let { str(R.string.home_filter_under_min, it) },
         filters.providerName
-    ).joinToString(" · ").ifBlank { "Ask a follow-up to filter · Press OK to Smart Play" }
+    ).joinToString(" · ").ifBlank { str(R.string.home_follow_up_hint) }
 
 
-internal fun MediaItemMeta.toVoiceCandidate(popularityRank: Double): VoiceMediaCandidate =
+internal fun MediaItemMeta.toVoiceCandidate(popularityRank: Double, typeLabel: String = if (isTv) "TV Series" else "Movie"): VoiceMediaCandidate =
     VoiceMediaCandidate(
         tmdbId = tmdbId,
         title = title,
@@ -1211,7 +1211,7 @@ internal fun MediaItemMeta.toVoiceCandidate(popularityRank: Double): VoiceMediaC
         overview = overview,
         popularity = (rating * 10.0) + popularityRank,
         voteCount = if (rating > 0.0) 100 else 10,
-        subtitle = listOfNotNull(year?.toString(), if (isTv) "TV Series" else "Movie").joinToString(" · ")
+        subtitle = listOfNotNull(year?.toString(), typeLabel).joinToString(" · ")
     )
 
 internal fun VoiceMediaCandidate.toMediaItemMeta(): MediaItemMeta =

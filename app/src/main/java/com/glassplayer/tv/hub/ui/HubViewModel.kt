@@ -8,6 +8,7 @@ import com.glassplayer.tv.MediaChapter
 import com.glassplayer.tv.MediaRequest
 import com.glassplayer.tv.OnlineSubtitleOption
 import com.glassplayer.tv.PlayerPrefs
+import com.glassplayer.tv.R
 import com.glassplayer.tv.SkippableSegment
 import com.glassplayer.tv.SwitchableSource
 import com.glassplayer.tv.XRayCastMember
@@ -261,7 +262,7 @@ class HubViewModel(context: Context) {
     internal val openAiClient = OpenAiVoiceClient(apiKeyProvider = { keyStore.getOpenAiApiKey().orEmpty() })
     internal val sceneJumpResolver = SceneJumpResolver(
         matcherClient = openAiClient,
-        cacheDir = File(appContext.cacheDir, "scene_transcripts")
+        cacheDir = File(appContext.cacheDir, "scene_transcripts"), labels = sceneTimeLabels(appContext)
     )
     internal val voiceAudioCapture = VoiceAudioCapture()
     internal var androidSpeechRecognizer: SpeechRecognizer? = null
@@ -669,7 +670,7 @@ class HubViewModel(context: Context) {
                 MediaItemMeta(
                     tmdbId = tmdbId,
                     mediaType = normalized,
-                    title = "Loading..."
+                    title = str(R.string.home_loading)
                 )
             )
         )
@@ -797,7 +798,7 @@ class HubViewModel(context: Context) {
         navigateTo(HubRoute.Home)
         refreshHome()
         refreshCredentials()
-        showToast("Switched to ${switched.name}")
+        showToast(str(R.string.player_toast_switched_to, switched.name))
         applyPendingDeepLink(switchedViaPicker = true)
         return true
     }
@@ -805,7 +806,7 @@ class HubViewModel(context: Context) {
     fun createProfile(name: String, avatarColorHex: Long, isKids: Boolean): UserProfile {
         val created = profileStore.createProfile(name, avatarColorHex, isKids)
         _profiles.value = profileStore.getProfiles()
-        showToast("Created profile: ${created.name}")
+        showToast(str(R.string.home_toast_profile_created, created.name))
         return created
     }
 
@@ -813,7 +814,7 @@ class HubViewModel(context: Context) {
         val current = profileStore.getProfiles().firstOrNull { it.id == profileId } ?: return false
         if (current.hasPin && (current.isKids || currentPin != null)) {
             if (currentPin == null || !verifyProfilePin(current.id, currentPin)) {
-                showToast("Enter 4-digit PIN to change Kids Mode")
+                showToast(str(R.string.home_toast_pin_for_kids))
                 return false
             }
         }
@@ -824,7 +825,7 @@ class HubViewModel(context: Context) {
             resetViewerState(clearWatched = false) // gen bump + jobs + taste DNA + deck/hero reset, like a profile switch
             refreshHome()
         }
-        showToast(if (updated.isKids) "${updated.name}: Kids Mode ON" else "${updated.name}: Kids Mode OFF")
+        showToast(str(if (updated.isKids) R.string.home_toast_kids_on else R.string.home_toast_kids_off, updated.name))
         return true
     }
 
@@ -833,16 +834,16 @@ class HubViewModel(context: Context) {
         if (target != null &&
             !ProfilePinPolicy.authorize(target.hasPin, currentPin) { verifyProfilePin(target.id, it) }
         ) {
-            showToast("Enter current 4-digit PIN first")
+            showToast(str(R.string.home_toast_pin_current_first))
             return false
         }
         if (pin4Digits.isNullOrBlank()) {
             profileStore.clearPin(profileId)
-            showToast("Profile PIN cleared")
+            showToast(str(R.string.home_toast_pin_cleared))
         } else {
             val saved = runCatching { profileStore.setPin(profileId, pin4Digits) }
-                .onSuccess { showToast("4-digit PIN saved") }
-                .onFailure { showToast(it.message ?: "PIN must be 4 digits") }
+                .onSuccess { showToast(str(R.string.home_toast_pin_saved)) }
+                .onFailure { showToast(str(R.string.home_toast_pin_format)) }
             if (saved.isFailure) return false
         }
         _profiles.value = profileStore.getProfiles()
@@ -857,12 +858,12 @@ class HubViewModel(context: Context) {
         if (target != null &&
             !ProfilePinPolicy.authorize(target.hasPin, currentPin) { verifyProfilePin(target.id, it) }
         ) {
-            showToast("Enter 4-digit PIN to delete this profile")
+            showToast(str(R.string.home_toast_pin_delete))
             return false
         }
         val deleted = profileStore.deleteProfile(profileId)
         if (!deleted) {
-            showToast("Main profile cannot be deleted")
+            showToast(str(R.string.home_toast_main_profile))
             return false
         }
         pinAttemptLimiter.reset(profileId)
@@ -888,7 +889,7 @@ class HubViewModel(context: Context) {
         refreshHome()
         refreshCredentials()
         refreshContinueWatchingAndCreds() // reconciles Watch Next for the new active profile
-        showToast("Profile deleted · Active: ${active.name}")
+        showToast(str(R.string.home_toast_profile_deleted, active.name))
         return true
     }
 
@@ -922,7 +923,7 @@ class HubViewModel(context: Context) {
                     )
                 }
                 fetchHeroLogoIfNeeded(_homeState.value.heroMeta)
-                showToast("Hidden from discovery")
+                showToast(str(R.string.home_toast_hidden))
                 if ((_currentRoute.value as? HubRoute.Detail)?.meta?.tmdbId == tmdbId) {
                     navigateBack()
                 }
@@ -1016,7 +1017,7 @@ class HubViewModel(context: Context) {
                 ) {
                     _detailState.update { it.copy(isInWatchlist = !exists) }
                 }
-                showToast(if (exists) "Removed from My List" else "Added to My List")
+                showToast(str(if (exists) R.string.home_toast_list_removed else R.string.home_toast_list_added))
             }
         }
     }
@@ -1056,7 +1057,7 @@ class HubViewModel(context: Context) {
                 if (detailMeta != null && detailMeta.tmdbId == tmdbId && detailMeta.mediaType.equals(mediaType, ignoreCase = true)) {
                     refreshDetailWatchlistAndProgress() // the Resume label follows the removal
                 }
-                showToast("Removed from Continue Watching")
+                showToast(str(R.string.home_toast_cw_removed))
             }
         }
     }
@@ -1083,7 +1084,7 @@ class HubViewModel(context: Context) {
                 ) {
                     refreshDetailWatchlistAndProgress()
                 }
-                showToast("Marked as watched")
+                showToast(str(R.string.home_toast_marked_watched))
             }
         }
     }
@@ -1137,7 +1138,7 @@ class HubViewModel(context: Context) {
             .ifEmpty { admit(state.trendingShows, _activeProfile.value, AdmitSource.RAW).filterNot { isMetaHidden(it, hidden) }.distinctBy { it.tmdbId } }
 
         if (basePool.isEmpty()) {
-            showToast("Catalog is still loading — try Surprise Me in a moment")
+            showToast(str(R.string.home_toast_catalog_loading))
             return
         }
 
@@ -1293,9 +1294,9 @@ class HubViewModel(context: Context) {
                         hasNetworkError = true,
                         isOfflineCache = hasCachedContent,
                         errorMessage = if (hasCachedContent) {
-                            "Offline mode · Showing cached catalog"
+                            str(R.string.home_offline_cached)
                         } else {
-                            e.message ?: "Failed to load TMDB catalog"
+                            e.message ?: str(R.string.home_error_catalog)
                         }
                     )
                 }
@@ -1546,7 +1547,7 @@ class HubViewModel(context: Context) {
         navigateTo(
             HubRoute.PosterGrid(
                 title = title,
-                subtitle = "Press OK for details",
+                subtitle = str(R.string.home_press_ok_details),
                 items = items,
                 providerFilter = provider,
                 providerMediaType = "all",
@@ -1743,7 +1744,7 @@ class HubViewModel(context: Context) {
         val gen = profileGeneration.get()
         val isKids = _activeProfile.value.isKids
         scope.launch {
-            showToast("Finding titles like ${meta.title}…")
+            showToast(str(R.string.home_toast_finding_similar, meta.title))
             val recs = try {
                 tmdbClient.recommendations(
                     mediaType = meta.mediaType,
@@ -1759,13 +1760,13 @@ class HubViewModel(context: Context) {
             }
             if (profileGeneration.get() != gen) return@launch
             if (recs.isEmpty()) {
-                showToast("No similar titles found for ${meta.title}")
+                showToast(str(R.string.home_toast_no_similar, meta.title))
                 return@launch
             }
             navigateTo(
                 HubRoute.PosterGrid(
-                    title = "More Like ${meta.title}",
-                    subtitle = "Press OK for details",
+                    title = str(R.string.home_more_like_title, meta.title),
+                    subtitle = str(R.string.home_press_ok_details),
                     items = recs,
                     routeKey = "more_like_${meta.mediaType}_${meta.tmdbId}",
                     page = 1,
@@ -1780,7 +1781,7 @@ class HubViewModel(context: Context) {
         searchMoreJob?.cancel()
         val safeType = if (mediaType == "tv") "tv" else "movie"
         searchPaginationSource = SearchPaginationSource.Vibe(safeType, vibe)
-        val heading = "${vibe.label} · ${if (safeType == "tv") "TV Shows" else "Movies"}"
+        val heading = "${str(vibe.labelRes)} · ${str(if (safeType == "tv") R.string.home_nav_tv_shows else R.string.home_nav_movies)}"
         _activeBrowseHeading.value = heading
         _searchState.update {
             it.copy(
@@ -1820,7 +1821,7 @@ class HubViewModel(context: Context) {
                 _searchState.update {
                     it.copy(
                         isSearching = false,
-                        errorMessage = t.message ?: "Failed to load ${vibe.label}"
+                        errorMessage = t.message ?: str(R.string.home_error_failed_load, str(vibe.labelRes))
                     )
                 }
             }
@@ -1831,9 +1832,9 @@ class HubViewModel(context: Context) {
         val home = _homeState.value
         val mediaType = home.providerMediaType
         val typeLabel = when (mediaType) {
-            "tv" -> "TV Shows"
-            "movie" -> "Movies"
-            else -> "Top Picks"
+            "tv" -> str(R.string.home_nav_tv_shows)
+            "movie" -> str(R.string.home_nav_movies)
+            else -> str(R.string.home_top_picks)
         }
         val items = if (provider == StreamingProvider.ALL) {
             when (mediaType) {
@@ -1847,8 +1848,8 @@ class HubViewModel(context: Context) {
         val region = home.credentials.watchRegion
         navigateTo(
             HubRoute.PosterGrid(
-                title = "${provider.displayName} $typeLabel",
-                subtitle = "Region $region · Press OK for details",
+                title = str(R.string.home_provider_title, provider.displayName, typeLabel),
+                subtitle = str(R.string.home_region_press_ok, region),
                 items = items,
                 providerFilter = provider,
                 providerMediaType = mediaType,
@@ -1939,19 +1940,19 @@ class HubViewModel(context: Context) {
     fun openPersonCredits(person: CastMember) {
         personCreditsJob?.cancel()
         personCreditsJob = scope.launch {
-            showToast("Loading filmography for ${person.name}...")
+            showToast(str(R.string.home_toast_filmography_loading, person.name))
             val credits = runCatching { tmdbClient.getPersonCredits(person.personId) }
                 .getOrDefault(emptyList())
             if (credits.isEmpty()) {
-                showToast("No credits found for ${person.name}")
+                showToast(str(R.string.home_toast_no_credits, person.name))
                 return@launch
             }
             navigateTo(
                 HubRoute.PosterGrid(
                     title = person.name,
                     subtitle = person.character?.takeIf { it.isNotBlank() }
-                        ?.let { "Known for $it · ${credits.size} titles" }
-                        ?: "Filmography · ${credits.size} titles",
+                        ?.let { "${str(R.string.home_known_for, it)} · ${plural(R.plurals.home_title_count, credits.size)}" }
+                        ?: "${str(R.string.home_filmography)} · ${plural(R.plurals.home_title_count, credits.size)}",
                     items = credits,
                     routeKey = "person_${person.personId}",
                     page = 1,
@@ -2056,9 +2057,9 @@ class HubViewModel(context: Context) {
             }
         }
         val typeLabel = when (parsedPerson.mediaTypeFilter) {
-            "movie" -> "Movies"
-            "tv" -> "Shows"
-            else -> "Filmography"
+            "movie" -> str(R.string.home_nav_movies)
+            "tv" -> str(R.string.home_label_shows)
+            else -> str(R.string.home_filmography)
         }
         val heading = listOfNotNull(
             personResult!!.personName,
@@ -2113,7 +2114,7 @@ class HubViewModel(context: Context) {
                 throw ce
             } catch (e: Exception) {
                 _searchState.update {
-                    it.copy(isSearching = false, errorMessage = e.message ?: "Search failed")
+                    it.copy(isSearching = false, errorMessage = e.message ?: str(R.string.home_error_search))
                 }
             }
         }
@@ -2170,7 +2171,7 @@ class HubViewModel(context: Context) {
                 throw ce
             } catch (e: Exception) {
                 _searchState.update {
-                    it.copy(isSearching = false, errorMessage = e.message ?: "Search failed")
+                    it.copy(isSearching = false, errorMessage = e.message ?: str(R.string.home_error_search))
                 }
             }
         }
@@ -2199,7 +2200,7 @@ class HubViewModel(context: Context) {
                 throw ce
             } catch (e: Exception) {
                 _searchState.update {
-                    it.copy(isSearching = false, errorMessage = e.message ?: "Could not load $label")
+                    it.copy(isSearching = false, errorMessage = e.message ?: str(R.string.home_error_could_not_load, label))
                 }
             }
         }
@@ -2253,7 +2254,7 @@ class HubViewModel(context: Context) {
                 throw ce
             } catch (e: Exception) {
                 _searchState.update {
-                    it.copy(isSearching = false, errorMessage = e.message ?: "Could not load $genreLabel")
+                    it.copy(isSearching = false, errorMessage = e.message ?: str(R.string.home_error_could_not_load, genreLabel))
                 }
             }
         }
@@ -2264,8 +2265,8 @@ class HubViewModel(context: Context) {
         searchMoreJob?.cancel()
         val safeType = if (mediaType == "tv") "tv" else "movie"
         searchPaginationSource = SearchPaginationSource.Provider(safeType, provider)
-        val typeLabel = if (safeType == "tv") "TV Shows" else "Movies"
-        val heading = "${provider.displayName} $typeLabel"
+        val typeLabel = str(if (safeType == "tv") R.string.home_nav_tv_shows else R.string.home_nav_movies)
+        val heading = str(if (safeType == "tv") R.string.home_search_heading_tv else R.string.home_search_heading_movies, provider.displayName)
         _activeBrowseHeading.value = heading
         _searchState.update {
             it.copy(
@@ -2297,7 +2298,7 @@ class HubViewModel(context: Context) {
                             kidsMode = isKids
                         )
                     }
-                    _activeBrowseHeading.value = "Trending $typeLabel · Add TMDB key in Settings for ${provider.displayName}"
+                    _activeBrowseHeading.value = str(R.string.home_trending_add_key, typeLabel, provider.displayName)
                 }
                 _searchState.update {
                     it.copy(
@@ -2312,7 +2313,7 @@ class HubViewModel(context: Context) {
                 throw ce
             } catch (e: Exception) {
                 _searchState.update {
-                    it.copy(isSearching = false, errorMessage = e.message ?: "Could not load $heading")
+                    it.copy(isSearching = false, errorMessage = e.message ?: str(R.string.home_error_could_not_load, heading))
                 }
             }
         }
@@ -2524,7 +2525,7 @@ class HubViewModel(context: Context) {
                 throw ce
             } catch (e: Exception) {
                 _detailState.update {
-                    it.copy(isLoadingDetails = false, errorMessage = e.message ?: "Failed to load details")
+                    it.copy(isLoadingDetails = false, errorMessage = e.message ?: str(R.string.home_error_details))
                 }
             }
         }
@@ -2651,7 +2652,7 @@ class HubViewModel(context: Context) {
             updateCredentialsOptimistically { it.copy(preferredSubtitleLang = clean) }
             if (clean == "off") warmedSubtitleCache.clear()
         }
-        showToast("Subtitle language: ${lang.uppercase()}")
+        showToast(str(R.string.home_toast_sub_lang, lang.uppercase()))
         scope.launch(Dispatchers.IO) {
             keyStore.setPreferredSubtitleLang(lang)
         }
@@ -2662,7 +2663,7 @@ class HubViewModel(context: Context) {
         if (clean.length == 2 && clean.all { it in 'a'..'z' }) {
             updateCredentialsOptimistically { it.copy(preferredAudioLang = clean) }
         }
-        showToast("Audio language: ${lang.uppercase()}")
+        showToast(str(R.string.home_toast_audio_lang, lang.uppercase()))
         scope.launch(Dispatchers.IO) {
             keyStore.setPreferredAudioLang(lang)
         }
@@ -2670,7 +2671,7 @@ class HubViewModel(context: Context) {
 
     fun setTvSupportsDolbyVision(supported: Boolean) {
         updateCredentialsOptimistically { it.copy(tvSupportsDolbyVision = supported) }
-        showToast(if (supported) "HDR Profile: Dolby Vision TV" else "HDR Profile: HDR10+ TV")
+        showToast(str(if (supported) R.string.home_toast_hdr_dv else R.string.home_toast_hdr_plus))
         scope.launch(Dispatchers.IO) {
             keyStore.setTvSupportsDolbyVision(supported)
         }
@@ -2678,7 +2679,7 @@ class HubViewModel(context: Context) {
 
     fun setHideCamStreams(hide: Boolean) {
         updateCredentialsOptimistically { it.copy(hideCamStreams = hide) }
-        showToast(if (hide) "CAM / Screener streams hidden" else "Showing all streams (CAMs labeled)")
+        showToast(str(if (hide) R.string.home_toast_cam_hidden else R.string.home_toast_cam_shown))
         scope.launch(Dispatchers.IO) {
             keyStore.setHideCamStreams(hide)
         }
@@ -2686,7 +2687,7 @@ class HubViewModel(context: Context) {
 
     fun setAlwaysChooseSource(enabled: Boolean) {
         updateCredentialsOptimistically { it.copy(alwaysChooseSource = enabled) }
-        showToast(if (enabled) "Play Button: Always Choose Source" else "Play Button: Instant Best")
+        showToast(str(if (enabled) R.string.home_toast_play_choose else R.string.home_toast_play_instant))
         scope.launch(Dispatchers.IO) {
             keyStore.setAlwaysChooseSource(enabled)
         }
@@ -2695,8 +2696,8 @@ class HubViewModel(context: Context) {
     fun setThemeMode(mode: String) {
         val normalized = mode.trim().lowercase().ifEmpty { "oled" }
         updateCredentialsOptimistically { it.copy(themeMode = normalized) }
-        val label = HubThemeMode.fromKey(normalized).label
-        showToast("Theme: $label")
+        val label = str(themeModeRes(HubThemeMode.fromKey(normalized)))
+        showToast(str(R.string.home_toast_theme, label))
         scope.launch(Dispatchers.IO) {
             keyStore.setThemeMode(normalized)
         }
@@ -2705,8 +2706,8 @@ class HubViewModel(context: Context) {
     fun setHomeLayout(layout: String) {
         val normalized = layout.trim().lowercase().ifEmpty { "left_rail" }
         updateCredentialsOptimistically { it.copy(homeLayout = normalized) }
-        val label = HubHomeLayout.fromKey(normalized).label
-        showToast("Home Layout: $label")
+        val label = str(homeLayoutRes(HubHomeLayout.fromKey(normalized)))
+        showToast(str(R.string.home_toast_layout, label))
         scope.launch(Dispatchers.IO) {
             keyStore.setHomeLayout(normalized)
         }
@@ -2714,7 +2715,7 @@ class HubViewModel(context: Context) {
 
     fun setAmbientScreensaverEnabled(enabled: Boolean) {
         updateCredentialsOptimistically { it.copy(ambientScreensaverEnabled = enabled) }
-        showToast(if (enabled) "4K Ambient Screensaver: On" else "4K Ambient Screensaver: Off")
+        showToast(str(if (enabled) R.string.home_toast_screensaver_on else R.string.home_toast_screensaver_off))
         scope.launch(Dispatchers.IO) {
             keyStore.setAmbientScreensaverEnabled(enabled)
         }
@@ -2722,7 +2723,7 @@ class HubViewModel(context: Context) {
 
     fun setAutoDayNightTheme(enabled: Boolean) {
         updateCredentialsOptimistically { it.copy(autoDayNightTheme = enabled) }
-        showToast(if (enabled) "Auto Day/Night Theme: On" else "Auto Day/Night Theme: Off")
+        showToast(str(if (enabled) R.string.home_toast_day_night_on else R.string.home_toast_day_night_off))
         scope.launch(Dispatchers.IO) {
             keyStore.setAutoDayNightTheme(enabled)
         }
@@ -2735,7 +2736,7 @@ class HubViewModel(context: Context) {
         updateCredentialsOptimistically {
             it.copy(hdrMode = parsed.key, tvSupportsDolbyVision = effectiveDv)
         }
-        showToast(if (parsed == HdrMode.AUTO) "HDR: Auto (${TvProfile.current(appContext).hdrLabel})" else "HDR: ${parsed.label}")
+        showToast(if (parsed == HdrMode.AUTO) str(R.string.home_toast_hdr_auto, TvProfile.current(appContext).hdrLabel) else str(R.string.home_toast_hdr_mode, parsed.label))
         scope.launch(Dispatchers.IO) {
             keyStore.setHdrMode(parsed.key)
             keyStore.setTvSupportsDolbyVision(effectiveDv)
@@ -2745,7 +2746,7 @@ class HubViewModel(context: Context) {
     fun setCinemaClarity(clarity: String) {
         val parsed = CinemaClarity.fromKey(clarity)
         updateCredentialsOptimistically { it.copy(cinemaClarity = parsed.key) }
-        showToast("Cinema Clarity: ${parsed.label}")
+        showToast(str(R.string.home_toast_clarity, str(cinemaClarityRes(parsed))))
         scope.launch(Dispatchers.IO) {
             keyStore.setCinemaClarity(parsed.key)
         }

@@ -67,7 +67,7 @@ internal fun DetailCompactGlassBackButton(
     ) {
         Icon(
             imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
-            contentDescription = "Back",
+            contentDescription = androidx.compose.ui.res.stringResource(com.glassplayer.tv.R.string.detail_cd_back),
             tint = contentColor,
             modifier = Modifier.size(19.dp)
         )

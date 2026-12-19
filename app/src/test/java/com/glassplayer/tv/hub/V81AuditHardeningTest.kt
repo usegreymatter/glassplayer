@@ -323,7 +323,9 @@ class V81AuditHardeningTest {
         val detailSrc = readAppSource("java/com/glassplayer/tv/hub/ui/HubDetailScreen.kt")
         assertTrue(
             "HubDetailScreen.kt must render Retry Streams recovery control",
-            detailSrc.contains("Retry Streams")
+            detailSrc.contains("label = stringResource(R.string.detail_retry_streams)") &&
+                readAppSource("res/values/strings_d6_detail.xml")
+                    .contains("<string name=\"detail_retry_streams\">Retry Streams</string>")
         )
 
         assertEquals("Video Mode", PlayerSetting.ENGINE.label)

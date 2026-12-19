@@ -23,12 +23,25 @@ internal fun homeStyleSubtitleRes(layout: HubHomeLayout): Int = when (layout) {
     HubHomeLayout.TOP_BAR -> R.string.settings_home_sub_top_bar
 }
 
+internal fun themeModeRes(mode: HubThemeMode): Int = when (mode) {
+    HubThemeMode.PURE_OLED -> R.string.settings_theme_oled
+    HubThemeMode.MINIMAL_GLASS -> R.string.settings_theme_glass
+    HubThemeMode.WARM_CINEMA -> R.string.settings_theme_warm
+    HubThemeMode.DAYLIGHT_PAPER -> R.string.settings_theme_daylight
+}
+
+internal fun homeLayoutRes(layout: HubHomeLayout): Int = when (layout) {
+    HubHomeLayout.LEFT_RAIL -> R.string.settings_layout_left_rail
+    HubHomeLayout.TOP_BAR -> R.string.settings_layout_top_bar
+    HubHomeLayout.SPATIAL_STAGE -> R.string.settings_layout_stage
+}
+
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun ThemeModeRow(themeModeKey: String, onSelectThemeMode: (String) -> Unit) {
     val activeTheme = HubThemeMode.fromKey(themeModeKey)
     SettingsRowSection(
-        title = stringResource(R.string.settings_row_theme, activeTheme.label),
+        title = stringResource(R.string.settings_row_theme, stringResource(themeModeRes(activeTheme))),
         subtitle = stringResource(R.string.settings_row_theme_sub)
     ) {
         FlowRow(
@@ -38,7 +51,7 @@ internal fun ThemeModeRow(themeModeKey: String, onSelectThemeMode: (String) -> U
             HubThemeMode.entries.forEach { mode ->
                 val isSelected = activeTheme == mode
                 HubGlassPill(
-                    label = mode.label,
+                    label = stringResource(themeModeRes(mode)),
                     icon = when (mode) {
                         HubThemeMode.PURE_OLED -> Icons.Rounded.DarkMode
                         HubThemeMode.MINIMAL_GLASS -> Icons.Rounded.NightsStay
@@ -59,7 +72,7 @@ internal fun ThemeModeRow(themeModeKey: String, onSelectThemeMode: (String) -> U
 internal fun HomeStyleRow(homeLayoutKey: String, onSelectHomeLayout: (String) -> Unit) {
     val activeLayout = HubHomeLayout.fromKey(homeLayoutKey)
     SettingsRowSection(
-        title = stringResource(R.string.settings_row_home_style, activeLayout.label),
+        title = stringResource(R.string.settings_row_home_style, stringResource(homeLayoutRes(activeLayout))),
         subtitle = stringResource(homeStyleSubtitleRes(activeLayout))
     ) {
         FlowRow(
@@ -69,7 +82,7 @@ internal fun HomeStyleRow(homeLayoutKey: String, onSelectHomeLayout: (String) ->
             HubHomeLayout.entries.forEach { layout ->
                 val isSelected = activeLayout == layout
                 HubGlassPill(
-                    label = layout.label,
+                    label = stringResource(homeLayoutRes(layout)),
                     icon = when (layout) {
                         HubHomeLayout.LEFT_RAIL -> Icons.Rounded.ViewSidebar
                         HubHomeLayout.TOP_BAR -> Icons.Rounded.ViewStream

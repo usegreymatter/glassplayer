@@ -16,7 +16,9 @@ internal data class PlayerSettingValueLabels(
     val onAutomatic: String,
     val offShowButton: String,
     val offPassthroughOn: String,
-    val speedTemplate: String
+    val speedTemplate: String,
+    /** Translates a stored value token ("Small", "Fit", "Auto"); identity in JVM tests. */
+    val value: (String) -> String = { it }
 )
 
 /** Resolved once per locale/configuration change, not on every recomposition. */
@@ -33,7 +35,8 @@ internal fun rememberPlayerSettingValueLabels(): PlayerSettingValueLabels {
             onAutomatic = resources.getString(R.string.sheet_value_on_automatic),
             offShowButton = resources.getString(R.string.sheet_value_off_show_button),
             offPassthroughOn = resources.getString(R.string.sheet_value_off_passthrough_on),
-            speedTemplate = resources.getString(R.string.sheet_value_speed)
+            speedTemplate = resources.getString(R.string.sheet_value_speed),
+            value = resources::playerValueText
         )
     }
 }

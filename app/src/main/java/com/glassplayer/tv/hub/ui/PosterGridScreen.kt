@@ -43,6 +43,8 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.pluralStringResource
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
@@ -51,6 +53,7 @@ import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil3.compose.AsyncImage
+import com.glassplayer.tv.R
 import com.glassplayer.tv.hub.data.MediaItemMeta
 import java.util.Locale
 
@@ -81,7 +84,6 @@ fun PosterGridScreen(
     val palette = hubThemePalette(themeMode)
     val context = LocalContext.current
     val isCompact = LocalConfiguration.current.screenWidthDp < 600
-
     var focusedItem by remember(routeKey) { mutableStateOf(items.firstOrNull()) }
     val activePreviewMeta = remember(focusedItem, items) {
         val current = focusedItem
@@ -91,7 +93,6 @@ fun PosterGridScreen(
             items.firstOrNull()
         }
     }
-
     val targetGlowColor = remember(activePreviewMeta?.tmdbId, activePreviewMeta?.genres, activePreviewMeta?.title) {
         resolveMovieAmbientGlow(activePreviewMeta)
     }
@@ -100,7 +101,6 @@ fun PosterGridScreen(
         animationSpec = tween(420),
         label = "poster_grid_ambient_glow"
     )
-
     val initialFocus = remember { FocusRequester() }
     LaunchedEffect(routeKey) {
         if (gridState.firstVisibleItemIndex == 0 && gridState.firstVisibleItemScrollOffset == 0) {
@@ -118,7 +118,6 @@ fun PosterGridScreen(
     LaunchedEffect(shouldLoadMore) {
         if (shouldLoadMore) onLoadMore()
     }
-
     val headerFill = when {
         palette.isLight -> Color(0xE6FFFFFF)
         themeMode == HubThemeMode.PURE_OLED -> Color(0xCC0D1017)
@@ -242,7 +241,7 @@ fun PosterGridScreen(
                             text = if (isCompact) {
                                 "${items.size}"
                             } else {
-                                "${items.size} ${if (items.size == 1) "title" else "titles"}"
+                                pluralStringResource(R.plurals.home_title_count, items.size, items.size)
                             },
                             color = palette.textSecondary,
                             fontSize = 12.sp,
@@ -285,7 +284,7 @@ fun PosterGridScreen(
                             .padding(horizontal = 28.dp, vertical = 22.dp)
                     ) {
                         Text(
-                            text = "No matching titles found. Try a voice follow-up or another filter.",
+                            text = stringResource(R.string.home_grid_empty),
                             color = palette.textSecondary,
                             fontSize = 15.sp
                         )
@@ -348,8 +347,8 @@ fun PosterGridScreen(
                                 subtitle = sub,
                                 posterUrl = item.posterUrl("w500"),
                                 badge = when {
-                                    isInCloud -> "✓ In Cloud"
-                                    item.isTv -> "TV"
+                                    isInCloud -> stringResource(R.string.home_badge_in_cloud)
+                                    item.isTv -> stringResource(R.string.home_badge_tv)
                                     else -> null
                                 },
                                 badgeTint = if (isInCloud) Color(0xE00E2418) else Color(0xCC0D1017),
@@ -538,14 +537,14 @@ private fun PosterGridGlassBackButton(
     ) {
         Icon(
             imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
-            contentDescription = "Back",
+            contentDescription = stringResource(R.string.settings_cd_back),
             tint = contentColor,
             modifier = Modifier.size(19.dp)
         )
         if (!isCompact) {
             Spacer(modifier = Modifier.width(6.dp))
             Text(
-                text = "Back",
+                text = stringResource(R.string.settings_cd_back),
                 color = contentColor,
                 fontSize = 14.sp,
                 fontWeight = if (focused) FontWeight.SemiBold else FontWeight.Medium,
@@ -641,7 +640,7 @@ private fun PosterGridVoiceOrb(
     ) {
         Icon(
             imageVector = Icons.Rounded.Mic,
-            contentDescription = "Refine with Voice",
+            contentDescription = stringResource(R.string.home_grid_refine_cd),
             tint = contentColor,
             modifier = Modifier.size(20.dp)
         )
@@ -651,7 +650,7 @@ private fun PosterGridVoiceOrb(
             exit = fadeOut(tween(100)) + shrinkHorizontally(tween(140))
         ) {
             Text(
-                text = "Refine",
+                text = stringResource(R.string.home_grid_refine),
                 color = contentColor,
                 fontSize = 14.sp,
                 fontWeight = FontWeight.SemiBold,
@@ -678,11 +677,12 @@ private fun PosterGridFocusedPreviewStrip(
         Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.22f), Color.White.copy(alpha = 0.07f)))
     }
 
-    val previewText = remember(meta, palette.textPrimary, palette.textSecondary, palette.textMuted) {
+    val typeLabel = stringResource(if (meta.isTv) R.string.home_type_series else R.string.home_type_movie)
+    val previewText = remember(meta, typeLabel, palette.textPrimary, palette.textSecondary, palette.textMuted) {
         val details = buildList {
             meta.year?.let { add(it.toString()) }
             if (meta.rating > 0.1) add(String.format(Locale.US, "★ %.1f", meta.rating))
-            val primaryGenre = meta.genres.firstOrNull() ?: if (meta.isTv) "TV Series" else "Movie"
+            val primaryGenre = meta.genres.firstOrNull() ?: typeLabel
             add(primaryGenre)
         }.joinToString(" · ")
 
@@ -735,7 +735,7 @@ private fun PosterGridFocusedPreviewStrip(
         if (!isCompact) {
             Spacer(modifier = Modifier.width(16.dp))
             Text(
-                text = "OK for details",
+                text = stringResource(R.string.home_ok_for_details),
                 color = palette.textMuted,
                 fontSize = 12.sp,
                 fontWeight = FontWeight.Medium,

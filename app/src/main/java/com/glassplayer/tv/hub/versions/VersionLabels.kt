@@ -37,7 +37,7 @@ object VersionLabels {
     fun hdrLabel(hdr: HdrType, lang: LabelLang): String? = when (hdr) {
         HdrType.SDR -> null
         HdrType.DV -> if (lang == LabelLang.AR) ltr("Dolby Vision") else "Dolby Vision"
-        HdrType.HDR10, HdrType.HDR10_PLUS -> t(lang, "Bright colour (HDR)", "ألوان زاهية (HDR)")
+        HdrType.HDR10, HdrType.HDR10_PLUS -> t(lang, "Bright colour (HDR)", "ألوان زاهية (${ltr("HDR")})")
     }
 
     fun audioLabel(audio: AudioClass, lang: LabelLang): String = when (audio) {
@@ -208,7 +208,7 @@ object VersionLabels {
             },
             audio,
             channels,
-            if (audio == null && channels == null && item.lossless) "Lossless" else null,
+            if (audio == null && channels == null && item.lossless) t(lang, "Lossless", "بدون فقدان") else null,
             item.sizeBytes?.let { formatSize(it) }
         )
         val technical = tokens.joinToString(" · ")

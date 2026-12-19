@@ -212,7 +212,7 @@ private fun SeeAllRow(row: VersionsRow.SeeAll, panel: VersionsPanel) {
         onClick = { panel.state.changeMode(VersionsViewMode.FULL) }
     ) { focused ->
         Text(
-            text = VersionsText.seeAllLabel(row.total, panel.env.lang) + "  " + VersionsText.forwardChevron(panel.env.lang),
+            text = VersionsText.seeAllLabel(row.total, panel.env.lang) + "  " + VersionsText.FORWARD_CHEVRON,
             color = if (focused) st.focusText else st.textPrimary,
             fontSize = 14.sp, fontWeight = FontWeight.SemiBold, maxLines = 1,
             modifier = Modifier.padding(horizontal = 14.dp, vertical = 11.dp)
@@ -298,7 +298,7 @@ internal fun VersionsChipStrip(panel: VersionsPanel) {
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp)
     ) {
-        Chip(panel, "simple", VersionsText.backChevron(panel.env.lang) + " " + VersionsText.backToSimpleLabel(panel.env.lang), false) { panel.state.changeMode(VersionsViewMode.SIMPLE) }
+        Chip(panel, "simple", VersionsText.BACK_CHEVRON + " " +VersionsText.backToSimpleLabel(panel.env.lang), false) { panel.state.changeMode(VersionsViewMode.SIMPLE) }
         panel.chips.forEach { c -> Chip(panel, c.key, c.label, c.selected) { panel.state.toggleChip(c.key) } }
     }
 }

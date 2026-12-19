@@ -18,9 +18,11 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.glassplayer.tv.R
 import com.glassplayer.tv.hub.data.LanKeyExportConfirmation
 import kotlinx.coroutines.delay
 
@@ -59,26 +61,20 @@ fun LanKeyExportBanner(viewModel: HubViewModel, modifier: Modifier = Modifier) {
                 val focus = androidx.compose.runtime.remember { FocusRequester() }
                 LaunchedEffect(Unit) { com.glassplayer.tv.hub.focus.SafeFocus.requestWhenAttached(focus) }
                 Text(
-                    "A phone wants to export your API keys",
+                    stringResource(R.string.settings_lan_export_title),
                     color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.SemiBold
                 )
-                Text(
-                    "Approve only if this was you. Expires in 2 minutes.",
-                    color = Color(0xCCFFFFFF), fontSize = 13.sp
-                )
+                Text(stringResource(R.string.settings_lan_export_body), color = Color(0xCCFFFFFF), fontSize = 13.sp)
                 Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    BannerButton("Approve", Modifier) { viewModel.approveLanKeyExport() }
+                    BannerButton(stringResource(R.string.settings_lan_export_approve), Modifier) { viewModel.approveLanKeyExport() }
                     // Default focus is Deny so a stray remote OK press can never authorize an export.
-                    BannerButton("Deny", Modifier.focusRequester(focus)) { viewModel.denyLanKeyExport() }
+                    BannerButton(stringResource(R.string.settings_lan_export_deny), Modifier.focusRequester(focus)) { viewModel.denyLanKeyExport() }
                 }
             }
             is LanKeyExportConfirmation.State.Approved -> {
-                Text(
-                    "Enter this code on your phone", color = Color.White,
-                    fontSize = 16.sp, fontWeight = FontWeight.SemiBold
-                )
+                Text(stringResource(R.string.settings_lan_export_code), color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
                 Text(s.code, color = Color.White, fontSize = 32.sp, fontWeight = FontWeight.Bold)
-                BannerButton("Cancel", Modifier) { viewModel.denyLanKeyExport() }
+                BannerButton(stringResource(R.string.profile_cancel), Modifier) { viewModel.denyLanKeyExport() }
             }
             else -> Unit
         }

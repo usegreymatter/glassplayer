@@ -4,6 +4,7 @@ import android.content.Context
 import android.content.Intent
 import androidx.core.content.FileProvider
 import com.glassplayer.tv.MediaRequest
+import com.glassplayer.tv.R
 import com.glassplayer.tv.hub.data.*
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.update
@@ -60,7 +61,7 @@ internal fun HubViewModel.testOpenAiKeyImpl() {
     openAiKeyTestJob?.cancel()
     openAiKeyTestJob = scope.launch {
         _isTestingOpenAiKey.value = true
-        _openAiKeyTestStatus.value = "Testing OpenAI API key..."
+        _openAiKeyTestStatus.value = str(R.string.home_openai_testing)
         val result = withContext(Dispatchers.IO) {
             openAiClient.testApiKey()
         }
@@ -69,7 +70,7 @@ internal fun HubViewModel.testOpenAiKeyImpl() {
             _openAiKeyTestStatus.value = msg
             showToast(msg)
         }.onFailure { err ->
-            val detail = err.message?.takeIf { it.isNotBlank() } ?: "OpenAI key verification failed."
+            val detail = err.message?.takeIf { it.isNotBlank() } ?: str(R.string.home_openai_verify_failed)
             _openAiKeyTestStatus.value = detail
             showToast(detail, durationMs = 4_500L)
         }
@@ -121,13 +122,13 @@ internal fun HubViewModel.testWifiSpeedImpl() {
             playerPrefs.measuredWifiMbps = mbps
             _measuredWifiMbps.value = mbps
             val tier = when {
-                mbps >= 60 -> "Ready for 4K Cinema"
-                mbps >= 20 -> "Best on Balanced 4K"
-                else -> "Best on Fast HD"
+                mbps >= 60 -> str(R.string.home_speed_tier_cinema)
+                mbps >= 20 -> str(R.string.home_speed_tier_balanced)
+                else -> str(R.string.home_speed_tier_hd)
             }
-            showToast("Wi-Fi: $mbps Mbps · $tier")
+            showToast(str(R.string.home_toast_wifi_speed, mbps, tier))
         }.onFailure {
-            showToast("Wi-Fi speed test failed — check internet connection")
+            showToast(str(R.string.home_toast_wifi_failed))
         }
     }
 }
@@ -142,13 +143,13 @@ fun HubViewModel.checkForAppUpdate(forceRefresh: Boolean = false) {
             _availableUpdate.value = info
             if (info != null) {
                 _updateDismissed.value = false
-                if (forceRefresh) showToast("Update available: v${info.versionName}")
+                if (forceRefresh) showToast(str(R.string.home_update_available, info.versionName))
             } else if (forceRefresh) {
-                showToast("GlassPlayer v$currentAppVersion is up to date")
+                showToast(str(R.string.home_toast_up_to_date, currentAppVersion))
             }
         }.onFailure { err ->
             if (forceRefresh) {
-                showToast(err.message ?: "Could not check for updates")
+                showToast(err.message ?: str(R.string.home_toast_update_check_failed))
             }
         }
     }
@@ -174,7 +175,7 @@ fun HubViewModel.downloadAndInstallUpdate(context: Context) {
             }
             if (!signatureOk) {
                 withContext(Dispatchers.IO) { runCatching { apkFile.delete() } }
-                showToast("Update verification failed — signature mismatch", 5_000L)
+                showToast(str(R.string.home_toast_update_signature), 5_000L)
                 return@onSuccess
             }
             runCatching {
@@ -190,10 +191,10 @@ fun HubViewModel.downloadAndInstallUpdate(context: Context) {
                 }
                 context.startActivity(installIntent)
             }.onFailure { err ->
-                showToast("Installer error: ${err.message ?: "Allow unknown apps in Android TV Settings"}", 5_000L)
+                showToast(str(R.string.home_toast_installer_error, err.message ?: str(R.string.home_allow_unknown_apps)), 5_000L)
             }
         }.onFailure { err ->
-            showToast(err.message ?: "Update download failed")
+            showToast(err.message ?: str(R.string.home_toast_update_download_failed))
         }
     }
 }
@@ -237,8 +238,8 @@ internal fun HubViewModel.toggleQualityRadarImpl(
                 _detailState.update { it.copy(isOnRadar = !exists) }
             }
             showToast(
-                if (exists) "Removed from Quality Radar"
-                else "Watching for ${target.label} on Quality Radar"
+                if (exists) str(R.string.home_toast_radar_removed)
+                else str(R.string.home_toast_radar_watching, target.label)
             )
         }
     }
@@ -260,7 +261,7 @@ internal fun HubViewModel.removeRadarItemImpl(tmdbId: Int, mediaType: String) {
             ) {
                 _detailState.update { it.copy(isOnRadar = false) }
             }
-            showToast("Removed from Quality Radar")
+            showToast(str(R.string.home_toast_radar_removed))
         }
     }
 }
@@ -334,7 +335,7 @@ fun HubViewModel.checkQualityRadar() {
                 withContext(Dispatchers.Main.immediate) {
                     if (profileGeneration.get() != gen) return@withContext
                     _radarItems.value = refreshed
-                    showToast("Now Available: ${item.title} ($foundBadge)", 5_000L)
+                    showToast(str(R.string.home_toast_now_available, item.title, foundBadge.orEmpty()), 5_000L)
                 }
             }
         }
@@ -409,7 +410,7 @@ internal fun HubViewModel.checkNewEpisodesAsync(
             val (latestS, latestE) = latest
             val (watchedS, watchedE) = lastWatched
             if (latestS > watchedS || (latestS == watchedS && latestE > watchedE)) {
-                badges[tvId] = "NEW S${latestS}E${latestE}"
+                badges[tvId] = str(R.string.home_badge_new_episode, latestS, latestE)
             }
         }
         if (profileGeneration.get() != gen) return@launch
@@ -429,7 +430,7 @@ fun HubViewModel.refreshCloudTorrents(silent: Boolean = false) {
         if (!hasDebrid) {
             if (!silent) {
                 _cloudState.value = RdCloudUiState(
-                    errorMessage = "No debrid provider is connected. Link Real-Debrid, TorBox, AllDebrid, or Premiumize in Settings."
+                    errorMessage = str(R.string.home_error_no_debrid)
                 )
             }
             return@launch
@@ -447,7 +448,7 @@ fun HubViewModel.refreshCloudTorrents(silent: Boolean = false) {
         } catch (e: Exception) {
             if (!silent) {
                 _cloudState.update {
-                    it.copy(isLoading = false, errorMessage = e.message ?: "Failed to load debrid cloud")
+                    it.copy(isLoading = false, errorMessage = e.message ?: str(R.string.home_error_cloud_load))
                 }
             }
         }
@@ -483,8 +484,8 @@ internal fun HubViewModel.startCloudPollingIfNeeded() {
             completedNow.forEach { id ->
                 trackedOrderingIds.remove(id)
                 val torrent = list.firstOrNull { it.id == id }
-                val name = torrent?.filename?.takeIf { it.isNotBlank() } ?: "Your torrent"
-                showToast("Ready to Play: $name", 5_500L)
+                val name = torrent?.filename?.takeIf { it.isNotBlank() } ?: str(R.string.home_your_torrent)
+                showToast(str(R.string.home_toast_ready_to_play, name), 5_500L)
             }
 
             // Clean up IDs that disappeared or errored out
@@ -517,7 +518,7 @@ internal fun HubViewModel.loadTorrentDetailsImpl(torrent: RdTorrent) {
             _cloudState.update {
                 it.copy(activeDetailsTorrent = null, activeTorrentDetails = null, isLoadingDetails = false)
             }
-            showToast(err.message ?: "Failed to load torrent files")
+            showToast(err.message ?: str(R.string.home_error_torrent_files))
         }
     }
 }
@@ -613,7 +614,7 @@ internal fun HubViewModel.playTorrentFileImpl(torrent: RdTorrent, file: RdTorren
             val hosterLink = when {
                 linkIdx != null && linkIdx in details.links.indices -> details.links[linkIdx]
                 details.links.size == 1 -> details.links.first()
-                else -> throw IllegalStateException("File is not downloadable yet (${details.status}).")
+                else -> throw IllegalStateException(str(R.string.home_error_file_not_ready, details.status))
             }
             val directUrl = activeDebridProvider.unrestrictDirectLink(hosterLink).getOrThrow()
             val displayName = file.path.substringAfterLast('/').ifBlank { torrent.filename }
@@ -636,7 +637,7 @@ internal fun HubViewModel.playTorrentFileImpl(torrent: RdTorrent, file: RdTorren
             }
             throw ce
         } catch (e: Exception) {
-            val msg = e.message ?: "Could not play selected file"
+            val msg = e.message ?: str(R.string.home_error_play_file)
             _cloudState.update { it.copy(resolvingTorrentId = null) }
             showToast(msg)
         }
@@ -672,7 +673,7 @@ internal fun HubViewModel.playRdTorrentImpl(torrent: RdTorrent) {
                 title = details.files.firstOrNull()?.path?.substringAfterLast('/')?.ifBlank { details.filename }
                     ?: details.filename.ifBlank { torrent.filename }
                 details.links.firstOrNull()
-                    ?: throw IllegalStateException("Torrent has no downloadable links yet (${details.status}).")
+                    ?: throw IllegalStateException(str(R.string.home_error_no_links, details.status))
             }
             val directUrl = activeDebridProvider.unrestrictDirectLink(firstLink).getOrThrow()
             val session = buildCloudPlaybackSession(
@@ -688,7 +689,7 @@ internal fun HubViewModel.playRdTorrentImpl(torrent: RdTorrent) {
             }
             throw ce
         } catch (e: Exception) {
-            val msg = e.message ?: "Could not play cloud torrent"
+            val msg = e.message ?: str(R.string.home_error_play_cloud)
             _cloudState.update { it.copy(resolvingTorrentId = null, errorMessage = msg) }
             showToast(msg)
         }
@@ -702,7 +703,7 @@ internal fun HubViewModel.deleteRdTorrentImpl(torrent: RdTorrent) {
         _cloudState.update { state ->
             state.copy(torrents = state.torrents.filterNot { it.id == torrent.id })
         }
-        showToast("Deleted from Debrid Cloud")
+        showToast(str(R.string.home_toast_cloud_deleted))
     }
 }
 
@@ -750,7 +751,7 @@ internal suspend fun HubViewModel.handleRemotePlayFromPhone(rawQuery: String): R
     }
 
     withContext(Dispatchers.Main.immediate) {
-        showToast("Sent from phone: ${matchedMeta.title}", 4_000L)
+        showToast(str(R.string.home_toast_sent_from_phone, matchedMeta.title), 4_000L)
         if (!matchedMeta.isTv && creds.hasAnyDebridAuth && creds.scraperBaseUrls.isNotEmpty()) {
             if (creds.alwaysChooseSource) {
                 navigateTo(HubRoute.Detail(matchedMeta, focusSourcesOnOpen = true))
@@ -785,10 +786,10 @@ internal fun HubViewModel.startLanConfigServerImpl() {
                         val label = torrent.filename.ifBlank { titleHint ?: torrent.hash }
                         scope.launch {
                             if (torrent.status.equals("downloaded", ignoreCase = true)) {
-                                showToast("Ready to Play: $label", 5_000L)
+                                showToast(str(R.string.home_toast_ready_to_play, label), 5_000L)
                             } else {
                                 trackedOrderingIds.add(torrent.id)
-                                showToast("Ordered to Debrid Cloud: $label")
+                                showToast(str(R.string.home_toast_ordered, label))
                                 startCloudPollingIfNeeded()
                             }
                             refreshCloudTorrents(silent = true)
@@ -801,7 +802,7 @@ internal fun HubViewModel.startLanConfigServerImpl() {
                 scope.launch {
                     _settingsState.update { it.copy(credentials = updated) }
                     _homeState.update { it.copy(credentials = updated) }
-                    showToast("Settings saved from phone!")
+                    showToast(str(R.string.home_toast_settings_from_phone))
                     if (updated.hasRdAuth) refreshRdAccountStatus(forceRefresh = true) else _rdAccountInfo.value = null
                     refreshHome()
                     checkAddonsHealth()
@@ -914,7 +915,7 @@ internal fun HubViewModel.startLanConfigServerImpl() {
             },
             onPickPlayOnTv = { picked ->
                 scope.launch(Dispatchers.Main.immediate) {
-                    showToast("Movie Night Match: ${picked.title}!")
+                    showToast(str(R.string.home_toast_movie_night, picked.title))
                     navigateTo(HubRoute.Detail(picked))
                 }
             },
@@ -960,7 +961,7 @@ internal fun HubViewModel.startLanConfigServerImpl() {
             _settingsState.update {
                 it.copy(
                     lanServerUrl = null,
-                    lanServerError = "Unable to start local server on port ${LanConfigServer.DEFAULT_PORT}: ${e.message ?: e.javaClass.simpleName}"
+                    lanServerError = str(R.string.home_error_lan_server, LanConfigServer.DEFAULT_PORT, e.message ?: e.javaClass.simpleName)
                 )
             }
         }
@@ -979,13 +980,13 @@ internal fun HubViewModel.stopLanConfigServerImpl() {
 internal fun HubViewModel.startRdDeviceAuthImpl() {
     rdPollJob?.cancel()
     rdPollJob = scope.launch {
-        _settingsState.update { it.copy(isPollingRd = true, rdStatusMessage = "Requesting Real-Debrid code...") }
+        _settingsState.update { it.copy(isPollingRd = true, rdStatusMessage = str(R.string.home_rd_requesting_code)) }
         try {
             val code = realDebridClient.requestDeviceCode()
             _settingsState.update {
                 it.copy(
                     rdDeviceCode = code,
-                    rdStatusMessage = "Scan QR or visit ${code.verificationUrl} and enter ${code.userCode}"
+                    rdStatusMessage = str(R.string.home_auth_scan_qr, code.verificationUrl, code.userCode)
                 )
             }
             val deadline = System.currentTimeMillis() + (code.expiresInSec * 1000L)
@@ -999,21 +1000,21 @@ internal fun HubViewModel.startRdDeviceAuthImpl() {
                         it.copy(
                             rdDeviceCode = null,
                             isPollingRd = false,
-                            rdStatusMessage = "Real-Debrid connected!"
+                            rdStatusMessage = str(R.string.home_rd_connected)
                         )
                     }
-                    showToast("Real-Debrid connected!")
+                    showToast(str(R.string.home_rd_connected))
                     return@launch
                 }
             }
             _settingsState.update {
-                it.copy(isPollingRd = false, rdStatusMessage = "Code expired. Start again.")
+                it.copy(isPollingRd = false, rdStatusMessage = str(R.string.home_rd_code_expired))
             }
         } catch (ce: CancellationException) {
             throw ce
         } catch (e: Exception) {
             _settingsState.update {
-                it.copy(isPollingRd = false, rdStatusMessage = e.message ?: "Real-Debrid auth failed")
+                it.copy(isPollingRd = false, rdStatusMessage = e.message ?: str(R.string.home_rd_auth_failed))
             }
         }
     }
@@ -1030,7 +1031,7 @@ internal fun HubViewModel.disconnectRdImpl() {
     refreshCredentials()
     _cloudState.value = RdCloudUiState()
     _settingsState.update {
-        it.copy(rdDeviceCode = null, isPollingRd = false, rdStatusMessage = "Disconnected")
+        it.copy(rdDeviceCode = null, isPollingRd = false, rdStatusMessage = str(R.string.home_disconnected))
     }
 }
 
@@ -1038,19 +1039,19 @@ internal fun HubViewModel.startTraktDeviceAuthImpl() {
     val creds = keyStore.getCredentials()
     if (!creds.hasTraktClientCreds) {
         _settingsState.update {
-            it.copy(traktStatusMessage = "Set Trakt Client ID & Secret first via Phone LAN Config QR.")
+            it.copy(traktStatusMessage = str(R.string.home_trakt_set_creds))
         }
         return
     }
     traktPollJob?.cancel()
     traktPollJob = scope.launch {
-        _settingsState.update { it.copy(isPollingTrakt = true, traktStatusMessage = "Requesting Trakt code...") }
+        _settingsState.update { it.copy(isPollingTrakt = true, traktStatusMessage = str(R.string.home_trakt_requesting_code)) }
         try {
             val code = watchProgressStore.requestTraktDeviceCode(creds)
             _settingsState.update {
                 it.copy(
                     traktDeviceCode = code,
-                    traktStatusMessage = "Scan QR or visit ${code.verificationUrl} and enter ${code.userCode}"
+                    traktStatusMessage = str(R.string.home_auth_scan_qr, code.verificationUrl, code.userCode)
                 )
             }
             val deadline = System.currentTimeMillis() + (code.expiresInSec * 1000L)
@@ -1066,21 +1067,21 @@ internal fun HubViewModel.startTraktDeviceAuthImpl() {
                         it.copy(
                             traktDeviceCode = null,
                             isPollingTrakt = false,
-                            traktStatusMessage = "Trakt connected!"
+                            traktStatusMessage = str(R.string.home_trakt_connected)
                         )
                     }
-                    showToast("Trakt connected!")
+                    showToast(str(R.string.home_trakt_connected))
                     return@launch
                 }
             }
             _settingsState.update {
-                it.copy(isPollingTrakt = false, traktStatusMessage = "Trakt code expired. Try again.")
+                it.copy(isPollingTrakt = false, traktStatusMessage = str(R.string.home_trakt_code_expired))
             }
         } catch (ce: CancellationException) {
             throw ce
         } catch (e: Exception) {
             _settingsState.update {
-                it.copy(isPollingTrakt = false, traktStatusMessage = e.message ?: "Trakt auth failed")
+                it.copy(isPollingTrakt = false, traktStatusMessage = e.message ?: str(R.string.home_trakt_auth_failed))
             }
         }
     }
@@ -1091,7 +1092,7 @@ internal suspend fun HubViewModel.syncTraktNowImpl() {
     val syncProfileId = _activeProfile.value.id // captured at call time
     val creds = withContext(Dispatchers.IO) { keyStore.getCredentials() }
     if (!creds.hasTraktAuth) {
-        showToast("Connect Trakt first to sync")
+        showToast(str(R.string.home_trakt_connect_first))
         return
     }
     try {
@@ -1137,11 +1138,11 @@ internal suspend fun HubViewModel.syncTraktNowImpl() {
         val updatedWl = withContext(Dispatchers.IO) { watchProgressStore.getWatchlist() }
         _watchlist.value = updatedWl
         _homeState.update { it.copy(continueWatching = updatedCw) }
-        showToast("Trakt synced ($watchlistCount watchlist · $progressCount continue watching)")
+        showToast(str(R.string.home_trakt_synced, watchlistCount, progressCount))
     } catch (ce: CancellationException) {
         throw ce
     } catch (e: Exception) {
-        showToast(e.message ?: "Trakt sync failed")
+        showToast(e.message ?: str(R.string.home_trakt_sync_failed))
     }
 }
 
@@ -1150,7 +1151,7 @@ internal fun HubViewModel.disconnectTraktImpl() {
     keyStore.clearTraktAuth()
     refreshCredentials()
     _settingsState.update {
-        it.copy(traktDeviceCode = null, isPollingTrakt = false, traktStatusMessage = "Disconnected")
+        it.copy(traktDeviceCode = null, isPollingTrakt = false, traktStatusMessage = str(R.string.home_disconnected))
     }
 }
 
@@ -1165,13 +1166,13 @@ fun HubViewModel.hostWatchParty(customRoomCode: String? = null): String {
             scope.launch(Dispatchers.Main.immediate) {
                 suppressWatchPartyBroadcastUntilMs = System.currentTimeMillis() + 1_500L
                 if (ev.action == "open" && ev.tmdbId > 0) {
-                    showToast("Watch Party: Opening ${ev.title.ifBlank { "movie" }}...")
+                    showToast(str(R.string.home_party_opening, ev.title.ifBlank { str(R.string.home_party_movie) }))
                     navigateTo(
                         HubRoute.Detail(
                             MediaItemMeta(
                                 tmdbId = ev.tmdbId,
                                 mediaType = ev.mediaType,
-                                title = ev.title.ifBlank { "Shared Title" }
+                                title = ev.title.ifBlank { str(R.string.home_party_shared_title) }
                             )
                         )
                     )
@@ -1195,7 +1196,7 @@ fun HubViewModel.hostWatchParty(customRoomCode: String? = null): String {
                             bridge.seekRelativeMs(((ev.positionSec * 1000.0) - localPosMs).toLong())
                         }
                     }
-                    "join" -> showToast("Friend joined Watch Party!")
+                    "join" -> showToast(str(R.string.home_party_friend_joined))
                 }
             }
         },
@@ -1203,14 +1204,14 @@ fun HubViewModel.hostWatchParty(customRoomCode: String? = null): String {
             _watchPartyState.update {
                 it.copy(
                     isConnected = connected,
-                    lastStatus = if (connected) "Live" else "Reconnecting..."
+                    lastStatus = str(if (connected) R.string.home_party_live else R.string.home_party_reconnecting)
                 )
             }
         }
     )
-    _watchPartyState.value = WatchPartyState(roomCode = code, isConnected = false, lastStatus = "Connecting...")
+    _watchPartyState.value = WatchPartyState(roomCode = code, isConnected = false, lastStatus = str(R.string.home_party_connecting))
     watchPartyClient.sendEvent(scope, "join")
-    showToast("Watch Party Room: $code", 5_000L)
+    showToast(str(R.string.home_party_room, code), 5_000L)
     return code
 }
 
@@ -1242,7 +1243,7 @@ fun HubViewModel.leaveWatchParty() {
     }
     watchPartyClient.stop()
     _watchPartyState.value = WatchPartyState()
-    showToast("Left Watch Party")
+    showToast(str(R.string.home_party_left))
 }
 
 internal fun HubViewModel.triggerSmartLightsImpl(event: String, title: String = "") {

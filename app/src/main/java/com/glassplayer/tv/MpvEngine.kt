@@ -230,7 +230,7 @@ class MpvEngine(
                     )
                     initStarted = false
                     _state.update {
-                        it.copy(isBuffering = false, errorMessage = "Player init error: restart the app to use this engine")
+                        it.copy(isBuffering = false, errorMessage = context.getString(R.string.player_error_init_restart))
                     }
                     return
                 }
@@ -419,7 +419,7 @@ class MpvEngine(
             FlightRecorder.error(FlightRecorder.Category.PLAYBACK, "mpv_init_failed", "MPV init error", e)
             tearDownNative()
             initStarted = false
-            _state.update { it.copy(isBuffering = false, errorMessage = "Player init error: ${e.message}") }
+            _state.update { it.copy(isBuffering = false, errorMessage = context.getString(R.string.player_error_init, e.message.orEmpty())) }
         }
     }
 
@@ -516,7 +516,7 @@ class MpvEngine(
                     currentExternalAudioUrl = null
                     currentExternalAudioLabel = null
                 } else {
-                    currentExternalAudioLabel = picked.title.ifBlank { "External Audio" }
+                    currentExternalAudioLabel = picked.title.ifBlank { context.getString(R.string.player_track_external_audio) }
                 }
             }
             MPVLib.setPropertyInt("aid", trackId)
@@ -555,7 +555,7 @@ class MpvEngine(
                 false
             } else {
                 currentExternalAudioUrl = url
-                currentExternalAudioLabel = label.ifBlank { "External Audio" }
+                currentExternalAudioLabel = label.ifBlank { context.getString(R.string.player_track_external_audio) }
                 true
             }
         } catch (e: Exception) {
@@ -1094,7 +1094,7 @@ class MpvEngine(
                     _state.update { it.copy(hasEnded = true, isBuffering = false) }
                 } else {
                     _state.update {
-                        it.copy(isBuffering = false, hasEnded = false, errorMessage = if (fileLoadedSuccessfully) "Playback stopped before the end of the movie" else "Could not open stream — try another link or press Back")
+                        it.copy(isBuffering = false, hasEnded = false, errorMessage = context.getString(if (fileLoadedSuccessfully) R.string.player_error_stopped_early else R.string.player_error_open))
                     }
                 }
             }
@@ -1270,7 +1270,7 @@ class MpvEngine(
                 ensureAlive()
                 val t = MPVLib.getPropertyDouble("chapter-list/$i/time") ?: -1.0
                 if (t >= 0.0) {
-                    val cTitle = MPVLib.getPropertyString("chapter-list/$i/title")?.takeIf { it.isNotBlank() } ?: "Chapter ${i + 1}"
+                    val cTitle = MPVLib.getPropertyString("chapter-list/$i/title")?.takeIf { it.isNotBlank() } ?: context.getString(R.string.player_chapter_number, i + 1)
                     chapters.add(MediaChapter(index = i, title = cTitle, timeSec = t))
                 }
             }

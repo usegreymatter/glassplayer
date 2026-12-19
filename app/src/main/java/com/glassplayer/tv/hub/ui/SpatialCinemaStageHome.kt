@@ -234,7 +234,7 @@ internal fun BoxScope.SpatialCinemaStageHome(
         ) {
             if (needsSetup) {
                 HubGlassPill(
-                    label = "Finish TV Setup",
+                    label = stringResource(R.string.home_finish_setup),
                     icon = Icons.Rounded.QrCode2,
                     accentBorder = warnColor.copy(alpha = 0.7f),
                     horizontalPadding = 14.dp,
@@ -254,7 +254,7 @@ internal fun BoxScope.SpatialCinemaStageHome(
             }
             if (state.hasNetworkError && isEmptyCatalog) {
                 HubGlassPill(
-                    label = "Retry",
+                    label = stringResource(R.string.home_row_retry),
                     icon = Icons.Rounded.Refresh,
                     horizontalPadding = 14.dp,
                     verticalPadding = 8.dp,
@@ -447,7 +447,7 @@ private fun BoxScope.SpatialStageBackdropLayer(
                             glow.copy(alpha = glowAlpha * 0.42f),
                             Color.Transparent
                         ),
-                        center = Offset(size.width * 0.24f, size.height * 0.56f),
+                        center = Offset(size.width * if (layoutDirection == androidx.compose.ui.unit.LayoutDirection.Rtl) 0.76f else 0.24f, size.height * 0.56f),
                         radius = radius.coerceAtLeast(1f)
                     )
                 )
@@ -459,7 +459,7 @@ private fun BoxScope.SpatialStageBackdropLayer(
         modifier = Modifier
             .fillMaxSize()
             .drawWithCache {
-                val hBrush = Brush.horizontalGradient(
+                val hBrush = startToEndGradient(layoutDirection,
                     0.0f to canvasColor.copy(alpha = if (isLight) 0.92f else 0.88f),
                     0.24f to canvasColor.copy(alpha = if (isLight) 0.68f else 0.58f),
                     0.50f to canvasColor.copy(alpha = if (isLight) 0.34f else 0.24f),
@@ -658,9 +658,9 @@ private fun SpatialUpdateProgressPill(
     val isDownloading = progress != null
     HubGlassPill(
         label = if (isDownloading) {
-            "Updating ${progress}%"
+            stringResource(R.string.home_update_updating, progress ?: 0)
         } else {
-            "Update v$versionName"
+            stringResource(R.string.home_update_pill, versionName)
         },
         icon = Icons.Rounded.SystemUpdate,
         accentBorder = successColor.copy(alpha = 0.7f),

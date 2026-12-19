@@ -1,0 +1,243 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Keys declared in values/strings.xml that had no Arabic -->
+    <string name="settings_title">الإعدادات</string>
+    <string name="settings_screen_tagline">الصورة والصوت واللغات والملفات الشخصية والحسابات المتصلة</string>
+    <string name="settings_lead">كل شيء هنا تلقائي. يختار GlassPlayer أفضل صورة وصوت لكل فيلم على هذا التلفزيون. غيّر شيئًا فقط إذا بدت الصورة أو الصوت بشكل خاطئ.</string>
+    <string name="settings_cat_picture_sound">الصورة والصوت</string>
+    <string name="settings_cat_subtitles">الترجمة واللغة</string>
+    <string name="settings_cat_profiles">الملفات والأطفال</string>
+    <string name="settings_cat_profiles_sub">من يشاهد وقفل PIN</string>
+    <string name="settings_cat_sources">المصادر والحسابات</string>
+    <string name="settings_cat_sources_sub">\u2066Real-Debrid\u2069 و\u2066Trakt\u2069 والإضافات</string>
+    <string name="settings_cat_help">المساعدة</string>
+    <string name="settings_subtitles_lead">اختر لغاتك مرة واحدة، وسيتذكرها GlassPlayer لكل فيلم.</string>
+    <string name="settings_help_lead">تحقق من وجود إصدار أحدث من GlassPlayer وتعرّف عليه.</string>
+    <string name="settings_more_picture">خيارات أكثر (\u2066HDR\u2069 والوضوح وشاشة التوقف)</string>
+    <string name="settings_look_title">المظهر</string>
+    <string name="settings_look_hide">إخفاء خيارات المظهر</string>
+    <string name="settings_row_theme">السمة · %1$s</string>
+    <string name="settings_row_theme_sub">أسود \u2066OLED\u2069 خالص، أو زجاجي بسيط، أو سينما دافئة، أو ورق نهاري للغرف المضيئة.</string>
+    <string name="settings_row_home_style">نمط الرئيسية · %1$s</string>
+    <string name="settings_home_sub_spatial">خلفية سينمائية بملء الشاشة مع شريط متحرك في الأسفل.</string>
+    <string name="settings_home_sub_left_rail">شبكة كلاسيكية مع شريط جانبي بضغطة واحدة · جرّب المسرح السينمائي لخلفية بملء الشاشة.</string>
+    <string name="settings_home_sub_top_bar">شبكة كلاسيكية مع شريط علوي بلا حدود · جرّب المسرح السينمائي لخلفية بملء الشاشة.</string>
+    <string name="settings_row_picture">الصورة · %1$s</string>
+    <string name="settings_row_picture_sub">\u2066Dolby Vision\u2069 أو \u2066HDR10+\u2069 أو صورة عادية. الوضع التلقائي هو الأفضل لمعظم الشاشات.</string>
+    <string name="settings_row_sound">الصوت · %1$s</string>
+    <string name="settings_row_sound_sub">يرسل الصوت المحيطي إلى التلفزيون أو مكبر الصوت عندما يمكنه تشغيله.</string>
+    <string name="settings_row_voices">أصوات أوضح · %1$s</string>
+    <string name="settings_row_voices_sub">يجعل الحوار أسهل سماعًا من الموسيقى والمؤثرات.</string>
+    <string name="settings_row_night">هدوء الليل · %1$s</string>
+    <string name="settings_row_night_sub">يرفع الأصوات ويخفت الترجمة حتى لا توقظ المشاهد الصاخبة أحدًا.</string>
+    <string name="settings_row_engine">إذا لم يبدأ الفيلم · %1$s</string>
+    <string name="settings_row_engine_sub">وضع التوافق يستخدم مشغّلًا آخر يفتح ملفات غير معتادة أكثر.</string>
+    <string name="settings_value_compat">وضع التوافق</string>
+    <string name="settings_value_automatic_detected">تلقائي (\u2066%1$s\u2069)</string>
+    <string name="settings_everyday_change">تغيير</string>
+    <string name="settings_everyday_turn_on">تشغيل</string>
+    <string name="settings_everyday_turn_off">إيقاف</string>
+    <string name="settings_more_subtitles">خيارات أكثر (المنطقة)</string>
+    <string name="settings_more_hide">إخفاء الخيارات الإضافية</string>
+    <string name="settings_row_picture_motion">الصورة والحركة · %1$s</string>
+    <string name="settings_row_family_value">وضع العائلة الآمن · %1$s</string>
+    <string name="settings_value_automatic">تلقائي</string>
+    <string name="settings_value_on">مفعّل</string>
+    <string name="settings_value_off">متوقف</string>
+
+    <!-- Settings header and footer -->
+    <string name="settings_watch_party">مشاهدة جماعية</string>
+    <string name="settings_watch_party_room">مشاهدة جماعية · \u2066%1$s\u2069</string>
+    <string name="settings_phone_movie_night">إعداد الهاتف وليلة الأفلام</string>
+    <string name="settings_cd_back">رجوع</string>
+    <string name="settings_version_short">الإصدار \u2066%1$s\u2069</string>
+
+    <!-- PIN pop-up titles -->
+    <string name="settings_pin_change_title">تغيير رمز PIN للملف %1$s</string>
+    <string name="settings_pin_set_title">تعيين رمز PIN للملف %1$s</string>
+    <string name="settings_pin_choose_subtitle">اختر رمز PIN من 4 أرقام لقفل هذا الملف.</string>
+    <string name="settings_pin_current_change">أدخل رمز PIN الحالي لتغييره</string>
+    <string name="settings_pin_current_remove">أدخل رمز PIN الحالي لإزالته</string>
+    <string name="settings_pin_delete">أدخل رمز PIN لحذف %1$s</string>
+    <string name="settings_pin_current_for">رمز PIN الحالي المكوّن من 4 أرقام للملف %1$s.</string>
+    <string name="settings_pin_incorrect">رمز PIN غير صحيح</string>
+
+    <!-- Profiles pane -->
+    <string name="settings_profiles_title">الملفات الشخصية ورمز PIN</string>
+    <string name="settings_profiles_lead">كل الملفات على شبكة \u2066Wi-Fi\u2069 المنزلية تشترك بأمان في مفتاح \u2066RD\u2069 الخاص بالعائلة.</string>
+    <string name="settings_profile_active">نشط</string>
+    <string name="settings_profile_pin_badge">🔒 رمز PIN</string>
+    <string name="settings_manage_profile">إدارة %1$s</string>
+    <string name="settings_manage_profiles">إدارة الملفات الشخصية</string>
+    <string name="settings_add_profile">+ إضافة ملف شخصي</string>
+    <string name="settings_switch_profile">تبديل الملف</string>
+    <string name="settings_pin_change">تغيير رمز PIN</string>
+    <string name="settings_pin_set">تعيين رمز PIN</string>
+    <string name="settings_pin_remove">إزالة رمز PIN</string>
+    <string name="settings_kids_mode_on">وضع الأطفال: مفعّل</string>
+    <string name="settings_kids_mode_off">وضع الأطفال: متوقف</string>
+    <string name="settings_delete_profile">حذف الملف</string>
+
+    <!-- Accounts and add-ons pane -->
+    <string name="settings_accounts_title">الحسابات والإضافات</string>
+    <string name="settings_service_name">حساب \u2066%1$s\u2069</string>
+    <string name="settings_rd_expired">منتهي</string>
+    <string name="settings_rd_days_left">الأيام المتبقية: %1$d</string>
+    <string name="settings_backup_key">مفتاح احتياطي</string>
+    <string name="settings_api_key">مفتاح \u2066API\u2069</string>
+    <string name="settings_oauth2">ربط \u2066OAuth2\u2069</string>
+    <string name="settings_device_code">رمز الجهاز</string>
+    <string name="settings_rd_connected_desc">متصل: بث \u20664K\u2069 فوري من المخزّن مع سحابة \u2066RD\u2069.</string>
+    <string name="settings_rd_connect_desc">اربط برمز \u2066QR\u2069 أدناه، أو الصق مفتاح \u2066API\u2069 من الإعداد عبر الهاتف.</string>
+    <string name="settings_rd_share_note">يمكن لكل الملفات على شبكة \u2066Wi-Fi\u2069 المنزلية مشاركة مفتاح واحد. تجنّب البث من شبكتين مختلفتين (مثل \u2066Wi-Fi\u2069 المنزل وشبكة الهاتف أو \u2066VPN\u2069) في الوقت نفسه.</string>
+    <string name="settings_rd_cloud_open">فتح مكتبة سحابة \u2066RD\u2069</string>
+    <string name="settings_disconnect">قطع الاتصال</string>
+    <string name="settings_rd_waiting">بانتظار الموافقة…</string>
+    <string name="settings_debrid_title">التبديل التلقائي بين خدمات \u2066Debrid\u2069</string>
+    <string name="settings_debrid_connected">المتصلة: %1$d</string>
+    <string name="settings_debrid_none">لا يوجد</string>
+    <string name="settings_debrid_desc">أضف مفتاح \u2066Debrid\u2069 واحدًا أو أكثر ورابطين أو ثلاثة للإضافات من الهاتف، ويدمجها GlassPlayer ويبدّل بينها تلقائيًا للعثور على بث \u20664K\u2069 فوري.</string>
+    <string name="settings_testing">جارٍ الفحص…</string>
+    <string name="settings_health_test">فحص الخدمات والإضافات</string>
+    <string name="settings_addon_tip">نصيحة: أضف رابط إضافة ثانيًا من الهاتف كاحتياط</string>
+    <string name="settings_addon_number">الإضافة \u2066%1$d\u2069</string>
+    <string name="settings_unreachable">تعذّر الوصول</string>
+    <string name="settings_latency_ms">\u2066%1$d\u2069 م.ث</string>
+    <string name="settings_flight_title">سجل التشخيص (على الجهاز)</string>
+    <string name="settings_flight_events">الأحداث: \u2066%1$d / %2$d\u2069</string>
+    <string name="settings_flight_engine">المشغّل · \u2066%1$s\u2069</string>
+    <string name="settings_flight_start">البدء · %1$d م.ث</string>
+    <string name="settings_flight_warnings">التحذيرات · %1$d</string>
+    <string name="settings_flight_errors">الأخطاء · %1$d</string>
+    <string name="settings_flight_last_error">آخر خطأ: \u2066%1$s\u2069</string>
+    <string name="settings_flight_note" formatted="false">محلي 100% والبيانات السرية محجوبة. افتح تبويب السجلات في إعداد الهاتف لعرض السجل الكامل أو تنزيله.</string>
+    <string name="settings_refresh">تحديث</string>
+    <string name="settings_clear_log">مسح السجل</string>
+    <string name="settings_trakt_title">مزامنة \u2066Trakt\u2069</string>
+    <string name="settings_trakt_app_keys">مفاتيح التطبيق</string>
+    <string name="settings_trakt_sync">المزامنة</string>
+    <string name="settings_trakt_code">رمز التفعيل</string>
+    <string name="settings_trakt_active">مزامنة سجل المشاهدة ومتابعة المشاهدة مفعّلة.</string>
+    <string name="settings_trakt_ready">تم ضبط مفاتيح \u2066Trakt\u2069. اضغط ربط للاقتران.</string>
+    <string name="settings_trakt_setup">أضف معرّف \u2066Trakt\u2069 وكلمته السرية من الإعداد عبر الهاتف أولًا، ثم اربط هنا.</string>
+    <string name="settings_syncing">جارٍ المزامنة…</string>
+    <string name="settings_sync_now">زامن الآن</string>
+    <string name="settings_waiting">بالانتظار…</string>
+    <string name="settings_trakt_connect">ربط \u2066Trakt\u2069</string>
+    <string name="settings_addons_connected">الإضافات المتصلة (%1$d)</string>
+    <string name="settings_checking">جارٍ التحقق…</string>
+    <string name="settings_checking_row">جارٍ التحقق…</string>
+    <string name="settings_refresh_health">تحديث الحالة</string>
+    <string name="settings_addons_empty">لا توجد إضافات بعد. أضف روابط إضافات متوافقة مع \u2066Stremio\u2069 من الإعداد السريع برمز \u2066QR\u2069.</string>
+    <string name="settings_addon_offline">غير متصلة (%1$d م.ث)</string>
+    <string name="settings_film_source_auto">مصدر الأفلام %1$d (تلقائي)</string>
+    <string name="settings_home_cache">خادم التخزين المنزلي</string>
+    <string name="settings_home_cache_none">غير مضبوط — أضفه من الإعداد عبر الهاتف</string>
+    <string name="settings_lan_ready">جاهز على الشبكة</string>
+    <string name="settings_optional">اختياري</string>
+    <string name="settings_voice_key_title">مفتاح الذكاء الصوتي (اختياري)</string>
+    <string name="settings_openai_connected">متصل · اضغط فحص للتحقق من مفتاح \u2066OpenAI\u2069.</string>
+    <string name="settings_openai_missing">غير مضبوط · أضفه من إعداد الهاتف للأوامر الصوتية وأسئلة بلا حرق للأحداث.</string>
+    <string name="settings_test_openai">فحص \u2066OpenAI\u2069</string>
+
+    <!-- Subtitles, audio and family safe mode -->
+    <string name="settings_lang_english">الإنجليزية</string>
+    <string name="settings_lang_arabic">العربية</string>
+    <string name="settings_lang_spanish">الإسبانية</string>
+    <string name="settings_lang_french">الفرنسية</string>
+    <string name="settings_lang_german">الألمانية</string>
+    <string name="settings_lang_japanese">اليابانية</string>
+    <string name="settings_lang_korean">الكورية</string>
+    <string name="settings_subs_title">الترجمة التلقائية · %1$s</string>
+    <string name="settings_subs_sub">اختر لغة الترجمة مرة واحدة، وتُحمّل العربية والإنجليزية وغيرها تلقائيًا ويتم تذكرها.</string>
+    <string name="settings_subs_download_on">تنزيل الترجمة المطابقة تلقائيًا: مفعّل</string>
+    <string name="settings_subs_download_off">تنزيل الترجمة المطابقة تلقائيًا: متوقف</string>
+    <string name="settings_family_sub">تخطي المشاهد غير اللائقة المحددة تلقائيًا، وكتم الألفاظ النابية بالاعتماد على الترجمة، أو القفز للأمام بالتخطي السريع.</string>
+    <string name="settings_skip_explicit_on">تخطي المشاهد غير اللائقة: مفعّل</string>
+    <string name="settings_skip_explicit_off">تخطي المشاهد غير اللائقة: متوقف</string>
+    <string name="settings_mute_profanity_on">كتم الألفاظ النابية حسب الترجمة: مفعّل</string>
+    <string name="settings_mute_profanity_off">كتم الألفاظ النابية حسب الترجمة: متوقف</string>
+    <string name="settings_panic_skip">مدة التخطي السريع (%1$d ث)</string>
+    <string name="settings_seconds">%1$d ث</string>
+    <string name="settings_skiplist_connected">قائمة التخطي المخصصة متصلة</string>
+    <string name="settings_clear">مسح</string>
+    <string name="settings_skiplist_hint">أضف رابط قائمة تخطي خاصة من الإعداد السريع برمز \u2066QR\u2069.</string>
+    <string name="settings_rewind_title">الرجوع قليلًا عند الاستئناف (%1$s)</string>
+    <string name="settings_still_after">السؤال «هل ما زلت تشاهد؟» بعد (%1$s)</string>
+    <plurals name="settings_episodes">
+        <item quantity="zero">%1$d حلقة</item>
+        <item quantity="one">حلقة واحدة</item>
+        <item quantity="two">حلقتين</item>
+        <item quantity="few">%1$d حلقات</item>
+        <item quantity="many">%1$d حلقة</item>
+        <item quantity="other">%1$d حلقة</item>
+    </plurals>
+    <string name="settings_audio_lang_title">لغة الصوت المفضلة (\u2066%1$s\u2069)</string>
+    <string name="settings_audio_lang_sub">يقدّم النسخ المطابقة ومتعددة الأصوات، ويؤخّر النسخ المدبلجة بلغة أجنبية فقط.</string>
+
+    <!-- Picture, motion and playback options -->
+    <string name="settings_rate_movies">الأفلام (افتراضي)</string>
+    <string name="settings_rate_seamless">التبديل السلس فقط</string>
+    <string name="settings_picture_motion_sub">مطابقة معدل الإطارات: خيار الأفلام يضبط التلفزيون على إيقاع الفيلم (20 دقيقة فأكثر)، والتبديل السلس لا يُظلم الشاشة أبدًا. كما يمنع قص الترجمة والقوائم عند حواف التلفزيون.</string>
+    <string name="settings_match_rate">مطابقة معدل الإطارات · %1$s</string>
+    <string name="settings_hdr_motion">حركة سلسة لأفلام \u2066HDR\u2069 على هذا التلفزيون · %1$s</string>
+    <string name="settings_hdr_learned">يتعلّم تلقائيًا</string>
+    <string name="settings_margin_title">هامش أمان حواف التلفزيون · %1$s</string>
+    <string name="settings_margin_medium">متوسط</string>
+    <string name="settings_margin_wide">واسع</string>
+    <string name="settings_wifi_result">شبكة \u2066Wi-Fi\u2069: \u2066%1$d Mbps\u2069</string>
+    <string name="settings_wifi_title">فحص سرعة \u2066Wi-Fi\u2069</string>
+    <string name="settings_wifi_sub">يقيس سرعة التنزيل ليحدد GlassPlayer أي نسخة \u20664K\u2069 أو \u2066HD\u2069 تعمل بسلاسة على شبكتك.</string>
+    <string name="settings_wifi_test">افحص شبكتي</string>
+    <string name="settings_screensaver_title">شاشة توقف سينمائية \u20664K\u2069</string>
+    <string name="settings_screensaver_sub">بعد دقيقتين من الخمول في الرئيسية يتحول التلفزيون إلى معرض لصور الأفلام بدقة \u20664K\u2069.</string>
+    <string name="settings_day_night_title">مظهر تلقائي للنهار والليل</string>
+    <string name="settings_day_night_sub">يستخدم الورق النهاري خلال النهار (من 7 صباحًا إلى 6 مساءً) وسمتك الداكنة ليلًا.</string>
+    <string name="settings_auto">تلقائي</string>
+    <string name="settings_manual">يدوي</string>
+    <string name="settings_hdr_profile_auto">وضع \u2066HDR\u2069 للشاشة · تلقائي (\u2066%1$s\u2069)</string>
+    <string name="settings_hdr_profile">وضع \u2066HDR\u2069 للشاشة · %1$s</string>
+    <string name="settings_hdr_profile_sub">يكتشف \u2066Dolby Vision\u2069 أو \u2066HDR10+\u2069 أو \u2066SDR\u2069 تلقائيًا على أي تلفزيون أو شاشة أو جهاز لوحي.</string>
+    <string name="settings_clarity_title">وضوح سينمائي وتنعيم التدرجات · %1$s</string>
+    <string name="settings_clarity_sub">يقلل تشوه التدرجات في المشاهد المظلمة ويضيف حدة خفيفة على شاشات \u20661080p\u2069 و\u20664K\u2069.</string>
+    <string name="settings_clarity_subtle">خفيف</string>
+    <string name="settings_clarity_crisp">حاد</string>
+    <string name="settings_hide_cam_title">إخفاء نسخ \u2066CAM\u2069 رديئة الجودة (%1$s)</string>
+    <string name="settings_hide_cam_sub">يخفي تلقائيًا النسخ المصوّرة من داخل السينما.</string>
+    <string name="settings_hide_cams">إخفاء نسخ \u2066CAM\u2069</string>
+    <string name="settings_show_warning">إظهارها مع تحذير ⚠</string>
+    <string name="settings_play_button_title">زر التشغيل (%1$s)</string>
+    <string name="settings_instant_best">الأفضل فورًا</string>
+    <string name="settings_choose_version">اختيار النسخة</string>
+    <string name="settings_play_button_sub">«الأفضل فورًا» يشغّل أعلى جودة \u20664K\u2069 مباشرة، و«اختيار النسخة» يعرض قائمة الملفات أولًا.</string>
+    <string name="settings_region_title">منطقة المشاهدة (\u2066%1$s\u2069)</string>
+    <string name="settings_region_sub">محتوى منصات \u2066Netflix\u2069 و\u2066Disney+\u2069 و\u2066Apple TV+\u2069 و\u2066Max\u2069 و\u2066Prime Video\u2069.</string>
+
+    <!-- Updates and legal -->
+    <string name="settings_updates_title">تحديثات التطبيق (الإصدار \u2066%1$s\u2069)</string>
+    <string name="settings_update_available">الإصدار \u2066%1$s\u2069 متوفر</string>
+    <string name="settings_update_downloading">جارٍ تنزيل GlassPlayer \u2066%1$s\u2069… %2$d%%</string>
+    <string name="settings_update_ready">إصدار GlassPlayer \u2066%1$s\u2069 جاهز للتثبيت.</string>
+    <string name="settings_update_checking">جارٍ التحقق من إصدارات \u2066GitHub\u2069…</string>
+    <string name="settings_update_check_hint">تحقق من \u2066GitHub\u2069 للحصول على أحدث ملف \u2066APK\u2069 لتطبيق GlassPlayer.</string>
+    <string name="settings_update_install">تثبيت التحديث (\u2066%1$s\u2069)</string>
+    <string name="settings_update_check">التحقق من التحديثات</string>
+    <string name="settings_legal_byo">GlassPlayer مشغّل وسائط تضيف أنت مصادره، ولا يستضيف أو يوفّر أي محتوى. المستخدم مسؤول عن الحسابات والإضافات التي يربطها.</string>
+    <string name="settings_legal_tmdb">يستخدم هذا المنتج واجهة \u2066TMDB\u2069 البرمجية لكنه غير معتمد أو مصادق عليه من \u2066TMDB\u2069.</string>
+
+    <!-- Look -->
+    <string name="settings_theme_oled">أسود \u2066OLED\u2069 خالص</string>
+    <string name="settings_theme_glass">زجاجي بسيط</string>
+    <string name="settings_theme_warm">سينما دافئة</string>
+    <string name="settings_theme_daylight">ورق نهاري</string>
+    <string name="settings_layout_left_rail">شريط جانبي</string>
+    <string name="settings_layout_top_bar">شريط علوي</string>
+    <string name="settings_layout_stage">مسرح سينمائي</string>
+
+    <!-- Phone key-export banner -->
+    <string name="settings_lan_export_title">هاتف يطلب تصدير مفاتيح \u2066API\u2069</string>
+    <string name="settings_lan_export_body">وافق فقط إذا كان الطلب منك. ينتهي خلال دقيقتين.</string>
+    <string name="settings_lan_export_approve">موافقة</string>
+    <string name="settings_lan_export_deny">رفض</string>
+    <string name="settings_lan_export_code">أدخل هذا الرمز في هاتفك</string>
+</resources>

@@ -284,7 +284,10 @@ class V79VoiceMpvUnreleasedTest {
         )
         assertTrue(
             "MainActivity must include seamless engine-switch transition veil",
-            mainActivity.contains("isEngineSwitching") && mainActivity.contains("Optimizing playback")
+            mainActivity.contains("isEngineSwitching") &&
+                mainActivity.contains("R.string.player_optimizing") &&
+                readAppSource("res/values/strings_d6_player.xml")
+                    .contains("<string name=\"player_optimizing\">Optimizing playback")
         )
 
         val mpvEngine = readAppSource("java/com/glassplayer/tv/MpvEngine.kt")
