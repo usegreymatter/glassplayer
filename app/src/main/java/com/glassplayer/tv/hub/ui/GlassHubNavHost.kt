@@ -58,6 +58,9 @@ import com.glassplayer.tv.hub.data.matchMediaItemsInCloud
 import com.glassplayer.tv.hub.voice.ActiveMovieContext
 import com.glassplayer.tv.hub.voice.LocalVoiceCommandParser
 import com.glassplayer.tv.hub.voice.VoiceSessionState
+import com.glassplayer.tv.hub.voice.VoicePath
+import com.glassplayer.tv.hub.voice.VoiceStep
+import com.glassplayer.tv.hub.voice.planVoiceStart
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 
@@ -75,7 +78,7 @@ private fun isTextInputActiveForRoute(
     return false
 }
 
-private fun routeSpokenTranscript(
+internal fun routeSpokenTranscript(
     viewModel: HubViewModel,
     transcript: String,
     activeMovie: ActiveMovieContext?,
@@ -235,30 +238,23 @@ fun GlassHubNavHost(
     ) { result ->
         val pending = pendingVoiceContext
         pendingVoiceContext = null
-        if (result.resultCode == Activity.RESULT_OK) {
-            val matches = result.data?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)
-            val transcript = matches?.firstOrNull()?.trim().orEmpty()
-            if (transcript.isNotBlank()) {
-                routeSpokenTranscript(
-                    viewModel = viewModel,
-                    transcript = transcript,
-                    activeMovie = pending?.first,
-                    chapters = pending?.second.orEmpty()
-                )
-            } else {
-                viewModel.dismissVoice()
-            }
-        } else {
-            viewModel.dismissVoice()
+        val transcript = result.data?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)
+            ?.firstOrNull()?.trim().orEmpty()
+        val heard = result.resultCode == Activity.RESULT_OK && transcript.isNotBlank()
+        viewModel.finishSystemSpeech(result.resultCode, heard)
+        if (heard) {
+            routeSpokenTranscript(
+                viewModel = viewModel,
+                transcript = transcript,
+                activeMovie = pending?.first,
+                chapters = pending?.second.orEmpty()
+            )
         }
     }
 
-    var requestMicPermissionForVoice: ((ActiveMovieContext?, List<MediaChapter>) -> Unit)? = null
-
     fun launchSystemSpeechRecognizer(
         activeMovie: ActiveMovieContext? = null,
-        chapters: List<MediaChapter> = emptyList(),
-        allowHeadlessFallback: Boolean = true
+        chapters: List<MediaChapter> = emptyList()
     ) {
         pendingVoiceContext = activeMovie to chapters
         val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
@@ -267,30 +263,13 @@ fun GlassHubNavHost(
             putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1)
             putExtra(RecognizerIntent.EXTRA_CALLING_PACKAGE, context.packageName)
         }
-        val launched = runCatching {
-            speechFallbackLauncher.launch(intent)
-            true
-        }.getOrDefault(false)
-        if (!launched) {
-            val activeSession = (viewModel.currentRoute.value as? HubRoute.Player)?.session
-            val micGranted = ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) ==
-                PackageManager.PERMISSION_GRANTED
-            if (allowHeadlessFallback && SpeechRecognizer.isRecognitionAvailable(context)) {
-                if (micGranted) {
-                    pendingVoiceContext = null
-                    viewModel.startVoiceCapture(
-                        activeMovie = activeMovie,
-                        chapters = chapters,
-                        srtPath = activeSession?.subtitleSrtFilePath
-                    )
-                } else {
-                    requestMicPermissionForVoice?.invoke(activeMovie, chapters)
-                }
-            } else {
-                pendingVoiceContext = null
-                viewModel.dismissVoice()
-                viewModel.showToast(context.getString(com.glassplayer.tv.R.string.home_toast_voice_unavailable))
-            }
+        viewModel.showListeningCue()
+        viewModel.beginVoiceAttempt(VoicePath.SYSTEM_ACTIVITY)
+        runCatching { speechFallbackLauncher.launch(intent) }.onFailure {
+            pendingVoiceContext = null
+            viewModel.endVoiceAttempt("unavailable")
+            viewModel.dismissVoice()
+            viewModel.showToast(context.getString(com.glassplayer.tv.R.string.home_toast_voice_unavailable))
         }
     }
 
@@ -307,47 +286,39 @@ fun GlassHubNavHost(
                 srtPath = activeSession?.subtitleSrtFilePath
             )
         } else {
-            // Even when RECORD_AUDIO is denied, Google TV / Android's ACTION_RECOGNIZE_SPEECH
-            // activity owns the remote mic and does not require RECORD_AUDIO in the calling app.
+            // ACTION_RECOGNIZE_SPEECH does not require RECORD_AUDIO in the calling app.
             launchSystemSpeechRecognizer(
                 activeMovie = pending?.first,
-                chapters = pending?.second.orEmpty(),
-                allowHeadlessFallback = false
+                chapters = pending?.second.orEmpty()
             )
         }
     }
 
-    requestMicPermissionForVoice = { activeMovie, chapters ->
-        pendingVoiceContext = activeMovie to chapters
-        micPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
-    }
-
     fun launchVoice(activeMovie: ActiveMovieContext? = null, chapters: List<MediaChapter> = emptyList()) {
         viewModel.bingeGuard.onUserInput()
-        // When an OpenAI API key is configured, capture raw 16 kHz PCM from the remote mic via
-        // VoiceAudioCapture and transcribe with OpenAI (gpt-transcribe) for much higher
-        // accent & movie-title accuracy. If the BLE remote ever fails to deliver audio frames,
-        // startVoiceCapture automatically falls back to Google TV's ACTION_RECOGNIZE_SPEECH.
-        if (viewModel.settingsState.value.credentials.hasOpenAiKey) {
-            val activeSession = (viewModel.currentRoute.value as? HubRoute.Player)?.session
-            val micGranted = ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) ==
-                PackageManager.PERMISSION_GRANTED
-            if (micGranted) {
-                viewModel.startVoiceCapture(
+        // With an OpenAI key, startVoiceCapture records and transcribes with OpenAI; without one (or when
+        // that capture fails) it listens with the Android recognizer behind the same overlay.
+        val steps = planVoiceStart(
+            hasOpenAiKey = viewModel.settingsState.value.credentials.hasOpenAiKey,
+            micGranted = ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) ==
+                PackageManager.PERMISSION_GRANTED,
+            recognizerAvailable = SpeechRecognizer.isRecognitionAvailable(context)
+        )
+        steps.forEach { step ->
+            when (step) {
+                VoiceStep.SHOW_LISTENING_CUE -> viewModel.showListeningCue()
+                VoiceStep.REQUEST_MIC_PERMISSION -> {
+                    pendingVoiceContext = activeMovie to chapters
+                    micPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
+                }
+                VoiceStep.IN_APP_CAPTURE -> viewModel.startVoiceCapture(
                     activeMovie = activeMovie,
                     chapters = chapters,
-                    srtPath = activeSession?.subtitleSrtFilePath
+                    srtPath = (viewModel.currentRoute.value as? HubRoute.Player)?.session?.subtitleSrtFilePath
                 )
-            } else {
-                requestMicPermissionForVoice?.invoke(activeMovie, chapters)
+                VoiceStep.SYSTEM_ACTIVITY -> launchSystemSpeechRecognizer(activeMovie, chapters)
             }
-            return
         }
-        launchSystemSpeechRecognizer(
-            activeMovie = activeMovie,
-            chapters = chapters,
-            allowHeadlessFallback = true
-        )
     }
 
     val latestLaunchVoice by rememberUpdatedState(newValue = { launchVoice() })
@@ -565,7 +536,7 @@ fun GlassHubNavHost(
         VoiceOverlayHost(
             viewModel = viewModel,
             onLaunchSystemSpeech = {
-                launchSystemSpeechRecognizer(allowHeadlessFallback = false)
+                launchSystemSpeechRecognizer()
             }
         )
 

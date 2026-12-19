@@ -299,7 +299,7 @@ class MainActivity : ComponentActivity() {
         if (isActivityStarted &&
             !launchedFromHistory &&
             route != HubRoute.Profiles &&
-            vm.voiceState.value == VoiceSessionState.Idle &&
+            vm.voiceState.value.let { it == VoiceSessionState.Idle || it is VoiceSessionState.Error } &&
             (nowMs - lastStarVoiceIntentElapsedMs) >= 600L
         ) {
             lastStarVoiceIntentElapsedMs = nowMs

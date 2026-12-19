@@ -1,9 +1,5 @@
 package com.glassplayer.tv.hub.ui
 
-import android.content.Intent
-import android.os.Bundle
-import android.speech.RecognitionListener
-import android.speech.RecognizerIntent
 import android.speech.SpeechRecognizer
 import com.glassplayer.tv.MediaChapter
 import com.glassplayer.tv.R
@@ -564,8 +560,8 @@ fun HubViewModel.startVoiceCapture(
         return
     }
 
-    voiceController.startListening()
-    _voiceAmplitude.value = 0.1f
+    showListeningCue()
+    val attempt = beginVoiceAttempt(VoicePath.OPENAI_CAPTURE)
 
     voiceCaptureJob = scope.launch {
         val captureResult = voiceAudioCapture.capture { rms ->
@@ -576,6 +572,8 @@ fun HubViewModel.startVoiceCapture(
 
         when (captureResult) {
             is VoiceAudioCapture.CaptureResult.AudioWav -> {
+                attempt.speech = true
+                endVoiceAttempt()
                 FlightRecorder.system(
                     "voice_stt_openai",
                     "wavBytes=${captureResult.wavBytes.size} durMs=${captureResult.durationMs} peakRms=${captureResult.peakRms.toInt()}"
@@ -590,8 +588,7 @@ fun HubViewModel.startVoiceCapture(
                         FlightRecorder.error(FlightRecorder.Category.NETWORK, "voice_stt_openai_failed", "fallback=system", outcome.cause)
                         showToast(str(R.string.home_toast_openai_voice_fallback))
                         openAiSttFailed = true
-                        voiceController.reset()
-                        _speechFallbackNonce.update { it + 1 }
+                        launchHeadlessSpeechFallback()
                         return@launch
                     }
                     is SttOutcome.Failed -> {
@@ -605,120 +602,20 @@ fun HubViewModel.startVoiceCapture(
             }
             is VoiceAudioCapture.CaptureResult.FallbackToSpeechRecognizer -> {
                 FlightRecorder.system("voice_stt_fallback", captureResult.reason, FlightRecorder.Level.WARN)
-                voiceController.reset()
-                _speechFallbackNonce.update { it + 1 }
+                endVoiceAttempt("capture_unavailable")
+                launchHeadlessSpeechFallback()
             }
             is VoiceAudioCapture.CaptureResult.Failed -> {
-                showToast(str(R.string.home_speech_not_caught))
-                voiceController.reset()
+                endVoiceAttempt("no_speech")
+                showVoiceFailure(VoiceFailureUi.NO_SPEECH, SpeechRecognizer.ERROR_SPEECH_TIMEOUT)
             }
         }
     }
 }
 
-
-private fun HubViewModel.launchHeadlessSpeechFallback() {
-    // Headless Android SpeechRecognizer fallback with generous 3s silence patience so our
-    // Minimal Glass VoiceOverlay stays clean (zero white Google Katniss box).
-    scope.launch(Dispatchers.Main.immediate) {
-        destroyAndroidSpeechRecognizer()
-        if (!SpeechRecognizer.isRecognitionAvailable(appContext)) {
-            _speechFallbackNonce.update { it + 1 }
-            return@launch
-        }
-        val recognizer = runCatching { SpeechRecognizer.createSpeechRecognizer(appContext) }.getOrNull()
-        if (recognizer == null) {
-            _speechFallbackNonce.update { it + 1 }
-            return@launch
-        }
-        androidSpeechRecognizer = recognizer
-        voiceController.startListening()
-        _voiceAmplitude.value = 0.15f
-        recognizer.setRecognitionListener(object : RecognitionListener {
-            override fun onReadyForSpeech(params: Bundle?) {
-                _voiceAmplitude.value = 0.25f
-            }
-            override fun onBeginningOfSpeech() {
-                _voiceAmplitude.value = 0.45f
-            }
-            override fun onRmsChanged(rmsdB: Float) {
-                _voiceAmplitude.value = ((rmsdB + 2f) / 12f).coerceIn(0.08f, 1f)
-            }
-            override fun onBufferReceived(buffer: ByteArray?) = Unit
-            override fun onEndOfSpeech() {
-                _voiceAmplitude.value = 0f
-            }
-            override fun onError(error: Int) {
-                destroyAndroidSpeechRecognizer()
-                _voiceAmplitude.value = 0f
-                if (error != SpeechRecognizer.ERROR_CLIENT) {
-                    val msg = when (error) {
-                        SpeechRecognizer.ERROR_NO_MATCH,
-                        SpeechRecognizer.ERROR_SPEECH_TIMEOUT -> str(R.string.home_speech_nothing_heard)
-                        SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS -> str(R.string.home_speech_permission)
-                        else -> str(R.string.home_speech_error, error)
-                    }
-                    showToast(msg)
-                }
-                voiceController.reset()
-            }
-            override fun onResults(results: Bundle?) {
-                val transcript = results
-                    ?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
-                    ?.firstOrNull()
-                    ?.trim()
-                    .orEmpty()
-                destroyAndroidSpeechRecognizer()
-                _voiceAmplitude.value = 0f
-                if (transcript.isNotBlank()) {
-                    handleFallbackSpeechTranscript(transcript)
-                } else {
-                    showToast(str(R.string.home_speech_not_caught))
-                    voiceController.reset()
-                }
-            }
-            override fun onPartialResults(partialResults: Bundle?) = Unit
-            override fun onEvent(eventType: Int, params: Bundle?) = Unit
-        })
-        val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
-            putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
-            putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
-            putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1)
-            putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, 2_800L)
-            putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS, 2_200L)
-            putExtra(RecognizerIntent.EXTRA_CALLING_PACKAGE, appContext.packageName)
-        }
-        runCatching { recognizer.startListening(intent) }.onFailure {
-            destroyAndroidSpeechRecognizer()
-            _voiceAmplitude.value = 0f
-            voiceController.reset()
-            _speechFallbackNonce.update { it + 1 }
-        }
-    }
-}
-
-internal fun HubViewModel.destroyAndroidSpeechRecognizer() {
-    val current = androidSpeechRecognizer
-    androidSpeechRecognizer = null
-    if (current != null) {
-        runCatching { current.cancel() }
-        runCatching { current.destroy() }
-    }
-}
 
 fun HubViewModel.retryVoiceCapture() {
-    val hasOpenAiKey = openAiUsable()
-    val isAndroidTv = appContext.packageManager.hasSystemFeature(android.content.pm.PackageManager.FEATURE_LEANBACK)
-    if (isAndroidTv && !hasOpenAiKey) {
-        supersedeSearchRequest()
-        voiceAudioCapture.stop()
-        voiceCaptureJob?.cancel()
-        scope.launch(Dispatchers.Main.immediate) { destroyAndroidSpeechRecognizer() }
-        _voiceAmplitude.value = 0f
-        voiceController.reset()
-        _speechFallbackNonce.update { it + 1 }
-        return
-    }
+    supersedeSearchRequest()
     startVoiceCapture(
         activeMovie = lastVoiceMovieContext,
         chapters = activePlayerChapters,
@@ -741,9 +638,7 @@ internal fun supersede(job: Job?): Job? {
 
 internal fun HubViewModel.stopVoiceCaptureImpl() {
     voiceAudioCapture.stop()
-    scope.launch(Dispatchers.Main.immediate) {
-        runCatching { androidSpeechRecognizer?.stopListening() }
-    }
+    stopAppRecognizer()
 }
 
 fun HubViewModel.handleFallbackSpeechTranscript(
@@ -989,6 +884,7 @@ private fun HubViewModel.executeVoicePlayTitle(query: String) {
 }
 
 internal fun HubViewModel.dismissVoiceImpl() {
+    cancelVoiceAttempt()
     openAiSttFailed = false
     voiceAudioCapture.stop()
     voiceCaptureJob?.cancel()
@@ -1002,6 +898,7 @@ internal fun HubViewModel.dismissVoiceImpl() {
 internal fun HubViewModel.cancelPendingVoiceLookups() {
     cancelVoiceWork(listOf(searchJob, voiceCaptureJob, voiceTranscriptJob), voiceController.state.value) {
         voiceAudioCapture.stop()
+        cancelVoiceAttempt()
         scope.launch(Dispatchers.Main.immediate) { destroyAndroidSpeechRecognizer() }
         _voiceAmplitude.value = 0f
         voiceController.reset()

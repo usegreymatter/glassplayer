@@ -381,8 +381,7 @@ Covers every `<string>` / `<plurals>` in `values/*.xml` with its Arabic from `va
 | home_sort_title | A–Z | أبجديًا |
 | home_sort_year | Year | السنة |
 | home_speech_error | Voice mic couldn't listen (code %1$d) — try again. | تعذّر على الميكروفون الاستماع (رمز %1$d) — حاول مجددًا. |
-| home_speech_not_caught | Didn't catch that — try speaking again. | لم نفهم ما قلت — حاول مرة أخرى. |
-| home_speech_nothing_heard | Didn't hear anything — click Ask and speak into your remote. | لم نسمع شيئًا — اضغط زر الصوت وتحدّث في الريموت. |
+| home_speech_nothing_heard | Didn't catch that. Press and hold the mic button on the remote while you speak. | لم نسمعك جيدًا. اضغط مطوّلًا على زر الميكروفون في الريموت أثناء التحدث. |
 | home_speech_permission | Allow microphone permission in Settings to use Voice. | اسمح باستخدام الميكروفون من الإعدادات لاستخدام الأوامر الصوتية. |
 | home_speed_tier_balanced | Best on Balanced 4K | الأنسب: ⟦LRI⟧4K⟦PDI⟧ متوازن |
 | home_speed_tier_cinema | Ready for 4K Cinema | جاهز لسينما ⟦LRI⟧4K⟦PDI⟧ |

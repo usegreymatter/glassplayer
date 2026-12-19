@@ -120,6 +120,8 @@ class VoiceSessionController(
         }
     }
 
+    fun fail(message: String) = synchronized(stateLock) { _state.value = VoiceSessionState.Error(message) }
+
     fun reset() {
         generation.incrementAndGet()
         synchronized(stateLock) {

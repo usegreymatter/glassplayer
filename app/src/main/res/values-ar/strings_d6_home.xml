@@ -150,10 +150,9 @@
     <string name="home_filter_under_min">أقل من %1$d د</string>
     <string name="home_press_ok_smart_play">اضغط موافق للتشغيل</string>
     <string name="home_follow_up_hint">اسأل من جديد لتضييق النتائج · موافق للتشغيل</string>
-    <string name="home_speech_nothing_heard">لم نسمع شيئًا — اضغط زر الصوت وتحدّث في الريموت.</string>
+    <string name="home_speech_nothing_heard">لم نسمعك جيدًا. اضغط مطوّلًا على زر الميكروفون في الريموت أثناء التحدث.</string>
     <string name="home_speech_permission">اسمح باستخدام الميكروفون من الإعدادات لاستخدام الأوامر الصوتية.</string>
     <string name="home_speech_error">لم يعمل الميكروفون (%1$d). حاول مرة أخرى.</string>
-    <string name="home_speech_not_caught">لم نفهم ما قلت — حاول مرة أخرى.</string>
 
     <!-- Real-Debrid account and cloud -->
     <string name="home_rd_expired">انتهى اشتراك \u2066Real-Debrid\u2069 · جدّده لتكمل المشاهدة بدقة \u20664K\u2069.</string>

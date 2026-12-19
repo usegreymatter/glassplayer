@@ -145,10 +145,9 @@
     <string name="home_filter_under_min">Under %1$dm</string>
     <string name="home_press_ok_smart_play">Press OK to play</string>
     <string name="home_follow_up_hint">Ask again to narrow it down · OK to play</string>
-    <string name="home_speech_nothing_heard">Didn\'t hear anything. Press Ask and speak into your remote.</string>
+    <string name="home_speech_nothing_heard">Didn\'t catch that. Press and hold the mic button on the remote while you speak.</string>
     <string name="home_speech_permission">Allow microphone permission in Settings to use Voice.</string>
     <string name="home_speech_error">The microphone didn\'t work (%1$d). Try again.</string>
-    <string name="home_speech_not_caught">Didn\'t catch that — try speaking again.</string>
 
     <!-- Real-Debrid account and cloud -->
     <string name="home_rd_expired">Real-Debrid has expired · Renew it to keep watching in 4K.</string>

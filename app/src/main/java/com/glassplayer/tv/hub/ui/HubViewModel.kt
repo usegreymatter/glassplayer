@@ -238,6 +238,7 @@ class HubViewModel(context: Context) {
     )
     internal val voiceAudioCapture = VoiceAudioCapture()
     internal var androidSpeechRecognizer: SpeechRecognizer? = null
+    internal var voiceAttempt: VoiceAttempt? = null // HubViewModelVoiceListen.kt
 
     internal var lanConfigServer: LanConfigServer? = null
     /** On-TV approval gate for LAN key export; survives LAN server restarts. */
