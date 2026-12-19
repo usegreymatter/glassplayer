@@ -25,6 +25,12 @@ class LanConnectTest {
             writes++
             creds = creds.copy(rdAccessToken = apiKey, rdTokenExpiresAtMs = Long.MAX_VALUE)
         }
+        @Volatile var dolbyVision: Boolean? = null
+        override fun updateExtendedLanConfig(
+            traktClientId: String?, traktClientSecret: String?, preferredSubtitleLang: String?,
+            tvSupportsDolbyVision: Boolean?
+        ) { if (tvSupportsDolbyVision != null) dolbyVision = tvSupportsDolbyVision }
+        override fun setWatchPartyRelayUrl(url: String) { creds = creds.copy(watchPartyRelayUrl = url) }
         override fun getConfigRevision() = rev
         override fun bumpConfigRevision() { rev++ }
         override fun updateFromLanConfig(
@@ -121,7 +127,10 @@ class LanConnectTest {
         assertTrue(html.contains("""<input type="text" class="big" name="value""""))
         assertTrue(html.contains("""action="/connect""""))
         assertTrue(html.contains("<details>"))
-        assertEquals(listOf("/more"), Regex("""href="([^"]*)"""").findAll(html).map { it.groupValues[1] }.toList())
+        assertEquals(
+            listOf("https://real-debrid.com/apitoken", "/more"),
+            Regex("""href="([^"]*)"""").findAll(html).map { it.groupValues[1] }.toList()
+        )
         assertTrue(html.contains("searchParams.delete('token')"))
 
         val arabic = call(s, "/", s.sessionToken, headers = mapOf("Accept-Language" to "ar")).html
@@ -179,6 +188,63 @@ class LanConnectTest {
         assertEquals(200, reply.code)
         assertFalse(reply.html.contains("Connected ✓"))
         assertTrue(reply.html.contains("Setup restored to this TV."))
+    }
+
+    @Test
+    fun jsonNullsInABackupLeaveStoredSettingsAlone() {
+        val addons = listOf("https://one.example.invalid")
+        for (keysIncluded in listOf(false, true)) {
+            val store = Store(HubCredentials(rdAccessToken = rdKey, scraperBaseUrls = addons))
+            store.dolbyVision = true
+            withServer(store) { s ->
+                val reply = connect(
+                    s,
+                    """{"schema":"glassplayer-setup-v1","keysIncluded":$keysIncluded,"rdApiKey":null,""" +
+                        """"openAiKey":null,"tvSupportsDolbyVision":null,"scraperUrls":null}"""
+                )
+                assertEquals(200, reply.code)
+                assertEquals(rdKey, store.creds.rdAccessToken)
+                assertEquals(addons, store.creds.scraperBaseUrls)
+                assertEquals(true, store.dolbyVision)
+            }
+        }
+    }
+
+    @Test
+    fun aRestoreNeverStoresUnusableLinks() {
+        val addons = listOf("https://one.example.invalid")
+        val relay = "https://relay.example.invalid"
+        for (keysIncluded in listOf(false, true)) {
+            val store = Store(HubCredentials(scraperBaseUrls = addons, watchPartyRelayUrl = relay))
+            withServer(store) { s ->
+                val reply = connect(
+                    s,
+                    """{"schema":"glassplayer-setup-v1","keysIncluded":$keysIncluded,""" +
+                        """"scraperUrls":["https://","[redacted]",null],"watchPartyRelay":"[redacted]"}"""
+                )
+                assertEquals(200, reply.code)
+                assertEquals(addons, store.creds.scraperBaseUrls)
+                assertEquals(relay, store.creds.watchPartyRelayUrl)
+            }
+        }
+    }
+
+    @Test
+    fun theKeyPageAddressIsNotAFilmSource() {
+        for (value in listOf(
+            "https://real-debrid.com/apitoken", "real-debrid.com/apitoken",
+            "http://WWW.Real-Debrid.com:443/", "https://api.real-debrid.com?x=1"
+        )) {
+            assertEquals(value, PHONE_UNKNOWN_MESSAGE, (detectPhoneInput(value) as PhoneInput.Invalid).message)
+        }
+        assertTrue(detectPhoneInput("https://notreal-debrid.com") is PhoneInput.Addon)
+    }
+
+    @Test
+    fun navTabsWrapWholeOnMoreOptions() {
+        val html = LanMoreOptionsPage.render(HubCredentials(), "")
+        assertTrue(html.contains("white-space: nowrap; overflow-wrap: normal;"))
+        assertFalse(Regex("""\.nav a \{\s*flex: 1;""").containsMatchIn(html))
     }
 
     @Test

@@ -41,7 +41,8 @@ internal object LanConnectPages {
     const val NAV_BANNER_CSS = """
         .nav { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 18px; }
         .nav a {
-          flex: 1 1 auto; text-align: center; padding: 9px 10px; border-radius: 10px;
+          flex: 1 1 auto; white-space: nowrap; overflow-wrap: normal;
+          text-align: center; padding: 9px 10px; border-radius: 10px;
           text-decoration: none; font-size: 13px; font-weight: 600;
           color: #c7d0dd; background: rgba(255,255,255,0.05); border: 1px solid rgba(255,255,255,0.10);
         }
@@ -85,6 +86,7 @@ internal object LanConnectPages {
             details { margin-top: 14px; }
             ol { margin: 0; padding-inline-start: 22px; font-size: 14px; color: #c7d0dd; line-height: 1.6; }
             li { margin-bottom: 8px; }
+            li a { color: #7dd3fc; }
             .error {
               margin: 0 0 12px; padding: 12px 14px; border-radius: 12px; font-size: 14px; color: #fecaca;
               background: rgba(239,68,68,0.18); border: 1px solid rgba(239,68,68,0.45);
@@ -110,7 +112,7 @@ internal object LanConnectPages {
             <details>
               <summary>Where do I find this?</summary>
               <ol>
-                <li>On this phone, open real-debrid.com/apitoken and sign in.</li>
+                <li>On this phone, open <a href="https://real-debrid.com/apitoken" target="_blank" rel="noopener noreferrer">real-debrid.com/apitoken</a> and sign in.</li>
                 <li>Copy the long code shown on that page.</li>
                 <li>Come back here, paste it in the box and tap Connect.</li>
               </ol>

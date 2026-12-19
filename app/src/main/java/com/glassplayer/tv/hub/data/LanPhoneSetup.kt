@@ -30,6 +30,17 @@ internal const val BAD_BACKUP_MESSAGE = "Invalid GlassPlayer backup file."
 internal fun parseSetupBackup(text: String): JSONObject? =
     runCatching { JSONObject(text) }.getOrNull()?.takeIf { it.optString("schema") == "glassplayer-setup-v1" }
 
+/** A usable addon link (normalized), or null. Shared by /connect and backup restore. */
+private fun addonLinkOrNull(value: String): String? =
+    LanConfigServer.normalizeAddonInputUrl(value)?.takeUnless { LanConfigServer.looksLikePlaceholder(value) }
+
+/** The page the key is copied from, so never a film source. */
+private fun isRealDebridSite(url: String): Boolean {
+    val host = url.substringAfter("://").substringBefore('/').substringBefore('?').substringBefore('#')
+        .substringAfterLast('@').substringBefore(':').trimEnd('.').lowercase()
+    return host == "real-debrid.com" || host.endsWith(".real-debrid.com")
+}
+
 /** Decides what was pasted; every branch hands the value to the parser that already owns it. */
 internal fun detectPhoneInput(raw: String): PhoneInput {
     val value = raw.trim()
@@ -37,11 +48,14 @@ internal fun detectPhoneInput(raw: String): PhoneInput {
         value.isEmpty() -> PhoneInput.Invalid(PHONE_EMPTY_MESSAGE)
         value.startsWith("{") ->
             parseSetupBackup(value)?.let { PhoneInput.Backup(it) } ?: PhoneInput.Invalid(BAD_BACKUP_MESSAGE)
-        "://" in value || HOST_LIKE.matches(value) ->
-            LanConfigServer.normalizeAddonInputUrl(value)
-                ?.takeUnless { LanConfigServer.looksLikePlaceholder(value) }
-                ?.let { PhoneInput.Addon(it) }
-                ?: PhoneInput.Invalid(PHONE_BAD_LINK_MESSAGE)
+        "://" in value || HOST_LIKE.matches(value) -> {
+            val url = addonLinkOrNull(value)
+            when {
+                url == null -> PhoneInput.Invalid(PHONE_BAD_LINK_MESSAGE)
+                isRealDebridSite(url) -> PhoneInput.Invalid(PHONE_UNKNOWN_MESSAGE)
+                else -> PhoneInput.Addon(url)
+            }
+        }
         RD_KEY.matches(value) -> PhoneInput.RdKey(value)
         else -> PhoneInput.Invalid(PHONE_UNKNOWN_MESSAGE)
     }
@@ -92,17 +106,13 @@ internal fun LanConfigServer.restoreSetupBackup(json: JSONObject, presented: Str
     return synchronized(saveLock) {
         if (!linkStillValid(presented)) return@synchronized null
         val storedForImport = keyStore.getCredentials()
-        val importedScraper = if (json.has("scraperUrls")) {
-            val arr = json.optJSONArray("scraperUrls")
-            buildList {
-                if (arr != null) {
-                    for (i in 0 until arr.length()) {
-                        val u = StreamScraperClient.normalizeBaseUrl(arr.optString(i))
-                        if (u.startsWith("http://") || u.startsWith("https://")) add(u)
-                    }
-                }
-            }.distinct()
-        } else null
+        // Absent, null, not a list, or a list with nothing usable in it: leave stored addons alone.
+        val importedScraper = json.optJSONArray("scraperUrls")?.let { arr ->
+            (0 until arr.length())
+                .mapNotNull { i -> if (arr.isNull(i)) null else addonLinkOrNull(arr.optString(i)) }
+                .distinct()
+                .takeIf { it.isNotEmpty() || arr.length() == 0 }
+        }
         val scraperUrls = when {
             importedScraper == null -> null
             backupHasKeys -> importedScraper
@@ -111,12 +121,17 @@ internal fun LanConfigServer.restoreSetupBackup(json: JSONObject, presented: Str
             else -> (storedForImport.scraperBaseUrls.filter { LanConfigServer.isCredentialBearingUrl(it) } + importedScraper).distinct()
         }
         /** Value to write for a URL field, or null to leave the stored one untouched. */
+        // Android's optString turns a JSON null into the text "null", so check first.
+        fun present(field: String): Boolean = json.has(field) && !json.isNull(field)
         fun importedUrl(field: String): String? {
-            if (!json.has(field) || json.isNull(field)) return null
+            if (!present(field)) return null
             val v = json.optString(field).trim()
-            return if (v.isEmpty() && !backupHasKeys) null else v
+            if (v.isEmpty()) return v.takeIf { backupHasKeys }
+            val isHttp = v.startsWith("http://", ignoreCase = true) || v.startsWith("https://", ignoreCase = true)
+            return v.takeIf { isHttp && !LanConfigServer.looksLikePlaceholder(it) }
         }
-        fun text(field: String): String? = json.optString(field).trim().takeIf { it.isNotEmpty() }
+        fun text(field: String): String? =
+            if (present(field)) json.optString(field).trim().takeIf { it.isNotEmpty() } else null
 
         text("rdApiKey")?.let { keyStore.setRdApiKey(it) }
         text("torBoxApiKey")?.let { keyStore.saveTorBoxApiKey(it) }
@@ -132,7 +147,7 @@ internal fun LanConfigServer.restoreSetupBackup(json: JSONObject, presented: Str
         )
         keyStore.updateExtendedLanConfig(
             preferredSubtitleLang = text("preferredSubtitleLang"),
-            tvSupportsDolbyVision = if (json.has("tvSupportsDolbyVision")) json.optBoolean("tvSupportsDolbyVision") else null
+            tvSupportsDolbyVision = if (present("tvSupportsDolbyVision")) json.optBoolean("tvSupportsDolbyVision") else null
         )
         text("preferredAudioLang")?.let { keyStore.setPreferredAudioLang(it) }
         importedUrl("homeCacheUrl")?.let { keyStore.setHomeCacheServerUrl(it) }

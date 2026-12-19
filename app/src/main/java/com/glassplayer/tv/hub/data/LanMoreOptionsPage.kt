@@ -50,20 +50,8 @@ internal object LanMoreOptionsPage {
               <title>More options</title>
               <style>
                 ${LanConnectPages.PAGE_CSS}
-                .nav { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 18px; }
-                .nav a {
-                  flex: 1; text-align: center; padding: 9px 12px; border-radius: 10px;
-                  text-decoration: none; font-size: 13px; font-weight: 600;
-                  color: #c7d0dd; background: rgba(255,255,255,0.05); border: 1px solid rgba(255,255,255,0.10);
-                }
-                .nav a.active { background: rgba(59,130,246,0.22); border-color: rgba(59,130,246,0.55); color: #fff; }
-                .banner {
-                  background: rgba(52,199,89,0.18); border: 1px solid rgba(52,199,89,0.45);
-                  color: #b7f5c6; padding: 12px 14px; border-radius: 12px; margin-bottom: 18px; font-size: 14px;
-                }
+                ${LanConnectPages.NAV_BANNER_CSS}
                 .banner.warn { background: rgba(245,158,11,0.18); border-color: rgba(245,158,11,0.50); color: #fde68a; }
-                .banner.err { background: rgba(239,68,68,0.18); border-color: rgba(239,68,68,0.45); color: #fecaca; }
-                label { display: block; font-size: 13px; color: #c7d0dd; margin: 14px 0 6px; }
                 .status { font-size: 11px; color: #7dd3fc; float: right; }
                 textarea { min-height: 76px; resize: vertical; }
                 .check-row {
