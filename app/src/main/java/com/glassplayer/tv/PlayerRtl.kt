@@ -10,27 +10,40 @@ import com.glassplayer.tv.hub.ui.startwardKey
 
 /*
  * Player overlay direction contract:
- *  - Seeking is PHYSICAL in every language: D-pad LEFT rewinds, RIGHT goes forward (double-tap halves too).
+ *  - Direct seeking is PHYSICAL in every language: D-pad LEFT rewinds, RIGHT goes forward (double-tap halves too).
+ *  - Scrubbing the FOCUSED timeline follows what is drawn: the dot moves the way the arrow points, so keys swap in RTL.
+ *    A press that began with the HUD hidden stays physical until released, so a hold never turns around.
  *  - Walking a row Compose mirrors (pills, chips, value steppers, two-button cards) follows the layout: LEFT in the
  *    key handlers means "toward the start".
  *  - Anything drawn or dragged along the timeline runs from the start edge, so it is mirrored in RTL.
  */
 
-/** True when LEFT/RIGHT would seek rather than move along a row, so the physical key must be kept. */
+/** `downTime` of the latest press seen with the HUD hidden; its auto-repeats share it. */
+private var hiddenHudPressDownTime = -1L
+
+/**
+ * True when LEFT/RIGHT seek directly, so the physical key must be kept: the HUD is hidden, or this press
+ * ([downTime]) began that way and has since revealed the HUD with the timeline focused.
+ */
 internal fun horizontalKeysSeek(
     tapSyncShowing: Boolean,
     sheetOpen: Boolean,
     hudVisible: Boolean,
     upNextCardVisible: Boolean,
-    focusOnTimeline: Boolean
-): Boolean = !tapSyncShowing && !sheetOpen && if (hudVisible) focusOnTimeline else !upNextCardVisible
+    focusOnTimeline: Boolean,
+    downTime: Long
+): Boolean {
+    if (!hudVisible) hiddenHudPressDownTime = downTime
+    return !tapSyncShowing && !sheetOpen &&
+        if (hudVisible) focusOnTimeline && downTime == hiddenHudPressDownTime else !upNextCardVisible
+}
 
 /**
- * The key the overlay's handlers should act on: DirectionLeft means "rewind" when [seeking], otherwise
- * "toward the start" of a mirrored row. Every other key is returned unchanged.
+ * The key the overlay's handlers should act on. With [keepPhysical] the arrow is returned as pressed;
+ * otherwise DirectionLeft means "toward the start" of a mirrored row or timeline. Other keys are unchanged.
  */
-internal fun logicalDpadKey(key: Key, rtl: Boolean, seeking: Boolean): Key = when {
-    seeking || (key != Key.DirectionLeft && key != Key.DirectionRight) -> key
+internal fun logicalDpadKey(key: Key, rtl: Boolean, keepPhysical: Boolean): Key = when {
+    keepPhysical ||(key != Key.DirectionLeft && key != Key.DirectionRight) -> key
     key == startwardKey(rtl) -> Key.DirectionLeft
     else -> Key.DirectionRight
 }

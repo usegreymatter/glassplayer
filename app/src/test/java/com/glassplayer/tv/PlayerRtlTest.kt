@@ -13,33 +13,51 @@ class PlayerRtlTest {
             .first { it.isFile }.readText()
 
     @Test
-    fun seekingKeepsThePhysicalArrowInBothDirections() {
+    fun directSeekingKeepsThePhysicalArrowInBothDirections() {
         for (rtl in listOf(false, true)) {
-            assertEquals(Key.DirectionLeft, logicalDpadKey(Key.DirectionLeft, rtl, seeking = true))
-            assertEquals(Key.DirectionRight, logicalDpadKey(Key.DirectionRight, rtl, seeking = true))
+            assertEquals(Key.DirectionLeft, logicalDpadKey(Key.DirectionLeft, rtl, keepPhysical = true))
+            assertEquals(Key.DirectionRight, logicalDpadKey(Key.DirectionRight, rtl, keepPhysical = true))
         }
     }
 
     @Test
     fun walkingARowFollowsTheLayoutDirection() {
-        assertEquals(Key.DirectionLeft, logicalDpadKey(Key.DirectionLeft, rtl = false, seeking = false))
-        assertEquals(Key.DirectionRight, logicalDpadKey(Key.DirectionRight, rtl = false, seeking = false))
-        assertEquals(Key.DirectionRight, logicalDpadKey(Key.DirectionLeft, rtl = true, seeking = false))
-        assertEquals(Key.DirectionLeft, logicalDpadKey(Key.DirectionRight, rtl = true, seeking = false))
-        assertEquals(Key.DirectionUp, logicalDpadKey(Key.DirectionUp, rtl = true, seeking = false))
+        assertEquals(Key.DirectionLeft, logicalDpadKey(Key.DirectionLeft, rtl = false, keepPhysical = false))
+        assertEquals(Key.DirectionRight, logicalDpadKey(Key.DirectionRight, rtl = false, keepPhysical = false))
+        assertEquals(Key.DirectionRight, logicalDpadKey(Key.DirectionLeft, rtl = true, keepPhysical = false))
+        assertEquals(Key.DirectionLeft, logicalDpadKey(Key.DirectionRight, rtl = true, keepPhysical = false))
+        assertEquals(Key.DirectionUp, logicalDpadKey(Key.DirectionUp, rtl = true, keepPhysical = false))
     }
 
     @Test
-    fun arrowsSeekOnlyWithoutASheetAndWithTheHudHiddenOrTheTimelineFocused() {
-        fun seeks(tap: Boolean = false, sheet: Boolean = false, hud: Boolean = false, upNext: Boolean = false, timeline: Boolean = false) =
-            horizontalKeysSeek(tap, sheet, hud, upNext, timeline)
+    fun arrowsStayPhysicalOnlyForDirectSeekingWithTheHudHidden() {
+        fun physical(tap: Boolean = false, sheet: Boolean = false, hud: Boolean = false, upNext: Boolean = false, timeline: Boolean = false, press: Long) =
+            horizontalKeysSeek(tap, sheet, hud, upNext, timeline, press)
 
-        assertTrue(seeks())
-        assertTrue(seeks(hud = true, timeline = true))
-        assertFalse(seeks(hud = true))
-        assertFalse(seeks(upNext = true))
-        assertFalse(seeks(sheet = true))
-        assertFalse(seeks(tap = true))
+        assertTrue(physical(press = 1))
+        assertFalse(physical(hud = true, timeline = true, press = 2))
+        assertFalse(physical(hud = true, press = 3))
+        assertFalse(physical(upNext = true, press = 4))
+        assertFalse(physical(sheet = true, press = 5))
+        assertFalse(physical(tap = true, press = 6))
+    }
+
+    @Test
+    fun focusedTimelineScrubFollowsTheDrawnDirection() {
+        fun acted(key: Key, rtl: Boolean, press: Long) =
+            logicalDpadKey(key, rtl, horizontalKeysSeek(false, false, true, false, true, press))
+
+        assertEquals(Key.DirectionLeft, acted(Key.DirectionRight, rtl = true, press = 10))
+        assertEquals(Key.DirectionRight, acted(Key.DirectionLeft, rtl = true, press = 11))
+        assertEquals(Key.DirectionRight, acted(Key.DirectionRight, rtl = false, press = 12))
+        assertEquals(Key.DirectionLeft, acted(Key.DirectionLeft, rtl = false, press = 13))
+    }
+
+    @Test
+    fun aHoldThatRevealsTheHudKeepsItsPhysicalDirectionUntilReleased() {
+        assertTrue(horizontalKeysSeek(false, false, false, false, true, 20))
+        assertTrue(horizontalKeysSeek(false, false, true, false, true, 20))
+        assertFalse(horizontalKeysSeek(false, false, true, false, true, 21))
     }
 
     @Test

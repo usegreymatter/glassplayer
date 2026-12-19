@@ -1192,7 +1192,7 @@ fun MinimalGlassOverlay(
                     return@onPreviewKeyEvent false
                 }
 
-                when (logicalDpadKey(keyEvent.key, rtl, horizontalKeysSeek(tapSyncCue != null, activeSheet != ActiveSheet.NONE, hudVisible, upNextCardVisible, focusOnTimeline))) {
+                when (logicalDpadKey(keyEvent.key, rtl, horizontalKeysSeek(tapSyncCue != null, activeSheet != ActiveSheet.NONE, hudVisible, upNextCardVisible, focusOnTimeline, keyEvent.nativeKeyEvent.downTime))) {
                     Key.MediaPlay, Key.MediaPause -> {
                         onSetPaused(keyEvent.key == Key.MediaPause)
                         bumpHud()
