@@ -25,6 +25,7 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -60,6 +61,7 @@ import com.glassplayer.tv.hub.data.matchMediaItemsInCloud
 import com.glassplayer.tv.hub.voice.ActiveMovieContext
 import com.glassplayer.tv.hub.voice.LocalVoiceCommandParser
 import com.glassplayer.tv.hub.voice.VoiceSessionState
+import com.glassplayer.tv.hub.voice.VoiceAttempt
 import com.glassplayer.tv.hub.voice.VoicePath
 import com.glassplayer.tv.hub.voice.VoiceStep
 import com.glassplayer.tv.hub.voice.planVoiceStart
@@ -234,17 +236,19 @@ fun GlassHubNavHost(
     ResetSearchScrollOnNewQuery(viewModel, searchGridState)
 
     var pendingVoiceContext by remember { mutableStateOf<Pair<ActiveMovieContext?, List<MediaChapter>>?>(null) }
+    var pendingVoiceToken by rememberSaveable { mutableLongStateOf(0L) } // the listen Google's screen serves
 
     val speechFallbackLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.StartActivityForResult()
     ) { result ->
         val pending = pendingVoiceContext
         pendingVoiceContext = null
+        val token = pendingVoiceToken
+        pendingVoiceToken = 0L
         val transcript = result.data?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)
             ?.firstOrNull()?.trim().orEmpty()
         val heard = result.resultCode == Activity.RESULT_OK && transcript.isNotBlank()
-        viewModel.finishSystemSpeech(result.resultCode, heard)
-        if (heard) {
+        if (viewModel.finishSystemSpeech(token, result.resultCode, heard)) {
             routeSpokenTranscript(
                 viewModel = viewModel,
                 transcript = transcript,
@@ -256,7 +260,8 @@ fun GlassHubNavHost(
 
     fun launchSystemSpeechRecognizer(
         activeMovie: ActiveMovieContext? = null,
-        chapters: List<MediaChapter> = emptyList()
+        chapters: List<MediaChapter> = emptyList(),
+        requested: VoiceAttempt? = null
     ) {
         pendingVoiceContext = activeMovie to chapters
         val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
@@ -266,10 +271,12 @@ fun GlassHubNavHost(
             putExtra(RecognizerIntent.EXTRA_CALLING_PACKAGE, context.packageName)
         }
         viewModel.showListeningCue()
-        viewModel.beginVoiceAttempt(VoicePath.SYSTEM_ACTIVITY)
+        val attempt = requested ?: viewModel.beginVoiceAttempt(VoicePath.SYSTEM_ACTIVITY)
+        attempt.screenShown = true
+        pendingVoiceToken = attempt.id
         runCatching { speechFallbackLauncher.launch(intent) }.onFailure {
             pendingVoiceContext = null
-            viewModel.endVoiceAttempt("unavailable")
+            viewModel.voiceAttempts.finish(attempt, "unavailable")
             viewModel.dismissVoice()
             viewModel.showToast(context.getString(com.glassplayer.tv.R.string.home_toast_voice_unavailable))
         }
@@ -541,8 +548,8 @@ fun GlassHubNavHost(
         // Isolated leaf host for VoiceOverlay, voiceAmplitude (60Hz), voiceState, and speech fallback
         VoiceOverlayHost(
             viewModel = viewModel,
-            onLaunchSystemSpeech = {
-                launchSystemSpeechRecognizer()
+            onLaunchSystemSpeech = { requested ->
+                launchSystemSpeechRecognizer(requested = requested)
             }
         )
 
@@ -998,7 +1005,7 @@ private fun PlayerRouteHost(
 @Composable
 private fun VoiceOverlayHost(
     viewModel: HubViewModel,
-    onLaunchSystemSpeech: () -> Unit
+    onLaunchSystemSpeech: (VoiceAttempt) -> Unit
 ) {
     val voiceState by viewModel.voiceState.collectAsState()
     val voiceAmplitude by viewModel.voiceAmplitude.collectAsState()
@@ -1006,9 +1013,9 @@ private fun VoiceOverlayHost(
     val latestOnLaunchSystemSpeech by rememberUpdatedState(onLaunchSystemSpeech)
 
     LaunchedEffect(speechFallbackNonce) {
-        if (speechFallbackNonce > 0) {
-            latestOnLaunchSystemSpeech()
-        }
+        // Nothing to open once that attempt is over, or when its screen is already up
+        viewModel.voiceAttempts.attempt(speechFallbackNonce)?.takeIf { !it.screenShown }
+            ?.let(latestOnLaunchSystemSpeech)
     }
 
     // Registered only while voice is up: the last-registered Back callback wins, so one registered at app start

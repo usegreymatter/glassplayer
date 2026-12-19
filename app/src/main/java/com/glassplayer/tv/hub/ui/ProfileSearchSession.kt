@@ -7,7 +7,8 @@ import kotlinx.coroutines.flow.update
 /**
  * The Search screen and every request that can still write to it (typed, chip, browse, next page, voice).
  * Invariant: all of it belongs to the profile that asked. A request captures who asked when it starts, and a
- * viewer change cancels every request and empties the screen ([endForViewerChange]).
+ * viewer change cancels every request and empties the screen ([endForViewerChange]). A voice listen is
+ * owned by VoiceAttemptOwner, which the same viewer change ends.
  */
 internal class ProfileSearchSession(
     private val state: MutableStateFlow<HubSearchUiState>,
@@ -15,7 +16,6 @@ internal class ProfileSearchSession(
 ) {
     var searchJob: Job? = null
     var searchMoreJob: Job? = null
-    var voiceCaptureJob: Job? = null
     var voiceTranscriptJob: Job? = null
     var pagination: SearchPaginationSource? = null
 
@@ -30,7 +30,6 @@ internal class ProfileSearchSession(
 
     /** The viewer changed: nothing asked or shown so far carries over, the tab included. */
     fun endForViewerChange() {
-        voiceCaptureJob?.cancel()
         voiceTranscriptJob?.cancel()
         clear()
         state.value = HubSearchUiState()

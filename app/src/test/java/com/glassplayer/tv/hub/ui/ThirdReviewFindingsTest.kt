@@ -350,7 +350,8 @@ class ThirdReviewFindingsTest {
         assertTrue(nextEpisode.contains("cancelPendingVoiceLookups()"))
         assertTrue(source("HubViewModel.kt").contains("if (previous != null) cancelPendingVoiceLookups()"))
         val voice = source("HubViewModelVoiceAndAi.kt")
-        assertTrue(voice.contains("listOf(searchJob, voiceCaptureJob, voiceTranscriptJob)"))
+        assertTrue(voice.contains("listOf(searchJob, voiceTranscriptJob)"))
+        assertTrue(voice.contains("voiceAttempts.end(\"cancelled\")"))
         assertTrue(voice.contains("voiceTranscriptJob = scope.launch {"))
         assertEquals(2, Regex("""playbackReplaced\(boundTo, onScreenSession\(\)\)""").findAll(voice).count())
     }

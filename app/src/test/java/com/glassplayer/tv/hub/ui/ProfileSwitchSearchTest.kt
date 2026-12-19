@@ -29,7 +29,6 @@ class ProfileSwitchSearchTest {
         slot("typed") { searchJob = it },
         slot("chip") { searchJob = it },
         slot("voice title search") { searchJob = it },
-        slot("voice capture") { voiceCaptureJob = it },
         slot("voice transcript") { voiceTranscriptJob = it },
         slot("next page") { searchMoreJob = it }
     )
@@ -92,12 +91,15 @@ class ProfileSwitchSearchTest {
     @Test
     fun theViewModelRunsItsSearchesThroughTheSession() {
         val viewModel = source("HubViewModel.kt")
-        listOf("searchJob", "searchMoreJob", "voiceCaptureJob", "voiceTranscriptJob").forEach {
+        listOf("searchJob", "searchMoreJob", "voiceTranscriptJob").forEach {
             assertTrue(it, viewModel.contains("var $it: Job? by searchSession::$it"))
         }
         val cancel = viewModel.substringAfter("fun cancelProfileScopedJobs() {").substringBefore("\n    }\n")
         assertTrue(cancel.contains("searchSession.endForViewerChange()"))
         assertTrue(cancel.contains("dismissVoiceImpl()"))
+        val dismiss = source("HubViewModelVoiceAndAi.kt")
+            .substringAfter("fun HubViewModel.dismissVoiceImpl(").substringBefore("\n}\n")
+        assertTrue(dismiss.contains("voiceAttempts.end(")) // the listen itself, mic included
         listOf("fun switchProfile(", "fun deleteProfile(").forEach {
             val body = viewModel.substringAfter(it).substringBefore("\n    }\n")
             assertTrue(it, body.contains("cancelProfileScopedJobs()"))

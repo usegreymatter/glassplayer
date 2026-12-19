@@ -551,7 +551,6 @@ fun HubViewModel.startVoiceCapture(
     if (resolvedSrt != null) activePlayerSrtPath = resolvedSrt
 
     supersedeSearchRequest()
-    voiceCaptureJob?.cancel()
     voiceTranscriptJob?.cancel()
     openAiSttFailed = false
 
@@ -562,18 +561,20 @@ fun HubViewModel.startVoiceCapture(
 
     showListeningCue()
     val attempt = beginVoiceAttempt(VoicePath.OPENAI_CAPTURE)
+    voiceAttempts.open(attempt) { CaptureMic(voiceAudioCapture) }
 
-    voiceCaptureJob = scope.launch {
+    scope.launch(attempt.job) {
         val captureResult = voiceAudioCapture.capture { rms ->
             val normalized = ((rms / 4500.0).toFloat()).coerceIn(0.08f, 1f)
-            _voiceAmplitude.value = normalized
+            if (attempt.job.isActive) _voiceAmplitude.value = normalized
         }
+        if (!voiceAttempts.owns(attempt)) return@launch
         _voiceAmplitude.value = 0f
 
         when (captureResult) {
             is VoiceAudioCapture.CaptureResult.AudioWav -> {
                 attempt.speech = true
-                endVoiceAttempt()
+                voiceAttempts.heard(attempt)
                 FlightRecorder.system(
                     "voice_stt_openai",
                     "wavBytes=${captureResult.wavBytes.size} durMs=${captureResult.durationMs} peakRms=${captureResult.peakRms.toInt()}"
@@ -582,6 +583,7 @@ fun HubViewModel.startVoiceCapture(
                 val outcome = transcribeWithKey(sttKey, openAiKeyRejection) { key ->
                     openAiClient.transcribeAudio(captureResult.wavBytes, apiKey = key)
                 }
+                if (!voiceAttempts.owns(attempt)) return@launch
                 val transcript = when (outcome) {
                     is SttOutcome.Transcript -> outcome.text
                     is SttOutcome.UseSystemRecognizer -> {
@@ -595,19 +597,21 @@ fun HubViewModel.startVoiceCapture(
                         FlightRecorder.error(FlightRecorder.Category.NETWORK, "voice_stt_openai_failed", "", outcome.cause)
                         showToast(errorText(outcome.cause, R.string.home_toast_transcribe_failed))
                         voiceController.reset()
+                        voiceAttempts.finish(attempt)
                         return@launch
                     }
                 }
                 dispatchVoiceTranscript(transcript, resolvedMovie, openAiUsable = true)
+                voiceAttempts.finish(attempt)
             }
             is VoiceAudioCapture.CaptureResult.FallbackToSpeechRecognizer -> {
                 FlightRecorder.system("voice_stt_fallback", captureResult.reason, FlightRecorder.Level.WARN)
-                endVoiceAttempt("capture_unavailable")
-                launchHeadlessSpeechFallback()
+                if (voiceAttempts.finish(attempt, "capture_unavailable")) launchHeadlessSpeechFallback()
             }
             is VoiceAudioCapture.CaptureResult.Failed -> {
-                endVoiceAttempt("no_speech")
-                showVoiceFailure(VoiceFailureUi.NO_SPEECH, SpeechRecognizer.ERROR_SPEECH_TIMEOUT)
+                if (voiceAttempts.finish(attempt, "no_speech")) {
+                    showVoiceFailure(VoiceFailureUi.NO_SPEECH, SpeechRecognizer.ERROR_SPEECH_TIMEOUT)
+                }
             }
         }
     }
@@ -638,7 +642,7 @@ internal fun supersede(job: Job?): Job? {
 
 internal fun HubViewModel.stopVoiceCaptureImpl() {
     voiceAudioCapture.stop()
-    stopAppRecognizer()
+    voiceAttempts.finishListening()
 }
 
 fun HubViewModel.handleFallbackSpeechTranscript(
@@ -883,23 +887,21 @@ private fun HubViewModel.executeVoicePlayTitle(query: String) {
     }
 }
 
-internal fun HubViewModel.dismissVoiceImpl() {
-    cancelVoiceAttempt()
+/** [backgrounded]: we were paused, which Google's recognizer screen does just by opening. */
+internal fun HubViewModel.dismissVoiceImpl(backgrounded: Boolean = false) {
+    if (backgrounded) voiceAttempts.endForBackground("cancelled") else voiceAttempts.end("cancelled")
     openAiSttFailed = false
     voiceAudioCapture.stop()
-    voiceCaptureJob?.cancel()
     voiceTranscriptJob?.cancel()
-    scope.launch(Dispatchers.Main.immediate) { destroyAndroidSpeechRecognizer() }
     _voiceAmplitude.value = 0f
     voiceController.reset()
 }
 
 /** Drops every voice request still being heard or looked up; answer cards already shown stay. */
 internal fun HubViewModel.cancelPendingVoiceLookups() {
-    cancelVoiceWork(listOf(searchJob, voiceCaptureJob, voiceTranscriptJob), voiceController.state.value) {
+    voiceAttempts.end("cancelled") // its job and mic; a system screen result still to come is dropped
+    cancelVoiceWork(listOf(searchJob, voiceTranscriptJob), voiceController.state.value) {
         voiceAudioCapture.stop()
-        cancelVoiceAttempt()
-        scope.launch(Dispatchers.Main.immediate) { destroyAndroidSpeechRecognizer() }
         _voiceAmplitude.value = 0f
         voiceController.reset()
     }

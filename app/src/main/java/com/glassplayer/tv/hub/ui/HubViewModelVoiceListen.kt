@@ -4,6 +4,7 @@ import android.Manifest
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Bundle
+import android.os.Looper
 import android.os.SystemClock
 import android.speech.RecognitionListener
 import android.speech.RecognizerIntent
@@ -12,45 +13,39 @@ import androidx.core.content.ContextCompat
 import com.glassplayer.tv.R
 import com.glassplayer.tv.hub.data.FlightRecorder
 import com.glassplayer.tv.hub.voice.VOICE_RELISTEN_DELAY_MS
+import com.glassplayer.tv.hub.voice.VoiceAttempt
+import com.glassplayer.tv.hub.voice.VoiceAttemptOwner
+import com.glassplayer.tv.hub.voice.VoiceAudioCapture
 import com.glassplayer.tv.hub.voice.VoiceFailureUi
+import com.glassplayer.tv.hub.voice.VoiceMic
 import com.glassplayer.tv.hub.voice.VoicePath
 import com.glassplayer.tv.hub.voice.recognizerFailureUi
 import com.glassplayer.tv.hub.voice.shouldRelisten
 import com.glassplayer.tv.hub.voice.systemSpeechFailureUi
 import com.glassplayer.tv.hub.voice.voiceAttemptLine
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
-/** One listen, from the trigger to its outcome; logged exactly once. */
-internal class VoiceAttempt(val path: VoicePath) {
-    private val startMs = SystemClock.elapsedRealtime()
-    var micOpenedMs: Long? = null
-    var speech: Boolean? = if (path == VoicePath.SYSTEM_ACTIVITY) null else false
-    var stopRequested = false
-
-    fun openForMs(): Long = SystemClock.elapsedRealtime() - (micOpenedMs ?: startMs)
-}
-
-internal fun HubViewModel.beginVoiceAttempt(path: VoicePath): VoiceAttempt {
-    endVoiceAttempt("superseded")
-    return VoiceAttempt(path).also { voiceAttempt = it }
-}
-
-internal fun HubViewModel.endVoiceAttempt(error: String? = null) {
-    val attempt = voiceAttempt ?: return
-    voiceAttempt = null
+/** The view model's [VoiceAttemptOwner]; each attempt is logged exactly once. */
+internal fun HubViewModel.newVoiceAttemptOwner(): VoiceAttemptOwner = VoiceAttemptOwner(
+    profileGeneration = { profileGeneration.get() },
+    clock = SystemClock::elapsedRealtime,
+    parent = scope.coroutineContext[Job]
+) { attempt, openForMs, error ->
     FlightRecorder.system(
         "voice_attempt",
-        voiceAttemptLine(attempt.path, attempt.openForMs(), attempt.speech, error),
+        voiceAttemptLine(attempt.path, openForMs, attempt.speech, error),
         if (error == null) FlightRecorder.Level.INFO else FlightRecorder.Level.WARN
     )
 }
 
-/** The system recognizer screen covers the app, so its attempt ends with its result, not on dismissal. */
-internal fun HubViewModel.cancelVoiceAttempt() {
-    if (voiceAttempt?.path != VoicePath.SYSTEM_ACTIVITY) endVoiceAttempt("cancelled")
+/** A new listen replaces the old one and whatever is still being done with its words. */
+internal fun HubViewModel.beginVoiceAttempt(path: VoicePath): VoiceAttempt {
+    voiceTranscriptJob?.cancel()
+    return voiceAttempts.begin(path)
 }
 
 internal fun HubViewModel.showListeningCue() {
@@ -70,43 +65,73 @@ internal fun HubViewModel.showVoiceFailure(ui: VoiceFailureUi, code: Int) {
     )
 }
 
-/** Google's recognizer screen came back; [heard] means it returned words. */
-internal fun HubViewModel.finishSystemSpeech(resultCode: Int, heard: Boolean) {
+/**
+ * Google's recognizer screen came back for the listen [token]; [heard] means it returned words.
+ * True only when those words are still wanted. A result for a listen that is over changes nothing.
+ */
+internal fun HubViewModel.finishSystemSpeech(token: Long, resultCode: Int, heard: Boolean): Boolean {
+    val attempt = voiceAttempts.attempt(token) ?: return false
     if (heard) {
-        voiceAttempt?.speech = true
-        endVoiceAttempt()
-    } else {
-        endVoiceAttempt("result_$resultCode")
+        attempt.speech = true
+        return voiceAttempts.finish(attempt)
+    }
+    if (voiceAttempts.finish(attempt, "result_$resultCode")) {
         showVoiceFailure(systemSpeechFailureUi(resultCode), resultCode)
     }
+    return false
+}
+
+/** Asks the UI to open Google's screen for a new attempt; it will not once that attempt is over. */
+private fun HubViewModel.requestSystemSpeechScreen() {
+    _speechFallbackNonce.value = beginVoiceAttempt(VoicePath.SYSTEM_ACTIVITY).id
 }
 
 /** Listens with the Android recognizer behind our own overlay; hands over to Google's screen if it cannot. */
 internal fun HubViewModel.launchHeadlessSpeechFallback() {
-    voiceCaptureJob = scope.launch(Dispatchers.Main.immediate) {
-        destroyAndroidSpeechRecognizer()
-        val micGranted = ContextCompat.checkSelfPermission(appContext, Manifest.permission.RECORD_AUDIO) ==
-            PackageManager.PERMISSION_GRANTED
-        if (!micGranted || !SpeechRecognizer.isRecognitionAvailable(appContext)) {
-            _speechFallbackNonce.update { it + 1 }
-            return@launch
-        }
-        showListeningCue()
-        listenOnce(beginVoiceAttempt(VoicePath.APP_RECOGNIZER))
+    val micGranted = ContextCompat.checkSelfPermission(appContext, Manifest.permission.RECORD_AUDIO) ==
+        PackageManager.PERMISSION_GRANTED
+    if (!micGranted || !SpeechRecognizer.isRecognitionAvailable(appContext)) {
+        requestSystemSpeechScreen()
+        return
+    }
+    showListeningCue()
+    val attempt = beginVoiceAttempt(VoicePath.APP_RECOGNIZER)
+    scope.launch(attempt.job + Dispatchers.Main.immediate) { listenOnce(attempt) }
+}
+
+private class RecognizerMic(val recognizer: SpeechRecognizer, private val scope: CoroutineScope) : VoiceMic {
+    override fun finishListening() = onMain { runCatching { recognizer.stopListening() } }
+
+    override fun release() = onMain {
+        runCatching { recognizer.cancel() }
+        runCatching { recognizer.destroy() }
+    }
+
+    /** Inline on the main thread: a nested Main.immediate launch is queued, and the mic must be free on return. */
+    private fun onMain(block: () -> Unit) {
+        if (Looper.myLooper() == Looper.getMainLooper()) block() else scope.launch(Dispatchers.Main) { block() }
     }
 }
 
+/** The OpenAI path records by itself; this is its hold on the microphone. */
+internal class CaptureMic(private val capture: VoiceAudioCapture) : VoiceMic {
+    override fun finishListening() = capture.stop()
+    override fun release() = capture.stop()
+}
+
 private fun HubViewModel.listenOnce(attempt: VoiceAttempt) {
-    destroyAndroidSpeechRecognizer()
-    val recognizer = runCatching { SpeechRecognizer.createSpeechRecognizer(appContext) }.getOrNull()
-    if (recognizer == null) {
-        handOverToSystemSpeech("unavailable")
+    if (!voiceAttempts.owns(attempt)) return
+    val mic = voiceAttempts.open(attempt) {
+        runCatching { SpeechRecognizer.createSpeechRecognizer(appContext) }.getOrNull()
+            ?.let { RecognizerMic(it, scope) }
+    }
+    if (mic == null) {
+        handOverToSystemSpeech(attempt, "unavailable")
         return
     }
-    androidSpeechRecognizer = recognizer
     val viewModel = this
-    recognizer.setRecognitionListener(object : RecognitionListener {
-        private fun stale() = androidSpeechRecognizer !== recognizer || voiceAttempt !== attempt
+    mic.recognizer.setRecognitionListener(object : RecognitionListener {
+        private fun stale() = !voiceAttempts.owns(attempt, mic)
 
         override fun onReadyForSpeech(params: Bundle?) {
             if (stale()) return
@@ -127,21 +152,20 @@ private fun HubViewModel.listenOnce(attempt: VoiceAttempt) {
         }
         override fun onError(error: Int) {
             if (stale()) return
-            destroyAndroidSpeechRecognizer()
-            if (shouldRelisten(error, attempt.openForMs(), attempt.speech == true, attempt.stopRequested)) {
-                voiceCaptureJob = scope.launch(Dispatchers.Main.immediate) {
-                    delay(VOICE_RELISTEN_DELAY_MS)
-                    if (!attempt.stopRequested) {
-                        listenOnce(attempt)
-                    } else {
-                        endVoiceAttempt("$error")
-                        showVoiceFailure(VoiceFailureUi.NO_SPEECH, error)
+            val openForMs = attempt.openForMs(SystemClock.elapsedRealtime())
+            if (shouldRelisten(error, openForMs, attempt.speech == true, attempt.stopRequested)) {
+                voiceAttempts.relisten(
+                    scope,
+                    attempt,
+                    pause = { delay(VOICE_RELISTEN_DELAY_MS) },
+                    reopen = { listenOnce(attempt) },
+                    stopped = {
+                        if (voiceAttempts.finish(attempt, "$error")) showVoiceFailure(VoiceFailureUi.NO_SPEECH, error)
                     }
-                }
+                )
                 return
             }
-            endVoiceAttempt("$error")
-            showVoiceFailure(recognizerFailureUi(error), error)
+            if (voiceAttempts.finish(attempt, "$error")) showVoiceFailure(recognizerFailureUi(error), error)
         }
         override fun onResults(results: Bundle?) {
             if (stale()) return
@@ -150,15 +174,13 @@ private fun HubViewModel.listenOnce(attempt: VoiceAttempt) {
                 ?.firstOrNull()
                 ?.trim()
                 .orEmpty()
-            destroyAndroidSpeechRecognizer()
             _voiceAmplitude.value = 0f
             if (transcript.isNotBlank()) {
                 attempt.speech = true
-                endVoiceAttempt()
+                if (!voiceAttempts.finish(attempt)) return
                 // Same routing as the system screen: without OpenAI a bare title is searched, not dropped
                 routeSpokenTranscript(viewModel, transcript, activeMovie = null, chapters = emptyList())
-            } else {
-                endVoiceAttempt("empty_result")
+            } else if (voiceAttempts.finish(attempt, "empty_result")) {
                 showVoiceFailure(VoiceFailureUi.NO_SPEECH, SpeechRecognizer.ERROR_NO_MATCH)
             }
         }
@@ -174,28 +196,10 @@ private fun HubViewModel.listenOnce(attempt: VoiceAttempt) {
         putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS, 2_200L)
         putExtra(RecognizerIntent.EXTRA_CALLING_PACKAGE, appContext.packageName)
     }
-    runCatching { recognizer.startListening(intent) }.onFailure { handOverToSystemSpeech("start_failed") }
+    runCatching { mic.recognizer.startListening(intent) }
+        .onFailure { handOverToSystemSpeech(attempt, "start_failed") }
 }
 
-private fun HubViewModel.handOverToSystemSpeech(reason: String) {
-    destroyAndroidSpeechRecognizer()
-    endVoiceAttempt(reason)
-    _speechFallbackNonce.update { it + 1 }
-}
-
-/** "Done" pressed: let the recognizer deliver what it has, and do not reopen it. */
-internal fun HubViewModel.stopAppRecognizer() {
-    scope.launch(Dispatchers.Main.immediate) {
-        voiceAttempt?.stopRequested = true
-        runCatching { androidSpeechRecognizer?.stopListening() }
-    }
-}
-
-internal fun HubViewModel.destroyAndroidSpeechRecognizer() {
-    val current = androidSpeechRecognizer
-    androidSpeechRecognizer = null
-    if (current != null) {
-        runCatching { current.cancel() }
-        runCatching { current.destroy() }
-    }
+private fun HubViewModel.handOverToSystemSpeech(attempt: VoiceAttempt, reason: String) {
+    if (voiceAttempts.finish(attempt, reason)) requestSystemSpeechScreen()
 }

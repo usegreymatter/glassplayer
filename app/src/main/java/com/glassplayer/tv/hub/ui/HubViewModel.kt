@@ -1,7 +1,6 @@
 package com.glassplayer.tv.hub.ui
 
 import android.content.Context
-import android.speech.SpeechRecognizer
 import com.glassplayer.tv.EngineHandoff
 import com.glassplayer.tv.LivePlayerBridge
 import com.glassplayer.tv.MediaChapter
@@ -237,8 +236,7 @@ class HubViewModel(context: Context) {
         cacheDir = File(appContext.cacheDir, "scene_transcripts"), labels = sceneTimeLabels(appContext)
     )
     internal val voiceAudioCapture = VoiceAudioCapture()
-    internal var androidSpeechRecognizer: SpeechRecognizer? = null
-    internal var voiceAttempt: VoiceAttempt? = null // HubViewModelVoiceListen.kt
+    internal val voiceAttempts = newVoiceAttemptOwner() // the only holder of the mic: HubViewModelVoiceListen.kt
 
     internal var lanConfigServer: LanConfigServer? = null
     /** On-TV approval gate for LAN key export; survives LAN server restarts. */
@@ -368,7 +366,6 @@ class HubViewModel(context: Context) {
     internal var searchJob: Job? by searchSession::searchJob
     private var searchMoreJob: Job? by searchSession::searchMoreJob
     private var searchPaginationSource: SearchPaginationSource? by searchSession::pagination
-    internal var voiceCaptureJob: Job? by searchSession::voiceCaptureJob
     internal var voiceTranscriptJob: Job? by searchSession::voiceTranscriptJob
 
     internal val _detailState = MutableStateFlow(HubDetailUiState())
@@ -402,8 +399,8 @@ class HubViewModel(context: Context) {
     internal val _voiceAmplitude = MutableStateFlow(0f)
     val voiceAmplitude: StateFlow<Float> = _voiceAmplitude.asStateFlow()
 
-    internal val _speechFallbackNonce = MutableStateFlow(0)
-    val speechFallbackNonce: StateFlow<Int> = _speechFallbackNonce.asStateFlow()
+    internal val _speechFallbackNonce = MutableStateFlow(0L) // the attempt waiting for Google's screen
+    val speechFallbackNonce: StateFlow<Long> = _speechFallbackNonce.asStateFlow()
 
     private val _toastMessage = MutableStateFlow<String?>(null)
     val toastMessage: StateFlow<String?> = _toastMessage.asStateFlow()
@@ -2705,7 +2702,7 @@ class HubViewModel(context: Context) {
 
     fun onAppBackground() {
         homeSelfHeal.onBackground()
-        dismissVoice()
+        dismissVoiceImpl(backgrounded = true)
         stopLanConfigServer()
     }
 
@@ -2748,7 +2745,7 @@ class HubViewModel(context: Context) {
         resolveJob?.cancel()
         networkRecovery.cancel()
         stopLanConfigServer()
-        destroyAndroidSpeechRecognizer()
+        voiceAttempts.end("closed")
         watchPartyClient.stop()
         voiceAudioCapture.stop()
         scope.cancel()
