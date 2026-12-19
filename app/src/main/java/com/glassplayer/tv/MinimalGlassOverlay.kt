@@ -1097,12 +1097,13 @@ fun MinimalGlassOverlay(
         }
     }
 
+    val sheetOpenerGuard = remember { SheetOpenerKeyGuard() }
     Box(
         modifier = Modifier
             .fillMaxSize()
             .focusRequester(focusRequester).reach("surface").focusable()
             .onPreviewKeyEvent { keyEvent ->
-                if (voiceOverlayVisible) return@onPreviewKeyEvent false
+                if (sheetOpenerGuard.swallows(keyEvent.nativeKeyEvent.keyCode, keyEvent.type == KeyEventType.KeyDown, keyEvent.nativeKeyEvent.repeatCount, activeSheet != ActiveSheet.NONE, activeSheet)) return@onPreviewKeyEvent true; if (voiceOverlayVisible) return@onPreviewKeyEvent false
                 if (SourcesSheetKeyPolicy.passesToSheet(activeSheet == ActiveSheet.SOURCES, keyEvent.nativeKeyEvent.keyCode)) { lastInputAt = SystemClock.elapsedRealtime(); return@onPreviewKeyEvent false }
 
                 // Commit progressive hold-to-scrub & handle quick-tap fast-forward on ACTION_UP

@@ -30,6 +30,12 @@ internal class AndroidDisplayModeHost(
 ) : DisplayModeHost {
     private val dm = context.applicationContext.getSystemService(Context.DISPLAY_SERVICE) as? DisplayManager
     private val handler = Handler(Looper.getMainLooper())
+    private val restoreTarget = RestoreTarget(surfaceProvider) { it.isValid }
+
+    /** The surface being left, see [RestoreTarget]. */
+    var restoreSurface: Surface?
+        get() = restoreTarget.captured
+        set(value) { restoreTarget.captured = value }
 
     private fun display(): Display? = dm?.getDisplay(Display.DEFAULT_DISPLAY)
 
@@ -43,6 +49,7 @@ internal class AndroidDisplayModeHost(
     }
 
     override fun requestAlwaysSwitch(fps: Float) {
+        restoreSurface = null // a new vote: no earlier exit's surface is owed anything
         val surface = surfaceProvider()?.takeIf { it.isValid } ?: return
         runCatching {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
@@ -54,7 +61,7 @@ internal class AndroidDisplayModeHost(
     }
 
     override fun restoreDefault() {
-        val surface = surfaceProvider()?.takeIf { it.isValid } ?: return
+        val surface = restoreTarget.take() ?: return
         runCatching {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
                 surface.setFrameRate(0f, Surface.FRAME_RATE_COMPATIBILITY_DEFAULT, Surface.CHANGE_FRAME_RATE_ALWAYS)
@@ -95,20 +102,21 @@ internal class FrameRateMatcher(
     private val context: Context,
     private val prefs: PlayerPrefs,
     surfaceProvider: () -> Surface?,
-    private val onHold: (Boolean) -> Unit,
+    onHold: (Boolean) -> Unit,
     /** Media3 renders PQ for real; Mpv tone-maps to SDR so its switches prove nothing about PQ HDMI renegotiation. */
     private val canLearnHdrProof: Boolean = true
 ) : DisplayMatchHolder {
     private val surfaceOf = surfaceProvider
     private var lastApply: (() -> Unit)? = null
     private var playbackStopped = false
+    private val host = AndroidDisplayModeHost(context, surfaceProvider)
     private val switcher = DisplayModeSwitcher(
-        AndroidDisplayModeHost(context, surfaceProvider),
+        host,
         SwitchClock { SystemClock.elapsedRealtime() },
         HandlerSwitchScheduler(),
         prefs.displaySwitchTimes
     )
-    private var token = 0
+    private val session = DisplayMatchSession(switcher, onHold)
     private val displayKey get() = currentDisplayKey(context)
     private val proof = HdrSwitchProofTracker(
         SwitchClock { SystemClock.elapsedRealtime() },
@@ -141,18 +149,20 @@ internal class FrameRateMatcher(
         val provable = canLearnHdrProof && override == TitleFrameRateOverride.ON && policy == FrameRatePolicy.ALWAYS &&
             evidence == ContentHdrEvidence.PQ_NO_HDR10PLUS_EVIDENCE_POSSIBLE
         if (!provable) proof.cancel()
-        // A later evaluation that is no longer ALWAYS must not leave an earlier switch's hold up.
-        if (policy != FrameRatePolicy.ALWAYS) {
-            token++
-            onHold(false)
-        }
+        // A later evaluation that is no longer ALWAYS must not leave an earlier switch's hold up. Only a new
+        // seamless vote replaces an owed restore; OFF and the stopped paths still need it issued.
+        val revotes = policy == FrameRatePolicy.SEAMLESS_ONLY && !playbackStopped && !UiDisplayMode.hostStopped
+        if (policy != FrameRatePolicy.ALWAYS) session.abandon(keepDeferredRestore = !revotes)
         lastApply = { apply(rawFps, evidence, durationMs, hdrTag, override) }
         if (playbackStopped) return decision // end/error screen keeps the UI mode
         UiDisplayMode.contentStarted(this)
         if (UiDisplayMode.hostStopped) return decision
         when (policy) {
             FrameRatePolicy.OFF -> Unit
-            FrameRatePolicy.SEAMLESS_ONLY -> applySurfaceFrameRate(surface, fps)
+            FrameRatePolicy.SEAMLESS_ONLY -> {
+                host.restoreSurface = null
+                applySurfaceFrameRate(surface, fps)
+            }
             FrameRatePolicy.ALWAYS -> {
                 // The mode to run is the nearest display rate (24.000 for 23.976 content when no 23.976 mode exists).
                 val target = FrameRatePolicyRules.requestRateFor(fps, tv.refreshRatesHz) ?: fps
@@ -160,45 +170,37 @@ internal class FrameRateMatcher(
                 if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) {
                     applySurfaceFrameRate(surface, target)
                 } else {
-                    val mine = ++token
                     val switchedKey = displayKey
-                    switcher.switchTo(
-                        target,
-                        onWait = { if (mine == token) onHold(true) },
-                        onDone = { outcome ->
-                            Log.i(TAG, "frame-rate switch fps=$fps target=$target -> $outcome")
-                            if (mine == token) {
-                                onHold(false)
-                                if (provable) proof.onOutcome(outcome, true, override, switchedKey)
-                            }
-                        }
-                    )
+                    session.switchOut(target) { outcome ->
+                        Log.i(TAG, "frame-rate switch fps=$fps target=$target -> $outcome")
+                        if (provable) proof.onOutcome(outcome, true, override, switchedKey)
+                    }
                 }
             }
         }
         return decision
     }
 
-    /** Abandon any wait and restore the display's own mode. */
+    /** Drop the hold and restore the display's own mode (after a pending switch settles). */
     private fun restore(): Boolean {
-        token++
         proof.cancel()
-        val restored = switcher.restore()
-        onHold(false)
-        return restored
+        return session.exit()
     }
 
     /** Single exit path for both engines (release / surface loss): see [UiDisplayModeController.exit]. */
     fun restoreAndReset(surface: Surface?) {
         lastApply = null
-        UiDisplayMode.exit(this, ::restore) { resetSurfaceFrameRate(surface) }
+        if (surface != null) host.restoreSurface = surface // a deferred restore outlives the attachment
+        var restored = false
+        UiDisplayMode.exit(this, { restore().also { restored = it } }, { resetSurfaceFrameRate(surface) }, session::afterSettled)
+        if (!restored) host.restoreSurface = null // nothing is owed: never retain a destroyed Surface
     }
 
     /** End of stream or fatal error counts as leaving playback; replay/recovery re-applies the match. */
     fun setPlaybackStopped(stopped: Boolean) {
         if (stopped == playbackStopped) return
         playbackStopped = stopped
-        if (stopped) UiDisplayMode.exit(this, ::restore) { resetSurfaceFrameRate(surfaceOf()) }
+        if (stopped) UiDisplayMode.exit(this, ::restore, { resetSurfaceFrameRate(surfaceOf()) }, session::afterSettled)
         else lastApply?.invoke()
     }
 

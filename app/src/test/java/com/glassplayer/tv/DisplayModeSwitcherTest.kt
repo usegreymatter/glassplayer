@@ -4,6 +4,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.io.File
 
 class DisplayModeSwitcherTest {
 
@@ -27,10 +28,11 @@ class DisplayModeSwitcherTest {
         override val displayKey = "0_FakeTV"
         var requested = mutableListOf<Float>()
         var restores = 0
+        var vote = 0f
         var listener: (() -> Unit)? = null
         override fun currentRateMatches(fps: Float) = matches
-        override fun requestAlwaysSwitch(fps: Float) { requested += fps }
-        override fun restoreDefault() { restores++ }
+        override fun requestAlwaysSwitch(fps: Float) { requested += fps; vote = fps }
+        override fun restoreDefault() { restores++; vote = 0f }
         override fun listenForDisplayChange(onChanged: () -> Unit): () -> Unit { listener = onChanged; return { listener = null } }
         fun fireChange() { listener?.invoke() }
     }
@@ -125,10 +127,12 @@ class DisplayModeSwitcherTest {
     }
 
     @Test
-    fun restoreReportsWhetherItIssuedAnExplicitVote() {
+    fun restoreReportsWhetherAVoteIsIssuedOrCovered() {
         assertEquals(false, sw.restore())
         start()
         assertEquals(true, sw.restore())
+        assertEquals(true, sw.restore()) // still pending: still covered
+        sched.advance(3_000)
         assertEquals(false, sw.restore())
     }
 
@@ -142,20 +146,133 @@ class DisplayModeSwitcherTest {
     }
 
     @Test
-    fun restoreCancelsWaitAndResetsFrameRate() {
+    fun restoreDuringSwitchWaitsForTheDisplayChange() {
+        start()
+        assertEquals(true, sw.restore())
+        assertEquals(true, sw.restore())
+        assertEquals(listOf<SwitchOutcome>(SwitchOutcome.Skipped), outcomes)
+        assertEquals(0, host.restores)
+        clock.now = 1_200; host.matches = true; host.fireChange()
+        assertEquals(1, host.restores)
+        assertEquals(1, outcomes.size)
+        assertEquals(1_200L, store.m["0_FakeTV"]) // the measurement is still kept
+        assertEquals(0, sched.pending())
+        assertNull(host.listener)
+        assertEquals(false, sw.restore())
+        assertEquals(1, host.restores)
+    }
+
+    @Test
+    fun restoreDuringSwitchFallsBackToTheTimeout() {
         start()
         sw.restore()
-        assertEquals(listOf<SwitchOutcome>(SwitchOutcome.Skipped), outcomes)
-        assertEquals(1, host.restores)
-        assertEquals(0, sched.pending())
-        sw.restore() // idempotent
-        assertEquals(1, host.restores)
+        sched.advance(2_999); assertEquals(0, host.restores)
+        sched.advance(1); assertEquals(1, host.restores)
+        sched.advance(5_000); assertEquals(1, host.restores)
+        assertEquals(1, outcomes.size)
+    }
+
+    @Test
+    fun newSwitchSupersedesADeferredRestore() {
+        start(23.976f)
+        sw.restore()
+        var settled = 0
+        sw.afterSettled { settled++ }
+        start(25f)
+        assertEquals(0, host.restores)
+        assertEquals(1, sched.pending())
+        assertEquals(listOf<SwitchOutcome>(SwitchOutcome.Skipped), outcomes) // the first caller hears once
+        clock.now = 700; host.matches = true; host.fireChange()
+        assertEquals(listOf(SwitchOutcome.Skipped, SwitchOutcome.Switched(700)), outcomes)
+        assertEquals(0, host.restores)
+        assertEquals(0, settled)
+    }
+
+    @Test
+    fun afterSettledRunsAfterTheDeferredRestore() {
+        var seen = -1
+        sw.afterSettled { seen = host.restores } // nothing pending
+        assertEquals(0, seen)
+        start()
+        seen = -1
+        sw.afterSettled { seen = host.restores } // pending without a restore: runs now
+        assertEquals(0, seen)
+        sw.restore()
+        seen = -1
+        sw.afterSettled { seen = host.restores }
+        assertEquals(-1, seen)
+        sched.advance(3_000)
+        assertEquals(1, seen)
     }
 
     @Test
     fun restoreWithoutSwitchDoesNothing() {
         sw.restore()
         assertEquals(0, host.restores)
+    }
+
+    @Test
+    fun capturedSurfaceIsRestoredAfterThePlayerLetGoOfIt() {
+        var attached: String? = "old"
+        val target = RestoreTarget({ attached }) { true }
+        target.captured = "old"
+        attached = null // released right after the exit
+        assertEquals("old", target.take())
+        assertNull(target.captured) // used up
+        attached = "new"
+        assertEquals("new", target.take())
+    }
+
+    @Test
+    fun destroyedCapturedSurfaceNeverRedirectsTheRestoreToANewOne() {
+        val target = RestoreTarget({ "new" }) { it != "old" }
+        target.captured = "old"
+        assertNull(target.take())
+    }
+
+    @Test
+    fun exitCapturesTheSurfaceBeforeRestoring() {
+        val matcher = listOf("src/main/java", "app/src/main/java")
+            .map { File("$it/com/glassplayer/tv/FrameRateMatcher.kt") }.first { it.exists() }.readText()
+        val body = matcher.substringAfter("fun restoreAndReset(").substringBefore("\n    }")
+        val capture = body.indexOf("host.restoreSurface = surface")
+        assertTrue(capture >= 0 && capture < body.indexOf("UiDisplayMode.exit("))
+        assertTrue(body.indexOf("if (!restored) host.restoreSurface = null") > body.indexOf("UiDisplayMode.exit("))
+        assertTrue(matcher.contains("val surface = restoreTarget.take()"))
+    }
+
+    /** Override ON -> AUTO(seamless) mid-switch: the exit defers a restore, then apply() abandons and re-votes. */
+    @Test
+    fun abandonDropsTheDeferredRestoreSoTheSeamlessVoteStays() {
+        val holds = mutableListOf<Boolean>()
+        val session = DisplayMatchSession(sw) { holds += it }
+        session.switchOut(23.976f) { outcomes += it }
+        assertEquals(true, session.exit())
+        var settled = 0
+        session.afterSettled { settled++ }
+        session.abandon()
+        host.vote = 24f // the seamless hint apply() casts next
+        host.matches = true; host.fireChange(); sched.advance(10_000)
+        assertEquals(0, host.restores)
+        assertEquals(24f, host.vote, 0f)
+        assertEquals(0, settled)
+        assertEquals(0, sched.pending())
+        assertNull(host.listener)
+        assertTrue(outcomes.isEmpty())
+        assertEquals(listOf(true, false), holds)
+        assertEquals(true, sw.restore()) // still active: the real exit gives the display back
+        assertEquals(1, host.restores)
+    }
+
+    @Test
+    fun abandonWithoutANewVoteStillIssuesTheOwedRestore() {
+        val session = DisplayMatchSession(sw) {}
+        session.switchOut(23.976f) {}
+        session.exit()
+        session.abandon(keepDeferredRestore = true)
+        sched.advance(3_000)
+        assertEquals(1, host.restores)
+        assertEquals(0f, host.vote, 0f)
     }
 
     @Test

@@ -52,6 +52,12 @@ internal class UiDisplayModeController {
     private val holders = linkedSetOf<DisplayMatchHolder>()
 
     /**
+     * Exited players whose deferred surface restore is not out yet. A set, not a count: a superseded restore
+     * never reports back, and the player's next [contentStarted] is what clears it.
+     */
+    private val settling = mutableSetOf<DisplayMatchHolder>()
+
+    /**
      * Android has no public "default mode" getter: the rate seen before this app ever asked for anything
      * stands in for it. Latched, because later readings show our own preference or a content match.
      */
@@ -93,19 +99,32 @@ internal class UiDisplayModeController {
     /** A player is about to match the display to its content: get out of its way. */
     fun contentStarted(holder: DisplayMatchHolder) {
         holders += holder
+        settling -= holder
         window?.setPreferred(0, 0f)
     }
 
-    /** The one player-exit choke point: surface frame rate first, then the window preference. Idempotent. */
-    fun exit(holder: DisplayMatchHolder, restore: () -> Boolean, resetSurface: () -> Unit) {
+    /**
+     * The one player-exit choke point: surface frame rate first, then the window preference. Idempotent.
+     * [settle] holds the window vote back until a deferred surface restore has been issued.
+     */
+    fun exit(
+        holder: DisplayMatchHolder,
+        restore: () -> Boolean,
+        resetSurface: () -> Unit,
+        settle: (() -> Unit) -> Unit = { it() }
+    ) {
         clearSurfaceVote(restore, resetSurface)
         holders -= holder
-        applyUi()
+        settling += holder
+        settle {
+            settling -= holder
+            applyUi()
+        }
     }
 
     fun applyUi() {
         val w = window ?: return
-        if (holders.isNotEmpty()) return
+        if (holders.isNotEmpty() || settling.isNotEmpty()) return
         val current = w.currentMode
         val default = defaultRate ?: current?.refreshRate?.also { defaultRate = it }
         val modeId = if (hostStopped || w.playerOnly || current == null || default == null) null

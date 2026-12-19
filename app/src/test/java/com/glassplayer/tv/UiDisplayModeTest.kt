@@ -51,10 +51,17 @@ class UiDisplayModeTest {
         override fun restoreDefault() { surfaceVote = 0f }
         override fun listenForDisplayChange(onChanged: () -> Unit): () -> Unit = {}
 
+        /** The pending switch's timeout; [settle] fires it (this fake has no display-change events). */
+        private var timeout: (() -> Unit)? = null
+        fun settle() { timeout?.invoke() }
+
         val switcher = DisplayModeSwitcher(
             this, SwitchClock { 0L },
             object : SwitchScheduler {
-                override fun schedule(delayMs: Long, task: () -> Unit): () -> Unit = {}
+                override fun schedule(delayMs: Long, task: () -> Unit): () -> Unit {
+                    timeout = task
+                    return { timeout = null }
+                }
             },
             object : SwitchTimeStore {
                 override fun getSwitchMs(displayKey: String): Long? = null
@@ -67,7 +74,7 @@ class UiDisplayModeTest {
             switcher.switchTo(23.976f) {}
         }
 
-        fun exit() = ui.exit(this, switcher::restore) { surfaceVote = 0f }
+        fun exit() = ui.exit(this, switcher::restore, { surfaceVote = 0f }, switcher::afterSettled)
 
         override fun onHostStopped() {
             suspended++
@@ -95,6 +102,7 @@ class UiDisplayModeTest {
     fun preChangeRestoreAlone_leavesWindowAttributesUntouched() {
         val (ui, window, player) = setUp(mode(351, 60f))
         player.play()
+        player.settle()
         window.setPreferred(345, 23.976f) // stale preference
 
         player.switcher.restore()
@@ -111,6 +119,7 @@ class UiDisplayModeTest {
     fun exit_onASixtyHzBox_clearsEverything() {
         val (_, window, player) = setUp(mode(351, 60f))
         player.play()
+        player.settle()
         window.currentMode = film
 
         player.exit()
@@ -127,11 +136,53 @@ class UiDisplayModeTest {
         player.play()
         assertEquals(0, window.modeId)
         assertEquals(23.976f, player.surfaceVote, 0f)
+        player.settle()
 
         player.exit()
         assertEquals(351, window.modeId)
         assertEquals(0f, window.rate, 0f)
         assertEquals(0f, player.surfaceVote, 0f)
+    }
+
+    @Test
+    fun exit_whileSwitching_holdsBothVotesUntilTheSwitchSettles() {
+        val (_, window, player) = setUp(film)
+        player.play()
+
+        player.exit()
+        assertEquals(0, window.modeId)
+        assertEquals(23.976f, player.surfaceVote, 0f)
+
+        player.settle()
+        assertEquals(351, window.modeId)
+        assertEquals(0f, player.surfaceVote, 0f)
+    }
+
+    @Test
+    fun activityStartAndAttach_whileAnExitIsSettling_leaveTheWindowAlone() {
+        val (ui, window, player) = setUp(film)
+        player.play()
+        player.exit()
+
+        ui.onStart(window)
+        assertEquals(0, window.modeId)
+        ui.attach(window)
+        assertEquals(0, window.modeId)
+
+        player.settle()
+        assertEquals(351, window.modeId)
+    }
+
+    @Test
+    fun replayThatSupersedesADeferredRestore_doesNotBlockTheUiModeForever() {
+        val (_, window, player) = setUp(film)
+        player.play()
+        player.exit()
+        player.play() // drops the owed restore and its settle callback
+        player.settle()
+
+        player.exit()
+        assertEquals(351, window.modeId)
     }
 
     @Test
@@ -151,6 +202,7 @@ class UiDisplayModeTest {
     fun activityStopAndDestroy_whileSwitched_clearEverything() {
         val (ui, window, player) = setUp(film)
         player.play()
+        player.settle()
 
         ui.onStop(window)
         assertCleared(window, player)
