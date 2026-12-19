@@ -101,7 +101,7 @@ internal object LanConnectPages {
             "Connect your TV",
             """
             <h1>Connect your TV</h1>
-            <p class="sub">Paste your Real-Debrid key or an addon link below.</p>
+            <p class="sub">Paste your Real-Debrid key or a film source link below.</p>
             <form method="POST" action="/connect">
               $errorHtml
               <input type="text" class="big" name="value" placeholder="Paste here" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false">

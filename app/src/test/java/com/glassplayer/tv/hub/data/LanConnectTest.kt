@@ -123,6 +123,13 @@ class LanConnectTest {
         assertTrue(html.contains("<details>"))
         assertEquals(listOf("/more"), Regex("""href="([^"]*)"""").findAll(html).map { it.groupValues[1] }.toList())
         assertTrue(html.contains("searchParams.delete('token')"))
+
+        val arabic = call(s, "/", s.sessionToken, headers = mapOf("Accept-Language" to "ar")).html
+        assertTrue(arabic.contains("رابط مصدر الأفلام"))
+        for (page in listOf(html, arabic)) {
+            assertFalse(page.contains("addon", ignoreCase = true))
+            assertFalse(page.contains("إضافة"))
+        }
     }
 
     @Test

@@ -22,7 +22,7 @@ internal object LanPageArabic {
 
         // Connect, connected and spent pages
         "Connect your TV" to "اربط تلفزيونك",
-        "Paste your Real-Debrid key or an addon link below." to "الصق مفتاح Real-Debrid أو رابط إضافة بالأسفل.",
+        "Paste your Real-Debrid key or a film source link below." to "الصق مفتاح Real-Debrid أو رابط مصدر الأفلام بالأسفل.",
         "Paste here" to "الصق هنا",
         "Connect" to "اربط",
         "Where do I find this?" to "أين أجد هذا؟",
@@ -34,7 +34,7 @@ internal object LanPageArabic {
         LanConnectPages.SPENT_HEADING to "امسح الرمز على تلفزيونك مرة أخرى",
         LanConnectPages.SPENT_BODY to "هذا الرابط استُخدم من قبل أو انتهت صلاحيته.",
         PHONE_EMPTY_MESSAGE to "الصق شيئًا أولًا.",
-        PHONE_UNKNOWN_MESSAGE to "لم نتعرّف على ذلك. الصق مفتاح Real-Debrid أو رابط إضافة أو نسخة إعداد احتياطية.",
+        PHONE_UNKNOWN_MESSAGE to "لم نتعرّف على ذلك. الصق مفتاح Real-Debrid أو رابط مصدر الأفلام أو نسخة إعداد احتياطية.",
         PHONE_BAD_LINK_MESSAGE to "هذا الرابط لا يعمل. انسخ الرابط كاملًا والصقه مرة أخرى.",
 
         // More options
