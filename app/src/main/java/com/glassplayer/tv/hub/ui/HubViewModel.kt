@@ -114,6 +114,7 @@ data class HubHomeUiState(
     val isLoadingProvider: Boolean = false,
     val isOfflineCache: Boolean = false,
     val hasNetworkError: Boolean = false,
+    val autoRetriesExhausted: Boolean = false,
     val errorMessage: String? = null,
     val credentials: HubCredentials = HubCredentials()
 )
@@ -508,6 +509,33 @@ class HubViewModel(context: Context) {
 
     private var connectivityRetry: ConnectivityRetry? = null
 
+    private val healHandler by lazy { android.os.Handler(android.os.Looper.getMainLooper()) }
+    private val homeSelfHeal = HomeSelfHeal(
+        needsHeal = { _homeState.value.hasNetworkError },
+        refresh = { refreshHome() },
+        scheduler = object : HealScheduler {
+            override fun postDelayed(delayMs: Long, task: () -> Unit) {
+                cancel()
+                healHandler.postDelayed({ task() }, delayMs)
+            }
+
+            override fun cancel() {
+                healHandler.removeCallbacksAndMessages(null)
+            }
+        },
+        onExhaustedChanged = { v -> _homeState.update { it.copy(autoRetriesExhausted = v) } }
+    )
+    private val screenReceiver = object : android.content.BroadcastReceiver() {
+        override fun onReceive(context: Context?, intent: android.content.Intent?) {
+            when (intent?.action) {
+                android.content.Intent.ACTION_SCREEN_ON -> homeSelfHeal.onScreen(true)
+                android.content.Intent.ACTION_SCREEN_OFF -> homeSelfHeal.onScreen(false)
+            }
+        }
+    }
+
+    fun onAppResumed() = homeSelfHeal.trigger()
+
     internal val voiceDelegate: VoiceHubDelegate = createVoiceHubDelegate()
 
     val voiceController = VoiceSessionController(
@@ -531,9 +559,18 @@ class HubViewModel(context: Context) {
         refreshHome()
         connectivityRetry = ConnectivityRetry(
             appContext,
-            shouldRetry = { _homeState.value.hasNetworkError },
-            retry = { refreshHome() }
+            shouldRetry = { true }, // HomeSelfHeal owns the "is it needed" gate
+            retry = { homeSelfHeal.trigger() }
         ).also { it.start() }
+        runCatching {
+            val filter = android.content.IntentFilter().apply {
+                addAction(android.content.Intent.ACTION_SCREEN_ON)
+                addAction(android.content.Intent.ACTION_SCREEN_OFF)
+            }
+            androidx.core.content.ContextCompat.registerReceiver(
+                appContext, screenReceiver, filter, androidx.core.content.ContextCompat.RECEIVER_NOT_EXPORTED
+            )
+        }
         checkForAppUpdate(forceRefresh = false)
         // Keep Phone Companion / LAN server lightly reachable for /remote & /play
         startLanConfigServer()
@@ -1153,6 +1190,7 @@ class HubViewModel(context: Context) {
     }
 
     fun refreshHome() {
+        homeSelfHeal.onRefreshStarted()
         val gen = profileGeneration.get()
         val refreshProfileId = _activeProfile.value.id // captured at call time
         homeRefreshJob?.cancel()
@@ -1271,6 +1309,7 @@ class HubViewModel(context: Context) {
                 checkQualityRadar()
                 checkNewEpisodesAsync(_homeState.value.continueWatching, _watchlist.value, creds.hasTmdbKey)
                 refreshTasteDnaAsync(creds)
+                homeSelfHeal.onRefreshResult(failed = false)
             } catch (ce: CancellationException) {
                 throw ce
             } catch (e: Exception) {
@@ -1289,8 +1328,10 @@ class HubViewModel(context: Context) {
                         }
                     )
                 }
+                homeSelfHeal.onRefreshResult(failed = true) // after the state update: the gate reads hasNetworkError
             }
         }
+        homeRefreshJob?.invokeOnCompletion { cause -> if (cause != null && cause !is CancellationException) homeSelfHeal.onRefreshResult(failed = true) }
     }
 
     fun updateHeroSpotlight(meta: MediaItemMeta) {
@@ -2664,6 +2705,8 @@ class HubViewModel(context: Context) {
     fun close() {
         connectivityRetry?.stop()
         connectivityRetry = null
+        runCatching { healHandler.removeCallbacksAndMessages(null) }
+        runCatching { appContext.unregisterReceiver(screenReceiver) }
         cloudOrderPollJob?.cancel()
         homeRefreshJob?.cancel()
         traktSyncJob?.cancel()

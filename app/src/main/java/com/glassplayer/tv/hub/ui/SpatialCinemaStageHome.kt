@@ -222,7 +222,9 @@ internal fun BoxScope.SpatialCinemaStageHome(
     val successColor = if (palette.isLight) Color(0xFF15803D) else HubTokens.AccentSuccess
     val warnColor = if (palette.isLight) Color(0xFFB45309) else HubTokens.AccentWarn
 
-    if (needsSetup || showUpdateBanner || (state.hasNetworkError && isEmptyCatalog)) {
+    // Retry is only a fallback once the automatic retries have failed, so it can't steal initial focus.
+    val showRetry = isEmptyCatalog && state.autoRetriesExhausted
+    if (needsSetup || showUpdateBanner || showRetry) {
         Row(
             modifier = Modifier
                 .align(Alignment.TopStart)
@@ -250,7 +252,7 @@ internal fun BoxScope.SpatialCinemaStageHome(
                     onNavigateSettings = onNavigateSettings
                 )
             }
-            if (state.hasNetworkError && isEmptyCatalog) {
+            if (showRetry) {
                 HubGlassPill(
                     label = stringResource(R.string.home_row_retry),
                     icon = Icons.Rounded.Refresh,

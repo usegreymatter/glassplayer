@@ -1845,6 +1845,7 @@ class MainActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         activeHubViewModel?.startLanConfigServer()
+        activeHubViewModel?.onAppResumed()
         // Deferred voice aliases are consumed by voiceAliasResumeObserver (ON_RESUME fires after onResume returns).
     }
 
