@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Replies shown on the phone page after a command; built in the TV app's UI language. An Arabic phone
+         also gets the English ones translated, so every reply here needs wording in LanPageArabic.kt. -->
+    <string name="phone_enter_query">Enter a movie/show title, IMDb ID, or TMDB link.</string>
+    <string name="phone_no_match">No match found for \"%1$s\".</string>
+    <string name="phone_sent_to_tv">Sent to TV: %1$s</string>
+    <string name="phone_connect_debrid">Connect a debrid provider on your TV first.</string>
+    <string name="phone_ordered">Ordered: %1$s (%2$s)</string>
+    <string name="phone_order_failed">Could not queue that on your debrid service.</string>
+    <string name="phone_nothing_playing">Nothing is playing on TV</string>
+    <string name="phone_toggled_playback">Toggled playback</string>
+    <string name="phone_seeked">Seeked %1$s</string>
+    <string name="phone_rewound_temp_subs">Rewound 10s with temp subtitles</string>
+    <string name="phone_rewound_subs">Rewound 10s with subtitles</string>
+    <string name="phone_toggled_night">Toggled Night Mode</string>
+    <string name="phone_enter_question">Enter a question or command</string>
+    <string name="phone_sent_to_ai">Sent to GlassPlayer AI: \"%1$s\"</string>
+    <string name="phone_unknown_command">Unknown command: %1$s</string>
+    <string name="phone_party_hosted">Hosted Watch Party: %1$s</string>
+    <string name="phone_party_joined">Joined Watch Party: %1$s</string>
+    <string name="phone_party_left">Left Watch Party</string>
+    <string name="phone_party_bad_code">Enter a valid 8-char room code (e.g. GP-ABCD-1234)</string>
+    <string name="phone_party_unsupported">Unsupported Watch Party action</string>
+    <string name="phone_playing">Playing</string>
+    <string name="phone_external_stream">External Stream</string>
+</resources>

@@ -91,6 +91,9 @@ class LanConfigServer(
         _familySkipListUpdateTick.value = _familySkipListUpdateTick.value + 1L
     }
 
+    /** Language of the phone being answered; one request per worker thread. */
+    private val requestLang = ThreadLocal<PageLang>()
+
     val isRunning: Boolean get() = running.get()
     val boundPort: Int get() = serverSocket?.localPort ?: port
 
@@ -183,6 +186,7 @@ class LanConfigServer(
 
     private fun handleClient(socket: Socket) {
         socket.use { client ->
+            requestLang.set(PageLang.EN)
             val deadlineNs = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(REQUEST_DEADLINE_MS)
             client.soTimeout = REQUEST_DEADLINE_MS.toInt()
             val output = try {
@@ -227,6 +231,7 @@ class LanConfigServer(
                             line.substring(colon + 1).trim()
                     }
                 }
+                requestLang.set(PageLang.fromAcceptLanguage(headers["accept-language"]))
 
                 // 0. Reject DNS-rebinding attacks via non-local Host headers
                 if (!isAllowedHostHeader(headers)) {
@@ -1153,7 +1158,8 @@ class LanConfigServer(
         setCookie: String? = null,
         noStore: Boolean = false
     ) {
-        val bodyBytes = body.toByteArray(StandardCharsets.UTF_8)
+        val bodyBytes = LanPageI18n.localizeBody(contentType, body, requestLang.get() ?: PageLang.EN)
+            .toByteArray(StandardCharsets.UTF_8)
         val header = buildString {
             append("HTTP/1.1 ").append(statusCode).append(' ').append(statusText).append("\r\n")
             if (!setCookie.isNullOrBlank()) {

@@ -3,17 +3,22 @@
 
 The walk, profiles, required() lists and default screens are those of the D5 gate. Emulator only.
 In rtl_ar, each screen also gets a coverage check after its walk, and the RTL flip runs after the walks.
+After the run, logcat is read once: only GlassPlayer's own deaths (a FATAL EXCEPTION whose next line is
+`Process: com.glassplayer.tv`) and its own VerifyErrors fail the gate. uiautomator's crashes, which the walker
+itself provokes, are not the app's. One walker at a time (lock file gp-d6-logs/walker.lock).
 
-Usage: tools/gp-d6-reach.py [--profiles rtl_ar] [--screens home,qr] [--out fail-before.md]
+Usage: tools/gp-d6-reach.py [--profiles rtl_ar] [--screens home,qr] [--out fail-before.md] [--wait]
        tools/gp-d6-reach.py --selftest   (no adb)
-Exit: 0 all pass, 1 any FAIL, 2 could not run.
+Exit: 0 all pass, 1 any FAIL, 2 could not run (including: another walker holds the lock and --wait is not given).
 """
 import argparse
+import fcntl
 import os
 import re
 import signal
 import subprocess
 import sys
+import tempfile
 import time
 import xml.etree.ElementTree as ET  # parses only the emulator's own uiautomator dump
 from pathlib import Path
@@ -241,6 +246,89 @@ def rtl_flip(width):
     return lines, ok
 
 
+# ---- crash check and single-walker lock ----
+
+APP_PROCESS = re.compile(rf"Process: {re.escape(PKG)}(?![\w.])")
+APP_PID = re.compile(
+    rf"Start proc (\d+):{re.escape(PKG)}(?![\w.])|Process: {re.escape(PKG)}(?::\w+)?, PID: (\d+)"
+)
+LOG_PID = re.compile(r"^\d\d-\d\d\s+[\d:.]+\s+(\d+)\s")  # logcat's default threadtime format
+
+
+def count_app_crashes(text):
+    """FATAL EXCEPTION blocks that belong to the app: the line right after names its process."""
+    lines = text.splitlines()
+    return sum(1 for line, after in zip(lines, lines[1:]) if "FATAL EXCEPTION" in line and APP_PROCESS.search(after))
+
+
+def count_verify_errors(text):
+    """VerifyError lines naming the app's package or logged by one of its processes."""
+    pids = {a or b for a, b in APP_PID.findall(text)}
+    count = 0
+    for line in text.splitlines():
+        if "VerifyError" not in line:
+            continue
+        pid = LOG_PID.match(line)
+        if PKG in line or (pid and pid[1] in pids):
+            count += 1
+    return count
+
+
+def read_logcat():
+    done = subprocess.run(A + ["logcat", "-d"], capture_output=True, timeout=120)
+    if done.returncode != 0:
+        raise RuntimeError(f"adb logcat -d -> {done.returncode}: {done.stderr.decode(errors='replace').strip()}")
+    return done.stdout.decode("utf-8", errors="replace")
+
+
+def acquire_lock(path, wait=False):
+    """Exclusive lock held for as long as the returned file stays open; None when another walker has it."""
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    handle = open(path, "a", encoding="utf-8")
+    try:
+        fcntl.flock(handle, fcntl.LOCK_EX if wait else fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except BlockingIOError:
+        handle.close()
+        return None
+    return handle
+
+
+def crash_selftest():
+    head = "12-19 10:00:00.000  {0}  {0} E AndroidRuntime: "
+    uiautomator = "\n".join(head.format(111) + s for s in (
+        "FATAL EXCEPTION: main", "PID: 111",
+        "java.lang.IllegalStateException: UiAutomationService already registered!"))
+    app = "\n".join(head.format(222) + s for s in (
+        "FATAL EXCEPTION: main", "Process: com.glassplayer.tv, PID: 222", "java.lang.NullPointerException"))
+    verify = head.format(222) + "java.lang.VerifyError: Verifier rejected class androidx.example.Thing"
+    named = head.format(333) + "java.lang.VerifyError: Verifier rejected class com.glassplayer.tv.Thing"
+    other = head.format(444) + "java.lang.VerifyError: Verifier rejected class com.example.other.Thing"
+    started = "12-19 09:59:00.000  500  500 I ActivityManager: Start proc 222:com.glassplayer.tv/u0a99 for activity"
+    bad = []
+    if count_app_crashes(uiautomator) != 0:
+        bad.append("uiautomator FATAL was counted")
+    if count_app_crashes("\n".join((uiautomator, app))) != 1:
+        bad.append("app FATAL was not counted once")
+    if count_app_crashes(app.replace("com.glassplayer.tv,", "com.glassplayer.tvother,")) != 0:
+        bad.append("another package with the same prefix was counted")
+    if count_verify_errors("\n".join((started, verify, named, other))) != 2:
+        bad.append("VerifyError attribution is wrong")
+    with tempfile.TemporaryDirectory() as tmp:
+        path = os.path.join(tmp, "walker.lock")
+        first = acquire_lock(path)
+        second = acquire_lock(path)
+        if first is None or second is not None:
+            bad.append("a second walker was not refused")
+        if first:
+            first.close()
+        again = acquire_lock(path)
+        if again is None:
+            bad.append("the lock was not released")
+        else:
+            again.close()
+    return bad
+
+
 # ---- run ----
 
 def run_profile(profile, screens, data, titles, emit):
@@ -315,6 +403,7 @@ def selftest(tags, data, titles):
         bad.append("flip: unmirrored or missing bounds accepted")
     if not all(tags.get(s) for s in SCREENS):
         bad.append(f"matrix parse: {tags}")
+    bad += crash_selftest()
     print(f"selftest {'FAIL ' + str(bad) if bad else 'PASS'} screens={len(tags)} data_strings={len(data)}")
     return 1 if bad else 0
 
@@ -327,6 +416,7 @@ def main():
     parser.add_argument("--screens", default=",".join(SCREENS))
     parser.add_argument("--out", default="reach-gate.md", help="file name inside gp-d6-logs/")
     parser.add_argument("--selftest", action="store_true")
+    parser.add_argument("--wait", action="store_true", help="queue behind a running walker instead of exiting 2")
     args = parser.parse_args()
     if args.selftest:
         return selftest(tags, data, titles)
@@ -335,6 +425,10 @@ def main():
     if unknown:
         parser.error(f"unknown profile or screen: {unknown}")
 
+    lock = acquire_lock(os.path.join(OUT, "walker.lock"), args.wait)  # held until the process exits
+    if lock is None:
+        print(f"ERROR another walker is running ({OUT}/walker.lock is locked). Use --wait to queue.", file=sys.stderr)
+        return 2
     os.makedirs(OUT, exist_ok=True)
     out = os.path.join(OUT, Path(args.out).name)
     head = subprocess.run(["git", "-C", str(REPO), "rev-parse", "--short", "HEAD"], capture_output=True, text=True)
@@ -356,6 +450,7 @@ def main():
         emit(f"# repo HEAD {head.stdout.strip()}, installed versionName {version[1]}")
         signal.signal(signal.SIGTERM, lambda *_: sys.exit(2))
         fail = 0
+        sh("logcat", "-G", "16M")  # a long walk must not rotate an early crash out of the buffer
         sh("logcat", "-c")
         try:
             for profile in PROFILES:
@@ -363,6 +458,10 @@ def main():
                     fail += run_profile(profile, screens, data, titles, emit)
         finally:
             reset()
+        log = read_logcat()
+        crashes, verify_errors = count_app_crashes(log), count_verify_errors(log)
+        emit(f"app_crashes={crashes} verify_errors={verify_errors}")
+        fail += (crashes > 0) + (verify_errors > 0)
         emit(f"FAILED combos: {fail}")
     return 1 if fail else 0
 

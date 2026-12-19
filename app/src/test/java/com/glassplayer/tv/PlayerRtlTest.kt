@@ -60,6 +60,24 @@ class PlayerRtlTest {
         assertFalse(horizontalKeysSeek(false, false, true, false, true, 21))
     }
 
+    /** Two physical taps from a hidden HUD must never seek in opposite directions, in either language. */
+    @Test
+    fun twoTapsAfterTheHudAutoHidNeverSeekBackwards() {
+        for ((index, key) in listOf(Key.DirectionRight, Key.DirectionLeft).withIndex()) {
+            // The user had the timeline focused, then the HUD auto-hid.
+            val focus = timelineFocusAfter(hudVisible = false, focusOnTimeline = true)
+            val first = 100L + index * 10
+            assertEquals(key, logicalDpadKey(key, true, horizontalKeysSeek(false, false, false, false, focus, first)))
+            // The first tap reveals the HUD. The second is row walking, not a swapped scrub.
+            val secondSeeks = timelineFocusAfter(hudVisible = true, focusOnTimeline = focus)
+            assertFalse(secondSeeks)
+            assertFalse(horizontalKeysSeek(false, false, true, false, secondSeeks, first + 1))
+        }
+        assertTrue(timelineFocusAfter(hudVisible = true, focusOnTimeline = true))
+        assertTrue(source("MinimalGlassOverlay.kt")
+            .contains("LaunchedEffect(hudVisible) { focusOnTimeline = timelineFocusAfter(hudVisible, focusOnTimeline) }"))
+    }
+
     @Test
     fun timelinePositionsAndDragsRunFromTheStartEdge() {
         assertEquals(0.25f, visualFraction(0.25f, rtl = false), 0f)

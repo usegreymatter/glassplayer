@@ -131,6 +131,7 @@ internal fun HubSettingsScreen(
 
     val landingCategory = remember { resolveInitialSettingsCategory(initialCategory) }
     var selectedCategory by remember { mutableStateOf(landingCategory) }
+    val landing = remember { SettingsLanding(landingCategory) }
     val sidebarScrollState = rememberScrollState()
     val isCompact = LocalConfiguration.current.screenWidthDp < 600
     val compactRowState = androidx.compose.foundation.lazy.rememberLazyListState() // compact chip row: off-screen chips have no focus target until scrolled in
@@ -323,6 +324,7 @@ internal fun HubSettingsScreen(
     Box(
         modifier = Modifier
             .fillMaxSize()
+            .onPreviewKeyEvent { if (it.type == KeyEventType.KeyDown) landing.onUserKey(); false }
             .background(canvasColor)
             .drawBehind {
                 val radius = maxOf(size.width, size.height) * 0.72f
@@ -552,8 +554,15 @@ internal fun HubSettingsScreen(
                                                 false
                                             }
                                         },
-                                    onFocused = { selectedCategory = category },
+                                    onFocused = {
+                                        if (landing.accepts(category)) selectedCategory = category
+                                        else paneFocusScope.launch { // hand the ring back to the requested entry
+                                            withFrameNanos { }
+                                            com.glassplayer.tv.hub.focus.SafeFocus.requestWhenAttached(sidebarRequesters.getValue(landingCategory))
+                                        }
+                                    },
                                     onClick = {
+                                        landing.onUserKey() // a touch or mouse pick sends no key event
                                         val alreadyShown = selectedCategory == category
                                         selectedCategory = category
                                         if (!alreadyShown || !com.glassplayer.tv.hub.focus.SafeFocus.requestNow(paneFocusFor(category))) {

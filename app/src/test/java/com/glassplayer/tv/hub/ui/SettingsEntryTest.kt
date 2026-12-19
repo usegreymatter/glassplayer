@@ -1,7 +1,9 @@
 package com.glassplayer.tv.hub.ui
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class SettingsEntryTest {
@@ -13,6 +15,28 @@ class SettingsEntryTest {
     @Test
     fun phoneSetupRequest_landsOnSetupQr() {
         assertEquals(SettingsCategory.SETUP_QR, resolveInitialSettingsCategory(SettingsCategory.SETUP_QR))
+    }
+
+    @Test
+    fun systemAssignedFocus_cannotReplaceThePhoneSetupLanding() {
+        val landing = SettingsLanding(SettingsCategory.SETUP_QR)
+        // Before any key press the first sidebar entry may be focused by the system: Phone setup stays.
+        assertFalse(landing.accepts(SettingsCategory.PICTURE_SOUND))
+        assertTrue(landing.accepts(SettingsCategory.SETUP_QR))
+        assertFalse(landing.accepts(SettingsCategory.PICTURE_SOUND))
+        landing.onUserKey()
+        assertTrue(landing.accepts(SettingsCategory.PICTURE_SOUND))
+        // A plain Settings open holds nothing.
+        assertTrue(SettingsLanding(SettingsCategory.PICTURE_SOUND).accepts(SettingsCategory.HELP))
+    }
+
+    @Test
+    fun settingsScreen_asksTheLandingGuardBeforeSelectingOnFocus() {
+        val screen = listOf("src/main/java", "app/src/main/java")
+            .map { java.io.File("$it/com/glassplayer/tv/hub/ui/HubSettingsScreen.kt") }.first { it.exists() }.readText()
+        assertTrue(screen.contains("if (landing.accepts(category)) selectedCategory = category"))
+        assertTrue(screen.contains("landing.onUserKey()"))
+        assertFalse(screen.contains("onFocused = { selectedCategory = category }"))
     }
 
     @Test

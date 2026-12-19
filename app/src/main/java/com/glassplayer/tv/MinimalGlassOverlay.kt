@@ -680,7 +680,7 @@ fun MinimalGlassOverlay(
             hudVisible = false
         }
     }
-
+    LaunchedEffect(hudVisible) { focusOnTimeline = timelineFocusAfter(hudVisible, focusOnTimeline) }
     val context = LocalContext.current
     val familySkipPillVisible = remember(context, hudVisible) {
         val prefs = PlayerPrefs(context)

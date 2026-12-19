@@ -44,8 +44,28 @@ class CinemetaFallback(
     fun trending(mediaType: String): List<MediaItemMeta> {
         val isTv = mediaType.equals("tv", ignoreCase = true) || mediaType.equals("series", ignoreCase = true)
         val cinemetaType = if (isTv) "series" else "movie"
-        val json = getJson("/catalog/$cinemetaType/top.json")
-        return parseMetasArray(json.optJSONArray("metas"), defaultMediaType = if (isTv) "tv" else "movie")
+        val ui = CatalogLanguage.code(languageProvider())
+        val defaultType = if (isTv) "tv" else "movie"
+        fun catalogue(language: String): List<Pair<MediaItemMeta, String>> {
+            val metas = getJson("/catalog/$cinemetaType/top.json?language=$language", language).optJSONArray("metas")
+                ?: return emptyList()
+            return (0 until metas.length().coerceAtMost(40)).mapNotNull { i ->
+                val obj = metas.optJSONObject(i) ?: return@mapNotNull null
+                parseMetaObject(obj, defaultType)?.let { it to obj.optString("country") }
+            }
+        }
+        val items = catalogue(ui)
+        val rejected = items.any { (meta, country) -> !CatalogLanguage.titleAllowed(meta.title, country, ui) }
+        // Prefer the English title for anything not available in the UI language; never a third language.
+        val english = if (ui != "en" && rejected) {
+            runCatching { catalogue("en") }.getOrDefault(emptyList())
+                .filter { (meta, country) -> CatalogLanguage.titleAllowed(meta.title, country, "en") }
+                .associate { (meta, _) -> meta.tmdbId to meta.title }
+        } else emptyMap()
+        return items.mapNotNull { (meta, country) ->
+            if (CatalogLanguage.titleAllowed(meta.title, country, ui)) meta
+            else english[meta.tmdbId]?.let { meta.copy(title = it) }
+        }
     }
 
     fun search(query: String): List<MediaItemMeta> {
@@ -135,13 +155,13 @@ class CinemetaFallback(
         return episodesCache[episodesKey(imdbId)]?.get(seasonNumber).orEmpty()
     }
 
-    private fun getJson(path: String): JSONObject {
+    private fun getJson(path: String, language: String = languageProvider()): JSONObject {
         val url = "${baseUrl.trimEnd('/')}$path"
         val req = Request.Builder()
             .url(url)
             .get()
             .header("Accept", "application/json")
-            .header("Accept-Language", languageProvider())
+            .header("Accept-Language", language)
             .build()
         client.newCall(req).execute().use { resp ->
             if (!resp.isSuccessful) throw IOException("Cinemeta HTTP ${resp.code}")

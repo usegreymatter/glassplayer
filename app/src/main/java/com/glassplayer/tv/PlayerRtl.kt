@@ -38,6 +38,9 @@ internal fun horizontalKeysSeek(
         if (hudVisible) focusOnTimeline && downTime == hiddenHudPressDownTime else !upNextCardVisible
 }
 
+/** Timeline focus lives only as long as the HUD that draws it, else a later arrow is swapped as a scrub. */
+internal fun timelineFocusAfter(hudVisible: Boolean, focusOnTimeline: Boolean): Boolean = hudVisible && focusOnTimeline
+
 /**
  * The key the overlay's handlers should act on. With [keepPhysical] the arrow is returned as pressed;
  * otherwise DirectionLeft means "toward the start" of a mirrored row or timeline. Other keys are unchanged.

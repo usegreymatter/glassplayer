@@ -457,8 +457,8 @@ class MainActivity : ComponentActivity() {
                                     nowPlayingProvider = {
                                         val b = extBridgeRef.get() ?: return@LanConfigServer null
                                         NowPlayingSnapshot(
-                                            title = b.getTitle().ifBlank { title.ifBlank { "Playing" } },
-                                            subtitle = "External Stream",
+                                            title = b.getTitle().ifBlank { title.ifBlank { applicationContext.getString(R.string.phone_playing) } },
+                                            subtitle = applicationContext.getString(R.string.phone_external_stream),
                                             positionMs = b.getPositionMs().coerceAtLeast(0L),
                                             durationMs = b.getDurationMs().coerceAtLeast(0L),
                                             isPaused = b.isPaused(),
@@ -467,27 +467,27 @@ class MainActivity : ComponentActivity() {
                                     },
                                     onRemoteCommand = { cmd, value ->
                                         val b = extBridgeRef.get() ?: return@LanConfigServer Result.failure(
-                                            IllegalStateException("Nothing is playing on TV")
+                                            IllegalStateException(applicationContext.getString(R.string.phone_nothing_playing))
                                         )
                                         when (cmd.lowercase()) {
                                             "play_pause" -> {
                                                 withContext(Dispatchers.Main.immediate) { b.togglePause() }
-                                                Result.success("Toggled playback")
+                                                Result.success(applicationContext.getString(R.string.phone_toggled_playback))
                                             }
                                             "seek_rel" -> {
                                                 val deltaSec = value?.toLongOrNull() ?: 0L
                                                 withContext(Dispatchers.Main.immediate) { b.seekRelativeMs(deltaSec * 1000L) }
-                                                Result.success("Seeked ${if (deltaSec >= 0) "+" else ""}${deltaSec}s")
+                                                Result.success(applicationContext.getString(R.string.phone_seeked, "${if (deltaSec >= 0) "+" else ""}${deltaSec}s"))
                                             }
                                             "what_said" -> {
                                                 withContext(Dispatchers.Main.immediate) { b.triggerWhatDidTheySay() }
-                                                Result.success("Rewound 10s with subtitles")
+                                                Result.success(applicationContext.getString(R.string.phone_rewound_subs))
                                             }
                                             "night_mode" -> {
                                                 withContext(Dispatchers.Main.immediate) { b.toggleNightMode() }
-                                                Result.success("Toggled Night Mode")
+                                                Result.success(applicationContext.getString(R.string.phone_toggled_night))
                                             }
-                                            else -> Result.failure(IllegalArgumentException("Unsupported command: $cmd"))
+                                            else -> Result.failure(IllegalArgumentException(applicationContext.getString(R.string.phone_unknown_command, cmd)))
                                         }
                                     }
                                 ).also { it.start() }

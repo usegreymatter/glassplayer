@@ -14,6 +14,12 @@ class BidiStripTest {
     }
 
     @Test
+    fun aChipLabelCarryingItsOwnIsolatesOrSpacesStillMatches() {
+        assertTrue("\u2068Disney+\u2069 · أفلام".headingStartsWith("\u2068Disney+\u2069"))
+        assertTrue("Drama · Movies".headingStartsWith(" Drama "))
+    }
+
+    @Test
     fun otherLabelsDoNotMatch() {
         assertFalse("\u2068Disney+\u2069 · أفلام".headingStartsWith("Netflix"))
         assertFalse("Top \u2068Drama\u2069".headingStartsWith("Drama"))
