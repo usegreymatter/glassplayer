@@ -342,8 +342,7 @@ internal fun HubViewModel.smartPlay(
 
     resolveJob?.cancel()
     resolveJob = scope.launch {
-        val dvSupported = effectiveDolbyVisionSupport(creds)
-        val hdrLabel = if (dvSupported) "4K HDR / DV" else "4K HDR10+"
+        val hdrLabel = com.glassplayer.tv.ResolvedFormatLabel.planned(appContext, HdrMode.fromKey(creds.hdrMode)).loadingQuality
         _detailState.update {
             it.copy(
                 isResolvingStream = true,

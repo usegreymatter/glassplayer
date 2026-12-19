@@ -1224,7 +1224,7 @@ class MpvEngine(
     private fun updateHdrBadge() {
         if (released || !isInitialized) return
         val gamma = MPVLib.getPropertyString("video-params/gamma")?.lowercase().orEmpty()
-        val badge = mpvHdrChip(gamma, request.hdrTag)
+        val badge = mpvHdrChip(gamma, request.hdrTag, com.glassplayer.tv.hub.data.TvProfile.current(context).hdrTypes)
         _state.update { it.copy(hdrBadge = badge) }
         val signals = EvidenceSignals(containerTransfer = transferOfMpvGamma(gamma))
         if (signals != mpvSignals) {

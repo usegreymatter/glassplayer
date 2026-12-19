@@ -2673,7 +2673,7 @@ class HubViewModel(context: Context) {
         updateCredentialsOptimistically {
             it.copy(hdrMode = parsed.key, tvSupportsDolbyVision = effectiveDv)
         }
-        showToast(if (parsed == HdrMode.AUTO) str(R.string.home_toast_hdr_auto, TvProfile.current(appContext).hdrLabel) else str(R.string.home_toast_hdr_mode, parsed.label))
+        showToast(if (parsed == HdrMode.AUTO) str(R.string.home_toast_hdr_auto, com.glassplayer.tv.ResolvedFormatLabel.planned(appContext, HdrMode.AUTO).label) else str(R.string.home_toast_hdr_mode, parsed.label))
         scope.launch(Dispatchers.IO) {
             keyStore.setHdrMode(parsed.key)
             keyStore.setTvSupportsDolbyVision(effectiveDv)
