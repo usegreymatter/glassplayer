@@ -1,5 +1,6 @@
 package com.glassplayer.tv.hub.policy
 
+import com.glassplayer.tv.hub.data.GenreNames
 import com.glassplayer.tv.hub.data.MediaItemMeta
 import com.glassplayer.tv.hub.data.UserProfile
 
@@ -27,7 +28,7 @@ object ViewerGate {
         !profile.isKids || isAllowedForKids(item)
 
     fun isAllowedForKids(item: MediaItemMeta): Boolean {
-        val genres = item.genres.map { it.trim().lowercase() }
+        val genres = item.genres.map { GenreNames.canonical(it).trim().lowercase() } // names may be localized
         if (genres.any { it in KIDS_BLOCKED_GENRES }) return false
         val rating = item.certification?.trim()?.uppercase().orEmpty()
         if (rating in UNRATED_MARKERS) return genres.any { it in KIDS_FRIENDLY_GENRES }

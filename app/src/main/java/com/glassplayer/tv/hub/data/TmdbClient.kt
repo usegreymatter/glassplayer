@@ -82,6 +82,7 @@ class TmdbClient(
     }
 
     private val inFlightRequests = ConcurrentHashMap<String, CompletableDeferred<String>>()
+    private val genreCatalog = GenreCatalog()
 
     fun clearCache() {
         synchronized(responseCache) {
@@ -962,6 +963,7 @@ class TmdbClient(
             ?.takeIf { it.isNotEmpty() }
             ?: throw IOException("TMDB API key is not configured.")
         val queryParams = ContentLanguage.withLanguage(callerParams, languageProvider()) // also keys both caches
+        if (!path.startsWith("/genre/")) genreCatalog.ensure(languageProvider(), ::getJson)
 
         val cacheKey = buildString {
             append(path)
@@ -1114,12 +1116,7 @@ class TmdbClient(
     }
 
     private fun parseSingleMediaResult(obj: JSONObject, mediaType: String): MediaItemMeta? {
-        val title = if (mediaType == "tv") {
-            obj.optString("name").ifBlank { obj.optString("original_name") }
-        } else {
-            obj.optString("title").ifBlank { obj.optString("original_title") }
-        }
-        if (title.isBlank()) return null
+        val title = pickDisplayTitle(obj, mediaType, languageProvider()) ?: return null
 
         val rawDate = if (mediaType == "tv") obj.optString("first_air_date") else obj.optString("release_date")
         val releaseDate = rawDate.trim().takeIf { it.isNotBlank() && !it.equals("null", ignoreCase = true) }
@@ -1128,7 +1125,7 @@ class TmdbClient(
         val genres = buildList {
             if (genreIds != null) {
                 for (g in 0 until genreIds.length()) {
-                    GENRE_ID_TO_NAME[genreIds.optInt(g)]?.let { add(it) }
+                    genreCatalog.name(languageProvider(), genreIds.optInt(g))?.let { add(it) }
                 }
             }
         }
@@ -1149,11 +1146,7 @@ class TmdbClient(
     }
 
     private fun parseDetailsItem(obj: JSONObject, mediaType: String, watchRegion: String): MediaItemMeta {
-        val title = if (mediaType == "tv") {
-            obj.optString("name").ifBlank { obj.optString("original_name") }
-        } else {
-            obj.optString("title").ifBlank { obj.optString("original_title") }
-        }
+        val title = pickDisplayTitle(obj, mediaType, languageProvider()) ?: lastResortTitle(obj, mediaType)
         val rawDate = if (mediaType == "tv") obj.optString("first_air_date") else obj.optString("release_date")
         val releaseDate = rawDate.trim().takeIf { it.isNotBlank() && !it.equals("null", ignoreCase = true) }
         val year = releaseDate?.take(4)?.toIntOrNull()
@@ -1911,7 +1904,7 @@ class TmdbClient(
         }
 
         fun genreIdForName(name: String?, mediaType: String = "movie"): Int? {
-            val clean = name?.trim()?.lowercase() ?: return null
+            val clean = name?.let(GenreNames::canonical)?.trim()?.lowercase() ?: return null
             if (clean.isEmpty()) return null
             val isTv = mediaType.equals("tv", ignoreCase = true)
             return when {

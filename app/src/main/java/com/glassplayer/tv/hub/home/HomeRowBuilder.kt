@@ -1,5 +1,6 @@
 package com.glassplayer.tv.hub.home
 
+import com.glassplayer.tv.hub.data.GenreNames
 import com.glassplayer.tv.hub.data.MediaItemMeta
 import com.glassplayer.tv.hub.data.UserProfile
 import com.glassplayer.tv.hub.data.WatchProgressEntry
@@ -159,7 +160,7 @@ object HomeRowBuilder {
      * them to deck ids through [curated] (name -> TMDB genre id). Names outside [curated] are ignored.
      */
     fun topHistoryGenres(history: List<MediaItemMeta>, curated: Map<String, Int>, max: Int = MAX_GENRE_ROWS): List<Pair<Int, String>> =
-        history.flatMap { it.genres.distinct() }
+        history.flatMap { it.genres.map(GenreNames::canonical).distinct() }
             .filter { it in curated }
             .groupingBy { it }.eachCount()
             .entries.sortedWith(compareByDescending<Map.Entry<String, Int>> { it.value }.thenBy { it.key })

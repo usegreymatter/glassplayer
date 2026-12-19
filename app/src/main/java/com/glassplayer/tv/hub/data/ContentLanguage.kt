@@ -19,4 +19,18 @@ internal object ContentLanguage {
     /** [params] plus `language=[tag]` (a caller-supplied `language` always wins). Order preserved. */
     fun withLanguage(params: Map<String, String>, tag: String): Map<String, String> =
         if ("language" in params) params else LinkedHashMap(params).also { it["language"] = tag }
+
+    /**
+     * TMDB echoes the original title when it has no translation. Returns null when the only title available is
+     * in a language that is neither English nor the UI language.
+     */
+    fun pickTitle(localized: String, original: String, originalLanguage: String, tag: String): String? {
+        val ui = tag.substringBefore('-').lowercase()
+        val foreign = originalLanguage.isNotBlank() && originalLanguage != "en" && originalLanguage != ui
+        return if (localized.isNotBlank()) {
+            localized.takeUnless { foreign && it == original }
+        } else {
+            original.takeIf { it.isNotBlank() && !foreign }
+        }
+    }
 }

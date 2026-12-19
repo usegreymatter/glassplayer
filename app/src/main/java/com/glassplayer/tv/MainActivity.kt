@@ -1809,7 +1809,7 @@ class MainActivity : ComponentActivity() {
         setResult(Activity.RESULT_OK, result)
         finish()
     }
-    override fun onConfigurationChanged(newConfig: Configuration) { super.onConfigurationChanged(newConfig); com.glassplayer.tv.hub.data.DeviceCaps.read(this) } // re-reads font/density/RTL
+    override fun onConfigurationChanged(newConfig: Configuration) { super.onConfigurationChanged(newConfig); com.glassplayer.tv.hub.data.DeviceCaps.read(this); activeHubViewModel?.onContentLanguageChanged() } // re-reads font/density/RTL + language
     override fun onPictureInPictureModeChanged(
         isInPictureInPictureMode: Boolean,
         newConfig: Configuration

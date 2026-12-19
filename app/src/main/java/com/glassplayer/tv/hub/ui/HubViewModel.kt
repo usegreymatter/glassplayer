@@ -1162,6 +1162,17 @@ class HubViewModel(context: Context) {
         _surprisePick.value = null
     }
 
+    private var lastContentLang = ContentLanguage.tag()
+
+    /** The activity is not recreated on a locale change, so rows fetched in the old language must be reloaded here. */
+    fun onContentLanguageChanged() {
+        val tag = ContentLanguage.tag()
+        if (tag == lastContentLang) return
+        lastContentLang = tag
+        resetViewerState(clearWatched = false)
+        refreshHome()
+    }
+
     fun refreshHome() {
         val gen = profileGeneration.get()
         val refreshProfileId = _activeProfile.value.id // captured at call time

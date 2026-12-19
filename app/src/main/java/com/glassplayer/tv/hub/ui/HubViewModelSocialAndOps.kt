@@ -1249,6 +1249,7 @@ internal fun HubViewModel.triggerSmartLightsImpl(event: String, title: String = 
 internal fun encodeHomeCacheJson(snapshot: HomeCacheSnapshot): String {
     val root = JSONObject()
     root.put("cachedAtMs", snapshot.cachedAtMs)
+    root.put("lang", ContentLanguage.tag())
     root.put("movies", encodeMediaList(snapshot.movies))
     root.put("shows", encodeMediaList(snapshot.shows))
     return root.toString()
@@ -1256,6 +1257,7 @@ internal fun encodeHomeCacheJson(snapshot: HomeCacheSnapshot): String {
 
 internal fun decodeHomeCacheJson(raw: String): HomeCacheSnapshot? {
     val root = JSONObject(raw)
+    if (root.optString("lang") != ContentLanguage.tag()) return null // titles were fetched in another language
     val movies = decodeMediaList(root.optJSONArray("movies"))
     val shows = decodeMediaList(root.optJSONArray("shows"))
     return HomeCacheSnapshot(

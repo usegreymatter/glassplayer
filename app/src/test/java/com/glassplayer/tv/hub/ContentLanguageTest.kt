@@ -2,7 +2,16 @@ package com.glassplayer.tv.hub
 
 import com.glassplayer.tv.hub.data.CinemetaFallback
 import com.glassplayer.tv.hub.data.ContentLanguage
+import com.glassplayer.tv.hub.data.GenreNames
+import com.glassplayer.tv.hub.data.MediaItemMeta
 import com.glassplayer.tv.hub.data.TmdbClient
+import com.glassplayer.tv.hub.policy.ViewerGate
+import com.glassplayer.tv.hub.data.HomeCacheSnapshot
+import com.glassplayer.tv.hub.ui.decodeHomeCacheJson
+import com.glassplayer.tv.hub.ui.encodeHomeCacheJson
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import java.net.InetSocketAddress
 import java.net.ServerSocket
 import java.nio.charset.StandardCharsets
@@ -28,7 +37,8 @@ class ContentLanguageTest {
     private var lang = "en-US"
 
     private val tmdbBody = """{"results":[{"id":1,"title":"Example Title","original_title":"Titulo Ejemplo","release_date":"2001-01-01"}]}"""
-    private val cinemetaBody = """{"metas":[{"imdb_id":"tt0000001","name":"Example Title","type":"movie"}]}"""
+    private val genreBody = """{"genres":[{"id":99,"name":"Example Genre"}]}"""
+    private val cinemetaBody ="""{"metas":[{"imdb_id":"tt0000001","name":"Example Title","type":"movie"}]}"""
 
     @Before
     fun start() {
@@ -50,8 +60,11 @@ class ContentLanguageTest {
                                 headers[line.substringBefore(':').trim().lowercase()] = line.substringAfter(':').trim()
                             }
                             requests += target to headers
-                            val body = (if (target.startsWith("/catalog")) cinemetaBody else tmdbBody)
-                                .toByteArray(StandardCharsets.UTF_8)
+                            val body = when {
+                                target.startsWith("/catalog") -> cinemetaBody
+                                target.startsWith("/genre/") -> genreBody
+                                else -> tmdbBody
+                            }.toByteArray(StandardCharsets.UTF_8)
                             val head = "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\n" +
                                 "Content-Length: ${body.size}\r\nConnection: close\r\n\r\n"
                             c.getOutputStream().run { write(head.toByteArray()); write(body); flush() }
@@ -115,6 +128,85 @@ class ContentLanguageTest {
             defaultMediaType = "movie"
         )
         assertEquals("Titulo Ejemplo", parsed.single().title)
+    }
+
+    @Test
+    fun pickTitle_rejectsUntranslatedForeignTitle() {
+        for (tag in listOf("en-US", "ar")) {
+            assertNull(ContentLanguage.pickTitle("Titulo Ejemplo", "Titulo Ejemplo", "es", tag))
+            assertNull(ContentLanguage.pickTitle("", "Titulo Ejemplo", "es", tag))
+        }
+    }
+
+    @Test
+    fun pickTitle_keepsTranslatedEnglishAndUiLanguageTitles() {
+        assertEquals("Example Title", ContentLanguage.pickTitle("Example Title", "Titulo Ejemplo", "es", "en-US"))
+        assertEquals("Example Title", ContentLanguage.pickTitle("", "Example Title", "en", "ar"))
+        assertEquals("مثال", ContentLanguage.pickTitle("مثال", "مثال", "ar", "ar"))
+        assertEquals("مثال", ContentLanguage.pickTitle("", "مثال", "ar", "ar"))
+    }
+
+    @Test
+    fun parseResultsArray_dropsUntranslatedForeignItem_keepsTranslated() {
+        val parsed = tmdb().parseResultsArray(
+            org.json.JSONArray(
+                """[{"id":3,"media_type":"movie","title":"Titulo Ejemplo","original_title":"Titulo Ejemplo","original_language":"es"},
+                    {"id":4,"media_type":"tv","name":"Example Show","original_name":"Serie Ejemplo","original_language":"es"},
+                    {"id":5,"media_type":"movie","title":"Example Title","original_title":"Titulo Ejemplo","original_language":"es"}]"""
+            ),
+            defaultMediaType = null
+        )
+        assertEquals(listOf(4, 5), parsed.map { it.tmdbId })
+    }
+
+    @Test
+    fun trendingDiscoverDetailAndGenreRequests_carryUiLanguage() = runBlocking {
+        lang = "ar"
+        val client = tmdb()
+        client.trending("movie")
+        client.discoverByGenre("movie", 99)
+        client.movieDetails(1)
+        for (path in listOf("/trending/movie/week", "/discover/movie", "/movie/1", "/genre/movie/list", "/genre/tv/list")) {
+            val hits = requests.map { it.first }.filter { it.substringBefore('?') == path }
+            assertTrue(path, hits.isNotEmpty() && hits.all { Regex("[?&]language=ar(&|$)").containsMatchIn(it) })
+        }
+        assertEquals(1, requests.count { it.first.startsWith("/genre/movie/list") })
+    }
+
+    @Test
+    fun listRowGenres_useTheUiLanguage_andStillMapBackToEnglish() = runBlocking {
+        lang = "ar"
+        val client = tmdb()
+        client.popular("movie") // loads the genre names
+        val row = client.parseResultsArray(
+            org.json.JSONArray("""[{"id":6,"title":"Example Title","genre_ids":[99]}]"""),
+            defaultMediaType = "movie"
+        ).single()
+        assertEquals(listOf("Example Genre"), row.genres)
+        assertEquals("Documentary", GenreNames.canonical(row.genres.single()))
+    }
+
+    @Test
+    fun kidsGate_blocksLocalizedHorror() {
+        GenreNames.learn(mapOf(27 to "رعب"))
+        val item = MediaItemMeta(
+            tmdbId = 7, mediaType = "movie", title = "Example Title", genres = listOf("رعب"), certification = "PG"
+        )
+        assertFalse(ViewerGate.isAllowedForKids(item))
+    }
+
+    @Test
+    fun homeCache_isDiscardedAfterALanguageSwitch() {
+        val before = Locale.getDefault()
+        try {
+            Locale.setDefault(Locale.ENGLISH)
+            val raw = encodeHomeCacheJson(HomeCacheSnapshot(movies = emptyList(), shows = emptyList(), cachedAtMs = 1L))
+            assertNotNull(decodeHomeCacheJson(raw))
+            Locale.setDefault(Locale("ar"))
+            assertNull(decodeHomeCacheJson(raw))
+        } finally {
+            Locale.setDefault(before)
+        }
     }
 
     @Test

@@ -407,7 +407,7 @@ class HubV33FeatureTest {
     fun tmdbClient_parsesCollectionsAndLatestAiredEpisodeWithZeroExtraCalls() = runBlocking {
         val hitCount = AtomicInteger(0)
         LocalMockServer { _, path, _ ->
-            hitCount.incrementAndGet()
+            if (!path.startsWith("/genre/")) hitCount.incrementAndGet() // once-per-language genre names
             when {
                 path.startsWith("/movie/693134") -> MockResponse(
                     200,

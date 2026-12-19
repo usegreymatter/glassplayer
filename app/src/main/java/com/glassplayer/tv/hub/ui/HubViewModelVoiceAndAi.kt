@@ -60,8 +60,8 @@ internal fun HubViewModel.createVoiceHubDelegate(): VoiceHubDelegate = object : 
             (filters.minYear == null || (item.year ?: 9999) >= filters.minYear) &&
                 (filters.maxYear == null || (item.year ?: 0) <= filters.maxYear) &&
                 (filters.maxRuntimeMin == null || (item.runtimeMin ?: 0) <= filters.maxRuntimeMin) &&
-                (filters.animatedHint == null || item.genres.any { it.equals("Animation", true) } == filters.animatedHint) &&
-                (filters.genre.isNullOrBlank() || item.genres.any { it.contains(filters.genre, true) })
+                (filters.animatedHint == null || item.genres.any { GenreNames.canonical(it).equals("Animation", true) } == filters.animatedHint) &&
+                (filters.genre.isNullOrBlank() || item.genres.any { it.contains(filters.genre, true) || GenreNames.canonical(it).contains(filters.genre, true) })
         }.ifEmpty { collected.values.toList() }
 
         return filtered.take(20).mapIndexed { idx, item ->
