@@ -2,6 +2,7 @@ package com.glassplayer.tv.hub.data
 
 import java.util.concurrent.ConcurrentHashMap
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
 import org.json.JSONObject
 
 /** The title to show for a TMDB object in UI language [tag]; see [ContentLanguage.pickTitle] for [strict]. */
@@ -36,28 +37,48 @@ internal object GenreNames {
 
 /** Per-language TMDB genre names for `genre_ids`, which list endpoints return without names. */
 internal class GenreCatalog {
-    private val byLanguage = ConcurrentHashMap<String, Map<Int, String>>()
+    private data class Backoff(val retryAtMs: Long, val delayMs: Long)
 
-    private val lastFailureMs = ConcurrentHashMap<String, Long>()
+    /** language -> list path -> names. Only lists that loaded are stored, so a failure is never pinned. */
+    private val loaded = ConcurrentHashMap<String, ConcurrentHashMap<String, Map<Int, String>>>()
+    private val backoff = ConcurrentHashMap<String, Backoff>()
+    private val inFlight = ConcurrentHashMap<String, CompletableDeferred<Unit>>()
 
-    fun name(tag: String, id: Int): String? = byLanguage[tag]?.get(id) ?: TmdbClient.GENRE_ID_TO_NAME[id]
+    internal var clock: () -> Long = System::currentTimeMillis
+
+    fun name(tag: String, id: Int): String? =
+        loaded[tag]?.values?.firstNotNullOfOrNull { it[id] } ?: TmdbClient.GENRE_ID_TO_NAME[id]
 
     /**
-     * Fetches both genre lists once per language, keeping whichever succeeds. English needs no fetch
-     * ([TmdbClient.GENRE_ID_TO_NAME] is the fallback). When neither list yields names, waits before retrying.
+     * Fetches whichever genre lists [tag] is still missing, one fetch per language at a time; concurrent callers
+     * wait for it. English needs none ([TmdbClient.GENRE_ID_TO_NAME] is the fallback). A failed list is
+     * retried by a later call, after an exponential backoff.
      */
     suspend fun ensure(tag: String, fetch: suspend (String, Map<String, String>) -> JSONObject) {
-        if (tag == "en-US" || byLanguage.containsKey(tag)) return
-        val failedAt = lastFailureMs[tag]
-        if (failedAt != null && System.currentTimeMillis() - failedAt < RETRY_AFTER_MS) return
-        val names = HashMap<Int, String>()
-        for (path in listOf("/genre/movie/list", "/genre/tv/list")) {
+        if (tag == "en-US" || !isDue(tag)) return
+        val mine = CompletableDeferred<Unit>()
+        val running = inFlight.putIfAbsent(tag, mine)
+        if (running != null) return running.await()
+        try {
+            if (isDue(tag)) loadMissing(tag, fetch) // the previous owner may have just finished
+        } finally {
+            inFlight.remove(tag, mine)
+            mine.complete(Unit) // also on cancellation, so waiters never hang
+        }
+    }
+
+    private fun isDue(tag: String): Boolean =
+        (loaded[tag]?.size ?: 0) < PATHS.size && clock() >= (backoff[tag]?.retryAtMs ?: Long.MIN_VALUE)
+
+    private suspend fun loadMissing(tag: String, fetch: suspend (String, Map<String, String>) -> JSONObject) {
+        val lists = loaded.getOrPut(tag) { ConcurrentHashMap() }
+        for (path in PATHS) {
+            if (path in lists.keys) continue
             try {
-                val arr = fetch(path, mapOf("language" to tag)).optJSONArray("genres") ?: continue
-                for (i in 0 until arr.length()) {
-                    val genre = arr.optJSONObject(i) ?: continue
-                    val name = genre.optString("name")
-                    if (name.isNotBlank() && name != "null") names[genre.optInt("id")] = name
+                val names = parseNames(fetch(path, mapOf("language" to tag)))
+                if (names.isNotEmpty()) {
+                    GenreNames.learn(names)
+                    lists[path] = names
                 }
             } catch (ce: CancellationException) {
                 throw ce
@@ -65,15 +86,28 @@ internal class GenreCatalog {
                 // Genre names are cosmetic: never fail the request that needed them.
             }
         }
-        if (names.isEmpty()) {
-            lastFailureMs[tag] = System.currentTimeMillis()
+        if (lists.size == PATHS.size) {
+            backoff.remove(tag)
         } else {
-            GenreNames.learn(names)
-            byLanguage[tag] = names
+            val delay = backoff[tag]?.let { minOf(it.delayMs * 2, MAX_RETRY_MS) } ?: FIRST_RETRY_MS
+            backoff[tag] = Backoff(clock() + delay, delay)
         }
     }
 
+    private fun parseNames(json: JSONObject): Map<Int, String> {
+        val arr = json.optJSONArray("genres") ?: return emptyMap()
+        val names = HashMap<Int, String>()
+        for (i in 0 until arr.length()) {
+            val genre = arr.optJSONObject(i) ?: continue
+            val name = genre.optString("name")
+            if (name.isNotBlank() && name != "null") names[genre.optInt("id")] = name
+        }
+        return names
+    }
+
     private companion object {
-        const val RETRY_AFTER_MS = 60_000L
+        val PATHS = listOf("/genre/movie/list", "/genre/tv/list")
+        const val FIRST_RETRY_MS = 15_000L
+        const val MAX_RETRY_MS = 300_000L
     }
 }

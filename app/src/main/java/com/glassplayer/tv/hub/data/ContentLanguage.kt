@@ -22,7 +22,8 @@ internal object ContentLanguage {
 
     /**
      * TMDB echoes the original title when it has no translation. With [strict] (passive discovery rows only),
-     * returns null when the only title available is in a language that is neither English nor the UI language.
+     * returns null when the only title available is in a language that is neither English nor the UI language
+     * AND the text itself shows it ([looksNonEnglishOrUi]), so same-spelling titles like "Dark" (de) stay.
      * Otherwise the user asked for the item, so any title is returned; null only when both are blank.
      */
     fun pickTitle(
@@ -38,11 +39,28 @@ internal object ContentLanguage {
         val ui = tag.substringBefore('-').lowercase(Locale.ROOT)
         val foreign = strict && language.isNotEmpty() && language != "en" && language != ui
         return if (shown.isNotEmpty()) {
-            shown.takeUnless { foreign && it == source }
+            shown.takeUnless { foreign && it == source && looksNonEnglishOrUi(it, ui) }
         } else {
-            source.takeIf { it.isNotEmpty() && !foreign }
+            source.takeIf { it.isNotEmpty() && !(foreign && looksNonEnglishOrUi(it, ui)) }
         }
     }
+
+    /** True for a letter outside Basic Latin (Arabic is fine in an Arabic UI) or a foreign function word. */
+    private fun looksNonEnglishOrUi(text: String, uiLang: String): Boolean =
+        text.any { it.isLetter() && it.code > 0x7F && !(uiLang == "ar" && isArabic(it.code)) } ||
+            text.lowercase(Locale.ROOT).split(NON_LETTERS).any { it in FOREIGN_WORDS }
+
+    private fun isArabic(code: Int): Boolean = code in 0x0600..0x06FF || code in 0x0750..0x077F ||
+        code in 0x08A0..0x08FF || code in 0xFB50..0xFDFF || code in 0xFE70..0xFEFF
+
+    private val NON_LETTERS = Regex("""[^\p{L}]+""")
+
+    /** Common Spanish/French/German/Portuguese/Italian function words. */
+    private val FOREIGN_WORDS = setOf(
+        "en", "de", "del", "la", "las", "el", "los", "le", "les", "un", "une", "der", "die", "das", "und",
+        "il", "di", "da", "nombre", "otro", "otra", "para", "por", "con", "sin", "du", "des", "et", "ein",
+        "eine", "mit", "nicht", "uma", "dos"
+    )
 
     /** Android's `optString` turns a JSON null into the text "null". */
     private fun clean(value: String): String = if (value.isBlank() || value == "null") "" else value

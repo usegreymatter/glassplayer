@@ -82,7 +82,7 @@ class TmdbClient(
     }
 
     private val inFlightRequests = ConcurrentHashMap<String, CompletableDeferred<String>>()
-    private val genreCatalog = GenreCatalog()
+    internal val genreCatalog = GenreCatalog()
 
     fun clearCache() {
         synchronized(responseCache) {
@@ -643,9 +643,8 @@ class TmdbClient(
         resolvedGenres?.let { params["with_genres"] = it }
         minRating?.let { params["vote_average.gte"] = it.toString() }
         maxRuntimeMin?.let { params["with_runtime.lte"] = it.toString() }
-        withOriginalLanguage?.trim()?.lowercase()?.takeIf { it.length == 2 }?.let {
-            params["with_original_language"] = it
-        }
+        val askedLanguage = withOriginalLanguage?.trim()?.lowercase()?.takeIf { it.length == 2 }
+        askedLanguage?.let { params["with_original_language"] = it }
 
         val todayIso = today.toString()
         if (safeType == "movie") {
@@ -664,7 +663,8 @@ class TmdbClient(
             defaultMediaType = safeType,
             excludeAdult = kidsMode,
             excludeUnreleased = true,
-            today = today
+            today = today,
+            strict = askedLanguage == null // an explicitly requested language is never filtered
         )
         if (provider != StreamingProvider.ALL) {
             items.map { item ->
@@ -963,7 +963,6 @@ class TmdbClient(
             ?.takeIf { it.isNotEmpty() }
             ?: throw IOException("TMDB API key is not configured.")
         val queryParams = ContentLanguage.withLanguage(callerParams, languageProvider()) // also keys both caches
-        if (!path.startsWith("/genre/")) genreCatalog.ensure(languageProvider(), ::getJson)
 
         val cacheKey = buildString {
             append(path)
@@ -983,6 +982,8 @@ class TmdbClient(
             }
         }
 
+        // Genre names only on a cache miss, and before the slot below: a cancelled wait must not fail peer requests.
+        if (!path.startsWith("/genre/") && diskCache?.getFresh(cacheKey) == null) genreCatalog.ensure(languageProvider(), ::getJson)
         // Single-flight deduplication: coalesce concurrent identical GET requests into one network call.
         val newDeferred = CompletableDeferred<String>()
         val existing = inFlightRequests.putIfAbsent(cacheKey, newDeferred)

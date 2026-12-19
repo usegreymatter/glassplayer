@@ -2,9 +2,12 @@ package com.glassplayer.tv.hub
 
 import com.glassplayer.tv.hub.data.CinemetaFallback
 import com.glassplayer.tv.hub.data.ContentLanguage
+import com.glassplayer.tv.hub.data.GenreCatalog
 import com.glassplayer.tv.hub.data.GenreNames
 import com.glassplayer.tv.hub.data.MediaItemMeta
+import com.glassplayer.tv.hub.data.StreamingProvider
 import com.glassplayer.tv.hub.data.TmdbClient
+import com.glassplayer.tv.hub.data.TmdbDiskCache
 import com.glassplayer.tv.hub.data.arabicDiscover
 import com.glassplayer.tv.hub.data.kidsDiscover
 import com.glassplayer.tv.hub.policy.ViewerGate
@@ -20,12 +23,24 @@ import java.nio.charset.StandardCharsets
 import java.util.Locale
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.atomic.AtomicBoolean
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.joinAll
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
+import org.json.JSONObject
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Before
+import org.junit.Rule
 import org.junit.Test
+import org.junit.rules.TemporaryFolder
 
 /**
  * Root cause: TMDB requests had no `language` parameter (original/default-language titles reached the
@@ -37,6 +52,9 @@ class ContentLanguageTest {
     private lateinit var server: ServerSocket
     private val running = AtomicBoolean(true)
     private var lang = "en-US"
+    @Volatile private var genreDelayMs = 0L
+
+    @get:Rule val tmp = TemporaryFolder()
 
     /** Path prefixes answered with HTTP 500, and per-prefix body overrides. */
     private val failing = CopyOnWriteArrayList<String>()
@@ -66,6 +84,7 @@ class ContentLanguageTest {
                                 headers[line.substringBefore(':').trim().lowercase()] = line.substringAfter(':').trim()
                             }
                             requests += target to headers
+                            if (target.startsWith("/genre/")) Thread.sleep(genreDelayMs)
                             val body = (bodies.entries.firstOrNull { target.startsWith(it.key) }?.value ?: when {
                                 target.startsWith("/catalog") -> cinemetaBody
                                 target.startsWith("/genre/") -> genreBody
@@ -94,12 +113,156 @@ class ContentLanguageTest {
     private val darkItem =
         """{"id":8,"media_type":"movie","title":"Dark","original_title":"Dark","original_language":"de","release_date":"2001-01-01"}"""
 
+    private val foreignItem = """{"id":9,"media_type":"movie","title":"En nombre de otro",
+        "original_title":"En nombre de otro","original_language":"es","release_date":"2001-01-01"}"""
+
     @Test
     fun pickTitle_nonStrictKeepsForeignTitle_strictRejectsIt() {
-        assertEquals("Dark", ContentLanguage.pickTitle("Dark", "Dark", "de", "en-US", strict = false))
-        assertEquals("Dark", ContentLanguage.pickTitle("", "Dark", "DE", "en-US", strict = false))
-        assertNull(ContentLanguage.pickTitle("Dark", "Dark", "de", "en-US", strict = true))
-        assertNull(ContentLanguage.pickTitle("Dark", "Dark", "DE", "en-US", strict = true))
+        val foreign = "En nombre de otro"
+        assertEquals(foreign, ContentLanguage.pickTitle(foreign, foreign, "es", "en-US", strict = false))
+        assertEquals(foreign, ContentLanguage.pickTitle("", foreign, "ES", "en-US", strict = false))
+        assertNull(ContentLanguage.pickTitle(foreign, foreign, "es", "en-US", strict = true))
+        assertNull(ContentLanguage.pickTitle(foreign, foreign, "ES", "en-US", strict = true))
+    }
+
+    @Test
+    fun passiveRows_keepSameSpellingTitle_dropNonEnglishOne() {
+        for (tag in listOf("en-US", "ar")) {
+            lang = tag
+            assertEquals("Dark", ContentLanguage.pickTitle("Dark", "Dark", "de", tag))
+            assertEquals("Dark", ContentLanguage.pickTitle("", "Dark", "DE", tag))
+            assertNull(ContentLanguage.pickTitle("En nombre de otro", "En nombre de otro", "es", tag))
+            val rows = tmdb().parseResultsArray(
+                org.json.JSONArray("[$darkItem,$foreignItem]"), defaultMediaType = "movie"
+            )
+            assertEquals(listOf("Dark"), rows.map { it.title })
+        }
+    }
+
+    @Test
+    fun pickTitle_strictJudgesScriptAndDiacritics() {
+        for (tag in listOf("en-US", "ar")) {
+            assertNull(ContentLanguage.pickTitle("Éxample", "Éxample", "es", tag))
+            assertNull(ContentLanguage.pickTitle("Пример", "Пример", "ru", tag))
+        }
+        assertNull(ContentLanguage.pickTitle("مثال", "مثال", "fa", "en-US"))
+        assertEquals("مثال", ContentLanguage.pickTitle("مثال", "مثال", "fa", "ar"))
+    }
+
+    @Test
+    fun cachedResponses_neverTriggerAGenreFetch() = runBlocking {
+        lang = "ar"
+        failing += "/genre/"
+        var now = 0L
+        val client = tmdb().also { it.genreCatalog.clock = { now } }
+        client.popular("movie")
+        assertEquals(2, genreRequests())
+        now += 3_600_000L // far outside any backoff: only the cache can prevent a fetch
+        client.popular("movie")
+        assertEquals(2, genreRequests())
+    }
+
+    @Test
+    fun diskCachedResponses_neverTriggerAGenreFetch() = runBlocking {
+        lang = "ar"
+        failing += "/genre/"
+        val disk = TmdbDiskCache(tmp.newFolder())
+        fun client() = TmdbClient(
+            apiKeyProvider = { "TEST_KEY" }, baseUrl = base(), cinemetaBaseUrl = base(),
+            diskCache = disk, languageProvider = { lang }
+        )
+        client().popular("movie")
+        assertEquals(2, genreRequests())
+        client().popular("movie") // fresh client: empty memory cache and catalog, body comes from disk
+        assertEquals(2, genreRequests())
+    }
+
+    @Test
+    fun concurrentLoads_fetchEachGenreListOnce() = runBlocking {
+        lang = "ar"
+        genreDelayMs = 300
+        val client = tmdb()
+        coroutineScope { (1..6).map { async { client.popular("movie", page = it) } }.awaitAll() }
+        assertEquals(1, requests.count { it.first.startsWith("/genre/movie/list") })
+        assertEquals(1, requests.count { it.first.startsWith("/genre/tv/list") })
+    }
+
+    @Test
+    fun genreCatalog_isSingleFlightPerLanguage() = runBlocking {
+        val catalog = GenreCatalog()
+        val gate = CompletableDeferred<Unit>()
+        val paths = CopyOnWriteArrayList<String>()
+        val fetch: suspend (String, Map<String, String>) -> JSONObject = { path, _ ->
+            paths += path
+            gate.await()
+            JSONObject(genreBody)
+        }
+        val jobs = List(5) { launch(start = CoroutineStart.UNDISPATCHED) { catalog.ensure("ar", fetch) } }
+        gate.complete(Unit)
+        jobs.joinAll()
+        assertEquals(listOf("/genre/movie/list", "/genre/tv/list"), paths.toList())
+    }
+
+    @Test
+    fun genreCatalog_cancelledOwnerDoesNotHangWaiters() = runBlocking {
+        val catalog = GenreCatalog()
+        val owner = launch(start = CoroutineStart.UNDISPATCHED) { catalog.ensure("ar") { _, _ -> awaitCancellation() } }
+        val waiter = launch(start = CoroutineStart.UNDISPATCHED) { catalog.ensure("ar") { _, _ -> JSONObject(genreBody) } }
+        owner.cancel()
+        withTimeout(2_000) { waiter.join() }
+    }
+
+    private fun genresOfRow(client: TmdbClient, id: Int) = client.parseResultsArray(
+        org.json.JSONArray("""[{"id":6,"title":"Example Title","genre_ids":[$id]}]"""),
+        defaultMediaType = "movie"
+    ).single().genres
+
+    @Test
+    fun failedGenreLists_retryWithBackoff_thenLocalize() = runBlocking {
+        lang = "ar"
+        failing += "/genre/"
+        var now = 0L
+        val client = tmdb().also { it.genreCatalog.clock = { now } }
+        client.popular("movie", page = 1)
+        assertEquals(2, genreRequests())
+        now = 15_000L
+        client.popular("movie", page = 2)
+        assertEquals(4, genreRequests())
+        now = 30_000L // the delay has doubled to 30s, so 15s later is still too early
+        client.popular("movie", page = 3)
+        assertEquals(4, genreRequests())
+        assertEquals(listOf("Documentary"), genresOfRow(client, 99))
+        failing.clear()
+        now = 45_000L
+        client.popular("movie", page = 4)
+        assertEquals(6, genreRequests())
+        assertEquals(listOf("Example Genre"), genresOfRow(client, 99))
+    }
+
+    @Test
+    fun partialGenreFailure_retriesOnlyTheMissingList() = runBlocking {
+        lang = "ar"
+        failing += "/genre/tv/"
+        bodies["/genre/tv/"] = """{"genres":[{"id":10762,"name":"Example Kids"}]}"""
+        var now = 0L
+        val client = tmdb().also { it.genreCatalog.clock = { now } }
+        client.popular("movie", page = 1)
+        failing.clear()
+        now = 15_000L
+        client.popular("movie", page = 2)
+        assertEquals(1, requests.count { it.first.startsWith("/genre/movie/list") })
+        assertEquals(2, requests.count { it.first.startsWith("/genre/tv/list") })
+        assertEquals(listOf("Example Genre"), genresOfRow(client, 99))
+        assertEquals(listOf("Example Kids"), genresOfRow(client, 10762))
+    }
+
+    @Test
+    fun discoverByProvider_explicitOriginalLanguageIsNotFiltered() = runBlocking {
+        bodies["/discover"] = """{"results":[$foreignItem]}"""
+        val client = tmdb()
+        assertTrue(client.discoverByProvider(StreamingProvider.ALL).isEmpty())
+        val asked = client.discoverByProvider(StreamingProvider.ALL, withOriginalLanguage = "es")
+        assertEquals("En nombre de otro", asked.single().title)
     }
 
     @Test
@@ -111,25 +274,26 @@ class ContentLanguageTest {
 
     @Test
     fun parseResultsArray_strictByDefault_keepsForeignTitleWhenNotStrict() {
-        val arr = org.json.JSONArray("[$darkItem]")
+        val arr = org.json.JSONArray("[$foreignItem]")
         assertTrue(tmdb().parseResultsArray(arr, defaultMediaType = "movie").isEmpty())
         val kept = tmdb().parseResultsArray(arr, defaultMediaType = "movie", strict = false)
-        assertEquals("Dark", kept.single().title)
+        assertEquals("En nombre de otro", kept.single().title)
     }
 
     @Test
     fun requestedItemsKeepForeignTitles_passiveRowsDropThem() = runBlocking {
-        val results = """{"results":[$darkItem],"parts":[$darkItem],"movie_results":[$darkItem]}"""
+        val results = """{"results":[$foreignItem],"parts":[$foreignItem],"movie_results":[$foreignItem]}"""
+        val foreign = "En nombre de otro"
         for (path in listOf("/search/multi", "/collection", "/find", "/discover", "/movie/popular")) bodies[path] = results
         val client = tmdb()
         assertTrue(client.popular("movie").isEmpty())
         assertTrue(client.discoverByGenre("movie", 18).isEmpty())
         assertTrue(client.kidsDiscover("movie").isEmpty())
-        assertEquals("Dark", client.searchMulti("dark").single().title)
-        assertEquals("Dark", client.getCollection(5)?.parts?.single()?.title)
-        assertEquals("Dark", client.findByImdbId("tt0000008")?.title)
-        assertTrue(client.arabicDiscover().any { it.title == "Dark" })
-        assertEquals("Dark", client.kidsDiscover("movie", originalLanguage = "ar").single().title)
+        assertEquals(foreign, client.searchMulti("nombre").single().title)
+        assertEquals(foreign, client.getCollection(5)?.parts?.single()?.title)
+        assertEquals(foreign, client.findByImdbId("tt0000009")?.title)
+        assertTrue(client.arabicDiscover().any { it.title == foreign })
+        assertEquals(foreign, client.kidsDiscover("movie", originalLanguage = "ar").single().title)
     }
 
     @Test
@@ -226,8 +390,8 @@ class ContentLanguageTest {
     @Test
     fun pickTitle_rejectsUntranslatedForeignTitle() {
         for (tag in listOf("en-US", "ar")) {
-            assertNull(ContentLanguage.pickTitle("Titulo Ejemplo", "Titulo Ejemplo", "es", tag))
-            assertNull(ContentLanguage.pickTitle("", "Titulo Ejemplo", "es", tag))
+            assertNull(ContentLanguage.pickTitle("En nombre de otro", "En nombre de otro", "es", tag))
+            assertNull(ContentLanguage.pickTitle("", "En nombre de otro", "es", tag))
         }
     }
 
@@ -243,7 +407,7 @@ class ContentLanguageTest {
     fun parseResultsArray_dropsUntranslatedForeignItem_keepsTranslated() {
         val parsed = tmdb().parseResultsArray(
             org.json.JSONArray(
-                """[{"id":3,"media_type":"movie","title":"Titulo Ejemplo","original_title":"Titulo Ejemplo","original_language":"es"},
+                """[{"id":3,"media_type":"movie","title":"En nombre de otro","original_title":"En nombre de otro","original_language":"es"},
                     {"id":4,"media_type":"tv","name":"Example Show","original_name":"Serie Ejemplo","original_language":"es"},
                     {"id":5,"media_type":"movie","title":"Example Title","original_title":"Titulo Ejemplo","original_language":"es"}]"""
             ),
