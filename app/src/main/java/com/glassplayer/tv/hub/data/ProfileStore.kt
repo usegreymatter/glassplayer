@@ -189,6 +189,8 @@ class ProfileStore(
         val holder = ProfilePinPolicy.graceSettingPinHolder(getProfiles(), getActiveProfile().id)
         if (!ProfilePinPolicy.authorize(holder != null, pin) { verify(holder!!.id, it) }) return false
         credentialStore.setPinGraceWindow(window.key)
+        // An unlock recorded under a longer window must not come back when one is chosen again.
+        if (window == PinGraceWindow.EVERY_TIME) clearPinUnlock()
         return true
     }
 

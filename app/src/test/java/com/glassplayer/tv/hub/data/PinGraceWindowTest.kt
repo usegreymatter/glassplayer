@@ -204,6 +204,15 @@ class PinGraceWindowTest {
         assertNull(creds.unlock)
     }
 
+    @Test fun `choosing every time erases the unlock so a longer window cannot revive it`() {
+        val s = unlocked()
+        val verify = { id: String, pin: String -> s.verifyPin(id, pin) }
+        assertTrue(s.changePinGraceWindow(PinGraceWindow.EVERY_TIME, "1234", verify))
+        assertNull(creds.unlock)
+        assertTrue(s.changePinGraceWindow(PinGraceWindow.EIGHT_HOURS, "1234", verify))
+        assertTrue(prompts())
+    }
+
     /** The default clock must not follow the wall clock, or setting it back revives an expired window. */
     @Test fun `the default clock is monotonic`() {
         val s = ProfileStore(index, creds, bootCount = { boot })
