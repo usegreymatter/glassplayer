@@ -886,6 +886,7 @@ private fun SettingsRouteHost(
         onVerifyActiveProfilePin = { pin -> viewModel.verifyProfilePin(activeProfile.id, pin) },
         activeProfilePinLockoutMs = { viewModel.pinLockoutRemainingMs(activeProfile.id) },
         onDeleteActiveProfile = { currentPin -> viewModel.deleteProfile(activeProfile.id, currentPin) },
+        pinGrace = androidx.compose.runtime.remember(viewModel) { PinGraceControls.of(viewModel) },
         onRecheckAddons = viewModel::checkAddonsHealth,
         onCheckForUpdate = { viewModel.checkForAppUpdate(forceRefresh = true) },
         onInstallUpdate = { viewModel.downloadAndInstallUpdate(context) }

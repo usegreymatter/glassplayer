@@ -1,7 +1,11 @@
 package com.glassplayer.tv.hub.data
 
 import android.content.Context
+import android.provider.Settings
 import com.glassplayer.tv.R
+import com.glassplayer.tv.hub.ui.PinGraceWindow
+import com.glassplayer.tv.hub.ui.PinUnlock
+import com.glassplayer.tv.hub.ui.ProfilePinPolicy
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
@@ -19,12 +23,16 @@ import java.util.UUID
 class ProfileStore(
     private val indexFile: File,
     private val credentialStore: CredentialStore,
+    private val clock: () -> Long = System::currentTimeMillis,
+    /** Null = unknown, which never grants a PIN grace window. */
+    private val bootCount: () -> Int? = { null },
     private val defaultDisplayName: () -> String = { DEFAULT_PROFILE_NAME }
 ) {
     constructor(context: Context, credentialStore: CredentialStore) : this(
         File(context.applicationContext.filesDir, INDEX_FILE_NAME),
         credentialStore,
-        { context.applicationContext.getString(R.string.profile_default_family) }
+        bootCount = { readBootCount(context.applicationContext) },
+        defaultDisplayName = { context.applicationContext.getString(R.string.profile_default_family) }
     )
 
     private val profiles = LinkedHashMap<String, UserProfile>()
@@ -48,6 +56,8 @@ class ProfileStore(
     fun setActiveProfile(id: String): UserProfile? {
         ensureLoaded()
         val target = profiles[id.trim()] ?: return null
+        // Cleared before the switch is saved, so a Kids profile is never active with a live window.
+        if (target.isKids) clearPinUnlock()
         credentialStore.setActiveProfileId(target.id)
         return present(target)
     }
@@ -89,6 +99,7 @@ class ProfileStore(
             isKids = isKids ?: existing.isKids,
             avatarColorHex = avatarColorHex ?: existing.avatarColorHex
         )
+        if (updated.isKids && updated.id == credentialStore.getActiveProfileId()) clearPinUnlock()
         profiles[updated.id] = updated
         persistLocked()
         return present(updated)
@@ -101,9 +112,11 @@ class ProfileStore(
         if (cleanId == DEFAULT_PROFILE_ID) return false
         if (profiles.remove(cleanId) == null) return false
 
+        clearPinUnlockFor(cleanId)
         credentialStore.setProfilePinHash(cleanId, null)
         credentialStore.setProfileRdApiKey(cleanId, null)
         if (credentialStore.getActiveProfileId() == cleanId) {
+            if (profiles[DEFAULT_PROFILE_ID]?.isKids == true) clearPinUnlock()
             credentialStore.setActiveProfileId(DEFAULT_PROFILE_ID)
         }
         // Best-effort cleanup of profile-isolated data directory
@@ -122,6 +135,7 @@ class ProfileStore(
             "PIN must be exactly 4 digits."
         }
         ensureLoaded()
+        clearPinUnlockFor(cleanId) // a new PIN is asked for at the next launch
         val saltBytes = ByteArray(16).also { secureRandom.nextBytes(it) }
         val saltHex = toHex(saltBytes)
         val digestHex = sha256Hex("$saltHex:$pin4Digits")
@@ -136,6 +150,7 @@ class ProfileStore(
     fun clearPin(profileId: String) {
         val cleanId = profileId.trim()
         ensureLoaded()
+        clearPinUnlockFor(cleanId)
         credentialStore.setProfilePinHash(cleanId, null)
         profiles[cleanId]?.let { existing ->
             profiles[cleanId] = existing.copy(hasPin = false)
@@ -155,6 +170,53 @@ class ProfileStore(
             expectedHex.toByteArray(StandardCharsets.UTF_8),
             actualHex.toByteArray(StandardCharsets.UTF_8)
         )
+    }
+
+    // --- PIN grace window ---
+
+    internal fun pinGraceWindow(): PinGraceWindow = PinGraceWindow.fromKey(credentialStore.getPinGraceWindow())
+
+    /** The only way to change the window: it needs the PIN whenever one exists. [verify] is the limited check. */
+    internal fun changePinGraceWindow(
+        window: PinGraceWindow,
+        pin: String?,
+        verify: (profileId: String, pin: String) -> Boolean
+    ): Boolean {
+        val holder = ProfilePinPolicy.graceSettingPinHolder(getProfiles(), getActiveProfile().id)
+        if (!ProfilePinPolicy.authorize(holder != null, pin) { verify(holder!!.id, it) }) return false
+        credentialStore.setPinGraceWindow(window.key)
+        return true
+    }
+
+    /** Call after a successful PIN entry. Only the active grown-up profile can start a window. */
+    @Synchronized
+    fun recordPinUnlock(profileId: String) {
+        val active = getActiveProfile()
+        if (active.isKids) return clearPinUnlock()
+        if (active.id != profileId || !active.hasPin) return
+        val boot = bootCount() ?: return
+        credentialStore.setPinUnlock("$boot|${clock()}|${active.id}")
+    }
+
+    /** True while the active profile may open without its PIN. A window that has ended is erased for good. */
+    @Synchronized
+    fun isPinGraceActive(): Boolean {
+        val raw = credentialStore.getPinUnlock() ?: return false
+        val active = getActiveProfile()
+        val parts = raw.split('|', limit = 3)
+        val boot = parts.getOrNull(0)?.toIntOrNull()
+        val atMs = parts.getOrNull(1)?.toLongOrNull()
+        val id = parts.getOrNull(2)
+        val valid = boot != null && atMs != null && id != null && active.hasPin && !active.isKids &&
+            ProfilePinPolicy.isUnlockValid(PinUnlock(id, atMs, boot), active.id, pinGraceWindow(), clock(), bootCount())
+        if (!valid) clearPinUnlock()
+        return valid
+    }
+
+    private fun clearPinUnlock() = credentialStore.setPinUnlock(null)
+
+    private fun clearPinUnlockFor(profileId: String) {
+        if (credentialStore.getPinUnlock()?.substringAfterLast('|') == profileId) clearPinUnlock()
     }
 
     /** For callers only. Persisting uses [hydrate], so a localised name is never written to disk. */
@@ -239,6 +301,10 @@ class ProfileStore(
         const val DEFAULT_AVATAR_COLOR = 0xFF4F8EF7L
 
         private val secureRandom = SecureRandom()
+
+        private fun readBootCount(context: Context): Int? = runCatching {
+            Settings.Global.getInt(context.contentResolver, Settings.Global.BOOT_COUNT)
+        }.getOrNull()
 
         private fun sha256Hex(input: String): String {
             val md = MessageDigest.getInstance("SHA-256")

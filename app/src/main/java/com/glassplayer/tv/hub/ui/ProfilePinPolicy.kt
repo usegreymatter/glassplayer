@@ -1,5 +1,26 @@
 package com.glassplayer.tv.hub.ui
 
+import com.glassplayer.tv.hub.data.UserProfile
+
+private const val HOUR_MS = 60L * 60L * 1000L
+
+/** "Ask for PIN again after". [windowMs] 0 = every time; null = no time limit (ends at TV restart). */
+internal enum class PinGraceWindow(val key: String, val windowMs: Long?) {
+    EVERY_TIME("every_time", 0L),
+    ONE_HOUR("1h", HOUR_MS),
+    THREE_HOURS("3h", 3 * HOUR_MS),
+    EIGHT_HOURS("8h", 8 * HOUR_MS),
+    UNTIL_RESTART("until_restart", null);
+
+    companion object {
+        val DEFAULT = THREE_HOURS
+        fun fromKey(key: String?): PinGraceWindow = entries.firstOrNull { it.key == key } ?: DEFAULT
+    }
+}
+
+/** The last successful PIN entry. Never holds the PIN or anything derived from it. */
+internal data class PinUnlock(val profileId: String, val atMs: Long, val bootCount: Int)
+
 /**
  * Pure decision logic for profile-PIN gated actions and launch deep links.
  * No Android / store dependencies so it is JVM unit-testable.
@@ -33,8 +54,30 @@ internal object ProfilePinPolicy {
         if (activeProfileHasPin && !launchAuthenticated) DeepLinkDecision.DEFER_UNTIL_PROFILE_UNLOCKED
         else DeepLinkDecision.OPEN_NOW
 
-    /** Initial value of the launch-authenticated flag: only an unprotected active profile. */
-    fun initialLaunchAuthenticated(activeProfileHasPin: Boolean): Boolean = !activeProfileHasPin
+    /** Initial value of the launch-authenticated flag: an unprotected profile, or one still in its grace window. */
+    fun initialLaunchAuthenticated(activeProfileHasPin: Boolean, withinGrace: Boolean = false): Boolean =
+        !activeProfileHasPin || withinGrace
+
+    /**
+     * Whether [unlock] still covers [profileId]. Fails closed on an unknown boot count, a reboot, or a
+     * clock that is now earlier than the unlock.
+     */
+    fun isUnlockValid(unlock: PinUnlock, profileId: String, window: PinGraceWindow, nowMs: Long, bootCount: Int?): Boolean {
+        if (bootCount == null || unlock.bootCount != bootCount || unlock.profileId != profileId) return false
+        val age = nowMs - unlock.atMs
+        if (age < 0) return false
+        return window.windowMs == null || age < window.windowMs
+    }
+
+    /**
+     * Whose PIN protects the grace setting (it covers the whole TV): the active grown-up profile,
+     * else any grown-up profile with a PIN, so a Kids profile cannot lengthen the window.
+     * Null = no PIN exists anywhere.
+     */
+    fun graceSettingPinHolder(profiles: List<UserProfile>, activeId: String): UserProfile? {
+        val adults = profiles.filter { it.hasPin && !it.isKids }
+        return adults.firstOrNull { it.id == activeId } ?: adults.firstOrNull() ?: profiles.firstOrNull { it.hasPin }
+    }
 
     /** "Continue as <active>" must collect the PIN while a PIN-protected active profile is still locked. */
     fun continueRequiresPin(activeProfileHasPin: Boolean, launchAuthenticated: Boolean): Boolean =
@@ -47,9 +90,12 @@ internal object ProfilePinPolicy {
     fun canDismissPicker(activeProfileHasPin: Boolean, launchAuthenticated: Boolean): Boolean =
         !continueRequiresPin(activeProfileHasPin, launchAuthenticated)
 
-    /** Show the picker at launch with several profiles, or with one PIN-protected profile (ask the PIN). */
-    fun shouldShowPickerAtLaunch(profileCount: Int, activeProfileHasPin: Boolean): Boolean =
-        profileCount > 1 || activeProfileHasPin
+    /**
+     * Show the picker at launch with several profiles, or with one PIN-protected profile (ask the PIN).
+     * Within the grace window the launch goes straight to the last profile's Home instead.
+     */
+    fun shouldShowPickerAtLaunch(profileCount: Int, activeProfileHasPin: Boolean, withinGrace: Boolean = false): Boolean =
+        !withinGrace && (profileCount > 1 || activeProfileHasPin)
 
     /**
      * After the active profile changes without a PIN check (e.g. deleting the active profile

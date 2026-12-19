@@ -194,4 +194,14 @@
     <string name="settings_lan_export_approve">Approve</string>
     <string name="settings_lan_export_deny">Deny</string>
     <string name="settings_lan_export_code">Enter this code on your phone</string>
+
+    <!-- PIN grace window -->
+    <string name="settings_pin_grace_title">Ask for PIN again after</string>
+    <string name="settings_pin_grace_sub">After a correct PIN, the app opens without asking for this long. Switching to a Kids profile ends it.</string>
+    <string name="settings_pin_grace_confirm">Enter PIN to change this setting</string>
+    <string name="settings_pin_grace_every_time">Every time</string>
+    <string name="settings_pin_grace_1h">1 hour</string>
+    <string name="settings_pin_grace_3h">3 hours</string>
+    <string name="settings_pin_grace_8h">8 hours</string>
+    <string name="settings_pin_grace_restart">Until the TV restarts</string>
 </resources>

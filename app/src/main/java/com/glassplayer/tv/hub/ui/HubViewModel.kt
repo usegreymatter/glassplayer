@@ -557,8 +557,9 @@ class HubViewModel(context: Context) {
         _profiles.value = loadedProfiles
         _activeProfile.value = active
         watchProgressStore.setActiveProfileId(active.id)
-        launchAuthenticated = ProfilePinPolicy.initialLaunchAuthenticated(active.hasPin)
-        if (ProfilePinPolicy.shouldShowPickerAtLaunch(loadedProfiles.size, active.hasPin)) {
+        val withinGrace = profileStore.isPinGraceActive()
+        launchAuthenticated = ProfilePinPolicy.initialLaunchAuthenticated(active.hasPin, withinGrace)
+        if (ProfilePinPolicy.shouldShowPickerAtLaunch(loadedProfiles.size, active.hasPin, withinGrace)) {
             _showProfilePickerOnLaunch.value = true
             navigateTo(HubRoute.Profiles)
         }
@@ -751,6 +752,7 @@ class HubViewModel(context: Context) {
     /** Budgeted PIN check: locked profiles are rejected without consulting the store. */
     private fun verifyPinLimited(profileId: String, attempt: String): Boolean =
         pinAttemptLimiter.attempt(profileId) { profileStore.verifyPin(profileId, attempt) }.verified
+            .also { if (it) profileStore.recordPinUnlock(profileId) }
 
     fun verifyProfilePin(profileId: String, pin: String): Boolean {
         val attempt = pin.trim()
@@ -799,6 +801,7 @@ class HubViewModel(context: Context) {
         }
         val switched = profileStore.setActiveProfile(target.id) ?: return false
         launchAuthenticated = true // PIN (if any) was verified above
+        if (switched.hasPin) profileStore.recordPinUnlock(switched.id) // it was not active yet at verify time
         profileGeneration.incrementAndGet(); playbackWatchClock.reset()
         cancelProfileScopedJobs()
         watchProgressStore.setActiveProfileId(switched.id)

@@ -1005,6 +1005,14 @@ Covers every `<string>` / `<plurals>` in `values/*.xml` with its Arabic from `va
 | settings_pin_current_for | Current 4-digit PIN for %1$s. | رمز ⟦LRI⟧PIN⟦PDI⟧ الحالي المكوّن من 4 أرقام للملف ⟦FSI⟧%1$s⟦PDI⟧. |
 | settings_pin_current_remove | Enter current PIN to remove it | أدخل رمز ⟦LRI⟧PIN⟦PDI⟧ الحالي لإزالته |
 | settings_pin_delete | Enter PIN to delete %1$s | أدخل رمز ⟦LRI⟧PIN⟦PDI⟧ لحذف ⟦FSI⟧%1$s⟦PDI⟧ |
+| settings_pin_grace_1h | 1 hour | ساعة واحدة |
+| settings_pin_grace_3h | 3 hours | 3 ساعات |
+| settings_pin_grace_8h | 8 hours | 8 ساعات |
+| settings_pin_grace_confirm | Enter PIN to change this setting | أدخل رمز ⟦LRI⟧PIN⟦PDI⟧ لتغيير هذا الإعداد |
+| settings_pin_grace_every_time | Every time | كل مرة |
+| settings_pin_grace_restart | Until the TV restarts | حتى إعادة تشغيل التلفزيون |
+| settings_pin_grace_sub | After a correct PIN, the app opens without asking for this long. Switching to a Kids profile ends it. | بعد إدخال الرمز الصحيح، يفتح التطبيق دون طلبه طوال هذه المدة. الانتقال إلى ملف أطفال ينهيها. |
+| settings_pin_grace_title | Ask for PIN again after | طلب رمز ⟦LRI⟧PIN⟦PDI⟧ مجددًا بعد |
 | settings_pin_incorrect | Incorrect PIN | رمز ⟦LRI⟧PIN⟦PDI⟧ غير صحيح |
 | settings_pin_remove | Remove PIN | إزالة رمز ⟦LRI⟧PIN⟦PDI⟧ |
 | settings_pin_set | Set 4-Digit PIN | تعيين رمز ⟦LRI⟧PIN⟦PDI⟧ |

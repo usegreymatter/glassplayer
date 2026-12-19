@@ -114,6 +114,7 @@ internal fun HubSettingsScreen(
     onVerifyActiveProfilePin: (String) -> Boolean = { false },
     activeProfilePinLockoutMs: () -> Long = { 0L },
     onDeleteActiveProfile: (currentPin: String?) -> Unit = {},
+    pinGrace: PinGraceControls = PinGraceControls(),
     onRecheckAddons: () -> Unit = {},
     onCheckForUpdate: () -> Unit = {},
     onInstallUpdate: () -> Unit = {}
@@ -165,6 +166,7 @@ internal fun HubSettingsScreen(
     var pinGateError by remember { mutableStateOf<String?>(null) }
     var verifiedCurrentPin by remember { mutableStateOf<String?>(null) }
     var hadSetPinModal by remember { mutableStateOf(false) }
+    val pinGraceState = remember(pinGrace) { PinGraceState(pinGrace) }
 
     LaunchedEffect(Unit) {
         focusSettingsCategory(sidebarRequesters.getValue(landingCategory), compactRowState.takeIf { isCompact }, landingCategory)
@@ -266,7 +268,8 @@ internal fun HubSettingsScreen(
                 onDeleteActiveProfile = {
                     if (activeProfile?.hasPin == true) pinGate = PinGate.DELETE else onDeleteActiveProfile(null)
                 },
-                onClearRecentSearches = onClearRecentSearches
+                onClearRecentSearches = onClearRecentSearches,
+                pinGraceRow = { PinGraceRow(pinGraceState) }
             )
 
             SettingsCategory.ACCOUNTS_ADDONS -> AccountsAddonsPane(
@@ -689,6 +692,8 @@ internal fun HubSettingsScreen(
                 }
             )
         }
+
+        PinGracePinGate(pinGraceState)
     }
 }
 
@@ -853,7 +858,8 @@ private fun ProfilesPinPane(
     onRemovePin: () -> Unit,
     onToggleActiveKidsMode: () -> Unit,
     onDeleteActiveProfile: () -> Unit,
-    onClearRecentSearches: () -> Unit
+    onClearRecentSearches: () -> Unit,
+    pinGraceRow: @Composable () -> Unit
 ) {
     val palette = hubThemePalette(LocalHubThemeMode.current)
     val successColor = if (palette.isLight) Color(0xFF15803D) else HubTokens.AccentSuccess
@@ -1055,6 +1061,8 @@ private fun ProfilesPinPane(
                 }
             }
         }
+
+        item(key = "pin_grace") { pinGraceRow() }
 
         item(key = "recent_searches") { RecentSearchesSettingsRow(onClearRecentSearches) }
     }

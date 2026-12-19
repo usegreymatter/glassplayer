@@ -243,4 +243,14 @@
     <string name="settings_lan_export_approve">موافقة</string>
     <string name="settings_lan_export_deny">رفض</string>
     <string name="settings_lan_export_code">أدخل هذا الرمز في هاتفك</string>
+
+    <!-- PIN grace window -->
+    <string name="settings_pin_grace_title">طلب رمز \u2066PIN\u2069 مجددًا بعد</string>
+    <string name="settings_pin_grace_sub">بعد إدخال الرمز الصحيح، يفتح التطبيق دون طلبه طوال هذه المدة. الانتقال إلى ملف أطفال ينهيها.</string>
+    <string name="settings_pin_grace_confirm">أدخل رمز \u2066PIN\u2069 لتغيير هذا الإعداد</string>
+    <string name="settings_pin_grace_every_time">كل مرة</string>
+    <string name="settings_pin_grace_1h">ساعة واحدة</string>
+    <string name="settings_pin_grace_3h">3 ساعات</string>
+    <string name="settings_pin_grace_8h">8 ساعات</string>
+    <string name="settings_pin_grace_restart">حتى إعادة تشغيل التلفزيون</string>
 </resources>
