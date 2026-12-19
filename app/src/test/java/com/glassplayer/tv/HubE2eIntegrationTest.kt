@@ -307,10 +307,10 @@ class HubE2eIntegrationTest {
             assertEquals(200, health.first)
             assertEquals("""{"status":"ok"}""", health.second.trim())
 
-            // GET /
-            val formPage = httpRequest("GET", "http://127.0.0.1:$port/")
+            // GET /more
+            val formPage = httpRequest("GET", "http://127.0.0.1:$port/more")
             assertEquals(200, formPage.first)
-            assertTrue(formPage.second.contains("GlassPlayer TV Setup"))
+            assertTrue(formPage.second.contains("More options"))
             assertTrue(formPage.second.contains("""action="/save""""))
 
             // POST /save with URL-encoded special characters (+, /, =, &, %, newlines)

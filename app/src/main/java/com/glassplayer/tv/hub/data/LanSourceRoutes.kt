@@ -20,9 +20,8 @@ internal fun LanConfigServer.formHtml(
     buildOutcome: AutoSourceOutcome? = null,
     /** The submit that produced this page used up the setup link; nothing more can be posted from it. */
     linkSpent: Boolean = false
-): String = LanConfigHtmlPages.renderFormHtml(
+): String = LanMoreOptionsPage.render(
     creds = s.creds,
-    backupRdApiKey = s.backupRdApiKey,
     currentSkipListUrl = s.skipListUrl,
     saved = saved,
     invalidAddonCount = invalidAddonCount,

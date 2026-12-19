@@ -173,7 +173,7 @@ class BackupRoundTripPreserveTest {
         val http = OkHttpClient()
         try {
             s.start()
-            for (body in listOf(call(http, s, "/"), call(http, s, "/api/sync"), call(http, s, "/api/export-setup"))) {
+            for (body in listOf(call(http, s, "/more"), call(http, s, "/api/sync"), call(http, s, "/api/export-setup"))) {
                 assertFalse(body.contains("SECRET456"))
                 assertFalse(body.contains("TOKEN123"))
             }
@@ -207,7 +207,7 @@ class BackupRoundTripPreserveTest {
         val http = OkHttpClient()
         try {
             s.start()
-            val page = call(http, s, "/")
+            val page = call(http, s, "/more")
             assertFalse(page.contains("SECRET456"))
             assertFalse(page.contains("TOKEN123"))
             assertTrue(page.contains(LanConfigServer.safeUrlLabel(skipUrl)))

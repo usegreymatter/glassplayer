@@ -464,9 +464,9 @@ class StressTestSuite {
         server.start()
         val firstPort = server.boundPort
         try {
-            // Verify GET / renders the prominent direct RD API key field & helper hint
-            val homeHtml = httpRequest("GET", "http://127.0.0.1:$firstPort/").second
-            assertTrue("Expected direct RD API Key label", homeHtml.contains("Real-Debrid API Key (Direct Paste)"))
+            // Verify GET /more renders the direct RD API key field & helper hint
+            val homeHtml = httpRequest("GET", "http://127.0.0.1:$firstPort/more").second
+            assertTrue("Expected direct RD API Key label", homeHtml.contains("Real-Debrid API Key"))
             assertTrue("Expected real-debrid.com/apitoken hint", homeHtml.contains("real-debrid.com/apitoken"))
             assertTrue("Expected rd_api_key input field", homeHtml.contains("""name="rd_api_key""""))
 

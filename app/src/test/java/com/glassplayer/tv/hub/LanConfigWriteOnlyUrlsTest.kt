@@ -302,7 +302,7 @@ class LanConfigWriteOnlyUrlsTest {
             assertTrue(entered.await(5, java.util.concurrent.TimeUnit.SECONDS))
 
             val (importDone, importOut) = async { importSetup(s, importJson("http://imported.example:2")) }
-            val (getDone, getOut) = async { get(s, "/") }
+            val (getDone, getOut) = async { get(s, "/more") }
             // Neither may proceed while the save holds the lock: nothing applied, no page rendered.
             assertFalse(importDone.await(600, java.util.concurrent.TimeUnit.MILLISECONDS))
             assertFalse(getDone.await(100, java.util.concurrent.TimeUnit.MILLISECONDS))
@@ -359,7 +359,7 @@ class LanConfigWriteOnlyUrlsTest {
             assertTrue(j.getString("message").contains("scan the new code"))
             // A form rendered before the restore is stale; a fresh one carries the new revision.
             assertEquals(409, post(s, "revision=$before").first)
-            assertTrue(get(s, "/").contains("""name="revision" value="${store.rev}""""))
+            assertTrue(get(s, "/more").contains("""name="revision" value="${store.rev}""""))
             assertEquals(200, post(s, "revision=${store.rev}").first)
         }
     }
@@ -381,7 +381,7 @@ class LanConfigWriteOnlyUrlsTest {
         val s = server(store, skip = { skip })
         try {
             s.start()
-            val pages = listOf(get(s, "/"), post(s, listForm(store, 0, 1, 2, 3)).second)
+            val pages = listOf(get(s, "/more"), post(s, listForm(store, 0, 1, 2, 3)).second)
             for (page in pages) {
                 for (leak in listOf(
                     "path@one", "path@two", "TOKEN123", "manifest.json", "SECRETHOOK987", "HOOKSIG", "HOMETOKEN",
@@ -409,7 +409,7 @@ class LanConfigWriteOnlyUrlsTest {
         val weird = "https://example.test/a b\"c<d>?x=SECRET456"
         val store = Store(HubCredentials(scraperBaseUrls = listOf(weird)))
         withServer(store) { s ->
-            val page = get(s, "/")
+            val page = get(s, "/more")
             assertFalse(page.contains("SECRET456"))
             assertTrue(page.contains("hidden"))
         }

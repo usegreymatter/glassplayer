@@ -440,11 +440,11 @@ class HubV34FeatureTest {
             server.start()
             val base = "http://127.0.0.1:${server.boundPort}"
 
-            // 1. GET / has 3-tab nav, 1-Wi-Fi notice, and backup RD key field
-            val setupHtml = httpGet("$base/").second
+            // 1. GET /more has the nav and 1-Wi-Fi notice; the backup RD key field is no longer offered
+            val setupHtml = httpGet("$base/more").second
             assertTrue(setupHtml.contains("href=\"/play\""))
             assertTrue(setupHtml.contains("Send to TV"))
-            assertTrue(setupHtml.contains("rd_backup_api_key"))
+            assertFalse(setupHtml.contains("rd_backup_api_key"))
             assertTrue(setupHtml.contains("All profiles on your home Wi-Fi can share one key."))
 
             // 2. POST /save persists rd_backup_api_key

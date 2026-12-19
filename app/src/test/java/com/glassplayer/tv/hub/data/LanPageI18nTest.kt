@@ -30,14 +30,20 @@ class LanPageI18nTest {
     )
 
     private fun form(creds: HubCredentials, outcome: AutoSourceOutcome? = null, invalid: Int = 0, badList: Boolean = false, build: Boolean = false) =
-        LanConfigHtmlPages.renderFormHtml(
-            creds = creds, backupRdApiKey = "k1234567", currentSkipListUrl = "https://example.com/a.edl",
+        LanMoreOptionsPage.render(
+            creds = creds, currentSkipListUrl = "https://example.com/a.edl",
             saved = true, invalidAddonCount = invalid, invalidSkipListUrl = badList,
             canBuildFilmSource = build, buildOutcome = outcome
         )
 
     private fun everyPage(): List<String> = buildList {
         add(LanConfigHtmlPages.renderScanQrRequiredHtml())
+        add(LanConnectPages.renderConnectHtml())
+        listOf(PHONE_EMPTY_MESSAGE, PHONE_UNKNOWN_MESSAGE, PHONE_BAD_LINK_MESSAGE, BAD_BACKUP_MESSAGE)
+            .forEach { add(LanConnectPages.renderConnectHtml(it)) }
+        add(LanConnectPages.renderConnectedHtml())
+        add(LanConnectPages.renderConnectedHtml(hasSource = false))
+        add(LanConnectPages.renderSpentHtml())
         add(form(full))
         add(form(full.copy(autoFilmSources = true)))
         add(form(HubCredentials()))
@@ -53,7 +59,7 @@ class LanPageI18nTest {
         add(LanConfigHtmlPages.renderDiagnosticsHtml())
         add(LanConfigHtmlPages.renderSaveRejectedHtml(LanConfigServer.STALE_FORM_MESSAGE))
         add(LanConfigHtmlPages.renderSaveRejectedHtml(LanConfigServer.SPENT_LINK_MESSAGE))
-        add(LanConfigHtmlPages.renderFormHtml(full, null, "", saved = true, linkSpent = true))
+        add(LanMoreOptionsPage.render(full, "", saved = true, linkSpent = true))
     }
 
     private val isolated = Regex("\u2066[^\u2069]*\u2069")
@@ -146,11 +152,11 @@ class LanPageI18nTest {
         }
         try {
             server.start()
-            val arabic = call("/", "ar-KW")
+            val arabic = call("/more", "ar-KW")
             assertTrue(arabic.contains("dir=\"rtl\""))
             assertTrue(arabic.contains("حفظ على التلفزيون"))
             assertFalse(arabic.contains(">Save to TV<"))
-            val english = call("/", null)
+            val english = call("/more", "en")
             assertTrue(english.contains("<html lang=\"en\">"))
             assertTrue(english.contains(">Save to TV<"))
             assertTrue(call("/api/remote-cmd", "ar", "cmd=nope").contains("أمر الريموت"))

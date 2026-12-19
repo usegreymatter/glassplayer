@@ -40,7 +40,7 @@ class LanConfigServer(
     /** Cached (already verified) source config; must not touch the network. */
     internal val sourceConfigProvider: (() -> SourceConfig?)? = null,
     /** Fired after a /save that stored a new RD key, outside the lock (e.g. to refresh the config once). */
-    private val onRdKeySaved: (() -> Unit)? = null,
+    internal val onRdKeySaved: (() -> Unit)? = null,
     private val onRemotePlayRequest: (suspend (query: String) -> Result<String>)? = null,
     private val nowPlayingProvider: (() -> NowPlayingSnapshot?)? = null,
     private val onRemoteCommand: (suspend (cmd: String, value: String?) -> Result<String>)? = null,
@@ -54,7 +54,9 @@ class LanConfigServer(
     /** On-TV approval gate for `includeKeys=1`; the TV UI observes [LanKeyExportConfirmation.state]. */
     val keyExportConfirmation: LanKeyExportConfirmation = LanKeyExportConfirmation(),
     private val clock: () -> Long = MonotonicClock::nowMs,
-    private val sessionTtlMs: Long = SESSION_TTL_MS
+    private val sessionTtlMs: Long = SESSION_TTL_MS,
+    /** TV UI language tag; used when the phone's Accept-Language names no supported language. */
+    private val tvLanguageProvider: () -> String = { ContentLanguage.tag() }
 ) {
     /** Persisted; rotates on [resetSessionToken], on expiry and after one successful setup submit. */
     private val session = SetupSession(keyStore, clock, sessionTtlMs)
@@ -222,7 +224,9 @@ class LanConfigServer(
                             line.substring(colon + 1).trim()
                     }
                 }
-                requestLang.set(PageLang.fromAcceptLanguage(headers["accept-language"]))
+                requestLang.set(
+                    PageLang.select(headers["accept-language"], runCatching { tvLanguageProvider() }.getOrDefault(""))
+                )
                 // Refuse an oversized body for every route, before any of them can act on part of it.
                 LanRequestHardening.bodyLength(headers["content-length"], MAX_BODY_BYTES)
 
@@ -258,6 +262,11 @@ class LanConfigServer(
 
                 // 3. Enforce session token on mutating POSTs and sensitive GET /api/* routes when requireSessionToken is enabled
                 if (requireSessionToken && (method == "POST" || (method == "GET" && path.startsWith("/api/"))) && !hasValidSession) {
+                    if (path == "/connect") {
+                        readBody(input, headers, deadlineNs) // unread bytes would reset the connection on close
+                        writeResponse(output, 403, "Forbidden", "text/html; charset=utf-8", LanConnectPages.renderSpentHtml())
+                        return
+                    }
                     writeResponse(
                         output,
                         403,
@@ -275,7 +284,8 @@ class LanConfigServer(
                         401,
                         "Unauthorized",
                         "text/html; charset=utf-8",
-                        LanConfigHtmlPages.renderScanQrRequiredHtml()
+                        if (path in SETUP_PAGE_PATHS) LanConnectPages.renderSpentHtml()
+                        else LanConfigHtmlPages.renderScanQrRequiredHtml()
                     )
                     return
                 }
@@ -285,6 +295,21 @@ class LanConfigServer(
                         writeResponse(output, 200, "OK", "application/json; charset=utf-8", """{"status":"ok"}""")
                     }
                     method == "GET" && (path == "/" || path == "/index.html") -> {
+                        writeResponse(
+                            output, 200, "OK", "text/html; charset=utf-8", LanConnectPages.renderConnectHtml(),
+                            setCookie = sessionCookieHeader
+                        )
+                    }
+                    method == "POST" && path == "/connect" -> {
+                        // One pasted value; Host/origin/session/body-cap checks above already ran.
+                        val value = parseFormUrlEncoded(readBody(input, headers, deadlineNs))["value"].orEmpty()
+                        val reply = connectPhone(value, presented)
+                        writeResponse(
+                            output, reply.status, reply.statusText, "text/html; charset=utf-8", reply.html,
+                            setCookie = sessionCookieHeader
+                        )
+                    }
+                    method == "GET" && path == "/more" -> {
                         // Credentials + revision are read together under the writers' lock, rendered outside it.
                         val snap = synchronized(saveLock) { snapshotForForm() }
                         writeResponse(
@@ -641,84 +666,17 @@ class LanConfigServer(
                         writeResponse(output, 200, "OK", "application/json; charset=utf-8", backup.toString(2))
                     }
                     method == "POST" && path == "/api/import-setup" -> {
-                        val body = readBody(input, headers, deadlineNs)
-                        val json = runCatching { JSONObject(body) }.getOrNull()
-                        if (json == null || json.optString("schema") != "glassplayer-setup-v1") {
+                        val json = parseSetupBackup(readBody(input, headers, deadlineNs))
+                        if (json == null) {
                             writeResponse(
                                 output,
                                 400,
                                 "Bad Request",
                                 "application/json; charset=utf-8",
-                                """{"ok":false,"message":"Invalid GlassPlayer backup file."}"""
+                                """{"ok":false,"message":"$BAD_BACKUP_MESSAGE"}"""
                             )
                         } else {
-                            // A backup without keys (keysIncluded != true) never carried secret-bearing
-                            // values: absent OR empty ("" / [] from older builds) must not wipe stored ones.
-                            val backupHasKeys = json.optBoolean("keysIncluded", false)
-                            // Same lock as /save: the stored-list merge and every write below are one critical section.
-                            val restored = synchronized(saveLock) {
-                            if (!linkStillValid(presented)) return@synchronized null
-                            val storedForImport = keyStore.getCredentials()
-                            val importedScraper = if (json.has("scraperUrls")) {
-                                val arr = json.optJSONArray("scraperUrls")
-                                buildList {
-                                    if (arr != null) {
-                                        for (i in 0 until arr.length()) {
-                                            val u = StreamScraperClient.normalizeBaseUrl(arr.optString(i))
-                                            if (u.startsWith("http://") || u.startsWith("https://")) add(u)
-                                        }
-                                    }
-                                }.distinct()
-                            } else null
-                            val scraperUrls = when {
-                                importedScraper == null -> null
-                                backupHasKeys -> importedScraper
-                                importedScraper.isEmpty() -> null
-                                // Key-less: take the plain URLs, keep stored credential-bearing addons.
-                                else -> (storedForImport.scraperBaseUrls.filter { isCredentialBearingUrl(it) } + importedScraper).distinct()
-                            }
-                            /** Value to write for a URL field, or null to leave the stored one untouched. */
-                            fun importedUrl(field: String): String? {
-                                if (!json.has(field) || json.isNull(field)) return null
-                                val v = json.optString(field).trim()
-                                return if (v.isEmpty() && !backupHasKeys) null else v
-                            }
-
-                            json.optString("rdApiKey").trim().takeIf { it.isNotEmpty() }?.let {
-                                keyStore.setRdApiKey(it)
-                            }
-                            json.optString("torBoxApiKey").trim().takeIf { it.isNotEmpty() }?.let {
-                                keyStore.saveTorBoxApiKey(it)
-                            }
-                            json.optString("allDebridApiKey").trim().takeIf { it.isNotEmpty() }?.let {
-                                keyStore.saveAllDebridApiKey(it)
-                            }
-                            json.optString("premiumizeApiKey").trim().takeIf { it.isNotEmpty() }?.let {
-                                keyStore.savePremiumizeApiKey(it)
-                            }
-                            keyStore.updateFromLanConfig(
-                                openAiKey = json.optString("openAiKey").trim().takeIf { it.isNotEmpty() },
-                                tmdbKey = json.optString("tmdbKey").trim().takeIf { it.isNotEmpty() },
-                                subdlKey = json.optString("subdlKey").trim().takeIf { it.isNotEmpty() },
-                                openSubtitlesKey = json.optString("openSubtitlesKey").trim().takeIf { it.isNotEmpty() },
-                                scraperUrls = scraperUrls,
-                                watchRegion = json.optString("watchRegion").trim().takeIf { it.isNotEmpty() }
-                            )
-                            keyStore.updateExtendedLanConfig(
-                                preferredSubtitleLang = json.optString("preferredSubtitleLang").trim().takeIf { it.isNotEmpty() },
-                                tvSupportsDolbyVision = if (json.has("tvSupportsDolbyVision")) json.optBoolean("tvSupportsDolbyVision") else null
-                            )
-                            json.optString("preferredAudioLang").trim().takeIf { it.isNotEmpty() }?.let {
-                                keyStore.setPreferredAudioLang(it)
-                            }
-                            importedUrl("homeCacheUrl")?.let { keyStore.setHomeCacheServerUrl(it) }
-                            importedUrl("smartLightsWebhook")?.let { keyStore.setSmartLightsWebhookUrl(it) }
-                            importedUrl("watchPartyRelay")?.let { keyStore.setWatchPartyRelayUrl(it) }
-                            // A restore always invalidates every open form, even if only key fields changed.
-                            keyStore.bumpConfigRevision()
-                            spendSetupLink()
-                            keyStore.getCredentials() to keyStore.getConfigRevision()
-                            }
+                            val restored = restoreSetupBackup(json, presented)
                             if (restored == null) {
                                 writeResponse(output, 403, "Forbidden", "application/json; charset=utf-8", """{"ok":false,"message":"$SPENT_LINK_MESSAGE"}""")
                             } else {
@@ -819,14 +777,12 @@ class LanConfigServer(
     /** Credentials and the revision they were read at; always taken under [saveLock]. */
     internal class FormSnapshot(
         val creds: HubCredentials,
-        val backupRdApiKey: String?,
         val skipListUrl: String,
         val revision: Long
     )
 
     internal fun snapshotForForm() = FormSnapshot(
         creds = keyStore.getCredentials(),
-        backupRdApiKey = keyStore.getBackupRdApiKey(),
         skipListUrl = currentFamilySkipListUrl(),
         revision = keyStore.getConfigRevision()
     )
@@ -1215,7 +1171,7 @@ class LanConfigServer(
             "This setup page is out of date (the TV settings changed after it was opened). Reload the page and try again. Nothing was saved."
 
         /** True for anything shaped like a redaction marker, so it can never be stored as a URL. */
-        private fun looksLikePlaceholder(value: String): Boolean = value.contains("[redacted]", ignoreCase = true)
+        internal fun looksLikePlaceholder(value: String): Boolean = value.contains("[redacted]", ignoreCase = true)
 
         /**
          * Disclosure policy for a URL leaving the TV in a JSON response: the URL itself when approved
@@ -1233,7 +1189,8 @@ class LanConfigServer(
         private const val MAX_PICK_TITLES = 32
         private const val MAX_VOTERS_PER_TITLE = 16
         private const val MAX_SKIP_LIST_URL_LENGTH = 2048
-        private val PROTECTED_HTML_PATHS = setOf("/", "/index.html", "/order", "/play", "/remote", "/pick", "/diagnostics")
+        private val SETUP_PAGE_PATHS = setOf("/", "/index.html", "/more")
+        private val PROTECTED_HTML_PATHS = SETUP_PAGE_PATHS + setOf("/order", "/play", "/remote", "/pick", "/diagnostics")
 
         @Volatile
         private var sharedFamilySkipListUrlProvider: (() -> String)? = null

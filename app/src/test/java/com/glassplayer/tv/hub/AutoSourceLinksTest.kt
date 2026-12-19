@@ -160,7 +160,7 @@ class AutoSourceLinksTest {
 
     private fun getPage(s: LanConfigServer): String =
         http.newCall(
-            Request.Builder().url("http://127.0.0.1:${s.boundPort}/")
+            Request.Builder().url("http://127.0.0.1:${s.boundPort}/more")
                 .header("X-GlassPlayer-Token", s.sessionToken).get().build()
         ).execute().use { it.body!!.string() }
 

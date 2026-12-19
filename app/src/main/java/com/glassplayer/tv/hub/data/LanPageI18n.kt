@@ -8,9 +8,17 @@ internal enum class PageLang(val code: String, val dir: String) {
     AR("ar", "rtl");
 
     companion object {
-        /** The phone's preferred supported language from `Accept-Language` (highest q, first wins on a tie). */
-        fun fromAcceptLanguage(header: String?): PageLang {
-            var best = EN
+        /** The phone's language when it names a supported one, else the TV UI language [tvTag], else English. */
+        fun select(header: String?, tvTag: String): PageLang =
+            supportedIn(header)
+                ?: entries.firstOrNull { it.code == tvTag.substringBefore('-').lowercase() }
+                ?: EN
+
+        fun fromAcceptLanguage(header: String?): PageLang = supportedIn(header) ?: EN
+
+        /** The preferred supported language from `Accept-Language` (highest q, first wins on a tie). */
+        private fun supportedIn(header: String?): PageLang? {
+            var best: PageLang? = null
             var bestQ = 0.0
             for (part in header.orEmpty().split(',')) {
                 val pieces = part.split(';').map { it.trim() }

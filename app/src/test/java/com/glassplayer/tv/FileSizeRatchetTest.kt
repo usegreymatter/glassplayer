@@ -66,7 +66,7 @@ class FileSizeRatchetTest {
             M + "hub/ui/HubViewModelSocialAndOps.kt" to 1316,
             M + "MpvEngine.kt" to 1313,
             T + "HubE2eIntegrationTest.kt" to 1252,
-            M + "hub/data/LanConfigHtmlPages.kt" to 1190,
+            M + "hub/data/LanConfigHtmlPages.kt" to 645,
             M + "hub/data/RealDebridClient.kt" to 1157,
             M + "hub/ui/GlassHubNavHost.kt" to 1107,
             M + "hub/data/WatchProgressStore.kt" to 1137,

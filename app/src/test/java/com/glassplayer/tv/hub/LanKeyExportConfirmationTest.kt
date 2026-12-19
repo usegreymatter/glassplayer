@@ -359,7 +359,7 @@ class LanKeyExportConfirmationTest {
             server.start()
             val page = http.newCall(
                 Request.Builder()
-                    .url("http://127.0.0.1:${server.boundPort}/")
+                    .url("http://127.0.0.1:${server.boundPort}/more")
                     .header("X-GlassPlayer-Token", server.sessionToken)
                     .get().build()
             ).execute().use { it.body!!.string() }
