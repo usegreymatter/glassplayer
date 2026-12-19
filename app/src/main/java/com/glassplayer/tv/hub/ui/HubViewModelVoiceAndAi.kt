@@ -1094,8 +1094,8 @@ internal suspend fun HubViewModel.processVoiceTranscript(transcript: String, act
     val boundTo = onScreenSession()?.playbackId
     val playerLive = livePlayerBridge != null || onScreenSession() != null
     val startedNs = System.nanoTime()
-    val nextState = voiceController.handleTranscript(transcript, activeMovie, playerLive)
-    completeSmartBrainSearch(submitted, transcript, startedNs, nextState)
+    val nextState = answerForAsker({ _activeProfile.value.id }, { voiceController.handleTranscript(transcript, activeMovie, playerLive) }) { asker, answer ->
+        completeSmartBrainSearch(asker, submitted, transcript, startedNs, answer) }
     deliverVoiceAnswer(
         answer = nextState,
         playbackGone = playbackReplaced(boundTo, onScreenSession()),

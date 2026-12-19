@@ -2,8 +2,32 @@ package com.glassplayer.tv.hub.ui
 
 import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+
+/** What the Search grid shows for a text search; empty otherwise. Paging appends, so it does not change this. */
+internal fun searchScrollKey(state: HubSearchUiState): String =
+    if (state.query.isBlank()) "" else "${state.query.trim()}\n${state.results.firstOrNull()?.returnKey.orEmpty()}"
+
+/**
+ * Sends the Search grid back to the top for a new text search (typed, voice or recent chip). Lives in the nav
+ * host, which stays composed behind Detail, so coming Back keeps the scroll position.
+ */
+@Composable
+internal fun ResetSearchScrollOnNewQuery(viewModel: HubViewModel, searchGridState: LazyGridState) {
+    val searchState by viewModel.searchState.collectAsState()
+    val key = searchScrollKey(searchState)
+    var shownKey by rememberSaveable { mutableStateOf("") }
+    LaunchedEffect(key) {
+        if (key == shownKey) return@LaunchedEffect
+        shownKey = key
+        if (key.isNotEmpty()) searchGridState.scrollToItem(0)
+    }
+}
 
 /** Connects [HubSearchScreen] to the view model. */
 @Composable

@@ -84,6 +84,9 @@ class PersonFilmographyCapTest {
         val cast = (1..50).map { film(it, 900.0 - it, year = 1999) } + (101..105).map { film(it, 10.0, year = 2024) }
         val result = client(cast).searchPersonFilmography("Jane Doe", limit = 10, minYear = 2020, maxYear = 2026)!!
         assertEquals((101..105).toSet(), result.credits.map { it.tmdbId }.toSet())
+        // The header counts describe the same timeframe as the list under them.
+        assertEquals(5, result.filmCount)
+        assertEquals(0, result.showCount)
     }
 
     @Test

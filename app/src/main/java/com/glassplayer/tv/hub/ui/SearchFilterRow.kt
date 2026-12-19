@@ -79,7 +79,8 @@ internal fun SearchFilterRow(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(if (isCompact) 8.dp else 12.dp)
     ) {
-        if (person != null) SearchPersonTitle(person, isCompact)
+        // weight(fill = false): measured after the tabs and Filters, so a long person header never squeezes them.
+        if (person != null) SearchPersonTitle(person, isCompact, Modifier.weight(1f, fill = false))
 
         HubMediaSegmentControl(
             selectedType = selectedType,
@@ -104,7 +105,8 @@ internal fun SearchFilterRow(
             onClick = onOpenFilters
         )
 
-        Text(
+        // A person search has no heading; an empty weighted Text would take half the header's space.
+        if (person == null) Text(
             text = heading.orEmpty(),
             color = palette.textMuted,
             fontSize = 13.sp,
@@ -117,12 +119,12 @@ internal fun SearchFilterRow(
     }
 }
 
-/** Slim person header: photo, name, "Films N · Shows M". */
+/** Slim person header: photo, name, "Films N · Shows M", and the timeframe those counts cover. */
 @Composable
-private fun SearchPersonTitle(person: PersonSummary, isCompact: Boolean) {
+private fun SearchPersonTitle(person: PersonSummary, isCompact: Boolean, modifier: Modifier) {
     val palette = hubThemePalette(LocalHubThemeMode.current)
     Row(
-        modifier = Modifier.reach("person"),
+        modifier = modifier.reach("person"),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(10.dp)
     ) {
@@ -150,7 +152,7 @@ private fun SearchPersonTitle(person: PersonSummary, isCompact: Boolean) {
             fontWeight = FontWeight.SemiBold,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.widthIn(max = if (isCompact) 72.dp else 200.dp)
+            modifier = Modifier.weight(1f, fill = false).widthIn(max = if (isCompact) 72.dp else 200.dp)
         )
         if (!isCompact) {
             Text(
@@ -159,6 +161,9 @@ private fun SearchPersonTitle(person: PersonSummary, isCompact: Boolean) {
                 fontSize = 13.sp,
                 maxLines = 1
             )
+        }
+        person.timeframeLabel?.let {
+            Text(text = it, color = palette.textSecondary, fontSize = 13.sp, maxLines = 1)
         }
     }
 }

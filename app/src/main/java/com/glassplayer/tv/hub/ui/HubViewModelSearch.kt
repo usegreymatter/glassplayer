@@ -127,8 +127,11 @@ internal suspend fun HubViewModel.searchCatalogWithPersonFilmography(
         personResult.personName.equals(cleanQuery, ignoreCase = true) ||
             personResult.personName.equals(parsedPerson.personName, ignoreCase = true)
         )
+    // "Tom's movies since 2030" with nothing in range still answers about Tom: header with zero counts.
+    val emptyTimeframe = parsedPerson.isExplicitPersonIntent &&
+        (parsedPerson.minYear != null || parsedPerson.maxYear != null)
     val shouldShowPersonFilmography = personResult != null &&
-        personResult.filmCount + personResult.showCount > 0 && (
+        (personResult.filmCount + personResult.showCount > 0 || emptyTimeframe) && (
         parsedPerson.isExplicitPersonIntent ||
             isExactPersonName ||
             directVisible.size < 3
@@ -175,6 +178,7 @@ internal fun smartBrainResultCount(state: VoiceSessionState): Int? = when (state
  * recents, and logged even if nothing came of it); null for a spoken request, which counts only if it was a search.
  */
 internal fun HubViewModel.completeSmartBrainSearch(
+    askerId: String,
     submitted: SearchTrace?,
     transcript: String,
     startedNs: Long,
@@ -185,7 +189,7 @@ internal fun HubViewModel.completeSmartBrainSearch(
     if (submitted != null) {
         logSearch(submitted, count ?: 0)
     } else if (count != null) {
-        recentSearchStore.add(_activeProfile.value.id, transcript)
+        recentSearchStore.add(askerId, transcript)
         logSearch(SearchTrace(transcript, SearchSource.VOICE, startedNs), count)
     }
 }

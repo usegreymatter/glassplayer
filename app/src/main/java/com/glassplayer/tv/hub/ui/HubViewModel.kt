@@ -252,8 +252,6 @@ class HubViewModel(context: Context) {
     internal var rdPollJob: Job? = null
     internal var traktPollJob: Job? = null
     internal var cloudOrderPollJob: Job? = null
-    internal var voiceCaptureJob: Job? = null
-    internal var voiceTranscriptJob: Job? = null
     internal val networkRecovery = NetworkRecovery()
     internal val playbackGeneration = PlaybackGeneration()
     /** The viewer's current resolve. Replacing or clearing it drops any pending auto-reconnect. */
@@ -284,7 +282,6 @@ class HubViewModel(context: Context) {
     private var providerLoadJob: Job? = null
     private var providerMoreJob: Job? = null
     private var posterGridMoreJob: Job? = null
-    internal var searchJob: Job? = null
     private var detailJob: Job? = null
     private var seasonJob: Job? = null
     private val detailRefreshGate = DetailRefreshGate()
@@ -312,8 +309,6 @@ class HubViewModel(context: Context) {
     internal var tasteDnaJob: Job? = null
     internal var preloadJob: Job? = null
     internal var trendingMoreJob: Job? = null
-    private var searchMoreJob: Job? = null
-    private var searchPaginationSource: SearchPaginationSource? = null
     internal val deckJobs = DeckJobSlots() // user-started and preload deck loads never cancel each other
     internal var warmDetailReadOnlyJob: Job? = null
     internal var playFocusDwellJob: Job? = null
@@ -365,6 +360,13 @@ class HubViewModel(context: Context) {
 
     internal val _activeBrowseHeading = MutableStateFlow<String?>(null)
     val activeBrowseHeading: StateFlow<String?> = _activeBrowseHeading.asStateFlow()
+
+    private val searchSession = ProfileSearchSession(_searchState, _activeBrowseHeading)
+    internal var searchJob: Job? by searchSession::searchJob
+    private var searchMoreJob: Job? by searchSession::searchMoreJob
+    private var searchPaginationSource: SearchPaginationSource? by searchSession::pagination
+    internal var voiceCaptureJob: Job? by searchSession::voiceCaptureJob
+    internal var voiceTranscriptJob: Job? by searchSession::voiceTranscriptJob
 
     internal val _detailState = MutableStateFlow(HubDetailUiState())
     val detailState: StateFlow<HubDetailUiState> = _detailState.asStateFlow()
@@ -767,7 +769,9 @@ class HubViewModel(context: Context) {
         providerLoadJob?.cancel()
         providerMoreJob?.cancel()
         posterGridMoreJob?.cancel()
-        searchJob?.cancel()
+        dismissVoiceImpl() // mic, system recognizer and conversation too: a late transcript is the old viewer's
+        searchSession.endForViewerChange()
+        personCreditsJob?.cancel()
         detailJob?.cancel()
         seasonJob?.cancel()
         streamsJob?.cancel()
@@ -2351,13 +2355,7 @@ class HubViewModel(context: Context) {
         _searchState.value.personSummary?.let { _activeBrowseHeading.value = personHeading(it, normalized) }
     }
 
-    fun clearSearch() {
-        searchJob?.cancel()
-        searchMoreJob?.cancel()
-        searchPaginationSource = null
-        _activeBrowseHeading.value = null
-        _searchState.update { HubSearchUiState(selectedType = it.selectedType) }
-    }
+    fun clearSearch() = searchSession.clear()
 
     // --- Detail, Streams, AI Recap & Order Uncached ---
 

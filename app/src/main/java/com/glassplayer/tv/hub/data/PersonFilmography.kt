@@ -9,7 +9,7 @@ data class PersonFilmographyResult(
     val personName: String,
     val knownForDepartment: String,
     val credits: List<MediaItemMeta>,
-    /** Films / shows this person has, counted before any type, timeframe or size limit. */
+    /** Films / shows this person has in the asked timeframe, counted before any type or size limit. */
     val filmCount: Int = 0,
     val showCount: Int = 0,
     val profilePath: String? = null
@@ -84,15 +84,15 @@ internal fun rankPersonCredits(
 
     val pool = (if (filtered.isNotEmpty()) filtered else fallbackAll).values
     val hasTimeframe = minYear != null || maxYear != null
+    val inTimeframe = pool.filter { credit ->
+        if (!hasTimeframe) return@filter true
+        val year = credit.meta.year ?: return@filter false
+        (minYear == null || year >= minYear) && (maxYear == null || year <= maxYear)
+    }
     var films = 0
     var shows = 0
-    val credits = pool
+    val credits = inTimeframe
         .filter { mediaTypeFilter == null || it.meta.mediaType == mediaTypeFilter }
-        .filter { credit ->
-            if (!hasTimeframe) return@filter true
-            val year = credit.meta.year ?: return@filter false
-            (minYear == null || year >= minYear) && (maxYear == null || year <= maxYear)
-        }
         .sortedWith(
             compareByDescending<RankedCredit> { it.popularity }
                 .thenByDescending { it.meta.rating }
@@ -104,7 +104,7 @@ internal fun rankPersonCredits(
 
     return PersonCredits(
         credits = credits,
-        filmCount = pool.count { !it.meta.isTv },
-        showCount = pool.count { it.meta.isTv }
+        filmCount = inTimeframe.count { !it.meta.isTv },
+        showCount = inTimeframe.count { it.meta.isTv }
     )
 }

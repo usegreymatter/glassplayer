@@ -226,6 +226,7 @@ fun GlassHubNavHost(
     val homeListState = rememberLazyListState()
     val posterGridState = rememberLazyGridState()
     val searchGridState = rememberLazyGridState()
+    ResetSearchScrollOnNewQuery(viewModel, searchGridState)
 
     var pendingVoiceContext by remember { mutableStateOf<Pair<ActiveMovieContext?, List<MediaChapter>>?>(null) }
 

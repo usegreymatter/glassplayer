@@ -474,6 +474,7 @@ Covers every `<string>` / `<plurals>` in `values/*.xml` with its Arabic from `va
 | home_toast_radar_removed | Removed from Quality Radar | تمت الإزالة من رادار الجودة |
 | home_toast_radar_watching | Watching for %1$s on Quality Radar | رادار الجودة يترقّب نسخة ⟦LRI⟧%1$s⟦PDI⟧ |
 | home_toast_ready_to_play | Ready to Play: %1$s | جاهز للتشغيل: ⟦FSI⟧%1$s⟦PDI⟧ |
+| home_toast_recent_cleared | Recent searches cleared | تم مسح عمليات البحث الأخيرة |
 | home_toast_reconnecting | Connection lost — reconnecting… | انقطع الاتصال — جارٍ إعادة الاتصال… |
 | home_toast_resumed | Resumed | استئناف التشغيل |
 | home_toast_rewinding_subs | Rewinding 10s with subtitles | ترجيع 10 ثوانٍ مع الترجمة |
@@ -619,7 +620,7 @@ Covers every `<string>` / `<plurals>` in `values/*.xml` with its Arabic from `va
 | player_chapter_number | Chapter %1$d | الفصل %1$d |
 | player_chapters_jump | Jump straight to any scene | انتقل مباشرة إلى أي مشهد |
 | player_controls_unlocked | Controls unlocked | تم فتح قفل التحكم |
-| player_dual_stream | Dual-Stream Sync (This Movie Only) · %1$s | مزامنة مصدرين (لهذا الفيلم فقط) · %1$s |
+| player_dual_stream | Borrowed sound sync (this film) · %1$s | مزامنة الصوت البديل (هذا الفيلم) · %1$s |
 | player_episode_tag | E%1$d | ح%1$d |
 | player_error_init | Player init error: %1$s | تعذّر بدء المشغّل: ⟦FSI⟧%1$s⟦PDI⟧ |
 | player_error_init_restart | Player init error: restart the app to use this engine | تعذّر بدء المشغّل: أعد تشغيل التطبيق لاستخدام هذا الوضع |
@@ -928,7 +929,7 @@ Covers every `<string>` / `<plurals>` in `values/*.xml` with its Arabic from `va
 | settings_everyday_change | Change | تغيير |
 | settings_everyday_turn_off | Turn off | إيقاف |
 | settings_everyday_turn_on | Turn on | تشغيل |
-| settings_family_sub | Automatically skip marked explicit scenes, mute profanity offline using subtitles, or jump ahead with Panic Skip. | تخطي المشاهد غير اللائقة المحددة تلقائيًا، وكتم الألفاظ النابية بالاعتماد على الترجمة، أو القفز للأمام بالتخطي السريع. |
+| settings_family_sub | Skip marked adult scenes, mute swearing using subtitles, or jump ahead with Panic Skip. | تخطَّ مشاهد الكبار المحددة، واكتم الشتائم اعتمادًا على الترجمة، أو اقفز بالتخطي السريع. |
 | settings_film_source_auto | Film source %1$d (auto) | مصدر الأفلام %1$d (تلقائي) |
 | settings_flight_engine | Engine · %1$s | المشغّل · ⟦LRI⟧%1$s⟦PDI⟧ |
 | settings_flight_errors | Errors · %1$d | الأخطاء · %1$d |
@@ -1023,6 +1024,9 @@ Covers every `<string>` / `<plurals>` in `values/*.xml` with its Arabic from `va
 | settings_rd_expired | Expired | منتهي |
 | settings_rd_share_note | All profiles on your home Wi-Fi can share one key. Avoid streaming from two different networks (like home Wi-Fi + cellular/VPN) at the same time. | يمكن لكل الملفات على شبكة ⟦LRI⟧Wi-Fi⟦PDI⟧ المنزلية مشاركة مفتاح واحد. تجنّب البث من شبكتين مختلفتين (مثل ⟦LRI⟧Wi-Fi⟦PDI⟧ المنزل وشبكة الهاتف أو ⟦LRI⟧VPN⟦PDI⟧) في الوقت نفسه. |
 | settings_rd_waiting | Waiting for Approval... | بانتظار الموافقة… |
+| settings_recent_clear | Clear recent searches | مسح عمليات البحث الأخيرة |
+| settings_recent_sub | Saved on this TV, separately for each profile. | محفوظة على هذا التلفزيون، لكل ملف شخصي على حدة. |
+| settings_recent_title | Recent searches | عمليات البحث الأخيرة |
 | settings_refresh | Refresh | تحديث |
 | settings_refresh_health | Refresh Health | تحديث الحالة |
 | settings_region_sub | Streaming catalogs for Netflix, Disney+, Apple TV+, Max & Prime Video. | محتوى منصات ⟦LRI⟧Netflix⟦PDI⟧ و⟦LRI⟧Disney+⟦PDI⟧ و⟦LRI⟧Apple TV+⟦PDI⟧ و⟦LRI⟧Max⟦PDI⟧ و⟦LRI⟧Prime Video⟦PDI⟧. |
