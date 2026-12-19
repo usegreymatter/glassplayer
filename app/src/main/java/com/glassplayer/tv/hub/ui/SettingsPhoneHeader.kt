@@ -44,6 +44,7 @@ internal fun PhonePaneFrame(
     leftSidebarFocus: FocusRequester,
     onOpenLink: () -> Unit,
     onRefreshQr: () -> Unit,
+    primaryChain: Modifier = Modifier,
     content: @Composable ColumnScope.(short: Boolean) -> Unit
 ) {
     BoxWithConstraints(Modifier.fillMaxSize()) {
@@ -55,7 +56,7 @@ internal fun PhonePaneFrame(
                 .padding(PhonePaneFit.padDp(isCompact, short).dp),
             verticalArrangement = Arrangement.spacedBy(PhonePaneFit.gapDp(isCompact, short).dp)
         ) {
-            PhonePaneHeader(hasLink, isCompact, short, firstFocus, leftSidebarFocus, onOpenLink, onRefreshQr)
+            PhonePaneHeader(hasLink, isCompact, short, firstFocus, leftSidebarFocus, onOpenLink, onRefreshQr, primaryChain)
             content(short)
         }
     }
@@ -70,7 +71,8 @@ private fun PhonePaneHeader(
     firstFocus: SafeFocusTarget,
     leftSidebarFocus: FocusRequester,
     onOpenLink: () -> Unit,
-    onRefreshQr: () -> Unit
+    onRefreshQr: () -> Unit,
+    primaryChain: Modifier
 ) {
     val palette = hubThemePalette(LocalHubThemeMode.current)
     val titles: @Composable (Modifier) -> Unit = { modifier ->
@@ -99,6 +101,7 @@ private fun PhonePaneHeader(
             modifier = Modifier
                 .safeFocusTarget(firstFocus)
                 .focusProperties { start = leftSidebarFocus }
+                .then(primaryChain)
                 .reach("phone_primary")
         )
     }

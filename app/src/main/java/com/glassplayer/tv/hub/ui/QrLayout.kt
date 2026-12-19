@@ -23,8 +23,8 @@ object QrFit {
 
     fun shortHeight(paneHeightDp: Float): Boolean = paneHeightDp <= SHORT_HEIGHT_DP
 
-    fun sideBySide(availableDp: Float, shortHeight: Boolean = false): Boolean =
-        availableDp >= ScreenFitRules.QR_MIN_DP + if (shortHeight) INFO_MIN_SHORT_DP else INFO_MIN_DP
+    fun sideBySide(availableDp: Float, shortHeight: Boolean = false, spacingDp: Float = 0f): Boolean =
+        availableDp - spacingDp >= ScreenFitRules.QR_MIN_DP + if (shortHeight) INFO_MIN_SHORT_DP else INFO_MIN_DP
 
     /** The target side, shrunk only when the container is smaller, and always square. */
     fun squareSide(target: Int, maxWidth: Int, maxHeight: Int): Int = minOf(target, maxWidth, maxHeight)
@@ -57,7 +57,7 @@ fun QrInfoLayout(
     info: @Composable (Modifier) -> Unit
 ) {
     BoxWithConstraints(modifier) {
-        if (QrFit.sideBySide(maxWidth.value, shortHeight)) {
+        if (QrFit.sideBySide(maxWidth.value, shortHeight, spacing.value)) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(spacing),

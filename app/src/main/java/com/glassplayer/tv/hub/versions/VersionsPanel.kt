@@ -174,7 +174,16 @@ class VersionsPanel internal constructor(
     /** Waits for the entry row (the playing copy / first pick) to be placed, then focuses it. */
     suspend fun focusEntry(): Boolean = entryKey?.let { focusKey(it) } ?: false
 
-    /** DOWN / start-side / paging keys on a row; true when consumed. Pure index math lives in [VersionsNav]/[rowKeyAction]. */
+    /** LEFT/RIGHT on a chip walks the strip; true when consumed. At either end the key is left to the host. */
+    internal fun onChipKey(ev: KeyEvent, key: String): Boolean {
+        if (ev.type != KeyEventType.KeyDown) return false
+        val target = VersionsChipNav.neighbour(VersionsFocusPlan.chipFocusKeys(chips), key, ev.key, layoutDirection)
+            ?: return false
+        launchFocus(target)
+        return true
+    }
+
+    /** UP / DOWN / start-side / paging keys on a row; true when consumed. Pure index math lives in [VersionsNav]/[rowKeyAction]. */
     internal fun onRowKey(ev: KeyEvent, key: String): Boolean {
         if (ev.type != KeyEventType.KeyDown) return false
         val index = rows.indexOfFirst { it.key == key }
@@ -188,10 +197,16 @@ class VersionsPanel internal constructor(
         }
         val header = VersionsNav.leftTarget(rows, index)
         val next = VersionsNav.downTarget(rows, index)
-        val target = when (rowKeyAction(ev.key, layoutDirection, header != null, next != null)) {
+        val underChips = VersionsChipNav.isFirstRowUnderChips(rows, index)
+        val action = rowKeyAction(ev.key, layoutDirection, header != null, next != null, underChips = underChips)
+        if (action == RowKeyAction.TO_CHIPS) {
+            launchFocus(VersionsRow.KEY_CHIPS)
+            return true
+        }
+        val target = when (action) {
             RowKeyAction.TO_GROUP_HEADER -> header
             RowKeyAction.TO_NEXT_HEADER -> next
-            RowKeyAction.PASS -> null
+            RowKeyAction.TO_CHIPS, RowKeyAction.PASS -> null
         } ?: return false
         launchFocus(rows[target].key)
         return true

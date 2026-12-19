@@ -335,6 +335,7 @@ private fun Chip(panel: VersionsPanel, key: String, label: String, selected: Boo
                 focused = it.isFocused
                 panel.onFocusChanged(focusKey, it.isFocused)
             }
+            .onPreviewKeyEvent { panel.onChipKey(it, focusKey) }
             .clickable(onClick = onClick)
             .padding(horizontal = 12.dp, vertical = 7.dp)
     )

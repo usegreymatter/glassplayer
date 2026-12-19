@@ -16,14 +16,14 @@ import com.glassplayer.tv.R
 
 /** Settings -> Phone setup: one plain button that revokes the current phone link and shows a new QR. */
 @Composable
-internal fun ResetPhoneLinkRow(onReset: () -> Unit, leftSidebarFocus: FocusRequester) {
+internal fun ResetPhoneLinkRow(onReset: () -> Unit, leftSidebarFocus: FocusRequester, focusChain: Modifier = Modifier) {
     val palette = hubThemePalette(LocalHubThemeMode.current)
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
         HubGlassPill(
             label = stringResource(R.string.phone_reset_link),
             icon = Icons.Rounded.Refresh,
             onClick = onReset,
-            modifier = Modifier.focusProperties { start = leftSidebarFocus }.reach("phone_reset_link")
+            modifier = Modifier.focusProperties { start = leftSidebarFocus }.then(focusChain).reach("phone_reset_link")
         )
         Text(
             text = stringResource(R.string.phone_reset_link_help),

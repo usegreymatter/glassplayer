@@ -33,5 +33,7 @@ class SetupQrPaneFocusTest {
         assertTrue(QrFit.sideBySide(516f, shortHeight = true))
         assertFalse("a tall pane still stacks", QrFit.sideBySide(516f))
         assertFalse("the code is never squeezed", QrFit.sideBySide(479f, shortHeight = true))
+        assertFalse("the gap takes width too", QrFit.sideBySide(490f, shortHeight = true, spacingDp = 16f))
+        assertTrue(QrFit.sideBySide(496f, shortHeight = true, spacingDp = 16f))
     }
 }

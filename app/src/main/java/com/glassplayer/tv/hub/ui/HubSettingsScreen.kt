@@ -139,6 +139,7 @@ internal fun HubSettingsScreen(
     val sidebarRequesters = remember {
         SettingsCategory.entries.associateWith { FocusRequester() }
     }
+    val sidebarChain = remember { paneChain(SettingsCategory.entries.map { sidebarRequesters.getValue(it) }) }
     val setupFirstFocus = remember { com.glassplayer.tv.hub.focus.SafeFocusTarget() }
     val addProfilePillFocus = remember { FocusRequester() }
     val pinPillFocus = remember { FocusRequester() }
@@ -235,7 +236,7 @@ internal fun HubSettingsScreen(
         else -> palette.surface.copy(alpha = 0.90f)
     }
 
-    val activePaneContent: @Composable () -> Unit = {
+    val paneBody: @Composable () -> Unit = {
         when (selectedCategory) {
             SettingsCategory.SETUP_QR -> SetupQrPane(
                 state = state,
@@ -323,6 +324,7 @@ internal fun HubSettingsScreen(
             ) }
         }
     }
+    val activePaneContent: @Composable () -> Unit = { SettingsPaneHost(activeSidebarFocus, isCompact, paneBody) }
 
     Box(
         modifier = Modifier
@@ -405,18 +407,26 @@ internal fun HubSettingsScreen(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
-                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    // Weighted, so the pills are measured first and are never crushed at large font scales.
+                    Column(
+                        modifier = Modifier.weight(1f).padding(end = 16.dp),
+                        verticalArrangement = Arrangement.spacedBy(2.dp)
+                    ) {
                         Text(
                             text = stringResource(R.string.settings_title),
                             color = palette.textPrimary,
                             fontSize = 30.sp,
                             fontWeight = FontWeight.SemiBold,
-                            letterSpacing = (-0.4).sp
+                            letterSpacing = (-0.4).sp,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
                         Text(
                             text = stringResource(R.string.settings_screen_tagline),
                             color = palette.textMuted,
-                            fontSize = HubType.Body
+                            fontSize = HubType.Body,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
                     }
 
@@ -536,6 +546,8 @@ internal fun HubSettingsScreen(
                                     value = settingsRowValueText(settingsRowValue(category, landingState)),
                                     modifier = Modifier
                                         .focusRequester(sidebarRequesters.getValue(category))
+                                        // UP from the first entry still reaches the header pills.
+                                        .paneChainItem(sidebarChain.getValue(sidebarRequesters.getValue(category)), exitTop = true)
                                         .reach("sidebar_${category.name.lowercase()}")
                                         .onPreviewKeyEvent { keyEvent ->
                                             if (selectedCategory == category &&
@@ -695,8 +707,13 @@ private fun SetupQrPane(
     val successColor = if (palette.isLight) Color(0xFF15803D) else HubTokens.AccentSuccess
     val dangerColor = if (palette.isLight) Color(0xFFB91C1C) else HubTokens.AccentDanger
     val lanUrl = state.lanServerUrl?.takeIf { it.isNotBlank() }
+    // The QR card between the header and these two is not focusable: name the neighbours instead of searching.
+    val statusFocus = remember { FocusRequester() }
+    val resetFocus = remember { FocusRequester() }
+    val chain = remember(firstFocus) { paneChain(listOf(firstFocus.requester, statusFocus, resetFocus)) }
 
     PhonePaneFrame(
+        primaryChain = Modifier.paneChainItem(chain.getValue(firstFocus.requester), exitTop = isCompact),
         hasLink = lanUrl != null,
         isCompact = isCompact,
         firstFocus = firstFocus,
@@ -798,6 +815,8 @@ private fun SetupQrPane(
                 .background(bannerBg)
                 .then(bannerBorderModifier)
                 .focusProperties { start = leftSidebarFocus }
+                .focusRequester(statusFocus)
+                .paneChainItem(chain.getValue(statusFocus))
                 .onFocusChanged { bannerFocused = it.isFocused }
                 .reach("phone_status")
                 .clickable(onClick = if (isReady) onDone else onRefreshQr)
@@ -830,7 +849,7 @@ private fun SetupQrPane(
             )
         }
 
-        ResetPhoneLinkRow(onResetPhoneLink, leftSidebarFocus)
+        ResetPhoneLinkRow(onResetPhoneLink, leftSidebarFocus, Modifier.focusRequester(resetFocus).paneChainItem(chain.getValue(resetFocus)))
     }
 }
 
