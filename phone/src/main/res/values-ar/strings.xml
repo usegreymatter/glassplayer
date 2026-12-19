@@ -1,6 +1,49 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="setup_needed">التطبيق يحتاج إعدادًا. هذه النسخة لا تحتوي على مفاتيح Trakt وTMDB.</string>
+    <string name="setup_needed">التطبيق يحتاج إلى إعداد</string>
+    <string name="setup_needed_steps">أضف معرّف عميل Trakt ومفتاح TMDB إلى ملف local.properties، ثم أعد بناء التطبيق.</string>
+
     <string name="sign_in">تسجيل الدخول عبر Trakt</string>
-    <string name="signed_in">تم تسجيل الدخول</string>
+    <string name="sign_in_steps">أدخل هذا الرمز في Trakt لربط حسابك.</string>
+    <string name="getting_code">جارٍ طلب الرمز…</string>
+    <string name="open_activate">افتح trakt.tv/activate</string>
+    <string name="waiting_approval">بانتظار الموافقة…</string>
+    <string name="try_again">حاول مجددًا</string>
+    <string name="code_expired">انتهت صلاحية الرمز.</string>
+    <string name="sign_in_denied">رُفض تسجيل الدخول.</string>
+    <string name="sign_in_failed">تعذّر تسجيل الدخول.</string>
+    <string name="signed_out">تم تسجيل خروجك.</string>
+    <string name="sign_out">تسجيل الخروج</string>
+
+    <string name="tab_home">الرئيسية</string>
+    <string name="tab_watchlist">قائمتي</string>
+    <string name="tab_search">البحث</string>
+    <string name="continue_watching">متابعة المشاهدة</string>
+    <string name="more_options">خيارات أخرى</string>
+    <string name="back">رجوع</string>
+
+    <string name="home_empty">لا يوجد ما تتابعه بعد.</string>
+    <string name="watchlist_empty">قائمتك فارغة.</string>
+    <string name="search_hint">أفلام ومسلسلات</string>
+    <string name="search_start">ابحث عن فيلم أو مسلسل.</string>
+    <string name="search_empty">لا توجد نتائج.</string>
+    <string name="type_movie">فيلم</string>
+    <string name="type_show">مسلسل</string>
+    <string name="percent_watched">شوهد %1$d%%</string>
+    <string name="episode_code">م%1$d ح%2$d</string>
+
+    <string name="add_to_watchlist">أضف إلى قائمتي</string>
+    <string name="remove_from_watchlist">أزل من قائمتي</string>
+    <string name="remove_named">أزل %1$s من قائمتي</string>
+    <string name="mark_watched">حدّد كمُشاهَد</string>
+    <string name="mark_show_watched">حدّد المسلسل كمُشاهَد</string>
+    <string name="watched">تمت المشاهدة</string>
+    <string name="added_to_watchlist">أُضيف إلى قائمتك.</string>
+    <string name="removed_from_watchlist">أُزيل من قائمتك.</string>
+    <string name="marked_watched">حُدّد كمُشاهَد.</string>
+
+    <string name="no_connection_pull">لا يوجد اتصال، اسحب لإعادة المحاولة</string>
+    <string name="no_connection_retry">لا يوجد اتصال. حاول مجددًا.</string>
+    <string name="error_pull">حدث خطأ، اسحب لإعادة المحاولة</string>
+    <string name="error_retry">حدث خطأ. حاول مجددًا.</string>
 </resources>

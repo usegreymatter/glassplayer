@@ -24,9 +24,10 @@ class SearchViewModel(private val tmdb: TmdbApi) : ViewModel() {
             _state.value = UiState.Ready(emptyList())
             return
         }
+        // Loading from the first keystroke, or the pause would read as "nothing found".
+        _state.value = UiState.Loading
         job = viewModelScope.launch {
             delay(TYPING_PAUSE_MS)
-            _state.value = UiState.Loading
             _state.value = uiStateOf { tmdb.search(text) }
         }
     }

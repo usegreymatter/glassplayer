@@ -1,7 +1,52 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name" translatable="false">GlassPlayer</string>
-    <string name="setup_needed">Setup needed. This build has no Trakt and TMDB keys.</string>
+
+    <string name="setup_needed">Setup needed</string>
+    <string name="setup_needed_steps">Add your Trakt Client ID and TMDB key to local.properties, then build the app again.</string>
+    <string name="setup_property_names" translatable="false">GP_TRAKT_CLIENT_ID\nGP_TMDB_API_KEY</string>
+
     <string name="sign_in">Sign in with Trakt</string>
-    <string name="signed_in">Signed in</string>
+    <string name="sign_in_steps">Enter this code on Trakt to connect your account.</string>
+    <string name="getting_code">Getting your code…</string>
+    <string name="open_activate">Open trakt.tv/activate</string>
+    <string name="waiting_approval">Waiting for approval…</string>
+    <string name="try_again">Try again</string>
+    <string name="code_expired">The code expired.</string>
+    <string name="sign_in_denied">The sign-in was declined.</string>
+    <string name="sign_in_failed">Sign-in didn\'t work.</string>
+    <string name="signed_out">You\'re signed out.</string>
+    <string name="sign_out">Sign out</string>
+
+    <string name="tab_home">Home</string>
+    <string name="tab_watchlist">Watchlist</string>
+    <string name="tab_search">Search</string>
+    <string name="continue_watching">Continue Watching</string>
+    <string name="more_options">More options</string>
+    <string name="back">Back</string>
+
+    <string name="home_empty">Nothing to continue yet.</string>
+    <string name="watchlist_empty">Your watchlist is empty.</string>
+    <string name="search_hint">Films and shows</string>
+    <string name="search_start">Search for a film or a show.</string>
+    <string name="search_empty">No results.</string>
+    <string name="type_movie">Film</string>
+    <string name="type_show">Show</string>
+    <string name="percent_watched">%1$d%% watched</string>
+    <string name="episode_code">S%1$d E%2$d</string>
+
+    <string name="add_to_watchlist">Add to Watchlist</string>
+    <string name="remove_from_watchlist">Remove from Watchlist</string>
+    <string name="remove_named">Remove %1$s from Watchlist</string>
+    <string name="mark_watched">Mark watched</string>
+    <string name="mark_show_watched">Mark show watched</string>
+    <string name="watched">Watched</string>
+    <string name="added_to_watchlist">Added to your watchlist.</string>
+    <string name="removed_from_watchlist">Removed from your watchlist.</string>
+    <string name="marked_watched">Marked as watched.</string>
+
+    <string name="no_connection_pull">No connection, pull to retry</string>
+    <string name="no_connection_retry">No connection. Try again.</string>
+    <string name="error_pull">Something went wrong, pull to retry</string>
+    <string name="error_retry">Something went wrong. Try again.</string>
 </resources>

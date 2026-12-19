@@ -18,6 +18,11 @@ class WatchlistViewModel(private val library: LibraryRepository) :
 
     fun remove(item: MediaItemMeta) = change { library.removeFromWatchlist(item.tmdbId, item.mediaType) }
 
+    /** Call once the error has been shown, so it does not come back with the tab. */
+    fun clearActionError() {
+        _actionError.value = null
+    }
+
     private fun change(write: suspend () -> Unit) {
         viewModelScope.launch {
             _actionError.value = null
