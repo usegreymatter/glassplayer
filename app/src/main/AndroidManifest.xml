@@ -18,6 +18,20 @@
         android:name="android.hardware.microphone"
         android:required="false" />
 
+    <!-- Trailers open in an installed YouTube player by package name; Android 11+ hides apps not listed here. -->
+    <queries>
+        <package android:name="org.smarttube.stable" />
+        <package android:name="org.smarttube.beta" />
+        <package android:name="com.teamsmart.videomanager.tv" />
+        <package android:name="com.liskovsoft.smarttubetv.beta" />
+        <package android:name="com.google.android.youtube.tv" />
+        <package android:name="com.google.android.youtube" />
+        <intent>
+            <action android:name="android.intent.action.VIEW" />
+            <data android:scheme="vnd.youtube" />
+        </intent>
+    </queries>
+
     <application
         android:name=".GlassPlayerApp"
         android:allowBackup="false"

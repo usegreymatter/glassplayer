@@ -1,7 +1,5 @@
 package com.glassplayer.tv.hub.ui
 
-import android.content.Intent
-import android.net.Uri
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -501,16 +499,7 @@ fun HubDetailScreen(
                                 HubGlassPill(
                                     label = stringResource(R.string.detail_trailer),
                                     icon = Icons.Rounded.Movie,
-                                    onClick = {
-                                        val appIntent = Intent(Intent.ACTION_VIEW, Uri.parse("vnd.youtube:$trailerKey")).apply {
-                                            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                                        }
-                                        val webIntent = Intent(Intent.ACTION_VIEW, Uri.parse("https://www.youtube.com/watch?v=$trailerKey")).apply {
-                                            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                                        }
-                                        runCatching { context.startActivity(appIntent) }
-                                            .onFailure { runCatching { context.startActivity(webIntent) } }
-                                    }
+                                    onClick = { openTrailer(context, trailerKey) }
                                 )
                             }
 
