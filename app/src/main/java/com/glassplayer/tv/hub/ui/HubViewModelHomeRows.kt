@@ -163,8 +163,6 @@ internal fun HubViewModel.resetViewerState(clearWatched: Boolean) {
     lastNewEpisodeCheckAtMs = 0L
     lastNewEpisodeCheckKey = ""
     providerPicksCache.clear()
-    heroFactsJob?.cancel()
-    heroDetails.clear() // fetched in the previous viewer's language
     lastTasteDnaProfileId = null
     _tasteDnaTitle.value = null
     _tasteDnaItems.value = emptyList()

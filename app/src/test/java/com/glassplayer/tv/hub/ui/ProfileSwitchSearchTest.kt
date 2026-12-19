@@ -115,6 +115,15 @@ class ProfileSwitchSearchTest {
     }
 
     @Test
+    fun everyViewerChangeDropsTheHeroFacts() {
+        // switchProfile, deleteProfile and resetViewerState all go through this one function (asserted above).
+        val cancel = source("HubViewModel.kt")
+            .substringAfter("fun cancelProfileScopedJobs() {").substringBefore("\n    }\n")
+        assertTrue(cancel.contains("heroFactsJob?.cancel()"))
+        assertTrue(cancel.contains("heroDetails.clear()"))
+    }
+
+    @Test
     fun onlyANewTextSearchMovesTheGridBackToTheTop() {
         val shown = HubSearchUiState(query = "dune", results = listOf(mainOnly))
         assertEquals("", searchScrollKey(HubSearchUiState(results = listOf(mainOnly))))

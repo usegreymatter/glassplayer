@@ -766,6 +766,8 @@ class HubViewModel(context: Context) {
         traktSyncJob?.cancel()
         continueWatchingRefreshJob?.cancel()
         heroLogoJob?.cancel()
+        heroFactsJob?.cancel()
+        heroDetails.clear() // fetched for the previous viewer, in their language
         resolveJob?.cancel()
         networkRecovery.cancel()
         providerLoadJob?.cancel()
@@ -1070,20 +1072,29 @@ class HubViewModel(context: Context) {
     fun removeContinueWatching(tmdbId: Int, mediaType: String) {
         val gen = profileGeneration.get()
         val profileId = _activeProfile.value.id
+        val isKids = _activeProfile.value.isKids
         scope.launch(Dispatchers.IO) {
-            com.glassplayer.tv.hub.data.removeFromContinueWatchingEverywhere(
-                watchProgressStore, tmdbId, mediaType, profileId,
-                submitTrakt = scrobbleQueue::submit // after any pending pause/stop, which would recreate the item
-            ) {
-                val creds = keyStore.getCredentials()
-                if (profileGeneration.get() == gen) watchProgressStore.trakt.removePlayback(tmdbId, mediaType, creds)
-            }
-            WatchNextPublisher.removeWatchNext(appContext, profileId, tmdbId, mediaType) {
-                profileGeneration.get() == gen && _activeProfile.value.id == profileId
-            }
-            val cw = watchProgressStore.getContinueWatching()
-            val watched = computeWatchedKeys()
-            withContext(Dispatchers.Main.immediate) {
+            com.glassplayer.tv.hub.data.publishContinueWatchingRemoval(
+                remove = {
+                    com.glassplayer.tv.hub.data.removeFromContinueWatchingEverywhere(
+                        watchProgressStore, tmdbId, mediaType, profileId, isKids,
+                        submitTrakt = scrobbleQueue::submit // after any pending pause/stop, which would recreate the item
+                    ) {
+                        val creds = keyStore.getCredentials()
+                        if (profileGeneration.get() == gen) {
+                            watchProgressStore.trakt.removePlayback(tmdbId, mediaType, creds)
+                        }
+                    }
+                },
+                load = {
+                    WatchNextPublisher.removeWatchNext(appContext, profileId, tmdbId, mediaType) {
+                        profileGeneration.get() == gen && _activeProfile.value.id == profileId
+                    }
+                    watchProgressStore.getContinueWatching() to computeWatchedKeys()
+                },
+                publishOn = Dispatchers.Main.immediate,
+                stillCurrent = { profileGeneration.get() == gen }
+            ) { (cw, watched) ->
                 _watchedKeys.value = watched
                 _homeState.update { it.copy(continueWatching = cw) }
                 val detailMeta = _detailState.value.meta
