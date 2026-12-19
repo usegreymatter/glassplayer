@@ -5,19 +5,23 @@ Captures the four Search fixture states of the debug ScreenMatrixActivity and as
 the header ends within 22% of the screen height, the grid starts below it, and at least two rows of six full
 cards are inside the grid viewport.
 
-Usage: tools/gp-d10-shots.py
+Usage: tools/gp-d10-shots.py [--max-seconds N]
        tools/gp-d10-shots.py --selftest   (no adb)
-Exit: 0 all pass, 1 any FAIL, 2 could not run (app not installed, not an emulator, another walker running).
+Exit: 0 all pass, 1 any FAIL, 2 could not run (app not installed, not an emulator, another walker running, parent
+died), 124 --max-seconds expired, 128+N stopped by signal N. A stopped run writes partial-verdict.txt.
 """
+import argparse
 import importlib.util
 import os
 import re
-import signal
 import subprocess
 import sys
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE))
+import gp_walker_guard as guard  # noqa: E402
+
 OUT = Path(os.path.expanduser("~/.hermes/operations/receipts/glassplayer/d10-evidence"))
 # file-name state -> the fixture's `--es state` value
 STATES = (("person", "person"), ("person-movies", "person_films"), ("person-shows", "person_shows"),
@@ -29,7 +33,7 @@ COLUMNS, FULL_ROWS = 6, 2
 
 
 def load_gate():
-    """gp-d6-reach.py owns the adb helpers, the emulator serial and the single-walker lock."""
+    """gp-d6-reach.py owns the adb helpers, the emulator serial and the display reset."""
     spec = importlib.util.spec_from_file_location("gp_d6_reach", HERE / "gp-d6-reach.py")
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
@@ -108,14 +112,8 @@ def selftest():
     return 1 if bad else 0
 
 
-def main():
-    if "--selftest" in sys.argv[1:]:
-        return selftest()
-    gate = load_gate()
-    lock = gate.acquire_lock(os.path.join(gate.OUT, "walker.lock"))  # held until the process exits
-    if lock is None:
-        print("ERROR another walker is running", file=sys.stderr)
-        return 2
+def capture(gate, results):
+    """The device part; only ever runs inside guard.run_guarded(). Appends one failed-flag per finished shot."""
     if gate.adb("shell", "getprop", "ro.kernel.qemu").strip() != "1":
         print("ERROR emulator-5554 is not an emulator", file=sys.stderr)
         return 2
@@ -123,29 +121,46 @@ def main():
         print(f"ERROR {gate.PKG} is not installed", file=sys.stderr)
         return 2
     OUT.mkdir(parents=True, exist_ok=True)
-    signal.signal(signal.SIGTERM, lambda *_: sys.exit(2))
-    failed = 0
-    try:
-        gate.adb("shell", "wm", "size", f"{WIDTH}x{HEIGHT}")
-        gate.adb("shell", "wm", "density", str(DENSITY))
-        gate.adb("shell", "settings", "put", "system", "font_scale", "1.0")
-        for lang, locale in LOCALES:
-            gate.set_locale(locale)
-            for name, state in STATES:
-                gate.adb("shell", "am", "force-stop", gate.PKG)
-                out = gate.adb("shell", "am", "start", "-n", gate.ACTIVITY, "--es", "screen", "search",
-                               "--es", "state", state)
-                if "Error" in out:
-                    raise RuntimeError(f"am start failed: {out.strip()}")
-                gate.time.sleep(4)
-                screenshot(gate, OUT / f"after-{name}-{lang}.png")
-                fails, summary = check(tagged_nodes(gate, gate.fresh_dump()), HEIGHT)
-                failed += bool(fails)
-                print(f"{name}-{lang}: {'FAIL ' + '; '.join(fails) if fails else 'PASS'} {summary}", flush=True)
-    finally:
-        gate.reset()
-    print(f"FAILED: {failed} of {len(STATES) * len(LOCALES)}; screenshots in {OUT}")
-    return 1 if failed else 0
+    (OUT / "partial-verdict.txt").unlink(missing_ok=True)  # an earlier stopped run's
+    gate.adb("shell", "wm", "size", f"{WIDTH}x{HEIGHT}")
+    gate.adb("shell", "wm", "density", str(DENSITY))
+    gate.adb("shell", "settings", "put", "system", "font_scale", "1.0")
+    for lang, locale in LOCALES:
+        gate.set_locale(locale)
+        for name, state in STATES:
+            gate.adb("shell", "am", "force-stop", gate.PKG)
+            out = gate.adb("shell", "am", "start", "-n", gate.ACTIVITY, "--es", "screen", "search",
+                           "--es", "state", state)
+            if "Error" in out:
+                raise RuntimeError(f"am start failed: {out.strip()}")
+            gate.time.sleep(4)
+            screenshot(gate, OUT / f"after-{name}-{lang}.png")
+            fails, summary = check(tagged_nodes(gate, gate.fresh_dump()), HEIGHT)
+            results.append(bool(fails))
+            print(f"{name}-{lang}: {'FAIL ' + '; '.join(fails) if fails else 'PASS'} {summary}", flush=True)
+    print(f"FAILED: {sum(results)} of {len(STATES) * len(LOCALES)}; screenshots in {OUT}")
+    return 1 if any(results) else 0
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    parser.add_argument("--selftest", action="store_true")
+    guard.add_max_seconds(parser)
+    args = parser.parse_args()
+    if args.selftest:
+        return selftest()
+    gate = load_gate()
+    results = []
+
+    def partial(reason):
+        line = (f"PARTIAL VERDICT: INCOMPLETE, not a pass ({reason}). "
+                f"checks_finished={len(results)} of {len(STATES) * len(LOCALES)} failed={sum(results)}")
+        OUT.mkdir(parents=True, exist_ok=True)
+        (OUT / "partial-verdict.txt").write_text(line + "\n", encoding="utf-8")
+        print(line, flush=True)
+
+    return guard.run_guarded(lambda: capture(gate, results), serial=gate.SERIAL, package=gate.PKG,
+                             max_seconds=args.max_seconds, extra_cleanup=gate.DISPLAY_RESET, on_stop=partial)
 
 
 if __name__ == "__main__":

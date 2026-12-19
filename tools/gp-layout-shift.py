@@ -6,9 +6,10 @@ container every 0.5 s from t=0.5 s to t=6 s. A "shift event" is a pair of consec
 present in both moved or changed size. Nothing is pressed, so any change is the screen settling on its own.
 
 Only counts and timings are printed: on-screen text is used to match nodes between samples and is never written.
-adb, package, lock and dump come from gp-d6-reach.py, so the device cannot be changed and one walker runs at a time.
+adb, package and dump come from gp-d6-reach.py, so the device cannot be changed. gp_walker_guard.py limits the
+runtime, keeps one walker per serial, watches the parent, and leaves the app in en-US with no adb forwards.
 
-Usage:  python3 -I tools/gp-layout-shift.py --label after [--runs 3] [--out layout-shift.md]
+Usage:  python3 -I tools/gp-layout-shift.py --label after [--runs 3] [--out layout-shift.md] [--max-seconds N]
         python3 -I tools/gp-layout-shift.py --selftest
 uiautomator takes about a second or more per dump, so samples run late; the report lists the real sample times.
 A shift that happens and settles between two samples is not seen.
@@ -19,6 +20,9 @@ import os
 import sys
 import time
 from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))  # -I leaves the script's folder off the path
+import gp_walker_guard as guard  # noqa: E402
 
 _spec = importlib.util.spec_from_file_location("gp_d6_reach", Path(__file__).resolve().parent / "gp-d6-reach.py")
 d6 = importlib.util.module_from_spec(_spec)
@@ -84,27 +88,12 @@ def selftest():
     return 1 if bad else 0
 
 
-def main():
-    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    parser.add_argument("--label", default="after", help="which build is installed, e.g. before / after")
-    parser.add_argument("--runs", type=int, default=3)
-    parser.add_argument("--out", default="layout-shift.md", help="file name inside gp-d9-logs/ (appended)")
-    parser.add_argument("--selftest", action="store_true")
-    args = parser.parse_args()
-    if args.selftest:
-        return selftest()
-
-    lock = d6.acquire_lock(os.path.join(d6.OUT, "walker.lock"))  # held until the process exits
-    if lock is None:
-        print("ERROR another walker is running (gp-d6-logs/walker.lock is locked).", file=sys.stderr)
-        return 2
+def measure(runs, lines, write):
+    """The device part; only ever runs inside guard.run_guarded()."""
     if d6.adb("shell", "getprop", "ro.kernel.qemu").strip() != "1":
         print("ERROR emulator-5554 is not an emulator", file=sys.stderr)
         return 2
-
-    lines = [f"\n## {args.label}", "", "| run | shift events | most nodes moved at once | nodes in last sample | sample times (s) |",
-             "|---|---|---|---|---|"]
-    for run in range(1, args.runs + 1):
+    for run in range(1, runs + 1):
         samples, taken = one_run()
         usable = [s for s in samples if s]
         if len(usable) < 2 or not usable[-1]:
@@ -112,12 +101,36 @@ def main():
             continue
         events, worst = count_shifts(samples)
         lines.append(f"| {run} | {events} | {worst} | {len(usable[-1])} | {taken} |")
-
-    os.makedirs(OUT, exist_ok=True)
-    with open(os.path.join(OUT, Path(args.out).name), "a", encoding="utf-8") as report:
-        report.write("\n".join(lines) + "\n")
-    print("\n".join(lines))
+    write(lines)
     return 0
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    parser.add_argument("--label", default="after", help="which build is installed, e.g. before / after")
+    parser.add_argument("--runs", type=int, default=3)
+    parser.add_argument("--out", default="layout-shift.md", help="file name inside gp-d9-logs/ (appended)")
+    parser.add_argument("--selftest", action="store_true")
+    guard.add_max_seconds(parser)
+    args = parser.parse_args()
+    if args.selftest:
+        return selftest()
+
+    lines = [f"\n## {args.label}", "", "| run | shift events | most nodes moved at once | nodes in last sample | sample times (s) |",
+             "|---|---|---|---|---|"]
+    header = len(lines)
+
+    def write(rows):
+        os.makedirs(OUT, exist_ok=True)
+        with open(os.path.join(OUT, Path(args.out).name), "a", encoding="utf-8") as report:
+            report.write("\n".join(rows) + "\n")
+        print("\n".join(rows), flush=True)
+
+    def partial(reason):
+        write(lines + [f"PARTIAL VERDICT: INCOMPLETE ({reason}). runs_finished={len(lines) - header} of {args.runs}"])
+
+    return guard.run_guarded(lambda: measure(args.runs, lines, write), serial=d6.SERIAL, package=d6.PKG,
+                             max_seconds=args.max_seconds, on_stop=partial)
 
 
 if __name__ == "__main__":

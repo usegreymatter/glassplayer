@@ -5,27 +5,33 @@ The walk, profiles, required() lists and default screens are those of the D5 gat
 In rtl_ar, each screen also gets a coverage check after its walk, and the RTL flip runs after the walks.
 After the run, logcat is read once: only GlassPlayer's own deaths (a FATAL EXCEPTION block whose
 `Process:` line names com.glassplayer.tv) and its own VerifyErrors fail the gate. uiautomator's crashes, which the
-walker itself provokes, are not the app's. One walker at a time (lock file gp-d6-logs/walker.lock).
+walker itself provokes, are not the app's. Runtime limit, one walker per serial, parent watchdog and device cleanup
+come from gp_walker_guard.py.
 
-Usage: tools/gp-d6-reach.py [--profiles rtl_ar] [--screens home,qr] [--out fail-before.md] [--wait]
+Usage: tools/gp-d6-reach.py [--profiles rtl_ar] [--screens home,qr] [--out fail-before.md] [--wait] [--max-seconds N]
        tools/gp-d6-reach.py --selftest   (no adb)
-Exit: 0 all pass, 1 any FAIL, 2 could not run (including: another walker holds the lock and --wait is not given).
+Exit: 0 all pass, 1 any FAIL, 2 could not run (including: another walker holds the lock and --wait is not given, or
+the parent died), 124 --max-seconds expired, 128+N stopped by signal N. A stopped run ends in a PARTIAL VERDICT.
 """
 import argparse
-import fcntl
 import os
 import re
-import signal
 import subprocess
 import sys
-import tempfile
 import time
 import xml.etree.ElementTree as ET  # parses only the emulator's own uiautomator dump
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))  # also under python3 -I
+import gp_walker_guard as guard  # noqa: E402
+
 OUT = os.path.expanduser("~/.hermes/operations/workspaces/gp-d6-logs")
-A = ["adb", "-s", "emulator-5554"]  # fixed on purpose: no flag can point this at a real device
+SERIAL = "emulator-5554"  # fixed on purpose: no flag can point this at a real device
+A = ["adb", "-s", SERIAL]
 PKG = "com.glassplayer.tv"
+DISPLAY_RESET = (("shell", "wm", "size", "reset"), ("shell", "wm", "density", "reset"),
+                 ("shell", "settings", "put", "system", "font_scale", "1.0"))
+VERDICT_LINE = re.compile(r"[\w./]+(?: coverage)?(?:: |=)(PASS|FAIL)\b")
 ACTIVITY = PKG + "/.debug.ScreenMatrixActivity"
 REPO = Path(__file__).resolve().parent.parent
 MATRIX = REPO / "app/src/debug/java/com/glassplayer/tv/debug/ScreenMatrixActivity.kt"
@@ -248,7 +254,7 @@ def rtl_flip(width):
     return lines, ok
 
 
-# ---- crash check and single-walker lock ----
+# ---- crash check ----
 
 APP_PROCESS = re.compile(rf"Process: {re.escape(PKG)}(?![\w.])")
 APP_NAMED = re.compile(rf"{re.escape(PKG)}(?!\w)")  # the package or a class in it, not a longer package name
@@ -301,18 +307,6 @@ def read_logcat():
     return done.stdout.decode("utf-8", errors="replace")
 
 
-def acquire_lock(path, wait=False):
-    """Exclusive lock held for as long as the returned file stays open; None when another walker has it."""
-    os.makedirs(os.path.dirname(path), exist_ok=True)
-    handle = open(path, "a", encoding="utf-8")
-    try:
-        fcntl.flock(handle, fcntl.LOCK_EX if wait else fcntl.LOCK_EX | fcntl.LOCK_NB)
-    except BlockingIOError:
-        handle.close()
-        return None
-    return handle
-
-
 def crash_selftest():
     head = "12-19 10:00:00.000  {0}  {0} E AndroidRuntime: "
     uiautomator = "\n".join(head.format(111) + s for s in (
@@ -338,19 +332,6 @@ def crash_selftest():
         bad.append("another package with the same prefix was counted")
     if count_verify_errors("\n".join((started, verify, named, other, lookalike))) != 2:
         bad.append("VerifyError attribution is wrong")
-    with tempfile.TemporaryDirectory() as tmp:
-        path = os.path.join(tmp, "walker.lock")
-        first = acquire_lock(path)
-        second = acquire_lock(path)
-        if first is None or second is not None:
-            bad.append("a second walker was not refused")
-        if first:
-            first.close()
-        again = acquire_lock(path)
-        if again is None:
-            bad.append("the lock was not released")
-        else:
-            again.close()
     return bad
 
 
@@ -391,17 +372,31 @@ def run_profile(profile, screens, data, titles, emit):
     return fail
 
 
-def reset():
-    for args in (
-        ("wm", "size", "reset"),
-        ("wm", "density", "reset"),
-        ("settings", "put", "system", "font_scale", "1.0"),
-        ("cmd", "locale", "set-app-locales", PKG, "--locales", "en-US"),
-    ):
-        try:
-            adb("shell", *args)
-        except Exception as error:  # keep resetting the rest
-            print(f"RESET FAILED {' '.join(args)}: {error}", file=sys.stderr)
+def run_gate(profiles, screens, data, titles, head, emit):
+    """The device part of the gate; only ever runs inside guard.run_guarded()."""
+    if adb("shell", "getprop", "ro.kernel.qemu").strip() != "1":
+        emit("ERROR emulator-5554 is not an emulator")
+        return 2
+    version = re.search(r"versionName=(\S+)", adb("shell", "dumpsys", "package", PKG))
+    if not version:
+        emit(f"ERROR {PKG} is not installed")
+        return 2
+    emit("# D6 reachability gate (emulator-5554, DPAD only)")
+    emit(f"# repo HEAD {head}, installed versionName {version[1]}")
+    fail = 0
+    sh("logcat", "-G", "16M")  # a long walk must not rotate an early crash out of the buffer
+    adb("logcat", "-c")  # checked: stale crashes in the buffer would be blamed on this run
+    for profile in PROFILES:
+        if profile[0] in profiles:
+            fail += run_profile(profile, screens, data, titles, emit)
+    # reset before the logcat read, so a crash while the app is reconfigured still counts
+    guard.restore_device(SERIAL, PKG, DISPLAY_RESET)
+    log = read_logcat()
+    crashes, verify_errors = count_app_crashes(log), count_verify_errors(log)
+    emit(f"app_crashes={crashes} verify_errors={verify_errors}")
+    fail += (crashes > 0) + (verify_errors > 0)
+    emit(f"FAILED combos: {fail}")
+    return 1 if fail else 0
 
 
 def selftest(tags, data, titles):
@@ -441,7 +436,9 @@ def main():
     parser.add_argument("--screens", default=",".join(SCREENS))
     parser.add_argument("--out", default="reach-gate.md", help="file name inside gp-d6-logs/")
     parser.add_argument("--selftest", action="store_true")
-    parser.add_argument("--wait", action="store_true", help="queue behind a running walker instead of exiting 2")
+    parser.add_argument("--wait", action="store_true",
+                        help="queue behind a running walker instead of exiting 2; the wait counts into --max-seconds")
+    guard.add_max_seconds(parser)
     args = parser.parse_args()
     if args.selftest:
         return selftest(tags, data, titles)
@@ -450,45 +447,26 @@ def main():
     if unknown:
         parser.error(f"unknown profile or screen: {unknown}")
 
-    lock = acquire_lock(os.path.join(OUT, "walker.lock"), args.wait)  # held until the process exits
-    if lock is None:
-        print(f"ERROR another walker is running ({OUT}/walker.lock is locked). Use --wait to queue.", file=sys.stderr)
-        return 2
     os.makedirs(OUT, exist_ok=True)
     out = os.path.join(OUT, Path(args.out).name)
     head = subprocess.run(["git", "-C", str(REPO), "rev-parse", "--short", "HEAD"], capture_output=True, text=True)
+    written = []
 
-    with open(out, "w", encoding="utf-8") as report:
-        def emit(line):
-            print(line, flush=True)
+    def emit(line):  # the file first: stdout dies with the parent
+        with open(out, "a" if written else "w", encoding="utf-8") as report:
             report.write(line + "\n")
-            report.flush()
+        written.append(line)
+        print(line, flush=True)
 
-        if adb("shell", "getprop", "ro.kernel.qemu").strip() != "1":
-            emit("ERROR emulator-5554 is not an emulator")
-            return 2
-        version = re.search(r"versionName=(\S+)", adb("shell", "dumpsys", "package", PKG))
-        if not version:
-            emit(f"ERROR {PKG} is not installed")
-            return 2
-        emit("# D6 reachability gate (emulator-5554, DPAD only)")
-        emit(f"# repo HEAD {head.stdout.strip()}, installed versionName {version[1]}")
-        signal.signal(signal.SIGTERM, lambda *_: sys.exit(2))
-        fail = 0
-        sh("logcat", "-G", "16M")  # a long walk must not rotate an early crash out of the buffer
-        adb("logcat", "-c")  # checked: stale crashes in the buffer would be blamed on this run
-        try:
-            for profile in PROFILES:
-                if profile[0] in profiles:
-                    fail += run_profile(profile, screens, data, titles, emit)
-        finally:
-            reset()
-        log = read_logcat()
-        crashes, verify_errors = count_app_crashes(log), count_verify_errors(log)
-        emit(f"app_crashes={crashes} verify_errors={verify_errors}")
-        fail += (crashes > 0) + (verify_errors > 0)
-        emit(f"FAILED combos: {fail}")
-    return 1 if fail else 0
+    def partial(reason):
+        done = [m[1] for m in map(VERDICT_LINE.match, written) if m]
+        emit(f"PARTIAL VERDICT: INCOMPLETE, not a pass ({reason}). "
+             f"checks_finished={len(done)} failed={done.count('FAIL')}")
+
+    return guard.run_guarded(
+        lambda: run_gate(profiles, screens, data, titles, head.stdout.strip(), emit),
+        serial=SERIAL, package=PKG, max_seconds=args.max_seconds, wait=args.wait,
+        extra_cleanup=DISPLAY_RESET, on_stop=partial)
 
 
 if __name__ == "__main__":
