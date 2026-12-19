@@ -140,7 +140,7 @@
     <string name="home_filter_under_min">Under %1$dm</string>
     <string name="home_press_ok_smart_play">Press OK to play</string>
     <string name="home_follow_up_hint">Ask again to narrow it down · OK to play</string>
-    <string name="home_speech_nothing_heard">Didn\'t hear anything — click Ask and speak into your remote.</string>
+    <string name="home_speech_nothing_heard">Didn\'t hear anything. Press Ask and speak into your remote.</string>
     <string name="home_speech_permission">Allow microphone permission in Settings to use Voice.</string>
     <string name="home_speech_error">The microphone didn\'t work (%1$d). Try again.</string>
     <string name="home_speech_not_caught">Didn\'t catch that — try speaking again.</string>
@@ -357,7 +357,7 @@
     <string name="home_toast_subs_on">Subtitles on</string>
     <string name="home_toast_subs_off">Subtitles off</string>
     <string name="home_toast_rewinding_subs">Rewinding 10s with subtitles</string>
-    <string name="home_toast_command_unsupported">That can\'t be done while playing</string>
+    <string name="home_toast_command_unsupported">Can\'t do that while playing. Press Back and try again.</string>
     <string name="home_toast_nothing_playing">Nothing is playing yet</string>
     <string name="home_toast_jumped">Jumped to: %1$s</string>
     <string name="home_toast_jumping">Jumping to %1$s (%2$s)</string>

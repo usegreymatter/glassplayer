@@ -144,7 +144,7 @@ internal fun LanConfigHtmlPages.renderDiagnosticsHtml(): String = LanConnectPage
               document.getElementById('diag_log').textContent = txt;
               var pills = [];
               pills.push('<span class="pill">Events: ' + (meta.totalEvents || 0) + '</span>');
-              if (meta.lastEngine) pills.push('<span class="pill ok">Engine: ' + meta.lastEngine + '</span>');
+              if (meta.lastEngine) pills.push('<span class="pill ok">Player: ' + meta.lastEngine + '</span>');
               if (meta.lastTtffMs !== null && meta.lastTtffMs !== undefined) pills.push('<span class="pill ok">Last start: ' + meta.lastTtffMs + ' ms</span>');
               if (meta.warnCount > 0) pills.push('<span class="pill warn">Warnings: ' + meta.warnCount + '</span>');
               if (meta.errorCount > 0) pills.push('<span class="pill err">Errors: ' + meta.errorCount + '</span>');

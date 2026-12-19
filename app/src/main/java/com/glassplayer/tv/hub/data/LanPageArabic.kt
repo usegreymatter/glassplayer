@@ -265,7 +265,8 @@ internal object LanPageArabic {
         Regex("(${LANGUAGE_NAMES.keys.joinToString("|")}) \\((\\w+)\\)") to
             { m -> "${LANGUAGE_NAMES.getValue(m.groupValues[1])} (${m.groupValues[2]})" },
         // Replies carrying a value: it is isolated as-is (FSI), so a title or query is never reworded.
-        Regex("Nothing found for \"(.+)\"\\.") to { m -> "لم نجد شيئًا لـ \"\u2068${m.groupValues[1]}\u2069\"." },
+        Regex("Nothing found for \"(.+)\"\\. Try another title\\.") to
+            { m -> "لم نجد شيئًا لـ \"\u2068${m.groupValues[1]}\u2069\". جرّب عملًا آخر." },
         Regex("Sent to TV: (.+)") to { m -> "أُرسل إلى التلفزيون: \u2068${m.groupValues[1]}\u2069" },
         Regex("Added: (.+) \\((.+)\\)") to
             { m -> "أُضيف: \u2068${m.groupValues[1]}\u2069 (\u2068${m.groupValues[2]}\u2069)" },
@@ -320,7 +321,7 @@ internal object LanPageArabic {
         "Watch" to "مشاهدة",
         "Starting on your TV." to "نشغّله على تلفزيونك.",
         "Events: " to "الأحداث: ",
-        "Engine: " to "المشغّل: ",
+        "Player: " to "المشغّل: ",
         "Last start: " to "آخر بدء: ",
         " ms" to " مللي ثانية",
         "Warnings: " to "التحذيرات: ",

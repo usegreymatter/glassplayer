@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="home_toast_phone_link_reset">تم تغيير رابط الهاتف. امسح رمز \u2066QR\u2069 الجديد.</string>
+    <string name="home_toast_phone_link_reset">تم تغيير رابط الهاتف. امسح الرمز الجديد.</string>
     <string name="openai_key_verified">مفتاح \u2066OpenAI\u2069 يعمل ✓</string>
     <string name="up_next_episode_label">التالي · \u2066S%1$dE%2$d\u2069 \u2068%3$s\u2069</string>
 

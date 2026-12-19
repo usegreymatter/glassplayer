@@ -88,7 +88,7 @@
     <string name="settings_cat_sources_sub">Real-Debrid, Trakt and film sources</string>
     <string name="settings_cat_help">Help</string>
     <string name="settings_cat_phone">Phone setup</string>
-    <string name="settings_cat_phone_sub">Scan the QR code with your phone</string>
+    <string name="settings_cat_phone_sub">Scan the code with your phone</string>
     <string name="settings_subtitles_lead">Pick your languages once. GlassPlayer remembers them for every film.</string>
     <string name="settings_help_lead">Check for a newer GlassPlayer and see what it is.</string>
     <string name="settings_more_picture">More options (HDR, clarity, screensaver)</string>
@@ -187,9 +187,9 @@
     <string name="phone_ready">All set. Press Back to browse and start watching.</string>
     <string name="phone_scan_save">Scan the code above with your phone and save your Real-Debrid key.</string>
     <string name="phone_done">Done</string>
-    <string name="phone_refresh_qr">Refresh QR</string>
+    <string name="phone_refresh_qr">Refresh code</string>
     <string name="phone_reset_link">Reset phone link</string>
-    <string name="phone_reset_link_help">Use this if someone else may have your setup link. Old links stop working; scan the new QR code.</string>
+    <string name="phone_reset_link_help">Use this if someone else may have your setup link. Old links stop working; scan the new code.</string>
     <!-- Phone QR pop-up -->
     <string name="qr_code_description">QR Code</string>
     <string name="qr_server_error">Couldn\'t start. Try again.</string>

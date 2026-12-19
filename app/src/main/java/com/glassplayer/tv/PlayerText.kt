@@ -57,7 +57,7 @@ data class AudioWords(
     val msEarlier: String = "%1\$dms earlier",
     val msLater: String = "%1\$dms later",
     val routeLine: String = "Source: %1\$s -> Output: %2\$s",
-    val routeBitstream: String = "%1\$s (%2\$s bitstream)",
+    val routeBitstream: String = "%1\$s (%2\$s direct)",
     val routeTv: String = "TV",
     val routeTvSpeakers: String = "TV speakers",
     val routeSoundbar: String = "Soundbar",

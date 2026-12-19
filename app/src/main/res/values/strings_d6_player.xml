@@ -116,7 +116,7 @@
     <string name="player_ms_earlier">%1$dms earlier</string>
     <string name="player_ms_later">%1$dms later</string>
     <string name="player_route_line">Source: %1$s -&gt; Output: %2$s</string>
-    <string name="player_route_bitstream">%1$s (%2$s bitstream)</string>
+    <string name="player_route_bitstream">%1$s (%2$s direct)</string>
     <string name="player_route_tv">TV</string>
     <string name="player_route_tv_speakers">TV speakers</string>
     <string name="player_route_soundbar">Soundbar</string>

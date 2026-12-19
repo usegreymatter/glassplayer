@@ -200,7 +200,7 @@
     <string name="player_toast_original_audio">تمت العودة إلى الصوت الأصلي</string>
     <string name="player_toast_rewound_subs">رجوع 10 ثوانٍ · ترجمة مؤقتة</string>
     <string name="player_toast_rewound">رجوع 10 ثوانٍ</string>
-    <string name="player_toast_dialogue_needs_pcm">لتعزيز الحوار، اضبط تمرير الصوت على تلقائي أو إيقاف</string>
+    <string name="player_toast_dialogue_needs_pcm">لتعزيز الحوار، اضبط «الصوت المحيطي للمستقبِل» على تلقائي أو إيقاف</string>
     <string name="player_toast_switched_to">تم التبديل إلى %1$s</string>
     <string name="player_toast_video_recovering">نستعيد الصورة. إذا بقيت سوداء، جرّب وضع التوافق من الإعدادات.</string>
     <string name="player_optimizing">جارٍ تحسين التشغيل…</string>
@@ -261,7 +261,7 @@
     <string name="player_setting_frame_rate">مطابقة معدل الإطارات (لهذا العنوان)</string>
     <string name="player_setting_hwdec">تشغيل سلس (بعتاد الجهاز)</string>
     <string name="player_setting_dialogue_boost">تعزيز الحوار</string>
-    <string name="player_setting_passthrough">تمرير الصوت</string>
+    <string name="player_setting_passthrough">الصوت المحيطي للمستقبِل</string>
     <string name="player_setting_auto_skip">تخطي المقدمة تلقائيًا</string>
     <string name="player_setting_stats">معلومات التشغيل</string>
     <string name="player_value_auto">تلقائي</string>

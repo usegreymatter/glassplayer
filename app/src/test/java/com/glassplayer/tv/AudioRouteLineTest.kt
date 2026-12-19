@@ -20,7 +20,7 @@ class AudioRouteLineTest {
     @Test
     fun atmos_bitstreamToTv() {
         assertEquals(
-            "Source: Atmos 5.1 -> Output: TV (Dolby Atmos bitstream)",
+            "Source: Atmos 5.1 -> Output: TV (Dolby Atmos direct)",
             line("eac3", 6, AudioOutputClass.TV_SPEAKERS, setOf("ac3", "eac3", "eac3-joc"), 8, title = "English Atmos")
         )
     }
@@ -28,7 +28,7 @@ class AudioRouteLineTest {
     @Test
     fun atmosTrack_eac3OnlySink_bitstreamsCoreAndDoesNotClaimAtmos() {
         assertEquals(
-            "Source: Atmos 5.1 -> Output: TV (Dolby Digital Plus bitstream)",
+            "Source: Atmos 5.1 -> Output: TV (Dolby Digital Plus direct)",
             line("eac3", 6, AudioOutputClass.TV_SPEAKERS, setOf("ac3", "eac3"), 8, title = "English Atmos")
         )
     }
@@ -39,7 +39,7 @@ class AudioRouteLineTest {
             listOf(com.glassplayer.tv.hub.data.TvProfile.ENCODING_E_AC3_JOC, com.glassplayer.tv.hub.data.TvProfile.ENCODING_AC3)
         )
         assertEquals(
-            "Source: Atmos 5.1 -> Output: TV (Dolby Atmos bitstream)",
+            "Source: Atmos 5.1 -> Output: TV (Dolby Atmos direct)",
             line("eac3-joc", 6, AudioOutputClass.TV_SPEAKERS, sink, 8)
         )
     }
@@ -50,7 +50,7 @@ class AudioRouteLineTest {
             listOf(com.glassplayer.tv.hub.data.TvProfile.ENCODING_E_AC3)
         )
         assertEquals(
-            "Source: Atmos 5.1 -> Output: TV (Dolby Digital Plus bitstream)",
+            "Source: Atmos 5.1 -> Output: TV (Dolby Digital Plus direct)",
             line("eac3-joc", 6, AudioOutputClass.TV_SPEAKERS, sink, 8)
         )
     }
@@ -59,7 +59,7 @@ class AudioRouteLineTest {
     fun table() {
         val cases = listOf(
             line("ac3", 6, AudioOutputClass.SOUNDBAR_ARC, setOf("ac3"), 6) to
-                "Source: Dolby Digital 5.1 -> Output: Soundbar (Dolby Digital bitstream)",
+                "Source: Dolby Digital 5.1 -> Output: Soundbar (Dolby Digital direct)",
             line("dts", 6, AudioOutputClass.SOUNDBAR_ARC, setOf("ac3"), 6) to
                 "Source: DTS 5.1 -> Output: Soundbar (\u20665.1 PCM\u2069)",
             line("truehd", 8, AudioOutputClass.RECEIVER_EARC, emptySet(), 8) to

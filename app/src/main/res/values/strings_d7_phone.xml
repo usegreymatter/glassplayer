@@ -3,7 +3,7 @@
     <!-- Replies shown on the phone page after a command; always read in English (phoneReplyContext). The server
          translates them for an Arabic phone, so every reply here needs wording in LanPageArabic.kt. -->
     <string name="phone_enter_query">Enter a movie/show title, IMDb ID, or TMDB link.</string>
-    <string name="phone_no_match">Nothing found for \"%1$s\".</string>
+    <string name="phone_no_match">Nothing found for \"%1$s\". Try another title.</string>
     <string name="phone_sent_to_tv">Sent to TV: %1$s</string>
     <string name="phone_connect_debrid">Connect Real-Debrid on your TV first.</string>
     <string name="phone_ordered">Added: %1$s (%2$s)</string>

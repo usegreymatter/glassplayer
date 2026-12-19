@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="phone_enter_query">أدخل اسم فيلم أو مسلسل، أو معرّف \u2066IMDb\u2069، أو رابط \u2066TMDB\u2069.</string>
-    <string name="phone_no_match">لم نجد شيئًا لـ \"\u2068%1$s\u2069\".</string>
+    <string name="phone_no_match">لم نجد شيئًا لـ \"\u2068%1$s\u2069\". جرّب عملًا آخر.</string>
     <string name="phone_sent_to_tv">أُرسل إلى التلفزيون: \u2068%1$s\u2069</string>
     <string name="phone_connect_debrid">اربط \u2066Real-Debrid\u2069 على التلفزيون أولًا.</string>
     <string name="phone_ordered">تمت الإضافة: \u2068%1$s\u2069 (\u2066%2$s\u2069)</string>

@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="home_toast_phone_link_reset">Phone link reset. Scan the new QR code.</string>
+    <string name="home_toast_phone_link_reset">Phone link reset. Scan the new code.</string>
     <string name="openai_key_verified">OpenAI key works ✓</string>
     <string name="up_next_episode_label">Up Next · S%1$dE%2$d %3$s</string>
 

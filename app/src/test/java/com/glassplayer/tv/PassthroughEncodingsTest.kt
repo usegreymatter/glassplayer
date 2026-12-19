@@ -68,7 +68,7 @@ class PassthroughEncodingsTest {
     fun routeLine_codecLabelsFromMedia3() {
         val dd = setOf("ac3", "eac3", "eac3-joc")
         assertEquals(
-            "Source: Atmos 5.1 -> Output: TV (Dolby Atmos bitstream)",
+            "Source: Atmos 5.1 -> Output: TV (Dolby Atmos direct)",
             AudioRouteLine.format("EAC3-JOC", 6, "", AudioOutputClass.TV_SPEAKERS, dd, 8)
         )
         assertEquals(
@@ -80,11 +80,11 @@ class PassthroughEncodingsTest {
     @Test
     fun routeLine_normalizedTruehd() {
         assertEquals(
-            "Source: TrueHD 7.1 -> Output: Receiver (Dolby TrueHD bitstream)",
+            "Source: TrueHD 7.1 -> Output: Receiver (Dolby TrueHD direct)",
             AudioRouteLine.format("TRUE-HD", 8, "", AudioOutputClass.RECEIVER_EARC, setOf("true_hd"), 8)
         )
         assertEquals(
-            "Source: Atmos (TrueHD) 7.1 -> Output: Receiver (Dolby Atmos bitstream)",
+            "Source: Atmos (TrueHD) 7.1 -> Output: Receiver (Dolby Atmos direct)",
             AudioRouteLine.format("true_hd", 8, "Atmos", AudioOutputClass.RECEIVER_EARC, setOf("truehd"), 8)
         )
     }

@@ -196,7 +196,7 @@
     <string name="home_rd_connected">تم ربط \u2066Real-Debrid\u2069</string>
     <string name="home_rd_code_expired">انتهت صلاحية الرمز. ابدأ من جديد.</string>
     <string name="home_rd_auth_failed">تعذّر تسجيل الدخول إلى \u2066Real-Debrid\u2069. حاول مرة أخرى.</string>
-    <string name="home_auth_scan_qr">امسح رمز \u2066QR\u2069 أو افتح \u2066%1$s\u2069 وأدخل \u2066%2$s\u2069</string>
+    <string name="home_auth_scan_qr">امسح الرمز أو افتح \u2066%1$s\u2069 وأدخل \u2066%2$s\u2069</string>
     <string name="home_disconnected">تم قطع الربط</string>
     <string name="home_trakt_set_creds">أضف أولًا معرّف \u2066Trakt\u2069 وكلمته السرية من هاتفك.</string>
     <string name="home_trakt_requesting_code">نجلب رمز \u2066Trakt\u2069…</string>
@@ -370,7 +370,7 @@
     <string name="home_toast_subs_on">الترجمة مفعّلة</string>
     <string name="home_toast_subs_off">الترجمة متوقفة</string>
     <string name="home_toast_rewinding_subs">ترجيع 10 ثوانٍ مع الترجمة</string>
-    <string name="home_toast_command_unsupported">لا يمكن ذلك أثناء التشغيل</string>
+    <string name="home_toast_command_unsupported">لا يمكن ذلك أثناء التشغيل. اضغط رجوع وحاول مرة أخرى.</string>
     <string name="home_toast_nothing_playing">لا شيء يعمل الآن</string>
     <string name="home_toast_jumped">تم الانتقال إلى: \u2068%1$s\u2069</string>
     <string name="home_toast_jumping">جارٍ الانتقال إلى \u2068%1$s\u2069 (\u2066%2$s\u2069)</string>
