@@ -9,6 +9,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -75,6 +76,10 @@ class VersionsPanelState internal constructor(
         private set
     var detailsOpen by mutableStateOf<Set<String>>(emptySet())
         private set
+    /** Bumped by each Back collapse; the panel then focuses the entry row of the view that is left. */
+    internal var entryRequests by mutableIntStateOf(0)
+        private set
+    internal var entryRequestsHandled = 0
 
     internal val targets = HashMap<String, SafeFocusTarget>()
     internal val memory = FocusMemory()
@@ -102,6 +107,28 @@ class VersionsPanelState internal constructor(
     fun toggleDetails(id: String) {
         detailsOpen = if (id in detailsOpen) detailsOpen - id else detailsOpen + id
     }
+
+    /** True while something is opened up that Back should close before it leaves the screen. */
+    val canCollapse: Boolean
+        get() = detailsOpen.isNotEmpty() || expanded.isNotEmpty() || mode == VersionsViewMode.FULL
+
+    /** Closes one level, innermost first. Not saved: the remembered view choice stays. */
+    fun collapseOneStep(): Boolean {
+        when {
+            detailsOpen.isNotEmpty() -> detailsOpen = emptySet()
+            expanded.isNotEmpty() -> expanded = emptySet()
+            mode == VersionsViewMode.FULL -> mode = VersionsViewMode.SIMPLE
+            else -> return false
+        }
+        entryRequests++
+        return true
+    }
+
+    /** Forgets open groups / details whose rows are gone, so Back never "closes" something invisible. */
+    internal fun retainVisible(rows: List<VersionsRow>) {
+        detailsOpen = detailsOpen intersect rows.mapNotNullTo(HashSet()) { (it as? VersionsRow.Entry)?.item?.id }
+        expanded = expanded intersect rows.mapNotNullTo(HashSet()) { (it as? VersionsRow.Header)?.group?.key }
+    }
 }
 
 /**
@@ -128,6 +155,11 @@ class VersionsPanel internal constructor(
     val onOrder: (VersionItem) -> Unit
 ) {
     val mode: VersionsViewMode get() = state.mode
+
+    val canCollapse: Boolean get() = state.canCollapse
+
+    /** Back inside the panel: closes one level; focus then moves to the entry row once the new rows exist. */
+    fun collapseOnBack(): Boolean = state.collapseOneStep()
 
     internal fun canOrder(item: VersionItem): Boolean = allowOrder && AvailabilityResolver.canOrder(item)
 
@@ -235,11 +267,17 @@ fun rememberVersionsPanel(
         entryKey, playingId, LocalLayoutDirection.current, allowOrder, onPlay, onOrder
     )
     // Focus is never lost when filtering / switching view: when the remembered key unmounts, land on its named fallback.
-    LaunchedEffect(rows, chips) {
+    LaunchedEffect(rows, chips, state.entryRequests) {
+        state.retainVisible(rows)
         val oldRows = state.prevRows
         val oldChips = state.prevChipKeys
         state.prevRows = rows
         state.prevChipKeys = chipKeys
+        if (state.entryRequestsHandled != state.entryRequests) {
+            state.entryRequestsHandled = state.entryRequests
+            panel.focusEntry()
+            return@LaunchedEffect
+        }
         val target = state.memory.restoreTarget(state.live) { last ->
             VersionsFocusPlan.resolve(last, oldRows, oldChips, rows, chipKeys)
         }

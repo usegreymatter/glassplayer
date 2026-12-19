@@ -1,8 +1,9 @@
 package com.glassplayer.tv.hub.versions
 
 import android.view.KeyEvent
+import kotlin.math.roundToLong
 
-/** Simple = the 3 "For this TV" picks + one "See all" button; Full = chips + grouped list. Default is Simple. */
+/** Simple = up to 3 "For this TV" picks, plus "See all" when there are more copies; Full = chips + grouped list. Default is Simple. */
 enum class VersionsViewMode {
     SIMPLE, FULL;
 
@@ -58,7 +59,13 @@ object VersionsRows {
         picks.bestPicture?.let { VersionsRow.Pick(PickKind.BEST_PICTURE, it) },
         picks.quickStart?.let { VersionsRow.Pick(PickKind.QUICK_START, it) },
         picks.dataSaver?.let { VersionsRow.Pick(PickKind.DATA_SAVER, it) }
-    ).distinctBy { it.item.id }
+    ).distinctBy { it.item.id }.distinctBy { sameCopySignature(it.item) }
+
+    /** What a viewer can tell apart on a pick card; picks equal in all of it are one option. */
+    internal fun sameCopySignature(i: VersionItem): List<Any?> = listOf(
+        i.resolution, i.hdr, i.source, i.audio, i.availability,
+        i.sizeBytes?.let { (it * 10.0 / VersionItem.GB).roundToLong() }
+    )
 
     fun build(
         items: List<VersionItem>,
@@ -68,7 +75,11 @@ object VersionsRows {
         expanded: Set<GroupKey>
     ): List<VersionsRow> {
         if (items.isEmpty()) return emptyList()
-        if (mode == VersionsViewMode.SIMPLE) return pickPairs(picks) + VersionsRow.SeeAll(items.size)
+        if (mode == VersionsViewMode.SIMPLE) {
+            val shown = pickPairs(picks)
+            // Nothing to "see all" of when every copy is already on screen.
+            return if (items.size > shown.size) shown + VersionsRow.SeeAll(items.size) else shown
+        }
         val rows = ArrayList<VersionsRow>(items.size.coerceAtMost(64) + 8)
         rows += VersionsRow.Chips
         val groups = VersionGrouping.build(items, filters, expanded)

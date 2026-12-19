@@ -364,8 +364,8 @@ fun GlassHubNavHost(
         }
     }
 
-    // Pop Hub navigation stack on non-Player screens; VoiceOverlayHost's BackHandler is
-    // composed after all screens so Back always dismisses VoiceOverlay first when visible.
+    // Pop Hub navigation stack on non-Player screens. VoiceOverlayHost registers its own BackHandler
+    // when voice opens, so Back dismisses the VoiceOverlay first.
     BackHandler(enabled = route != HubRoute.Home && route !is HubRoute.Player) {
         viewModel.navigateBack()
     }
@@ -1027,8 +1027,9 @@ private fun VoiceOverlayHost(
         }
     }
 
-    // VoiceOverlay BackHandler composed AFTER PlayerScreen so Back always dismisses VoiceOverlay first
-    BackHandler(enabled = voiceState != VoiceSessionState.Idle) {
+    // Registered only while voice is up: the last-registered Back callback wins, so one registered at app start
+    // loses to the handlers of every screen opened after it.
+    if (voiceState != VoiceSessionState.Idle) BackHandler {
         viewModel.dismissVoice()
     }
 

@@ -223,6 +223,14 @@ fun HubDetailScreen(
         }
     }
 
+    // Back closes an opened-up Versions list before leaving. Only while its section is shown, or Back would look dead.
+    BackHandler(
+        enabled = (showSources || !hasConfiguredAddons) && versionItems.isNotEmpty() && versionsPanel.canCollapse &&
+            !anyModalOpen && !state.isResolvingStream
+    ) {
+        versionsPanel.collapseOnBack()
+    }
+
     // Pressing Back while resolving SmartPlay cancels resolution cleanly
     BackHandler(enabled = state.isResolvingStream && !anyModalOpen) {
         onCancelSmartPlay()
