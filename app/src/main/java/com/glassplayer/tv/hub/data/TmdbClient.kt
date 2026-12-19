@@ -983,7 +983,7 @@ class TmdbClient(
         }
 
         // Genre names only on a cache miss, and before the slot below: a cancelled wait must not fail peer requests.
-        if (!path.startsWith("/genre/") && diskCache?.getFresh(cacheKey) == null) genreCatalog.ensure(languageProvider(), ::getJson)
+        if (!path.startsWith("/genre/")) genreCatalog.ensure(languageProvider(), ::getJson)
         // Single-flight deduplication: coalesce concurrent identical GET requests into one network call.
         val newDeferred = CompletableDeferred<String>()
         val existing = inFlightRequests.putIfAbsent(cacheKey, newDeferred)

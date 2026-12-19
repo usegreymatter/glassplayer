@@ -163,9 +163,9 @@ class ContentLanguageTest {
     }
 
     @Test
-    fun diskCachedResponses_neverTriggerAGenreFetch() = runBlocking {
+    fun diskCachedResponses_hydrateGenresFromDiskCachedLists() = runBlocking {
         lang = "ar"
-        failing += "/genre/"
+        bodies["/movie/popular"] = """{"results":[{"id":1,"title":"Example Title","genre_ids":[99]}]}"""
         val disk = TmdbDiskCache(tmp.newFolder())
         fun client() = TmdbClient(
             apiKeyProvider = { "TEST_KEY" }, baseUrl = base(), cinemetaBaseUrl = base(),
@@ -173,8 +173,20 @@ class ContentLanguageTest {
         )
         client().popular("movie")
         assertEquals(2, genreRequests())
-        client().popular("movie") // fresh client: empty memory cache and catalog, body comes from disk
-        assertEquals(2, genreRequests())
+        val sent = requests.size
+        val rows = client().popular("movie") // fresh client: empty memory cache and catalog, all from disk
+        assertEquals(sent, requests.size)
+        assertEquals(listOf("Example Genre"), rows.single().genres)
+    }
+
+    @Test
+    fun pickTitle_strictKeepsTitlesMadeOfEnglishTokens() {
+        for (tag in listOf("en-US", "ar")) {
+            for ((title, language) in listOf("Dark" to "de", "Die Now" to "ko", "Sin" to "ko", "The Con" to "ko", "LA 92" to "es")) {
+                assertEquals(title, ContentLanguage.pickTitle(title, title, language, tag))
+            }
+            assertNull(ContentLanguage.pickTitle("En nombre de otro", "En nombre de otro", "es", tag))
+        }
     }
 
     @Test

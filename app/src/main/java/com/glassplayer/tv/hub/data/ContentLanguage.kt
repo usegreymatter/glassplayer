@@ -55,11 +55,10 @@ internal object ContentLanguage {
 
     private val NON_LETTERS = Regex("""[^\p{L}]+""")
 
-    /** Common Spanish/French/German/Portuguese/Italian function words. */
+    /** Spanish/French/German/Portuguese words; never add ones that are also English words or abbreviations. */
     private val FOREIGN_WORDS = setOf(
-        "en", "de", "del", "la", "las", "el", "los", "le", "les", "un", "une", "der", "die", "das", "und",
-        "il", "di", "da", "nombre", "otro", "otra", "para", "por", "con", "sin", "du", "des", "et", "ein",
-        "eine", "mit", "nicht", "uma", "dos"
+        "en", "de", "del", "las", "el", "los", "le", "les", "une", "der", "das", "und",
+        "nombre", "otro", "otra", "para", "por", "ein", "eine", "nicht", "uma"
     )
 
     /** Android's `optString` turns a JSON null into the text "null". */
