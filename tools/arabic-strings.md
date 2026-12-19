@@ -17,7 +17,7 @@ Covers every `<string>` / `<plurals>` in `values/*.xml` with its Arabic from `va
 | home_empty_title | Nothing to show yet | لا يوجد ما يُعرض بعد |
 | home_offline_banner | Can't reach the internet. Check your connection, then press Retry. | تعذّر الاتصال بالإنترنت. تحقق من الاتصال ثم اضغط إعادة المحاولة. |
 | home_offline_retry | Retry | إعادة المحاولة |
-| home_row_explore | Explore | استكشاف |
+| home_row_explore | More rows | صفوف أكثر |
 | home_row_loading | Loading… | جارٍ التحميل… |
 | home_row_retry | Retry | إعادة المحاولة |
 | home_row_view_all | View All | عرض الكل |

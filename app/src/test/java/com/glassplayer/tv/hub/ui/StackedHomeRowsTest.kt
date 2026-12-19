@@ -1,6 +1,7 @@
 package com.glassplayer.tv.hub.ui
 
 import com.glassplayer.tv.hub.data.MediaItemMeta
+import com.glassplayer.tv.hub.data.WatchlistItem
 import com.glassplayer.tv.hub.home.HomeRow
 import com.glassplayer.tv.hub.home.HomeRowKind
 import org.junit.Assert.assertEquals
@@ -42,8 +43,19 @@ class StackedHomeRowsTest {
         assertEquals("2020", fromRow[0].subtitle)
         val fromFallback = buildRowCards(deck, null, listOf(b), emptyMap(), emptyMap()) { "" }
         assertEquals(listOf(2), fromFallback.map { it.meta.tmdbId })
-        assertEquals("TV", fromFallback[0].badge)
         assertTrue(fromFallback.all { it.progress == null && it.resume == null })
+    }
+
+    @Test fun buildRowCards_tvBadge_onlyInMixedRows_newEpisodeBadgeStays() {
+        val movie = MediaItemMeta(tmdbId = 1, mediaType = "movie", title = "A")
+        val show = MediaItemMeta(tmdbId = 2, mediaType = "tv", title = "B")
+        val deck = SpatialDeckKind.TRENDING_SHOWS
+        fun badges(items: List<MediaItemMeta>) = buildRowCards(deck, null, items, emptyMap(), emptyMap()) { "" }.map { it.badge }
+        assertEquals(listOf(null, "TV"), badges(listOf(movie, show)))
+        assertEquals(listOf(null, null), badges(listOf(show, show.copy(tmdbId = 3))))
+        val row = HomeRow(HomeRowKind.MY_LIST, "my_library", watchlist = listOf(WatchlistItem(2, "tv", "B"), WatchlistItem(3, "tv", "C")))
+        val cards = buildRowCards(SpatialDeckKind.MY_LIBRARY, row, emptyList(), emptyMap(), mapOf(2 to "NEW S1E2")) { "" }
+        assertEquals(listOf("NEW S1E2", null), cards.map { it.badge })
     }
 
     @Test fun buildRowCards_missingRow_isEmpty() {

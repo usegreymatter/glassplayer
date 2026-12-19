@@ -441,14 +441,14 @@ internal fun HubViewModel.refreshTasteDnaAsync(creds: HubCredentials) {
             .filter { it.isNotBlank() }
             .distinct()
             .take(8)
-        val watchlistTitles = wl
+        val watched = com.glassplayer.tv.hub.home.recommendationSeeds(allEntries, Int.MAX_VALUE).map { "${it.mediaType.lowercase()}:${it.tmdbId}" }.toSet()
+        val watchlistTitles = wl.filter { "${it.mediaType.lowercase()}:${it.tmdbId}" in watched } // My List alone is not a watch
             .map { it.title }
             .filter { it.isNotBlank() }
             .distinct()
             .take(15)
 
-        if (finishedTitles.size + watchlistTitles.size < 2) return@launch
-
+        if ((finishedTitles + watchlistTitles).distinct().size < 2) return@launch
         val home = _homeState.value
         val cachedHome = runCatching { watchProgressStore.loadHomeCache()?.let { decodeHomeCacheJson(it) } }.getOrNull()
         val hiddenTitleList = HiddenTitles.resolve(

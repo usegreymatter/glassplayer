@@ -40,6 +40,19 @@ internal fun heldAfterFocusEvent(
 
 internal fun reclaimsFocus(held: RowContent?, now: RowContent): Boolean = held != null && held != now
 
+/**
+ * Where focus goes after a list of focusable things changed: unchanged while the focused one is still there, else the
+ * first newly added one, else whatever now sits where it was. Null only when the new list is empty.
+ */
+internal object FocusAfterMutation {
+    fun <K> target(oldKeys: List<K>, newKeys: List<K>, focusedKey: K?): K? {
+        if (focusedKey != null && focusedKey in newKeys) return focusedKey
+        val old = oldKeys.toHashSet()
+        return newKeys.firstOrNull { it !in old }
+            ?: newKeys.getOrNull(oldKeys.indexOf(focusedKey).coerceIn(0, (newKeys.size - 1).coerceAtLeast(0)))
+    }
+}
+
 /** DOWN from the top capsule goes to the always-composed rows container, never to one particular card. */
 internal fun <T> capsuleDownTarget(deckCount: Int, rowsAnchor: T, fallback: T): T =
     if (deckCount > 0) rowsAnchor else fallback

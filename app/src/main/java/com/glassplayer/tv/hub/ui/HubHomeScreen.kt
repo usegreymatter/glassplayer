@@ -64,6 +64,7 @@ import com.glassplayer.tv.hub.data.WatchProgressEntry
 import com.glassplayer.tv.hub.data.WatchlistItem
 import com.glassplayer.tv.hub.home.HomeRow
 import com.glassplayer.tv.hub.home.HomeRowKind
+import com.glassplayer.tv.hub.home.showsTvBadge
 import com.glassplayer.tv.hub.data.tmdbImageUrl
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.StateFlow
@@ -194,13 +195,8 @@ fun HubHomeScreen(
     val filteredWatchlist = remember(homeRowsFiltered) {
         homeRowsFiltered.firstOrNull { it.kind == HomeRowKind.MY_LIST }?.watchlist.orEmpty()
     }
-    val railsBeforeList = remember(homeRowsFiltered) {
-        homeRowsFiltered.takeIf { rows -> rows.any { it.kind == HomeRowKind.MY_LIST } }
-            ?.takeWhile { it.kind != HomeRowKind.MY_LIST }.orEmpty().filter { it.metas.isNotEmpty() }
-    }
-    val railsAfterList = remember(homeRowsFiltered, railsBeforeList) {
-        homeRowsFiltered.filter { it.metas.isNotEmpty() && it !in railsBeforeList }
-    }
+    // Builder order (homeRowRank): everything with metas ranks below Continue Watching and My List.
+    val rails = remember(homeRowsFiltered) { homeRowsFiltered.filter { it.metas.isNotEmpty() } }
     val kidsViewer = activeProfile?.isKids == true
     fun LazyListScope.metaRows(rows: List<HomeRow>) = rows.forEach { row ->
         item(key = "home_row_${row.deckKey}") {
@@ -592,6 +588,7 @@ fun HubHomeScreen(
                                 badgeTint = Color(0xE00E2418),
                                 badgeBorderTint = HubTokens.AccentSuccess.copy(alpha = 0.85f),
                                 badgeTextColor = HubTokens.AccentSuccess,
+                                titleLines = 2,
                                 onClick = { onOpenDetails(meta) },
                                 onLongClick = { openQuickMenu(meta) },
                                 onFocused = {
@@ -645,11 +642,12 @@ fun HubHomeScreen(
                                 title = entry.title,
                                 subtitle = sub,
                                 posterUrl = cardArtworkUrl,
-                                badge = newEpBadge ?: if (entry.mediaType.equals("tv", true)) stringResource(R.string.home_badge_tv) else null,
+                                badge = newEpBadge ?: if (entry.mediaType.equals("tv", true) && showsTvBadge(filteredContinueWatching.map { it.mediaType })) stringResource(R.string.home_badge_tv) else null,
                                 badgeTint = if (newEpBadge != null) Color(0xE61F2A12) else Color(0xCC0D1017),
                                 badgeBorderTint = if (newEpBadge != null) HubTokens.AccentWarn.copy(alpha = 0.9f) else Color(0x66FFFFFF),
                                 badgeTextColor = if (newEpBadge != null) HubTokens.AccentWarn else Color.White,
                                 progressFraction = entry.progressPercent / 100f,
+                                titleLines = 2,
                                 width = 236.dp,
                                 height = 133.dp,
                                 maxDecodeWidthPx = CONTINUE_WATCHING_MAX_DECODE_WIDTH_PX,
@@ -684,9 +682,6 @@ fun HubHomeScreen(
                     Spacer(modifier = Modifier.height(22.dp))
                 }
             }
-
-            // 5b. Builder rails that rank above My List (new episodes, pick up again, because you watched)
-            metaRows(railsBeforeList)
 
             // 6. My List Rail when non-empty (zero-dig access right below Continue Watching)
             if (filteredWatchlist.isNotEmpty()) {
@@ -724,10 +719,11 @@ fun HubHomeScreen(
                                 title = item.title,
                                 subtitle = item.year.orEmpty(),
                                 posterUrl = item.posterUrl("w500"),
-                                badge = newEpBadge ?: if (item.mediaType.equals("tv", true)) stringResource(R.string.home_badge_tv) else null,
+                                badge = newEpBadge ?: if (item.mediaType.equals("tv", true) && showsTvBadge(filteredWatchlist.map { it.mediaType })) stringResource(R.string.home_badge_tv) else null,
                                 badgeTint = if (newEpBadge != null) Color(0xE61F2A12) else Color(0xCC0D1017),
                                 badgeBorderTint = if (newEpBadge != null) HubTokens.AccentWarn.copy(alpha = 0.9f) else Color(0x66FFFFFF),
                                 badgeTextColor = if (newEpBadge != null) HubTokens.AccentWarn else Color.White,
+                                titleLines = 2,
                                 onClick = { onOpenDetails(meta) },
                                 onLongClick = { openQuickMenu(meta) },
                                 onFocused = {
@@ -746,7 +742,10 @@ fun HubHomeScreen(
                 }
             }
 
-            // 7b. Private "Taste DNA" Recommendations ("For You Tonight")
+            // 7. Builder rails: trending, because-you-watched, new episodes, genres ... (same order as the spatial decks)
+            metaRows(rails)
+
+            // 8. Private "Taste DNA" Recommendations ("For You Tonight")
             if (filteredTasteDna.isNotEmpty()) {
                 item(key = "taste_dna_rail") {
                     val dnaHeading = tasteDnaTitle?.takeIf { it.isNotBlank() }?.let {
@@ -766,8 +765,6 @@ fun HubHomeScreen(
                 }
             }
 
-            // 8. Remaining builder rails: trending, genres, Arabic, because-you-watched ... (same order as the spatial decks)
-            metaRows(railsAfterList)
             emptyHomeItem(emptyHomeState(kidsViewer, homeRowsFiltered.isNotEmpty(), state.isLoadingHome))
 
             // Quiet discoverability footer hint for TV remote long-press (auto-hides once learned)
@@ -1802,7 +1799,8 @@ private fun MediaPosterRail(
                 title = item.title,
                 subtitle = sub,
                 posterUrl = item.posterUrl("w500"),
-                badge = if (item.isTv) stringResource(R.string.home_badge_tv) else null,
+                badge = if (item.isTv && showsTvBadge(items.map { it.mediaType })) stringResource(R.string.home_badge_tv) else null,
+                titleLines = 2,
                 onClick = { onItemClick(item) },
                 onLongClick = onItemLongClick?.let { cb -> { cb(item) } },
                 onFocused = {

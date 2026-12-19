@@ -876,7 +876,8 @@ fun HubPosterCard(
     onFocused: (() -> Unit)? = null,
     onLongClick: (() -> Unit)? = null,
     maxDecodeWidthPx: Int? = null,
-    posterWidth: Dp = width // narrower than [width]: the poster is centred and the caption uses the whole cell
+    posterWidth: Dp = width, // narrower than [width]: the poster is centred and the caption uses the whole cell
+    titleLines: Int = 1
 ) {
     val palette = hubThemePalette(LocalHubThemeMode.current)
     var focused by remember { mutableStateOf(false) }
@@ -1068,7 +1069,7 @@ fun HubPosterCard(
             }
         }
 
-        PosterCaption(title, subtitle, { captionAlpha }, { subtitleAlpha }, centered = posterWidth < width)
+        PosterCaption(title, subtitle, { captionAlpha }, { subtitleAlpha }, centered = posterWidth < width, titleLines = titleLines)
     }
 }
 

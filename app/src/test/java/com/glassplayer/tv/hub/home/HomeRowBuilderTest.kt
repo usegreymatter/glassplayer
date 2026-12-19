@@ -123,8 +123,8 @@ class HomeRowBuilderTest {
             ), now
         )
         assertEquals(1, rows.flatMap { it.keys() }.count { it == "movie:7" })
-        assertTrue("movie:7" in rows.row(HomeRowKind.BECAUSE_YOU_WATCHED)!!.keys())
-        assertFalse("movie:7" in rows.row(HomeRowKind.TRENDING_MOVIES)!!.keys())
+        assertTrue("movie:7" in rows.row(HomeRowKind.TRENDING_MOVIES)!!.keys())
+        assertFalse("movie:7" in rows.row(HomeRowKind.BECAUSE_YOU_WATCHED)!!.keys())
         assertFalse("movie:7" in rows.row(HomeRowKind.GENRE)!!.keys())
     }
 
@@ -159,9 +159,9 @@ class HomeRowBuilderTest {
         assertTrue("paginating rows may hold up to the soft cap", rows.all { it.size <= ROW_SOFT_CAP })
         assertEquals(
             listOf(
-                HomeRowKind.CONTINUE_WATCHING, HomeRowKind.BECAUSE_YOU_WATCHED, HomeRowKind.BECAUSE_YOU_WATCHED,
-                HomeRowKind.BECAUSE_YOU_WATCHED, HomeRowKind.MY_LIST, HomeRowKind.ARABIC_PICKS,
-                HomeRowKind.TRENDING_MOVIES, HomeRowKind.TRENDING_SHOWS
+                HomeRowKind.CONTINUE_WATCHING, HomeRowKind.MY_LIST, HomeRowKind.TRENDING_MOVIES,
+                HomeRowKind.TRENDING_SHOWS, HomeRowKind.BECAUSE_YOU_WATCHED, HomeRowKind.BECAUSE_YOU_WATCHED,
+                HomeRowKind.ARABIC_PICKS, HomeRowKind.GENRE
             ),
             rows.map { it.kind }
         )

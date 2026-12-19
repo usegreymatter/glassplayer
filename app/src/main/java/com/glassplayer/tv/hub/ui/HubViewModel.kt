@@ -279,6 +279,8 @@ class HubViewModel(context: Context) {
     internal var stagedNextProgress: com.glassplayer.tv.StagedNextProgress? = null
     private var continueWatchingRefreshJob: Job? = null
     private var heroLogoJob: Job? = null
+    internal var heroFactsJob: Job? = null
+    internal val heroDetails = HashMap<String, MediaItemMeta>() // HubViewModelHeroFacts.kt
     private var providerLoadJob: Job? = null
     private var providerMoreJob: Job? = null
     private var posterGridMoreJob: Job? = null
@@ -1361,7 +1363,9 @@ class HubViewModel(context: Context) {
         }
     }
 
-    fun updateHeroSpotlight(meta: MediaItemMeta) {
+    fun updateHeroSpotlight(focused: MediaItemMeta) {
+        val meta = withCachedHeroFacts(focused)
+        fetchHeroFactsIfNeeded(meta)
         _homeState.update { state ->
             val preservedLogo = meta.logoPath
                 ?: state.heroMeta?.takeIf {
@@ -1691,33 +1695,10 @@ class HubViewModel(context: Context) {
                             home.trendingShows.forEach { put("${it.mediaType.lowercase()}:${it.tmdbId}", it) }
                             home.providerPicks.forEach { put("${it.mediaType.lowercase()}:${it.tmdbId}", it) }
                         }
-                        val seedMetas: List<MediaItemMeta> = buildList {
-                            home.continueWatching.take(2).forEach { cw ->
-                                val key = "${cw.mediaType.lowercase()}:${cw.tmdbId}"
-                                add(
-                                    catalogByKey[key] ?: MediaItemMeta(
-                                        tmdbId = cw.tmdbId,
-                                        imdbId = cw.imdbId,
-                                        mediaType = cw.mediaType,
-                                        title = cw.title,
-                                        posterPath = cw.posterPath,
-                                        backdropPath = cw.backdropPath
-                                    )
-                                )
-                            }
-                            _watchlist.value.take(2).forEach { wl ->
-                                val key = "${wl.mediaType.lowercase()}:${wl.tmdbId}"
-                                add(
-                                    catalogByKey[key] ?: MediaItemMeta(
-                                        tmdbId = wl.tmdbId,
-                                        mediaType = wl.mediaType,
-                                        title = wl.title,
-                                        year = wl.year?.toIntOrNull(),
-                                        posterPath = wl.posterPath
-                                    )
-                                )
-                            }
-                        }.distinctBy { "${it.mediaType.lowercase()}:${it.tmdbId}" }.take(3)
+                        // Seeds are real watches only: neither a quick sample nor a My List entry (recommendationSeeds).
+                        val seedMetas: List<MediaItemMeta> = withContext(Dispatchers.IO) {
+                            com.glassplayer.tv.hub.home.recommendationSeeds(watchProgressStore.getAllEntries())
+                        }.map { catalogByKey["${it.mediaType.lowercase()}:${it.tmdbId}"] ?: it.toMeta() }
                         val recs = if (seedMetas.isNotEmpty() && !loadMore) {
                             seedMetas.flatMap { seed ->
                                 tmdbClient.recommendations(

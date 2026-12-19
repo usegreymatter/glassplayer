@@ -58,11 +58,9 @@ import androidx.compose.ui.unit.sp
 import com.glassplayer.tv.R
 import com.glassplayer.tv.hub.data.MediaItemMeta
 import com.glassplayer.tv.hub.data.WatchProgressEntry
-import com.glassplayer.tv.hub.data.tmdbImageUrl
 import com.glassplayer.tv.hub.focus.SafeFocus
 import com.glassplayer.tv.hub.home.HomeRow
 import kotlinx.coroutines.delay
-import java.util.Locale
 
 // ---- Pure helpers (unit-tested in StackedHomeRowsTest) -------------------------------------------------------------
 
@@ -76,70 +74,6 @@ internal fun rowFocusRestoreIndex(saved: Int?, size: Int): Int = (saved ?: 0).co
 /** A remote deck loads when its row is composed (i.e. scrolled near view) and it has nothing yet and is idle. */
 internal fun shouldLazyLoadRow(isLazyRemote: Boolean, hasItems: Boolean, isLoading: Boolean): Boolean =
     isLazyRemote && !hasItems && !isLoading
-
-/** One poster / landscape card of a stacked row, already resolved from the D2 builder row. */
-internal data class RowCardModel(
-    val key: String,
-    val title: String,
-    val subtitle: String,
-    val artUrl: String?,
-    val badge: String?,
-    val newEpisode: Boolean,
-    val progress: Float?,
-    val meta: MediaItemMeta,
-    val resume: WatchProgressEntry?
-)
-
-internal fun WatchProgressEntry.toMeta() = MediaItemMeta(
-    tmdbId = tmdbId, imdbId = imdbId, mediaType = mediaType, title = title,
-    posterPath = posterPath, backdropPath = backdropPath
-)
-
-/** Cards of one deck: Continue Watching (landscape + progress), My List, or any meta deck. Presentation only. */
-internal fun buildRowCards(
-    deck: SpatialDeckKind,
-    row: HomeRow?,
-    fallbackItems: List<MediaItemMeta>,
-    trendingById: Map<Int, MediaItemMeta>,
-    newEpisodeBadges: Map<Int, String>,
-    tvBadge: String = "TV",
-    cwSubtitle: (WatchProgressEntry) -> String
-): List<RowCardModel> = when (deck) {
-    SpatialDeckKind.CONTINUE_WATCHING -> row?.entries.orEmpty().map { e ->
-        val newEp = if (e.mediaType.equals("tv", true)) newEpisodeBadges[e.tmdbId] else null
-        RowCardModel(
-            key = "spatial_cw_${e.storageKey}", title = e.title, subtitle = cwSubtitle(e),
-            artUrl = tmdbImageUrl(e.backdropPath, "w780") ?: tmdbImageUrl(e.posterPath, "w500"),
-            badge = newEp ?: if (e.mediaType.equals("tv", true)) tvBadge else null, newEpisode = newEp != null,
-            progress = e.progressPercent / 100f, meta = e.toMeta(), resume = e
-        )
-    }
-    SpatialDeckKind.MY_LIBRARY -> row?.watchlist.orEmpty().map { w ->
-        val newEp = if (w.mediaType.equals("tv", true)) newEpisodeBadges[w.tmdbId] else null
-        RowCardModel(
-            key = "spatial_wl_${w.mediaType}_${w.tmdbId}", title = w.title, subtitle = w.year.orEmpty(),
-            artUrl = w.posterUrl("w500"),
-            badge = newEp ?: if (w.mediaType.equals("tv", true)) tvBadge else null, newEpisode = newEp != null,
-            progress = null,
-            meta = trendingById[w.tmdbId] ?: MediaItemMeta(
-                tmdbId = w.tmdbId, mediaType = w.mediaType, title = w.title,
-                year = w.year?.toIntOrNull(), posterPath = w.posterPath
-            ),
-            resume = null
-        )
-    }
-    else -> (row?.metas ?: fallbackItems).map { m ->
-        RowCardModel(
-            key = "spatial_${deck.deckKey}_${m.mediaType}_${m.tmdbId}", title = m.title,
-            subtitle = listOfNotNull(
-                m.year?.toString(),
-                if (m.rating > 0.1) String.format(Locale.US, "★ %.1f", m.rating) else null
-            ).joinToString(" · "),
-            artUrl = m.posterUrl("w500"), badge = if (m.isTv) tvBadge else null, newEpisode = false,
-            progress = null, meta = m, resume = null
-        )
-    }
-}
 
 private fun cwSubtitleFor(ctx: Context, e: WatchProgressEntry): String {
     val pct = e.progressPercent.toInt()
@@ -156,6 +90,8 @@ private val POSTER_H = 168.dp
 private val LANDSCAPE_W = 190.dp
 private val LANDSCAPE_H = 107.dp
 private const val SKELETON_SLOTS = 6
+private const val TITLE_LINES = 2
+private const val ENTRY_FOCUS_TRIES = 5
 
 /**
  * Vertically stacked D2 rows (title + horizontal strip) like Netflix / Apple TV / Google TV. Host gives it a fixed
@@ -198,11 +134,18 @@ internal fun StackedHomeRows(
     val entryIdx = entryRowIndex(keys, entryDeckKey ?: savedKey)
     val listState = rememberLazyListState(initialFirstVisibleItemIndex = entryIdx)
 
+    var focusedRow by remember { mutableStateOf<String?>(null) }
     LaunchedEffect(decks.isNotEmpty(), entryDeckKey, focusNonce) {
         if (decks.isEmpty()) return@LaunchedEffect
+        val target = keys.getOrNull(entryIdx)
         runCatching { listState.scrollToItem(entryIdx) }
-        delay(40)
-        if (!SafeFocus.requestWhenAttached(entryFocus)) SafeFocus.requestWhenAttached(rowsAnchor)
+        // A request made while the row is still composing is silently lost: ask until the row really has focus.
+        repeat(ENTRY_FOCUS_TRIES) {
+            delay(40)
+            SafeFocus.requestWhenAttached(entryFocus)
+            if (focusedRow == target) return@LaunchedEffect
+        }
+        SafeFocus.requestWhenAttached(rowsAnchor)
     }
 
     // Lazy remote decks load through one queue: one request in flight, row order, no automatic second attempt.
@@ -264,7 +207,8 @@ internal fun StackedHomeRows(
                 onOpenQuickMenu = onOpenQuickMenu, onLoadMoreTrending = onLoadMoreTrending,
                 onLoadSpatialDeck = onLoadSpatialDeck, onOpenSpatialDeckGrid = onOpenSpatialDeckGrid,
                 onSpatialNavStateChanged = onSpatialNavStateChanged, onDeckFocused = onDeckFocused,
-                onCwFocus = onCwFocus, onOpenExplore = onOpenExplore
+                onCwFocus = onCwFocus, onOpenExplore = onOpenExplore,
+                onRowFocus = { has -> if (has) focusedRow = deck.deckKey else if (focusedRow == deck.deckKey) focusedRow = null }
             )
         }
     }
@@ -294,7 +238,8 @@ private fun StackedRow(
     onSpatialNavStateChanged: ((String, Int) -> Unit)?,
     onDeckFocused: (SpatialDeckKind) -> Unit,
     onCwFocus: (MediaItemMeta?) -> Unit,
-    onOpenExplore: () -> Unit
+    onOpenExplore: () -> Unit,
+    onRowFocus: (Boolean) -> Unit
 ) {
     val palette = hubThemePalette(LocalHubThemeMode.current)
     val context = LocalContext.current
@@ -331,7 +276,23 @@ private fun StackedRow(
         }
     }
 
-    Column(modifier = Modifier.fillMaxWidth()) {
+    // A focused card can leave the list (episode advanced, title removed): hand its focus on, never leave none.
+    val cardKeys = cards.map { it.key }
+    val liveKeys by rememberUpdatedState(cardKeys)
+    var heldCard by remember(deck) { mutableStateOf<String?>(null) }
+    var shownKeys by remember(deck) { mutableStateOf(cardKeys) }
+    LaunchedEffect(cardKeys) {
+        val old = shownKeys
+        shownKeys = cardKeys
+        val held = heldCard?.takeIf { it !in cardKeys } ?: return@LaunchedEffect
+        val target = FocusAfterMutation.target(old, cardKeys, held) ?: return@LaunchedEffect
+        focusedIdx = cardKeys.indexOf(target)
+        rowState.scrollToItem(focusedIdx)
+        delay(40) // the requester moves to the target card on the next composition
+        SafeFocus.requestWhenAttached(requester)
+    }
+
+    Column(modifier = Modifier.fillMaxWidth().onFocusChanged { onRowFocus(it.hasFocus) }) {
         Text(
             text = title,
             color = palette.textPrimary,
@@ -374,7 +335,7 @@ private fun StackedRow(
                     ) {
                         if (slot == 0) CircularProgressIndicator(color = palette.textPrimary, strokeWidth = 2.dp, modifier = Modifier.size(22.dp))
                     }
-                    PosterCaption() }
+                    PosterCaption(titleLines = TITLE_LINES) }
                 }
             } else if (content == RowContent.RETRY) {
                 item(key = "retry_${deck.deckKey}") {
@@ -385,7 +346,7 @@ private fun StackedRow(
                     }
                     Column { RowActionCard(Icons.Rounded.Refresh, stringResource(R.string.home_row_retry), title, cardW, cardH,
                         false, Modifier.focusRequester(requester).then(upToTop).then(track)) { onRetry() }
-                    PosterCaption() }
+                    PosterCaption(titleLines = TITLE_LINES) }
                 }
             } else {
                 itemsIndexed(cards, key = { _, c -> c.key }, contentType = { _, _ -> if (landscape) "cw_card" else "poster" }) { index, c ->
@@ -401,10 +362,13 @@ private fun StackedRow(
                         progressFraction = c.progress,
                         width = cardW,
                         height = cardH,
+                        titleLines = TITLE_LINES,
                         maxDecodeWidthPx = if (landscape) CONTINUE_WATCHING_MAX_DECODE_WIDTH_PX else null,
                         modifier = (if (index == targetIdx)Modifier.focusRequester(requester) else Modifier)
                             .then(upToTop)
                             .onFocusChanged { fs ->
+                                // A loss reported for a card that has left the list is its removal: keep the hold.
+                                if (fs.isFocused) heldCard = c.key else if (heldCard == c.key && c.key in liveKeys) heldCard = null
                                 if (landscape && !fs.isFocused) onCwFocus(null)
                             },
                         onClick = {
@@ -431,11 +395,13 @@ private fun StackedRow(
                 }
                 if (!landscape && deck != SpatialDeckKind.MY_LIBRARY && onOpenSpatialDeckGrid != null) {
                     item(key = "browse_all_${deck.deckKey}") {
-                        RowActionCard(
+                        // Captioned like a poster so the tile lines up with the (bottom-aligned) cards.
+                        Column { RowActionCard(
                             Icons.Rounded.GridView,
                             if (isLoading) stringResource(R.string.home_row_loading) else stringResource(R.string.home_row_view_all),
                             title, cardW, cardH, isLoading, upToTop
                         ) { onOpenSpatialDeckGrid(title, cards.map { it.meta }, deck.deckKey) }
+                        PosterCaption(titleLines = TITLE_LINES) }
                     }
                 }
             }

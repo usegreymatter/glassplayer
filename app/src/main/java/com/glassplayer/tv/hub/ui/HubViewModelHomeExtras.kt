@@ -27,7 +27,11 @@ internal fun HubViewModel.publishHomeDeck(gen: Long, key: String, items: List<Me
 /** Per-seed recommendations the For You fetch already made: becomes a "Because you watched" row. No extra call. */
 internal fun HubViewModel.publishSeedRecs(gen: Long, seed: MediaItemMeta, recs: List<MediaItemMeta>) {
     val items = recs.filterNot { it.tmdbId == seed.tmdbId && it.mediaType.equals(seed.mediaType, true) }
-    if (items.isNotEmpty()) publishHomeDeck(gen, BYW_DECK_PREFIX + titleKey(seed.mediaType, seed.tmdbId), items)
+    if (items.isEmpty()) return
+    val key = titleKey(seed.mediaType, seed.tmdbId)
+    // A finished seed is in neither Continue Watching nor My List: keep it, or its row has no title and is skipped.
+    publishHomeDeck(gen, NEXT_IN_SERIES_SEED_PREFIX + key, listOf(seed))
+    publishHomeDeck(gen, BYW_DECK_PREFIX + key, items)
 }
 
 /**

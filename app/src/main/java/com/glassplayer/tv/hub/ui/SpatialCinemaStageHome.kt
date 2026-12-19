@@ -75,7 +75,7 @@ internal enum class SpatialDeckKind(
     PICK_UP_AGAIN("Pick up again?", "pick_up_again"),
     FAMILY("Family films", "genre_10751", isLazyRemote = true),
     KIDS_TV("Kids TV", "kidstv_10762", isLazyRemote = true),
-    EXPLORE("Explore", "explore")
+    EXPLORE("More rows", "explore")
 }
 
 @OptIn(ExperimentalComposeUiApi::class)
@@ -121,16 +121,16 @@ internal fun BoxScope.SpatialCinemaStageHome(
     val wlItems = rowByDeck[SpatialDeckKind.MY_LIBRARY]?.watchlist.orEmpty()
     fun deckMetas(deck: SpatialDeckKind): List<MediaItemMeta> =
         rowByDeck[deck]?.metas ?: state.spatialDeckItems[deck.deckKey].orEmpty()
+    val serviceDecks = remember { SpatialDeckKind.entries.filter { it.deckKey.startsWith("provider_") } }
     val availableDecks = remember(rowByDeck, exploreOpen, kidsViewer) {
-        val services = SpatialDeckKind.entries.filter { it.deckKey.startsWith("provider_") }
         rowByDeck.keys.toList() + when {
             kidsViewer || rowByDeck.isEmpty() -> emptyList<SpatialDeckKind>()
-            exploreOpen -> services
+            exploreOpen -> serviceDecks
             else -> listOf(SpatialDeckKind.EXPLORE)
         }
     }
 
-    // The deck of the focused row (hero fallback); entryDeckKey only changes when Explore opens the service rows.
+    // The deck of the focused row (hero fallback); entryDeckKey only changes when focus has to be moved for the user.
     var activeDeck by remember {
         mutableStateOf(
             availableDecks.firstOrNull { it.deckKey == state.spatialActiveDeckKey }
@@ -177,9 +177,20 @@ internal fun BoxScope.SpatialCinemaStageHome(
         else -> deckMetas(deck).firstOrNull()
     }
 
+    // True from the moment a row takes focus until the top bar takes it back; a removed row cannot clear it.
+    var rowsOwnFocus by remember { mutableStateOf(false) }
+    fun focusDeck(deck: SpatialDeckKind) {
+        activeDeck = deck
+        entryDeckKey = deck.deckKey
+        focusRowsNonce++
+    }
+    var shownDecks by remember { mutableStateOf(availableDecks) }
     LaunchedEffect(availableDecks) {
-        if (activeDeck !in availableDecks) {
-            availableDecks.firstOrNull()?.let { activeDeck = it; firstMetaForDeck(it)?.let(onFocusHero) }
+        val target = FocusAfterMutation.target(shownDecks, availableDecks, activeDeck)
+        shownDecks = availableDecks
+        if (target != null && target != activeDeck) {
+            if (rowsOwnFocus) focusDeck(target) else activeDeck = target
+            firstMetaForDeck(target)?.let(onFocusHero)
         }
     }
     // No rows (loading / empty): focus the top capsule instead.
@@ -228,7 +239,8 @@ internal fun BoxScope.SpatialCinemaStageHome(
         Row(
             modifier = Modifier
                 .align(Alignment.TopStart)
-                .padding(top = HubSafeArea.Vertical, start = HubSafeArea.Horizontal),
+                .padding(top = HubSafeArea.Vertical, start = HubSafeArea.Horizontal)
+                .onFocusChanged { if (it.hasFocus) rowsOwnFocus = false },
             horizontalArrangement = Arrangement.spacedBy(10.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
@@ -280,6 +292,7 @@ internal fun BoxScope.SpatialCinemaStageHome(
             .align(Alignment.TopEnd)
             .padding(top = HubSafeArea.Vertical, end = HubSafeArea.Horizontal)
             .zIndex(3f)
+            .onFocusChanged { if (it.hasFocus) rowsOwnFocus = false }
     )
 
     // 4. Lower Stage: Pinned Lower-Left Hero Info + stacked D2 rows (~1.5 rows peek below the hero)
@@ -330,12 +343,13 @@ internal fun BoxScope.SpatialCinemaStageHome(
                 onDeckFocused = { activeDeck = it },
                 onCwFocus = { focusedContinueWatchingMeta = it },
                 onOpenExplore = {
+                    // The tile disappears with this click: move to the first row it added.
+                    val opened = rowByDeck.keys.toList() + serviceDecks
+                    FocusAfterMutation.target(availableDecks, opened, SpatialDeckKind.EXPLORE)?.let(::focusDeck)
                     exploreOpen = true
-                    activeDeck = SpatialDeckKind.PROVIDER_NETFLIX
-                    entryDeckKey = SpatialDeckKind.PROVIDER_NETFLIX.deckKey
-                    focusRowsNonce++
                 },
                 modifier = Modifier
+                    .onFocusChanged { if (it.hasFocus) rowsOwnFocus = true }
                     .fillMaxWidth()
                     .height(STACKED_ROWS_HEIGHT)
             )

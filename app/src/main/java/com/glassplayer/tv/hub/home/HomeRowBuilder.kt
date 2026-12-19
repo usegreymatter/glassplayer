@@ -62,6 +62,26 @@ data class HomeInputs(
 fun titleKey(mediaType: String, tmdbId: Int): String = "${mediaType.lowercase()}:$tmdbId"
 
 /**
+ * THE home row order: display order and de-dupe priority. Continue Watching, My List, Trending, then Because you
+ * watched. Kids decks follow Trending (so the row cap never cuts them); adult genre rows come last.
+ */
+fun homeRowRank(kind: HomeRowKind, kids: Boolean = false): Int = when (kind) {
+    HomeRowKind.CONTINUE_WATCHING -> 0
+    HomeRowKind.MY_LIST -> 1
+    HomeRowKind.TRENDING_MOVIES -> 2
+    HomeRowKind.TRENDING_SHOWS -> 3
+    HomeRowKind.BECAUSE_YOU_WATCHED -> 4
+    HomeRowKind.GENRE -> if (kids) 5 else 9
+    HomeRowKind.NEW_EPISODES -> 6
+    HomeRowKind.PICK_UP_AGAIN -> 7
+    HomeRowKind.ARABIC_PICKS -> 8
+}
+
+/** Genre rows drop titles the audience clearly disliked; unrated and little-voted titles stay. */
+fun isPoorlyRated(meta: MediaItemMeta): Boolean =
+    meta.voteCount >= HomeRowBuilder.MIN_VOTES_TO_JUDGE && meta.rating < HomeRowBuilder.MIN_GENRE_RATING
+
+/**
  * The single home-row pipeline. Pure: same inputs -> same rows. Both the spatial stage and the classic home screen
  * render this output; neither builds its own list.
  *
@@ -73,8 +93,10 @@ object HomeRowBuilder {
     const val MAX_ROWS = 8
     const val MAX_CARDS = 20
     const val MAX_GENRE_ROWS = 2
-    /** Because-you-watched + next-in-series rows together; the spatial dock has this many slots. */
-    const val MAX_BYW_ROWS = 4
+    /** Because-you-watched + next-in-series rows together. */
+    const val MAX_BYW_ROWS = 2
+    const val MIN_VOTES_TO_JUDGE = 50
+    const val MIN_GENRE_RATING = 5.0
     const val STALE_AFTER_MS = 45L * 24 * 60 * 60 * 1000
     const val STALE_BELOW_PERCENT = 40f
 
@@ -120,7 +142,7 @@ object HomeRowBuilder {
         val out = ArrayList<HomeRow>()
         var genresKept = 0
         var bywKept = 0
-        for (row in candidates + genreRows) {
+        for (row in (candidates + genreRows).sortedBy { homeRowRank(it.kind, kids) }) {
             if (out.size >= MAX_ROWS) break
             if (row.kind == HomeRowKind.GENRE && !kids && genresKept >= MAX_GENRE_ROWS) continue
             if (row.kind == HomeRowKind.BECAUSE_YOU_WATCHED && bywKept >= MAX_BYW_ROWS) continue
@@ -148,7 +170,7 @@ object HomeRowBuilder {
     }
 
     private fun DeckInput.toRow(filter: (List<MediaItemMeta>) -> List<MediaItemMeta>) =
-        HomeRow(HomeRowKind.GENRE, deckKey, label, metas = filter(items))
+        HomeRow(HomeRowKind.GENRE, deckKey, label, metas = filter(items).filterNot(::isPoorlyRated))
 
     private fun WatchProgressEntry.toMeta() = MediaItemMeta(
         tmdbId = tmdbId, imdbId = imdbId, mediaType = mediaType, title = title,

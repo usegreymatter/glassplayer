@@ -26,6 +26,22 @@ fun parseTitleKey(key: String): Pair<String, Int>? {
 /** Poster-less items look broken on a poster rail; the builder drops them (search is not touched). */
 fun MediaItemMeta.hasPoster(): Boolean = !posterPath.isNullOrBlank()
 
+/** Below this a title was only sampled: it says nothing about taste. */
+const val MIN_SEED_PERCENT = 5f
+
+/**
+ * Titles that may seed recommendations: really watched (at least [MIN_SEED_PERCENT], finished included), newest
+ * first, one per title. Being in My List is not a watch, so My List is deliberately not an input.
+ */
+fun recommendationSeeds(history: List<WatchProgressEntry>, max: Int = 3): List<WatchProgressEntry> =
+    history.filter { it.progressPercent >= MIN_SEED_PERCENT }
+        .sortedByDescending { it.updatedAtMs }
+        .distinctBy { titleKey(it.mediaType, it.tmdbId) }
+        .take(max)
+
+/** The "TV" badge only tells something apart in a mixed row; a row of only shows does without it. */
+fun showsTvBadge(mediaTypes: List<String>): Boolean = mediaTypes.any { !it.equals("tv", ignoreCase = true) }
+
 /**
  * [decks] entries keyed "byw_<seedKey>" and "nextcol_<seedKey>" become [SeedRecs]; the seed title comes from
  * [titleOf] (null -> the seed is unknown and its row is skipped). "Next in series" rows come first.

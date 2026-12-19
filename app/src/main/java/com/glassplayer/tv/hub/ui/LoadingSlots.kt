@@ -37,19 +37,24 @@ internal fun ColumnScope.PosterCaption(
     subtitle: String = "",
     titleAlpha: () -> Float = { 1f },
     subtitleAlpha: () -> Float = { 1f },
-    centered: Boolean = false
+    centered: Boolean = false,
+    /** The title always occupies exactly this many lines, so card height never depends on the title. */
+    titleLines: Int = 1
 ) {
     val palette = hubThemePalette(LocalHubThemeMode.current)
     val line = if (centered) SearchDimens.CAPTION_LINE_SP.sp else TextUnit.Unspecified
+    // A fixed line height keeps two-line titles equally tall in Latin and Arabic fonts.
+    val titleLine = if (!centered && titleLines > 1) 17.sp else line
     val place = if (centered) Modifier.align(Alignment.CenterHorizontally) else Modifier
     Spacer(modifier = Modifier.height(7.dp))
     Text(
         text = title.ifBlank { " " },
         color = palette.textPrimary,
         fontSize = 13.sp,
-        lineHeight = line,
+        lineHeight = titleLine,
         fontWeight = FontWeight.Medium,
-        maxLines = 1,
+        minLines = titleLines,
+        maxLines = titleLines,
         overflow = TextOverflow.Ellipsis,
         modifier = place.graphicsLayer { alpha = titleAlpha() }
     )

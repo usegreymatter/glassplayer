@@ -105,7 +105,7 @@ class HomeRowsAssemblyTest {
             )
         )
         val rows = HomeRowBuilder.build(buildHomeInputs(home, emptyList(), emptySet(), emptySet(), kid, true), 0L)
-        assertEquals(listOf("genre_10751", "trending_movies"), rows.map { it.deckKey })
+        assertEquals(listOf("trending_movies", "genre_10751"), rows.map { it.deckKey })
         assertTrue(rows.none { it.kind == HomeRowKind.GENRE && it.deckKey == "genre_27" })
     }
 }

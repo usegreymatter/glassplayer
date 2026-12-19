@@ -19,6 +19,7 @@ import com.glassplayer.tv.hub.policy.admit
 import kotlinx.coroutines.flow.update
 import com.glassplayer.tv.hub.home.newEpisodeMetas
 import com.glassplayer.tv.hub.home.parseTitleKey
+import com.glassplayer.tv.hub.home.recommendationSeeds
 import com.glassplayer.tv.hub.home.seedRecsFromDecks
 import com.glassplayer.tv.hub.home.titleKey
 import kotlinx.coroutines.flow.Flow
@@ -75,7 +76,7 @@ internal fun buildHomeInputs(
                 ?: watchlist.firstOrNull { it.tmdbId == id && it.mediaType.equals(type, true) }?.title
         }
     val historyKeys = HashSet<String>(watchedKeys).apply {
-        home.continueWatching.forEach { add(titleKey(it.mediaType, it.tmdbId)) }
+        recommendationSeeds(home.continueWatching, Int.MAX_VALUE).forEach { add(titleKey(it.mediaType, it.tmdbId)) }
     }
     val history = historyKeys.mapNotNull { known[it.replace('_', ':')] }
     val genreDecks = HomeRowBuilder.topHistoryGenres(history, HOME_HISTORY_GENRES).map { (id, name) ->
@@ -162,6 +163,8 @@ internal fun HubViewModel.resetViewerState(clearWatched: Boolean) {
     lastNewEpisodeCheckAtMs = 0L
     lastNewEpisodeCheckKey = ""
     providerPicksCache.clear()
+    heroFactsJob?.cancel()
+    heroDetails.clear() // fetched in the previous viewer's language
     lastTasteDnaProfileId = null
     _tasteDnaTitle.value = null
     _tasteDnaItems.value = emptyList()

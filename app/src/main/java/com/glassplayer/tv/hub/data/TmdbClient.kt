@@ -1063,7 +1063,7 @@ class TmdbClient(
             posterPath = obj.optString("poster_path").takeIf { it.isNotBlank() && it != "null" },
             backdropPath = obj.optString("backdrop_path").takeIf { it.isNotBlank() && it != "null" },
             genres = genres,
-            releaseDate = releaseDate, originalLanguage = originalLanguageOf(obj)
+            releaseDate = releaseDate, originalLanguage = originalLanguageOf(obj), voteCount = obj.optInt("vote_count", 0)
         )
     }
 
