@@ -67,6 +67,38 @@ class VersionsBackAndDedupeTest {
         assertFalse(s.canCollapse)
     }
 
+    // ---- Back on the Detail page's Versions section ----
+
+    @Test
+    fun backOnAnOpenSimpleViewClosesItAndReturnsToThePill() {
+        assertEquals(VersionsBack.CLOSE_AND_FOCUS_PILL, versionsBack(true, alwaysShown = false, canCollapse = false))
+    }
+
+    @Test
+    fun backOnAnExpandedViewCollapsesFirst() {
+        assertEquals(VersionsBack.COLLAPSE, versionsBack(true, alwaysShown = false, canCollapse = true))
+        assertEquals(VersionsBack.COLLAPSE, versionsBack(false, alwaysShown = true, canCollapse = true))
+    }
+
+    @Test
+    fun backIsNotHandledWhenThereIsNothingToClose() {
+        assertEquals(VersionsBack.NOT_HANDLED, versionsBack(false, alwaysShown = false, canCollapse = false))
+        assertEquals(VersionsBack.NOT_HANDLED, versionsBack(false, alwaysShown = false, canCollapse = true))
+        // Without add-ons the section stays on screen: "closing" it would be a dead Back.
+        assertEquals(VersionsBack.NOT_HANDLED, versionsBack(true, alwaysShown = true, canCollapse = false))
+    }
+
+    @Test
+    fun detailHasOneBackOwnerForVersionsAndFocusesThePillBeforeClosing() {
+        val relative = "src/main/java/com/glassplayer/tv/hub/ui/HubDetailScreen.kt"
+        val detail = listOf(File(relative), File("app/$relative")).first { it.exists() }.readText()
+        assertEquals(1, Regex("versionsPanel\\.collapseOnBack\\(\\)").findAll(detail).count())
+        val focus = detail.indexOf("requestWhenAttached(versionsPillFocus)")
+        assertTrue(focus >= 0)
+        assertTrue(detail.indexOf("showSources = false", focus) > focus)
+        assertTrue(detail.contains("Modifier.focusRequester(versionsPillFocus)"))
+    }
+
     // ---- Simple view shows each distinguishable copy once ----
 
     @Test

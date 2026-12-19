@@ -55,6 +55,8 @@ import com.glassplayer.tv.R
 import com.glassplayer.tv.hub.versions.AvailabilityResolver
 import com.glassplayer.tv.hub.versions.LabelLang
 import com.glassplayer.tv.hub.versions.VersionMapper
+import com.glassplayer.tv.hub.versions.VersionsBack
+import com.glassplayer.tv.hub.versions.versionsBack
 import com.glassplayer.tv.hub.versions.VersionsPanelList
 import com.glassplayer.tv.hub.versions.VersionsSafeScroll
 import com.glassplayer.tv.hub.versions.versionsSafeContentPadding
@@ -64,6 +66,7 @@ import com.glassplayer.tv.hub.versions.VersionsStyle
 import com.glassplayer.tv.hub.versions.VersionsText
 import com.glassplayer.tv.hub.versions.rememberVersionsEnv
 import com.glassplayer.tv.hub.versions.rememberVersionsPanel
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.yield
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -221,12 +224,22 @@ fun HubDetailScreen(
         }
     }
 
-    // Back closes an opened-up Versions list before leaving. Only while its section is shown, or Back would look dead.
-    BackHandler(
-        enabled = (showSources || !hasConfiguredAddons) && versionItems.isNotEmpty() && versionsPanel.canCollapse &&
-            !anyModalOpen && !state.isResolvingStream
-    ) {
-        versionsPanel.collapseOnBack()
+    // The one Back owner for Versions: collapse an opened-up list, else close the section and return to its pill.
+    val versionsPillFocus = remember { FocusRequester() }
+    val versionsBackScope = rememberCoroutineScope()
+    val back = versionsBack(showSources, !hasConfiguredAddons, versionItems.isNotEmpty() && versionsPanel.canCollapse)
+    BackHandler(enabled = back != VersionsBack.NOT_HANDLED && !anyModalOpen && !state.isResolvingStream) {
+        if (back == VersionsBack.COLLAPSE) {
+            versionsPanel.collapseOnBack()
+        } else {
+            versionsBackScope.launch {
+                // Focus moves to the pill (scrolled back into composition) BEFORE the panel goes, so it is never lost.
+                runCatching { detailListState.scrollToItem(index = 0) }
+                com.glassplayer.tv.hub.focus.SafeFocus.requestWhenAttached(versionsPillFocus)
+                pendingSourceFocus = false
+                showSources = false
+            }
+        }
     }
 
     // Pressing Back while resolving SmartPlay cancels resolution cleanly
@@ -470,7 +483,7 @@ fun HubDetailScreen(
                                                 else stringResource(R.string.detail_versions_count, state.rankedStreams.size),
                                             icon = Icons.Rounded.Tune,
                                             selected = showSources,
-                                            modifier = Modifier.reach("versions"),
+                                            modifier = Modifier.focusRequester(versionsPillFocus).reach("versions"),
                                             onClick = {
                                                 val nextShow = !showSources
                                                 showSources = nextShow
