@@ -38,8 +38,7 @@ class HomeSelfHealTest {
     )
 
     private fun fail() {
-        heal.onRefreshStarted()
-        heal.onRefreshResult(failed = true)
+        heal.onRefreshResult(heal.onRefreshStarted(), failed = true)
     }
 
     @Test
@@ -77,8 +76,7 @@ class HomeSelfHealTest {
         assertFalse(exhausted)
         fail()
         assertTrue(exhausted)
-        heal.onRefreshStarted()
-        heal.onRefreshResult(failed = false)
+        heal.onRefreshResult(heal.onRefreshStarted(), failed = false)
         assertFalse(exhausted)
         assertEquals(null, scheduler.pending)
         fail()
@@ -114,5 +112,95 @@ class HomeSelfHealTest {
         fail()
         scheduler.run()
         assertEquals(1, refreshes)
+    }
+
+    @Test
+    fun `a stale attempt cannot report a result`() {
+        val old = heal.onRefreshStarted()
+        val latest = heal.onRefreshStarted()
+        heal.onRefreshResult(old, failed = true)
+        heal.trigger()
+        assertTrue(scheduler.delays.isEmpty())
+        assertEquals(0, refreshes)
+        heal.onRefreshResult(latest, failed = true)
+        assertEquals(listOf(2000L), scheduler.delays)
+    }
+
+    @Test
+    fun `a cancelled attempt frees the flight without counting or scheduling`() {
+        heal.onRefreshCancelled(heal.onRefreshStarted())
+        assertTrue(scheduler.delays.isEmpty())
+        heal.trigger()
+        assertEquals(1, refreshes)
+        fail()
+        assertEquals(listOf(2000L), scheduler.delays)
+    }
+
+    @Test
+    fun `timer driven retries re-enter and back off until exhausted`() {
+        val tokens = mutableListOf<Long>()
+        lateinit var h: HomeSelfHeal
+        h = HomeSelfHeal({ true }, { tokens += h.onRefreshStarted() }, scheduler, { exhausted = it })
+        h.trigger()
+        h.trigger()
+        assertEquals(1, tokens.size)
+        repeat(4) {
+            h.onRefreshResult(tokens.last(), failed = true)
+            scheduler.run()
+        }
+        assertEquals(listOf(2000L, 5000L, 15000L, 60000L), scheduler.delays)
+        assertEquals(5, tokens.size)
+        assertTrue(exhausted)
+    }
+
+    @Test
+    fun `background pauses retries and foreground retries once`() {
+        fail()
+        heal.onBackground()
+        assertEquals(null, scheduler.pending)
+        heal.trigger()
+        heal.onScreen(true)
+        fail()
+        assertEquals(1, scheduler.delays.size)
+        assertEquals(0, refreshes)
+        heal.onForeground()
+        assertEquals(1, refreshes)
+    }
+
+    @Test
+    fun `an initially dark screen waits for screen on`() {
+        val h = HomeSelfHeal({ true }, { refreshes++ }, scheduler, screenOn = false)
+        h.trigger()
+        assertEquals(0, refreshes)
+        h.onScreen(true)
+        assertEquals(1, refreshes)
+    }
+
+    @Test
+    fun `close blocks later schedules and triggers`() {
+        fail()
+        val token = heal.onRefreshStarted()
+        heal.close()
+        heal.onRefreshResult(token, failed = true)
+        fail()
+        heal.trigger()
+        heal.onForeground()
+        heal.onScreen(true)
+        assertEquals(1, scheduler.delays.size)
+        assertEquals(null, scheduler.pending)
+        assertEquals(0, refreshes)
+    }
+
+    @Test
+    fun `reset forgets failures and ignores the previous attempt`() {
+        repeat(4) { fail() }
+        val old = heal.onRefreshStarted()
+        heal.reset()
+        assertFalse(exhausted)
+        assertEquals(null, scheduler.pending)
+        heal.onRefreshResult(old, failed = true)
+        assertEquals(4, scheduler.delays.size)
+        fail()
+        assertEquals(2000L, scheduler.delays.last())
     }
 }

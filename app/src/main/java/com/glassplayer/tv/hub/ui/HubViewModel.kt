@@ -268,7 +268,7 @@ class HubViewModel(context: Context) {
     internal val openAiKeyRejection = com.glassplayer.tv.hub.voice.OpenAiKeyRejection()
     internal fun openAiUsable(): Boolean =
         openAiKeyRejection.isUsable(keyStore.getCredentials().openAiApiKey)
-    private var homeRefreshJob: Job? = null
+    @Volatile private var homeRefreshJob: Job? = null
     private var traktSyncJob: Job? = null
     // Trakt scrobble state machine + Watch Next change tracking (see PlaybackPolicy.kt)
     internal var lastScrobbleAction: com.glassplayer.tv.ScrobbleAction? = null
@@ -509,7 +509,8 @@ class HubViewModel(context: Context) {
 
     private var connectivityRetry: ConnectivityRetry? = null
 
-    private val healHandler by lazy { android.os.Handler(android.os.Looper.getMainLooper()) }
+    private val healHandlerLazy = lazy { android.os.Handler(android.os.Looper.getMainLooper()) }
+    private val healHandler by healHandlerLazy
     private val homeSelfHeal = HomeSelfHeal(
         needsHeal = { _homeState.value.hasNetworkError },
         refresh = { refreshHome() },
@@ -520,10 +521,13 @@ class HubViewModel(context: Context) {
             }
 
             override fun cancel() {
-                healHandler.removeCallbacksAndMessages(null)
+                if (healHandlerLazy.isInitialized()) healHandler.removeCallbacksAndMessages(null)
             }
         },
-        onExhaustedChanged = { v -> _homeState.update { it.copy(autoRetriesExhausted = v) } }
+        onExhaustedChanged = { v -> _homeState.update { it.copy(autoRetriesExhausted = v) } },
+        screenOn = runCatching {
+            (appContext.getSystemService(Context.POWER_SERVICE) as? android.os.PowerManager)?.isInteractive
+        }.getOrNull() ?: true
     )
     private val screenReceiver = object : android.content.BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: android.content.Intent?) {
@@ -534,7 +538,7 @@ class HubViewModel(context: Context) {
         }
     }
 
-    fun onAppResumed() = homeSelfHeal.trigger()
+    fun onAppResumed() = homeSelfHeal.onForeground()
 
     internal val voiceDelegate: VoiceHubDelegate = createVoiceHubDelegate()
 
@@ -753,6 +757,7 @@ class HubViewModel(context: Context) {
     }
 
     internal fun cancelProfileScopedJobs() {
+        homeSelfHeal.reset() // every viewer change passes through here
         homeRefreshJob?.cancel()
         traktSyncJob?.cancel()
         continueWatchingRefreshJob?.cancel()
@@ -1190,11 +1195,11 @@ class HubViewModel(context: Context) {
     }
 
     fun refreshHome() {
-        homeSelfHeal.onRefreshStarted()
+        val token = homeSelfHeal.onRefreshStarted()
         val gen = profileGeneration.get()
         val refreshProfileId = _activeProfile.value.id // captured at call time
         homeRefreshJob?.cancel()
-        homeRefreshJob = scope.launch {
+        val job = scope.launch {
             // Hydrate credentials, Continue Watching, Watchlist, Quality Radar, and cached Home rails off Main thread
             val hydrated = withContext(Dispatchers.IO) {
                 val creds = keyStore.getCredentials()
@@ -1309,7 +1314,7 @@ class HubViewModel(context: Context) {
                 checkQualityRadar()
                 checkNewEpisodesAsync(_homeState.value.continueWatching, _watchlist.value, creds.hasTmdbKey)
                 refreshTasteDnaAsync(creds)
-                homeSelfHeal.onRefreshResult(failed = false)
+                homeSelfHeal.onRefreshResult(token, failed = false)
             } catch (ce: CancellationException) {
                 throw ce
             } catch (e: Exception) {
@@ -1328,10 +1333,19 @@ class HubViewModel(context: Context) {
                         }
                     )
                 }
-                homeSelfHeal.onRefreshResult(failed = true) // after the state update: the gate reads hasNetworkError
+                homeSelfHeal.onRefreshResult(token, failed = true) // after the state update: the gate reads hasNetworkError
             }
         }
-        homeRefreshJob?.invokeOnCompletion { cause -> if (cause != null && cause !is CancellationException) homeSelfHeal.onRefreshResult(failed = true) }
+        homeRefreshJob = job
+        job.invokeOnCompletion { cause ->
+            if (cause == null || cause is CancellationException) {
+                homeSelfHeal.onRefreshCancelled(token) // no-op when an outcome was already reported
+            } else if (homeSelfHeal.isLatest(token)) {
+                // Failed outside the try: flag it so the retry timer sees something to heal.
+                _homeState.update { it.copy(isLoadingHome = false, hasNetworkError = true) }
+                homeSelfHeal.onRefreshResult(token, failed = true)
+            }
+        }
     }
 
     fun updateHeroSpotlight(meta: MediaItemMeta) {
@@ -2698,6 +2712,7 @@ class HubViewModel(context: Context) {
 
 
     fun onAppBackground() {
+        homeSelfHeal.onBackground()
         dismissVoice()
         stopLanConfigServer()
     }
@@ -2705,7 +2720,6 @@ class HubViewModel(context: Context) {
     fun close() {
         connectivityRetry?.stop()
         connectivityRetry = null
-        runCatching { healHandler.removeCallbacksAndMessages(null) }
         runCatching { appContext.unregisterReceiver(screenReceiver) }
         cloudOrderPollJob?.cancel()
         homeRefreshJob?.cancel()
@@ -2746,6 +2760,7 @@ class HubViewModel(context: Context) {
         watchPartyClient.stop()
         voiceAudioCapture.stop()
         scope.cancel()
+        homeSelfHeal.close()
     }
 
 

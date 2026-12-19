@@ -125,6 +125,7 @@ class ConnectivityRetry(
         val cb = callback ?: return
         callback = null
         wasValidated = false
+        runCatching { mainHandler.removeCallbacksAndMessages(null) }
         runCatching {
             val cm = appContext.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
             cm?.unregisterNetworkCallback(cb)

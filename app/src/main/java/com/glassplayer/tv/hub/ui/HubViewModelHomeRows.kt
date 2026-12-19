@@ -47,7 +47,8 @@ internal fun HubHomeUiState.resetForViewer(): HubHomeUiState = copy(
     spatialDeckPages = emptyMap(),
     spatialDeckHasMore = emptyMap(),
     spatialDeckLoadingKey = null,
-    heroMeta = null
+    heroMeta = null,
+    autoRetriesExhausted = false
 )
 
 /** Gathers the already-fetched inputs for [HomeRowBuilder]; no I/O. */

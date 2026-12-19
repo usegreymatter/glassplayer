@@ -223,7 +223,7 @@ internal fun BoxScope.SpatialCinemaStageHome(
     val warnColor = if (palette.isLight) Color(0xFFB45309) else HubTokens.AccentWarn
 
     // Retry is only a fallback once the automatic retries have failed, so it can't steal initial focus.
-    val showRetry = isEmptyCatalog && state.autoRetriesExhausted
+    val showRetry = isEmptyCatalog && state.autoRetriesExhausted && !state.isLoadingHome
     if (needsSetup || showUpdateBanner || showRetry) {
         Row(
             modifier = Modifier
