@@ -513,6 +513,7 @@ fun MinimalGlassOverlay(
     val accent by animateColorAsState(moodAccent, animationSpec = tween(900), label = "moodAccent")
     val chromeVisible = hudVisible || activeSheet != ActiveSheet.NONE
     LaunchedEffect(chromeVisible) { onChromeVisibilityChanged(chromeVisible) }
+    ScreenSmoothness(if (chromeVisible) SmoothScreen.PLAYER_OVERLAY else null)
 
     // Smart Skip Intro / Skip Recap detection (chapters first, fallback to external segments like IntroDB)
     val durationMs = (state.durationSec * 1000.0).toLong().coerceAtLeast(0L)

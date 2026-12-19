@@ -52,7 +52,9 @@ import com.glassplayer.tv.SkippableSegment
 import com.glassplayer.tv.SwitchableSource
 import com.glassplayer.tv.hub.data.MediaItemMeta
 import com.glassplayer.tv.hub.data.TmdbClient
-import com.glassplayer.tv.hub.data.TvProfile
+import com.glassplayer.tv.ResolvedFormatLabel
+import com.glassplayer.tv.ScreenSmoothness
+import com.glassplayer.tv.SmoothScreen
 import com.glassplayer.tv.hub.data.WatchlistItem
 import com.glassplayer.tv.hub.data.matchMediaItemsInCloud
 import com.glassplayer.tv.hub.voice.ActiveMovieContext
@@ -466,6 +468,7 @@ fun GlassHubNavHost(
                     }
 
                     HubRoute.Library -> {
+                        ScreenSmoothness(SmoothScreen.BROWSE)
                         LibraryRouteHost(
                             viewModel = viewModel,
                             onToggleWatchlistMeta = ::toggleWatchlistMeta
@@ -473,6 +476,7 @@ fun GlassHubNavHost(
                     }
 
                     HubRoute.Search -> {
+                        ScreenSmoothness(SmoothScreen.SEARCH)
                         SearchRouteHost(
                             viewModel = viewModel,
                             searchGridState = searchGridState,
@@ -490,6 +494,7 @@ fun GlassHubNavHost(
                     }
 
                     is HubRoute.PosterGrid -> {
+                        ScreenSmoothness(SmoothScreen.BROWSE, contentReady = current.items.isNotEmpty())
                         PosterGridScreen(
                             routeKey = current.routeKey,
                             title = current.title,
@@ -508,6 +513,7 @@ fun GlassHubNavHost(
                     }
 
                     HubRoute.Cloud -> {
+                        ScreenSmoothness(SmoothScreen.BROWSE)
                         CloudRouteHost(
                             viewModel = viewModel,
                             settingsState = settingsState
@@ -578,6 +584,8 @@ private fun HomeRouteHost(
     val updateDismissed by viewModel.updateDismissed.collectAsState()
     val tasteDnaTitle by viewModel.tasteDnaTitle.collectAsState()
     val tasteDnaItems by viewModel.tasteDnaItems.collectAsState()
+
+    ScreenSmoothness(SmoothScreen.HOME, contentReady = homeState.homeRows.isNotEmpty())
 
     HubHomeScreen(
         state = homeState,
@@ -704,6 +712,11 @@ private fun DetailRouteHost(
     val collectionInfo by viewModel.collectionInfo.collectAsState()
 
     val resume = detailResumeActionsFor(viewModel, detailState, current.meta)
+
+    ScreenSmoothness(
+        SmoothScreen.DETAIL,
+        contentReady = detailState.meta?.tmdbId == current.meta.tmdbId && !detailState.isLoadingDetails
+    )
 
     HubDetailScreen(
         state = detailState,
@@ -840,7 +853,7 @@ private fun SettingsRouteHost(
         onSelectAmbientScreensaver = viewModel::setAmbientScreensaverEnabled,
         onSelectAutoDayNightTheme = viewModel::setAutoDayNightTheme,
         onSelectHdrMode = viewModel::setHdrMode,
-        detectedHdrLabel = TvProfile.current(context).hdrLabel,
+        detectedHdrLabel = ResolvedFormatLabel.planned(context, HdrMode.AUTO).label,
         onSelectCinemaClarity = viewModel::setCinemaClarity,
         watchPartyRoomCode = watchPartyState.roomCode,
         onToggleWatchParty = {

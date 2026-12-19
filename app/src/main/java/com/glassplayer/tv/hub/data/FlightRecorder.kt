@@ -56,6 +56,8 @@ object FlightRecorder {
     )
 
     const val MAX_ENTRIES = 250
+    const val MAX_PERF_ENTRIES = 60
+    private val PERF_EVENTS = setOf("screen_frames", "screen_open")
     private const val MAX_EVENT_LEN = 64
     private const val MAX_DETAIL_LEN = 240
 
@@ -134,6 +136,10 @@ object FlightRecorder {
             detail = cleanDetail
         )
         synchronized(lock) {
+            // Periodic smoothness lines must never push crash or playback history out of the ring.
+            if (cleanEvent in PERF_EVENTS && ring.count { it.event in PERF_EVENTS } >= MAX_PERF_ENTRIES) {
+                ring.remove(ring.first { it.event in PERF_EVENTS })
+            }
             if (ring.size >= MAX_ENTRIES) {
                 ring.removeFirst()
             }
