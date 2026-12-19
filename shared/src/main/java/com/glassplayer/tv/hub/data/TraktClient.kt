@@ -281,19 +281,25 @@ class TraktClient(
         pulled
     }
 
+    /**
+     * By default a failed half is skipped. With [failOnError] the failure is thrown, so a caller
+     * can tell an expired token or no network apart from an empty watchlist.
+     */
     suspend fun pullWatchlist(
         clientId: String,
-        accessToken: String
+        accessToken: String,
+        failOnError: Boolean = false
     ): List<MediaItemMeta> = withContext(Dispatchers.IO) {
+        fun <T> Result<T>.orSkip(): T? = if (failOnError) getOrThrow() else getOrNull()
         val moviesRaw = runCatching {
             traktRequest("GET", "$baseUrl/sync/watchlist/movies", clientId, accessToken, null)
-        }.getOrNull()
+        }.orSkip()
         val showsRaw = runCatching {
             traktRequest("GET", "$baseUrl/sync/watchlist/shows", clientId, accessToken, null)
-        }.getOrNull()
+        }.orSkip()
         val results = mutableListOf<MediaItemMeta>()
         if (!moviesRaw.isNullOrBlank()) {
-            val arr = runCatching { JSONArray(moviesRaw) }.getOrNull()
+            val arr = runCatching { JSONArray(moviesRaw) }.orSkip()
             if (arr != null) {
                 for (i in 0 until arr.length()) {
                     val movie = arr.optJSONObject(i)?.optJSONObject("movie") ?: continue
@@ -311,7 +317,7 @@ class TraktClient(
             }
         }
         if (!showsRaw.isNullOrBlank()) {
-            val arr = runCatching { JSONArray(showsRaw) }.getOrNull()
+            val arr = runCatching { JSONArray(showsRaw) }.orSkip()
             if (arr != null) {
                 for (i in 0 until arr.length()) {
                     val show = arr.optJSONObject(i)?.optJSONObject("show") ?: continue

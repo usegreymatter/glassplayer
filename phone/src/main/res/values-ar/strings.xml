@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="setup_needed">التطبيق يحتاج إعدادًا. هذه النسخة لا تحتوي على مفاتيح Trakt وTMDB.</string>
+    <string name="sign_in">تسجيل الدخول عبر Trakt</string>
+    <string name="signed_in">تم تسجيل الدخول</string>
+</resources>

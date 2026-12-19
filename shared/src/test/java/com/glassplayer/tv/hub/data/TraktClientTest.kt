@@ -193,6 +193,21 @@ class TraktClientTest {
     }
 
     @Test
+    fun watchlistPullSkipsFailuresUnlessAskedToThrow() = runBlocking {
+        api.reply(code = 401)
+        api.reply("[]")
+        assertTrue(client.pullWatchlist("cid", "at").isEmpty())
+
+        api.reply(code = 401)
+        try {
+            client.pullWatchlist("cid", "at", failOnError = true)
+            fail("expected TraktException")
+        } catch (e: TraktException) {
+            assertEquals(401, e.httpCode)
+        }
+    }
+
+    @Test
     fun watchlistPullReadsMoviesAndShows() = runBlocking {
         api.reply("""[{"movie":{"title":"M","year":2001,"ids":{"tmdb":7}}}]""")
         api.reply("""[{"show":{"title":"S","ids":{"tmdb":9}}}]""")
