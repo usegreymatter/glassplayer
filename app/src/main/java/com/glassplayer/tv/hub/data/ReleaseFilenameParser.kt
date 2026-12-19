@@ -312,9 +312,9 @@ fun matchMediaItemsInCloud(
 
         val hit = parsedTorrents.any { (normTorrent, torrentYear, normRaw) ->
             val yearCompatible = item.year == null || torrentYear == null ||
-                kotlin.math.abs(item.year - torrentYear) <= 1
+                kotlin.math.abs(item.year!! - torrentYear) <= 1
             val yearConfirmed = item.year != null && torrentYear != null &&
-                kotlin.math.abs(item.year - torrentYear) <= 1
+                kotlin.math.abs(item.year!! - torrentYear) <= 1
 
             when {
                 // 1. Exact normalized title match with compatible year
@@ -356,7 +356,7 @@ fun selectBestCloudTmdbMatch(
         if (typeMatches) score += 50 else score -= 25
 
         if (parsed.year != null && item.year != null) {
-            val diff = kotlin.math.abs(parsed.year - item.year)
+            val diff = kotlin.math.abs(parsed.year - item.year!!)
             score += when {
                 diff == 0 -> 40
                 diff == 1 -> 20

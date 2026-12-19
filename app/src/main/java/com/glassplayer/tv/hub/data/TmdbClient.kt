@@ -1807,7 +1807,7 @@ class TmdbClient(
                     score += 35.0
                 }
 
-                if (source.year != null && cand.year != null && kotlin.math.abs(source.year - cand.year) <= 12) {
+                if (source.year != null && cand.year != null && kotlin.math.abs(source.year!! - cand.year!!) <= 12) {
                     score += 8.0
                 }
 

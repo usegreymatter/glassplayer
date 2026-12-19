@@ -2,15 +2,14 @@ package com.glassplayer.tv.hub.data
 
 /**
  * Trakt `/sync/playback` only reports a percentage; it never knows the real file duration.
- * Pulled entries therefore carry this marker duration with `positionMs = percent * 1000`, and the
- * percentage is converted to real milliseconds only once the player knows the actual duration.
+ * Pulled entries therefore carry [TRAKT_PERCENT_ONLY_DURATION_MS] (in :shared) with
+ * `positionMs = percent * 1000`, and the percentage is converted to real milliseconds only once the
+ * player knows the actual duration.
  *
  * Heuristic (also heals data written by v8.9.1 and older, which stored the same marker): an entry whose
  * `durationMs` is exactly 100_000 is percent-only. Real playback entries store the engine duration in
  * ms, and an exactly 100.000 s media file is vanishingly unlikely; the next real save overwrites it.
  */
-internal const val TRAKT_PERCENT_ONLY_DURATION_MS = 100_000L
-
 internal val WatchProgressEntry.isPercentOnly: Boolean
     get() = percentOnly ?: (durationMs == TRAKT_PERCENT_ONLY_DURATION_MS)
 
@@ -67,11 +66,6 @@ internal fun resumePlanFor(saved: WatchProgressEntry?, startFromBeginning: Boole
 
 internal fun resumePositionForFraction(fraction: Float, realDurationMs: Long): Long =
     if (realDurationMs <= 0L) 0L else (fraction.coerceIn(0f, 1f).toDouble() * realDurationMs).toLong()
-
-/** Trakt's own `paused_at` (ISO-8601) in epoch ms, or null when absent/unparseable. */
-internal fun parseTraktPausedAtMs(pausedAt: String?): Long? =
-    pausedAt?.takeIf { it.isNotBlank() && it != "null" }
-        ?.let { runCatching { java.time.Instant.parse(it).toEpochMilli() }.getOrNull() }
 
 /**
  * Trakt may replace a local entry only when it is genuinely newer. Pulled entries without a real

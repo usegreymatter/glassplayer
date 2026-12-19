@@ -15,3 +15,4 @@ dependencyResolutionManagement {
 
 rootProject.name = "GlassPlayer"
 include(":app")
+include(":shared")

@@ -43,6 +43,7 @@ app/src/main/java/com/glassplayer/tv/
 ├── hub/ui/                        # Unified VisionOS Compose TV/Mobile screens (Spatial Stage 3-tier D-pad focus + infinite decks, VisionOS Search/Grid/Library/Profile/Settings, Instant-first Versions, RAM-aware HubTheme), modular HubViewModel
 └── hub/voice/                     # Local + OpenAI voice commands, franchise-scene disambiguation, actor filmography routing, VAD, SceneJumpResolver + Auto-SRT pre-fetch
 app/src/test/java/com/glassplayer/tv/  # Pure-JVM JUnit 4 unit & red-team invariant tests
+shared/                                # Android library: TraktClient + its models (package hub.data); TV overloads stay in app hub/data/TraktClient.kt
 ```
 
 ## Parallel Swarm File-Ownership Zones

@@ -97,7 +97,7 @@ internal fun HubViewModel.createVoiceHubDelegate(): VoiceHubDelegate = object : 
                 byType.minByOrNull { candidate ->
                     val exactTitlePenalty = if (normalizeTitleForCloudMatch(candidate.title) == normTarget) 0 else 100
                     val yearPenalty = if (query.year != null && candidate.year != null) {
-                        kotlin.math.abs(candidate.year - query.year).coerceAtMost(50)
+                        kotlin.math.abs(candidate.year!! - query.year).coerceAtMost(50)
                     } else if (query.year != null) {
                         15
                     } else {
@@ -479,7 +479,7 @@ internal fun HubViewModel.refreshTasteDnaAsync(creds: HubCredentials) {
                             "tv" -> cand.isTv
                             else -> true
                         }
-                        typeOk && (query.year == null || cand.year == null || kotlin.math.abs(cand.year - query.year) <= 1)
+                        typeOk && (query.year == null || cand.year == null || kotlin.math.abs(cand.year!! - query.year) <= 1)
                     } ?: candidates.firstOrNull()
                 }
             }.awaitAll()

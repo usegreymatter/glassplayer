@@ -623,7 +623,7 @@ fun HubHomeScreen(
                             }
                             val sub = remember(entry.season, entry.episode, entry.progressPercent) {
                                 if (entry.season != null && entry.episode != null) {
-                                    context.getString(R.string.home_cw_episode_progress, entry.season, entry.episode, entry.progressPercent.toInt())
+                                    context.getString(R.string.home_cw_episode_progress, entry.season!!, entry.episode!!, entry.progressPercent.toInt())
                                 } else {
                                     context.getString(R.string.home_cw_percent_watched, entry.progressPercent.toInt())
                                 }

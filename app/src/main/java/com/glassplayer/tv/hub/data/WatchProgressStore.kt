@@ -14,7 +14,7 @@ import java.io.File
 class WatchProgressStore(
     private val storageFile: File,
     httpClient: OkHttpClient? = null,
-    val trakt: TraktClient = TraktClient(httpClient = httpClient)
+    val trakt: TraktClient = TraktClient(httpClient = httpClient ?: HubHttpClient.shared)
 ) {
     constructor(context: Context) : this(File(context.applicationContext.filesDir, FILE_NAME))
 
@@ -287,10 +287,9 @@ class WatchProgressStore(
         for (entry in entries.values) {
             if (entry.mediaType.equals("tv", ignoreCase = true) &&
                 entry.tmdbId == tmdbId &&
-                entry.season == season &&
-                entry.episode != null
+                entry.season == season
             ) {
-                result[entry.episode] = entry
+                result[entry.episode ?: continue] = entry
             }
         }
         return result
@@ -716,15 +715,15 @@ class WatchProgressStore(
 
     suspend fun pollTraktDeviceToken(
         clientId: String,
-        clientSecret: String,
+        clientSecret: String?,
         deviceCode: String
     ): TraktTokenResponse? = trakt.pollDeviceToken(clientId, clientSecret, deviceCode)
 
     suspend fun refreshTraktToken(
         clientId: String,
-        clientSecret: String,
+        clientSecret: String?,
         refreshToken: String
-    ): TraktTokenResponse? = trakt.refreshToken(clientId, clientSecret, refreshToken)
+    ): TraktTokenResponse? = trakt.refreshTokenOrNull(clientId, clientSecret, refreshToken)
 
     suspend fun scrobbleToTrakt(
         action: String,

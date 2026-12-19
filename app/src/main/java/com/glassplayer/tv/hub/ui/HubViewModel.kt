@@ -2583,8 +2583,8 @@ class HubViewModel(context: Context) {
                 )
             }
             if (selectedEp != null) {
-                if (!meta.imdbId.isNullOrBlank()) {
-                    loadStreamsForEpisode(meta.imdbId, selectedEp.seasonNumber, selectedEp.episodeNumber)
+                meta.imdbId?.takeIf { it.isNotBlank() }?.let { imdbId ->
+                    loadStreamsForEpisode(imdbId, selectedEp.seasonNumber, selectedEp.episodeNumber)
                 }
                 warmDetailReadOnly(meta, season = selectedEp.seasonNumber, episode = selectedEp.episodeNumber)
             }
