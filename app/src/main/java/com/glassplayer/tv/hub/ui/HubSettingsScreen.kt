@@ -21,7 +21,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
-import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
@@ -61,7 +60,7 @@ import kotlinx.coroutines.launch
 
 private enum class PinGate { CHANGE, REMOVE, DELETE }
 
-@OptIn(ExperimentalComposeUiApi::class, ExperimentalLayoutApi::class)
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun HubSettingsScreen(
     /** Category to land on; null = default (Picture & sound). Only the Finish-setup entry passes SETUP_QR. */
@@ -685,7 +684,7 @@ internal fun HubSettingsScreen(
     }
 }
 
-@OptIn(ExperimentalComposeUiApi::class, ExperimentalLayoutApi::class)
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun SetupQrPane(
     state: HubSettingsUiState,
@@ -715,6 +714,7 @@ private fun SetupQrPane(
             }
         },
         onRefreshQr = onRefreshQr,
+        qrKey = lanUrl,
         qr = { short ->
             Column(
                 modifier = Modifier
@@ -831,7 +831,7 @@ private fun SetupQrPane(
     }
 }
 
-@OptIn(ExperimentalComposeUiApi::class, ExperimentalLayoutApi::class)
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun ProfilesPinPane(
     profiles: List<UserProfile>,
@@ -1049,7 +1049,7 @@ private fun ProfilesPinPane(
     }
 }
 
-@OptIn(ExperimentalComposeUiApi::class, ExperimentalLayoutApi::class)
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun AccountsAddonsPane(
     state: HubSettingsUiState,

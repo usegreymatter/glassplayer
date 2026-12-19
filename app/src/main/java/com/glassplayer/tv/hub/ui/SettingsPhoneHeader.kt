@@ -14,7 +14,10 @@ import androidx.compose.material.icons.rounded.OpenInBrowser
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -23,13 +26,17 @@ import androidx.compose.ui.unit.sp
 import com.glassplayer.tv.R
 import com.glassplayer.tv.hub.focus.SafeFocusTarget
 import com.glassplayer.tv.hub.focus.safeFocusTarget
+import kotlinx.coroutines.launch
 
 /**
  * The phone-setup pane: one scrolling column on every screen size. Title, QR card, then the buttons.
  *
  * Deliberately not a lazy list: the pane holds a handful of static items, and a lazy list leaves the ones below the
  * fold uncomposed, so D-pad focus search cannot find them. Every control here is always composed.
- * [qr] and [content] are told whether the pane is short.
+ * [qr] is told whether the pane is short.
+ *
+ * Nothing above the first button takes focus, so D-pad UP cannot scroll back to the QR card. The column therefore
+ * returns to the top when that button is focused, and when [qrKey] changes (a new QR).
  */
 @Composable
 internal fun PhonePaneFrame(
@@ -38,15 +45,19 @@ internal fun PhonePaneFrame(
     firstFocus: SafeFocusTarget,
     onOpenLink: () -> Unit,
     onRefreshQr: () -> Unit,
+    qrKey: Any?,
     qr: @Composable (short: Boolean) -> Unit,
-    content: @Composable ColumnScope.(short: Boolean) -> Unit
+    content: @Composable ColumnScope.() -> Unit
 ) {
+    val scroll = rememberScrollState()
+    val scope = rememberCoroutineScope()
+    LaunchedEffect(qrKey) { scroll.animateScrollTo(0) }
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val short = QrFit.shortHeight(maxHeight.value)
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .verticalScroll(rememberScrollState())
+                .verticalScroll(scroll)
                 .padding(PhonePaneFit.padDp(isCompact, short).dp),
             verticalArrangement = Arrangement.spacedBy(PhonePaneFit.gapDp(isCompact, short).dp)
         ) {
@@ -59,9 +70,10 @@ internal fun PhonePaneFrame(
                 onClick = if (hasLink) onOpenLink else onRefreshQr,
                 modifier = Modifier
                     .safeFocusTarget(firstFocus)
+                    .onFocusChanged { if (it.isFocused) scope.launch { scroll.animateScrollTo(0) } }
                     .reach("phone_primary")
             )
-            content(short)
+            content()
         }
     }
 }
