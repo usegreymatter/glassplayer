@@ -173,6 +173,49 @@ class PinGraceWindowTest {
         assertNull(creds.unlock)
     }
 
+    /** Review blocker: Main stayed unlocked behind an open profile whose deletion falls back to Main. */
+    @Test fun `switching away ends the window so deleting the other profile cannot skip the PIN`() {
+        val s = unlocked()
+        val open = s.createProfile("Open")
+        s.setActiveProfile(open.id)
+        assertNull(creds.unlock)
+        assertTrue(s.deleteProfile(open.id))
+        assertTrue(prompts(profileCount = 1))
+    }
+
+    @Test fun `selecting the already active profile keeps the window`() {
+        val s = unlocked()
+        s.setActiveProfile(main)
+        assertFalse(prompts())
+    }
+
+    @Test fun `deleting the active profile ends any window`() {
+        val s = mainWithPin()
+        val open = s.createProfile("Open")
+        s.setActiveProfile(open.id)
+        creds.unlock = "7|$now|$main" // left over from an older build
+        assertTrue(s.deleteProfile(open.id))
+        assertNull(creds.unlock)
+    }
+
+    @Test fun `every time records nothing that a longer window could revive`() {
+        creds.window = PinGraceWindow.EVERY_TIME.key
+        unlocked()
+        assertNull(creds.unlock)
+    }
+
+    /** The default clock must not follow the wall clock, or setting it back revives an expired window. */
+    @Test fun `the default clock is monotonic`() {
+        val s = ProfileStore(index, creds, bootCount = { boot })
+        s.setPin(main, "1234")
+        val before = MonotonicClock.nowMs()
+        s.recordPinUnlock(main)
+        val stamped = creds.unlock!!.split('|')[1].toLong()
+        assertTrue(stamped in before..MonotonicClock.nowMs())
+        creds.unlock = "7|${before - 3 * hour}|$main"
+        assertFalse(s.isPinGraceActive())
+    }
+
     @Test fun `changing the setting needs the PIN`() {
         val s = mainWithPin()
         val verify = { id: String, pin: String -> s.verifyPin(id, pin) }

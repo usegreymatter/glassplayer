@@ -7,6 +7,7 @@ a blocked adb call or a sleep included. SIGKILL cannot be caught: the kernel dro
 """
 import argparse
 import fcntl
+import math
 import os
 import signal
 import subprocess
@@ -29,8 +30,8 @@ class WalkerStop(BaseException):
 
 def positive_seconds(text):
     value = float(text)
-    if not value > 0:
-        raise argparse.ArgumentTypeError("must be greater than 0")
+    if not (value > 0 and math.isfinite(value)):
+        raise argparse.ArgumentTypeError("must be a finite number greater than 0")
     return value
 
 
@@ -94,6 +95,14 @@ def acquire_lock(serial, lock_dir=None):
 def release_lock(handle):
     handle.truncate(0)
     handle.close()
+
+
+def lock_holder(path):
+    """The pid written in the lock file, or "?" when it is empty or cannot be read (removed since the refusal)."""
+    try:
+        return path.read_text().strip() or "?"
+    except (OSError, ValueError):
+        return "?"
 
 
 # ---- device cleanup ----
@@ -190,7 +199,7 @@ def run_guarded(body, *, serial, package, max_seconds=DEFAULT_MAX_SECONDS, wait=
                 lock = acquire_lock(serial, lock_dir)
             if lock is None:
                 path = lock_path(serial, lock_dir)
-                warn(f"ERROR another walker is running (pid {path.read_text().strip() or '?'}, lock {path})")
+                warn(f"ERROR another walker is running (pid {lock_holder(path)}, lock {path})")
             else:
                 code = body()
                 finished = True

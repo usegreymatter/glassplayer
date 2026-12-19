@@ -114,6 +114,17 @@ class LockTest(Base):
         self.assert_lock_free(self.tmp)
 
 
+class ArgumentTest(Base):
+    def test_max_seconds_must_be_finite_and_positive(self):
+        for text in ("0", "-1", "nan", "inf", "-inf"):
+            with self.subTest(text=text), self.assertRaises(guard.argparse.ArgumentTypeError):
+                guard.positive_seconds(text)
+        self.assertEqual(guard.positive_seconds("1.5"), 1.5)
+
+    def test_a_lock_file_removed_before_it_is_read_reports_an_unknown_holder(self):
+        self.assertEqual(guard.lock_holder(self.tmp / "gone.lock"), "?")
+
+
 class RunGuardedTest(Base):
     def setUp(self):
         super().setUp()
@@ -256,6 +267,13 @@ class DriverTest(Base):
                 done = subprocess.run(self.command(script), capture_output=True, timeout=30)
                 self.assertEqual(done.returncode, 2, done.stderr)
                 self.assertEqual(self.calls(), [])
+
+    def test_layout_shift_startup_error_exits_2(self):
+        os.environ["GP_PARENT_PID"] = "not-a-pid"
+        done = subprocess.run(self.command("gp-layout-shift.py"), capture_output=True, timeout=30)
+        self.assertEqual(done.returncode, 2, done.stderr)
+        self.assertIn(b"ERROR GP_PARENT_PID", done.stderr)
+        self.assertEqual(self.calls(), [])
 
     def test_sigterm_restores(self):
         walker = self.start("gp-d6-reach.py")

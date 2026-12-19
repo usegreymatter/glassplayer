@@ -17,6 +17,7 @@ A shift that happens and settles between two samples is not seen.
 import argparse
 import importlib.util
 import os
+import subprocess
 import sys
 import time
 from pathlib import Path
@@ -134,4 +135,8 @@ def main():
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    try:
+        sys.exit(main())
+    except (RuntimeError, OSError, subprocess.TimeoutExpired) as failure:
+        print(f"ERROR {failure}", file=sys.stderr)
+        sys.exit(2)

@@ -1,6 +1,7 @@
 package com.glassplayer.tv.hub.data
 
 import android.content.Context
+import android.os.SystemClock
 import android.provider.Settings
 import com.glassplayer.tv.R
 import com.glassplayer.tv.hub.ui.PinGraceWindow
@@ -23,7 +24,8 @@ import java.util.UUID
 class ProfileStore(
     private val indexFile: File,
     private val credentialStore: CredentialStore,
-    private val clock: () -> Long = System::currentTimeMillis,
+    /** Times the PIN grace window only. Never the wall clock, which can be set back. */
+    private val clock: () -> Long = MonotonicClock::nowMs,
     /** Null = unknown, which never grants a PIN grace window. */
     private val bootCount: () -> Int? = { null },
     private val defaultDisplayName: () -> String = { DEFAULT_PROFILE_NAME }
@@ -31,6 +33,7 @@ class ProfileStore(
     constructor(context: Context, credentialStore: CredentialStore) : this(
         File(context.applicationContext.filesDir, INDEX_FILE_NAME),
         credentialStore,
+        clock = SystemClock::elapsedRealtime, // counts standby too, which MonotonicClock does not on Android
         bootCount = { readBootCount(context.applicationContext) },
         defaultDisplayName = { context.applicationContext.getString(R.string.profile_default_family) }
     )
@@ -56,8 +59,9 @@ class ProfileStore(
     fun setActiveProfile(id: String): UserProfile? {
         ensureLoaded()
         val target = profiles[id.trim()] ?: return null
-        // Cleared before the switch is saved, so a Kids profile is never active with a live window.
-        if (target.isKids) clearPinUnlock()
+        // A window ends when its profile is left. Cleared before the switch is saved, so neither another
+        // profile nor a Kids one is ever active with a live window.
+        if (target.isKids || target.id != credentialStore.getActiveProfileId()) clearPinUnlock()
         credentialStore.setActiveProfileId(target.id)
         return present(target)
     }
@@ -116,7 +120,7 @@ class ProfileStore(
         credentialStore.setProfilePinHash(cleanId, null)
         credentialStore.setProfileRdApiKey(cleanId, null)
         if (credentialStore.getActiveProfileId() == cleanId) {
-            if (profiles[DEFAULT_PROFILE_ID]?.isKids == true) clearPinUnlock()
+            clearPinUnlock() // the fallback profile must ask for its own PIN
             credentialStore.setActiveProfileId(DEFAULT_PROFILE_ID)
         }
         // Best-effort cleanup of profile-isolated data directory
@@ -192,7 +196,8 @@ class ProfileStore(
     @Synchronized
     fun recordPinUnlock(profileId: String) {
         val active = getActiveProfile()
-        if (active.isKids) return clearPinUnlock()
+        // "Every time" stores nothing, so choosing a longer window later cannot revive an old entry.
+        if (active.isKids || pinGraceWindow() == PinGraceWindow.EVERY_TIME) return clearPinUnlock()
         if (active.id != profileId || !active.hasPin) return
         val boot = bootCount() ?: return
         credentialStore.setPinUnlock("$boot|${clock()}|${active.id}")
