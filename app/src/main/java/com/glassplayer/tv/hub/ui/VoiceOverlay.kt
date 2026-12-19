@@ -3,8 +3,6 @@ package com.glassplayer.tv.hub.ui
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.tween
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -64,8 +62,8 @@ fun VoiceOverlay(
     val visible = voiceState != VoiceSessionState.Idle
     AnimatedVisibility(
         visible = visible,
-        enter = fadeIn(tween(180)),
-        exit = fadeOut(tween(150)),
+        enter = HubMotion.fadeIn(),
+        exit = HubMotion.fadeOut(),
         modifier = modifier.fillMaxSize()
     ) {
         Box(

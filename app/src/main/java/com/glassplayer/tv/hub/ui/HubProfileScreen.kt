@@ -104,9 +104,13 @@ fun HubProfileScreen(
     // LaunchedEffect. focusInitialProfileTile guards every attempt and falls back to the first visible tile.
     val fallbackProfileFocus = remember { FocusRequester() }
     var fallbackProfileIndex by remember { mutableIntStateOf(-1) }
-    suspend fun focusInitialProfile() = focusInitialProfileTile(
-        profileRowState, profiles.map { it.id }, initialFocusProfileId, firstProfileFocus, fallbackProfileFocus
-    ) { fallbackProfileIndex = it }
+    var openedFrom by remember { mutableStateOf<String?>(null) } // tile id or "continue": closing the PIN pad returns there
+    suspend fun focusInitialProfile() {
+        if (openedFrom == "continue") SafeFocus.requestWhenAttached(firstProfileFocus)
+        else focusInitialProfileTile(
+            profileRowState, profiles.map { it.id }, openedFrom ?: initialFocusProfileId, firstProfileFocus, fallbackProfileFocus
+        ) { fallbackProfileIndex = it }
+    }
 
     LaunchedEffect(Unit) {
         focusInitialProfile()
@@ -223,7 +227,7 @@ fun HubProfileScreen(
                     key = { _, p -> p.id },
                     contentType = { _, _ -> "profile_card" }
                 ) { index, profile ->
-                    val isFirst = profile.id == initialFocusProfileId
+                    val isFirst = profile.id == (openedFrom ?: initialFocusProfileId)
                     ProfileAvatarTile(
                         profile = profile,
                         isActive = profile.id == activeProfile.id,
@@ -236,6 +240,7 @@ fun HubProfileScreen(
                         onFocused = { focusedGlowTarget = Color(profile.avatarColorHex) },
                         onClick = {
                             if (profile.hasPin) {
+                                openedFrom = profile.id
                                 pinError = null
                                 pinTargetIsContinue = false
                                 pinTargetProfile = profile
@@ -261,9 +266,10 @@ fun HubProfileScreen(
             HubGlassPill(
                 label = stringResource(R.string.profile_continue_as, activeProfile.name),
                 icon = Icons.Rounded.PlayArrow,
-                modifier = Modifier.reach("profile_continue"),
+                modifier = (if (openedFrom == "continue") Modifier.focusRequester(firstProfileFocus) else Modifier).reach("profile_continue"),
                 onClick = {
                     if (activeProfile.hasPin && continueRequiresPin()) {
+                        openedFrom = "continue"
                         pinError = null
                         pinTargetIsContinue = true
                         pinTargetProfile = activeProfile

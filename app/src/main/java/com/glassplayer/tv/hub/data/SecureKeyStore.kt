@@ -5,6 +5,7 @@ import android.content.SharedPreferences
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
 import android.util.Base64
+import com.glassplayer.tv.PlayerPrefs
 import java.nio.charset.StandardCharsets
 import java.security.KeyStore
 import javax.crypto.Cipher
@@ -141,8 +142,7 @@ class SecureKeyStore(context: Context) : CredentialStore, SetupSessionStore {
 
         val region = resolveWatchRegion(prefs.getString(KEY_WATCH_REGION, null), java.util.Locale.getDefault().country)
 
-        val subLang = normalizeSubtitlePref(prefs.getString(KEY_PREFERRED_SUB_LANG, DEFAULT_SUB_LANG))
-            ?: DEFAULT_SUB_LANG
+        val subLang = storedPreferredSubtitleLang() ?: defaultSubtitleLang(uiLanguage(), PlayerPrefs.SUBTITLE_LANGUAGE_CODES)
 
         val audioLang = prefs.getString(KEY_PREFERRED_AUDIO_LANG, DEFAULT_AUDIO_LANG)
             ?.trim()
@@ -360,6 +360,10 @@ class SecureKeyStore(context: Context) : CredentialStore, SetupSessionStore {
     }
 
     fun getPreferredSubtitleLang(): String = getCredentials().preferredSubtitleLang
+
+    /** Only what was actually saved (null = never chosen). */
+    fun storedPreferredSubtitleLang(): String? = normalizeSubtitlePref(prefs.getString(KEY_PREFERRED_SUB_LANG, null))
+    fun storedPreferredAudioLang(): String? = prefs.getString(KEY_PREFERRED_AUDIO_LANG, null)?.trim()?.lowercase()
 
     @Synchronized
     fun setPreferredSubtitleLang(lang: String) {
@@ -666,7 +670,6 @@ class SecureKeyStore(context: Context) : CredentialStore, SetupSessionStore {
         private const val TRANSFORMATION = "AES/GCM/NoPadding"
         private const val GCM_TAG_BITS = 128
         private const val PREFS_NAME = "glassplayer_hub_secure_prefs"
-        private const val DEFAULT_SUB_LANG = "en"
         private const val DEFAULT_AUDIO_LANG = "en"
         private const val DEFAULT_THEME_MODE = "oled"
         private const val DEFAULT_HOME_LAYOUT = "spatial_stage"

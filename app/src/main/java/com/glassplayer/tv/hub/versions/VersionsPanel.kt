@@ -213,7 +213,9 @@ fun rememberVersionsPanel(
     hostStartIndex: Int = 0,
     allowOrder: Boolean = true,
     onPlay: (VersionItem) -> Unit,
-    onOrder: (VersionItem) -> Unit = {}
+    onOrder: (VersionItem) -> Unit = {},
+    /** Row to enter on without marking it as playing (returning from the player). */
+    focusId: String? = null
 ): VersionsPanel {
     val context = LocalContext.current
     val store = remember(context) { VersionFilterStore(context) }
@@ -227,7 +229,7 @@ fun rememberVersionsPanel(
     val chipKeys = VersionsFocusPlan.chipFocusKeys(chips)
     state.live = VersionsFocusPlan.liveKeys(rows, chipKeys)
     val scope = rememberCoroutineScope()
-    val entryKey = remember(rows, playingId) { VersionsNav.initialKey(rows, playingId) }
+    val entryKey = remember(rows, playingId, focusId) { VersionsNav.initialKey(rows, playingId ?: focusId) }
     val panel = VersionsPanel(
         items, env, style, state, rows, chips, listState, scope, hostStartIndex,
         entryKey, playingId, LocalLayoutDirection.current, allowOrder, onPlay, onOrder

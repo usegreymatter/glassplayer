@@ -129,7 +129,7 @@ internal fun HubSettingsScreen(
         onStartLanServer()
     }
 
-    val landingCategory = remember { resolveInitialSettingsCategory(initialCategory) }
+    val landingCategory = remember { takeReturnSettingsCategory().let { left -> resolveInitialSettingsCategory(initialCategory ?: left) } }
     var selectedCategory by remember { mutableStateOf(landingCategory) }
     val landing = remember { SettingsLanding(landingCategory) }
     val sidebarScrollState = rememberScrollState()
@@ -254,7 +254,7 @@ internal fun HubSettingsScreen(
                 addProfileFocus = addProfilePillFocus,
                 pinPillFocus = pinPillFocus,
                 onOpenCreateProfile = { showCreateProfileModal = true },
-                onOpenProfilePicker = onOpenProfilePicker,
+                onOpenProfilePicker = { returnFocus.save("settings", selectedCategory.name); onOpenProfilePicker() },
                 onOpenSetPin = {
                     if (activeProfile?.hasPin == true) pinGate = PinGate.CHANGE else showSetPinModal = true
                 },
@@ -279,7 +279,7 @@ internal fun HubSettingsScreen(
                 firstFocusRequester = accountsFirstFocus,
                 onStartRdAuth = onStartRdAuth,
                 onDisconnectRd = onDisconnectRd,
-                onOpenCloud = onOpenCloud,
+                onOpenCloud = { returnFocus.save("settings", selectedCategory.name); onOpenCloud() },
                 onStartTraktAuth = onStartTraktAuth,
                 onDisconnectTrakt = onDisconnectTrakt,
                 onSyncTraktNow = onSyncTraktNow,

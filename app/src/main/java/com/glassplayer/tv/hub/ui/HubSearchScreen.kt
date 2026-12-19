@@ -6,8 +6,6 @@ import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandHorizontally
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkHorizontally
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -274,8 +272,10 @@ fun HubSearchScreen(
     }
 
     // Only auto-focus text input when fresh & empty — returning from Detail preserves grid scroll & avoids reopening TV IME
+    val returnIdx = rememberReturnIndex("search", displayedResults, displayedResults)
     LaunchedEffect(Unit) {
-        if (state.results.isEmpty() && state.query.isEmpty()) {
+        if (returnIdx.intValue >= 0) { com.glassplayer.tv.hub.focus.SafeFocus.requestWhenAttached(firstResultFocus); returnIdx.intValue = -1 }
+        else if (state.results.isEmpty() && state.query.isEmpty()) {
             com.glassplayer.tv.hub.focus.SafeFocus.requestWhenAttached(searchFieldFocus)
         }
     }
@@ -966,9 +966,9 @@ fun HubSearchScreen(
                             horizontalContentPadDp = sidePad * 2
                         )
                         val cardHeight = cardWidth * 1.45f
-                        val firstResultAnchorIndex by remember(displayedResults.size, gridState) {
+                        val firstResultAnchorIndex by remember(displayedResults.size, gridState, returnIdx) {
                             derivedStateOf {
-                                gridState.firstVisibleItemIndex.coerceIn(0, (displayedResults.size - 1).coerceAtLeast(0))
+                                returnIdx.intValue.takeIf { it >= 0 } ?: gridState.firstVisibleItemIndex.coerceIn(0, (displayedResults.size - 1).coerceAtLeast(0))
                             }
                         }
 
@@ -1015,7 +1015,7 @@ fun HubSearchScreen(
                                             onLoadMore()
                                         }
                                     },
-                                    onClick = { onOpenDetails(item) }
+                                    onClick = { returnFocus.save("search", item.returnKey); onOpenDetails(item) }
                                 )
                             }
                             if (state.isLoadingMore) {
@@ -1165,7 +1165,7 @@ private fun BoxScope.SearchCinemaBackdropLayer(
     // Subtle full-bleed living w1280 ARGB_8888 backdrop with 220ms crossfade
     Crossfade(
         targetState = backdropUrl,
-        animationSpec = tween(220),
+        animationSpec = HubMotion.spec(),
         label = "search_cinema_backdrop",
         modifier = Modifier.fillMaxSize()
     ) { url ->
@@ -1252,7 +1252,7 @@ private fun SearchGlassBackButton(
     var focused by remember { mutableStateOf(false) }
     val scale by animateFloatAsState(
         targetValue = if (focused) 1.04f else 1.0f,
-        animationSpec = tween(100),
+        animationSpec = HubMotion.spec(),
         label = "search_back_focus_scale"
     )
     val fill = when {
@@ -1334,7 +1334,7 @@ private fun SearchVoiceMicOrb(
     }
     val scale by animateFloatAsState(
         targetValue = if (focused) 1.05f else 1.0f,
-        animationSpec = tween(110),
+        animationSpec = HubMotion.spec(),
         label = "voice_orb_focus_scale"
     )
     val orbSize = if (isCompact) 44.dp else 48.dp
@@ -1418,8 +1418,8 @@ private fun SearchVoiceMicOrb(
         )
         AnimatedVisibility(
             visible = focused,
-            enter = fadeIn(tween(140)) + expandHorizontally(tween(160)),
-            exit = fadeOut(tween(100)) + shrinkHorizontally(tween(140))
+            enter = HubMotion.fadeIn() + expandHorizontally(HubMotion.spec()),
+            exit = HubMotion.fadeOut() + shrinkHorizontally(HubMotion.spec())
         ) {
             Text(
                 text = stringResource(R.string.home_search_speak),
@@ -1645,7 +1645,7 @@ private fun SearchServiceChip(
     var focused by remember { mutableStateOf(false) }
     val scale by animateFloatAsState(
         targetValue = if (focused) 1.04f else 1.0f,
-        animationSpec = tween(100),
+        animationSpec = HubMotion.spec(),
         label = "service_chip_focus_scale"
     )
 

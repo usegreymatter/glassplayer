@@ -4,13 +4,16 @@ import android.content.Context
 import com.glassplayer.tv.hub.data.PassthroughMode
 import com.glassplayer.tv.hub.data.SecretMemo
 import com.glassplayer.tv.hub.data.SecureKeyStore
+import com.glassplayer.tv.hub.data.defaultSubtitleLang
+import com.glassplayer.tv.hub.data.uiLanguage
 
 /** Persists user-tunable player settings across launches. Unknown stored values fall back to defaults. */
 class PlayerPrefs(context: Context) {
 
     private val appContext = context.applicationContext
     private val prefs = appContext.getSharedPreferences("glassplayer_prefs", Context.MODE_PRIVATE)
-    private val secretUrls by lazy { SecureKeyStore(appContext).secretUrlsOver(prefs) }
+    private val keyStore by lazy { SecureKeyStore(appContext) }
+    private val secretUrls by lazy { keyStore.secretUrlsOver(prefs) }
 
     /** Preferred engine; Media3 (native 4K HDR) unless the user picked MPV. Auto-fallback never writes this. */
     var engine: String
@@ -73,12 +76,14 @@ class PlayerPrefs(context: Context) {
         get() = prefs.getBoolean(KEY_HAS_USED_LONG_PRESS, false)
         set(v) = prefs.edit().putBoolean(KEY_HAS_USED_LONG_PRESS, v).apply()
 
-    /** Preferred subtitle language code ("off", "en", "ar", "es", "fr", "de", "tr", "hi"). */
-    var preferredSubtitleLanguage: String
-        get() = prefs.getString(KEY_PREFERRED_SUBTITLE_LANG, null)
-            ?.lowercase()
+    /** The subtitle language picked here or on the phone page; null = never picked. */
+    val chosenSubtitleLanguage: String?
+        get() = (prefs.getString(KEY_PREFERRED_SUBTITLE_LANG, null)?.lowercase() ?: keyStore.storedPreferredSubtitleLang())
             ?.takeIf { it in SUBTITLE_LANGUAGE_CODES }
-            ?: DEFAULT_SUBTITLE_LANG
+
+    /** Preferred subtitle language code ("off", "en", "ar", "es", "fr", "de", "tr", "hi"); unchosen follows the UI. */
+    var preferredSubtitleLanguage: String
+        get() = chosenSubtitleLanguage ?: defaultSubtitleLang(uiLanguage(), SUBTITLE_LANGUAGE_CODES)
         set(v) {
             val normalized = v.trim().lowercase().takeIf { it in SUBTITLE_LANGUAGE_CODES } ?: DEFAULT_SUBTITLE_LANG
             prefs.edit().putString(KEY_PREFERRED_SUBTITLE_LANG, normalized).apply()
@@ -89,12 +94,14 @@ class PlayerPrefs(context: Context) {
         get() = prefs.getBoolean(KEY_AUTO_DOWNLOAD_SUBTITLES, true)
         set(v) = prefs.edit().putBoolean(KEY_AUTO_DOWNLOAD_SUBTITLES, v).apply()
 
+    /** The audio language picked here or on the phone page; null = never picked (see `audioLanguageOrder`). */
+    val chosenAudioLanguage: String?
+        get() = (prefs.getString(KEY_PREFERRED_AUDIO_LANG, null)?.lowercase() ?: keyStore.storedPreferredAudioLang())
+            ?.takeIf { it in AUDIO_LANGUAGE_CODES }
+
     /** Preferred audio track language code ("orig", "en", "ar", "es", "fr", "de", "ja", "ko", "tr", "hi"). */
     var preferredAudioLanguage: String
-        get() = prefs.getString(KEY_PREFERRED_AUDIO_LANG, null)
-            ?.lowercase()
-            ?.takeIf { it in AUDIO_LANGUAGE_CODES }
-            ?: DEFAULT_AUDIO_LANG
+        get() = chosenAudioLanguage ?: DEFAULT_AUDIO_LANG
         set(v) {
             val normalized = v.trim().lowercase().takeIf { it in AUDIO_LANGUAGE_CODES } ?: DEFAULT_AUDIO_LANG
             prefs.edit().putString(KEY_PREFERRED_AUDIO_LANG, normalized).apply()

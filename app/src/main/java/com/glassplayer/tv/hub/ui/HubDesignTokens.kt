@@ -30,7 +30,6 @@ object HubSafeArea {
 object HubFocus {
     const val Scale = 1.06f
     const val WideScale = 1.02f
-    const val DurationMs = 150
     val OutlineWidth: Dp = 2.dp
 }
 

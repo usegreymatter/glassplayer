@@ -13,8 +13,7 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.tween
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
+import com.glassplayer.tv.hub.ui.HubMotion
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -1940,8 +1939,8 @@ fun MinimalGlassOverlay(
         // Engine switch / fallback toast (top-center glass pill)
         AnimatedVisibility(
             visible = engineToast != null,
-            enter = fadeIn(),
-            exit = fadeOut(),
+            enter = HubMotion.fadeIn(),
+            exit = HubMotion.fadeOut(),
             modifier = Modifier
                 .align(Alignment.TopCenter)
                 .padding(top = 36.dp)
@@ -1963,8 +1962,8 @@ fun MinimalGlassOverlay(
         // Optional compact stats pill (top-right)
         AnimatedVisibility(
             visible = state.showStats,
-            enter = fadeIn(),
-            exit = fadeOut(),
+            enter = HubMotion.fadeIn(),
+            exit = HubMotion.fadeOut(),
             modifier = Modifier
                 .align(Alignment.TopEnd)
                 .padding(top = 36.dp, end = 48.dp)
@@ -2016,8 +2015,8 @@ fun MinimalGlassOverlay(
         // Quick-Seek Toast
         AnimatedVisibility(
             visible = scrubPreviewSec == null && seekToast != null,
-            enter = fadeIn(),
-            exit = fadeOut(),
+            enter = HubMotion.fadeIn(),
+            exit = HubMotion.fadeOut(),
             modifier = Modifier.align(Alignment.Center)
         ) {
             Box(
@@ -2057,8 +2056,8 @@ fun MinimalGlassOverlay(
         // Main Minimal Glass HUD (Top + Bottom vignettes & controls)
         AnimatedVisibility(
             visible = hudChromeVisible(hudVisible, isTouchLocked, activeSheet),
-            enter = fadeIn(tween(180)),
-            exit = fadeOut(tween(if (pauseStage != PauseStage.Hud) 900 else 200)), // calm 900 ms fade into the pure frame
+            enter = HubMotion.fadeIn(),
+            exit = if (pauseStage != PauseStage.Hud) androidx.compose.animation.fadeOut(tween(900)) else HubMotion.fadeOut(), // calm 900 ms fade into the pure frame
             modifier = Modifier.fillMaxSize()
         ) {
             Box(modifier = Modifier.fillMaxSize()) {
@@ -2341,8 +2340,8 @@ fun MinimalGlassOverlay(
         // Subtle Watch Party status pill (top-right when HUD is visible)
         AnimatedVisibility(
             visible = !watchPartyRoomCode.isNullOrBlank() && hudVisible && activeSheet == ActiveSheet.NONE,
-            enter = fadeIn(),
-            exit = fadeOut(),
+            enter = HubMotion.fadeIn(),
+            exit = HubMotion.fadeOut(),
             modifier = Modifier
                 .align(Alignment.TopEnd)
                 // Below the quality facts in the top-right corner, inside the safe area.
@@ -2376,8 +2375,8 @@ fun MinimalGlassOverlay(
         AnimatedVisibility(
             visible = state.isPaused && !hudVisible && activeSheet == ActiveSheet.NONE && castMembers.isNotEmpty() &&
                 pauseStage == PauseStage.Hud, // pure frame shows the plain-text cast line instead
-            enter = fadeIn(),
-            exit = fadeOut(),
+            enter = HubMotion.fadeIn(),
+            exit = HubMotion.fadeOut(),
             modifier = Modifier
                 .align(Alignment.TopStart)
                 .padding(start = 48.dp, top = 36.dp, end = 48.dp)
@@ -2416,8 +2415,8 @@ fun MinimalGlassOverlay(
         // Smart Skip Intro / Skip Recap floating pill (bottom-right, clears subtitle zone)
         AnimatedVisibility(
             visible = skipPillActive && !upNextCardVisible && !hudVisible && !isTouchLocked && activeSheet == ActiveSheet.NONE,
-            enter = fadeIn(),
-            exit = fadeOut(),
+            enter = HubMotion.fadeIn(),
+            exit = HubMotion.fadeOut(),
             modifier = Modifier
                 .align(Alignment.BottomEnd)
                 .padding(end = 52.dp, bottom = 140.dp)
@@ -2450,8 +2449,8 @@ fun MinimalGlassOverlay(
         // Cancelable 10-second "Up Next" Minimal Glass Card (credits chapter, final 15s, or playback end)
         AnimatedVisibility(
             visible = showUpNext && !isTouchLocked,
-            enter = fadeIn(tween(180)),
-            exit = fadeOut(tween(200)),
+            enter = HubMotion.fadeIn(),
+            exit = HubMotion.fadeOut(),
             modifier = Modifier
                 .align(if (isCompactWidth) Alignment.BottomCenter else Alignment.BottomEnd)
                 .padding(
@@ -2603,8 +2602,8 @@ fun MinimalGlassOverlay(
         // "Press Back again to exit" guard toast
         AnimatedVisibility(
             visible = exitArmed,
-            enter = fadeIn(),
-            exit = fadeOut(),
+            enter = HubMotion.fadeIn(),
+            exit = HubMotion.fadeOut(),
             modifier = Modifier
                 .align(Alignment.BottomCenter)
                 .padding(bottom = 150.dp) // sits above subtitles, never on top of them
@@ -2725,8 +2724,8 @@ fun MinimalGlassOverlay(
         // Floating Touch Precision Scrub Preview Pill (when horizontal dragging with HUD hidden)
         AnimatedVisibility(
             visible = isTouchscreenDevice && touchScrubActive && !hudVisible && !isTouchLocked && scrubPreviewSec != null,
-            enter = fadeIn(tween(120)),
-            exit = fadeOut(tween(150)),
+            enter = HubMotion.fadeIn(),
+            exit = HubMotion.fadeOut(),
             modifier = Modifier.align(Alignment.Center)
         ) {
             val preview = scrubPreviewSec
@@ -2777,8 +2776,8 @@ fun MinimalGlassOverlay(
         // Press-and-Hold "2x Speed" Floating Glass Pill (touchscreens)
         AnimatedVisibility(
             visible = isTouchscreenDevice && isHoldSpeed2x && !isTouchLocked,
-            enter = fadeIn(tween(120)),
-            exit = fadeOut(tween(150)),
+            enter = HubMotion.fadeIn(),
+            exit = HubMotion.fadeOut(),
             modifier = Modifier
                 .align(Alignment.TopCenter)
                 .padding(top = 36.dp)
@@ -2810,8 +2809,8 @@ fun MinimalGlassOverlay(
         // Liquid Glass Vertical Indicator Pill for Touch Brightness (left) / Volume (right)
         AnimatedVisibility(
             visible = isTouchscreenDevice && touchIndicatorVisible && !isTouchLocked,
-            enter = fadeIn(tween(120)),
-            exit = fadeOut(tween(180)),
+            enter = HubMotion.fadeIn(),
+            exit = HubMotion.fadeOut(),
             modifier = Modifier
                 .align(
                     if (touchIndicatorKind == TouchVerticalIndicator.BRIGHTNESS) AbsoluteAlignment.CenterLeft
@@ -2829,8 +2828,8 @@ fun MinimalGlassOverlay(
         // Translucent Touch Lock "Unlock" Pill (touchscreens only)
         AnimatedVisibility(
             visible = isTouchscreenDevice && isTouchLocked && unlockPillVisible,
-            enter = fadeIn(tween(150)),
-            exit = fadeOut(tween(220)),
+            enter = HubMotion.fadeIn(),
+            exit = HubMotion.fadeOut(),
             modifier = Modifier
                 .align(Alignment.BottomCenter)
                 .padding(bottom = 44.dp)
@@ -2881,7 +2880,7 @@ private fun BoxScope.ComposeSubtitles(
     isCompactWidth: Boolean = false
 ) {
     val bottomPad by androidx.compose.animation.core.animateDpAsState(
-        if (liftForHud) 200.dp else 54.dp, animationSpec = tween(250), label = "subLift"
+        if (liftForHud) 200.dp else 54.dp, animationSpec = HubMotion.spec(), label = "subLift"
     )
     val color = if (state.nightMode) {
         Color(NIGHT_MODE_SUB_COLOR_INT)

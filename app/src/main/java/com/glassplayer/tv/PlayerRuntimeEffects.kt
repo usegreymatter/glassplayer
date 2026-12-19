@@ -6,8 +6,7 @@ import android.os.Build
 import android.os.SystemClock
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.EnterTransition
-import androidx.compose.animation.core.tween
-import androidx.compose.animation.fadeOut
+import com.glassplayer.tv.hub.ui.HubMotion
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -56,6 +55,10 @@ import com.glassplayer.tv.hub.data.SkipAction
 import com.glassplayer.tv.hub.data.SkipCategory
 import com.glassplayer.tv.hub.ui.HubPlaybackSession
 import com.glassplayer.tv.hub.ui.HubViewModel
+import com.glassplayer.tv.hub.data.audioLanguageOrder
+import com.glassplayer.tv.hub.data.firstDownloaded
+import com.glassplayer.tv.hub.data.subtitleFallbackLang
+import com.glassplayer.tv.hub.data.uiLanguage
 import com.glassplayer.tv.hub.ui.rememberOptimizedImageRequest
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -237,9 +240,8 @@ internal fun resolveLocalSrtFile(rawUriOrPath: String?): File? {
 
 /**
  * Applies user-preferred audio and subtitle languages automatically once playback tracks load:
- * 1) Audio: reads [PlayerPrefs.preferredAudioLanguage]; when not `"orig"` and non-blank, matches
- *    embedded audio tracks using language aliases (`en`/`eng`, `ar`/`ara`, `es`/`spa`, `fr`/`fre`/`fra`)
- *    and selects the match once per media session if not already active.
+ * 1) Audio: the chosen [PlayerPrefs.preferredAudioLanguage] (`"orig"` leaves the track), else the UI language
+ *    then the original language; matches by language alias and selects once per media session.
  * 2) Subtitles: reads [PlayerPrefs.preferredSubtitleLanguage] (`"off"` leaves subs off); matches
  *    embedded subtitle tracks first, or auto-fetches an external `.srt` when enabled.
  */
@@ -277,13 +279,12 @@ internal fun PlayerAutoTrackSelectionEffect(
         if (autoAudioSelected) return@LaunchedEffect
         if (!preferredShowAudioLang.isNullOrBlank()) return@LaunchedEffect
         if (!request.externalAudioUrl.isNullOrBlank()) return@LaunchedEffect
-        val prefAudioLang = prefs.preferredAudioLanguage.trim().lowercase()
-        if (prefAudioLang == "orig" || prefAudioLang.isBlank()) return@LaunchedEffect
-        if (audioTrackCount == 0) return@LaunchedEffect
+        val order = audioLanguageOrder(prefs.preferredAudioLanguage.takeIf { prefs.chosenAudioLanguage != null }, uiLanguage(), hubSession?.meta?.originalLanguage)
+        if (order.isEmpty() || audioTrackCount == 0) return@LaunchedEffect
 
         val currentEngine = activeEngineProvider() ?: engine
         val tracks = currentEngine.state.value.audioTracks
-        val matched = matchAudioTrackForLanguage(tracks, prefAudioLang)
+        val matched = order.firstNotNullOfOrNull { matchAudioTrackForLanguage(tracks, it) }
         if (matched != null) {
             autoAudioSelected = true
             if (!matched.selected) {
@@ -323,6 +324,9 @@ internal fun PlayerAutoTrackSelectionEffect(
         val currentEngine = activeEngineProvider() ?: engine
         val tracks = currentEngine.state.value.subtitleTracks
         val embeddedMatch = matchSubtitleTrackForLanguage(tracks, prefLang)
+        val backup = subtitleFallbackLang(!preferredShowSubLang.isNullOrBlank() || prefs.chosenSubtitleLanguage != null, prefLang)
+        val backupMatch = backup?.let { matchSubtitleTrackForLanguage(tracks, it) }
+        if (embeddedMatch == null && backupMatch?.selected == false) currentEngine.selectSubtitleTrack(backupMatch.id)
         if (embeddedMatch != null) {
             if (!autoEmbeddedSelected) {
                 autoEmbeddedSelected = true
@@ -341,16 +345,15 @@ internal fun PlayerAutoTrackSelectionEffect(
         autoDownloadAttempted = true
 
         if (hubSession != null && hubViewModel != null) {
-            val downloaded = hubViewModel.autoFetchPreferredSubtitle(hubSession, prefLang)
-            if (downloaded != null && downloaded.exists()) {
-                onExternalSrtResolved(downloaded)
-                activeEngineProvider()?.addAndSelectExternalSubtitle(
-                    Uri.fromFile(downloaded).toString(),
-                    context.getString(R.string.player_track_auto, prefLang.uppercase()),
-                    prefLang
-                )
-                onShowToast(context.getString(R.string.player_toast_subs_auto_loaded, prefLang.uppercase()))
-            }
+            val langs = listOfNotNull(prefLang, backup.takeIf { backupMatch == null })
+            val (downloaded, lang) = firstDownloaded(langs) { hubViewModel.autoFetchPreferredSubtitle(hubSession, it) } ?: return@LaunchedEffect
+            onExternalSrtResolved(downloaded)
+            activeEngineProvider()?.addAndSelectExternalSubtitle(
+                Uri.fromFile(downloaded).toString(),
+                context.getString(R.string.player_track_auto, lang.uppercase()),
+                lang
+            )
+            onShowToast(context.getString(R.string.player_toast_subs_auto_loaded, lang.uppercase()))
         } else if (onAutoRescueMissingSubtitles != null) {
             onAutoRescueMissingSubtitles(prefLang) { uri, label, lang ->
                 resolveLocalSrtFile(uri)?.let(onExternalSrtResolved)
@@ -653,7 +656,7 @@ internal fun TheatricalLaunchOverlay(
     AnimatedVisibility(
         visible = visible,
         enter = EnterTransition.None,
-        exit = fadeOut(tween(260)),
+        exit = HubMotion.fadeOut(),
         modifier = modifier
     ) {
         Box(

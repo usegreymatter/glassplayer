@@ -16,9 +16,6 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.SizeTransform
-import androidx.compose.animation.core.tween
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -394,6 +391,7 @@ fun GlassHubNavHost(
     var tvSafeAreaDp by remember(playerPrefs) { mutableIntStateOf(playerPrefs.tvSafeAreaDp) }
     LaunchedEffect(route) {
         tvSafeAreaDp = playerPrefs.tvSafeAreaDp
+        if (route == HubRoute.Home) returnFocus.clearSubScreens() // Back can no longer reach them
     }
     DisposableEffect(context, playerPrefs) {
         val sharedPrefs = context.applicationContext
@@ -477,8 +475,8 @@ fun GlassHubNavHost(
             AnimatedContent(
                 targetState = route,
                 transitionSpec = {
-                    (fadeIn(tween(170)) togetherWith fadeOut(tween(130)))
-                        .using(SizeTransform(clip = false))
+                    (HubMotion.fadeIn() togetherWith HubMotion.fadeOut())
+                        .using(SizeTransform(clip = false) { _, _ -> HubMotion.spec() })
                 },
                 contentKey = ::hubRouteTransitionKey,
                 modifier = Modifier.fillMaxSize(),
@@ -1085,8 +1083,8 @@ private fun ToastOverlayHost(
 
     AnimatedVisibility(
         visible = !toastMessage.isNullOrBlank(),
-        enter = fadeIn(),
-        exit = fadeOut(),
+        enter = HubMotion.fadeIn(),
+        exit = HubMotion.fadeOut(),
         modifier = modifier
     ) {
         Box(

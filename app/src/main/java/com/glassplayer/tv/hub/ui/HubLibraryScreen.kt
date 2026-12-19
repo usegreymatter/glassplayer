@@ -182,16 +182,16 @@ fun HubLibraryScreen(
         }
     }
 
+    val returnIdx by rememberReturnIndex("library", displayedItems, selectedMediaType, continueOnly, selectedSort, hideWatched)
+    var menuIdx by remember { mutableIntStateOf(-1) } // long-pressed card: closing the quick menu returns to it
     LaunchedEffect(Unit) {
-        if (displayedItems.isNotEmpty()) {
-            com.glassplayer.tv.hub.focus.SafeFocus.requestWhenAttached(firstPosterFocus)
-        } else {
-            com.glassplayer.tv.hub.focus.SafeFocus.requestWhenAttached(firstFilterFocus)
-        }
+        if (returnIdx > 0) gridState.scrollToItem(returnIdx)
+        com.glassplayer.tv.hub.focus.SafeFocus.requestWhenAttached(if (displayedItems.isNotEmpty()) firstPosterFocus else firstFilterFocus)
     }
 
     LaunchedEffect(selectedMediaType, continueOnly, selectedSort, hideWatched) {
-        gridState.scrollToItem(0)
+        menuIdx = -1
+        if (returnIdx < 0) gridState.scrollToItem(0)
     }
 
     LaunchedEffect(quickMenuItem) {
@@ -199,11 +199,7 @@ fun HubLibraryScreen(
             hadQuickMenu = true
         } else if (hadQuickMenu) {
             hadQuickMenu = false
-            if (displayedItems.isNotEmpty()) {
-                com.glassplayer.tv.hub.focus.SafeFocus.requestWhenAttached(firstPosterFocus)
-            } else {
-                com.glassplayer.tv.hub.focus.SafeFocus.requestWhenAttached(firstFilterFocus)
-            }
+            com.glassplayer.tv.hub.focus.SafeFocus.requestWhenAttached(if (displayedItems.isNotEmpty()) firstPosterFocus else firstFilterFocus)
         }
     }
 
@@ -526,14 +522,14 @@ fun HubLibraryScreen(
                                 badgeTextColor = if (isInCloud) HubTokens.AccentSuccess else Color.White,
                                 width = cardWidth,
                                 height = cardHeight,
-                                onClick = { onOpenItem(item) },
+                                onClick = { returnFocus.save("library", item.returnKey); onOpenItem(item) },
                                 onFocused = {
                                     focusedLibraryMeta = item
                                     prefetchBackdrop(context, displayedItems.getOrNull(index + 1)?.backdropUrl("w1280"))
                                     prefetchBackdrop(context, displayedItems.getOrNull(index - 1)?.backdropUrl("w1280"))
                                 },
-                                onLongClick = { quickMenuItem = item },
-                                modifier = if (index == 0) Modifier.focusRequester(firstPosterFocus) else Modifier
+                                onLongClick = { returnFocus.save("library", item.returnKey); menuIdx = index; quickMenuItem = item },
+                                modifier = if (index == (if (menuIdx >= 0) menuIdx else returnIdx.coerceAtLeast(0))) Modifier.focusRequester(firstPosterFocus) else Modifier
                             )
                         }
                     }
@@ -795,7 +791,7 @@ private fun BoxScope.LibraryCinemaBackdropLayer(
     // Subtle full-bleed living w1280 ARGB_8888 backdrop with 220ms crossfade
     Crossfade(
         targetState = backdropUrl,
-        animationSpec = tween(220),
+        animationSpec = HubMotion.spec(),
         label = "library_cinema_backdrop",
         modifier = Modifier.fillMaxSize()
     ) { url ->
@@ -882,7 +878,7 @@ private fun LibraryGlassBackButton(
     var focused by remember { mutableStateOf(false) }
     val scale by animateFloatAsState(
         targetValue = if (focused) 1.04f else 1.0f,
-        animationSpec = tween(100),
+        animationSpec = HubMotion.spec(),
         label = "library_back_focus_scale"
     )
     val fill = when {

@@ -3,7 +3,6 @@ package com.glassplayer.tv.hub.ui
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.animateDpAsState
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -1188,7 +1187,7 @@ private fun HomeLeftIconRail(
     var railExpanded by remember { mutableStateOf(false) }
     val railWidth by animateDpAsState(
         targetValue = if (railExpanded) 196.dp else 68.dp,
-        animationSpec = tween(180),
+        animationSpec = HubMotion.spec(),
         label = "left_rail_width"
     )
 
@@ -1375,7 +1374,7 @@ private fun BoxScope.HeroBackdropLayer(
     // Full-bleed Hero Backdrop (top ~60% with TopCenter framing + draw-phase scroll parallax)
     Crossfade(
         targetState = heroBackdropUrl,
-        animationSpec = tween(200),
+        animationSpec = HubMotion.spec(),
         label = "hero_backdrop",
         modifier = Modifier
             .fillMaxWidth()
@@ -1529,7 +1528,7 @@ private fun HeroSpotlightSection(
     ) {
         HubTitleLogoOrText(
             title = meta.title,
-            logoUrl = null, // text title: one start edge (stacked logo art has baked-in per-line alignment)
+            logoUrl = null, reserveSlot = false, // text title: one start edge (stacked logo art has baked-in per-line alignment)
             maxWidth = 360.dp,
             maxHeight = 72.dp,
             fallbackFontSize = 34.sp,

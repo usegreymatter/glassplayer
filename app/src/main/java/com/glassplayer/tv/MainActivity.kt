@@ -25,9 +25,7 @@ import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.core.tween
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
+import com.glassplayer.tv.hub.ui.HubMotion
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.*
@@ -1516,8 +1514,8 @@ class MainActivity : ComponentActivity() {
             // until the new engine renders its first video frame (videoWidth > 0).
             AnimatedVisibility(
                 visible = isEngineSwitching && uiState.videoWidth == 0 && uiState.errorMessage.isNullOrBlank(),
-                enter = fadeIn(animationSpec = tween(220)),
-                exit = fadeOut(animationSpec = tween(220)),
+                enter = HubMotion.fadeIn(),
+                exit = HubMotion.fadeOut(),
                 modifier = Modifier.fillMaxSize()
             ) {
                 Box(

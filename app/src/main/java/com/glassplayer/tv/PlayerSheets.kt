@@ -1,8 +1,7 @@
 package com.glassplayer.tv
 
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
+import com.glassplayer.tv.hub.ui.HubMotion
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -128,8 +127,8 @@ internal fun BoxScope.TapToSyncSubtitlesModal(
 ) {
     AnimatedVisibility(
         visible = tapSyncCue != null && activeSheet == ActiveSheet.NONE,
-        enter = fadeIn(),
-        exit = fadeOut(),
+        enter = HubMotion.fadeIn(),
+        exit = HubMotion.fadeOut(),
         modifier = Modifier
             .align(Alignment.BottomCenter)
             .padding(start = 12.dp, end = 12.dp, bottom = if (isCompactWidth) 48.dp else 110.dp)
@@ -311,8 +310,8 @@ internal fun BoxScope.PlayerActiveSheetHost(
     val sidePanel = rememberSidePanelFrame(activeSheet, isCompactWidth)
     AnimatedVisibility(
         visible = activeSheet != ActiveSheet.NONE,
-        enter = fadeIn(),
-        exit = fadeOut(),
+        enter = HubMotion.fadeIn(),
+        exit = HubMotion.fadeOut(),
         modifier = sheetHostModifier(sidePanel, isCompactWidth)
     ) {
         Box(modifier = Modifier.sheetFrame(sidePanel)) {

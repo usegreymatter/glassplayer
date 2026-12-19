@@ -6,8 +6,6 @@ import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandHorizontally
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkHorizontally
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -102,8 +100,9 @@ fun PosterGridScreen(
         label = "poster_grid_ambient_glow"
     )
     val initialFocus = remember { FocusRequester() }
+    val returnIdx by rememberReturnIndex("grid:$routeKey", items)
     LaunchedEffect(routeKey) {
-        if (gridState.firstVisibleItemIndex == 0 && gridState.firstVisibleItemScrollOffset == 0) {
+        if (returnIdx >= 0 || (gridState.firstVisibleItemIndex == 0 && gridState.firstVisibleItemScrollOffset == 0)) {
             com.glassplayer.tv.hub.focus.SafeFocus.requestWhenAttached(initialFocus)
         }
     }
@@ -356,13 +355,13 @@ fun PosterGridScreen(
                                 badgeTextColor = if (isInCloud) HubTokens.AccentSuccess else Color.White,
                                 width = cardWidth,
                                 height = cardHeight,
-                                onClick = { onOpenDetails(item) },
+                                onClick = { returnFocus.save("grid:$routeKey", item.returnKey); onOpenDetails(item) },
                                 onFocused = {
                                     focusedItem = item
                                     prefetchBackdrop(context, items.getOrNull(idx + 1)?.backdropUrl("w1280"))
                                     prefetchBackdrop(context, items.getOrNull(idx - 1)?.backdropUrl("w1280"))
                                 },
-                                modifier = if (idx == 0) Modifier.focusRequester(initialFocus) else Modifier
+                                modifier = if (idx == returnIdx.coerceAtLeast(0)) Modifier.focusRequester(initialFocus) else Modifier
                             )
                         }
                         if (isLoadingMore) {
@@ -404,7 +403,7 @@ private fun BoxScope.PosterGridBackdropLayer(
     // Subtle full-bleed living w1280 ARGB_8888 backdrop with 220ms crossfade
     Crossfade(
         targetState = backdropUrl,
-        animationSpec = tween(220),
+        animationSpec = HubMotion.spec(),
         label = "poster_grid_cinema_backdrop",
         modifier = Modifier.fillMaxSize()
     ) { url ->
@@ -491,7 +490,7 @@ private fun PosterGridGlassBackButton(
     var focused by remember { mutableStateOf(false) }
     val scale by animateFloatAsState(
         targetValue = if (focused) 1.04f else 1.0f,
-        animationSpec = tween(100),
+        animationSpec = HubMotion.spec(),
         label = "poster_grid_back_scale"
     )
     val fill = when {
@@ -565,7 +564,7 @@ private fun PosterGridVoiceOrb(
     var focused by remember { mutableStateOf(false) }
     val scale by animateFloatAsState(
         targetValue = if (focused) 1.05f else 1.0f,
-        animationSpec = tween(110),
+        animationSpec = HubMotion.spec(),
         label = "poster_grid_voice_orb_scale"
     )
     val orbSize = if (isCompact) 44.dp else 48.dp
@@ -646,8 +645,8 @@ private fun PosterGridVoiceOrb(
         )
         AnimatedVisibility(
             visible = focused,
-            enter = fadeIn(tween(140)) + expandHorizontally(tween(160)),
-            exit = fadeOut(tween(100)) + shrinkHorizontally(tween(140))
+            enter = HubMotion.fadeIn() + expandHorizontally(HubMotion.spec()),
+            exit = HubMotion.fadeOut() + shrinkHorizontally(HubMotion.spec())
         ) {
             Text(
                 text = stringResource(R.string.home_grid_refine),

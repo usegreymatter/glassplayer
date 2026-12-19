@@ -4,8 +4,6 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandHorizontally
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkHorizontally
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -346,7 +344,7 @@ internal fun BoxScope.SpatialCinemaStageHome(
 /** Fixed viewport of the stacked rows: one full row plus the top half of the next (Netflix-style peek). */
 private val STACKED_ROWS_HEIGHT = 300.dp
 
-private const val BACKDROP_CROSSFADE_MS = 200L
+private const val BACKDROP_CROSSFADE_MS = HubMotion.DurationMs.toLong()
 
 /** Continue Watching card art decodes at most this wide (card is 236dp; 1280x720 was wasteful). */
 internal const val CONTINUE_WATCHING_MAX_DECODE_WIDTH_PX = 720
@@ -372,7 +370,7 @@ private fun BoxScope.SpatialStageBackdropLayer(
     }
     val context = LocalContext.current
 
-    // 100% Full-Bleed Living Backdrop with 200ms crossfade & capped w1280 decode
+    // 100% Full-Bleed Living Backdrop with a HubMotion crossfade & capped w1280 decode
     // The previously loaded backdrop stays underneath until the new one has decoded, then the new one
     // fades in over it: no black gap while a not-yet-cached backdrop loads on a tab switch.
     var loadedUrl by remember { mutableStateOf<String?>(null) }
@@ -406,7 +404,7 @@ private fun BoxScope.SpatialStageBackdropLayer(
         widthDp = 960.dp,
         heightDp = 540.dp,
         highQuality = true,
-        crossfadeMs = BACKDROP_CROSSFADE_MS.toInt(),
+        crossfadeMs = HubMotion.durationMs(),
         fullBleed = true
     )
     Box(modifier = Modifier.fillMaxSize()) {
@@ -621,8 +619,8 @@ private fun SpatialCapsuleIconButton(
         )
         AnimatedVisibility(
             visible = focused,
-            enter = fadeIn(tween(140)) + expandHorizontally(tween(160)),
-            exit = fadeOut(tween(100)) + shrinkHorizontally(tween(140))
+            enter = HubMotion.fadeIn() + expandHorizontally(HubMotion.spec()),
+            exit = HubMotion.fadeOut() + shrinkHorizontally(HubMotion.spec())
         ) {
             Text(
                 text = label,

@@ -1143,7 +1143,7 @@ class TmdbClient(
             posterPath = obj.optString("poster_path").takeIf { it.isNotBlank() && it != "null" },
             backdropPath = obj.optString("backdrop_path").takeIf { it.isNotBlank() && it != "null" },
             genres = genres,
-            releaseDate = releaseDate
+            releaseDate = releaseDate, originalLanguage = obj.optString("original_language")
         )
     }
 
@@ -1194,7 +1194,7 @@ class TmdbClient(
             genres = genres,
             providers = providers,
             logoPath = logoPath,
-            releaseDate = releaseDate
+            releaseDate = releaseDate, originalLanguage = obj.optString("original_language")
         )
     }
 

@@ -3,10 +3,7 @@ package com.glassplayer.tv.hub.ui
 import android.content.Context
 import android.graphics.Bitmap
 import androidx.activity.compose.BackHandler
-import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.spring
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -292,7 +289,7 @@ fun HubGlassPill(
     var focused by remember { mutableStateOf(false) }
     val scale by animateFloatAsState(
         targetValue = if (focused) 1.04f else 1.0f,
-        animationSpec = tween(100),
+        animationSpec = HubMotion.spec(),
         label = "pill_focus_scale"
     )
 
@@ -388,18 +385,12 @@ fun HubMediaSegmentControl(
 
     val indicatorX by animateFloatAsState(
         targetValue = segmentLefts[selectedIndex],
-        animationSpec = spring(
-            dampingRatio = Spring.DampingRatioNoBouncy,
-            stiffness = Spring.StiffnessMedium
-        ),
+        animationSpec = HubMotion.spec(),
         label = "segment_indicator_x"
     )
     val indicatorW by animateFloatAsState(
         targetValue = segmentWidths[selectedIndex],
-        animationSpec = spring(
-            dampingRatio = Spring.DampingRatioNoBouncy,
-            stiffness = Spring.StiffnessMedium
-        ),
+        animationSpec = HubMotion.spec(),
         label = "segment_indicator_w"
     )
 
@@ -610,7 +601,7 @@ fun rememberOptimizedImageRequest(
     widthDp: Dp,
     heightDp: Dp,
     highQuality: Boolean = false,
-    crossfadeMs: Int = 120,
+    crossfadeMs: Int = HubMotion.durationMs(),
     fullBleed: Boolean = false,
     maxDecodeWidthPx: Int? = null
 ): ImageRequest? {
@@ -762,7 +753,9 @@ fun HubTitleLogoOrText(
     maxHeight: Dp,
     fallbackFontSize: TextUnit = 34.sp,
     fallbackLineHeight: TextUnit = 38.sp,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    /** Holds [maxHeight] from the first frame, so a logo that arrives or decodes later moves nothing. */
+    reserveSlot: Boolean = true
 ) {
     val context = LocalContext.current
     val density = LocalDensity.current
@@ -775,44 +768,39 @@ fun HubTitleLogoOrText(
                 .data(validUrl)
                 .size(maxWidthPx, maxHeightPx)
                 .allowRgb565(false)
-                .crossfade(140)
+                .crossfade(HubMotion.durationMs())
                 .memoryCachePolicy(CachePolicy.ENABLED)
                 .diskCachePolicy(CachePolicy.ENABLED)
                 .build()
         }
     }
 
-    if (logoRequest != null && !logoFailed) {
-        Box(
-            modifier = modifier
-                .heightIn(max = maxHeight)
-                .widthIn(max = maxWidth),
-            contentAlignment = Alignment.CenterStart
-        ) {
+    Box(
+        modifier = if (reserveSlot) modifier.heightIn(min = maxHeight) else modifier,
+        contentAlignment = Alignment.BottomStart
+    ) {
+        if (logoRequest != null && !logoFailed) {
             AsyncImage(
                 model = logoRequest,
                 contentDescription = title,
                 contentScale = ContentScale.Fit,
-                alignment = Alignment.CenterStart,
+                alignment = Alignment.BottomStart,
                 onError = { logoFailed = true },
-                modifier = Modifier
-                    .heightIn(max = maxHeight)
-                    .widthIn(max = maxWidth)
+                modifier = Modifier.size(maxWidth, maxHeight)
+            )
+        } else {
+            val palette = hubThemePalette(LocalHubThemeMode.current)
+            Text(
+                text = title,
+                color = palette.textPrimary,
+                fontSize = fallbackFontSize,
+                fontWeight = FontWeight.Bold,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+                lineHeight = fallbackLineHeight,
+                textAlign = TextAlign.Start
             )
         }
-    } else {
-        val palette = hubThemePalette(LocalHubThemeMode.current)
-        Text(
-            text = title,
-            color = palette.textPrimary,
-            fontSize = fallbackFontSize,
-            fontWeight = FontWeight.Bold,
-            maxLines = 2,
-            overflow = TextOverflow.Ellipsis,
-            lineHeight = fallbackLineHeight,
-            textAlign = TextAlign.Start,
-            modifier = modifier
-        )
     }
 }
 
@@ -889,20 +877,17 @@ fun HubPosterCard(
     var focused by remember { mutableStateOf(false) }
     val scale by animateFloatAsState(
         targetValue = if (focused) 1.06f else 1.0f,
-        animationSpec = spring(
-            dampingRatio = Spring.DampingRatioNoBouncy,
-            stiffness = Spring.StiffnessMedium
-        ),
+        animationSpec = HubMotion.spec(),
         label = "poster_focus_scale"
     )
     val captionAlpha by animateFloatAsState(
         targetValue = if (focused) 1f else 0.58f,
-        animationSpec = tween(120),
+        animationSpec = HubMotion.spec(),
         label = "poster_caption_alpha"
     )
     val subtitleAlpha by animateFloatAsState(
         targetValue = if (focused) 0.85f else 0.45f,
-        animationSpec = tween(120),
+        animationSpec = HubMotion.spec(),
         label = "poster_subtitle_alpha"
     )
     val context = LocalContext.current
@@ -1077,26 +1062,7 @@ fun HubPosterCard(
             }
         }
 
-        Spacer(modifier = Modifier.height(7.dp))
-        Text(
-            text = title,
-            color = palette.textPrimary,
-            fontSize = 13.sp,
-            fontWeight = FontWeight.Medium,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.graphicsLayer { alpha = captionAlpha }
-        )
-        if (subtitle.isNotBlank()) {
-            Text(
-                text = subtitle,
-                color = palette.textMuted,
-                fontSize = 11.sp,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.graphicsLayer { alpha = subtitleAlpha }
-            )
-        }
+        PosterCaption(title, subtitle, { captionAlpha }, { subtitleAlpha })
     }
 }
 

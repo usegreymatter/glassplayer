@@ -55,7 +55,9 @@ data class MediaItemMeta(
     val logoPath: String? = null,
     val releaseDate: String? = null,
     /** Real rating when known (G, PG, TV-MA...) or the server-verified cap for kids-capped discover results. Never persisted. */
-    val certification: String? = null
+    val certification: String? = null,
+    /** TMDB `original_language`, blank when the source did not say. */
+    val originalLanguage: String = ""
 ) {
     val isMovie: Boolean get() = mediaType.equals("movie", ignoreCase = true)
     val isTv: Boolean get() = mediaType.equals("tv", ignoreCase = true)

@@ -301,7 +301,9 @@ private fun StackedRow(
     val landscape = deck == SpatialDeckKind.CONTINUE_WATCHING
     val cardW = if (landscape) LANDSCAPE_W else POSTER_W
     val cardH = if (landscape) LANDSCAPE_H else POSTER_H
-    val restoreIdx = rowFocusRestoreIndex(memory[deck.deckKey], cards.size)
+    val playedKey = remember(deck) { if (landscape) returnFocus.take(ReturnFocus.HOME_CONTINUE_WATCHING) else null }
+    val playedIdx = cards.indexOfFirst { it.key == playedKey }.takeIf { it >= 0 }
+    val restoreIdx = rowFocusRestoreIndex(playedIdx ?: memory[deck.deckKey], cards.size)
     var focusedIdx by remember(deck) { mutableIntStateOf(restoreIdx) }
     val ownRequester = remember { FocusRequester() }
     val requester = if (isEntryRow) entryFocus else ownRequester
@@ -347,7 +349,7 @@ private fun StackedRow(
             } else if (content == RowContent.SKELETON) {
                 items(SKELETON_SLOTS, key = { "loading_${deck.deckKey}_$it" }) { slot ->
                     var focused by remember { mutableStateOf(false) }
-                    Box(
+                    Column { Box(
                         modifier = (if (slot == targetIdx) Modifier.focusRequester(requester) else Modifier)
                             .then(upToTop)
                             .size(cardW, cardH).clip(RoundedCornerShape(14.dp))
@@ -363,6 +365,7 @@ private fun StackedRow(
                     ) {
                         if (slot == 0) CircularProgressIndicator(color = palette.textPrimary, strokeWidth = 2.dp, modifier = Modifier.size(22.dp))
                     }
+                    PosterCaption() }
                 }
             } else if (content == RowContent.RETRY) {
                 item(key = "retry_${deck.deckKey}") {
@@ -371,8 +374,9 @@ private fun StackedRow(
                         heldBy = heldAfterFocusEvent(heldBy, RowContent.RETRY, liveContent, focused, it.isFocused)
                         focused = it.isFocused
                     }
-                    RowActionCard(Icons.Rounded.Refresh, stringResource(R.string.home_row_retry), title, cardW, cardH,
+                    Column { RowActionCard(Icons.Rounded.Refresh, stringResource(R.string.home_row_retry), title, cardW, cardH,
                         false, Modifier.focusRequester(requester).then(upToTop).then(track)) { onRetry() }
+                    PosterCaption() }
                 }
             } else {
                 itemsIndexed(cards, key = { _, c -> c.key }, contentType = { _, _ -> if (landscape) "cw_card" else "poster" }) { index, c ->
@@ -397,7 +401,10 @@ private fun StackedRow(
                         onClick = {
                             onSpatialNavStateChanged?.invoke(deck.deckKey, index)
                             val resume = c.resume
-                            if (resume != null) onResumeWatching(resume) else onOpenDetails(c.meta)
+                            if (resume != null) {
+                                returnFocus.save(ReturnFocus.HOME_CONTINUE_WATCHING, c.key)
+                                onResumeWatching(resume)
+                            } else onOpenDetails(c.meta)
                         },
                         onLongClick = { onOpenQuickMenu(c.meta) },
                         onFocused = {

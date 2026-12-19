@@ -113,11 +113,13 @@ fun HubDetailScreen(
     val playFocus = remember { FocusRequester() }
     val morePillFocus = remember { FocusRequester() }
     val detailListState = rememberLazyListState()
+    // Back from the player: reopen Versions on the copy that was playing.
+    val returnVersion = remember(meta.tmdbId) { returnFocus.take("versions:${meta.tmdbId}") }
     var pendingSourceFocus by remember(meta.tmdbId, focusSourcesOnOpen) {
-        mutableStateOf(focusSourcesOnOpen)
+        mutableStateOf(focusSourcesOnOpen || returnVersion != null)
     }
     var showSources by remember(meta.tmdbId, focusSourcesOnOpen) {
-        mutableStateOf(focusSourcesOnOpen)
+        mutableStateOf(focusSourcesOnOpen || returnVersion != null)
     }
 
     LaunchedEffect(meta.tmdbId) {
@@ -163,9 +165,10 @@ fun HubDetailScreen(
     val versionsListState = rememberLazyListState()
     val versionsPanel = rememberVersionsPanel(
         items = versionItems, env = versionsEnv, style = versionsStyle, listState = versionsListState,
-        resetKey = meta.tmdbId,
+        resetKey = meta.tmdbId, focusId = returnVersion,
         onPlay = { v ->
             rankedByVersionId[v.id]?.let {
+                returnFocus.save("versions:${meta.tmdbId}", v.id)
                 onPlayStream(meta, it, activeEpisode?.seasonNumber, activeEpisode?.episodeNumber, activeEpisode?.title)
             }
         },
@@ -675,7 +678,7 @@ fun HubDetailScreen(
             // skeleton (same item key) so the page does not pop in all at once.
             val detailsPending = state.isLoadingDetails && state.details == null
             if (detailsPending) {
-                item(key = "cast_row") { DetailSectionSkeleton(title = stringResource(R.string.detail_cast), itemWidth = 96.dp, itemHeight = 96.dp, round = true) }
+                item(key = "cast_row") { DetailSectionSkeleton(title = stringResource(R.string.detail_cast), round = true) }
             }
             if (castList.isNotEmpty() || directorName != null) {
                 item(key = "cast_row") {
@@ -692,7 +695,7 @@ fun HubDetailScreen(
                 .distinctBy { it.tmdbId }
                 .take(16)
             if (detailsPending) {
-                item(key = "similar_row") { DetailSectionSkeleton(title = stringResource(R.string.detail_more_like_this), itemWidth = 142.dp, itemHeight = 212.dp, round = false) }
+                item(key = "similar_row") { DetailSectionSkeleton(title = stringResource(R.string.detail_more_like_this), round = false) }
             }
             if (similarList.isNotEmpty()) {
                 item(key = "similar_row") {
@@ -853,29 +856,5 @@ internal fun DetailStreamRecoveryPills(
             verticalPadding = 8.dp,
             onClick = onPasteMagnetQr
         )
-    }
-}
-
-/** Non-focusable placeholder row for a Detail section whose data is still loading. */
-@Composable
-private fun DetailSectionSkeleton(title: String, itemWidth: Dp, itemHeight: Dp, round: Boolean) {
-    val palette = hubThemePalette(LocalHubThemeMode.current)
-    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        Text(
-            text = title,
-            color = palette.textMuted,
-            fontSize = 18.sp,
-            fontWeight = FontWeight.SemiBold
-        )
-        Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-            repeat(6) {
-                Box(
-                    modifier = Modifier
-                        .size(width = itemWidth, height = itemHeight)
-                        .clip(if (round) CircleShape else RoundedCornerShape(14.dp))
-                        .background(palette.surface.copy(alpha = 0.55f))
-                )
-            }
-        }
     }
 }
