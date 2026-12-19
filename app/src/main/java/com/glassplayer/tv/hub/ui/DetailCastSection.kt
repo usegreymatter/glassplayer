@@ -8,6 +8,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -27,9 +28,11 @@ internal fun castNamesLine(cast: List<CastMember>, max: Int = 10): String =
 internal fun DetailCastSection(
     castList: List<CastMember>,
     directorName: String?,
-    onOpenPersonCredits: (CastMember) -> Unit
+    onOpenPersonCredits: (CastMember) -> Unit,
+    onUp: (() -> Boolean)? = null
 ) {
     val palette = hubThemePalette(LocalHubThemeMode.current)
+    val castRow = rememberRowEntry()
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Row(
             verticalAlignment = Alignment.CenterVertically,
@@ -53,9 +56,16 @@ internal fun DetailCastSection(
         if (castList.isNotEmpty() && !castHasAnyPhoto(castList)) {
             DetailCastNamesLine(castList)
         } else if (castList.isNotEmpty()) {
-            LazyRow(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+            LazyRow(
+                modifier = Modifier.onUpKey(onUp).then(castRow.row(castList.firstOrNull()?.personId?.toString())),
+                horizontalArrangement = Arrangement.spacedBy(16.dp)
+            ) {
                 items(castList, key = { it.personId }) { person ->
-                    CastMemberCard(person = person, onClick = { onOpenPersonCredits(person) })
+                    CastMemberCard(
+                        person = person,
+                        onClick = { onOpenPersonCredits(person) },
+                        modifier = castRow.card(person.personId.toString())
+                    )
                 }
             }
         }

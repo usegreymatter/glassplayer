@@ -13,6 +13,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEvent
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
@@ -150,7 +151,20 @@ class VersionsPanel internal constructor(
         return state.lastOffset ?: hostStartIndex
     }
 
-    private fun pageSize(): Int = (listState.layoutInfo.visibleItemsInfo.size - 1).coerceAtLeast(1)
+    /** Version rows on screen less one; a host list also holds items that are not versions. */
+    private fun pageSize(): Int = (listState.layoutInfo.visibleItemsInfo.count {
+        (it.key as? String)?.startsWith(LIST_KEY_PREFIX) == true
+    } - 1).coerceAtLeast(1)
+
+    /**
+     * Where UP from the section below the panel lands: the last focusable row (the chip strip when filters hid every
+     * copy). False when there is nothing to move to, so the caller must not consume the key.
+     */
+    fun focusLast(): Boolean {
+        val last = rows.lastOrNull { it !is VersionsRow.NoMatch } ?: return false
+        launchFocus(last.key)
+        return true
+    }
 
     /** Scrolls the row into the list if it is not composed yet, then moves focus to it (or to the chip). */
     suspend fun focusKey(key: String): Boolean {
@@ -172,7 +186,7 @@ class VersionsPanel internal constructor(
     /** Waits for the entry row (the playing copy / first pick) to be placed, then focuses it. */
     suspend fun focusEntry(): Boolean = entryKey?.let { focusKey(it) } ?: false
 
-    /** DOWN / start-side / paging keys on a row; true when consumed. Pure index math lives in [VersionsNav]/[rowKeyAction]. */
+    /** UP / DOWN / start-side / paging keys on a row; true when consumed. Pure index math lives in [VersionsNav]/[rowKeyAction]. */
     internal fun onRowKey(ev: KeyEvent, key: String): Boolean {
         if (ev.type != KeyEventType.KeyDown) return false
         val index = rows.indexOfFirst { it.key == key }
@@ -184,14 +198,21 @@ class VersionsPanel internal constructor(
                 return true
             }
         }
+        val step = when (ev.key) {
+            Key.DirectionDown -> 1
+            Key.DirectionUp -> -1
+            else -> 0
+        }
+        if (step != 0) {
+            // A pick card has its Order button underneath: DOWN must still reach it.
+            if (step > 0 && (rows[index] as? VersionsRow.Pick)?.let { canOrder(it.item) } == true) return false
+            val neighbour = VersionsNav.stepTarget(rows, index, step) ?: return false
+            launchFocus(rows[neighbour].key)
+            return true
+        }
         val header = VersionsNav.leftTarget(rows, index)
-        val next = VersionsNav.downTarget(rows, index)
-        val target = when (rowKeyAction(ev.key, layoutDirection, header != null, next != null)) {
-            RowKeyAction.TO_GROUP_HEADER -> header
-            RowKeyAction.TO_NEXT_HEADER -> next
-            RowKeyAction.PASS -> null
-        } ?: return false
-        launchFocus(rows[target].key)
+        if (header == null || rowKeyAction(ev.key, layoutDirection, true, false) != RowKeyAction.TO_GROUP_HEADER) return false
+        launchFocus(rows[header].key)
         return true
     }
 
@@ -248,7 +269,7 @@ fun rememberVersionsPanel(
     return panel
 }
 
-/** Self-contained scrolling list for hosts that nest the panel inside another list (Detail page, in-player sheet). */
+/** Self-contained scrolling list for the in-player sheet. A scrolling page uses [versionsPanelItems] instead. */
 @Composable
 fun VersionsPanelList(panel: VersionsPanel, listState: LazyListState, modifier: Modifier = Modifier) {
     LazyColumn(

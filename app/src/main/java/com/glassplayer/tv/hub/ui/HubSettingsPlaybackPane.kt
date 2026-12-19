@@ -118,7 +118,9 @@ internal fun PlaybackAppPane(
     val displayKey = remember(context) { currentDisplayKey(context) }
     var hdrOwner by remember(playerPrefs) { mutableStateOf(playerPrefs.hdrSwitchPrefs.getHdrSwitchOwner(displayKey)) }
 
-    LazyColumn(
+    val listState = androidx.compose.foundation.lazy.rememberLazyListState()
+    FocusPivotScroll(listState) { LazyColumn(
+        state = listState,
         modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(if (isCompact) 16.dp else 28.dp),
         verticalArrangement = Arrangement.spacedBy(if (isCompact) 14.dp else 18.dp)
@@ -759,7 +761,7 @@ internal fun PlaybackAppPane(
             partItem(part, "theme_mode") { ThemeModeRow(creds.themeMode, onSelectThemeMode) }
             partItem(part, "home_layout") { HomeStyleRow(creds.homeLayout, onSelectHomeLayout) }
         }
-    }
+    } }
 }
 
 @Composable

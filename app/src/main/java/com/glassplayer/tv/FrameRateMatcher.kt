@@ -10,6 +10,11 @@ import android.util.Log
 import android.view.Display
 import android.view.Surface
 import com.glassplayer.tv.hub.data.TvProfile
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.launch
 
 private fun currentDisplayKey(dm: DisplayManager?): String =
     dm?.getDisplay(Display.DEFAULT_DISPLAY)?.let { "${it.displayId}_${it.name}" } ?: "default"
@@ -93,8 +98,10 @@ internal class FrameRateMatcher(
     private val onHold: (Boolean) -> Unit,
     /** Media3 renders PQ for real; Mpv tone-maps to SDR so its switches prove nothing about PQ HDMI renegotiation. */
     private val canLearnHdrProof: Boolean = true
-) {
+) : DisplayMatchHolder {
     private val surfaceOf = surfaceProvider
+    private var lastApply: (() -> Unit)? = null
+    private var playbackStopped = false
     private val switcher = DisplayModeSwitcher(
         AndroidDisplayModeHost(context, surfaceProvider),
         SwitchClock { SystemClock.elapsedRealtime() },
@@ -139,6 +146,10 @@ internal class FrameRateMatcher(
             token++
             onHold(false)
         }
+        lastApply = { apply(rawFps, evidence, durationMs, hdrTag, override) }
+        if (playbackStopped) return decision // end/error screen keeps the UI mode
+        UiDisplayMode.contentStarted(this)
+        if (UiDisplayMode.hostStopped) return decision
         when (policy) {
             FrameRatePolicy.OFF -> Unit
             FrameRatePolicy.SEAMLESS_ONLY -> applySurfaceFrameRate(surface, fps)
@@ -168,8 +179,8 @@ internal class FrameRateMatcher(
         return decision
     }
 
-    /** Playback stop/release/surface loss: abandon any wait and restore the display's own mode. */
-    fun restore(): Boolean {
+    /** Abandon any wait and restore the display's own mode. */
+    private fun restore(): Boolean {
         token++
         proof.cancel()
         val restored = switcher.restore()
@@ -177,12 +188,24 @@ internal class FrameRateMatcher(
         return restored
     }
 
-    /**
-     * Single exit path for both engines: restore() is the final word on [surface]. The seamless-only
-     * reset is only issued when no explicit restore was (it would otherwise clobber that vote).
-     */
+    /** Single exit path for both engines (release / surface loss): see [UiDisplayModeController.exit]. */
     fun restoreAndReset(surface: Surface?) {
-        if (!restore()) resetSurfaceFrameRate(surface)
+        lastApply = null
+        UiDisplayMode.exit(this, ::restore) { resetSurfaceFrameRate(surface) }
+    }
+
+    /** End of stream or fatal error counts as leaving playback; replay/recovery re-applies the match. */
+    fun setPlaybackStopped(stopped: Boolean) {
+        if (stopped == playbackStopped) return
+        playbackStopped = stopped
+        if (stopped) UiDisplayMode.exit(this, ::restore) { resetSurfaceFrameRate(surfaceOf()) }
+        else lastApply?.invoke()
+    }
+
+    override fun onHostStopped() = clearSurfaceVote(::restore) { resetSurfaceFrameRate(surfaceOf()) }
+
+    override fun onHostStarted() {
+        lastApply?.invoke()
     }
 
     /**
@@ -205,8 +228,21 @@ internal class FrameRateMatcher(
                 FrameRateContent(fps, evidence, durationMs, hdrTag), TvProfile.current(context), prefs.frameRateMode, next,
                 prefs.hdrSwitchPrefs.isHdrSwitchProven(displayKey)
             ).policy == FrameRatePolicy.ALWAYS
-        if (!stillAlways) restoreAndReset(surface)
+        // Not an exit: the player keeps the display, so the window preference stays cleared.
+        if (!stillAlways) {
+            lastApply = null
+            clearSurfaceVote(::restore) { resetSurfaceFrameRate(surface) }
+        }
     }
 
     private companion object { const val TAG = "FrameRateMatcher" }
+}
+
+/** Both engines report end-of-stream and fatal errors through their UI state; follow it on the main thread. */
+internal fun FrameRateMatcher.followPlaybackStop(scope: CoroutineScope, state: Flow<PlayerUiState>) {
+    scope.launch {
+        state.map { it.hasEnded || !it.errorMessage.isNullOrBlank() }
+            .distinctUntilChanged()
+            .collect { setPlaybackStopped(it) }
+    }
 }

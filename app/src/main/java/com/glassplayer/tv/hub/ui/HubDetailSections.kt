@@ -6,6 +6,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
@@ -16,6 +17,7 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
@@ -66,9 +68,12 @@ internal fun DetailSeasonsSection(
     episodeProgressMap: Map<Int, WatchProgressEntry>,
     onSelectSeason: (Int) -> Unit,
     onSelectEpisode: (TvEpisodeMeta, Long) -> Unit,
-    onPlayEpisode: (TvEpisodeMeta) -> Unit
+    onPlayEpisode: (TvEpisodeMeta) -> Unit,
+    onUp: (() -> Boolean)? = null
 ) {
     val palette = hubThemePalette(LocalHubThemeMode.current)
+    val seasonRow = rememberRowEntry()
+    val episodeRow = rememberRowEntry()
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Text(
             text = stringResource(R.string.detail_seasons_episodes),
@@ -76,17 +81,27 @@ internal fun DetailSeasonsSection(
             fontSize = 18.sp,
             fontWeight = FontWeight.SemiBold
         )
-        LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        LazyRow(
+            modifier = Modifier.onUpKey(onUp).then(seasonRow.row(seasons.firstOrNull()?.seasonNumber?.toString())),
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
             items(seasons, key = { it.seasonNumber }) { s ->
                 HubGlassPill(
                     label = stringResource(R.string.detail_season_number, s.seasonNumber),
                     selected = s.seasonNumber == selectedSeason,
-                    onClick = { onSelectSeason(s.seasonNumber) }
+                    onClick = { onSelectSeason(s.seasonNumber) },
+                    modifier = seasonRow.card(s.seasonNumber.toString())
                 )
             }
         }
         if (seasonEpisodes.isNotEmpty()) {
-            LazyRow(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+            // A new season starts at its first card instead of the previous season's scroll position.
+            val episodeScroll = rememberSaveable(LocalRowOwner.current, seasonEpisodes.first().seasonNumber, saver = LazyListState.Saver) { LazyListState() }
+            LazyRow(
+                state = episodeScroll,
+                modifier = episodeRow.row(seasonEpisodes.firstOrNull()?.let { "${it.seasonNumber}_${it.episodeNumber}" }),
+                horizontalArrangement = Arrangement.spacedBy(14.dp)
+            ) {
                 items(seasonEpisodes, key = { "${it.seasonNumber}_${it.episodeNumber}" }) { ep ->
                     val epProgress = episodeProgressMap[ep.episodeNumber]
                     EpisodeCard(
@@ -97,7 +112,8 @@ internal fun DetailSeasonsSection(
                             onSelectEpisode(ep, 0L)
                             onPlayEpisode(ep)
                         },
-                        onFocused = { onSelectEpisode(ep, 350L) }
+                        onFocused = { onSelectEpisode(ep, 350L) },
+                        modifier = episodeRow.card("${ep.seasonNumber}_${ep.episodeNumber}")
                     )
                 }
             }
@@ -109,9 +125,11 @@ internal fun DetailSeasonsSection(
 internal fun DetailCollectionSection(
     collectionInfo: CollectionInfo,
     currentTmdbId: Int,
-    onOpenPart: (MediaItemMeta) -> Unit
+    onOpenPart: (MediaItemMeta) -> Unit,
+    onUp: (() -> Boolean)? = null
 ) {
     val palette = hubThemePalette(LocalHubThemeMode.current)
+    val partsRow = rememberRowEntry()
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Row(
             verticalAlignment = Alignment.CenterVertically,
@@ -131,6 +149,8 @@ internal fun DetailCollectionSection(
             )
         }
         LazyRow(
+            modifier = Modifier.onUpKey(onUp)
+                .then(partsRow.row(collectionInfo.parts.firstOrNull()?.let { "col_${it.mediaType}_${it.tmdbId}" })),
             horizontalArrangement = Arrangement.spacedBy(16.dp),
             contentPadding = PaddingValues(vertical = 10.dp)
         ) {
@@ -147,6 +167,7 @@ internal fun DetailCollectionSection(
                     badgeTint = if (isCurrent) Color(0xE00E2418) else Color(0xCC0D1017),
                     badgeBorderTint = if (isCurrent) HubTokens.AccentSuccess.copy(alpha = 0.85f) else Color(0x66FFFFFF),
                     badgeTextColor = if (isCurrent) HubTokens.AccentSuccess else Color.White,
+                    modifier = partsRow.card("col_${part.mediaType}_${part.tmdbId}"),
                     onClick = {
                         if (!isCurrent) onOpenPart(part)
                     }
@@ -159,9 +180,11 @@ internal fun DetailCollectionSection(
 @Composable
 internal fun DetailSimilarSection(
     similarList: List<MediaItemMeta>,
-    onOpenSimilar: (MediaItemMeta) -> Unit
+    onOpenSimilar: (MediaItemMeta) -> Unit,
+    onUp: (() -> Boolean)? = null
 ) {
     val palette = hubThemePalette(LocalHubThemeMode.current)
+    val titlesRow = rememberRowEntry()
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Text(
             text = stringResource(R.string.detail_similar_titles),
@@ -170,6 +193,8 @@ internal fun DetailSimilarSection(
             fontWeight = FontWeight.SemiBold
         )
         LazyRow(
+            modifier = Modifier.onUpKey(onUp)
+                .then(titlesRow.row(similarList.firstOrNull()?.let { "${it.mediaType}_${it.tmdbId}" })),
             horizontalArrangement = Arrangement.spacedBy(16.dp),
             contentPadding = PaddingValues(vertical = 10.dp)
         ) {
@@ -178,6 +203,7 @@ internal fun DetailSimilarSection(
                     title = sim.title,
                     subtitle = sim.year?.toString().orEmpty(),
                     posterUrl = sim.posterUrl("w500"),
+                    modifier = titlesRow.card("${sim.mediaType}_${sim.tmdbId}"),
                     onClick = { onOpenSimilar(sim) }
                 )
             }
@@ -703,7 +729,8 @@ internal fun ExplainEndingModal(
 @Composable
 internal fun CastMemberCard(
     person: CastMember,
-    onClick: () -> Unit
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
 ) {
     val palette = hubThemePalette(LocalHubThemeMode.current)
     var focused by remember { mutableStateOf(false) }
@@ -716,7 +743,7 @@ internal fun CastMemberCard(
     )
 
     Column(
-        modifier = Modifier
+        modifier = modifier
             .width(112.dp)
             .clip(RoundedCornerShape(14.dp))
             .background(if (focused) palette.pillSelectedFill else Color.Transparent)
@@ -788,7 +815,8 @@ private fun EpisodeCard(
     selected: Boolean,
     progress: WatchProgressEntry?,
     onClick: () -> Unit,
-    onFocused: () -> Unit
+    onFocused: () -> Unit,
+    modifier: Modifier = Modifier
 ) {
     val palette = hubThemePalette(LocalHubThemeMode.current)
     var focused by remember { mutableStateOf(false) }
@@ -796,7 +824,7 @@ private fun EpisodeCard(
     val fraction = progress?.takeIf { !it.isCompleted && it.progressPercent > 2f }?.let { it.progressPercent / 100f }
 
     Column(
-        modifier = Modifier
+        modifier = modifier
             .width(236.dp)
             .clip(RoundedCornerShape(14.dp))
             .background(if (focused) palette.pillSelectedFill else palette.surface)

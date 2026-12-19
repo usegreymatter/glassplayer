@@ -134,7 +134,7 @@ class MpvEngine(
             playbackSpeed = startHandoff.playbackSpeed
         )
     )
-    override val state: StateFlow<PlayerUiState> = _state.asStateFlow()
+    override val state: StateFlow<PlayerUiState> = _state.asStateFlow().also { frameRateMatcher.followPlaybackStop(mainScope, it) }
 
     init {
         if (request.title.isBlank() && !isAdaptive(request.mimeType, request.url)) probeScope.launch {

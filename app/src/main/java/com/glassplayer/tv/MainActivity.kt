@@ -151,6 +151,7 @@ class MainActivity : ComponentActivity() {
     /** ACTION_MAIN received during that window; replayed once the view model is ready. */
     private var pendingStarVoiceIntent: Intent? = null
 
+    private val uiModeWindow by lazy { AndroidUiModeWindow(window) }
     private val splashHandler = Handler(android.os.Looper.getMainLooper())
     private val splashSafetyRunnable = Runnable { splashHold = false }
 
@@ -368,6 +369,7 @@ class MainActivity : ComponentActivity() {
         } else {
             rawMediaUrl
         }
+        UiDisplayMode.attach(uiModeWindow, playerOnly = mediaUrl.isNotBlank())
 
         // External VIEW playback is timed too: title is the last path segment only (never host, query or full URI).
         // A new VIEW intent always gets a fresh t0 (begin, not beginIfIdle) so a superseded clip is never attributed to this one.
@@ -1838,12 +1840,11 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onStart() {
-        super.onStart()
-        isActivityStarted = true
+        super.onStart(); isActivityStarted = true; UiDisplayMode.onStart(uiModeWindow)
     }
 
     override fun onResume() {
-        super.onResume()
+        super.onResume(); UiDisplayMode.applyUi()
         activeHubViewModel?.startLanConfigServer()
         activeHubViewModel?.onAppResumed()
         // Deferred voice aliases are consumed by voiceAliasResumeObserver (ON_RESUME fires after onResume returns).
@@ -1866,7 +1867,7 @@ class MainActivity : ComponentActivity() {
         isActivityStarted = false
         super.onStop(); com.glassplayer.tv.hub.ui.screensaverKeys.reset()
         activeEngine?.setPaused(true)
-        activeHubProgressFlush?.invoke()
+        activeHubProgressFlush?.invoke(); UiDisplayMode.onStop(uiModeWindow)
     }
 
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
@@ -1946,7 +1947,7 @@ class MainActivity : ComponentActivity() {
             old.detachSurface()
             old.release()
         }
-        activeEngine = null
+        activeEngine = null; UiDisplayMode.onDestroy(uiModeWindow)
         samplerThread.quitSafely()
         super.onDestroy()
     }
