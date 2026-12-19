@@ -285,7 +285,7 @@ internal fun HubViewModel.orderUncachedStreamImpl(stream: RankedStream) {
             }
             refreshCloudTorrents(silent = true)
         }.onFailure { err ->
-            showToast(err.message ?: str(R.string.home_toast_order_failed))
+            showToast(errorText(err, R.string.home_toast_order_failed))
         }
     }
 }
@@ -518,7 +518,7 @@ internal fun HubViewModel.smartPlay(
             throw ce
         } catch (e: Exception) {
             GPStartup.finish("failed", "err" to e.javaClass.simpleName)
-            val msg = e.message ?: str(R.string.home_error_resolve)
+            val msg = errorText(e, R.string.home_error_resolve)
             _detailState.update {
                 it.copy(
                     isResolvingStream = false,
@@ -569,7 +569,7 @@ fun HubViewModel.playManualStream(
             _detailState.update { it.copy(isResolvingStream = false, resolvingStatus = null) }
             throw ce
         } catch (e: Exception) {
-            val msg = e.message ?: str(R.string.home_error_resolve_failed)
+            val msg = errorText(e, R.string.home_error_resolve_failed)
             _detailState.update { it.copy(isResolvingStream = false, resolvingStatus = null, errorMessage = msg) }
             val toastDuration = if (
                 (e is RealDebridException && e.isSingleIpError) ||
@@ -663,12 +663,12 @@ fun HubViewModel.preloadBestToHomeServer(meta: MediaItemMeta) {
                     showToast(str(R.string.home_toast_preloading, meta.title))
                 }
             }.onFailure { err ->
-                showToast(str(R.string.home_toast_preload_failed, err.message ?: str(R.string.home_unreachable)))
+                showToast(str(R.string.home_toast_preload_failed, errorText(err, R.string.home_unreachable)))
             }
         } catch (ce: CancellationException) {
             throw ce
         } catch (e: Exception) {
-            showToast(str(R.string.home_toast_preload_failed, e.message ?: str(R.string.home_error_resolve)))
+            showToast(str(R.string.home_toast_preload_failed, errorText(e, R.string.home_error_resolve)))
         }
     }
 }
@@ -749,7 +749,7 @@ internal fun HubViewModel.translateSubtitlesForActiveSessionImpl(
         } catch (ce: CancellationException) {
             throw ce
         } catch (e: Exception) {
-            showToast(e.message ?: str(R.string.home_toast_translate_failed))
+            showToast(errorText(e, R.string.home_toast_translate_failed))
         } finally {
             _isTranslatingSubtitles.value = false
         }
@@ -906,7 +906,7 @@ fun HubViewModel.searchOnlineSubtitlesForActiveSession(languageOverride: String?
         } catch (ce: CancellationException) {
             throw ce
         } catch (e: Exception) {
-            showToast(e.message ?: str(R.string.home_toast_sub_search_failed))
+            showToast(errorText(e, R.string.home_toast_sub_search_failed))
         } finally {
             _isSearchingOnlineSubtitles.value = false
         }
@@ -1046,7 +1046,7 @@ fun HubViewModel.switchPlaybackSource(
         } catch (ce: CancellationException) {
             throw ce
         } catch (e: Exception) {
-            showToast(e.message ?: str(R.string.home_toast_switch_failed))
+            showToast(errorText(e, R.string.home_toast_switch_failed))
         }
     }
 }
@@ -1478,7 +1478,7 @@ fun HubViewModel.playNextEpisode(currentSession: HubPlaybackSession, exitOnFailu
                 throw ce
             } catch (e: Exception) {
                 stagedNextProgress = null // resolution failed: stored progress stays untouched
-                val msg = e.message ?: str(R.string.home_error_next_episode)
+                val msg = errorText(e, R.string.home_error_next_episode)
                 val toastDuration = if (
                     (e is RealDebridException && e.isSingleIpError) ||
                     (e is DebridException && e.isSingleIpViolation)
@@ -1646,7 +1646,7 @@ internal suspend fun HubViewModel.resolveAndLaunch(
                         season = season,
                         episode = episode,
                         onProgress = { status ->
-                            _detailState.update { it.copy(resolvingStatus = status) }
+                            _detailState.update { it.copy(resolvingStatus = appContext.providerProgressText(status)) }
                         }
                     )
                 } catch (ce: CancellationException) {

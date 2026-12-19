@@ -88,7 +88,8 @@ class VoiceSessionController(
     private val intentClient: VoiceIntentClient,
     private val delegate: VoiceHubDelegate,
     private val sessionTtlMs: Long = SESSION_TTL_MS,
-    private val clockMs: () -> Long = System::currentTimeMillis
+    private val clockMs: () -> Long = System::currentTimeMillis,
+    private val words: () -> VoiceWords = { VoiceWords() }
 ) {
     private val _state = MutableStateFlow<VoiceSessionState>(VoiceSessionState.Idle)
     val state: StateFlow<VoiceSessionState> = _state.asStateFlow()
@@ -149,9 +150,9 @@ class VoiceSessionController(
      */
     fun selectCandidate(index: Int): VoiceSessionState = synchronized(stateLock) {
         val pending = pendingDisambiguation
-            ?: return VoiceSessionState.Error("No active disambiguation candidates").also { _state.value = it }
+            ?: return VoiceSessionState.Error(words().noCandidates).also { _state.value = it }
         if (index !in pending.candidates.indices) {
-            return VoiceSessionState.Error("Invalid candidate index $index").also { _state.value = it }
+            return VoiceSessionState.Error(words().badChoice).also { _state.value = it }
         }
         val winner = pending.candidates[index]
         pendingDisambiguation = null
@@ -184,16 +185,13 @@ class VoiceSessionController(
         synchronized(stateLock) {
             expireIfStale(now)
             if (cleanTranscript.isEmpty()) {
-                val clarifying = VoiceSessionState.Clarifying(
-                    message = "I didn't hear anything. Try again.",
-                    expiresAtMs = now + sessionTtlMs
-                )
+                val clarifying = VoiceSessionState.Clarifying(words().heardNothing, now + sessionTtlMs)
                 _state.value = clarifying
                 return clarifying
             }
             // Never a title: handled before intent parsing and any lookup
             if (playerLive && LocalVoiceCommandParser.isPlayerControlPhrase(cleanTranscript)) {
-                val hint = VoiceSessionState.Clarifying(CONTROL_HINT, now + sessionTtlMs)
+                val hint = VoiceSessionState.Clarifying(words().controlHint, now + sessionTtlMs)
                 _state.value = hint
                 return hint
             }
@@ -250,7 +248,7 @@ class VoiceSessionController(
             } catch (_: Throwable) {
                 null
             }
-            val resolved = fallbackState ?: VoiceSessionState.Error(e.message ?: "Voice intent parsing failed")
+            val resolved = fallbackState ?: VoiceSessionState.Error(words().requestFailed(e))
             synchronized(stateLock) {
                 if (generation.get() != myGen) return VoiceSessionState.Superseded
                 _state.value = resolved
@@ -264,7 +262,7 @@ class VoiceSessionController(
         if (playerLive && intent is VoiceIntent.PlayTitle &&
             LocalVoiceCommandParser.isPlayerControlPhrase(intent.query)
         ) {
-            val hint = VoiceSessionState.Clarifying(CONTROL_HINT, now + sessionTtlMs)
+            val hint = VoiceSessionState.Clarifying(words().controlHint, now + sessionTtlMs)
             synchronized(stateLock) {
                 if (generation.get() != myGen) return VoiceSessionState.Superseded
                 _state.value = hint
@@ -294,7 +292,7 @@ class VoiceSessionController(
             throw ce
         } catch (e: Throwable) {
             if (generation.get() != myGen) return VoiceSessionState.Superseded
-            VoiceSessionState.Error(e.message ?: "Voice request failed")
+            VoiceSessionState.Error(words().requestFailed(e))
         }
 
         synchronized(stateLock) {
@@ -337,7 +335,7 @@ class VoiceSessionController(
         if (generation.get() != myGen) return VoiceSessionState.Superseded
 
         if (rawResults.isEmpty()) {
-            val msg = "I couldn't find \"${intent.query}\". Try another title."
+            val msg = words().notFound(intent.query)
             synchronized(stateLock) {
                 if (generation.get() == myGen) {
                     pendingDisambiguation = null
@@ -369,7 +367,7 @@ class VoiceSessionController(
             }
             is GateDecision.Disambiguate -> {
                 val strip = decision.candidates.take(MAX_DISAMBIGUATION_CANDIDATES)
-                val prompt = buildDisambiguationPrompt(intent.query, strip)
+                val prompt = buildDisambiguationPrompt(intent.query, strip, words())
                 synchronized(stateLock) {
                     if (generation.get() == myGen) {
                         pendingDisambiguation = PendingDisambiguation(
@@ -400,7 +398,7 @@ class VoiceSessionController(
     ): VoiceSessionState = synchronized(stateLock) {
         val pending = pendingDisambiguation
         if (pending == null) {
-            val msg = "What movie or show would you like to play?"
+            val msg = words().whatToPlay
             appendTurn("assistant", msg, nowMs)
             return VoiceSessionState.Clarifying(msg, nowMs + sessionTtlMs)
         }
@@ -430,7 +428,7 @@ class VoiceSessionController(
             }
             matched.size in 2..MAX_DISAMBIGUATION_CANDIDATES -> {
                 pendingDisambiguation = pending.copy(candidates = matched)
-                val prompt = buildDisambiguationPrompt(pending.originalQuery, matched)
+                val prompt = buildDisambiguationPrompt(pending.originalQuery, matched, words())
                 appendTurn("assistant", prompt, nowMs)
                 VoiceSessionState.Disambiguating(
                     prompt = prompt,
@@ -442,7 +440,7 @@ class VoiceSessionController(
                 )
             }
             else -> {
-                val msg = "Which one did you mean? Say the year or 1 to ${pending.candidates.size}."
+                val msg = words().whichOne(pending.candidates.size)
                 appendTurn("assistant", msg, nowMs)
                 VoiceSessionState.Disambiguating(
                     prompt = msg,
@@ -514,7 +512,7 @@ class VoiceSessionController(
     ): VoiceSessionState {
         synchronized(stateLock) { pendingDisambiguation = null }
         if (activeMovieContext == null) {
-            val msg = "Play a movie first, or say the movie title and the scene together."
+            val msg = words().sceneNeedsMovie
             synchronized(stateLock) { appendTurn("assistant", msg, nowMs) }
             return VoiceSessionState.Clarifying(msg, nowMs + sessionTtlMs)
         }
@@ -534,7 +532,7 @@ class VoiceSessionController(
         val targetTitle = intent.title?.trim()?.takeIf { it.isNotEmpty() }
             ?: activeMovieContext?.title?.trim()?.takeIf { it.isNotEmpty() }
         if (targetTitle == null) {
-            val msg = "Which show or movie would you like a spoiler-free recap for?"
+            val msg = words().recapWhich
             synchronized(stateLock) { appendTurn("assistant", msg, nowMs) }
             return VoiceSessionState.Clarifying(msg, nowMs + sessionTtlMs)
         }
@@ -546,7 +544,7 @@ class VoiceSessionController(
             episode = intent.episode
         )
         if (bullets.isEmpty()) {
-            val msg = "I couldn't generate a recap for \"$targetTitle\" right now."
+            val msg = words().recapFailed(targetTitle)
             synchronized(stateLock) { appendTurn("assistant", msg, nowMs) }
             return VoiceSessionState.Clarifying(msg, nowMs + sessionTtlMs)
         }
@@ -565,13 +563,13 @@ class VoiceSessionController(
     ): VoiceSessionState {
         synchronized(stateLock) { pendingDisambiguation = null }
         if (activeMovieContext == null) {
-            val msg = "Play a movie or show first to ask about what's happened so far."
+            val msg = words().askNeedsMovie
             synchronized(stateLock) { appendTurn("assistant", msg, nowMs) }
             return VoiceSessionState.Clarifying(msg, nowMs + sessionTtlMs)
         }
         val resolved = delegate.answerMovieQuestionSoFar(intent.question, activeMovieContext)
         if (resolved == null) {
-            val msg = "I couldn't answer that about \"${activeMovieContext.title}\" right now."
+            val msg = words().answerFailed(activeMovieContext.title)
             synchronized(stateLock) { appendTurn("assistant", msg, nowMs) }
             return VoiceSessionState.Clarifying(msg, nowMs + sessionTtlMs)
         }
@@ -585,7 +583,7 @@ class VoiceSessionController(
         if (triggered) {
             return VoiceSessionState.Idle
         }
-        val msg = "Play a video first so I can rewind and show what they just said."
+        val msg = words().replayNeedsVideo
         synchronized(stateLock) { appendTurn("assistant", msg, nowMs) }
         return VoiceSessionState.Clarifying(msg, nowMs + sessionTtlMs)
     }
@@ -989,15 +987,15 @@ class VoiceSessionController(
             return if (filtered.size < candidates.size) filtered else emptyList()
         }
 
-        private fun buildDisambiguationPrompt(query: String, candidates: List<VoiceMediaCandidate>): String {
+        private fun buildDisambiguationPrompt(query: String, candidates: List<VoiceMediaCandidate>, words: VoiceWords): String {
             val labels = candidates.map { c ->
                 val tags = buildList {
                     c.year?.let { add(it.toString()) }
-                    if (c.isAnimated) add("Animated")
+                    if (c.isAnimated) add(words.animated)
                 }
                 if (tags.isEmpty()) c.title else "${c.title} (${tags.joinToString(" · ")})"
             }
-            return "Multiple matches for \"$query\": ${labels.joinToString(" or ")}?"
+            return words.multipleMatches(query, labels)
         }
     }
 }

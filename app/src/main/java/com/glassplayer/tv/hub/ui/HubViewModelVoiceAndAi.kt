@@ -187,7 +187,7 @@ internal fun HubViewModel.createVoiceHubDelegate(): VoiceHubDelegate = object : 
             overview = match?.overview
         )
         return result.getOrElse { err ->
-            throw IllegalStateException(err.message ?: str(R.string.home_error_recap))
+            throw IllegalStateException(errorText(err, R.string.home_error_recap))
         }
     }
 
@@ -255,7 +255,7 @@ internal fun HubViewModel.createVoiceHubDelegate(): VoiceHubDelegate = object : 
             dialogueUpToNow = dialogueUpToNow,
             cutoffLabel = cutoffLabel
         ).getOrElse { err ->
-            throw IllegalStateException(err.message ?: str(R.string.home_error_answer))
+            throw IllegalStateException(errorText(err, R.string.home_error_answer))
         }
         return VoiceSessionState.ResolvedMovieAnswer(
             title = movie.title,
@@ -313,7 +313,7 @@ internal fun HubViewModel.requestRecapImpl(
                 it.copy(
                     isLoadingRecap = false,
                     recapBullets = null,
-                    recapError = err.message ?: str(R.string.home_error_recap)
+                    recapError = errorText(err, R.string.home_error_recap)
                 )
             }
         }
@@ -362,7 +362,7 @@ internal fun HubViewModel.requestExplainEndingImpl(
                 it.copy(
                     isLoadingEnding = false,
                     endingBullets = null,
-                    endingError = err.message ?: str(R.string.home_error_ending)
+                    endingError = errorText(err, R.string.home_error_ending)
                 )
             }
         }
@@ -410,7 +410,7 @@ internal fun HubViewModel.generateAiChaptersForActiveSessionImpl() {
         } catch (ce: CancellationException) {
             throw ce
         } catch (e: Exception) {
-            showToast(e.message ?: str(R.string.home_toast_chapters_failed))
+            showToast(errorText(e, R.string.home_toast_chapters_failed))
         } finally {
             _isGeneratingAiChapters.value = false
         }
@@ -596,7 +596,7 @@ fun HubViewModel.startVoiceCapture(
                     }
                     is SttOutcome.Failed -> {
                         FlightRecorder.error(FlightRecorder.Category.NETWORK, "voice_stt_openai_failed", "", outcome.cause)
-                        showToast(outcome.cause.message ?: str(R.string.home_toast_transcribe_failed))
+                        showToast(errorText(outcome.cause, R.string.home_toast_transcribe_failed))
                         voiceController.reset()
                         return@launch
                     }
@@ -609,7 +609,7 @@ fun HubViewModel.startVoiceCapture(
                 _speechFallbackNonce.update { it + 1 }
             }
             is VoiceAudioCapture.CaptureResult.Failed -> {
-                showToast(captureResult.message)
+                showToast(str(R.string.home_speech_not_caught))
                 voiceController.reset()
             }
         }
@@ -980,7 +980,7 @@ private fun HubViewModel.executeVoicePlayTitle(query: String) {
             throw ce
         } catch (e: Exception) {
             _searchState.update {
-                it.copy(isSearching = false, errorMessage = e.message ?: str(R.string.home_error_search))
+                it.copy(isSearching = false, errorMessage = errorText(e, R.string.home_error_search))
             }
         }
     }
@@ -1158,7 +1158,7 @@ private fun HubViewModel.handleVoiceResolution(state: VoiceSessionState) {
             voiceController.reset()
             navigateTo(
                 HubRoute.PosterGrid(
-                    title = str(R.string.home_provider_picks, provider?.displayName ?: state.providerName),
+                    title = str(R.string.home_provider_picks, provider?.let { providerName(it) } ?: state.providerName),
                     subtitle = listOfNotNull(
                         state.genre,
                         state.minYear?.let { "$it+" },
@@ -1196,7 +1196,7 @@ private fun HubViewModel.buildFilterSummary(filters: RecommendationFilters): Str
         filters.maxYear?.let { "≤$it" },
         filters.originalLanguage?.uppercase(),
         filters.maxRuntimeMin?.let { str(R.string.home_filter_under_min, it) },
-        filters.providerName
+        filters.providerName?.let { name -> StreamingProvider.fromName(name)?.let { providerName(it) } ?: name }
     ).joinToString(" · ").ifBlank { str(R.string.home_follow_up_hint) }
 
 

@@ -1,0 +1,46 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="home_toast_phone_link_reset">تم تغيير رابط الهاتف. امسح رمز \u2066QR\u2069 الجديد.</string>
+    <string name="openai_key_verified">تم التحقق من مفتاح \u2066OpenAI\u2069 ✓</string>
+    <string name="up_next_episode_label">التالي · \u2066S%1$dE%2$d\u2069 \u2068%3$s\u2069</string>
+
+    <string name="error_network">لا يوجد اتصال. تأكد من الإنترنت وحاول مرة أخرى.</string>
+    <string name="error_debrid_key">تأكد من مفتاح خدمة \u2066debrid\u2069 في الإعدادات.</string>
+    <string name="error_debrid_other_network">مفتاح \u2066debrid\u2069 مستخدم على شبكة أخرى. أوقف التشغيل هناك وحاول مرة أخرى.</string>
+    <string name="error_debrid_rate">وصلت إلى حد طلبات \u2066debrid\u2069. حاول بعد قليل.</string>
+    <string name="error_debrid_timeout">تأخر تجهيز النسخة. أعد المحاولة أو اختر مصدراً آخر.</string>
+    <string name="error_debrid_no_stream">لم نجد نسخة صالحة للتشغيل. اختر مصدراً آخر.</string>
+    <string name="error_debrid_down">خدمة \u2066debrid\u2069 غير متاحة (\u2066HTTP %1$d\u2069).</string>
+    <string name="error_debrid_failed">فشل طلب \u2066debrid\u2069 (\u2066HTTP %1$d\u2069).</string>
+    <string name="error_rd_other_network">مفتاح \u2066Real-Debrid\u2069 يشغّل الآن من شبكة أخرى (بيانات الهاتف أو بيت آخر أو \u2066VPN\u2069). أوقف التشغيل هناك، أو أضف مفتاحاً احتياطياً في الإعدادات. (خطأ 9)</string>
+    <string name="error_rd_reconnect">خدمة \u2066Real-Debrid\u2069 غير متصلة أو انتهى المفتاح. أعد ربطها من الإعدادات.</string>
+    <string name="error_rd_too_many">عدد كبير من التنزيلات النشطة في \u2066Real-Debrid\u2069.</string>
+    <string name="error_openai_key">تأكد من مفتاح \u2066OpenAI\u2069 في الإعدادات.</string>
+    <string name="error_openai_rate">وصلت إلى حد طلبات \u2066OpenAI\u2069. حاول بعد قليل.</string>
+    <string name="error_openai_down">خدمة \u2066OpenAI\u2069 غير متاحة (\u2066HTTP %1$d\u2069).</string>
+    <string name="error_openai_failed">فشل طلب \u2066OpenAI\u2069 (\u2066HTTP %1$d\u2069).</string>
+    <string name="error_trakt_creds">أضف بيانات \u2066Trakt\u2069 (المعرّف والرمز السري) في الإعدادات.</string>
+    <string name="error_trakt_auth">انتهى تسجيل الدخول في \u2066Trakt\u2069. اربطه مرة أخرى.</string>
+    <string name="error_trakt_failed">فشل طلب \u2066Trakt\u2069 (\u2066HTTP %1$d\u2069).</string>
+
+    <string name="status_checking_stream">جارٍ فحص النسخة %1$d من %2$d…</string>
+    <string name="status_checking_services">جارٍ فحص خدمات \u2066debrid\u2069…</string>
+
+    <string name="voice_no_candidates">لا توجد خيارات للاختيار منها.</string>
+    <string name="voice_bad_choice">هذا الخيار غير متاح.</string>
+    <string name="voice_heard_nothing">لم أسمع شيئاً. حاول مرة أخرى.</string>
+    <string name="voice_control_hint">لا أستطيع تنفيذ ذلك بالصوت. جرّب الإيقاف المؤقت أو المتابعة أو الترجيع أو تشغيل الترجمة.</string>
+    <string name="voice_request_failed">تعذّر تنفيذ الطلب الصوتي</string>
+    <string name="voice_not_found">لم أجد \"\u2068%1$s\u2069\". جرّب اسماً آخر.</string>
+    <string name="voice_what_to_play">ما الفيلم أو المسلسل الذي تريد تشغيله؟</string>
+    <string name="voice_which_one">أيّها تقصد؟ قل السنة أو رقماً من 1 إلى %1$d.</string>
+    <string name="voice_scene_needs_movie">شغّل فيلماً أولاً، أو قل اسم الفيلم والمشهد معاً.</string>
+    <string name="voice_recap_which">ملخص أي فيلم أو مسلسل تريد (بدون حرق)؟</string>
+    <string name="voice_recap_failed">تعذّر عمل ملخص لـ \"\u2068%1$s\u2069\" الآن.</string>
+    <string name="voice_ask_needs_movie">شغّل فيلماً أو مسلسلاً أولاً لتسأل عمّا حدث حتى الآن.</string>
+    <string name="voice_answer_failed">تعذّر الإجابة عن ذلك بخصوص \"\u2068%1$s\u2069\" الآن.</string>
+    <string name="voice_replay_needs_video">شغّل فيديو أولاً حتى أرجّع وأعرض ما قالوه.</string>
+    <string name="voice_animated">رسوم متحركة</string>
+    <string name="voice_multiple_matches">وجدنا أكثر من نتيجة لـ \"\u2068%1$s\u2069\": \u2068%2$s\u2069؟</string>
+    <string name="voice_or">" أو "</string>
+</resources>

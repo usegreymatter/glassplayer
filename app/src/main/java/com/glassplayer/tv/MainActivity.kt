@@ -68,6 +68,7 @@ import com.glassplayer.tv.hub.ui.isDedicatedVoiceHardwareKeyCode
 import com.glassplayer.tv.hub.ui.saveFrameRateOverride
 import com.glassplayer.tv.hub.ui.scrobbleLifecycle
 import com.glassplayer.tv.hub.ui.stageNextProgress
+import com.glassplayer.tv.hub.ui.upNextLabel
 import com.glassplayer.tv.hub.ui.shouldHandleVoiceShortcutKey
 import com.glassplayer.tv.hub.voice.ActiveMovieContext
 import com.glassplayer.tv.hub.voice.MediaKind
@@ -566,7 +567,7 @@ class MainActivity : ComponentActivity() {
                                 availableSources = session.availableSources,
                                 activeSourceId = session.activeSourceId,
                                 onSwitchSource = onSwitchSource,
-                                nextEpisodeLabel = session.upNextLabel,
+                                nextEpisodeLabel = session.upNextLabel(this@MainActivity),
                                 onPlayNextEpisode = if (session.nextEpisode != null) ({ onPlayNextEpisode(false) }) else null,
                                 externalSkipSegments = externalSkipSegments,
                                 onlineSubtitles = onlineSubtitles,
@@ -1059,7 +1060,7 @@ class MainActivity : ComponentActivity() {
         }
         val effectivePrefSubLang = preferredShowSubLang?.takeIf { it.isNotBlank() } ?: preferredSubtitleLang
         val latestAiChapters by rememberUpdatedState(aiChapters)
-        val effectiveNextLabel = nextEpisodeLabel ?: hubSession?.upNextLabel
+        val effectiveNextLabel = nextEpisodeLabel ?: hubSession?.upNextLabel(this@MainActivity)
         val effectivePlayNext: (() -> Unit)? = onPlayNextEpisode?.let { playNext ->
             {
                 val posMs = engine.getPositionMs()
@@ -2003,8 +2004,7 @@ internal fun media3VideoSize(state: PlayerUiState, boxW: Float, boxH: Float): Pa
         else -> videoAspect
     }
     val boxAspect = boxW / boxH
-    val fill = state.aspectMode == "Fill"
-    val widthBound = if (fill) target < boxAspect else target > boxAspect
+    val widthBound = if (state.aspectMode == "Fill") target < boxAspect else target > boxAspect
     return if (widthBound) boxW to boxW / target else boxH * target to boxH
 }
 

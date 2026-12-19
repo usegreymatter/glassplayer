@@ -61,17 +61,18 @@ internal fun HubViewModel.testOpenAiKeyImpl() {
     openAiKeyTestJob?.cancel()
     openAiKeyTestJob = scope.launch {
         _isTestingOpenAiKey.value = true
-        _openAiKeyTestStatus.value = str(R.string.home_openai_testing)
+        _openAiKeyTestStatus.value = KeyTestStatus(str(R.string.home_openai_testing))
         val result = withContext(Dispatchers.IO) {
             openAiClient.testApiKey()
         }
         _isTestingOpenAiKey.value = false
-        result.onSuccess { msg ->
-            _openAiKeyTestStatus.value = msg
-            showToast(msg)
+        result.onSuccess {
+            val verified = str(R.string.openai_key_verified)
+            _openAiKeyTestStatus.value = KeyTestStatus(verified, verified = true)
+            showToast(verified)
         }.onFailure { err ->
-            val detail = err.message?.takeIf { it.isNotBlank() } ?: str(R.string.home_openai_verify_failed)
-            _openAiKeyTestStatus.value = detail
+            val detail = errorText(err, R.string.home_openai_verify_failed)
+            _openAiKeyTestStatus.value = KeyTestStatus(detail)
             showToast(detail, durationMs = 4_500L)
         }
     }
@@ -149,7 +150,7 @@ fun HubViewModel.checkForAppUpdate(forceRefresh: Boolean = false) {
             }
         }.onFailure { err ->
             if (forceRefresh) {
-                showToast(err.message ?: str(R.string.home_toast_update_check_failed))
+                showToast(errorText(err, R.string.home_toast_update_check_failed))
             }
         }
     }
@@ -194,7 +195,7 @@ fun HubViewModel.downloadAndInstallUpdate(context: Context) {
                 showToast(str(R.string.home_toast_installer_error, err.message ?: str(R.string.home_allow_unknown_apps)), 5_000L)
             }
         }.onFailure { err ->
-            showToast(err.message ?: str(R.string.home_toast_update_download_failed))
+            showToast(errorText(err, R.string.home_toast_update_download_failed))
         }
     }
 }
@@ -448,7 +449,7 @@ fun HubViewModel.refreshCloudTorrents(silent: Boolean = false) {
         } catch (e: Exception) {
             if (!silent) {
                 _cloudState.update {
-                    it.copy(isLoading = false, errorMessage = e.message ?: str(R.string.home_error_cloud_load))
+                    it.copy(isLoading = false, errorMessage = errorText(e, R.string.home_error_cloud_load))
                 }
             }
         }
@@ -518,7 +519,7 @@ internal fun HubViewModel.loadTorrentDetailsImpl(torrent: RdTorrent) {
             _cloudState.update {
                 it.copy(activeDetailsTorrent = null, activeTorrentDetails = null, isLoadingDetails = false)
             }
-            showToast(err.message ?: str(R.string.home_error_torrent_files))
+            showToast(errorText(err, R.string.home_error_torrent_files))
         }
     }
 }
@@ -637,7 +638,7 @@ internal fun HubViewModel.playTorrentFileImpl(torrent: RdTorrent, file: RdTorren
             }
             throw ce
         } catch (e: Exception) {
-            val msg = e.message ?: str(R.string.home_error_play_file)
+            val msg = errorText(e, R.string.home_error_play_file)
             _cloudState.update { it.copy(resolvingTorrentId = null) }
             showToast(msg)
         }
@@ -689,7 +690,7 @@ internal fun HubViewModel.playRdTorrentImpl(torrent: RdTorrent) {
             }
             throw ce
         } catch (e: Exception) {
-            val msg = e.message ?: str(R.string.home_error_play_cloud)
+            val msg = errorText(e, R.string.home_error_play_cloud)
             _cloudState.update { it.copy(resolvingTorrentId = null, errorMessage = msg) }
             showToast(msg)
         }
@@ -1014,7 +1015,7 @@ internal fun HubViewModel.startRdDeviceAuthImpl() {
             throw ce
         } catch (e: Exception) {
             _settingsState.update {
-                it.copy(isPollingRd = false, rdStatusMessage = e.message ?: str(R.string.home_rd_auth_failed))
+                it.copy(isPollingRd = false, rdStatusMessage = errorText(e, R.string.home_rd_auth_failed))
             }
         }
     }
@@ -1081,7 +1082,7 @@ internal fun HubViewModel.startTraktDeviceAuthImpl() {
             throw ce
         } catch (e: Exception) {
             _settingsState.update {
-                it.copy(isPollingTrakt = false, traktStatusMessage = e.message ?: str(R.string.home_trakt_auth_failed))
+                it.copy(isPollingTrakt = false, traktStatusMessage = errorText(e, R.string.home_trakt_auth_failed))
             }
         }
     }
@@ -1142,7 +1143,7 @@ internal suspend fun HubViewModel.syncTraktNowImpl() {
     } catch (ce: CancellationException) {
         throw ce
     } catch (e: Exception) {
-        showToast(e.message ?: str(R.string.home_trakt_sync_failed))
+        showToast(errorText(e, R.string.home_trakt_sync_failed))
     }
 }
 

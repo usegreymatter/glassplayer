@@ -25,6 +25,9 @@ data class TraktTokenResponse(
     val expiresInSec: Long
 )
 
+/** A Trakt failure. [httpCode] is null when the client credentials are not set. The message is for logs. */
+class TraktException(val httpCode: Int?, message: String) : IOException(message)
+
 /**
  * Standalone Trakt API v2 client for OAuth2 Device Flow, token refresh,
  * playback scrobbling (`start`, `pause`, `stop`), and playback progress sync.
@@ -44,7 +47,7 @@ class TraktClient(
 
     suspend fun requestDeviceCode(creds: HubCredentials): TraktDeviceCode {
         val clientId = creds.traktClientId?.trim()?.takeIf { it.isNotEmpty() }
-            ?: throw IOException("Trakt Client ID is not configured. Add it in TV Setup.")
+            ?: throw TraktException(null, "Trakt Client ID is not configured. Add it in TV Setup.")
         return requestDeviceCode(clientId)
     }
 
@@ -53,9 +56,9 @@ class TraktClient(
         deviceCode: String
     ): TraktTokenResponse? {
         val clientId = creds.traktClientId?.trim()?.takeIf { it.isNotEmpty() }
-            ?: throw IOException("Trakt Client ID is not configured.")
+            ?: throw TraktException(null, "Trakt Client ID is not configured.")
         val clientSecret = creds.traktClientSecret?.trim()?.takeIf { it.isNotEmpty() }
-            ?: throw IOException("Trakt Client Secret is not configured.")
+            ?: throw TraktException(null, "Trakt Client Secret is not configured.")
         return pollDeviceToken(clientId, clientSecret, deviceCode)
     }
 
@@ -117,7 +120,7 @@ class TraktClient(
             if (code == 400) return@withContext null // pending authorization
             val body = resp.body?.string().orEmpty()
             if (!resp.isSuccessful) {
-                throw IOException("Trakt device token HTTP $code: ${body.take(180)}")
+                throw TraktException(code, "Trakt device token HTTP $code: ${body.take(180)}")
             }
             val json = JSONObject(body)
             TraktTokenResponse(
@@ -304,7 +307,7 @@ class TraktClient(
             val code = resp.code
             val body = resp.body?.string().orEmpty()
             if (!resp.isSuccessful) {
-                throw IOException("Trakt HTTP $code: ${body.take(180)}")
+                throw TraktException(code, "Trakt HTTP $code: ${body.take(180)}")
             }
             body
         }

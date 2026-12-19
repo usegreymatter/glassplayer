@@ -572,8 +572,8 @@ private fun SubtitlesSheetContent(
                         Text(
                             text = when {
                                 isTouchscreen -> stringResource(R.string.player_sub_timing_touch)
-                                hasOffset -> stringResource(R.string.player_sub_timing_reset_hint, "◀ -0.25s   |   +0.25s ▶")
-                                else -> "◀ -0.25s   |   +0.25s ▶"
+                                hasOffset -> stringResource(R.string.player_sub_timing_reset_hint, subTimingKeysHint(rememberRtl()))
+                                else -> subTimingKeysHint(rememberRtl())
                             },
                             color = Color.White.copy(alpha = 0.62f),
                             fontSize = 12.sp,

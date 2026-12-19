@@ -18,7 +18,7 @@ fun frameRateHudLine(contentFps: Float, displayHz: Float, decision: FrameRateDec
 }
 
 private fun frameRateHudBase(contentFps: Float, displayHz: Float, decision: FrameRateDecision?, words: FrameRateWords): String {
-    if (decision == null) return formatFrameRateBadge(contentFps, displayHz)
+    if (decision == null) return formatFrameRateBadge(contentFps, displayHz, words.content)
     if (!contentFps.isFinite() || contentFps <= 0f) return ""
     val content = trimmedHz(contentFps)
     if (!displayHz.isFinite() || displayHz <= 0f) return String.format(words.content, content)

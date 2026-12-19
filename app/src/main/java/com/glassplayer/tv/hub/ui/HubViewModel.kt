@@ -54,10 +54,7 @@ data class HubPlaybackSession(
     val preferredShowSubsOff: Boolean = false,
     val resolvedProvider: String? = null,
     val playbackId: Long = 0L // stamped by navigateTo
-) {
-    val upNextLabel: String?
-        get() = nextEpisode?.let { "Up Next · S${it.seasonNumber}E${it.episodeNumber} ${it.title}" }
-}
+)
 
 sealed interface HubRoute {
     data object Home : HubRoute
@@ -492,8 +489,8 @@ class HubViewModel(context: Context) {
     internal val _updateDownloadProgress = MutableStateFlow<Int?>(null)
     val updateDownloadProgress: StateFlow<Int?> = _updateDownloadProgress.asStateFlow()
 
-    internal val _openAiKeyTestStatus = MutableStateFlow<String?>(null)
-    val openAiKeyTestStatus: StateFlow<String?> = _openAiKeyTestStatus.asStateFlow()
+    internal val _openAiKeyTestStatus = MutableStateFlow<KeyTestStatus?>(null)
+    val openAiKeyTestStatus: StateFlow<KeyTestStatus?> = _openAiKeyTestStatus.asStateFlow()
 
     internal val _isTestingOpenAiKey = MutableStateFlow(false)
     val isTestingOpenAiKey: StateFlow<Boolean> = _isTestingOpenAiKey.asStateFlow()
@@ -535,7 +532,8 @@ class HubViewModel(context: Context) {
 
     val voiceController = VoiceSessionController(
         intentClient = openAiClient,
-        delegate = voiceDelegate
+        delegate = voiceDelegate,
+        words = { voiceWords(appContext) }
     )
     val voiceState: StateFlow<VoiceSessionState> = voiceController.state
 
@@ -1296,7 +1294,7 @@ class HubViewModel(context: Context) {
                         errorMessage = if (hasCachedContent) {
                             str(R.string.home_offline_cached)
                         } else {
-                            e.message ?: str(R.string.home_error_catalog)
+                            errorText(e, R.string.home_error_catalog)
                         }
                     )
                 }
@@ -1821,7 +1819,7 @@ class HubViewModel(context: Context) {
                 _searchState.update {
                     it.copy(
                         isSearching = false,
-                        errorMessage = t.message ?: str(R.string.home_error_failed_load, str(vibe.labelRes))
+                        errorMessage = errorText(t, R.string.home_error_failed_load, str(vibe.labelRes))
                     )
                 }
             }
@@ -1848,7 +1846,7 @@ class HubViewModel(context: Context) {
         val region = home.credentials.watchRegion
         navigateTo(
             HubRoute.PosterGrid(
-                title = str(R.string.home_provider_title, provider.displayName, typeLabel),
+                title = str(R.string.home_provider_title, providerName(provider), typeLabel),
                 subtitle = str(R.string.home_region_press_ok, region),
                 items = items,
                 providerFilter = provider,
@@ -2114,7 +2112,7 @@ class HubViewModel(context: Context) {
                 throw ce
             } catch (e: Exception) {
                 _searchState.update {
-                    it.copy(isSearching = false, errorMessage = e.message ?: str(R.string.home_error_search))
+                    it.copy(isSearching = false, errorMessage = errorText(e, R.string.home_error_search))
                 }
             }
         }
@@ -2171,7 +2169,7 @@ class HubViewModel(context: Context) {
                 throw ce
             } catch (e: Exception) {
                 _searchState.update {
-                    it.copy(isSearching = false, errorMessage = e.message ?: str(R.string.home_error_search))
+                    it.copy(isSearching = false, errorMessage = errorText(e, R.string.home_error_search))
                 }
             }
         }
@@ -2200,7 +2198,7 @@ class HubViewModel(context: Context) {
                 throw ce
             } catch (e: Exception) {
                 _searchState.update {
-                    it.copy(isSearching = false, errorMessage = e.message ?: str(R.string.home_error_could_not_load, label))
+                    it.copy(isSearching = false, errorMessage = errorText(e, R.string.home_error_could_not_load, label))
                 }
             }
         }
@@ -2254,7 +2252,7 @@ class HubViewModel(context: Context) {
                 throw ce
             } catch (e: Exception) {
                 _searchState.update {
-                    it.copy(isSearching = false, errorMessage = e.message ?: str(R.string.home_error_could_not_load, genreLabel))
+                    it.copy(isSearching = false, errorMessage = errorText(e, R.string.home_error_could_not_load, genreLabel))
                 }
             }
         }
@@ -2266,7 +2264,7 @@ class HubViewModel(context: Context) {
         val safeType = if (mediaType == "tv") "tv" else "movie"
         searchPaginationSource = SearchPaginationSource.Provider(safeType, provider)
         val typeLabel = str(if (safeType == "tv") R.string.home_nav_tv_shows else R.string.home_nav_movies)
-        val heading = str(if (safeType == "tv") R.string.home_search_heading_tv else R.string.home_search_heading_movies, provider.displayName)
+        val heading = str(if (safeType == "tv") R.string.home_search_heading_tv else R.string.home_search_heading_movies, providerName(provider))
         _activeBrowseHeading.value = heading
         _searchState.update {
             it.copy(
@@ -2298,7 +2296,7 @@ class HubViewModel(context: Context) {
                             kidsMode = isKids
                         )
                     }
-                    _activeBrowseHeading.value = str(R.string.home_trending_add_key, typeLabel, provider.displayName)
+                    _activeBrowseHeading.value = str(R.string.home_trending_add_key, typeLabel, providerName(provider))
                 }
                 _searchState.update {
                     it.copy(
@@ -2313,7 +2311,7 @@ class HubViewModel(context: Context) {
                 throw ce
             } catch (e: Exception) {
                 _searchState.update {
-                    it.copy(isSearching = false, errorMessage = e.message ?: str(R.string.home_error_could_not_load, heading))
+                    it.copy(isSearching = false, errorMessage = errorText(e, R.string.home_error_could_not_load, heading))
                 }
             }
         }
@@ -2525,7 +2523,7 @@ class HubViewModel(context: Context) {
                 throw ce
             } catch (e: Exception) {
                 _detailState.update {
-                    it.copy(isLoadingDetails = false, errorMessage = e.message ?: str(R.string.home_error_details))
+                    it.copy(isLoadingDetails = false, errorMessage = errorText(e, R.string.home_error_details))
                 }
             }
         }

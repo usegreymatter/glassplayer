@@ -32,6 +32,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil3.SingletonImageLoader
@@ -207,12 +208,12 @@ internal fun bottomVignetteAlphaAt(x: Float, y: Float, w: Float, h: Float, bandP
     return 1f - (1f - radial) * (1f - band)
 }
 
-/** Bottom-left radial + 120 dp bottom band. Replaces the flat 250 dp @85% band. Zero at frame centre. */
+/** Bottom-start radial + 120 dp bottom band. Replaces the flat 250 dp @85% band. Zero at frame centre. */
 fun Modifier.pausedBottomVignette(): Modifier = drawBehind {
     drawRect(
         Brush.radialGradient(
             *RadialStops.map { (s, a) -> s to Color.Black.copy(alpha = a) }.toTypedArray(),
-            center = Offset(0f, size.height),
+            center = Offset(size.width * visualFraction(0f, layoutDirection == LayoutDirection.Rtl), size.height),
             radius = size.width * 0.7f
         )
     )

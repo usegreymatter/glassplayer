@@ -75,7 +75,7 @@ internal fun HubSettingsScreen(
     availableUpdate: AppUpdateInfo? = null,
     isCheckingUpdate: Boolean = false,
     updateDownloadProgress: Int? = null,
-    openAiKeyTestStatus: String? = null,
+    openAiKeyTestStatus: KeyTestStatus? = null,
     isTestingOpenAiKey: Boolean = false,
     measuredWifiMbps: Int = 0,
     isTestingWifiSpeed: Boolean = false,
@@ -1054,7 +1054,7 @@ private fun AccountsAddonsPane(
     rdAccountInfo: RdAccountInfo?,
     addonHealth: List<AddonHealthStatus>,
     isCheckingAddons: Boolean,
-    openAiKeyTestStatus: String? = null,
+    openAiKeyTestStatus: KeyTestStatus? = null,
     isTestingOpenAiKey: Boolean = false,
     isCompact: Boolean = false,
     firstFocusRequester: FocusRequester,
@@ -1684,10 +1684,10 @@ private fun AccountsAddonsPane(
                         modifier = Modifier.reach("openai_test")
                     )
                 }
-                if (!openAiKeyTestStatus.isNullOrBlank()) {
+                if (openAiKeyTestStatus != null && openAiKeyTestStatus.message.isNotBlank()) {
                     Text(
-                        text = openAiKeyTestStatus,
-                        color = if (openAiKeyTestStatus.contains("verified", ignoreCase = true)) successColor else palette.textSecondary,
+                        text = openAiKeyTestStatus.message,
+                        color = openAiKeyTestStatus.color(successColor, palette.textSecondary),
                         fontSize = 13.sp
                     )
                 }

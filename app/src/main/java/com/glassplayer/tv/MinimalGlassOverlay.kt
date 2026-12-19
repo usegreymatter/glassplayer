@@ -739,7 +739,7 @@ fun MinimalGlassOverlay(
     val latestHudVisible by rememberUpdatedState(hudVisible)
     val latestActiveSheet by rememberUpdatedState(activeSheet)
     val latestTapSyncCue by rememberUpdatedState(tapSyncCue)
-
+    val rtl = rememberRtl() // direction contract: PlayerRtl.kt
     // Self-contained fallback timer for "What Did They Say?" (-10s + temp 15s subtitles)
     var localTempSubActive by remember { mutableStateOf(false) }
     var localTempSubNonce by remember { mutableIntStateOf(0) }
@@ -1152,7 +1152,7 @@ fun MinimalGlassOverlay(
                 if (stillWatchingShown) {
                     when (keyEvent.key) {
                         Key.DirectionLeft, Key.DirectionRight ->
-                            stillWatchingKeep = StillWatchingSelection.keepFocusedAfterHorizontal(keyEvent.key == Key.DirectionLeft)
+                            stillWatchingKeep = StillWatchingSelection.keepFocusedAfterHorizontal(logicalDpadKey(keyEvent.key, rtl, false) == Key.DirectionLeft)
                         Key.Enter, Key.NumPadEnter, Key.DirectionCenter -> {
                             if (stillWatchingKeep) { upNextTriggered = true; stillWatchingShown = false; effectivePlayNext?.invoke() } else onExit()
                         }
@@ -1192,7 +1192,7 @@ fun MinimalGlassOverlay(
                     return@onPreviewKeyEvent false
                 }
 
-                when (keyEvent.key) {
+                when (logicalDpadKey(keyEvent.key, rtl, horizontalKeysSeek(tapSyncCue != null, activeSheet != ActiveSheet.NONE, hudVisible, upNextCardVisible, focusOnTimeline))) {
                     Key.MediaPlay, Key.MediaPause -> {
                         onSetPaused(keyEvent.key == Key.MediaPause)
                         bumpHud()
@@ -1600,7 +1600,7 @@ fun MinimalGlassOverlay(
                     else -> false
                 }
             }
-            .pointerInput(isTouchscreenDevice, isTouchLocked) {
+            .pointerInput(isTouchscreenDevice, isTouchLocked, rtl) {
                 if (!isTouchscreenDevice) {
                     detectTapGestures(
                         onTap = {
@@ -1830,7 +1830,7 @@ fun MinimalGlassOverlay(
                                         } else {
                                             90.0
                                         }
-                                        val deltaSec = (totalDx / viewW) * spanSec
+                                        val deltaSec = (timelineDx(totalDx, rtl) / viewW) * spanSec
                                         touchScrubTargetSec = if (dur > 0.0) {
                                             (touchScrubStartSec + deltaSec)
                                                 .coerceIn(0.0, (dur - SCRUB_END_GUARD_SEC).coerceAtLeast(0.0))
@@ -2028,7 +2028,7 @@ fun MinimalGlassOverlay(
                     .padding(horizontal = 24.dp, vertical = 10.dp)
             ) {
                 Text(
-                    text = seekToast.orEmpty(),
+                    text = ltrSigned(seekToast.orEmpty()),
                     color = Color.White,
                     fontSize = 18.sp,
                     fontWeight = FontWeight.Medium
@@ -2091,7 +2091,7 @@ fun MinimalGlassOverlay(
                     if (preview != null) {
                         BoxWithConstraints(Modifier.fillMaxWidth()) {
                             val width = minOf(200.dp, maxWidth)
-                            val left = (maxWidth * progress - width / 2).coerceIn(0.dp, maxWidth - width)
+                            val left = (maxWidth * visualFraction(progress, rtl) - width / 2).coerceIn(0.dp, maxWidth - width)
                             val chapter = resolvedChapters.lastOrNull { it.timeSec <= preview }?.title
                             val shape = RoundedCornerShape(12.dp)
                             Column(
@@ -2111,7 +2111,7 @@ fun MinimalGlassOverlay(
                                     )
                                 )
                                 Text(
-                                    text = formatScrubDelta(preview - scrubBaseSec),
+                                    text = ltrSigned(formatScrubDelta(preview - scrubBaseSec)),
                                     color = Color.White.copy(alpha = 0.72f),
                                     style = TextStyle(
                                         fontSize = 12.sp,
@@ -2164,7 +2164,7 @@ fun MinimalGlassOverlay(
                             .height(26.dp),
                         contentAlignment = Alignment.Center
                     ) {
-                        Canvas(modifier = Modifier.fillMaxWidth().height(24.dp)) {
+                        Canvas(modifier = Modifier.fillMaxWidth().height(24.dp).mirrorInRtl()) { // fills from the start edge
                             val cy = size.height / 2f
                             val trackH = if (focusOnTimeline) 6.dp.toPx() else 4.dp.toPx()
                             val dotRadius = if (focusOnTimeline) 8.dp.toPx() else 5.5.dp.toPx()
@@ -2814,8 +2814,8 @@ fun MinimalGlassOverlay(
             exit = fadeOut(tween(180)),
             modifier = Modifier
                 .align(
-                    if (touchIndicatorKind == TouchVerticalIndicator.BRIGHTNESS) Alignment.CenterStart
-                    else Alignment.CenterEnd
+                    if (touchIndicatorKind == TouchVerticalIndicator.BRIGHTNESS) AbsoluteAlignment.CenterLeft
+                    else AbsoluteAlignment.CenterRight // beside the finger: the gesture zones are physical
                 )
                 .padding(horizontal = 36.dp)
         ) {
