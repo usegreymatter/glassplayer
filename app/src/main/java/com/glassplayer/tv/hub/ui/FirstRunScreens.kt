@@ -34,7 +34,7 @@ internal fun firstRunShowing(viewModel: HubViewModel, route: HubRoute, settings:
     val phase by viewModel.firstRun.phase.collectAsState()
     if (phase == FirstRunPhase.HIDDEN || route != HubRoute.Home) return false
     if (phase == FirstRunPhase.CONNECTED) {
-        FirstRunConnectedScreen()
+        FirstRunConnectedScreen(viewModel.firstRun::dismiss)
         LaunchedEffect(Unit) {
             delay(FirstRunFlow.CONNECTED_MS)
             viewModel.firstRun.dismiss()
@@ -90,10 +90,11 @@ internal fun FirstRunScanScreen(lanUrl: String?, failed: Boolean, onSkip: () -> 
 
 /** Shown for a moment after the phone's submit; it holds the focus so no key press lands elsewhere. */
 @Composable
-internal fun FirstRunConnectedScreen() {
+internal fun FirstRunConnectedScreen(onDismiss: () -> Unit) {
     val palette = hubThemePalette(LocalHubThemeMode.current)
     val target = remember { SafeFocusTarget() }
     LaunchedEffect(Unit) { SafeFocus.requestWhenAttached(target) }
+    BackHandler(onBack = onDismiss)
     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
         Text(
             text = stringResource(R.string.onboarding_connected),

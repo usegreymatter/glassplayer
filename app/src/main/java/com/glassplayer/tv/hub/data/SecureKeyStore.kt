@@ -114,7 +114,7 @@ interface CredentialStore {
  */
 class SecureKeyStore(context: Context) : CredentialStore, SetupSessionStore {
     override fun getSetupSession(): String? = getEncrypted("setup_session_v1")
-    override fun setSetupSession(value: String?) = putEncrypted("setup_session_v1", value)
+    override fun setSetupSession(value: String?) { commitEncrypted("setup_session_v1", value) } // durable: a spent link stays spent
 
     private val prefs: SharedPreferences =
         context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
@@ -602,7 +602,7 @@ class SecureKeyStore(context: Context) : CredentialStore, SetupSessionStore {
 
     private fun putEncrypted(key: String, value: String?) = editEncrypted(key, value).apply()
 
-    /** Synchronous write for the plaintext migration: false means it did not reach disk. */
+    /** Synchronous write (plaintext migration, setup session): false means it did not reach disk. */
     private fun commitEncrypted(key: String, value: String?): Boolean = editEncrypted(key, value).commit()
 
     private fun editEncrypted(key: String, value: String?): SharedPreferences.Editor {

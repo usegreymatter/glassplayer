@@ -124,7 +124,7 @@ class ScreenMatrixActivity : ComponentActivity() {
             "qr_modal" -> OrderMagnetQrModal(lanServerUrl = LAN, lanServerError = null, titleHint = LONG_TITLE, onDismiss = { finish() })
             "screensaver" -> AmbientScreensaverOverlay(items = movies, onOpenItem = {}, onDismiss = { finish() })
             "first_run" -> FirstRunScanScreen(lanUrl = LAN, failed = false, onSkip = { finish() })
-            "first_run_connected" -> FirstRunConnectedScreen()
+            "first_run_connected" -> FirstRunConnectedScreen(onDismiss = { finish() })
             else -> Home(UserProfile(id = "adult", name = "Sam"), movies)
         }
     }

@@ -42,6 +42,25 @@ class FirstRunFlowTest {
     }
 
     @Test
+    fun aSubmitWithoutASourceKeepsTheScanScreenWaiting() {
+        val flow = launch()
+        assertFalse(flow.onPhoneSaved(hadSource = false, hasSource = false, route = HubRoute.Home))
+        assertEquals(FirstRunPhase.SCAN, flow.phase.value)
+        assertTrue(flow.onPhoneSaved(hadSource = false, hasSource = true, route = HubRoute.Home))
+        assertEquals(FirstRunPhase.CONNECTED, flow.phase.value)
+    }
+
+    /** Needs a device to run; Back on "Connected" must dismiss the layer, not leave the app. */
+    @Test
+    fun backOnTheConnectedScreenDismissesIt() {
+        val screens = listOf(File("src"), File("app/src")).first { it.isDirectory }
+            .resolve("main/java/com/glassplayer/tv/hub/ui/FirstRunScreens.kt").readText()
+        assertTrue(screens.contains("FirstRunConnectedScreen(viewModel.firstRun::dismiss)"))
+        val connected = screens.substringAfter("fun FirstRunConnectedScreen(")
+        assertTrue(connected.contains("BackHandler(onBack = onDismiss)"))
+    }
+
+    @Test
     fun theFirstSourceAddedFromSettingsAlsoConfirms() {
         val flow = launch().apply { dismiss() }
         assertTrue(flow.onPhoneSaved(hadSource = false, hasSource = true, route = HubRoute.Settings))

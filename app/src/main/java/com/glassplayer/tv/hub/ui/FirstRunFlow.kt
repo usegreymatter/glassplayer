@@ -35,11 +35,12 @@ internal class FirstRunController(seen: Boolean, markSeen: () -> Unit, hasSource
     /**
      * A phone submit succeeded. True when the TV should show "Connected" and go Home: the scan screen was
      * waiting for it, or this submit gave a TV without any source its first one from Home or Settings.
-     * Playback is never interrupted.
+     * Playback is never interrupted. A submit that leaves the TV without a source keeps the scan screen up.
      */
     fun onPhoneSaved(hadSource: Boolean, hasSource: Boolean, route: HubRoute): Boolean {
         val current = _phase.value
         if (current == FirstRunPhase.CONNECTED) return false
+        if (current == FirstRunPhase.SCAN && !hasSource) return false
         val finishesSetup = current == FirstRunPhase.SCAN ||
             (!hadSource && hasSource && (route == HubRoute.Home || route == HubRoute.Settings))
         val connected = finishesSetup && route !is HubRoute.Player

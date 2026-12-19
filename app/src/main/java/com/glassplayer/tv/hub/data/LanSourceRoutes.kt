@@ -33,14 +33,21 @@ internal fun LanConfigServer.formHtml(
     linkSpent = linkSpent
 )
 
-/** POST /build-sources: builds from the cached, verified config under the settings lock, returns the page. */
-internal fun LanConfigServer.buildSourcesHtml(): String {
+/**
+ * POST /build-sources: builds from the cached, verified config under the settings lock, returns the page.
+ * A setup submit like /save: the link is re-checked inside the lock (null = already spent, nothing written)
+ * and a build that changed something spends it.
+ */
+internal fun LanConfigServer.buildSourcesHtml(presented: String?): String? {
     var snap: LanConfigServer.FormSnapshot? = null
+    var linkSpent = false
     val outcome = synchronized(saveLock) {
+        if (!linkStillValid(presented)) return null
         val o = AutoSourceLinks.ensure(keyStore, sourceConfigProvider?.invoke()) // bumps the revision itself
+        if (AutoSourceLinks.changed(o)) linkSpent = spendSetupLink()
         snap = snapshotForForm()
         o
     }
     if (AutoSourceLinks.changed(outcome)) runCatching { onConfigSaved?.invoke(snap!!.creds) }
-    return formHtml(snap!!, buildOutcome = outcome)
+    return formHtml(snap!!, buildOutcome = outcome, linkSpent = linkSpent)
 }

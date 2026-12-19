@@ -124,6 +124,15 @@ class SetupSessionPersistenceTest {
         assertNotEquals(old, session(store).token)
     }
 
+    /** An apply() can be lost with the process, which would bring a spent token back. Needs a device to run. */
+    @Test
+    fun theSecureStoreWritesTheSessionSynchronously() {
+        val source = listOf("src/main/java", "app/src/main/java")
+            .map { java.io.File("$it/com/glassplayer/tv/hub/data/SecureKeyStore.kt") }.first { it.isFile }.readText()
+        val writer = source.lineSequence().first { it.contains("override fun setSetupSession(") }
+        assertTrue(writer, writer.contains("commitEncrypted("))
+    }
+
     @Test
     fun corruptOrForeignSlot_isIgnored_andReplaced() {
         val store = FakeStore().apply { slot = "garbage" }

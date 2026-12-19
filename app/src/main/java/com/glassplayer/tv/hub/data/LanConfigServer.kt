@@ -339,10 +339,18 @@ class LanConfigServer(
                         // One tap: build film sources from the cached, verified config. CSRF/Host/session
                         // checks above already ran. Never renders or logs a URL; user links are never touched.
                         readBody(input, headers, deadlineNs)
-                        writeResponse(
-                            output, 200, "OK", "text/html; charset=utf-8", buildSourcesHtml(),
-                            setCookie = sessionCookieHeader
-                        )
+                        val page = buildSourcesHtml(presented)
+                        if (page == null) {
+                            writeResponse(
+                                output, 403, "Forbidden", "text/html; charset=utf-8",
+                                LanConfigHtmlPages.renderSaveRejectedHtml(SPENT_LINK_MESSAGE)
+                            )
+                        } else {
+                            writeResponse(
+                                output, 200, "OK", "text/html; charset=utf-8", page,
+                                setCookie = sessionCookieHeader
+                            )
+                        }
                     }
                     method == "GET" && path == "/order" -> {
                         val queryParams = parseFormUrlEncoded(queryString)
@@ -1042,10 +1050,10 @@ class LanConfigServer(
 
     private fun tokensMatch(candidate: String?): Boolean = session.matches(candidate)
 
-    private fun linkStillValid(presented: String?): Boolean = !requireSessionToken || tokensMatch(presented)
+    internal fun linkStillValid(presented: String?): Boolean = !requireSessionToken || tokensMatch(presented)
 
     /** Call under [saveLock] after a successful setup submit; true when the link is now dead. */
-    private fun spendSetupLink(): Boolean {
+    internal fun spendSetupLink(): Boolean {
         if (requireSessionToken) session.consume()
         return requireSessionToken
     }
