@@ -32,9 +32,7 @@ internal data class PlayerHudStrings(
     val labelSettings: String,
     val cdSubtitlesTemplate: String,
     val cdSoundTemplate: String,
-    val labelMono: String,
-    val labelStereo: String,
-    val labelSubtitlesOn: String,
+    val trackWords: TrackWords,
     val resources: Resources,
     val pauseWords: PauseWords,
     /** Letter spacing for small capital headings; 0 under RTL because tracking breaks Arabic letter joining. */
@@ -54,11 +52,11 @@ internal data class PlayerHudStrings(
         return text(if (segment.kind == SkipSegmentKind.RECAP) R.string.player_recap else R.string.player_intro)
     }
 
-    /** Sound pill text for the selected audio track (language, else channel layout, else plain "Sound"). */
-    fun soundChoice(track: MediaTrack?): String = hudAudioChoice(track, labelSound, labelMono, labelStereo)
+    /** Sound pill text: the selected audio track's menu label, else plain "Sound". */
+    fun soundChoice(tracks: List<MediaTrack>): String = hudTrackChoice(tracks, labelSound, trackWords, locale)
 
-    /** Subtitles pill text for the selected subtitle track (language, else "On", else "Off"). */
-    fun subtitleChoice(track: MediaTrack?): String = hudSubtitleChoice(track, labelSubtitlesOff, labelSubtitlesOn)
+    /** Subtitles pill text: the selected subtitle track's menu label, else "Off". */
+    fun subtitleChoice(tracks: List<MediaTrack>): String = hudTrackChoice(tracks, labelSubtitlesOff, trackWords, locale)
 }
 
 /** Remembered per [LocalConfiguration] so a locale change re-resolves it and nothing else does. */
@@ -81,9 +79,7 @@ internal fun rememberPlayerHudStrings(): PlayerHudStrings {
             labelSettings = resources.getString(R.string.settings_title),
             cdSubtitlesTemplate = resources.getString(R.string.hud_cd_subtitles),
             cdSoundTemplate = resources.getString(R.string.hud_cd_sound),
-            labelMono = resources.getString(R.string.hud_sound_mono),
-            labelStereo = resources.getString(R.string.hud_sound_stereo),
-            labelSubtitlesOn = resources.getString(R.string.settings_value_on),
+            trackWords = context.trackWords(),
             resources = resources,
             pauseWords = context.pauseWords(),
             headingSpacingSp = if (configuration.layoutDirection == View.LAYOUT_DIRECTION_RTL) 0f else 1.4f

@@ -17,6 +17,8 @@ internal data class PlayerSettingValueLabels(
     val offShowButton: String,
     val offPassthroughOn: String,
     val speedTemplate: String,
+    /** UI language, for full language names in the Language Filter value. */
+    val locale: java.util.Locale = java.util.Locale.US,
     /** Translates a stored value token ("Small", "Fit", "Auto"); identity in JVM tests. */
     val value: (String) -> String = { it }
 )
@@ -36,6 +38,7 @@ internal fun rememberPlayerSettingValueLabels(): PlayerSettingValueLabels {
             offShowButton = resources.getString(R.string.sheet_value_off_show_button),
             offPassthroughOn = resources.getString(R.string.sheet_value_off_passthrough_on),
             speedTemplate = resources.getString(R.string.sheet_value_speed),
+            locale = configuration.locales[0],
             value = resources::playerValueText
         )
     }

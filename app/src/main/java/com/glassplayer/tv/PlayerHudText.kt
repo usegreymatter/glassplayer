@@ -116,33 +116,16 @@ internal fun hudQualityFacts(
     return listOf(resolution, hdrBadge.trim(), audio).filter { it.isNotBlank() }.joinToString(" · ")
 }
 
-/** Channel layout from the track's channel count: "Mono", "Stereo", "5.1", "7.1"; blank when unknown or unusual. */
-private fun channelLabel(channels: Int, mono: String, stereo: String): String =
-    when (channels) { 1 -> mono; 2 -> stereo; 6 -> "5.1"; 8 -> "7.1"; else -> "" }
-
-private fun trackName(track: MediaTrack, inLocale: Locale): String =
-    languageDisplayName(track.lang, inLocale)
-        .ifBlank { track.title.trim().takeIf { it.isNotEmpty() && !looksLikeHostOrQuery(it) }.orEmpty() }
-
 /**
- * Current-choice text for the Sound pill: language name ("English", plus "5.1"/"7.1" when surround), else the channel
- * layout ("Stereo", "Mono", "5.1", "7.1"), and [fallback] only when nothing at all is known about the track.
+ * Current-choice text for the Sound and Subtitles pills: exactly the selected track's menu label
+ * ([trackLabels]), or [fallback] when nothing is selected.
  */
-internal fun hudAudioChoice(
-    track: MediaTrack?,
+internal fun hudTrackChoice(
+    tracks: List<MediaTrack>,
     fallback: String,
-    mono: String,
-    stereo: String,
+    words: TrackWords = TrackWords(),
     inLocale: Locale = Locale.getDefault()
 ): String {
-    if (track == null) return fallback
-    val name = trackName(track, inLocale)
-    val layout = channelLabel(track.channels, mono, stereo)
-    if (name.isBlank()) return layout.ifBlank { fallback }
-    val surround = layout.takeIf { track.channels > 2 }.orEmpty()
-    return listOf(name, surround).filter { it.isNotBlank() }.joinToString(" ")
+    val selected = tracks.firstOrNull { it.selected } ?: return fallback
+    return trackLabels(tracks, inLocale, words)[selected.id] ?: fallback
 }
-
-/** Current-choice text for the Subtitles pill: language name, [on] for an active but unnamed track, [off] when none is selected. */
-internal fun hudSubtitleChoice(track: MediaTrack?, off: String, on: String, inLocale: Locale = Locale.getDefault()): String =
-    if (track == null) off else trackName(track, inLocale).ifBlank { on }

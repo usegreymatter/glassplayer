@@ -10,7 +10,7 @@ import com.glassplayer.tv.hub.data.HubCredentials
 import com.glassplayer.tv.hub.data.ScraperStream
 import com.glassplayer.tv.hub.data.StreamRanker
 import com.glassplayer.tv.MediaTrack
-import com.glassplayer.tv.formatFriendlyAudioTrack
+import com.glassplayer.tv.trackLabels
 import com.glassplayer.tv.formatPlainAudioSync
 import com.glassplayer.tv.hub.ui.HubHomeLayout
 import com.glassplayer.tv.hub.ui.HubThemeMode
@@ -300,20 +300,18 @@ class UniversalDeviceStressTest {
     }
 
     @Test
-    fun formatFriendlyAudioTrack_translatesTechnicalCodecsToPlainEnglish() {
-        val atmos = formatFriendlyAudioTrack(MediaTrack(id = 1, type = "audio", lang = "eng", title = "TrueHD Atmos", codec = "truehd", channels = 8, selected = true))
-        assertEquals("English · Cinema Surround (Dolby Atmos)", atmos.first)
-        assertTrue(atmos.second.contains("Best Quality"))
-
-        val surround = formatFriendlyAudioTrack(MediaTrack(id = 2, type = "audio", lang = "en", title = "", codec = "eac3", channels = 6, selected = false))
-        assertEquals("English · Home Theater Surround (5.1)", surround.first)
-
-        val stereo = formatFriendlyAudioTrack(MediaTrack(id = 3, type = "audio", lang = "ara", title = "", codec = "aac", channels = 2, selected = false))
-        assertEquals("Arabic · Clear Stereo (2.0)", stereo.first)
-
-        // 2-channel Dolby/EAC3 must display as Clear Stereo (2.0), never Home Theater Surround
-        val dolbyStereo = formatFriendlyAudioTrack(MediaTrack(id = 4, type = "audio", lang = "en", title = "", codec = "eac3", channels = 2, selected = false))
-        assertEquals("English · Clear Stereo (2.0)", dolbyStereo.first)
+    fun trackLabels_neverShowCodecsOrFileTitles() {
+        val labels = trackLabels(
+            listOf(
+                MediaTrack(id = 1, type = "audio", lang = "eng", title = "TrueHD Atmos", codec = "truehd", channels = 8, selected = true),
+                MediaTrack(id = 2, type = "audio", lang = "en", title = "", codec = "eac3", channels = 6, selected = false),
+                MediaTrack(id = 3, type = "audio", lang = "ara", title = "", codec = "aac", channels = 2, selected = false)
+            ),
+            java.util.Locale.US
+        )
+        assertEquals("English · 7.1", labels[1])
+        assertEquals("English · 5.1", labels[2])
+        assertEquals("Arabic", labels[3])
     }
 
     @Test

@@ -158,6 +158,7 @@ Covers every `<string>` / `<plurals>` in `values/*.xml` with its Arabic from `va
 | detail_start_over | Start over | من البداية |
 | detail_title_episode | %1$s · S%2$dE%3$d | ⟦FSI⟧%1$s⟦PDI⟧ · م%2$d ح%3$d |
 | detail_trailer | Trailer | الإعلان |
+| detail_trailer_no_player | To watch trailers, install YouTube or SmartTube. | لمشاهدة الإعلانات، ثبّت ⟦LRI⟧YouTube⟦PDI⟧ أو ⟦LRI⟧SmartTube⟦PDI⟧. |
 | detail_versions | Versions | النسخ |
 | detail_versions_count | Versions (%1$d) | النسخ (%1$d) |
 | detail_watch_4k | Watch for 4K | نبّهني عند توفر ⟦LRI⟧4K⟦PDI⟧ |
@@ -769,10 +770,13 @@ Covers every `<string>` / `<plurals>` in `values/*.xml` with its Arabic from `va
 | player_toast_switched_to | Switched to %1$s | تم التبديل إلى %1$s |
 | player_toast_video_recovering | Video output recovering — switch engine in Settings if screen stays black | جارٍ استعادة الصورة — إذا بقيت الشاشة سوداء بدّل وضع الفيديو من الإعدادات |
 | player_track_auto | Auto · %1$s | تلقائي · ⟦LRI⟧%1$s⟦PDI⟧ |
+| player_track_commentary | Commentary | تعليق |
 | player_track_external_audio | External Audio | صوت خارجي |
 | player_track_external_number | External %1$d | خارجي %1$d |
+| player_track_forced | Forced | إجبارية |
 | player_track_number | Track %1$d | المسار %1$d |
 | player_track_online_number | Online %1$d | من الإنترنت %1$d |
+| player_track_sdh | SDH | لضعاف السمع |
 | player_translating | Translating subtitles to %1$s... | جارٍ ترجمة النص إلى %1$s… |
 | player_unlock | Unlock | فتح القفل |
 | player_unlock_controls | Unlock controls | فتح قفل التحكم |

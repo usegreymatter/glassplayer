@@ -108,7 +108,7 @@ internal fun playerSettingValue(
     PlayerSetting.NIGHT_MODE -> "" to state.nightMode
     PlayerSetting.SLEEP_TIMER -> "" to (sleepTimerMode != SleepTimerMode.OFF)
     PlayerSetting.ENGINE -> labels.value(engineLabel(state.engineName)) to false
-    PlayerSetting.LANGUAGE_FILTER -> labels.value(formatLanguageFilter(state.preferredLanguages)) to false
+    PlayerSetting.LANGUAGE_FILTER -> labels.value(formatLanguageFilter(state.preferredLanguages, labels.locale)) to false
     PlayerSetting.SUB_SIZE -> labels.value(state.subSize) to false
     PlayerSetting.SUB_BRIGHTNESS -> labels.value(state.subBrightness) to false
     PlayerSetting.SUB_DELAY -> String.format(java.util.Locale.US, SUB_DELAY_FORMAT, state.subDelaySec) to false

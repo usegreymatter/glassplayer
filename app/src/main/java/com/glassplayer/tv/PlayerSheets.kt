@@ -472,6 +472,9 @@ private fun SubtitlesSheetContent(
     onCloseSheet: (() -> Unit)? = null
 ) {
     val context = LocalContext.current
+    val locale = uiLocale()
+    val words = remember(context, locale) { context.trackWords() }
+    val labels = remember(state.subtitleTracks, words) { trackLabels(state.subtitleTracks, locale, words) }
     Column {
         GlassSheetHeader(
             title = stringResource(R.string.player_subtitles),
@@ -499,13 +502,13 @@ private fun SubtitlesSheetContent(
                 items = state.subtitleTracks,
                 key = { idx, track -> "sub-${track.id}-$idx" }
             ) { idx, track ->
+                val label = labels[track.id].orEmpty()
                 GlassSheetRow(
-                    title = track.title.ifBlank { track.lang.uppercase().ifBlank { stringResource(R.string.player_track_number, track.id) } },
-                    subtitle = listOf(track.lang.uppercase(), track.codec.uppercase()).filter { it.isNotBlank() }.joinToString(" · "),
+                    title = label,
+                    subtitle = "",
                     badges = buildList {
-                        if (track.forced) add(stringResource(R.string.player_badge_forced))
-                        if (track.sdh) add("SDH")
-                        if (track.external) add(stringResource(R.string.player_badge_external))
+                        if (track.forced && words.forced !in label) add(words.forced)
+                        if (track.sdh && words.sdh !in label) add(words.sdh)
                     },
                     selected = track.selected,
                     focused = sheetFocusIndex == idx + 1,
@@ -774,7 +777,9 @@ private fun OnlineSubtitlesSheetContent(
     val activeLangCode = ONLINE_SUB_LANG_OPTIONS[
         onlineSubLangIndex.coerceIn(0, ONLINE_SUB_LANG_OPTIONS.lastIndex)
     ].first
-    val activeLangLabel = onlineSubLanguageText(activeLangCode, uiLocale(), stringResource(R.string.player_language_all_short))
+    val locale = uiLocale()
+    val sdhBadge = stringResource(R.string.player_track_sdh)
+    val activeLangLabel = onlineSubLanguageText(activeLangCode, locale, stringResource(R.string.player_language_all_short))
     Column {
         GlassSheetHeader(
             title = stringResource(R.string.player_online_subs),
@@ -791,7 +796,6 @@ private fun OnlineSubtitlesSheetContent(
                     } else {
                         pluralStringResource(R.plurals.player_online_results, onlineSubtitles.size, onlineSubtitles.size)
                     },
-                    badges = listOf(activeLangCode.uppercase()),
                     selected = false,
                     focused = sheetFocusIndex == 0,
                     onClick = {
@@ -838,10 +842,10 @@ private fun OnlineSubtitlesSheetContent(
                     ) { idx, opt ->
                         GlassSheetRow(
                             title = opt.label,
-                            subtitle = listOf(opt.language.uppercase(), opt.source)
+                            subtitle = listOf(languageDisplayName(opt.language, locale), opt.source)
                                 .filter { it.isNotBlank() }
                                 .joinToString(" · "),
-                            badges = if (opt.isHearingImpaired) listOf("HI") else emptyList(),
+                            badges = if (opt.isHearingImpaired) listOf(sdhBadge) else emptyList(),
                             selected = false,
                             focused = sheetFocusIndex == idx + 1,
                             onClick = {
@@ -890,6 +894,7 @@ private fun AudioSyncSheetContent(
     val routeContext = LocalContext.current
     val words = remember(routeContext) { routeContext.audioWords() }
     val locale = uiLocale()
+    val labels = remember(state.audioTracks, locale) { trackLabels(state.audioTracks, locale, routeContext.trackWords()) }
     Column {
         GlassSheetHeader(
             title = stringResource(R.string.player_audio_sync_title),
@@ -923,29 +928,6 @@ private fun AudioSyncSheetContent(
                     overflow = TextOverflow.Ellipsis
                 )
             }
-        }
-        val routeTrack = state.audioTracks.firstOrNull { it.selected }
-        val routeLine = remember(routeTrack, audioOutputBadge) {
-            routeTrack?.let {
-                AudioRouteLine.format(
-                    codec = it.codec,
-                    channels = it.channels,
-                    title = it.title,
-                    outputClass = AudioRouteLine.currentClass(routeContext),
-                    passthrough = resolvePassthroughFormats(routeContext, PlayerPrefs(routeContext)),
-                    sinkMaxChannels = AudioRouteLine.currentSinkMaxChannels(routeContext), words = words
-                )
-            }
-        }
-        if (routeLine != null) {
-            Spacer(modifier = Modifier.height(6.dp))
-            Text(
-                text = routeLine,
-                color = Color.White.copy(alpha = 0.7f),
-                fontSize = 11.sp,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
         }
         Spacer(modifier = Modifier.height(12.dp))
         val currentDelayMs = Math.round(state.audioDelaySec * 1000.0).toInt()
@@ -1018,10 +1000,9 @@ private fun AudioSyncSheetContent(
                         }
                     }
                     is AudioSheetRow.Track -> {
-                        val (friendlyTitle, friendlySubtitle) = formatFriendlyAudioTrack(row.track, words, locale)
                         GlassSheetRow(
-                            title = friendlyTitle,
-                            subtitle = friendlySubtitle,
+                            title = labels[row.track.id].orEmpty(),
+                            subtitle = "",
                             selected = row.track.selected,
                             focused = rowFocused,
                             onClick = {
@@ -1496,7 +1477,7 @@ private fun LanguageFilterSheetContent(
             ) { idx, option ->
                 GlassSheetRow(
                     title = languageDisplayName(option.code, uiLocale()).ifBlank { option.label },
-                    subtitle = option.code.uppercase(),
+                    subtitle = "",
                     selected = option.code in state.preferredLanguages,
                     focused = sheetFocusIndex == idx + 1,
                     onClick = {
@@ -1692,42 +1673,6 @@ internal fun formatSubDelay(delaySec: Double): String {
         abs(rounded * 10.0 - Math.round(rounded * 10.0)) < 0.01 -> String.format(Locale.US, "%+.1fs", rounded)
         else -> String.format(Locale.US, "%+.2fs", rounded)
     }
-}
-
-internal fun formatFriendlyAudioTrack(track: MediaTrack, words: AudioWords = AudioWords(), locale: Locale = Locale.US): Pair<String, String> {
-    val langCode = track.lang.trim().lowercase(Locale.US)
-    val langName = languageDisplayName(track.lang, locale)
-        .ifBlank { track.lang.uppercase(Locale.US).ifBlank { words.originalAudio } }
-    val chLabel = when (track.channels) {
-        8 -> "7.1"
-        6 -> "5.1"
-        2 -> "2.0"
-        1 -> words.monoLayout
-        else -> ""
-    }
-    val rawCodec = track.codec.trim().lowercase(Locale.US)
-    val rawTitle = track.title.trim().lowercase(Locale.US)
-    val isAtmos = rawTitle.contains("atmos") || rawCodec.contains("atmos") || rawCodec.contains("joc")
-    val qualityLabel = when {
-        isAtmos && (track.channels == 0 || track.channels >= 6) -> words.atmosSurround
-        track.channels == 2 -> words.clearStereo
-        track.channels == 1 -> words.clearMono
-        rawCodec.contains("truehd") || rawCodec.contains("mlp") -> words.losslessTrueHd
-        rawCodec.contains("dts-hd") || rawCodec.contains("dtshd") || rawCodec.contains("dts:x") -> words.losslessDtsHd
-        rawCodec.contains("flac") || rawCodec.contains("pcm") -> words.lossless
-        track.channels >= 6 || rawCodec.contains("eac3") || rawCodec.contains("ec-3") || rawCodec.contains("ac3") || rawCodec.contains("ac-3") || rawCodec.contains("dts") ->
-            if (chLabel.isNotBlank()) String.format(words.homeSurroundLayout, chLabel) else words.homeSurround
-        else -> words.standardAudio
-    }
-    val isBest = isAtmos || rawCodec.contains("truehd") || rawCodec.contains("dts-hd") || rawCodec.contains("dtshd")
-    val displayTitle = "$langName · $qualityLabel"
-    val techParts = listOfNotNull(
-        if (isBest) words.bestQuality else null,
-        track.title.takeIf { it.isNotBlank() && !it.equals(langName, ignoreCase = true) && !it.equals(langCode, ignoreCase = true) },
-        track.codec.uppercase(Locale.US).takeIf { it.isNotBlank() },
-        chLabel.takeIf { it.isNotBlank() }
-    )
-    return displayTitle to techParts.joinToString(" · ")
 }
 
 internal fun formatPlainAudioSync(delaySec: Double, words: AudioWords = AudioWords()): String {

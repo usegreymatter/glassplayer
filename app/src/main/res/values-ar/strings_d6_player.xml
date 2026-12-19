@@ -65,6 +65,9 @@
     <string name="player_subtitles_helper">اختر اللغة أو اضبط التوقيت أو ابحث عبر الإنترنت</string>
     <string name="player_subtitles_disable">إيقاف الترجمة</string>
     <string name="player_track_number">المسار %1$d</string>
+    <string name="player_track_sdh">لضعاف السمع</string>
+    <string name="player_track_forced">إجبارية</string>
+    <string name="player_track_commentary">تعليق</string>
     <string name="player_badge_forced">إجبارية</string>
     <string name="player_badge_external">خارجي</string>
     <string name="player_sub_search">البحث عن ترجمة عبر الإنترنت…</string>

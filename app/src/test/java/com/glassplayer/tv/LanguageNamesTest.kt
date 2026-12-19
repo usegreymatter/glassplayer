@@ -2,7 +2,6 @@ package com.glassplayer.tv
 
 import java.util.Locale
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /** One language mapping feeds LANGUAGE_OPTIONS, the HUD pills, the sound-track list and the Settings row. */
@@ -29,12 +28,14 @@ class LanguageNamesTest {
         assertEquals("", languageDisplayName(null, Locale.US))
     }
 
-    @Test fun friendlyAudioTrack_usesTheSameNames_evenForLanguagesOutsideTheFilterList() {
-        fun title(lang: String) = formatFriendlyAudioTrack(
-            MediaTrack(id = 1, type = "audio", lang = lang, title = "", codec = "aac", channels = 2, selected = false)
-        ).first
-        assertTrue(title("pol"), title("pol").startsWith("Polish"))
-        assertTrue(title("fre"), title("fre").startsWith("French"))
-        assertTrue(title(""), title("").startsWith("Original Audio"))
+    @Test fun trackLabel_usesTheSameNames_evenForLanguagesOutsideTheFilterList() {
+        fun title(lang: String) = trackLabels(
+            listOf(MediaTrack(id = 1, type = "audio", lang = lang, title = "", codec = "aac", channels = 2, selected = false)),
+            Locale.US
+        ).getValue(1)
+        assertEquals("Polish", title("pol"))
+        assertEquals("French", title("fre"))
+        assertEquals("Tamil", title("tam"))
+        assertEquals("Track 1", title(""))
     }
 }

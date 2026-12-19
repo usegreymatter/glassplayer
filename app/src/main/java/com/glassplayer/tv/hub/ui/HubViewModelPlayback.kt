@@ -831,15 +831,15 @@ internal fun HubViewModel.autoRescueMissingSubtitlesImpl(
         if (file != null && file.exists()) {
             activePlayerSrtPath = file.absolutePath
             FlightRecorder.subtitle("auto_rescue_ok", "lang=$cleanLang bytes=${file.length()} title=${title.take(36)}")
-            onLoaded(Uri.fromFile(file).toString(), str(R.string.player_track_auto, preferredLang.uppercase()), preferredLang)
-            showToast(str(R.string.player_toast_subs_auto_loaded, preferredLang.uppercase()))
+            onLoaded(Uri.fromFile(file).toString(), str(R.string.player_track_auto, spokenOrCode(preferredLang)), preferredLang)
+            showToast(str(R.string.player_toast_subs_auto_loaded, spokenOrCode(preferredLang)))
         } else {
             FlightRecorder.subtitle("auto_rescue_miss", "lang=$cleanLang title=${title.take(36)}", FlightRecorder.Level.WARN)
         }
     }
 }
 
-
+private fun spokenOrCode(code: String): String = com.glassplayer.tv.languageDisplayName(code).ifBlank { code.uppercase() }
 private fun HubViewModel.fetchExternalSkipSegmentsAsync(imdbId: String?, season: Int?, episode: Int?) {
     introDbJob?.cancel()
     _externalSkipSegments.value = emptyList()
@@ -889,7 +889,7 @@ fun HubViewModel.searchOnlineSubtitlesForActiveSession(languageOverride: String?
             _onlineSubtitles.value = candidates.map { c ->
                 OnlineSubtitleOption(
                     id = c.id,
-                    label = c.releaseName.ifBlank { "${c.language.uppercase()} (${c.source})" },
+                    label = c.releaseName.ifBlank { "${spokenOrCode(c.language)} (${c.source})" },
                     language = c.language.ifBlank { if (isAllLanguages) "" else displayLang },
                     source = c.source,
                     isHearingImpaired = c.isHearingImpaired
@@ -899,7 +899,7 @@ fun HubViewModel.searchOnlineSubtitlesForActiveSession(languageOverride: String?
                 val toastMsg = if (isAllLanguages) {
                     str(R.string.home_toast_no_online_subs)
                 } else {
-                    str(R.string.player_no_online_subs, displayLang.uppercase())
+                    str(R.string.player_no_online_subs, spokenOrCode(displayLang))
                 }
                 showToast(toastMsg)
             }
@@ -924,7 +924,7 @@ internal fun HubViewModel.downloadOnlineSubtitleImpl(
     }
     val session = (_currentRoute.value as? HubRoute.Player)?.session
     scope.launch {
-        showToast(str(R.string.home_toast_sub_downloading, option.language.uppercase()))
+        showToast(str(R.string.home_toast_sub_downloading, spokenOrCode(option.language)))
         val file = withContext(Dispatchers.IO) {
             val baseKey = session?.meta?.imdbId?.takeIf { it.isNotBlank() }
                 ?: session?.meta?.tmdbId?.toString()
@@ -939,7 +939,7 @@ internal fun HubViewModel.downloadOnlineSubtitleImpl(
         if (file != null && file.exists()) {
             activePlayerSrtPath = file.absolutePath
             onLoaded(Uri.fromFile(file).toString(), option.label, option.language)
-            showToast(str(R.string.home_toast_sub_loaded, option.language.uppercase()))
+            showToast(str(R.string.home_toast_sub_loaded, spokenOrCode(option.language)))
         } else {
             showToast(str(R.string.home_toast_sub_download_failed))
         }

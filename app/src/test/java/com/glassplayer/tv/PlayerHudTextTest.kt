@@ -78,19 +78,16 @@ class PlayerHudTextTest {
 
     @Test
     fun trackChoices_showCurrentChoice() {
-        val track = MediaTrack(id = 1, type = "audio", title = "", lang = "eng", codec = "eac3", channels = 6)
-        assertEquals("English 5.1", hudAudioChoice(track, "Sound", "Mono", "Stereo", Locale.US))
-        assertEquals("Sound", hudAudioChoice(null, "Sound", "Mono", "Stereo", Locale.US))
-        val aac = MediaTrack(id = 2, type = "audio", title = "", lang = "", codec = "aac", channels = 2)
-        assertEquals("Stereo", hudAudioChoice(aac, "Sound", "Mono", "Stereo", Locale.US))
-        assertEquals("Mono", hudAudioChoice(aac.copy(channels = 1), "Sound", "Mono", "Stereo", Locale.US))
-        assertEquals("5.1", hudAudioChoice(aac.copy(channels = 6, lang = "und"), "Sound", "Mono", "Stereo", Locale.US))
-        assertEquals("7.1", hudAudioChoice(aac.copy(channels = 8), "Sound", "Mono", "Stereo", Locale.US))
-        assertEquals("Sound", hudAudioChoice(aac.copy(channels = 0), "Sound", "Mono", "Stereo", Locale.US))
-        assertEquals("English", hudAudioChoice(aac.copy(lang = "en"), "Sound", "Mono", "Stereo", Locale.US))
-        assertEquals("English", hudSubtitleChoice(track.copy(type = "sub", channels = 0), "Off", "On", Locale.US))
-        assertEquals("Off", hudSubtitleChoice(null, "Off", "On", Locale.US))
-        assertEquals("On", hudSubtitleChoice(track.copy(type = "sub", lang = "und", title = ""), "Off", "On", Locale.US))
+        val track = MediaTrack(id = 1, type = "audio", title = "", lang = "eng", codec = "eac3", channels = 6, selected = true)
+        fun choice(vararg tracks: MediaTrack, fallback: String = "Sound") =
+            hudTrackChoice(tracks.toList(), fallback, inLocale = Locale.US)
+        assertEquals("English", choice(track))
+        assertEquals("Sound", choice())
+        assertEquals("Off", choice(track.copy(selected = false), fallback = "Off"))
+        assertEquals("Track 1", choice(track.copy(lang = "und")))
+        // The pill carries the same differentiator the menu row does.
+        val stereo = track.copy(id = 2, channels = 2, selected = false)
+        assertEquals("English · 5.1", choice(track, stereo))
         assertEquals("", languageDisplayName("und", Locale.US))
     }
 }

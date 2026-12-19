@@ -93,9 +93,9 @@ class PlayerEngineTest {
     }
 
     @Test fun formatsLanguageFilter() {
-        assertEquals("All Languages", formatLanguageFilter(emptySet()))
-        assertEquals("EN · AR", formatLanguageFilter(setOf("ar", "en")))
-        assertEquals("EN · AR +2", formatLanguageFilter(setOf("ar", "en", "fr", "es")))
+        assertEquals("All Languages", formatLanguageFilter(emptySet(), java.util.Locale.US))
+        assertEquals("English · Arabic", formatLanguageFilter(setOf("ar", "en"), java.util.Locale.US))
+        assertEquals("English · Arabic +2", formatLanguageFilter(setOf("ar", "en", "fr", "es"), java.util.Locale.US))
     }
 
     @Test fun parsesContentDisposition() {

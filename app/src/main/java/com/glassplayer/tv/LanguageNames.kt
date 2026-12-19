@@ -12,7 +12,9 @@ internal val ISO_639_2_TO_1 = mapOf(
     "zho" to "zh", "chi" to "zh", "nld" to "nl", "dut" to "nl", "pol" to "pl", "swe" to "sv", "heb" to "he",
     "fas" to "fa", "per" to "fa", "tha" to "th", "vie" to "vi", "ind" to "id", "ukr" to "uk", "ell" to "el",
     "gre" to "el", "ces" to "cs", "cze" to "cs", "ron" to "ro", "rum" to "ro", "hun" to "hu", "dan" to "da",
-    "nor" to "no", "fin" to "fi"
+    "nor" to "no", "fin" to "fi", "tam" to "ta", "tel" to "te", "mal" to "ml", "ben" to "bn", "urd" to "ur",
+    "msa" to "ms", "may" to "ms", "bul" to "bg", "hrv" to "hr", "srp" to "sr", "slv" to "sl", "slk" to "sk",
+    "slo" to "sk", "est" to "et", "lav" to "lv", "lit" to "lt", "isl" to "is", "ice" to "is", "cat" to "ca"
 )
 
 /** A selectable language whose aliases (2-letter code, every 3-letter code, English name) come from [ISO_639_2_TO_1]. */

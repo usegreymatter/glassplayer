@@ -10,6 +10,9 @@
     <string name="player_subtitles_helper">Pick a language, adjust timing, or search online</string>
     <string name="player_subtitles_disable">Disable subtitles</string>
     <string name="player_track_number">Track %1$d</string>
+    <string name="player_track_sdh">SDH</string>
+    <string name="player_track_forced">Forced</string>
+    <string name="player_track_commentary">Commentary</string>
     <string name="player_badge_forced">FORCED</string>
     <string name="player_badge_external">EXT</string>
     <string name="player_sub_search">Search Online Subtitles...</string>

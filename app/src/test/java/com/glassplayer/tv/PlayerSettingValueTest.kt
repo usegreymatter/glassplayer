@@ -28,9 +28,9 @@ class PlayerSettingValueTest {
         assertEquals("Compatibility" to false, value(PlayerSetting.ENGINE, base.copy(engineName = ENGINE_MPV)))
     }
 
-    @Test fun languageFilter_showsAllOrCodes() {
+    @Test fun languageFilter_showsAllOrFullNames() {
         assertEquals("All Languages" to false, value(PlayerSetting.LANGUAGE_FILTER))
-        assertEquals("EN · AR" to false, value(PlayerSetting.LANGUAGE_FILTER, base.copy(preferredLanguages = setOf("ar", "en"))))
+        assertEquals("English · Arabic" to false, value(PlayerSetting.LANGUAGE_FILTER, base.copy(preferredLanguages = setOf("ar", "en"))))
     }
 
     @Test fun subtitleStyleAndDelay() {
