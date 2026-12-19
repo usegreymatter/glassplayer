@@ -1,0 +1,35 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="browse_nav">Browse</string>
+    <string name="browse_back">Back</string>
+    <string name="browse_row_genres">Genres</string>
+    <string name="browse_row_decades">Decades</string>
+    <string name="browse_row_moods">Moods</string>
+    <string name="browse_row_services">By service</string>
+    <string name="browse_tile_arabic">Arabic</string>
+    <string name="browse_decade">%1$ss</string>
+    <string name="browse_just_play">Just play something good</string>
+    <string name="browse_help_pick">Help me pick tonight</string>
+    <string name="browse_nothing_new">Nothing unwatched to play right now</string>
+    <string name="browse_sort_popular">Popular</string>
+    <string name="browse_sort_top">Top rated</string>
+    <string name="browse_sort_newest">Newest</string>
+    <string name="browse_empty">Nothing to show here</string>
+    <string name="browse_need_key">Add a TMDB key in Settings to browse this</string>
+    <string name="browse_load_failed">Could not load. Check your connection.</string>
+    <string name="browse_step">%1$s of %2$s</string>
+    <string name="browse_q_mood">What are you in the mood for?</string>
+    <string name="browse_q_time">How much time do you have?</string>
+    <string name="browse_q_who">Who is watching?</string>
+    <string name="browse_time_under90">Under 90 min</string>
+    <string name="browse_time_about2h">About 2 h</string>
+    <string name="browse_time_any">Any</string>
+    <string name="browse_who_me">Just me</string>
+    <string name="browse_who_family">With family</string>
+    <string name="browse_who_kids">Kids</string>
+    <string name="browse_picks_title">Your picks for tonight</string>
+    <string name="browse_no_picks">No unwatched match for those answers</string>
+    <string name="browse_start_over">Start over</string>
+    <string name="browse_runtime_hm">%1$s h %2$s m</string>
+    <string name="browse_runtime_m">%1$s m</string>
+</resources>

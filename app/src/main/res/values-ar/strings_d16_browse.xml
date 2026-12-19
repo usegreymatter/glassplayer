@@ -1,0 +1,35 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="browse_nav">تصفّح</string>
+    <string name="browse_back">رجوع</string>
+    <string name="browse_row_genres">التصنيفات</string>
+    <string name="browse_row_decades">العقود</string>
+    <string name="browse_row_moods">حسب المزاج</string>
+    <string name="browse_row_services">حسب الخدمة</string>
+    <string name="browse_tile_arabic">عربي</string>
+    <string name="browse_decade">سنوات %1$s</string>
+    <string name="browse_just_play">شغّل شيئًا جيدًا</string>
+    <string name="browse_help_pick">ساعدني أختار الليلة</string>
+    <string name="browse_nothing_new">لا يوجد شيء لم تشاهده الآن</string>
+    <string name="browse_sort_popular">الأكثر رواجًا</string>
+    <string name="browse_sort_top">الأعلى تقييمًا</string>
+    <string name="browse_sort_newest">الأحدث</string>
+    <string name="browse_empty">لا يوجد ما يُعرض هنا</string>
+    <string name="browse_need_key">أضف مفتاح TMDB من الإعدادات لتصفّح هذا القسم</string>
+    <string name="browse_load_failed">تعذّر التحميل. تحقّق من الاتصال.</string>
+    <string name="browse_step">%1$s من %2$s</string>
+    <string name="browse_q_mood">ما مزاجك الليلة؟</string>
+    <string name="browse_q_time">كم لديك من الوقت؟</string>
+    <string name="browse_q_who">من سيشاهد؟</string>
+    <string name="browse_time_under90">أقل من 90 دقيقة</string>
+    <string name="browse_time_about2h">نحو ساعتين</string>
+    <string name="browse_time_any">أي مدة</string>
+    <string name="browse_who_me">أنا فقط</string>
+    <string name="browse_who_family">مع العائلة</string>
+    <string name="browse_who_kids">الأطفال</string>
+    <string name="browse_picks_title">اختياراتك لهذه الليلة</string>
+    <string name="browse_no_picks">لا يوجد عنوان جديد يطابق إجاباتك</string>
+    <string name="browse_start_over">ابدأ من جديد</string>
+    <string name="browse_runtime_hm">%1$s س %2$s د</string>
+    <string name="browse_runtime_m">%1$s د</string>
+</resources>

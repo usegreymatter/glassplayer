@@ -29,6 +29,8 @@ import com.glassplayer.tv.hub.focus.safeFocusTarget
 import kotlinx.coroutines.delay
 import com.glassplayer.tv.PlaybackPosition
 import com.glassplayer.tv.PlayerUiState
+import com.glassplayer.tv.hub.browse.BrowseCatalog
+import com.glassplayer.tv.hub.ui.BrowseScreen
 import com.glassplayer.tv.hub.data.MediaItemMeta
 import com.glassplayer.tv.hub.data.ProfileStore
 import com.glassplayer.tv.hub.data.ScraperStream
@@ -53,7 +55,7 @@ import com.glassplayer.tv.hub.versions.VersionsViewMode
 /**
  * DEBUG ONLY (src/debug): one screen at a time over fixture data, no network and no keys.
  * `adb shell am start -n <applicationId>/com.glassplayer.tv.debug.ScreenMatrixActivity --es screen <name>`
- * with name = home|detail|versions_simple|versions_full|player|settings|profiles|kids|qr|qr_modal|screensaver|first_run|first_run_connected|search.
+ * with name = home|detail|versions_simple|versions_full|player|settings|profiles|kids|qr|qr_modal|screensaver|first_run|first_run_connected|search|browse.
  * `search` also takes `--es state …`, see [SearchFixtureScreen].
  */
 class ScreenMatrixActivity : ComponentActivity() {
@@ -127,6 +129,16 @@ class ScreenMatrixActivity : ComponentActivity() {
             "first_run" -> FirstRunScanScreen(lanUrl = LAN, failed = false, onSkip = { finish() })
             "first_run_connected" -> FirstRunConnectedScreen(onDismiss = { finish() })
             "search" -> SearchFixtureScreen(intent.getStringExtra("state") ?: "person", PERSON, LONG_TITLE, onClose = { finish() })
+            "browse" -> BrowseScreen(
+                rows = BrowseCatalog.rows(kids = false),
+                genreNames = BrowseCatalog.ADULT_GENRE_IDS.associateWith { "Sample Genre $it" },
+                art = emptyMap(),
+                savedFocus = null,
+                onFocused = {},
+                onTile = {},
+                onJustPlay = {},
+                onHelpPick = {}
+            )
             else -> Home(UserProfile(id = "adult", name = "Sam"), movies)
         }
     }
@@ -231,8 +243,8 @@ class ScreenMatrixActivity : ComponentActivity() {
          */
         @Suppress("unused") // read by the walk script and ReachabilitySourceTest
         val REQUIRED_TAGS: Map<String, List<String>> = mapOf(
-            "home" to listOf("finish_setup", "search", "voice", "surprise", "library", "settings", "profile"),
-            "kids" to listOf("finish_setup", "search", "voice", "surprise", "library", "settings", "profile"),
+            "home" to listOf("finish_setup", "browse", "search", "voice", "surprise", "library", "settings", "profile"),
+            "kids" to listOf("finish_setup", "browse", "search", "voice", "surprise", "library", "settings", "profile"),
             "detail" to listOf("play", "versions", "my_list", "more"),
             "versions_simple" to listOf("version_pick_BEST_PICTURE", "version_seeall"),
             "versions_full" to listOf("version_chip_simple", "version_chip_sort"),
@@ -247,7 +259,10 @@ class ScreenMatrixActivity : ComponentActivity() {
             "screensaver" to listOf("surface"),
             "first_run" to listOf("skip"),
             "first_run_connected" to listOf("connected"),
-            "search" to listOf("back", "search_field", "voice", "type_all", "type_movie", "type_tv", "filters", "result_0")
+            "search" to listOf("back", "search_field", "voice", "type_all", "type_movie", "type_tv", "filters", "result_0"),
+            "browse" to listOf(
+                "just_play", "help_pick", "tile_genre_18", "tile_decade_1980", "tile_mood_FEEL_GOOD", "tile_service_NETFLIX"
+            )
         )
 
         const val LAN = "http://example.invalid:8765"

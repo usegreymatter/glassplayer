@@ -39,7 +39,7 @@ PROFILES = [("720p", "1280x720", 213, "1.0", "en-US"), ("1080p", "1920x1080", 32
             ("font1.3", "1920x1080", 320, "1.3", "en-US"), ("rtl_ar", "1920x1080", 320, "1.0", "ar-KW")]
 # "player" and "screensaver" are not gated by default; pass them with --screens.
 SCREENS = ["home", "detail", "versions_simple", "versions_full", "settings", "profiles", "kids", "qr", "qr_modal",
-           "first_run", "first_run_connected", "search"]
+           "first_run", "first_run_connected", "search", "browse"]
 MAXPRESS = 40
 COVERAGE_MOVES = 3
 
@@ -147,6 +147,9 @@ def read_matrix():
     titles = {long_title, *(f"Sample Film {i}" for i in range(2, movies + 1))}
     data = {overview, *titles, *names, *(n[0] for n in names)}  # n[0]: avatar initial
     data.add(re.search(r'const val PERSON = "([^"]+)"', src)[1])  # the Search fixture's person
+    # Browse: service brands stay Latin in Arabic; genre names are fixture data (the app loads TMDB's localized ones).
+    data |= {"Netflix", "Disney+", "Apple TV+", "Max", "Hulu", "Prime Video", "Paramount+"}
+    data |= {f"Sample Genre {i}" for i in (18, 35, 53, 878, 28, 99, 16, 27, 10749, 80)}
     data |= {f"Sample.Film.{'1080p' if i % 3 == 0 else '2160p'}.WEB-DL-FX{i}" for i in range(1, streams + 1)}
     return tags, data, titles
 

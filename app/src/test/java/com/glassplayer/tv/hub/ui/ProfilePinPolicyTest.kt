@@ -113,7 +113,8 @@ class ProfilePinPolicyTest {
         HubRoute.Cloud,
         HubRoute.Settings,
         HubRoute.Profiles,
-        HubRoute.Player(HubPlaybackSession(request = MediaRequest(url = "http://x/v.mkv", title = "T")))
+        HubRoute.Player(HubPlaybackSession(request = MediaRequest(url = "http://x/v.mkv", title = "T"))),
+        BrowseRoute.Main // the other Browse routes share its `is BrowseRoute` branch
     )
 
     @Suppress("unused")
@@ -127,10 +128,11 @@ class ProfilePinPolicyTest {
         HubRoute.Settings -> 6
         HubRoute.Profiles -> 7
         is HubRoute.Player -> 8
+        is BrowseRoute -> 9
     }
 
     @Test fun lockedPinProfile_allowsOnlyProfilesRoute() {
-        assertEquals(9, allRoutes.map(::routeKindExhaustive).toSet().size)
+        assertEquals(10, allRoutes.map(::routeKindExhaustive).toSet().size)
         for (r in allRoutes) {
             assertEquals(
                 "route $r",

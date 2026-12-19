@@ -311,6 +311,7 @@ class HubViewModel(context: Context) {
     internal var preloadJob: Job? = null
     internal var trendingMoreJob: Job? = null
     internal val deckJobs = DeckJobSlots() // user-started and preload deck loads never cancel each other
+    internal val browse = BrowseStore() // Browse tab: HubViewModelBrowse.kt
     internal var warmDetailReadOnlyJob: Job? = null
     internal var playFocusDwellJob: Job? = null
     internal val warmedSubtitleCache = ConcurrentHashMap<String, Pair<Long, File>>()
@@ -789,6 +790,7 @@ class HubViewModel(context: Context) {
         preloadJob?.cancel()
         trendingMoreJob?.cancel()
         deckJobs.cancelAll()
+        browse.cancel()
         rdAccountJob?.cancel()
         cancelDetailWarmUp()
     }
@@ -1166,6 +1168,12 @@ class HubViewModel(context: Context) {
 
 
     fun pickSurprise() {
+        val pick = surpriseCandidate()
+        if (pick == null) showToast(str(R.string.home_toast_catalog_loading)) else _surprisePick.value = pick
+    }
+
+    /** The Surprise Me pool. Browse's "Just play" passes [allowWatched] = false, so it never repeats a watched title. */
+    internal fun surpriseCandidate(excludedKeys: Set<String> = emptySet(), allowWatched: Boolean = true): MediaItemMeta? {
         val state = _homeState.value
         val hidden = _hiddenKeys.value
         val watchedKeys = _watchedKeys.value
@@ -1181,16 +1189,16 @@ class HubViewModel(context: Context) {
             .distinctBy { "${it.mediaType}_${it.tmdbId}" }
             .ifEmpty { admit(state.trendingShows, _activeProfile.value, AdmitSource.RAW).filterNot { isMetaHidden(it, hidden) }.distinctBy { it.tmdbId } }
 
-        if (basePool.isEmpty()) {
-            showToast(str(R.string.home_toast_catalog_loading))
-            return
-        }
+        if (basePool.isEmpty()) return null
 
-        val unwatched = basePool.filterNot { item ->
+        val fresh = basePool.filterNot { item ->
             item.tmdbId in inProgressIds ||
                 "${item.mediaType.lowercase()}_${item.tmdbId}" in watchedKeys ||
-                "${item.mediaType.lowercase()}:${item.tmdbId}" in watchedKeys
-        }.ifEmpty { basePool }
+                "${item.mediaType.lowercase()}:${item.tmdbId}" in watchedKeys ||
+                "${item.mediaType.lowercase()}:${item.tmdbId}" in excludedKeys ||
+                (!allowWatched && com.glassplayer.tv.hub.browse.isPoorlyRated(item))
+        }
+        val unwatched = if (allowWatched) fresh.ifEmpty { basePool } else fresh
         var candidates = unwatched.filterNot { it.tmdbId in shownSurpriseIds }
         if (candidates.isEmpty()) {
             shownSurpriseIds.clear()
@@ -1198,9 +1206,9 @@ class HubViewModel(context: Context) {
         }
         val highRated = candidates.filter { it.rating >= 7.0 }
         val pool = highRated.ifEmpty { candidates }
-        val pick = pool.randomOrNull() ?: return
+        val pick = pool.randomOrNull() ?: return null
         shownSurpriseIds.add(pick.tmdbId)
-        _surprisePick.value = pick
+        return pick
     }
 
     fun dismissSurprisePick() {

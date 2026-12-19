@@ -74,8 +74,7 @@ internal enum class SpatialDeckKind(
     PROVIDER_PRIME("Prime Video", "provider_PRIME_VIDEO", isLazyRemote = true),
     PICK_UP_AGAIN("Pick up again?", "pick_up_again"),
     FAMILY("Family films", "genre_10751", isLazyRemote = true),
-    KIDS_TV("Kids TV", "kidstv_10762", isLazyRemote = true),
-    EXPLORE("More rows", "explore")
+    KIDS_TV("Kids TV", "kidstv_10762", isLazyRemote = true)
 }
 
 @OptIn(ExperimentalComposeUiApi::class)
@@ -91,7 +90,7 @@ internal fun BoxScope.SpatialCinemaStageHome(
     updateDownloadProgress: Int?,
     updateDownloadProgressFlow: StateFlow<Int?>? = null,
     topNavFocus: FocusRequester,
-    onNavigateSearch: () -> Unit,
+    onNavigateSearch: () -> Unit, onNavigateBrowse: () -> Unit = {},
     onVoiceClick: () -> Unit,
     onOpenLibrary: () -> Unit,
     onNavigateSettings: () -> Unit, onFinishSetup: () -> Unit,
@@ -112,23 +111,14 @@ internal fun BoxScope.SpatialCinemaStageHome(
     val palette = hubThemePalette(LocalHubThemeMode.current)
     val canvasColor = palette.canvas
 
-    // ONE pipeline: rows are the builder's rows (state.homeRows), stacked vertically (StackedHomeRows);
-    // service decks sit behind an "Explore" row.
+    // ONE pipeline: rows are the builder's rows (state.homeRows), stacked vertically (StackedHomeRows).
     val kidsViewer = activeProfile?.isKids == true
-    var exploreOpen by remember { mutableStateOf(false) }
     val rowByDeck = remember(state.homeRows) { spatialRowsByDeck(state.homeRows) }
     val cwEntries = rowByDeck[SpatialDeckKind.CONTINUE_WATCHING]?.entries.orEmpty()
     val wlItems = rowByDeck[SpatialDeckKind.MY_LIBRARY]?.watchlist.orEmpty()
     fun deckMetas(deck: SpatialDeckKind): List<MediaItemMeta> =
         rowByDeck[deck]?.metas ?: state.spatialDeckItems[deck.deckKey].orEmpty()
-    val serviceDecks = remember { SpatialDeckKind.entries.filter { it.deckKey.startsWith("provider_") } }
-    val availableDecks = remember(rowByDeck, exploreOpen, kidsViewer) {
-        rowByDeck.keys.toList() + when {
-            kidsViewer || rowByDeck.isEmpty() -> emptyList<SpatialDeckKind>()
-            exploreOpen -> serviceDecks
-            else -> listOf(SpatialDeckKind.EXPLORE)
-        }
-    }
+    val availableDecks = remember(rowByDeck) { rowByDeck.keys.toList() }
 
     // The deck of the focused row (hero fallback); entryDeckKey only changes when focus has to be moved for the user.
     var activeDeck by remember {
@@ -282,7 +272,7 @@ internal fun BoxScope.SpatialCinemaStageHome(
         isKidsProfile = activeProfile?.isKids == true,
         searchFocusRequester = topNavFocus,
         downFocusRequester = capsuleDownTarget(availableDecks.size, rowsAnchor, FocusRequester.Default),
-        onSearch = onNavigateSearch,
+        onSearch = onNavigateSearch, onBrowse = onNavigateBrowse,
         onVoice = onVoiceClick,
         onSurpriseMe = onSurpriseMe,
         onLibrary = onOpenLibrary,
@@ -342,12 +332,6 @@ internal fun BoxScope.SpatialCinemaStageHome(
                 onSpatialNavStateChanged = onSpatialNavStateChanged,
                 onDeckFocused = { activeDeck = it },
                 onCwFocus = { focusedContinueWatchingMeta = it },
-                onOpenExplore = {
-                    // The tile disappears with this click: move to the first row it added.
-                    val opened = rowByDeck.keys.toList() + serviceDecks
-                    FocusAfterMutation.target(availableDecks, opened, SpatialDeckKind.EXPLORE)?.let(::focusDeck)
-                    exploreOpen = true
-                },
                 modifier = Modifier
                     .onFocusChanged { if (it.hasFocus) rowsOwnFocus = true }
                     .fillMaxWidth()
@@ -517,7 +501,7 @@ private fun SpatialTopRightCapsule(
     isKidsProfile: Boolean,
     searchFocusRequester: FocusRequester,
     downFocusRequester: FocusRequester = FocusRequester.Default,
-    onSearch: () -> Unit,
+    onSearch: () -> Unit, onBrowse: () -> Unit,
     onVoice: () -> Unit,
     onSurpriseMe: (() -> Unit)? = null,
     onLibrary: () -> Unit,
@@ -553,6 +537,12 @@ private fun SpatialTopRightCapsule(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(4.dp)
     ) {
+        SpatialCapsuleIconButton(
+            icon = Icons.Rounded.GridView,
+            label = stringResource(R.string.browse_nav),
+            onClick = onBrowse,
+            modifier = downModifier.reach("browse")
+        )
         SpatialCapsuleIconButton(
             icon = Icons.Rounded.Search,
             label = stringResource(R.string.home_top_search),

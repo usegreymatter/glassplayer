@@ -26,12 +26,14 @@ suspend fun TmdbClient.kidsDiscover(
     mediaType: String,
     page: Int = 1,
     genres: String? = null,
-    originalLanguage: String? = null
+    originalLanguage: String? = null,
+    /** Sort and filter parameters (Browse). The safety parameters below always win over these. */
+    extra: Map<String, String> = emptyMap()
 ): List<MediaItemMeta> {
     if (!hasApiKey()) return emptyList()
     if (mediaType.equals("all", ignoreCase = true)) {
-        val movies = kidsDiscover("movie", page, genres, originalLanguage)
-        val shows = kidsDiscover("tv", page, genres, originalLanguage)
+        val movies = kidsDiscover("movie", page, genres, originalLanguage, extra)
+        val shows = kidsDiscover("tv", page, genres, originalLanguage, extra)
         return buildList {
             for (i in 0 until maxOf(movies.size, shows.size)) {
                 movies.getOrNull(i)?.let { add(it) }
@@ -44,10 +46,11 @@ suspend fun TmdbClient.kidsDiscover(
     val today = todayProvider()
     val params = linkedMapOf(
         "sort_by" to "popularity.desc",
-        "include_adult" to "false",
-        "without_genres" to KIDS_EXCLUDED_GENRES,
         "page" to page.coerceAtLeast(1).toString()
     )
+    params.putAll(extra)
+    params["include_adult"] = "false"
+    params["without_genres"] = KIDS_EXCLUDED_GENRES
     (genres ?: KIDS_TV_GENRES.takeIf { isTv })?.let { params["with_genres"] = it } // kids TV is never unfiltered
     originalLanguage?.takeIf { it.isNotBlank() }?.let { params["with_original_language"] = it }
     if (isTv) {

@@ -121,7 +121,8 @@ internal object ProfilePinPolicy {
             HubRoute.Settings,
             is HubRoute.Detail,
             is HubRoute.PosterGrid,
-            is HubRoute.Player -> !locked
+            is HubRoute.Player,
+            is BrowseRoute -> !locked
         }
     }
 

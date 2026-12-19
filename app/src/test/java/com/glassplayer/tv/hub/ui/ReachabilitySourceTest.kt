@@ -35,7 +35,8 @@ class ReachabilitySourceTest {
         "screensaver" to listOf("hub/ui/AmbientScreensaverOverlay.kt"),
         "first_run" to listOf("hub/ui/FirstRunScreens.kt"),
         "first_run_connected" to listOf("hub/ui/FirstRunScreens.kt"),
-        "search" to listOf("hub/ui/SearchHeader.kt", "hub/ui/SearchFilterRow.kt", "hub/ui/SearchResults.kt")
+        "search" to listOf("hub/ui/SearchHeader.kt", "hub/ui/SearchFilterRow.kt", "hub/ui/SearchResults.kt"),
+        "browse" to listOf("hub/ui/BrowseScreen.kt")
     )
 
     private fun requiredTags(): Map<String, List<String>> {

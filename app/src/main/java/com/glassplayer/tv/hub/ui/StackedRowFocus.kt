@@ -3,16 +3,14 @@ package com.glassplayer.tv.hub.ui
 import com.glassplayer.tv.hub.focus.SafeFocus
 
 /** What a stacked row is showing right now. Every kind puts the row's requester on one focusable node. */
-internal enum class RowContent { EXPLORE, SKELETON, RETRY, CARDS }
+internal enum class RowContent { SKELETON, RETRY, CARDS }
 
 internal fun rowContent(
-    isExplore: Boolean,
     hasCards: Boolean,
     isLoading: Boolean,
     isLazyRemote: Boolean,
     needsRetry: Boolean
 ): RowContent = when {
-    isExplore -> RowContent.EXPLORE
     hasCards -> RowContent.CARDS
     isLoading || (isLazyRemote && !needsRetry) -> RowContent.SKELETON
     else -> RowContent.RETRY

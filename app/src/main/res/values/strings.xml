@@ -150,7 +150,6 @@
     <string name="home_row_genre_thriller">Thriller</string>
     <string name="home_row_genre_horror">Horror</string>
     <string name="home_row_genre_drama">Drama</string>
-    <string name="home_row_explore">More rows</string>
     <string name="home_row_view_all">View All</string>
     <string name="home_row_loading">Loading…</string>
     <string name="home_row_retry">Retry</string>

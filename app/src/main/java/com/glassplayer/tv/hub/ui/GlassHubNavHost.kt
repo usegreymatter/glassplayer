@@ -159,6 +159,7 @@ private fun hubRouteTransitionKey(route: HubRoute): Any = when (route) {
     HubRoute.Settings -> "settings"
     HubRoute.Profiles -> "profiles"
     is HubRoute.Player -> "player"
+    is BrowseRoute -> route.transitionKey
 }
 
 /**
@@ -541,6 +542,11 @@ fun GlassHubNavHost(
                     }
 
                     is HubRoute.Player -> Unit
+
+                    is BrowseRoute -> {
+                        ScreenSmoothness(SmoothScreen.BROWSE)
+                        BrowseRouteHost(viewModel = viewModel, route = current)
+                    }
                 }
             }
         }
@@ -609,6 +615,7 @@ private fun HomeRouteHost(
         tasteDnaItems = tasteDnaItems,
         listState = homeListState,
         onNavigateSearch = { viewModel.navigateTo(HubRoute.Search) },
+        onNavigateBrowse = { viewModel.openBrowse() },
         onNavigateCloud = { viewModel.navigateTo(HubRoute.Cloud) },
         onNavigateSettings = { viewModel.navigateTo(HubRoute.Settings) }, onFinishSetup = { viewModel.openSettingsAtPhoneSetup() },
         onNavigateProfiles = { viewModel.navigateTo(HubRoute.Profiles) },

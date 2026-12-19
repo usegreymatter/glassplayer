@@ -23,7 +23,6 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Explore
 import androidx.compose.material.icons.rounded.GridView
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material3.CircularProgressIndicator
@@ -122,7 +121,6 @@ internal fun StackedHomeRows(
     onSpatialNavStateChanged: ((String, Int) -> Unit)?,
     onDeckFocused: (SpatialDeckKind) -> Unit,
     onCwFocus: (MediaItemMeta?) -> Unit,
-    onOpenExplore: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val ctx = LocalContext.current
@@ -183,8 +181,7 @@ internal fun StackedHomeRows(
     ) {
         itemsIndexed(decks, key = { _, d -> "row_${d.deckKey}" }, contentType = { _, _ -> "stacked_row" }) { rowIdx, deck ->
             val row = rowByDeck[deck]
-            val title = row?.let { homeRowTitle(it, kidsViewer) }
-                ?: if (deck == SpatialDeckKind.EXPLORE) stringResource(R.string.home_row_explore) else deck.label
+            val title = row?.let { homeRowTitle(it, kidsViewer) } ?: deck.label
             val fallback = state.spatialDeckItems[deck.deckKey].orEmpty()
             val tvBadge = stringResource(R.string.home_badge_tv)
             val cards = remember(deck, row, fallback, trendingById, newEpisodeBadges, tvBadge) {
@@ -197,7 +194,7 @@ internal fun StackedHomeRows(
                 if (needsLoad) queue = queue.want(deck.deckKey)
                 onDispose { queue = queue.drop(deck.deckKey) }
             }
-            if (cards.isEmpty() && deck != SpatialDeckKind.EXPLORE && !isLoading && !deck.isLazyRemote) return@itemsIndexed
+            if (cards.isEmpty() && !isLoading && !deck.isLazyRemote) return@itemsIndexed
             StackedRow(
                 deck = deck, title = title, cards = cards, isLoading = isLoading,
                 needsRetry = queue.needsRetry(deck.deckKey), onRetry = { queue = queue.retry(deck.deckKey) },
@@ -207,7 +204,7 @@ internal fun StackedHomeRows(
                 onOpenQuickMenu = onOpenQuickMenu, onLoadMoreTrending = onLoadMoreTrending,
                 onLoadSpatialDeck = onLoadSpatialDeck, onOpenSpatialDeckGrid = onOpenSpatialDeckGrid,
                 onSpatialNavStateChanged = onSpatialNavStateChanged, onDeckFocused = onDeckFocused,
-                onCwFocus = onCwFocus, onOpenExplore = onOpenExplore,
+                onCwFocus = onCwFocus,
                 onRowFocus = { has -> if (has) focusedRow = deck.deckKey else if (focusedRow == deck.deckKey) focusedRow = null }
             )
         }
@@ -238,7 +235,6 @@ private fun StackedRow(
     onSpatialNavStateChanged: ((String, Int) -> Unit)?,
     onDeckFocused: (SpatialDeckKind) -> Unit,
     onCwFocus: (MediaItemMeta?) -> Unit,
-    onOpenExplore: () -> Unit,
     onRowFocus: (Boolean) -> Unit
 ) {
     val palette = hubThemePalette(LocalHubThemeMode.current)
@@ -263,7 +259,7 @@ private fun StackedRow(
         rowState.scrollToItem(target)
     }
     val upToTop = if (isFirstRow) Modifier.focusProperties { up = topNavFocus } else Modifier
-    val content = rowContent(deck == SpatialDeckKind.EXPLORE, cards.isNotEmpty(), isLoading, deck.isLazyRemote, needsRetry)
+    val content = rowContent(cards.isNotEmpty(), isLoading, deck.isLazyRemote, needsRetry)
     // Clamped: a row that shrank must still put its requester on a card that exists.
     val targetIdx = rowTargetIndex(content, focusedIdx, cards.size)
     // A focused placeholder that gets replaced (skeleton -> cards / Retry) hands focus to the new content.
@@ -311,12 +307,7 @@ private fun StackedRow(
             horizontalArrangement = Arrangement.spacedBy(14.dp),
             verticalAlignment = Alignment.Bottom
         ) {
-            if (deck == SpatialDeckKind.EXPLORE) {
-                item(key = "explore_open") {
-                    RowActionCard(Icons.Rounded.Explore, stringResource(R.string.home_row_explore), "", cardW, cardH,
-                        false, Modifier.focusRequester(requester).then(upToTop)) { onOpenExplore() }
-                }
-            } else if (content == RowContent.SKELETON) {
+            if (content == RowContent.SKELETON) {
                 items(SKELETON_SLOTS, key = { "loading_${deck.deckKey}_$it" }) { slot ->
                     var focused by remember { mutableStateOf(false) }
                     Column { Box(
@@ -409,7 +400,7 @@ private fun StackedRow(
     }
 }
 
-/** One glass action tile at the end of / in place of a row: View All, Retry, or Explore. */
+/** One glass action tile at the end of / in place of a row: View All or Retry. */
 @Composable
 private fun RowActionCard(
     icon: ImageVector,

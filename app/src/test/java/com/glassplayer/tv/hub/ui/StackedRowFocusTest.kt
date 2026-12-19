@@ -15,11 +15,10 @@ class StackedRowFocusTest {
     }
 
     @Test fun contentKind_queuedLazyRowIsSkeleton_failedIsRetry() {
-        assertEquals(RowContent.SKELETON, rowContent(false, false, false, true, false))
-        assertEquals(RowContent.RETRY, rowContent(false, false, false, true, true))
-        assertEquals(RowContent.SKELETON, rowContent(false, false, true, true, true))
-        assertEquals(RowContent.CARDS, rowContent(false, true, true, true, false))
-        assertEquals(RowContent.EXPLORE, rowContent(true, false, false, false, false))
+        assertEquals(RowContent.SKELETON, rowContent(false, false, true, false))
+        assertEquals(RowContent.RETRY, rowContent(false, false, true, true))
+        assertEquals(RowContent.SKELETON, rowContent(false, true, true, true))
+        assertEquals(RowContent.CARDS, rowContent(true, true, true, false))
     }
 
     @Test fun capsuleDownTargetsTheRowsContainerOrNothing() {

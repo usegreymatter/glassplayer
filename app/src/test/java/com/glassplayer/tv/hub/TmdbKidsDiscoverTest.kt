@@ -1,7 +1,9 @@
 package com.glassplayer.tv.hub
 
+import com.glassplayer.tv.hub.data.BrowseQuery
 import com.glassplayer.tv.hub.data.KIDS_CAP_CERTIFICATION
 import com.glassplayer.tv.hub.data.TmdbClient
+import com.glassplayer.tv.hub.data.browse
 import com.glassplayer.tv.hub.data.kidsDiscover
 import java.net.InetSocketAddress
 import java.net.ServerSocket
@@ -97,6 +99,22 @@ class TmdbKidsDiscoverTest {
         val req = seen.single { it.startsWith("/discover/tv") }
         assertTrue(req, req.contains("with_genres=10762%7C10751"))
         assertTrue(req, req.contains("without_genres="))
+    }
+
+    @Test
+    fun kidsBrowse_keepsItsSort_butCannotLoosenTheSafetyParameters() = runBlocking {
+        val hostile = mapOf(
+            "sort_by" to "vote_average.desc", "include_adult" to "true", "without_genres" to "1",
+            "certification.lte" to "R", "with_genres" to "27"
+        )
+        val items = tmdb.browse(BrowseQuery("movie", hostile, kidsGenres = "16"))
+        assertEquals(listOf("Cars"), items.map { it.title })
+        val req = seen.single { it.startsWith("/discover/movie") }
+        assertTrue(req, req.contains("sort_by=vote_average.desc"))
+        assertTrue(req, req.contains("include_adult=false"))
+        assertTrue(req, req.contains("without_genres=27%2C53%2C80"))
+        assertTrue(req, Regex("certification\\.lte=PG(&|$)").containsMatchIn(req))
+        assertTrue(req, Regex("[?&]with_genres=16(&|$)").containsMatchIn(req))
     }
 
     @Test
