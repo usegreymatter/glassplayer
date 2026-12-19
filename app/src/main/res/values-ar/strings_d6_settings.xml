@@ -152,7 +152,10 @@
     <string name="settings_subs_sub">اختر لغة الترجمة مرة واحدة، وتُحمّل العربية والإنجليزية وغيرها تلقائيًا ويتم تذكرها.</string>
     <string name="settings_subs_download_on">تنزيل الترجمة المطابقة تلقائيًا: مفعّل</string>
     <string name="settings_subs_download_off">تنزيل الترجمة المطابقة تلقائيًا: متوقف</string>
-    <string name="settings_family_sub">تخطَّ مشاهد الكبار المحددة، وأخفِ الشتائم من الترجمة، أو اقفز بالتخطي السريع.</string>
+    <string name="settings_family_sub">تخطَّ مشاهد الكبار المحددة، واكتم الشتائم اعتمادًا على الترجمة، أو اقفز بالتخطي السريع.</string>
+    <string name="settings_recent_title">عمليات البحث الأخيرة</string>
+    <string name="settings_recent_sub">محفوظة على هذا التلفزيون، لكل ملف شخصي على حدة.</string>
+    <string name="settings_recent_clear">مسح عمليات البحث الأخيرة</string>
     <string name="settings_skip_explicit_on">تخطي المشاهد غير اللائقة: مفعّل</string>
     <string name="settings_skip_explicit_off">تخطي المشاهد غير اللائقة: متوقف</string>
     <string name="settings_mute_profanity_on">كتم الألفاظ النابية حسب الترجمة: مفعّل</string>

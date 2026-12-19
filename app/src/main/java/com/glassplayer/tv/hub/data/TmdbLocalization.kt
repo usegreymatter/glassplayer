@@ -5,13 +5,17 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import org.json.JSONObject
 
+/** TMDB's `original_language`, or "" when absent. Android's `optString` turns a JSON null into the word "null". */
+internal fun originalLanguageOf(obj: JSONObject): String =
+    if (obj.isNull("original_language")) "" else obj.optString("original_language")
+
 /** The title to show for a TMDB object in UI language [tag]; see [ContentLanguage.pickTitle] for [strict]. */
 internal fun pickDisplayTitle(obj: JSONObject, mediaType: String, tag: String, strict: Boolean = false): String? {
     val tv = mediaType == "tv"
     return ContentLanguage.pickTitle(
         localized = obj.optString(if (tv) "name" else "title"),
         original = obj.optString(if (tv) "original_name" else "original_title"),
-        originalLanguage = obj.optString("original_language"),
+        originalLanguage = originalLanguageOf(obj),
         tag = tag,
         strict = strict
     )

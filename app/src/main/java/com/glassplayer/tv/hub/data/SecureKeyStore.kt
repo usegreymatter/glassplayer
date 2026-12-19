@@ -144,11 +144,7 @@ class SecureKeyStore(context: Context) : CredentialStore, SetupSessionStore {
 
         val subLang = storedPreferredSubtitleLang() ?: defaultSubtitleLang(uiLanguage(), PlayerPrefs.SUBTITLE_LANGUAGE_CODES)
 
-        val audioLang = prefs.getString(KEY_PREFERRED_AUDIO_LANG, DEFAULT_AUDIO_LANG)
-            ?.trim()
-            ?.lowercase()
-            ?.takeIf { it.length == 2 }
-            ?: DEFAULT_AUDIO_LANG
+        val audioLang = resolveAudioLang(storedPreferredAudioLang(), uiLanguage())
 
         val supportsDv = prefs.getBoolean(KEY_TV_SUPPORTS_DV, false)
         val hideCam = prefs.getBoolean(KEY_HIDE_CAM_STREAMS, false)
@@ -670,7 +666,6 @@ class SecureKeyStore(context: Context) : CredentialStore, SetupSessionStore {
         private const val TRANSFORMATION = "AES/GCM/NoPadding"
         private const val GCM_TAG_BITS = 128
         private const val PREFS_NAME = "glassplayer_hub_secure_prefs"
-        private const val DEFAULT_AUDIO_LANG = "en"
         private const val DEFAULT_THEME_MODE = "oled"
         private const val DEFAULT_HOME_LAYOUT = "spatial_stage"
         private const val DEFAULT_HDR_MODE = "auto"

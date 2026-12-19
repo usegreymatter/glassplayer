@@ -118,32 +118,6 @@ data class HubHomeUiState(
     val credentials: HubCredentials = HubCredentials()
 )
 
-data class HubSearchUiState(
-    val query: String = "",
-    val results: List<MediaItemMeta> = emptyList(),
-    val isSearching: Boolean = false,
-    val activeChip: String? = null,
-    val errorMessage: String? = null,
-    val selectedType: String = "all",
-    val page: Int = 1,
-    val hasMore: Boolean = false,
-    val isLoadingMore: Boolean = false
-)
-
-private sealed interface SearchPaginationSource {
-    data class Query(val query: String) : SearchPaginationSource
-    data class Genre(val mediaType: String, val genreId: Int) : SearchPaginationSource
-    data class Provider(val mediaType: String, val provider: StreamingProvider) : SearchPaginationSource
-    data class Vibe(val mediaType: String, val vibe: TmdbClient.DiscoveryVibe) : SearchPaginationSource
-    data class Discovery(val browse: GenreBrowse) : SearchPaginationSource
-}
-
-private data class CatalogResults(
-    val results: List<MediaItemMeta>,
-    val heading: String?,
-    val pagination: SearchPaginationSource?
-)
-
 data class HubDetailUiState(
     val meta: MediaItemMeta? = null,
     val details: MediaDetailsResult? = null,
@@ -460,6 +434,11 @@ class HubViewModel(context: Context) {
     )
     val activeProfile: StateFlow<UserProfile> = _activeProfile.asStateFlow()
     init { VersionProfileScope.bind(activeProfile) } // per-profile versions filters/view (D4 M2)
+
+    internal val recentSearchStore = com.glassplayer.tv.hub.data.RecentSearchStore.from(appContext)
+    /** The active profile's recent searches, newest first, for the "Recent" chips on an empty Search screen. */
+    val recentSearches: StateFlow<List<String>> = recentSearchStore.recents
+    init { scope.launch { _activeProfile.collect { recentSearchStore.show(it.id) } } }
 
     /** True only after a PIN-verified switch, or while the active profile has no PIN. Not tied to picker visibility. */
     @Volatile
@@ -865,7 +844,7 @@ class HubViewModel(context: Context) {
             showToast(str(R.string.home_toast_main_profile))
             return false
         }
-        pinAttemptLimiter.reset(profileId)
+        pinAttemptLimiter.reset(profileId); recentSearchStore.clear(profileId)
         profileGeneration.incrementAndGet(); playbackWatchClock.reset()
         cancelProfileScopedJobs()
         val active = profileStore.getActiveProfile()
@@ -1797,7 +1776,7 @@ class HubViewModel(context: Context) {
             it.copy(
                 isSearching = true,
                 query = "",
-                activeChip = heading,
+                activeChip = heading, personSummary = null,
                 selectedType = safeType,
                 errorMessage = null,
                 page = 1,
@@ -1807,6 +1786,7 @@ class HubViewModel(context: Context) {
         }
         val gen = profileGeneration.get()
         val isKids = _activeProfile.value.isKids
+        val trace = SearchTrace(heading, SearchSource.CHIP)
         searchJob = scope.launch {
             try {
                 val results = tmdbClient.discoverByVibe(
@@ -1816,6 +1796,7 @@ class HubViewModel(context: Context) {
                     kidsMode = isKids
                 ).filterNot { isMetaHidden(it, _hiddenKeys.value) }
                 if (profileGeneration.get() != gen) return@launch
+                logSearch(trace, results.size, hasMore = results.isNotEmpty())
                 _searchState.update {
                     it.copy(
                         results = results,
@@ -1974,7 +1955,7 @@ class HubViewModel(context: Context) {
 
     // --- Manual TV Search (works with or without OpenAI key) ---
 
-    private suspend fun discoverGenreBrowse(browse: GenreBrowse, page: Int, isKids: Boolean): List<MediaItemMeta> =
+    internal suspend fun discoverGenreBrowse(browse: GenreBrowse, page: Int, isKids: Boolean): List<MediaItemMeta> =
         tmdbClient.discoverByProvider(
             provider = StreamingProvider.ALL,
             mediaType = browse.mediaType,
@@ -1989,96 +1970,6 @@ class HubViewModel(context: Context) {
     internal suspend fun hasCatalogResults(query: String): Boolean =
         searchCatalogWithPersonFilmography(query, _activeProfile.value.isKids).results.isNotEmpty()
 
-    private suspend fun searchCatalogWithPersonFilmography(
-        cleanQuery: String,
-        isKids: Boolean
-    ): CatalogResults {
-        val plan = planCatalogSearch(cleanQuery, keyStore.getCredentials().hasTmdbKey)
-        if (plan is CatalogSearchPlan.Genre) {
-            val found = discoverGenreBrowse(plan.browse, page = 1, isKids = isKids)
-            return CatalogResults(
-                results = found.filterNot { isMetaHidden(it, _hiddenKeys.value) },
-                heading = plan.browse.heading,
-                pagination = SearchPaginationSource.Discovery(plan.browse)
-            )
-        }
-        val titleQuery = (plan as CatalogSearchPlan.Titles).query
-        val parsedPerson = TmdbClient.parsePersonQuery(cleanQuery)
-        val (directRaw, personResult) = coroutineScope {
-            val multiDeferred = async(Dispatchers.IO) {
-                if (parsedPerson.isExplicitPersonIntent) emptyList()
-                else tmdbClient.searchMulti(titleQuery, kidsMode = isKids)
-            }
-            val personDeferred = async(Dispatchers.IO) {
-                runCatching {
-                    tmdbClient.searchPersonFilmography(cleanQuery, kidsMode = isKids)
-                }.onFailure { err ->
-                    if (err is CancellationException) throw err
-                }.getOrNull()
-            }
-            multiDeferred.await() to personDeferred.await()
-        }
-
-        val hidden = _hiddenKeys.value
-        val directVisible = directRaw.filterNot { isMetaHidden(it, hidden) }
-        val rawPersonCredits = personResult?.credits?.filterNot { isMetaHidden(it, hidden) }.orEmpty()
-        val isExactPersonName = personResult != null && (
-            personResult.personName.equals(cleanQuery, ignoreCase = true) ||
-                personResult.personName.equals(parsedPerson.personName, ignoreCase = true)
-            )
-        val shouldShowPersonFilmography = personResult != null &&
-            rawPersonCredits.isNotEmpty() && (
-            parsedPerson.isExplicitPersonIntent ||
-                isExactPersonName ||
-                directVisible.size < 3
-            )
-
-        if (!shouldShowPersonFilmography) {
-            return CatalogResults(directVisible, null, SearchPaginationSource.Query(titleQuery))
-        }
-
-        // Apply optional media type ("movie"/"tv") and timeframe (e.g. "in the last 4 years", "since 2020") filters
-        val typeFiltered = when (parsedPerson.mediaTypeFilter) {
-            "movie" -> rawPersonCredits.filter { it.isMovie }.ifEmpty { rawPersonCredits }
-            "tv" -> rawPersonCredits.filter { it.isTv }.ifEmpty { rawPersonCredits }
-            else -> rawPersonCredits
-        }
-        val hasTimeframe = parsedPerson.minYear != null || parsedPerson.maxYear != null
-        val filteredCredits = if (hasTimeframe) {
-            typeFiltered.filter { item ->
-                val y = item.year ?: return@filter false
-                (parsedPerson.minYear == null || y >= parsedPerson.minYear) &&
-                    (parsedPerson.maxYear == null || y <= parsedPerson.maxYear)
-            }.sortedWith(
-                compareByDescending<MediaItemMeta> { it.year ?: 0 }
-                    .thenByDescending { it.rating }
-            )
-        } else {
-            typeFiltered
-        }
-
-        val merged = LinkedHashMap<String, MediaItemMeta>(filteredCredits.size + directVisible.size)
-        for (credit in filteredCredits) {
-            merged.putIfAbsent("${credit.mediaType.lowercase()}:${credit.tmdbId}", credit)
-        }
-        if (!parsedPerson.isExplicitPersonIntent && !hasTimeframe) {
-            for (direct in directVisible) {
-                merged.putIfAbsent("${direct.mediaType.lowercase()}:${direct.tmdbId}", direct)
-            }
-        }
-        val typeLabel = when (parsedPerson.mediaTypeFilter) {
-            "movie" -> str(R.string.home_nav_movies)
-            "tv" -> str(R.string.home_label_shows)
-            else -> str(R.string.home_filmography)
-        }
-        val heading = listOfNotNull(
-            personResult!!.personName,
-            typeLabel,
-            parsedPerson.timeframeLabel
-        ).joinToString(" · ")
-        return CatalogResults(merged.values.toList(), heading, null)
-    }
-
     fun searchManual(query: String) {
         _activeBrowseHeading.value = null
         searchJob?.cancel()
@@ -2089,7 +1980,7 @@ class HubViewModel(context: Context) {
             _searchState.update {
                 it.copy(
                     query = "",
-                    activeChip = null,
+                    activeChip = null, personSummary = null,
                     results = emptyList(),
                     isSearching = false,
                     isLoadingMore = false,
@@ -2099,27 +1990,18 @@ class HubViewModel(context: Context) {
             }
             return
         }
-        _searchState.update { it.copy(query = query, activeChip = null, errorMessage = null) }
+        _searchState.update { it.copy(query = query, activeChip = null, personSummary = null, errorMessage = null) }
         searchJob = scope.launch {
             delay(380)
             _searchState.update { it.copy(isSearching = true, errorMessage = null) }
+            val trace = SearchTrace(trimmed, SearchSource.TYPED)
             try {
-                val (results, browseHeading, pagination) = searchCatalogWithPersonFilmography(
-                    cleanQuery = trimmed,
-                    isKids = _activeProfile.value.isKids
-                )
-                _activeBrowseHeading.value = browseHeading
+                val found = searchCatalogWithPersonFilmography(trimmed, _activeProfile.value.isKids)
+                _activeBrowseHeading.value = found.heading
                 searchMoreJob?.cancel()
-                searchPaginationSource = pagination
-                _searchState.update {
-                    it.copy(
-                        results = results,
-                        isSearching = false,
-                        page = 1,
-                        hasMore = pagination != null && results.isNotEmpty(),
-                        isLoadingMore = false
-                    )
-                }
+                searchPaginationSource = found.pagination
+                _searchState.update { it.withCatalog(found) }
+                logSearch(trace, found.results.size, _searchState.value.hasMore)
             } catch (ce: CancellationException) {
                 throw ce
             } catch (e: Exception) {
@@ -2136,46 +2018,39 @@ class HubViewModel(context: Context) {
      * otherwise runs TMDB search + actor filmography lookup in parallel and falls back to Smart Brain
      * if 0 results for 3+ words.
      */
-    fun submitSearch(query: String, allowSmartBrain: Boolean = true) {
+    fun submitSearch(query: String, allowSmartBrain: Boolean = true, source: SearchSource = SearchSource.TYPED) {
         _activeBrowseHeading.value = null
-        _searchState.update { it.copy(query = query, activeChip = null, errorMessage = null) }
+        _searchState.update { it.copy(query = query, activeChip = null, personSummary = null, errorMessage = null) }
         searchJob?.cancel()
         val trimmed = query.trim()
         if (trimmed.isEmpty()) {
             _searchState.update { it.copy(results = emptyList(), isSearching = false) }
             return
         }
+        recentSearchStore.add(_activeProfile.value.id, trimmed)
+        val trace = SearchTrace(trimmed, source)
         val creds = keyStore.getCredentials()
         val smartBrain = allowSmartBrain && openAiUsable()
         if (usesSmartBrainFirst(trimmed, smartBrain, creds.hasTmdbKey)) {
             searchJob = scope.launch {
                 _searchState.update { it.copy(isSearching = false, errorMessage = null) }
-                processVoiceTranscript(trimmed, null)
+                processVoiceTranscript(trimmed, null, trace)
             }
             return
         }
         searchJob = scope.launch {
             _searchState.update { it.copy(isSearching = true, errorMessage = null) }
             try {
-                val (results, browseHeading, pagination) = searchCatalogWithPersonFilmography(
-                    cleanQuery = trimmed,
-                    isKids = _activeProfile.value.isKids
-                )
-                _activeBrowseHeading.value = browseHeading
+                val found = searchCatalogWithPersonFilmography(trimmed, _activeProfile.value.isKids)
+                _activeBrowseHeading.value = found.heading
                 searchMoreJob?.cancel()
-                searchPaginationSource = pagination
-                _searchState.update {
-                    it.copy(
-                        results = results,
-                        isSearching = false,
-                        page = 1,
-                        hasMore = pagination != null && results.isNotEmpty(),
-                        isLoadingMore = false
-                    )
-                }
-                val wasDiscovery = pagination is SearchPaginationSource.Discovery
-                if (fallsBackToSmartBrain(trimmed, results.isEmpty(), smartBrain, wasDiscovery)) {
-                    processVoiceTranscript(trimmed, null)
+                searchPaginationSource = found.pagination
+                _searchState.update { it.withCatalog(found) }
+                val wasDiscovery = found.pagination is SearchPaginationSource.Discovery
+                if (fallsBackToSmartBrain(trimmed, found.results.isEmpty(), smartBrain, wasDiscovery)) {
+                    processVoiceTranscript(trimmed, null, trace) // logs the one line for this search
+                } else {
+                    logSearch(trace, found.results.size, _searchState.value.hasMore)
                 }
             } catch (ce: CancellationException) {
                 throw ce
@@ -2190,7 +2065,8 @@ class HubViewModel(context: Context) {
     fun searchQuickChip(label: String, genreName: String? = null, mediaType: String = "movie") {
         searchJob?.cancel()
         _activeBrowseHeading.value = null
-        _searchState.update { it.copy(query = "", activeChip = label, isSearching = true, errorMessage = null) }
+        _searchState.update { it.copy(query = "", activeChip = label, personSummary = null, isSearching = true, errorMessage = null) }
+        val trace = SearchTrace(label, SearchSource.CHIP)
         searchJob = scope.launch {
             try {
                 val isKids = _activeProfile.value.isKids
@@ -2206,6 +2082,7 @@ class HubViewModel(context: Context) {
                     )
                 }
                 _searchState.update { it.copy(results = results, isSearching = false) }
+                logSearch(trace, results.size)
             } catch (ce: CancellationException) {
                 throw ce
             } catch (e: Exception) {
@@ -2224,7 +2101,7 @@ class HubViewModel(context: Context) {
         _searchState.update {
             it.copy(
                 query = "",
-                activeChip = genreLabel,
+                activeChip = genreLabel, personSummary = null,
                 isSearching = true,
                 errorMessage = null,
                 page = 1,
@@ -2232,6 +2109,7 @@ class HubViewModel(context: Context) {
                 isLoadingMore = false
             )
         }
+        val trace = SearchTrace(genreLabel, SearchSource.CHIP)
         searchJob = scope.launch {
             try {
                 val results = if (genreId <= 0) {
@@ -2260,6 +2138,7 @@ class HubViewModel(context: Context) {
                         isLoadingMore = false
                     )
                 }
+                logSearch(trace, results.size, hasMore = results.isNotEmpty())
             } catch (ce: CancellationException) {
                 throw ce
             } catch (e: Exception) {
@@ -2281,7 +2160,7 @@ class HubViewModel(context: Context) {
         _searchState.update {
             it.copy(
                 query = "",
-                activeChip = heading,
+                activeChip = heading, personSummary = null,
                 selectedType = safeType,
                 isSearching = true,
                 errorMessage = null,
@@ -2290,6 +2169,7 @@ class HubViewModel(context: Context) {
                 isLoadingMore = false
             )
         }
+        val trace = SearchTrace(heading, SearchSource.CHIP)
         searchJob = scope.launch {
             try {
                 val creds = withContext(Dispatchers.IO) { keyStore.getCredentials() }
@@ -2319,6 +2199,7 @@ class HubViewModel(context: Context) {
                         isLoadingMore = false
                     )
                 }
+                logSearch(trace, results.size, hasMore = results.isNotEmpty())
             } catch (ce: CancellationException) {
                 throw ce
             } catch (e: Exception) {
@@ -2412,6 +2293,7 @@ class HubViewModel(context: Context) {
             else -> "all"
         }
         _searchState.update { it.copy(selectedType = normalized) }
+        _searchState.value.personSummary?.let { _activeBrowseHeading.value = personHeading(it, normalized) }
     }
 
     fun clearSearch() {

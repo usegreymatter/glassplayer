@@ -16,6 +16,10 @@ internal fun defaultSubtitleLang(uiLang: String, offered: Set<String>): String =
 internal fun subtitleFallbackLang(userChose: Boolean, preferred: String): String? =
     "en".takeIf { !userChose && preferred != it }
 
+/** The audio language that settings and source ranking report: an explicit choice, else the UI language, else English. */
+internal fun resolveAudioLang(stored: String?, uiLang: String): String =
+    stored?.takeIf { it.length == 2 } ?: uiLang.takeIf { it.length == 2 } ?: "en"
+
 /**
  * Audio languages to try, in order. A choice wins ("orig" = leave the track alone); with no choice it is the UI
  * language, then the title's original language. Empty means keep the player's own pick.

@@ -252,6 +252,7 @@
     <string name="home_toast_profile_deleted">Profile deleted · Active: %1$s</string>
     <string name="home_toast_pin_for_kids">Enter 4-digit PIN to change Kids Mode</string>
     <string name="home_toast_kids_on">%1$s: Kids Mode ON</string>
+    <string name="home_toast_recent_cleared">Recent searches cleared</string>
     <string name="home_toast_kids_off">%1$s: Kids Mode OFF</string>
     <string name="home_toast_pin_current_first">Enter current 4-digit PIN first</string>
     <string name="home_toast_pin_cleared">Profile PIN cleared</string>

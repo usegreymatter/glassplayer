@@ -789,7 +789,7 @@ private suspend fun HubViewModel.dispatchVoiceTranscript(
             if (currentRoute != HubRoute.Search) {
                 navigateTo(HubRoute.Search)
             }
-            submitSearch(plan.query, allowSmartBrain = openAiUsable)
+            submitSearch(plan.query, allowSmartBrain = openAiUsable, source = SearchSource.VOICE)
             showToast(str(R.string.home_toast_searching, plan.toastLabel))
         }
         TranscriptRoute.SmartBrain -> processVoiceTranscript(transcript, activeMovie)
@@ -872,7 +872,7 @@ private fun HubViewModel.executeLocalVoiceCommand(cmd: LocalVoiceCommand, openAi
             val open = {
                 _activeBrowseHeading.value = null
                 navigateTo(HubRoute.Search)
-                submitSearch(cmd.query, allowSmartBrain = openAiUsable)
+                submitSearch(cmd.query, allowSmartBrain = openAiUsable, source = SearchSource.VOICE)
                 showToast(str(R.string.home_toast_searching, cmd.query))
             }
             if (_currentRoute.value is HubRoute.Player) {
@@ -952,13 +952,15 @@ private fun HubViewModel.executeVoicePlayTitle(query: String) {
     if (trimmed.isEmpty()) return
     searchJob?.cancel()
     _searchState.update {
-        it.copy(query = trimmed, activeChip = null, isSearching = true, errorMessage = null)
+        it.copy(query = trimmed, activeChip = null, personSummary = null, isSearching = true, errorMessage = null)
     }
     showToast(str(R.string.home_toast_finding, trimmed))
+    val trace = newVoiceSearch(trimmed)
     searchJob = scope.launch {
         try {
             val results = tmdbClient.searchMulti(trimmed, kidsMode = _activeProfile.value.isKids)
             _searchState.update { it.copy(results = results, isSearching = false) }
+            logSearch(trace, results.size)
             val normQuery = normalizeTitleForCloudMatch(trimmed)
             val clearTopMatch = when {
                 results.isEmpty() -> null
@@ -1088,13 +1090,12 @@ internal fun HubViewModel.triggerPendingSceneJumpIfNeededImpl(
     }
 }
 
-internal suspend fun HubViewModel.processVoiceTranscript(
-    transcript: String,
-    activeMovie: ActiveMovieContext?
-) {
+internal suspend fun HubViewModel.processVoiceTranscript(transcript: String, activeMovie: ActiveMovieContext?, submitted: SearchTrace? = null) {
     val boundTo = onScreenSession()?.playbackId
     val playerLive = livePlayerBridge != null || onScreenSession() != null
+    val startedNs = System.nanoTime()
     val nextState = voiceController.handleTranscript(transcript, activeMovie, playerLive)
+    completeSmartBrainSearch(submitted, transcript, startedNs, nextState)
     deliverVoiceAnswer(
         answer = nextState,
         playbackGone = playbackReplaced(boundTo, onScreenSession()),
@@ -1199,7 +1200,6 @@ private fun HubViewModel.buildFilterSummary(filters: RecommendationFilters): Str
         filters.providerName?.let { name -> StreamingProvider.fromName(name)?.let { providerName(it) } ?: name }
     ).joinToString(" · ").ifBlank { str(R.string.home_follow_up_hint) }
 
-
 internal fun MediaItemMeta.toVoiceCandidate(popularityRank: Double, typeLabel: String = if (isTv) "TV Series" else "Movie"): VoiceMediaCandidate =
     VoiceMediaCandidate(
         tmdbId = tmdbId,
@@ -1223,7 +1223,6 @@ internal fun VoiceMediaCandidate.toMediaItemMeta(): MediaItemMeta =
         overview = overview,
         posterPath = posterUrl
     )
-
 
 private val NATURAL_LANGUAGE_PATTERNS: List<Regex> = listOf(
     Regex("^(show me|find me|give me|recommend|suggest|catch me up|explain|jump to|skip to)\\b"),

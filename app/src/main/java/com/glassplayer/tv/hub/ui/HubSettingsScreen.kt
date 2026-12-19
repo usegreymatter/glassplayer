@@ -84,6 +84,7 @@ internal fun HubSettingsScreen(
     onStartLanServer: () -> Unit,
     onStopLanServer: () -> Unit,
     onResetPhoneLink: () -> Unit = {},
+    onClearRecentSearches: () -> Unit = {},
     onTestOpenAiKey: () -> Unit = {},
     onStartRdAuth: () -> Unit,
     onDisconnectRd: () -> Unit,
@@ -264,7 +265,8 @@ internal fun HubSettingsScreen(
                 onToggleActiveKidsMode = onToggleActiveKidsMode,
                 onDeleteActiveProfile = {
                     if (activeProfile?.hasPin == true) pinGate = PinGate.DELETE else onDeleteActiveProfile(null)
-                }
+                },
+                onClearRecentSearches = onClearRecentSearches
             )
 
             SettingsCategory.ACCOUNTS_ADDONS -> AccountsAddonsPane(
@@ -850,7 +852,8 @@ private fun ProfilesPinPane(
     onOpenSetPin: () -> Unit,
     onRemovePin: () -> Unit,
     onToggleActiveKidsMode: () -> Unit,
-    onDeleteActiveProfile: () -> Unit
+    onDeleteActiveProfile: () -> Unit,
+    onClearRecentSearches: () -> Unit
 ) {
     val palette = hubThemePalette(LocalHubThemeMode.current)
     val successColor = if (palette.isLight) Color(0xFF15803D) else HubTokens.AccentSuccess
@@ -1052,6 +1055,8 @@ private fun ProfilesPinPane(
                 }
             }
         }
+
+        item(key = "recent_searches") { RecentSearchesSettingsRow(onClearRecentSearches) }
     }
 }
 

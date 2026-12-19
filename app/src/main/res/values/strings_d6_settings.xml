@@ -107,7 +107,10 @@
     <string name="settings_subs_sub">Pick your subtitle language once — Arabic, English, and other languages load automatically and are remembered.</string>
     <string name="settings_subs_download_on">Auto-Download Matching Subtitles: On</string>
     <string name="settings_subs_download_off">Auto-Download Matching Subtitles: Off</string>
-    <string name="settings_family_sub">Skip marked adult scenes, hide swearing in subtitles, or jump ahead with Panic Skip.</string>
+    <string name="settings_family_sub">Skip marked adult scenes, mute swearing using subtitles, or jump ahead with Panic Skip.</string>
+    <string name="settings_recent_title">Recent searches</string>
+    <string name="settings_recent_sub">Saved on this TV, separately for each profile.</string>
+    <string name="settings_recent_clear">Clear recent searches</string>
     <string name="settings_skip_explicit_on">Auto-Skip Marked Explicit Scenes: On</string>
     <string name="settings_skip_explicit_off">Auto-Skip Marked Explicit Scenes: Off</string>
     <string name="settings_mute_profanity_on">Mute Profanity in Subtitles (Offline): On</string>

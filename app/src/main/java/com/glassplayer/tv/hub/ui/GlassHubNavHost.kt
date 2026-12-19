@@ -94,7 +94,7 @@ private fun routeSpokenTranscript(
             LocalVoiceCommandParser.extractSearchQuery(clean).ifEmpty { clean }
         }
         viewModel.dismissVoice()
-        viewModel.submitSearch(query)
+        viewModel.submitSearch(query, source = SearchSource.VOICE)
         val toastLabel = if (parsedPerson.isExplicitPersonIntent) {
             listOfNotNull(parsedPerson.personName, parsedPerson.timeframeLabel).joinToString(" · ")
         } else {
@@ -109,7 +109,7 @@ private fun routeSpokenTranscript(
     if (parsedPerson.isExplicitPersonIntent && viewModel.currentRoute.value !is HubRoute.Player) {
         viewModel.dismissVoice()
         viewModel.navigateTo(HubRoute.Search)
-        viewModel.submitSearch(clean)
+        viewModel.submitSearch(clean, source = SearchSource.VOICE)
         val toastLabel = listOfNotNull(parsedPerson.personName, parsedPerson.timeframeLabel).joinToString(" · ")
         viewModel.showToast(viewModel.appContext.getString(com.glassplayer.tv.R.string.home_toast_searching, toastLabel))
         return
@@ -125,7 +125,7 @@ private fun routeSpokenTranscript(
             val query = LocalVoiceCommandParser.extractSearchQuery(clean).ifEmpty { clean }
             viewModel.dismissVoice()
             viewModel.navigateTo(HubRoute.Search)
-            viewModel.submitSearch(query)
+            viewModel.submitSearch(query, source = SearchSource.VOICE)
             viewModel.showToast(viewModel.appContext.getString(com.glassplayer.tv.R.string.home_toast_searching, query))
             return
         }
@@ -878,6 +878,7 @@ private fun SettingsRouteHost(
         onBack = { viewModel.navigateBack() },
         onStartLanServer = viewModel::startLanConfigServer,
         onStopLanServer = viewModel::stopLanConfigServer, onResetPhoneLink = viewModel::resetPhoneLink,
+        onClearRecentSearches = viewModel::clearRecentSearches,
         onTestOpenAiKey = viewModel::testOpenAiKey,
         onStartRdAuth = viewModel::startRdDeviceAuth,
         onDisconnectRd = viewModel::disconnectRd,

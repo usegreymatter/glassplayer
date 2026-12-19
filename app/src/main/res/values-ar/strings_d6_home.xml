@@ -265,6 +265,7 @@
     <string name="home_toast_profile_deleted">تم حذف الملف · الملف الحالي: \u2068%1$s\u2069</string>
     <string name="home_toast_pin_for_kids">أدخل الرمز السري المكوّن من 4 أرقام لتغيير وضع الأطفال</string>
     <string name="home_toast_kids_on">\u2068%1$s\u2069: وضع الأطفال مفعّل</string>
+    <string name="home_toast_recent_cleared">تم مسح عمليات البحث الأخيرة</string>
     <string name="home_toast_kids_off">\u2068%1$s\u2069: وضع الأطفال متوقف</string>
     <string name="home_toast_pin_current_first">أدخل الرمز السري الحالي أولًا</string>
     <string name="home_toast_pin_cleared">تمت إزالة الرمز السري</string>

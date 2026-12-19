@@ -16,13 +16,6 @@ import java.time.temporal.ChronoUnit
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
 
-data class PersonFilmographyResult(
-    val personId: Int,
-    val personName: String,
-    val knownForDepartment: String,
-    val credits: List<MediaItemMeta>
-)
-
 data class ParsedPersonQuery(
     val personName: String,
     val mediaTypeFilter: String? = null, // "movie" | "tv" | null (all)
@@ -470,7 +463,10 @@ class TmdbClient(
     suspend fun searchPersonFilmography(
         query: String,
         kidsMode: Boolean = false,
-        limit: Int = 40
+        limit: Int = PERSON_CREDITS_LIMIT,
+        mediaTypeFilter: String? = null,
+        minYear: Int? = null,
+        maxYear: Int? = null
     ): PersonFilmographyResult? = withContext(Dispatchers.IO) {
         if (!hasApiKey() || limit <= 0) return@withContext null
         val cleanPersonQuery = extractPersonQuery(query)
@@ -516,88 +512,28 @@ class TmdbClient(
                 .trim()
                 .ifEmpty { "Acting" }
 
-            val creditsJson = getJson("/person/$personId/combined_credits")
-            val today = todayProvider()
             val directorIntent = isDirectorQuery(query)
-            val includeDirectorCrew = directorIntent || knownForDepartment.equals("Directing", ignoreCase = true)
-
-            data class RankedCredit(
-                val meta: MediaItemMeta,
-                val popularity: Double,
-                val voteCount: Int
+            val ranked = rankPersonCredits(
+                creditsJson = getJson("/person/$personId/combined_credits"),
+                kidsMode = kidsMode,
+                directorIntent = directorIntent,
+                includeDirectorCrew = directorIntent || knownForDepartment.equals("Directing", ignoreCase = true),
+                today = todayProvider(),
+                limit = limit,
+                mediaTypeFilter = mediaTypeFilter,
+                minYear = minYear,
+                maxYear = maxYear,
+                parse = { obj, mediaType -> parseSingleMediaResult(obj, mediaType) }
             )
-
-            val filteredMap = LinkedHashMap<String, RankedCredit>()
-            val fallbackAllMap = LinkedHashMap<String, RankedCredit>()
-
-            fun absorbArray(arr: JSONArray?, requireDirector: Boolean) {
-                if (arr == null) return
-                for (i in 0 until arr.length()) {
-                    val obj = arr.optJSONObject(i) ?: continue
-                    if (kidsMode && obj.optBoolean("adult", false)) continue
-                    if (requireDirector && !obj.optString("job").equals("Director", ignoreCase = true)) {
-                        continue
-                    }
-                    val mediaType = obj.optString("media_type").lowercase()
-                    if (mediaType != "movie" && mediaType != "tv") continue
-                    val rawDate = if (mediaType == "tv") {
-                        obj.optString("first_air_date")
-                    } else {
-                        obj.optString("release_date")
-                    }
-                    if (!isReleasedYet(rawDate, today = today)) continue
-                    val meta = parseSingleMediaResult(obj, mediaType) ?: continue
-                    if (meta.tmdbId <= 0) continue
-
-                    val key = "${meta.mediaType}:${meta.tmdbId}"
-                    val popularity = obj.optDouble("popularity", 0.0).let { if (it.isNaN()) 0.0 else it }
-                    val voteCount = obj.optInt("vote_count", 0)
-                    val ranked = RankedCredit(meta, popularity, voteCount)
-
-                    fun putIfBetter(target: LinkedHashMap<String, RankedCredit>) {
-                        val existing = target[key]
-                        if (existing == null ||
-                            ranked.popularity > existing.popularity ||
-                            (ranked.popularity == existing.popularity && ranked.voteCount > existing.voteCount)
-                        ) {
-                            target[key] = ranked
-                        }
-                    }
-
-                    putIfBetter(fallbackAllMap)
-                    if (requireDirector || !isSelfOrTalkShowCredit(obj, mediaType)) {
-                        putIfBetter(filteredMap)
-                    }
-                }
-            }
-
-            if (directorIntent) {
-                absorbArray(creditsJson.optJSONArray("crew"), requireDirector = true)
-                if (filteredMap.isEmpty() && fallbackAllMap.isEmpty()) {
-                    absorbArray(creditsJson.optJSONArray("cast"), requireDirector = false)
-                }
-            } else {
-                absorbArray(creditsJson.optJSONArray("cast"), requireDirector = false)
-                if (includeDirectorCrew) {
-                    absorbArray(creditsJson.optJSONArray("crew"), requireDirector = true)
-                }
-            }
-
-            val chosenPool = if (filteredMap.isNotEmpty()) filteredMap.values else fallbackAllMap.values
-            val credits = chosenPool
-                .sortedWith(
-                    compareByDescending<RankedCredit> { it.popularity }
-                        .thenByDescending { it.meta.rating }
-                        .thenByDescending { it.voteCount }
-                )
-                .take(limit)
-                .map { it.meta }
 
             PersonFilmographyResult(
                 personId = personId,
                 personName = personName,
                 knownForDepartment = knownForDepartment,
-                credits = credits
+                credits = ranked.credits,
+                filmCount = ranked.filmCount,
+                showCount = ranked.showCount,
+                profilePath = chosen.optString("profile_path").takeIf { it.isNotBlank() && it != "null" }
             )
         } catch (ce: CancellationException) {
             throw ce
@@ -1143,7 +1079,7 @@ class TmdbClient(
             posterPath = obj.optString("poster_path").takeIf { it.isNotBlank() && it != "null" },
             backdropPath = obj.optString("backdrop_path").takeIf { it.isNotBlank() && it != "null" },
             genres = genres,
-            releaseDate = releaseDate, originalLanguage = obj.optString("original_language")
+            releaseDate = releaseDate, originalLanguage = originalLanguageOf(obj)
         )
     }
 
@@ -1194,7 +1130,7 @@ class TmdbClient(
             genres = genres,
             providers = providers,
             logoPath = logoPath,
-            releaseDate = releaseDate, originalLanguage = obj.optString("original_language")
+            releaseDate = releaseDate, originalLanguage = originalLanguageOf(obj)
         )
     }
 

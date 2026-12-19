@@ -189,7 +189,7 @@
     <string name="player_route_audio">صوت</string>
     <string name="player_channel_mono">أحادي</string>
     <string name="player_channel_stereo">ستيريو</string>
-    <string name="player_dual_stream">مزامنة الصوت المستعار (هذا الفيلم) · %1$s</string>
+    <string name="player_dual_stream">مزامنة الصوت البديل (هذا الفيلم) · %1$s</string>
     <string name="player_in_sync">متزامن</string>
 
     <!-- Player toasts -->
