@@ -431,85 +431,92 @@ fun HubDetailScreen(
                             horizontalArrangement = Arrangement.spacedBy(10.dp),
                             verticalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
-                            if (state.isResolvingStream) {
-                                HubGlassPill(
-                                    label = stringResource(R.string.profile_cancel),
-                                    icon = Icons.Rounded.Close,
-                                    selected = true,
-                                    accentBorder = dangerColor.copy(alpha = 0.85f),
-                                    onClick = onCancelSmartPlay,
-                                    modifier = Modifier.focusRequester(playFocus).reach("play_cancel")
-                                )
-                            } else {
-                                HubGlassPill(
-                                    label = playLabel,
-                                    icon = Icons.Rounded.PlayArrow,
-                                    primary = true,
-                                    onClick = {
-                                        onSmartPlay(
-                                            meta,
-                                            activeEpisode?.seasonNumber,
-                                            activeEpisode?.episodeNumber,
-                                            activeEpisode?.title
-                                        )
-                                    },
-                                    modifier = Modifier
-                                        .focusRequester(playFocus)
-                                        .reach("play")
-                                        .onFocusChanged { onPlayFocused?.invoke(it.isFocused) }
-                                )
-                            }
-
-                            if (resumeEntry != null && onStartOver != null && !state.isResolvingStream) DetailStartOverPill(onStartOver)
-
-                            val versionsLabel = if (state.rankedStreams.isEmpty()) stringResource(R.string.detail_versions)
-                                else stringResource(R.string.detail_versions_count, state.rankedStreams.size)
-                            HubGlassPill(
-                                label = versionsLabel,
-                                icon = Icons.Rounded.Tune,
-                                selected = showSources,
-                                modifier = Modifier.reach("versions"),
-                                onClick = {
-                                    val nextShow = !showSources
-                                    showSources = nextShow
-                                    pendingSourceFocus = nextShow
-                                }
-                            )
-
-                            HubGlassPill(
-                                label = stringResource(if (state.isInWatchlist) R.string.detail_in_my_list else R.string.detail_my_list),
-                                icon = if (state.isInWatchlist) Icons.Rounded.Bookmark else Icons.Rounded.Add,
-                                selected = state.isInWatchlist,
-                                modifier = Modifier.reach("my_list"),
-                                onClick = {
-                                    onToggleWatchlist(
-                                        WatchlistItem(
-                                            tmdbId = meta.tmdbId,
-                                            mediaType = meta.mediaType,
-                                            title = meta.title,
-                                            posterPath = meta.posterPath,
-                                            year = meta.year?.toString()
-                                        )
-                                    )
-                                }
-                            )
-
                             val trailerKey = state.details?.trailerYoutubeKey?.takeIf { it.isNotBlank() }
-                            if (trailerKey != null) {
-                                HubGlassPill(
-                                    label = stringResource(R.string.detail_trailer),
-                                    icon = Icons.Rounded.Movie,
-                                    onClick = { openTrailer(context, trailerKey) }
-                                )
-                            }
+                            val slots = detailActionSlots(trailerKey, resumeEntry != null && onStartOver != null, state.isResolvingStream)
+                            slots.forEach { slot ->
+                                androidx.compose.runtime.key<Unit>(slot.action) {
+                                    when (slot.action) {
+                                        DetailAction.PLAY -> if (state.isResolvingStream) {
+                                            HubGlassPill(
+                                                label = stringResource(R.string.profile_cancel),
+                                                icon = Icons.Rounded.Close,
+                                                selected = true,
+                                                accentBorder = dangerColor.copy(alpha = 0.85f),
+                                                onClick = onCancelSmartPlay,
+                                                modifier = Modifier.focusRequester(playFocus).reach("play_cancel")
+                                            )
+                                        } else {
+                                            HubGlassPill(
+                                                label = playLabel,
+                                                icon = Icons.Rounded.PlayArrow,
+                                                primary = true,
+                                                onClick = {
+                                                    onSmartPlay(
+                                                        meta,
+                                                        activeEpisode?.seasonNumber,
+                                                        activeEpisode?.episodeNumber,
+                                                        activeEpisode?.title
+                                                    )
+                                                },
+                                                modifier = Modifier
+                                                    .focusRequester(playFocus)
+                                                    .reach("play")
+                                                    .onFocusChanged { onPlayFocused?.invoke(it.isFocused) }
+                                            )
+                                        }
 
-                            HubGlassPill(
-                                label = stringResource(R.string.detail_more),
-                                icon = Icons.Rounded.MoreHoriz,
-                                selected = showMoreModal,
-                                onClick = { showMoreModal = true },
-                                modifier = Modifier.focusRequester(morePillFocus).reach("more")
-                            )
+                                        DetailAction.VERSIONS -> HubGlassPill(
+                                            label = if (state.rankedStreams.isEmpty()) stringResource(R.string.detail_versions)
+                                                else stringResource(R.string.detail_versions_count, state.rankedStreams.size),
+                                            icon = Icons.Rounded.Tune,
+                                            selected = showSources,
+                                            modifier = Modifier.reach("versions"),
+                                            onClick = {
+                                                val nextShow = !showSources
+                                                showSources = nextShow
+                                                pendingSourceFocus = nextShow
+                                            }
+                                        )
+
+                                        DetailAction.MY_LIST -> HubGlassPill(
+                                            label = stringResource(if (state.isInWatchlist) R.string.detail_in_my_list else R.string.detail_my_list),
+                                            icon = if (state.isInWatchlist) Icons.Rounded.Bookmark else Icons.Rounded.Add,
+                                            selected = state.isInWatchlist,
+                                            modifier = Modifier.reach("my_list"),
+                                            onClick = {
+                                                onToggleWatchlist(
+                                                    WatchlistItem(
+                                                        tmdbId = meta.tmdbId,
+                                                        mediaType = meta.mediaType,
+                                                        title = meta.title,
+                                                        posterPath = meta.posterPath,
+                                                        year = meta.year?.toString()
+                                                    )
+                                                )
+                                            }
+                                        )
+
+                                        DetailAction.TRAILER -> HubGlassPill(
+                                            label = stringResource(R.string.detail_trailer),
+                                            icon = Icons.Rounded.Movie,
+                                            enabled = slot.enabled,
+                                            onClick = { trailerKey?.let { openTrailer(context, it) } }
+                                        )
+
+                                        DetailAction.MORE -> HubGlassPill(
+                                            label = stringResource(R.string.detail_more),
+                                            icon = Icons.Rounded.MoreHoriz,
+                                            selected = showMoreModal,
+                                            onClick = { showMoreModal = true },
+                                            modifier = Modifier.focusRequester(morePillFocus).reach("more")
+                                        )
+
+                                        DetailAction.START_OVER -> if (onStartOver != null) {
+                                            DetailStartOverPill(onStartOver)
+                                        } else Unit
+                                    }
+                                }
+                            }
                         }
 
                         if (state.isResolvingStream && !state.resolvingStatus.isNullOrBlank()) {
@@ -656,17 +663,6 @@ fun HubDetailScreen(
                 }
             }
 
-            // Franchise / Collection Row (chronological, above Cast & Similar)
-            if (collectionInfo != null && collectionInfo.parts.size > 1) {
-                item(key = "collection_row") {
-                    DetailCollectionSection(
-                        collectionInfo = collectionInfo,
-                        currentTmdbId = meta.tmdbId,
-                        onOpenPart = onOpenSimilar
-                    )
-                }
-            }
-
             // Cast & Director Row (above Similar Titles)
             val castList = state.details?.cast.orEmpty()
             val directorName = state.details?.director?.takeIf { it.isNotBlank() }
@@ -682,6 +678,17 @@ fun HubDetailScreen(
                         castList = castList,
                         directorName = directorName,
                         onOpenPersonCredits = onOpenPersonCredits
+                    )
+                }
+            }
+
+            // Franchise / Collection Row (chronological, below Cast so its late arrival never moves the cast)
+            if (collectionInfo != null && collectionInfo.parts.size > 1) {
+                item(key = "collection_row") {
+                    DetailCollectionSection(
+                        collectionInfo = collectionInfo,
+                        currentTmdbId = meta.tmdbId,
+                        onOpenPart = onOpenSimilar
                     )
                 }
             }

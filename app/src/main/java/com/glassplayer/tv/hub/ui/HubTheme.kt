@@ -283,6 +283,7 @@ fun HubGlassPill(
     accentBorder: Color? = null,
     horizontalPadding: Dp = 18.dp,
     verticalPadding: Dp = 10.dp,
+    enabled: Boolean = true,
     onFocused: (() -> Unit)? = null
 ) {
     val palette = hubThemePalette(LocalHubThemeMode.current)
@@ -328,6 +329,7 @@ fun HubGlassPill(
             .graphicsLayer {
                 scaleX = scale
                 scaleY = scale
+                alpha = if (enabled) 1f else 0.4f
             }
             .clip(RoundedCornerShape(999.dp))
             .background(bg)
@@ -339,7 +341,7 @@ fun HubGlassPill(
                 focused = state.isFocused
                 if (state.isFocused) onFocused?.invoke()
             }
-            .clickable(onClick = onClick)
+            .clickable(enabled = enabled, onClick = onClick)
             .padding(horizontal = horizontalPadding, vertical = verticalPadding),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(6.dp)
