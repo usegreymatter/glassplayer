@@ -21,8 +21,8 @@ android {
         applicationId = "com.glassplayer.tv"
         minSdk = 26
         targetSdk = 35
-        versionCode = 118
-        versionName = "8.9.23"
+        versionCode = 119
+        versionName = "8.9.24"
 
         buildConfigField("String", "TMDB_API_KEY", buildConfigString("GP_TMDB_API_KEY"))
         buildConfigField("String", "SOURCE_CONFIG_URL", buildConfigString("GP_SOURCE_CONFIG_URL"))
