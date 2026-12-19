@@ -19,7 +19,7 @@
 
     <!-- Profiles pane -->
     <string name="settings_profiles_title">Profiles &amp; PIN</string>
-    <string name="settings_profiles_lead">All profiles on this home Wi-Fi share your Household RD key safely.</string>
+    <string name="settings_profiles_lead">Everyone at home shares your Real-Debrid key safely.</string>
     <string name="settings_profile_active">Active</string>
     <string name="settings_profile_pin_badge">🔒 PIN</string>
     <string name="settings_manage_profile">Manage %1$s</string>
@@ -34,65 +34,65 @@
     <string name="settings_delete_profile">Delete Profile</string>
 
     <!-- Accounts and add-ons pane -->
-    <string name="settings_accounts_title">Accounts &amp; Addons</string>
+    <string name="settings_accounts_title">Accounts &amp; sources</string>
     <string name="settings_service_name">%1$s</string>
     <string name="settings_rd_expired">Expired</string>
     <string name="settings_rd_days_left">%1$dd left</string>
     <string name="settings_backup_key">Backup Key</string>
-    <string name="settings_api_key">API Key</string>
-    <string name="settings_oauth2">OAuth2</string>
-    <string name="settings_device_code">Device Code</string>
-    <string name="settings_rd_connected_desc">Connected for instant cached 4K streaming &amp; RD Cloud.</string>
-    <string name="settings_rd_connect_desc">Connect via Device Code QR below, or paste your API Key in Setup &amp; QR.</string>
-    <string name="settings_rd_share_note">All profiles on your home Wi-Fi can share one key. Avoid streaming from two different networks (like home Wi-Fi + cellular/VPN) at the same time.</string>
-    <string name="settings_rd_cloud_open">Open RD Cloud Library</string>
+    <string name="settings_api_key">Key</string>
+    <string name="settings_oauth2">Sign in</string>
+    <string name="settings_device_code">TV code</string>
+    <string name="settings_rd_connected_desc">Connected. Watch in 4K with your Real-Debrid library.</string>
+    <string name="settings_rd_connect_desc">Scan the code below, or add your key from your phone.</string>
+    <string name="settings_rd_share_note">Everyone at home can share one key. Don\'t watch from two networks at once (like Wi-Fi and mobile data or a VPN).</string>
+    <string name="settings_rd_cloud_open">Open Real-Debrid library</string>
     <string name="settings_disconnect">Disconnect</string>
     <string name="settings_rd_waiting">Waiting for Approval...</string>
-    <string name="settings_debrid_title">Multi-Debrid Failover</string>
+    <string name="settings_debrid_title">Backup accounts</string>
     <string name="settings_debrid_connected">%1$d Connected</string>
     <string name="settings_debrid_none">None Set</string>
-    <string name="settings_debrid_desc">Add 1 or more Debrid keys and 2–3 Addon links via Phone QR Setup — GlassPlayer automatically merges and fails over to find instant 4K streams.</string>
-    <string name="settings_testing">Testing...</string>
-    <string name="settings_health_test">Test Services &amp; Addons</string>
-    <string name="settings_addon_tip">Tip: Add a 2nd addon link in Phone QR for backup</string>
-    <string name="settings_addon_number">Addon %1$d</string>
-    <string name="settings_unreachable">Unreachable</string>
+    <string name="settings_debrid_desc">Add more accounts and sources from your phone. If one is busy, GlassPlayer tries the next.</string>
+    <string name="settings_testing">Checking…</string>
+    <string name="settings_health_test">Check connections</string>
+    <string name="settings_addon_tip">Tip: add a second film source as backup</string>
+    <string name="settings_addon_number">Source %1$d</string>
+    <string name="settings_unreachable">Not reachable</string>
     <string name="settings_latency_ms">%1$dms</string>
-    <string name="settings_flight_title">Flight Recorder (Local Logs)</string>
+    <string name="settings_flight_title">Activity log (stays on this TV)</string>
     <string name="settings_flight_events">%1$d / %2$d events</string>
-    <string name="settings_flight_engine">Engine · %1$s</string>
-    <string name="settings_flight_start">Start · %1$dms</string>
+    <string name="settings_flight_engine">Player · %1$s</string>
+    <string name="settings_flight_start">Start time · %1$dms</string>
     <string name="settings_flight_warnings">Warnings · %1$d</string>
     <string name="settings_flight_errors">Errors · %1$d</string>
     <string name="settings_flight_last_error">Last error: %1$s</string>
-    <string name="settings_flight_note" formatted="false">100% local &amp; secret-redacted. Open the Logs tab in Phone QR Setup to view or download the full timeline.</string>
+    <string name="settings_flight_note" formatted="false">Stays on this TV, with private details hidden. Open Logs on your phone to read or save it.</string>
     <string name="settings_refresh">Refresh</string>
     <string name="settings_clear_log">Clear Log</string>
     <string name="settings_trakt_title">Trakt Sync</string>
     <string name="settings_trakt_app_keys">App Keys</string>
     <string name="settings_trakt_sync">Sync</string>
     <string name="settings_trakt_code">Activate Code</string>
-    <string name="settings_trakt_active">Scrobbling &amp; Continue Watching sync active.</string>
-    <string name="settings_trakt_ready">Trakt App keys configured. Connect to pair.</string>
-    <string name="settings_trakt_setup">Add Trakt Client ID &amp; Secret via Setup &amp; QR first, then pair here.</string>
+    <string name="settings_trakt_active">Trakt is keeping your history up to date.</string>
+    <string name="settings_trakt_ready">Trakt keys added. Connect to finish.</string>
+    <string name="settings_trakt_setup">First add your Trakt ID and secret from your phone, then connect here.</string>
     <string name="settings_syncing">Syncing...</string>
     <string name="settings_sync_now">Sync Now</string>
     <string name="settings_waiting">Waiting...</string>
     <string name="settings_trakt_connect">Connect Trakt</string>
-    <string name="settings_addons_connected">Connected Addons (%1$d)</string>
+    <string name="settings_addons_connected">Film sources (%1$d)</string>
     <string name="settings_checking">Checking...</string>
     <string name="settings_checking_row">checking...</string>
     <string name="settings_refresh_health">Refresh Health</string>
-    <string name="settings_addons_empty">No addons configured yet. Add Stremio-compatible addon URLs via Quick Setup (QR).</string>
-    <string name="settings_addon_offline">offline (%1$dms)</string>
+    <string name="settings_addons_empty">No film source yet. Add one from your phone.</string>
+    <string name="settings_addon_offline">not reachable (%1$dms)</string>
     <string name="settings_film_source_auto">Film source %1$d (auto)</string>
-    <string name="settings_home_cache">Home Cache Server</string>
-    <string name="settings_home_cache_none">Not configured — set via Setup &amp; QR</string>
-    <string name="settings_lan_ready">LAN Ready</string>
+    <string name="settings_home_cache">Home server</string>
+    <string name="settings_home_cache_none">Not set. Add it from your phone.</string>
+    <string name="settings_lan_ready">Ready</string>
     <string name="settings_optional">Optional</string>
-    <string name="settings_voice_key_title">Voice AI Key (Optional)</string>
-    <string name="settings_openai_connected">Connected · Tap Test to verify your OpenAI key.</string>
-    <string name="settings_openai_missing">Not set · Add via Phone Setup for Voice AI &amp; zero-spoiler Q&amp;A.</string>
+    <string name="settings_voice_key_title">Voice key (Optional)</string>
+    <string name="settings_openai_connected">Connected · Choose Test to check your key.</string>
+    <string name="settings_openai_missing">Not set · Add it from your phone to use Voice.</string>
     <string name="settings_test_openai">Test OpenAI</string>
 
     <!-- Subtitles, audio and family safe mode -->
@@ -107,7 +107,7 @@
     <string name="settings_subs_sub">Pick your subtitle language once — Arabic, English, and other languages load automatically and are remembered.</string>
     <string name="settings_subs_download_on">Auto-Download Matching Subtitles: On</string>
     <string name="settings_subs_download_off">Auto-Download Matching Subtitles: Off</string>
-    <string name="settings_family_sub">Automatically skip marked explicit scenes, mute profanity offline using subtitles, or jump ahead with Panic Skip.</string>
+    <string name="settings_family_sub">Skip marked adult scenes, hide swearing in subtitles, or jump ahead with Panic Skip.</string>
     <string name="settings_skip_explicit_on">Auto-Skip Marked Explicit Scenes: On</string>
     <string name="settings_skip_explicit_off">Auto-Skip Marked Explicit Scenes: Off</string>
     <string name="settings_mute_profanity_on">Mute Profanity in Subtitles (Offline): On</string>
@@ -116,7 +116,7 @@
     <string name="settings_seconds">%1$ds</string>
     <string name="settings_skiplist_connected">Custom Skip-List Connected</string>
     <string name="settings_clear">Clear</string>
-    <string name="settings_skiplist_hint">Add a custom skip-list link via Quick Setup (QR).</string>
+    <string name="settings_skiplist_hint">Add a skip-list link from your phone.</string>
     <string name="settings_rewind_title">Rewind on Resume (%1$s)</string>
     <string name="settings_still_after">Ask \"Still watching?\" after (%1$s)</string>
     <plurals name="settings_episodes">
@@ -124,12 +124,12 @@
         <item quantity="other">%1$d episodes</item>
     </plurals>
     <string name="settings_audio_lang_title">Preferred Audio Language (%1$s)</string>
-    <string name="settings_audio_lang_sub">Boosts matching &amp; multi-audio streams and penalizes foreign-dub-only releases.</string>
+    <string name="settings_audio_lang_sub">Prefers versions in your language and avoids dubs in other languages.</string>
 
     <!-- Picture, motion and playback options -->
     <string name="settings_rate_movies">Movies (default)</string>
     <string name="settings_rate_seamless">Seamless only</string>
-    <string name="settings_picture_motion_sub">Match Frame Rate: Movies switches the TV to the film\'s cadence for features (20+ min); Seamless only never blanks the screen. Also prevents TV edges from clipping subtitles or menus.</string>
+    <string name="settings_picture_motion_sub">Match Frame Rate: Movies matches the TV to each film (20+ min); Seamless only never blanks the screen. Also keeps subtitles and menus off the TV\'s edges.</string>
     <string name="settings_match_rate">Match Frame Rate · %1$s</string>
     <string name="settings_hdr_motion">Smooth film motion for HDR on this TV · %1$s</string>
     <string name="settings_hdr_learned">Learned automatically</string>
@@ -138,7 +138,7 @@
     <string name="settings_margin_wide">Wide</string>
     <string name="settings_wifi_result">Wi-Fi: %1$d Mbps</string>
     <string name="settings_wifi_title">Wi-Fi Speed Check</string>
-    <string name="settings_wifi_sub">Measures your download speed so GlassPlayer can mark which 4K or HD version streams smoothly on this Wi-Fi.</string>
+    <string name="settings_wifi_sub">Checks your Wi-Fi speed and marks which versions will play smoothly.</string>
     <string name="settings_wifi_test">Test My Wi-Fi</string>
     <string name="settings_screensaver_title">4K Ambient Screensaver</string>
     <string name="settings_screensaver_sub">After 2 minutes idle on Home, turns your TV into a full-screen 4K movie art gallery.</string>
@@ -146,47 +146,47 @@
     <string name="settings_day_night_sub">Uses Daylight Paper during daytime (7 AM – 6 PM) and your dark theme at night.</string>
     <string name="settings_auto">Auto</string>
     <string name="settings_manual">Manual</string>
-    <string name="settings_hdr_profile_auto">Display HDR Profile · Auto (%1$s)</string>
-    <string name="settings_hdr_profile">Display HDR Profile · %1$s</string>
-    <string name="settings_hdr_profile_sub">Auto-detects Dolby Vision, HDR10+, or SDR on any TV, monitor, or tablet.</string>
-    <string name="settings_clarity_title">Cinema Clarity &amp; Debanding · %1$s</string>
-    <string name="settings_clarity_sub">Reduces dark-scene banding and adds subtle sharpness on 1080p &amp; 4K screens.</string>
+    <string name="settings_hdr_profile_auto">TV picture type · Auto (%1$s)</string>
+    <string name="settings_hdr_profile">TV picture type · %1$s</string>
+    <string name="settings_hdr_profile_sub">Finds the best picture your screen can show.</string>
+    <string name="settings_clarity_title">Cinema clarity · %1$s</string>
+    <string name="settings_clarity_sub">Smooths dark scenes and sharpens a little on HD and 4K screens.</string>
     <string name="settings_clarity_subtle">Subtle</string>
     <string name="settings_clarity_crisp">Crisp</string>
-    <string name="settings_hide_cam_title">Hide Low-Quality CAM Releases (%1$s)</string>
-    <string name="settings_hide_cam_sub">Automatically hides theater-recorded CAM / screener copies.</string>
-    <string name="settings_hide_cams">Hide CAMs</string>
+    <string name="settings_hide_cam_title">Hide cinema recordings (%1$s)</string>
+    <string name="settings_hide_cam_sub">Hides low-quality copies filmed in a cinema.</string>
+    <string name="settings_hide_cams">Hide them</string>
     <string name="settings_show_warning">Show with ⚠ Warning</string>
     <string name="settings_play_button_title">Play Button (%1$s)</string>
     <string name="settings_instant_best">Instant Best</string>
     <string name="settings_choose_version">Choose Version</string>
-    <string name="settings_play_button_sub">Instant Best starts the highest-quality 4K stream immediately. Choose Version shows the file list first.</string>
+    <string name="settings_play_button_sub">Instant Best plays the best 4K copy right away. Choose Version shows the list first.</string>
     <string name="settings_region_title">Watch Region (%1$s)</string>
-    <string name="settings_region_sub">Streaming catalogs for Netflix, Disney+, Apple TV+, Max &amp; Prime Video.</string>
+    <string name="settings_region_sub">Rows from Netflix, Disney+, Apple TV+, Max and Prime Video.</string>
 
     <!-- Updates and legal -->
     <string name="settings_updates_title">App Updates (v%1$s)</string>
     <string name="settings_update_available">v%1$s Available</string>
     <string name="settings_update_downloading">Downloading GlassPlayer v%1$s... %2$d%%</string>
     <string name="settings_update_ready">GlassPlayer v%1$s is ready to install.</string>
-    <string name="settings_update_checking">Checking GitHub Releases...</string>
-    <string name="settings_update_check_hint">Check GitHub Releases for the latest GlassPlayer APK.</string>
+    <string name="settings_update_checking">Checking for updates…</string>
+    <string name="settings_update_check_hint">Get the newest GlassPlayer.</string>
     <string name="settings_update_install">Install Update (v%1$s)</string>
     <string name="settings_update_check">Check for Updates</string>
-    <string name="settings_legal_byo">GlassPlayer is a BYO-source media player and does not host or provide content. Users are responsible for the accounts and addons they connect.</string>
+    <string name="settings_legal_byo">GlassPlayer is a media player. It doesn\'t host or provide films. You\'re responsible for the accounts and sources you connect.</string>
     <string name="settings_legal_tmdb">This product uses the TMDB API but is not endorsed or certified by TMDB.</string>
 
     <!-- Look -->
-    <string name="settings_theme_oled">Pure OLED</string>
+    <string name="settings_theme_oled">Pure Black</string>
     <string name="settings_theme_glass">Minimal Glass</string>
     <string name="settings_theme_warm">Warm Cinema</string>
     <string name="settings_theme_daylight">Daylight Paper</string>
-    <string name="settings_layout_left_rail">Left Rail</string>
-    <string name="settings_layout_top_bar">Top Bar</string>
-    <string name="settings_layout_stage">Spatial Stage</string>
+    <string name="settings_layout_left_rail">Side menu</string>
+    <string name="settings_layout_top_bar">Top menu</string>
+    <string name="settings_layout_stage">Cinema Stage</string>
 
     <!-- Phone key-export banner -->
-    <string name="settings_lan_export_title">A phone wants to export your API keys</string>
+    <string name="settings_lan_export_title">A phone wants to copy your keys</string>
     <string name="settings_lan_export_body">Approve only if this was you. Expires in 2 minutes.</string>
     <string name="settings_lan_export_approve">Approve</string>
     <string name="settings_lan_export_deny">Deny</string>

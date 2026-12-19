@@ -23,7 +23,7 @@ private const val WARMED_SUBTITLE_TTL_MS = 5L * 60L * 1000L // 5 minutes
 private const val WARMED_STREAM_TTL_MS = 4L * 60L * 1000L // 4 minutes
 private const val PLAY_FOCUS_DWELL_MS = 800L
 private const val HOME_CACHE_LOOKUP_TIMEOUT_MS = 1_500L
-internal const val LOCAL_CACHE_SOURCE_LABEL = "Local Cache"
+internal const val LOCAL_CACHE_SOURCE_LABEL = "Home server"
 private const val SUBTITLE_WAIT_MS = 1_500L
 
 private fun warmMediaKey(meta: MediaItemMeta, season: Int?, episode: Int?): String =
@@ -2066,7 +2066,7 @@ private suspend fun HubViewModel.tryResolveFromDebridCloudFallback(
         hdrTag = parsed.hdrTag,
         audioTag = parsed.audioTag,
         sizeBytes = match.bytes.takeIf { it > 0L },
-        source = "Debrid Cloud",
+        source = "Your library",
         filename = match.filename,
         directUrl = directUrl
     )
@@ -2074,7 +2074,7 @@ private suspend fun HubViewModel.tryResolveFromDebridCloudFallback(
         rankedStream = RankedStream(
             stream = cloudStream,
             score = 150,
-            badges = listOfNotNull(parsed.resolution, "Debrid Cloud")
+            badges = listOfNotNull(parsed.resolution, "Your library")
         ),
         unrestrictedLink = RdUnrestrictedLink(
             id = "cloud_${match.id}",

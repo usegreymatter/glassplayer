@@ -43,14 +43,14 @@ object VersionsText {
     fun switchVersionTitle(lang: LabelLang) = t(lang, "Switch Version", "تبديل النسخة")
 
     fun switchVersionSubtitle(lang: LabelLang) =
-        t(lang, "Pick a faster, sharper, or more reliable stream", "اختر نسخة أسرع أو أوضح أو أكثر استقرارًا")
+        t(lang, "Pick a faster, sharper or steadier version", "اختر نسخة أسرع أو أوضح أو أكثر استقرارًا")
 
     fun detailsLabel(open: Boolean, lang: LabelLang) =
         if (open) t(lang, "Hide details", "إخفاء التفاصيل") else t(lang, "Details", "التفاصيل")
 
     fun playingNowLabel(lang: LabelLang) = t(lang, "Playing now", "قيد التشغيل")
 
-    fun noMatchLabel(lang: LabelLang) = t(lang, "No versions match these filters", "لا توجد نسخ تطابق هذه المرشحات")
+    fun noMatchLabel(lang: LabelLang) = t(lang, "No versions match these filters", "لا توجد نسخ بهذه التصفية")
 
     fun orderLabel(lang: LabelLang): String = VersionLabels.availabilityLabel(Availability.NEEDS_DOWNLOAD, lang).orEmpty()
 

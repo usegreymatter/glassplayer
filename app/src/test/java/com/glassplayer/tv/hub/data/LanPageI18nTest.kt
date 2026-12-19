@@ -55,20 +55,20 @@ class LanPageI18nTest {
         AutoSourceOutcome.entries.forEach { add(form(full, outcome = it)) }
         add(LanConfigHtmlPages.renderOrderHtml())
         add(LanConfigHtmlPages.renderOrderHtml(prefillTitle = "مثال", prefillYear = "2001"))
-        add(LanConfigHtmlPages.renderOrderHtml(successMessage = "Queued on Real-Debrid."))
-        add(LanConfigHtmlPages.renderOrderHtml(errorMessage = "Please paste a magnet link or 40-char infoHash."))
-        add(LanConfigHtmlPages.renderOrderHtml(errorMessage = "Failed to queue magnet on Real-Debrid."))
+        add(LanConfigHtmlPages.renderOrderHtml(successMessage = "Added to Real-Debrid."))
+        add(LanConfigHtmlPages.renderOrderHtml(errorMessage = "Paste a download link first, then try again."))
+        add(LanConfigHtmlPages.renderOrderHtml(errorMessage = "Could not add that link. Check it and try again."))
         add(LanConfigHtmlPages.renderPlayHtml())
         add(LanConfigHtmlPages.renderPlayHtml(successMessage = "Sent to GlassPlayer TV."))
         add(LanConfigHtmlPages.renderPlayHtml(successMessage = "Sent to TV: مثال"))
-        add(LanConfigHtmlPages.renderPlayHtml(errorMessage = "Please enter a movie/show name or paste an IMDb / TMDB link."))
-        add(LanConfigHtmlPages.renderPlayHtml(errorMessage = "Could not open on TV."))
+        add(LanConfigHtmlPages.renderPlayHtml(errorMessage = "Type a movie or show name, or paste an IMDb or TMDB link."))
+        add(LanConfigHtmlPages.renderPlayHtml(errorMessage = "Could not open it on the TV. Try again."))
         add(LanConfigHtmlPages.renderRemoteHtml())
         add(LanConfigHtmlPages.renderMovieNightPickerHtml())
         add(LanConfigHtmlPages.renderDiagnosticsHtml())
         add(LanConfigHtmlPages.renderSaveRejectedHtml(LanConfigServer.STALE_FORM_MESSAGE))
         add(LanConfigHtmlPages.renderSaveRejectedHtml(LanConfigServer.SPENT_LINK_MESSAGE))
-        add(LanConfigHtmlPages.renderSaveRejectedHtml("Duplicate form field. Nothing was saved."))
+        add(LanConfigHtmlPages.renderSaveRejectedHtml("Something was sent twice. Reload the page and try again. Nothing was saved."))
         add(LanMoreOptionsPage.render(full, "", saved = true, linkSpent = true))
     }
 
@@ -151,14 +151,14 @@ class LanPageI18nTest {
             LanConnectPages.SPENT_BODY,
             LanConfigServer.SPENT_LINK_MESSAGE,
             LanConfigServer.STALE_FORM_MESSAGE,
-            "Duplicate form field. Nothing was saved.",
-            "Malformed addon list. Nothing was saved.",
-            "Unknown addon entry. Nothing was saved.",
-            "Duplicate addon entry. Nothing was saved.",
-            "Cannot replace a removed addon. Nothing was saved.",
-            "Conflicting instructions for one setting. Nothing was saved.",
-            "A submitted URL looks like a redacted placeholder. Credential URLs are write-only: paste the real URL or leave the field blank. Nothing was saved.",
-            "Unauthorized. Scan the QR code on your TV to open an authorized session.",
+            "Something was sent twice. Reload the page and try again. Nothing was saved.",
+            "The film source list could not be read. Reload the page. Nothing was saved.",
+            "That film source is no longer there. Reload the page. Nothing was saved.",
+            "A film source was listed twice. Reload the page. Nothing was saved.",
+            "Keep a film source ticked to replace it. Nothing was saved.",
+            "Remove a link or replace it, not both. Nothing was saved.",
+            "One link is only a hidden stand-in. Paste the real link or leave the box empty. Nothing was saved.",
+            "Scan the code on your TV to open this page.",
             "Cross-origin request blocked.",
             "Invalid Host header.",
             "Not Found",
@@ -167,19 +167,18 @@ class LanPageI18nTest {
             "Too many headers",
             "Header line too long",
             "Request body too large",
-            "Please paste a magnet link or 40-char infoHash.",
-            "Real-Debrid ordering is not active on this TV right now.",
-            "Queued on Real-Debrid.",
-            "Failed to queue magnet on Real-Debrid.",
-            "Please enter a movie/show name or paste an IMDb / TMDB link.",
-            "Send to TV is not active on this TV right now.",
+            "Paste a download link first, then try again.",
+            "The TV is not ready. Open GlassPlayer on your TV and try again.",
+            "Added to Real-Debrid.",
+            "Could not add that link. Check it and try again.",
+            "Type a movie or show name, or paste an IMDb or TMDB link.",
+            "The TV is not ready to play. Open GlassPlayer and try again.",
             "Sent to GlassPlayer TV.",
-            "Could not open on TV.",
-            "Unsupported or missing remote command.",
-            "Remote control is not active on this TV right now.",
-            "Remote command failed.",
-            "Watch Party unavailable",
-            "Failed",
+            "Could not open it on the TV. Try again.",
+            "That button did not work. Try again.",
+            "The remote is not ready. Open GlassPlayer on your TV.",
+            "That did not work. Try again.",
+            "Watch Party is not ready. Try again.",
             "OK",
             "Setup restored to this TV. To change more, scan the new code on your TV.",
             "Flight log cleared."
@@ -202,7 +201,7 @@ class LanPageI18nTest {
         val arabicPlay = LanPageI18n.localizeHtml(LanConfigHtmlPages.renderPlayHtml(), PageLang.AR)
         assertTrue(arabicPlay.contains("aria-label=\"اسم الفيلم أو المسلسل\""))
         assertFalse(arabicPlay.contains("aria-label=\"Movie or show name\""))
-        assertNotNull(LanPageI18n.translate("Magnet link"))
+        assertNotNull(LanPageI18n.translate("Download link"))
     }
 
     @Test
@@ -232,16 +231,16 @@ class LanPageI18nTest {
         val xml = listOf("src/main/res", "app/src/main/res")
             .map { java.io.File("$it/values/strings_d7_phone.xml") }.first { it.exists() }.readText()
         val replies = Regex("""<string name="(\w+)">(.*?)</string>""").findAll(xml)
-            .map { it.groupValues[2].replace("\\\"", "\"").replace("%1\$s", "+10s").replace("%2\$s", "queued") }
+            .map { it.groupValues[2].replace("\\\"", "\"").replace("\\'", "'").replace("%1\$s", "+10s").replace("%2\$s", "queued") }
             .toList()
         assertTrue(replies.size > 20)
         assertEquals(emptyList<String>(), replies.filter { LanPageI18n.translate(it) == null })
 
         val banner = LanConfigHtmlPages.renderPlayHtml(successMessage = "Sent to TV: Example Film")
         assertTrue(LanPageI18n.localizeHtml(banner, PageLang.AR).contains("أُرسل إلى التلفزيون: \u2068Example Film\u2069"))
-        val nowPlaying = """{"active":true,"title":"Example Film","subtitle":"External Stream"}"""
+        val nowPlaying = """{"active":true,"title":"Example Film","subtitle":"External video"}"""
         val arabic = LanPageI18n.localizeBody("application/json", nowPlaying, PageLang.AR)
-        assertTrue(arabic.contains("Example Film") && arabic.contains("بث خارجي"))
+        assertTrue(arabic.contains("Example Film") && arabic.contains("فيديو خارجي"))
     }
 
     /** Text built in the TV's language passed straight through to an English phone on an Arabic TV. */
@@ -256,7 +255,7 @@ class LanPageI18nTest {
 
         val errors = java.io.File(main, "res/values").listFiles().orEmpty().flatMap { file ->
             Regex("""<string name="error_(?:network|debrid|rd)\w*">(.*?)</string>""")
-                .findAll(file.readText()).map { it.groupValues[1].replace("%1\$d", "502") }.toList()
+                .findAll(file.readText()).map { it.groupValues[1].replace("\\'", "'").replace("%1\$d", "502") }.toList()
         }
         assertTrue(errors.size >= 11)
         assertEquals(emptyList<String>(), errors.filter { LanPageI18n.translate(it) == null })
@@ -282,7 +281,7 @@ class LanPageI18nTest {
             assertTrue(english.contains("<html lang=\"en\">"))
             assertTrue(english.contains(">Save to TV<"))
             assertTrue(call("/api/remote-cmd", "ar", "cmd=nope").contains("أمر الريموت"))
-            assertTrue(call("/api/remote-cmd", "en", "cmd=nope").contains("Unsupported or missing remote command."))
+            assertTrue(call("/api/remote-cmd", "en", "cmd=nope").contains("That button did not work. Try again."))
         } finally {
             server.stop()
         }

@@ -325,7 +325,7 @@ class V81AuditHardeningTest {
             "HubDetailScreen.kt must render Retry Streams recovery control",
             detailSrc.contains("label = stringResource(R.string.detail_retry_streams)") &&
                 readAppSource("res/values/strings_d6_detail.xml")
-                    .contains("<string name=\"detail_retry_streams\">Retry Streams</string>")
+                    .contains("<string name=\"detail_retry_streams\">Try again</string>")
         )
 
         assertEquals("Video Mode", PlayerSetting.ENGINE.label)

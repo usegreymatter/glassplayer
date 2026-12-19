@@ -24,12 +24,12 @@
     <string name="detail_versions_count">النسخ (%1$d)</string>
     <string name="detail_trailer">الإعلان</string>
     <string name="detail_press_back_cancel">%1$s (اضغط رجوع للإلغاء)</string>
-    <string name="detail_cloud_not_ready">ليست جاهزة للتشغيل الفوري بعد. اختر «تنزيل إلى السحابة» وارجع بعد دقائق، وسيبدأها زر التشغيل تلقائيًا.</string>
-    <string name="detail_cloud_downloading">جارٍ التنزيل إلى السحابة…</string>
-    <string name="detail_cloud_download">تنزيل إلى السحابة</string>
-    <string name="detail_retry_streams">إعادة البحث عن النسخ</string>
+    <string name="detail_cloud_not_ready">ليست جاهزة بعد. اختر «جهّزها»، ثم ارجع بعد دقائق واضغط تشغيل.</string>
+    <string name="detail_cloud_downloading">نجهّزها…</string>
+    <string name="detail_cloud_download">جهّزها</string>
+    <string name="detail_retry_streams">أعد المحاولة</string>
     <string name="detail_open_settings">افتح الإعدادات</string>
-    <string name="detail_paste_magnet">لصق رابط \u2066magnet (QR)\u2069</string>
+    <string name="detail_paste_magnet">أرسل رابطًا (بالهاتف)</string>
     <string name="detail_title_episode">\u2068%1$s\u2069 · م%2$d ح%3$d</string>
     <string name="detail_cd_back">رجوع</string>
 
@@ -55,31 +55,31 @@
     <!-- More actions -->
     <string name="detail_more_actions">خيارات أخرى</string>
     <string name="detail_catch_me_up">ذكّرني بالأحداث</string>
-    <string name="detail_catch_me_up_sub">ملخص بالذكاء الاصطناعي دون حرق</string>
+    <string name="detail_catch_me_up_sub">ملخص سريع دون حرق</string>
     <string name="detail_explain_ending">اشرح النهاية</string>
-    <string name="detail_explain_ending_sub">شرح للقصة يحرق الأحداث، بعد موافقتك</string>
-    <string name="detail_paste_magnet_sub">أرسل رابط \u2066magnet\u2069 من هاتفك</string>
-    <string name="detail_preload_home">تحميل مسبق إلى خادم المنزل</string>
-    <string name="detail_preload_home_sub">حفظ أفضل نسخة على خادم الشبكة المنزلية</string>
+    <string name="detail_explain_ending_sub">معنى النهاية، مع حرق الأحداث</string>
+    <string name="detail_paste_magnet_sub">الصق رابطًا من هاتفك</string>
+    <string name="detail_preload_home">احفظ على خادم المنزل</string>
+    <string name="detail_preload_home_sub">نسخة محفوظة على شبكة المنزل</string>
     <string name="detail_watching_4k">بانتظار \u20664K\u2069 ✓</string>
     <string name="detail_watch_4k">نبّهني عند توفر \u20664K\u2069</string>
-    <string name="detail_watching_4k_sub">نراقب صدور نسخة \u20664K\u2069</string>
-    <string name="detail_watch_4k_sub">تنبيه عند صدور نسخة \u20664K\u2069</string>
-    <string name="detail_queueing">جارٍ الإضافة…</string>
-    <string name="detail_queue_rd">أضف أفضل نسخة إلى \u2066RD\u2069</string>
-    <string name="detail_queue_rd_sub">إرسال أفضل مصدر إلى \u2066Real-Debrid\u2069</string>
-    <string name="detail_hide_discovery">إخفاء من الاقتراحات</string>
+    <string name="detail_watching_4k_sub">نترقّب نسخة \u20664K\u2069</string>
+    <string name="detail_watch_4k_sub">نخبرك عند توفر \u20664K\u2069</string>
+    <string name="detail_queueing">نضيفها…</string>
+    <string name="detail_queue_rd">احفظ في \u2066Real-Debrid\u2069</string>
+    <string name="detail_queue_rd_sub">نضيف أفضل نسخة إلى حسابك</string>
+    <string name="detail_hide_discovery">أخفِ هذا العمل</string>
     <string name="detail_hide_discovery_sub">إزالته من الرئيسية والتوصيات</string>
 
     <!-- AI recap and ending modals -->
     <string name="detail_recap_title">ذكّرني بالأحداث · \u2068%1$s\u2069</string>
     <string name="detail_recap_before_episode">تذكير دون حرق قبل م%1$d ح%2$d</string>
     <string name="detail_recap_overview">نظرة عامة وتمهيد دون حرق</string>
-    <string name="detail_recap_loading">جارٍ إعداد ملخص دون حرق…</string>
+    <string name="detail_recap_loading">نكتب لك الملخص…</string>
     <string name="detail_ending_title">اشرح النهاية · \u2068%1$s\u2069</string>
     <string name="detail_ending_for_episode">شرح نهاية م%1$d ح%2$d</string>
     <string name="detail_ending_generic">شرح النهاية والمفاجآت</string>
-    <string name="detail_ending_warning">تنبيه حرق: هذا الشرح يكشف النهاية وأهم المفاجآت ومعنى قصة \u2068%1$s\u2069.</string>
-    <string name="detail_ending_reveal">فيه حرق للأحداث — اعرض شرح النهاية</string>
-    <string name="detail_ending_loading">جارٍ تحليل النهاية…</string>
+    <string name="detail_ending_warning">تنبيه حرق: نشرح كيف ينتهي \u2068%1$s\u2069 وماذا تعني النهاية.</string>
+    <string name="detail_ending_reveal">اعرض النهاية (فيها حرق)</string>
+    <string name="detail_ending_loading">نفكّر في النهاية…</string>
 </resources>

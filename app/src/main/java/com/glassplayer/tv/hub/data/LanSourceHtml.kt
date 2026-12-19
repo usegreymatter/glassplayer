@@ -22,19 +22,19 @@ internal fun savedBannerHtml(
     if (!saved) return spent
     val banner = when {
         invalidSkipListUrl ->
-            """<div class="banner err">Saved to GlassPlayer TV — Family Skip-List URL was rejected. Use a public https:// .edl or .json URL (or leave blank to clear).</div>"""
+            """<div class="banner err">Saved to GlassPlayer TV, but the skip-list link did not work. Use a public https:// .edl or .json link, or leave it empty.</div>"""
         invalidAddonCount > 0 -> {
-            val plural = if (invalidAddonCount == 1) "URL was" else "URLs were"
-            """<div class="banner err">Saved to GlassPlayer TV — $invalidAddonCount invalid addon $plural skipped. Use a valid URL (e.g. https://addon.example.com).</div>"""
+            val plural = if (invalidAddonCount == 1) "link was" else "links were"
+            """<div class="banner err">Saved to GlassPlayer TV. $invalidAddonCount film source $plural skipped. Paste the whole link, like https://films.example.com.</div>"""
         }
         !creds.hasAnyDebridAuth ->
-            """<div class="banner warn">Saved to GlassPlayer TV — Still needed: paste a Debrid API key (Real-Debrid, TorBox, AllDebrid, or Premiumize) to start watching.</div>"""
+            """<div class="banner warn">Saved to GlassPlayer TV. One more step: paste your Real-Debrid, TorBox, AllDebrid or Premiumize key.</div>"""
         creds.scraperBaseUrls.isEmpty() && showBuildButton ->
-            """<div class="banner warn">Saved to GlassPlayer TV — Last step: tap Build my film source.</div>"""
+            """<div class="banner warn">Saved to GlassPlayer TV. Last step: tap Build my film source.</div>"""
         creds.scraperBaseUrls.isEmpty() ->
-            """<div class="banner warn">Saved to GlassPlayer TV — Still needed: add an Addon Link so GlassPlayer can find playable streams.</div>"""
+            """<div class="banner warn">Saved to GlassPlayer TV. One more step: add a film source link so you can watch.</div>"""
         else ->
-            """<div class="banner">Saved to GlassPlayer TV. Ready to watch — you can return to your TV now.</div>"""
+            """<div class="banner">Saved to GlassPlayer TV. All set. You can go back to your TV now.</div>"""
     }
     return if (linkSpent) "$banner\n$spent" else banner
 }
@@ -52,11 +52,11 @@ internal fun sourceBuildSectionHtml(
         null -> ""
         AutoSourceOutcome.CREATED, AutoSourceOutcome.REPLACED, AutoSourceOutcome.UNCHANGED -> readyHtml
         AutoSourceOutcome.USER_LINKS_PRESENT ->
-            """<div class="banner">You already have your own addon link, so it was left as is.</div>"""
+            """<div class="banner">You already have your own film source, so we left it as is.</div>"""
         AutoSourceOutcome.NO_RD_KEY ->
-            """<div class="banner warn">Save your Real-Debrid API key first, then tap Build my film source.</div>"""
+            """<div class="banner warn">Save your Real-Debrid key first, then tap Build my film source.</div>"""
         AutoSourceOutcome.NO_CONFIG ->
-            """<div class="banner warn">Automatic film source setup is not available right now. Paste an addon link below instead.</div>"""
+            """<div class="banner warn">We cannot set up a film source right now. Paste a film source link below instead.</div>"""
     }
     val chip = if (filmSourcesReady && !buildBanner.contains(readyHtml)) readyHtml else ""
     val form = if (showBuildButton) {

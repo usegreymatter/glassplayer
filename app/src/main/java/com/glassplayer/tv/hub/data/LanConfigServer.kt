@@ -274,7 +274,7 @@ class LanConfigServer(
                         403,
                         "Forbidden",
                         "text/plain; charset=utf-8",
-                        "Unauthorized. Scan the QR code on your TV to open an authorized session."
+                        "Scan the code on your TV to open this page."
                     )
                     return
                 }
@@ -400,14 +400,14 @@ class LanConfigServer(
 
                         val orderCallback = onOrderMagnet
                         val (okMsg, errMsg) = when {
-                            magnet.isEmpty() -> null to "Please paste a magnet link or 40-char infoHash."
-                            orderCallback == null -> null to "Real-Debrid ordering is not active on this TV right now."
+                            magnet.isEmpty() -> null to "Paste a download link first, then try again."
+                            orderCallback == null -> null to "The TV is not ready. Open GlassPlayer on your TV and try again."
                             else -> {
                                 val res = runCatching { runBlocking { orderCallback.invoke(magnet, titleHint) } }
                                     .getOrElse { Result.failure(it) }
                                 res.fold(
-                                    onSuccess = { msg -> msg.ifBlank { "Queued on Real-Debrid." } to null },
-                                    onFailure = { err -> null to (err.message ?: "Failed to queue magnet on Real-Debrid.") }
+                                    onSuccess = { msg -> msg.ifBlank { "Added to Real-Debrid." } to null },
+                                    onFailure = { err -> null to (err.message ?: "Could not add that link. Check it and try again.") }
                                 )
                             }
                         }
@@ -441,14 +441,14 @@ class LanConfigServer(
 
                         val playCallback = onRemotePlayRequest
                         val (okMsg, errMsg) = when {
-                            query.isEmpty() -> null to "Please enter a movie/show name or paste an IMDb / TMDB link."
-                            playCallback == null -> null to "Send to TV is not active on this TV right now."
+                            query.isEmpty() -> null to "Type a movie or show name, or paste an IMDb or TMDB link."
+                            playCallback == null -> null to "The TV is not ready to play. Open GlassPlayer and try again."
                             else -> {
                                 val res = runCatching { runBlocking { playCallback.invoke(query) } }
                                     .getOrElse { Result.failure(it) }
                                 res.fold(
                                     onSuccess = { msg -> msg.ifBlank { "Sent to GlassPlayer TV." } to null },
-                                    onFailure = { err -> null to (err.message ?: "Could not open on TV.") }
+                                    onFailure = { err -> null to (err.message ?: "Could not open it on the TV. Try again.") }
                                 )
                             }
                         }
@@ -575,7 +575,7 @@ class LanConfigServer(
                         val code = json?.optString("roomCode")?.trim()
                         val handler = onWatchPartyCommand
                         if (handler == null) {
-                            writeResponse(output, 503, "Service Unavailable", "application/json; charset=utf-8", """{"ok":false,"message":"Watch Party unavailable"}""")
+                            writeResponse(output, 503, "Service Unavailable", "application/json; charset=utf-8", """{"ok":false,"message":"Watch Party is not ready. Try again."}""")
                         } else {
                             val res = runCatching { handler.invoke(action, code) }.getOrElse { Result.failure(it) }
                             val wp = runCatching { watchPartyStatusProvider?.invoke() }.getOrNull() ?: WatchPartyState()
@@ -591,7 +591,7 @@ class LanConfigServer(
                                 onFailure = { err ->
                                     val resp = JSONObject()
                                         .put("ok", false)
-                                        .put("message", err.message ?: "Failed")
+                                        .put("message", err.message ?: "That did not work. Try again.")
                                     writeResponse(output, 400, "Bad Request", "application/json; charset=utf-8", resp.toString())
                                 }
                             )
@@ -702,13 +702,13 @@ class LanConfigServer(
                             cmd.isEmpty() || cmd !in SUPPORTED_REMOTE_CMDS -> {
                                 val respJson = JSONObject()
                                     .put("ok", false)
-                                    .put("message", "Unsupported or missing remote command.")
+                                    .put("message", "That button did not work. Try again.")
                                 writeResponse(output, 400, "Bad Request", "application/json; charset=utf-8", respJson.toString())
                             }
                             callback == null -> {
                                 val respJson = JSONObject()
                                     .put("ok", false)
-                                    .put("message", "Remote control is not active on this TV right now.")
+                                    .put("message", "The remote is not ready. Open GlassPlayer on your TV.")
                                 writeResponse(output, 503, "Service Unavailable", "application/json; charset=utf-8", respJson.toString())
                             }
                             else -> {
@@ -724,7 +724,7 @@ class LanConfigServer(
                                     onFailure = { err ->
                                         val respJson = JSONObject()
                                             .put("ok", false)
-                                            .put("message", err.message ?: "Remote command failed.")
+                                            .put("message", err.message ?: "That did not work. Try again.")
                                         writeResponse(output, 400, "Bad Request", "application/json; charset=utf-8", respJson.toString())
                                     }
                                 )
@@ -805,7 +805,7 @@ class LanConfigServer(
         fun bad(message: String) = SavePlan.Rejected(400, "Bad Request", message)
 
         val once = SINGLE_URL_FIELDS.flatMap { listOf(it, it + "_clear") } + listOf("revision", "scraper_list_present")
-        if (once.any { name -> pairs.count { it.first == name } > 1 }) return bad("Duplicate form field. Nothing was saved.")
+        if (once.any { name -> pairs.count { it.first == name } > 1 }) return bad("Something was sent twice. Reload the page and try again. Nothing was saved.")
 
         val submittedRevision = pairs.firstOrNull { it.first == "revision" }?.second?.trim()?.toLongOrNull()
         if (submittedRevision == null || submittedRevision != keyStore.getConfigRevision()) {
@@ -817,22 +817,22 @@ class LanConfigServer(
         val listPresent = pairs.any { it.first == "scraper_list_present" && it.second.trim() == "1" }
         val keepRaw = pairs.filter { it.first == "scraper_keep" }.map { it.second.trim() }
         val replacePairs = pairs.filter { it.first.startsWith(REPLACE_PREFIX) }
-        if (!listPresent && (keepRaw.isNotEmpty() || replacePairs.isNotEmpty())) return bad("Malformed addon list. Nothing was saved.")
+        if (!listPresent && (keepRaw.isNotEmpty() || replacePairs.isNotEmpty())) return bad("The film source list could not be read. Reload the page. Nothing was saved.")
         fun parseId(raw: String): Int? = raw.toIntOrNull()?.takeIf { it in stored.indices && it.toString() == raw }
         val keep = HashSet<Int>()
         for (raw in keepRaw) {
-            val id = parseId(raw) ?: return bad("Unknown addon entry. Nothing was saved.")
-            if (!keep.add(id)) return bad("Duplicate addon entry. Nothing was saved.")
+            val id = parseId(raw) ?: return bad("That film source is no longer there. Reload the page. Nothing was saved.")
+            if (!keep.add(id)) return bad("A film source was listed twice. Reload the page. Nothing was saved.")
         }
         val replacements = HashMap<Int, String>()
         val seenReplace = HashSet<Int>()
         for ((name, value) in replacePairs) {
-            val id = parseId(name.removePrefix(REPLACE_PREFIX)) ?: return bad("Unknown addon entry. Nothing was saved.")
-            if (!seenReplace.add(id)) return bad("Duplicate addon entry. Nothing was saved.")
+            val id = parseId(name.removePrefix(REPLACE_PREFIX)) ?: return bad("That film source is no longer there. Reload the page. Nothing was saved.")
+            if (!seenReplace.add(id)) return bad("A film source was listed twice. Reload the page. Nothing was saved.")
             val newValue = value.trim()
             if (newValue.isEmpty()) continue // blank = keep as is
             if (looksLikePlaceholder(newValue)) return bad(PLACEHOLDER_MESSAGE)
-            if (listPresent && id !in keep) return bad("Cannot replace a removed addon. Nothing was saved.")
+            if (listPresent && id !in keep) return bad("Keep a film source ticked to replace it. Nothing was saved.")
             replacements[id] = newValue
         }
         val additions = pairs.filter { it.first == "scraper_urls" }
@@ -866,7 +866,7 @@ class LanConfigServer(
             val newValue = pairs.firstOrNull { it.first == field }?.second?.trim().orEmpty()
             val clear = pairs.firstOrNull { it.first == field + "_clear" }?.second?.trim() == "1"
             if (newValue.isNotEmpty() && looksLikePlaceholder(newValue)) return bad(PLACEHOLDER_MESSAGE)
-            if (clear && newValue.isNotEmpty()) return bad("Conflicting instructions for one setting. Nothing was saved.")
+            if (clear && newValue.isNotEmpty()) return bad("Remove a link or replace it, not both. Nothing was saved.")
             if (!clear && newValue.isEmpty()) continue // blank = keep the stored value
             val value = if (clear) "" else newValue
             if (field == "family_skip_list_url") {
@@ -1171,9 +1171,9 @@ class LanConfigServer(
         private const val REPLACE_PREFIX = "scraper_replace_"
         private val SINGLE_URL_FIELDS = listOf("home_cache_url", "smart_lights_webhook", "watch_party_relay", "family_skip_list_url")
         private const val PLACEHOLDER_MESSAGE =
-            "A submitted URL looks like a redacted placeholder. Credential URLs are write-only: paste the real URL or leave the field blank. Nothing was saved."
+            "One link is only a hidden stand-in. Paste the real link or leave the box empty. Nothing was saved."
         internal const val STALE_FORM_MESSAGE =
-            "This setup page is out of date (the TV settings changed after it was opened). Reload the page and try again. Nothing was saved."
+            "This page is out of date because the TV settings changed. Reload it and try again. Nothing was saved."
 
         /** True for anything shaped like a redaction marker, so it can never be stored as a URL. */
         internal fun looksLikePlaceholder(value: String): Boolean = value.contains("[redacted]", ignoreCase = true)

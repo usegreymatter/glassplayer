@@ -29,7 +29,7 @@ internal object LanMoreOptionsPage {
         val scraperRows = creds.scraperBaseUrls.withIndex().joinToString("\n") { (i, url) ->
             """<div class="entry"><div class="check-row"><input type="checkbox" id="scraper_keep_$i" name="scraper_keep" value="$i" checked>""" +
                 """<label for="scraper_keep_$i">${if (creds.autoFilmSources) "Film source ${i + 1} (auto)" else escapeHtml(LanConfigServer.safeUrlLabel(url))} <span class="status">keep</span></label></div>""" +
-                """<input type="text" name="scraper_replace_$i" placeholder="Replace this addon (paste a new URL)" autocomplete="off"></div>"""
+                """<input type="text" name="scraper_replace_$i" placeholder="Replace this link (paste a new one)" autocomplete="off"></div>"""
         }
         val homeCacheRow = singleUrlRowHtml("home_cache_url", creds.homeCacheServerUrl, "http://192.168.4.50:8780")
         val smartLightsRow = singleUrlRowHtml("smart_lights_webhook", creds.smartLightsWebhookUrl, "http://homeassistant.local:8123/api/webhook/movie_night")
@@ -75,7 +75,7 @@ internal object LanMoreOptionsPage {
               <div class="card">
                 ${LanConfigHtmlPages.renderNav("/")}
                 <h1>More options</h1>
-                <p class="sub">Blank fields keep saved values.</p>
+                <p class="sub">Leave a box empty to keep what is saved.</p>
                 $banner
                 $sourceSection
                 <form method="POST" action="/save">
@@ -83,62 +83,62 @@ internal object LanMoreOptionsPage {
                   <input type="hidden" name="scraper_list_present" value="1">
 
                   <h2>Accounts</h2>
-                  <label>Real-Debrid API Key <span class="status">${statusLabel(creds.rdAccessToken)}</span></label>
+                  <label>Real-Debrid key <span class="status">${statusLabel(creds.rdAccessToken)}</span></label>
                   <input type="password" name="rd_api_key" placeholder="Paste key from real-debrid.com/apitoken" autocomplete="off">
-                  <div class="field-hint">Streams 4K HDR movies with zero buffering. All profiles on your home Wi-Fi can share one key. Just don't stream from two different Wi-Fi/VPN networks at the same time.</div>
+                  <div class="field-hint">Watch in 4K. All profiles on your home Wi-Fi can share one key. Just do not play from two different networks at once.</div>
 
-                  <label>TorBox API Key (Optional — Multi-IP) <span class="status">${statusLabel(creds.torBoxApiKey)}</span></label>
+                  <label>TorBox key (optional) <span class="status">${statusLabel(creds.torBoxApiKey)}</span></label>
                   <input type="password" name="torbox_api_key" placeholder="Optional — torbox.app/settings" autocomplete="off">
-                  <label>AllDebrid API Key (Optional — Backup Cache) <span class="status">${statusLabel(creds.allDebridApiKey)}</span></label>
+                  <label>AllDebrid key (optional) <span class="status">${statusLabel(creds.allDebridApiKey)}</span></label>
                   <input type="password" name="alldebrid_api_key" placeholder="Optional — alldebrid.com/apikeys" autocomplete="off">
-                  <label>Premiumize API Key (Optional — Rare &amp; Usenet Cache) <span class="status">${statusLabel(creds.premiumizeApiKey)}</span></label>
+                  <label>Premiumize key (optional) <span class="status">${statusLabel(creds.premiumizeApiKey)}</span></label>
                   <input type="password" name="premiumize_api_key" placeholder="Optional — premiumize.me/account" autocomplete="off">
 
-                  ${if (showBuildButton) "<details><summary>Use my own addon link instead</summary>" else ""}
-                  <label>Addon Links (optional) <span class="status">${if (creds.scraperBaseUrls.isEmpty()) "None" else "${creds.scraperBaseUrls.size} Active ✓"}</span></label>
+                  ${if (showBuildButton) "<details><summary>Use my own film source instead</summary>" else ""}
+                  <label>Film source links (optional) <span class="status">${if (creds.scraperBaseUrls.isEmpty()) "None" else "${creds.scraperBaseUrls.size} Active ✓"}</span></label>
                   $scraperRows
-                  <label>Add addon links</label>
-                  <textarea name="scraper_urls" rows="3" placeholder="https://addon-1.example.com&#10;https://addon-2.example.com"></textarea>
-                  <div class="field-hint">Saved addon links are hidden because they can contain private tokens. Untick one to remove it, or paste a new URL to replace it. Paste 2–3 Stremio-compatible addon URLs (one per line) to add more. GlassPlayer queries all of them in parallel so if one is slow or uncached, another finds an instant 4K stream automatically.</div>
+                  <label>Add film source links</label>
+                  <textarea name="scraper_urls" rows="3" placeholder="https://films-1.example.com&#10;https://films-2.example.com"></textarea>
+                  <div class="field-hint">Saved links stay hidden to keep them private. Untick one to remove it, or paste a new one to replace it. To add more, paste 2–3 Stremio links, one per line. If one is slow, GlassPlayer uses another.</div>
                   ${if (showBuildButton) "</details>" else ""}
 
-                  <label>TMDB API Key or Read Token <span class="status">${statusLabel(creds.tmdbApiKey)}</span></label>
+                  <label>TMDB key or token <span class="status">${statusLabel(creds.tmdbApiKey)}</span></label>
                   <input type="password" name="tmdb_key" placeholder="Optional — free at themoviedb.org" autocomplete="off">
-                  <div class="field-hint">Posters &amp; search already work out of the box. Add this for Netflix/Apple TV+ rows, trailers &amp; movie collections.</div>
-                  <label>OpenAI API Key <span class="status">${statusLabel(creds.openAiApiKey)}</span></label>
+                  <div class="field-hint">Posters and search already work. Add this for Netflix and Apple TV+ rows, trailers and film collections.</div>
+                  <label>OpenAI key <span class="status">${statusLabel(creds.openAiApiKey)}</span></label>
                   <input type="password" name="openai_key" placeholder="Optional — sk-..." autocomplete="off">
-                  <div class="field-hint">Unlocks Voice AI, mid-movie zero-spoiler Q&amp;A, 1-click subtitle translation &amp; AI chapters.</div>
-                  <label>Trakt Client ID <span class="status">${statusLabel(creds.traktClientId)}</span></label>
-                  <input type="password" name="trakt_client_id" placeholder="Optional — syncs watch history across devices" autocomplete="off">
-                  <label>Trakt Client Secret <span class="status">${statusLabel(creds.traktClientSecret)}</span></label>
-                  <input type="password" name="trakt_client_secret" placeholder="Trakt OAuth Client Secret" autocomplete="off">
+                  <div class="field-hint">Adds voice, answers with no spoilers, subtitle translation and chapters.</div>
+                  <label>Trakt ID <span class="status">${statusLabel(creds.traktClientId)}</span></label>
+                  <input type="password" name="trakt_client_id" placeholder="Optional — syncs your watch history" autocomplete="off">
+                  <label>Trakt secret <span class="status">${statusLabel(creds.traktClientSecret)}</span></label>
+                  <input type="password" name="trakt_client_secret" placeholder="Optional — your Trakt secret" autocomplete="off">
 
                   <h2>Subtitles</h2>
-                  <label>Preferred Subtitle Language</label>
+                  <label>Subtitle language</label>
                   <select name="preferred_sub_lang">
                     $subOptions
                   </select>
-                  <label>SubDL API Key <span class="status">${statusLabel(creds.subdlApiKey)}</span></label>
+                  <label>SubDL key <span class="status">${statusLabel(creds.subdlApiKey)}</span></label>
                   <input type="password" name="subdl_key" placeholder="Optional — free at subdl.com" autocomplete="off">
-                  <div class="field-hint">Automatically downloads missing subtitles in your preferred language.</div>
-                  <label>OpenSubtitles API Key <span class="status">${statusLabel(creds.openSubtitlesApiKey)}</span></label>
-                  <input type="password" name="opensubtitles_key" placeholder="Optional fallback subtitle key" autocomplete="off">
-                  <label>Family Safe Mode Skip-List URL (.edl or .json) <span class="status">$familySkipListStatus</span></label>
+                  <div class="field-hint">Gets missing subtitles in your language.</div>
+                  <label>OpenSubtitles key <span class="status">${statusLabel(creds.openSubtitlesApiKey)}</span></label>
+                  <input type="password" name="opensubtitles_key" placeholder="Optional backup subtitle key" autocomplete="off">
+                  <label>Family skip-list link (.edl or .json) <span class="status">$familySkipListStatus</span></label>
                   $familySkipListRow
-                  <div class="field-hint">Public https:// URL only. Used when Auto-Skip Marked Explicit Scenes is enabled on your TV.</div>
+                  <div class="field-hint">Public https:// links only. Used when your TV skips explicit scenes.</div>
 
-                  <h2>Backup &amp; diagnostics</h2>
+                  <h2>Backup and activity log</h2>
                   ${LanBackupPanels.PANELS}
                   <details>
                     <summary>Advanced</summary>
-                    <label>Smart Lights Webhook URL (Home Assistant / Hue / Govee)</label>
+                    <label>Smart lights link (Home Assistant / Hue / Govee)</label>
                     $smartLightsRow
-                    <label>Custom Watch Party Relay URL (defaults to https://ntfy.sh)</label>
+                    <label>Watch Party server link (default https://ntfy.sh)</label>
                     $watchPartyRelayRow
-                    <label>Home Cache Server URL (Optional LAN / NAS)</label>
+                    <label>Home server link (optional)</label>
                     $homeCacheRow
                   </details>
-                  <p class="hint">Keys are encrypted locally on your TV using Android Keystore AES-GCM.</p>
+                  <p class="hint">Your keys are locked and kept on your TV.</p>
                   <div class="save-bar"><button type="submit">Save to TV</button></div>
                 </form>
                 ${LanBackupPanels.SCRIPT}
@@ -157,10 +157,10 @@ internal object LanMoreOptionsPage {
         val current = if (stored.isBlank()) {
             ""
         } else {
-            """<div class="field-hint">Saved: ${escapeHtml(LanConfigServer.safeUrlLabel(stored))} (hidden — it may contain a private token)</div>""" +
-                """<div class="check-row"><input type="checkbox" id="${field}_clear" name="${field}_clear" value="1"><label for="${field}_clear">Remove the saved URL</label></div>"""
+            """<div class="field-hint">Saved: ${escapeHtml(LanConfigServer.safeUrlLabel(stored))} (hidden to keep it private)</div>""" +
+                """<div class="check-row"><input type="checkbox" id="${field}_clear" name="${field}_clear" value="1"><label for="${field}_clear">Remove the saved link</label></div>"""
         }
-        val hint = if (stored.isBlank()) placeholder else "Paste a new URL to replace the saved one"
+        val hint = if (stored.isBlank()) placeholder else "Paste a new link to replace it"
         return current + """<input type="$inputType" name="$field" value="" placeholder="${escapeHtml(hint)}" autocomplete="off">"""
     }
 }

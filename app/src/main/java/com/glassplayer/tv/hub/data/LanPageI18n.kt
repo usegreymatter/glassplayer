@@ -142,7 +142,7 @@ internal object LanPageI18n {
         if (!body.contains("\"message\"") && !body.contains("\"subtitle\"")) return body
         val json = runCatching { JSONObject(body) }.getOrNull() ?: return body
         val message = translate(json.optString("message"))
-        val subtitle = json.optString("subtitle").takeIf { it == "External Stream" }?.let { translate(it) }
+        val subtitle = json.optString("subtitle").takeIf { it == "External video" }?.let { translate(it) }
         if (message == null && subtitle == null) return body
         message?.let { json.put("message", it) }
         subtitle?.let { json.put("subtitle", it) }

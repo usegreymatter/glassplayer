@@ -78,7 +78,7 @@ internal object LanConfigHtmlPages {
                 if (!el) return;
                 function markCopied() {
                   if (btn) {
-                    btn.textContent = 'Copied!';
+                    btn.textContent = 'Copied';
                     setTimeout(function() { btn.textContent = 'Copy'; }, 1800);
                   }
                 }
@@ -110,11 +110,11 @@ internal object LanConfigHtmlPages {
             body = """
                 ${renderNav("/order")}
                 <h1>Add to Real-Debrid</h1>
-                <p class="sub">Paste a magnet link below to add it to your TV.</p>
+                <p class="sub">Paste a download link to add it to your TV.</p>
                 ${bannerHtml(successMessage, errorMessage)}
                 <form method="POST" action="/order">
-                  <textarea name="magnet" placeholder="Paste magnet link here" aria-label="Magnet link" required></textarea>
-                  <label for="title_hint">Title note (optional)</label>
+                  <textarea name="magnet" placeholder="Paste download link here" aria-label="Download link" required></textarea>
+                  <label for="title_hint">Title (optional)</label>
                   <input type="text" id="title_hint" name="title_hint" value="${escapeHtml(titleHintValue)}" placeholder="Movie or show name" autocomplete="off">
                   <button type="submit">Add to Real-Debrid</button>
                 </form>
@@ -262,13 +262,13 @@ internal object LanConfigHtmlPages {
                 .then(function(r) { return r.json(); })
                 .then(function(data) {
                   var toast = document.getElementById('cmd_toast');
-                  if (toast) toast.textContent = data.message || (data.ok ? 'Sent' : 'Failed');
+                  if (toast) toast.textContent = data.message || (data.ok ? 'Sent' : 'That did not work. Try again.');
                   pollNowPlaying();
                   return data;
                 })
                 .catch(function() {
                   var toast = document.getElementById('cmd_toast');
-                  if (toast) toast.textContent = 'Connection error';
+                  if (toast) toast.textContent = 'Could not reach the TV. Try again.';
                 });
               }
               function askAi(e) {
@@ -279,7 +279,7 @@ internal object LanConfigHtmlPages {
                 if (!q) return;
                 if (reply) { reply.style.display = 'block'; reply.textContent = 'Thinking...'; }
                 sendCmd('ask_ai', q).then(function(data) {
-                  if (reply && data) { reply.style.display = 'block'; reply.textContent = data.message || 'No answer.'; }
+                  if (reply && data) { reply.style.display = 'block'; reply.textContent = data.message || 'No answer. Try again.'; }
                   if (input && data && data.ok) input.value = '';
                 });
               }
@@ -370,7 +370,7 @@ internal object LanConfigHtmlPages {
               <a href="/play"$playClass>Send to TV</a>
               <a href="/remote"$remoteClass>Remote</a>
               <a href="/pick"$pickClass>Movie Night</a>
-              <a href="/order"$orderClass>Order</a>
+              <a href="/order"$orderClass>Add link</a>
               <a href="/diagnostics"$diagClass>Logs</a>
             </div>
         """.trimIndent()

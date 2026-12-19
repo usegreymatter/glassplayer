@@ -7,10 +7,10 @@ package com.glassplayer.tv.hub.data
 internal object LanBackupPanels {
 
     val PANELS = """
-        <p class="hint">Export your addons &amp; preferences to set up a 2nd TV in 10 seconds.</p>
+        <p class="hint">Save your setup to use on a second TV.</p>
         <div class="check-row">
           <input type="checkbox" id="backup_include_keys">
-          <label for="backup_include_keys">Include API keys (only for your own 2nd TV)</label>
+          <label for="backup_include_keys">Include keys (only for your own second TV)</label>
         </div>
         <div class="panel-buttons">
           <button type="button" onclick="downloadBackup()">Download Backup</button>
@@ -18,10 +18,10 @@ internal object LanBackupPanels {
         </div>
         <input type="file" id="backup_file" accept=".json,application/json" style="display:none" onchange="restoreBackup(this)">
         <div id="backup_status" class="hint"></div>
-        <p class="hint">View or download the last 250 playback, add-on &amp; subtitle events. 100% local on your TV — all API keys and private URLs are automatically redacted.</p>
+        <p class="hint">See what happened recently on your TV. The log stays on the TV, with keys and private links hidden.</p>
         <div class="panel-buttons">
-          <a href="/diagnostics">Open Live Log</a>
-          <button type="button" onclick="downloadDiagnostics()">Download Log (.txt)</button>
+          <a href="/diagnostics">Open activity log</a>
+          <button type="button" onclick="downloadDiagnostics()">Download log (.txt)</button>
         </div>
         <div id="diag_status" class="hint"></div>
     """.trimIndent()
@@ -31,13 +31,13 @@ internal object LanBackupPanels {
           function downloadDiagnostics() {
             var st = document.getElementById('diag_status');
             fetch('/api/diagnostics.txt')
-              .then(function(r) { if (!r.ok) throw new Error('Scan the TV QR code first.'); return r.text(); })
+              .then(function(r) { if (!r.ok) throw new Error('Scan the code on your TV first.'); return r.text(); })
               .then(function(txt) {
                 var a = document.createElement('a');
                 a.href = 'data:text/plain;charset=utf-8,' + encodeURIComponent(txt);
                 a.download = 'glassplayer-flight-log.txt';
                 a.click();
-                st.textContent = 'Flight log downloaded.';
+                st.textContent = 'Log downloaded.';
               })
               .catch(function(e) { st.textContent = e.message; });
           }
@@ -48,7 +48,7 @@ internal object LanBackupPanels {
               ? fetch('/api/export-setup/request', { method: 'POST', headers: code ? { 'X-GlassPlayer-Export-Confirm': code } : {} })
               : fetch('/api/export-setup');
             request
-              .then(function(r) { if (!r.ok) throw new Error('Scan the TV QR code first.'); return r.text(); })
+              .then(function(r) { if (!r.ok) throw new Error('Scan the code on your TV first.'); return r.text(); })
               .then(function(txt) {
                 if (wantKeys) {
                   var parsed = {};
@@ -81,9 +81,9 @@ internal object LanBackupPanels {
             }).then(function(r) { return r.json(); })
               .then(function(j) {
                 // No reload: the restore used up this setup link, and the form here is stale.
-                st.textContent = j.message || (j.ok ? 'Restored!' : 'Failed.');
+                st.textContent = j.message || (j.ok ? 'Restored.' : 'Could not restore. Try again.');
               })
-              .catch(function() { st.textContent = 'Restore failed. Scan the TV QR code first.'; });
+              .catch(function() { st.textContent = 'Could not restore. Scan the code on your TV again.'; });
           }
         </script>
     """.trimIndent()

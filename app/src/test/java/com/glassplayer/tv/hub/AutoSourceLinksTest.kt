@@ -199,7 +199,7 @@ class AutoSourceLinksTest {
             assertFalse(html.contains(builtFor1))
             assertFalse(html.contains("KEY1"))
             assertFalse(html.contains("Film sources: ready"))
-            assertTrue(html.contains("You already have your own addon link"))
+            assertTrue(html.contains("You already have your own film source"))
         }
         assertTrue(s.hashes.isEmpty())
         assertEquals(listOf(userLink), s.creds.scraperBaseUrls)

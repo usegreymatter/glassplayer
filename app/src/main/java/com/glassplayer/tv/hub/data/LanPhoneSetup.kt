@@ -24,7 +24,7 @@ internal const val PHONE_EMPTY_MESSAGE = "Paste something first."
 internal const val PHONE_UNKNOWN_MESSAGE =
     "That does not look right. Paste your Real-Debrid key, a film source link, or a setup backup."
 internal const val PHONE_BAD_LINK_MESSAGE = "That link does not work. Copy the whole link and paste it again."
-internal const val BAD_BACKUP_MESSAGE = "Invalid GlassPlayer backup file."
+internal const val BAD_BACKUP_MESSAGE = "This is not a GlassPlayer backup. Pick the file you saved."
 
 /** A `glassplayer-setup-v1` backup, or null for anything else. */
 internal fun parseSetupBackup(text: String): JSONObject? =

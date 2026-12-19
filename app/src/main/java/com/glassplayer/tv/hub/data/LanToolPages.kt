@@ -33,7 +33,7 @@ internal fun LanConfigHtmlPages.renderMovieNightPickerHtml(): String = LanConnec
           function render() {
             var el = document.getElementById('stage');
             if (matchedId) {
-              el.innerHTML = '<div class="match-box"><div>It\'s a match!</div><div class="match-title">' + esc(matchedTitle) + '</div>' +
+              el.innerHTML = '<div class="match-box"><div>It\'s a match</div><div class="match-title">' + esc(matchedTitle) + '</div>' +
                 '<div class="actions"><button type="button" class="btn-yes" onclick="playMatched()">Play on TV</button>' +
                 '<button type="button" class="btn-no" onclick="resetDeck()">New round</button></div></div>';
               return;
@@ -160,7 +160,7 @@ internal fun LanConfigHtmlPages.renderDiagnosticsHtml(): String = LanConnectPage
             a.href = 'data:text/plain;charset=utf-8,' + encodeURIComponent(latestText);
             a.download = 'glassplayer-flight-log.txt';
             a.click();
-            toast('Downloaded log.');
+            toast('Log downloaded.');
           }
           function copyLog() {
             if (!latestText) return;
@@ -174,7 +174,7 @@ internal fun LanConfigHtmlPages.renderDiagnosticsHtml(): String = LanConnectPage
             fetch('/api/diagnostics/clear', { method: 'POST' })
               .then(function(r){ return r.json(); })
               .then(function(){ toast('Log cleared.'); refreshLog(); })
-              .catch(function(){ toast('Could not clear log.'); });
+              .catch(function(){ toast('Could not clear the log. Try again.'); });
           }
           refreshLog();
         </script>

@@ -23,7 +23,7 @@
     <string name="player_sub_tapsync_title">Tap-to-Sync Subtitles</string>
     <string name="player_sub_tapsync_helper">Press OK when you hear the next line</string>
     <string name="player_badge_sync">SYNC</string>
-    <string name="player_ai_translate">AI Translate Subtitles →</string>
+    <string name="player_ai_translate">Translate subtitles →</string>
 
     <!-- Online subtitles sheet -->
     <string name="player_online_subs">Online Subtitles</string>
@@ -35,7 +35,7 @@
         <item quantity="other">%1$d results · Press OK or ◀ / ▶</item>
     </plurals>
     <string name="player_searching_language">Searching %1$s subtitles...</string>
-    <string name="player_no_online_subs">No online subtitles found for %1$s</string>
+    <string name="player_no_online_subs">No subtitles found for %1$s. Try another language.</string>
     <string name="player_language_all_short">All</string>
 
     <!-- Audio and sync sheet -->
@@ -77,9 +77,9 @@
     <!-- Chapters, cast, language filter -->
     <string name="player_chapters_jump">Jump straight to any scene</string>
     <string name="player_badge_now">NOW</string>
-    <string name="player_ai_chapters_generating">Generating AI chapters...</string>
-    <string name="player_ai_chapters_generate">✨ Generate AI Chapters</string>
-    <string name="player_ai_chapters_helper">Auto-detect key scenes &amp; timestamps</string>
+    <string name="player_ai_chapters_generating">Making chapters…</string>
+    <string name="player_ai_chapters_generate">✨ Make chapters</string>
+    <string name="player_ai_chapters_helper">Finds the key scenes for you</string>
     <string name="player_no_chapters">No chapters available</string>
     <string name="player_cast_title">Cast</string>
     <string name="player_cast_helper">Actors featured in this title</string>
@@ -126,20 +126,20 @@
     <string name="player_route_audio">Audio</string>
     <string name="player_channel_mono">mono</string>
     <string name="player_channel_stereo">stereo</string>
-    <string name="player_dual_stream">Dual-Stream Sync (This Movie Only) · %1$s</string>
+    <string name="player_dual_stream">Borrowed sound sync (this film) · %1$s</string>
     <string name="player_in_sync">In Sync</string>
 
     <!-- Player toasts -->
     <string name="player_toast_enhanced">Enhanced playback active</string>
-    <string name="player_toast_audio_load_failed">Could not load external audio</string>
+    <string name="player_toast_audio_load_failed">Couldn\'t load that sound. Try another version.</string>
     <string name="player_toast_audio_upgraded">Audio upgraded: %1$s</string>
-    <string name="player_toast_audio_attach_failed">Could not attach external audio</string>
+    <string name="player_toast_audio_attach_failed">Couldn\'t add that sound. Try another version.</string>
     <string name="player_toast_original_audio">Switched back to original audio</string>
     <string name="player_toast_rewound_subs">Rewound 10s · Temp Subtitles On</string>
     <string name="player_toast_rewound">Rewound 10s</string>
-    <string name="player_toast_dialogue_needs_pcm">Dialogue Boost needs PCM: set Passthrough to Auto or Off</string>
+    <string name="player_toast_dialogue_needs_pcm">To boost voices, set Surround to receiver to Auto or Off</string>
     <string name="player_toast_switched_to">Switched to %1$s</string>
-    <string name="player_toast_video_recovering">Video output recovering — switch engine in Settings if screen stays black</string>
+    <string name="player_toast_video_recovering">Bringing the picture back. Still black? Try Compatibility mode in Settings.</string>
     <string name="player_optimizing">Optimizing playback…</string>
     <string name="player_track_auto">Auto · %1$s</string>
     <string name="player_toast_subs_auto_loaded">Auto-loaded %1$s subtitles</string>
@@ -165,13 +165,13 @@
     <string name="player_unlock_controls">Unlock controls</string>
     <string name="player_controls_unlocked">Controls unlocked</string>
     <string name="player_subs_synced">Subtitles synced (%1$s)</string>
-    <string name="player_no_srt_cue">No upcoming SRT cue found</string>
+    <string name="player_no_srt_cue">No line coming up. Try again in a moment.</string>
     <string name="player_audio_sync_applied">Audio sync: %1$s</string>
     <string name="player_tapsync_timeout">Tap-to-sync timed out — try again</string>
     <string name="player_tapsync_unpause">Unpause to use Tap to Sync</string>
-    <string name="player_synced_already">Synced! Already in sync</string>
-    <string name="player_synced_earlier">Synced! Shifted %1$dms earlier</string>
-    <string name="player_synced_later">Synced! Shifted %1$dms later</string>
+    <string name="player_synced_already">Already in sync</string>
+    <string name="player_synced_earlier">Synced. Shifted %1$dms earlier</string>
+    <string name="player_synced_later">Synced. Shifted %1$dms later</string>
     <string name="player_translating">Translating subtitles to %1$s...</string>
     <string name="player_skip_intro">Skip Intro →</string>
     <string name="player_skip_recap">Skip Recap →</string>
@@ -186,7 +186,7 @@
     <string name="player_aspect">Aspect: %1$s</string>
 
     <!-- Settings panel rows and values -->
-    <string name="player_setting_night_audio">Late-Night Audio</string>
+    <string name="player_setting_night_audio">Quiet at night</string>
     <string name="player_setting_sleep_timer">Sleep Timer (◀ / ▶)</string>
     <string name="player_setting_video_mode">Video Mode</string>
     <string name="player_setting_language_filter">Language Filter</string>
@@ -196,11 +196,11 @@
     <string name="player_setting_speed">Playback Speed (◀ / ▶)</string>
     <string name="player_setting_aspect">Aspect Ratio</string>
     <string name="player_setting_frame_rate">Match frame rate (this title)</string>
-    <string name="player_setting_hwdec">Hardware Decoding</string>
+    <string name="player_setting_hwdec">Smooth video (hardware)</string>
     <string name="player_setting_dialogue_boost">Dialogue Boost</string>
-    <string name="player_setting_passthrough">Audio Passthrough</string>
+    <string name="player_setting_passthrough">Surround to receiver</string>
     <string name="player_setting_auto_skip">Auto-Skip Intro</string>
-    <string name="player_setting_stats">Stream Stats HUD</string>
+    <string name="player_setting_stats">Playback info</string>
     <string name="player_value_auto">Auto</string>
     <string name="player_value_small">Small</string>
     <string name="player_value_medium">Medium</string>
@@ -215,11 +215,11 @@
     <string name="player_value_frame_rate_on">On · May blank the screen for a second on some TVs</string>
 
     <!-- Engine errors and track names -->
-    <string name="player_error_stream">Stream error (%1$s) — press Back</string>
-    <string name="player_error_init_restart">Player init error: restart the app to use this engine</string>
-    <string name="player_error_init">Player init error: %1$s</string>
-    <string name="player_error_stopped_early">Playback stopped before the end of the movie</string>
-    <string name="player_error_open">Could not open stream — try another link or press Back</string>
+    <string name="player_error_stream">Something went wrong (%1$s). Press Back and try another version.</string>
+    <string name="player_error_init_restart">Couldn\'t start the player. Restart the app and try again.</string>
+    <string name="player_error_init">Couldn\'t start the player: %1$s. Press Back and try again.</string>
+    <string name="player_error_stopped_early">Playback stopped early. Try another version.</string>
+    <string name="player_error_open">Couldn\'t open this one. Try another version, or press Back.</string>
     <string name="player_track_external_audio">External Audio</string>
     <string name="player_track_external_number">External %1$d</string>
     <string name="player_track_online_number">Online %1$d</string>

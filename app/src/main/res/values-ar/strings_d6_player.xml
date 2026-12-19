@@ -30,15 +30,15 @@
     <string name="sheet_picture_confirm_normal">اضغط موافق مرة أخرى للعودة إلى الوضع العادي</string>
     <string name="sheet_picture_value_normal">عادي</string>
     <string name="sheet_picture_value_safe">الوضع الآمن</string>
-    <string name="sheet_value_auto_bitstream">تلقائي (\u2066Bitstream\u2069)</string>
-    <string name="sheet_value_auto_pcm">تلقائي (\u2066PCM\u2069)</string>
-    <string name="sheet_value_on_automatic">تشغيل (تلقائي)</string>
-    <string name="sheet_value_off_show_button">إيقاف (إظهار الزر)</string>
-    <string name="sheet_value_off_passthrough_on">إيقاف (تمرير الصوت مفعّل)</string>
+    <string name="sheet_value_auto_bitstream">تلقائي (صوت محيطي)</string>
+    <string name="sheet_value_auto_pcm">تلقائي (صوت التلفزيون)</string>
+    <string name="sheet_value_on_automatic">مفعّل (تلقائي)</string>
+    <string name="sheet_value_off_show_button">متوقف (يظهر الزر)</string>
+    <string name="sheet_value_off_passthrough_on">متوقف (الصوت المحيطي مفعّل)</string>
     <string name="sheet_value_speed">\u2066%1$sx\u2069</string>
     <string name="sheet_version_title">جرّب نسخة أخرى</string>
     <string name="sheet_version_helper_some">نسخ أخرى جاهزة: %1$d · يبقى موضعك محفوظًا</string>
-    <string name="sheet_version_helper_none">لا توجد نسخ أخرى لهذا البث</string>
+    <string name="sheet_version_helper_none">لا توجد نسخ أخرى</string>
     <string name="sheet_night_title">صوت هادئ ليلًا</string>
     <string name="sheet_night_helper">يوضّح الأصوات ويخفّت الترجمة</string>
     <string name="sheet_sleep_title">إيقاف تلقائي</string>
@@ -52,8 +52,8 @@
     <string name="sheet_chapters_helper_auto">البحث عن المشاهد تلقائيًا</string>
     <string name="sheet_cast_title">الممثلون والمعلومات</string>
     <string name="sheet_cast_helper">من يمثّل في هذا الفيلم</string>
-    <string name="toast_late_night_on">صوت الليل: مفعّل</string>
-    <string name="toast_late_night_off">صوت الليل: متوقف</string>
+    <string name="toast_late_night_on">هدوء الليل: مفعّل</string>
+    <string name="toast_late_night_off">هدوء الليل: متوقف</string>
 
     <!-- Tap-to-sync subtitles card -->
     <string name="player_tapsync_heading">مزامنة الترجمة بضغطة</string>
@@ -78,7 +78,7 @@
     <string name="player_sub_tapsync_title">مزامنة الترجمة بضغطة</string>
     <string name="player_sub_tapsync_helper">اضغط موافق عند سماع الجملة التالية</string>
     <string name="player_badge_sync">مزامنة</string>
-    <string name="player_ai_translate">ترجمة بالذكاء الاصطناعي ←</string>
+    <string name="player_ai_translate">ترجم النص ←</string>
 
     <!-- Online subtitles sheet -->
     <string name="player_online_subs">ترجمات الإنترنت</string>
@@ -94,7 +94,7 @@
         <item quantity="other">%1$d نتيجة · اضغط موافق أو ◀ / ▶</item>
     </plurals>
     <string name="player_searching_language">جارٍ البحث عن ترجمة: %1$s…</string>
-    <string name="player_no_online_subs">لم يتم العثور على ترجمة: %1$s</string>
+    <string name="player_no_online_subs">لا توجد ترجمة: %1$s. جرّب لغة أخرى.</string>
     <string name="player_language_all_short">الكل</string>
 
     <!-- Audio and sync sheet -->
@@ -140,9 +140,9 @@
     <!-- Chapters, cast, language filter -->
     <string name="player_chapters_jump">انتقل مباشرة إلى أي مشهد</string>
     <string name="player_badge_now">الآن</string>
-    <string name="player_ai_chapters_generating">جارٍ إنشاء الفصول بالذكاء الاصطناعي…</string>
-    <string name="player_ai_chapters_generate">✨ إنشاء الفصول بالذكاء الاصطناعي</string>
-    <string name="player_ai_chapters_helper">تحديد المشاهد الرئيسية وأوقاتها تلقائيًا</string>
+    <string name="player_ai_chapters_generating">نقسّم الفيلم إلى فصول…</string>
+    <string name="player_ai_chapters_generate">✨ أنشئ الفصول</string>
+    <string name="player_ai_chapters_helper">نحدد لك أهم المشاهد</string>
     <string name="player_no_chapters">لا توجد فصول</string>
     <string name="player_cast_title">طاقم التمثيل</string>
     <string name="player_cast_helper">الممثلون في هذا العمل</string>
@@ -189,20 +189,20 @@
     <string name="player_route_audio">صوت</string>
     <string name="player_channel_mono">أحادي</string>
     <string name="player_channel_stereo">ستيريو</string>
-    <string name="player_dual_stream">مزامنة مصدرين (لهذا الفيلم فقط) · %1$s</string>
+    <string name="player_dual_stream">مزامنة الصوت المستعار (هذا الفيلم) · %1$s</string>
     <string name="player_in_sync">متزامن</string>
 
     <!-- Player toasts -->
     <string name="player_toast_enhanced">تم تفعيل التشغيل المحسّن</string>
-    <string name="player_toast_audio_load_failed">تعذّر تحميل الصوت الخارجي</string>
+    <string name="player_toast_audio_load_failed">تعذّر تحميل الصوت. جرّب نسخة أخرى.</string>
     <string name="player_toast_audio_upgraded">تم تحسين الصوت: \u2068%1$s\u2069</string>
-    <string name="player_toast_audio_attach_failed">تعذّرت إضافة الصوت الخارجي</string>
+    <string name="player_toast_audio_attach_failed">تعذّرت إضافة الصوت. جرّب نسخة أخرى.</string>
     <string name="player_toast_original_audio">تمت العودة إلى الصوت الأصلي</string>
     <string name="player_toast_rewound_subs">رجوع 10 ثوانٍ · ترجمة مؤقتة</string>
     <string name="player_toast_rewound">رجوع 10 ثوانٍ</string>
-    <string name="player_toast_dialogue_needs_pcm">تعزيز الحوار يتطلب \u2066PCM\u2069: اضبط تمرير الصوت على تلقائي أو إيقاف</string>
+    <string name="player_toast_dialogue_needs_pcm">لتعزيز الحوار، اضبط تمرير الصوت على تلقائي أو إيقاف</string>
     <string name="player_toast_switched_to">تم التبديل إلى %1$s</string>
-    <string name="player_toast_video_recovering">جارٍ استعادة الصورة — إذا بقيت الشاشة سوداء بدّل وضع الفيديو من الإعدادات</string>
+    <string name="player_toast_video_recovering">نستعيد الصورة. إذا بقيت سوداء، جرّب وضع التوافق من الإعدادات.</string>
     <string name="player_optimizing">جارٍ تحسين التشغيل…</string>
     <string name="player_track_auto">تلقائي · \u2066%1$s\u2069</string>
     <string name="player_toast_subs_auto_loaded">تم تحميل ترجمة \u2066%1$s\u2069 تلقائيًا</string>
@@ -228,13 +228,13 @@
     <string name="player_unlock_controls">فتح قفل التحكم</string>
     <string name="player_controls_unlocked">تم فتح قفل التحكم</string>
     <string name="player_subs_synced">تمت مزامنة الترجمة \u2066(%1$s)\u2069</string>
-    <string name="player_no_srt_cue">لا توجد جملة ترجمة قادمة</string>
+    <string name="player_no_srt_cue">لا توجد جملة قادمة. حاول بعد قليل.</string>
     <string name="player_audio_sync_applied">مزامنة الصوت: %1$s</string>
     <string name="player_tapsync_timeout">انتهت مهلة المزامنة — حاول مرة أخرى</string>
     <string name="player_tapsync_unpause">استأنف التشغيل لاستخدام المزامنة</string>
-    <string name="player_synced_already">تمت المزامنة! الصوت متزامن أصلًا</string>
-    <string name="player_synced_earlier">تمت المزامنة! تقديم \u2066%1$dms\u2069</string>
-    <string name="player_synced_later">تمت المزامنة! تأخير \u2066%1$dms\u2069</string>
+    <string name="player_synced_already">الصوت متزامن أصلًا</string>
+    <string name="player_synced_earlier">تمت المزامنة. تقديم \u2066%1$dms\u2069</string>
+    <string name="player_synced_later">تمت المزامنة. تأخير \u2066%1$dms\u2069</string>
     <string name="player_translating">جارٍ ترجمة النص إلى %1$s…</string>
     <string name="player_skip_intro">تخطي المقدمة ←</string>
     <string name="player_skip_recap">تخطي الملخص ←</string>
@@ -249,7 +249,7 @@
     <string name="player_aspect">أبعاد الصورة: %1$s</string>
 
     <!-- Settings panel rows and values -->
-    <string name="player_setting_night_audio">صوت الليل</string>
+    <string name="player_setting_night_audio">هدوء الليل</string>
     <string name="player_setting_sleep_timer">مؤقت النوم (◀ / ▶)</string>
     <string name="player_setting_video_mode">وضع الفيديو</string>
     <string name="player_setting_language_filter">تصفية اللغات</string>
@@ -259,11 +259,11 @@
     <string name="player_setting_speed">سرعة التشغيل (◀ / ▶)</string>
     <string name="player_setting_aspect">أبعاد الصورة</string>
     <string name="player_setting_frame_rate">مطابقة معدل الإطارات (لهذا العنوان)</string>
-    <string name="player_setting_hwdec">فك الترميز بالعتاد</string>
+    <string name="player_setting_hwdec">تشغيل سلس (بعتاد الجهاز)</string>
     <string name="player_setting_dialogue_boost">تعزيز الحوار</string>
     <string name="player_setting_passthrough">تمرير الصوت</string>
     <string name="player_setting_auto_skip">تخطي المقدمة تلقائيًا</string>
-    <string name="player_setting_stats">إحصاءات البث</string>
+    <string name="player_setting_stats">معلومات التشغيل</string>
     <string name="player_value_auto">تلقائي</string>
     <string name="player_value_small">صغير</string>
     <string name="player_value_medium">متوسط</string>
@@ -278,11 +278,11 @@
     <string name="player_value_frame_rate_on">تشغيل · قد تسودّ الشاشة لثانية في بعض أجهزة التلفزيون</string>
 
     <!-- Engine errors and track names -->
-    <string name="player_error_stream">خطأ في البث \u2066(%1$s)\u2069 — اضغط رجوع</string>
-    <string name="player_error_init_restart">تعذّر بدء المشغّل: أعد تشغيل التطبيق لاستخدام هذا الوضع</string>
-    <string name="player_error_init">تعذّر بدء المشغّل: \u2068%1$s\u2069</string>
-    <string name="player_error_stopped_early">توقف التشغيل قبل نهاية الفيلم</string>
-    <string name="player_error_open">تعذّر فتح البث — جرّب رابطًا آخر أو اضغط رجوع</string>
+    <string name="player_error_stream">حدثت مشكلة \u2066(%1$s)\u2069. اضغط رجوع وجرّب نسخة أخرى.</string>
+    <string name="player_error_init_restart">تعذّر بدء المشغّل. أعد تشغيل التطبيق وحاول مرة أخرى.</string>
+    <string name="player_error_init">تعذّر بدء المشغّل: \u2068%1$s\u2069. اضغط رجوع وحاول مرة أخرى.</string>
+    <string name="player_error_stopped_early">توقف التشغيل مبكرًا. جرّب نسخة أخرى.</string>
+    <string name="player_error_open">تعذّر التشغيل. جرّب نسخة أخرى أو اضغط رجوع.</string>
     <string name="player_track_external_audio">صوت خارجي</string>
     <string name="player_track_external_number">خارجي %1$d</string>
     <string name="player_track_online_number">من الإنترنت %1$d</string>

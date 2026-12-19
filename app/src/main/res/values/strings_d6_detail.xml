@@ -12,12 +12,12 @@
     <string name="detail_versions_count">Versions (%1$d)</string>
     <string name="detail_trailer">Trailer</string>
     <string name="detail_press_back_cancel">%1$s (Press Back to cancel)</string>
-    <string name="detail_cloud_not_ready">Not ready for instant playback yet. Tap Download to Cloud — come back in a few minutes and Play will start it automatically.</string>
-    <string name="detail_cloud_downloading">Downloading to Cloud…</string>
-    <string name="detail_cloud_download">Download to Cloud</string>
-    <string name="detail_retry_streams">Retry Streams</string>
+    <string name="detail_cloud_not_ready">Not ready yet. Choose Get it ready, then come back in a few minutes and press Play.</string>
+    <string name="detail_cloud_downloading">Getting it ready…</string>
+    <string name="detail_cloud_download">Get it ready</string>
+    <string name="detail_retry_streams">Try again</string>
     <string name="detail_open_settings">Open Settings</string>
-    <string name="detail_paste_magnet">Paste Magnet (QR)</string>
+    <string name="detail_paste_magnet">Send a link (phone)</string>
     <string name="detail_title_episode">%1$s · S%2$dE%3$d</string>
     <string name="detail_cd_back">Back</string>
 
@@ -39,31 +39,31 @@
     <!-- More actions -->
     <string name="detail_more_actions">More Actions</string>
     <string name="detail_catch_me_up">Catch Me Up</string>
-    <string name="detail_catch_me_up_sub">Spoiler-free AI recap</string>
+    <string name="detail_catch_me_up_sub">A quick recap, no spoilers</string>
     <string name="detail_explain_ending">Explain Ending</string>
-    <string name="detail_explain_ending_sub">Spoiler-gated plot breakdown</string>
-    <string name="detail_paste_magnet_sub">Send a magnet link from your phone</string>
-    <string name="detail_preload_home">Preload to Home Server</string>
-    <string name="detail_preload_home_sub">Cache best stream on your LAN server</string>
-    <string name="detail_watching_4k">Watching 4K ✓</string>
-    <string name="detail_watch_4k">Watch for 4K</string>
-    <string name="detail_watching_4k_sub">Monitoring for a 4K release</string>
-    <string name="detail_watch_4k_sub">Alert when a 4K release appears</string>
-    <string name="detail_queueing">Queueing...</string>
-    <string name="detail_queue_rd">Queue Best to RD</string>
-    <string name="detail_queue_rd_sub">Send top source to Real-Debrid</string>
-    <string name="detail_hide_discovery">Hide from Discovery</string>
-    <string name="detail_hide_discovery_sub">Remove from home &amp; recommendations</string>
+    <string name="detail_explain_ending_sub">What it meant, with spoilers</string>
+    <string name="detail_paste_magnet_sub">Paste a link on your phone</string>
+    <string name="detail_preload_home">Save to home server</string>
+    <string name="detail_preload_home_sub">Keeps a copy on your home network</string>
+    <string name="detail_watching_4k">Waiting for 4K ✓</string>
+    <string name="detail_watch_4k">Notify me for 4K</string>
+    <string name="detail_watching_4k_sub">We\'ll look out for a 4K copy</string>
+    <string name="detail_watch_4k_sub">We\'ll tell you when 4K arrives</string>
+    <string name="detail_queueing">Adding…</string>
+    <string name="detail_queue_rd">Save to Real-Debrid</string>
+    <string name="detail_queue_rd_sub">Adds the best copy to your account</string>
+    <string name="detail_hide_discovery">Hide this title</string>
+    <string name="detail_hide_discovery_sub">Remove from Home and suggestions</string>
 
     <!-- AI recap and ending modals -->
     <string name="detail_recap_title">Catch Me Up · %1$s</string>
     <string name="detail_recap_before_episode">Spoiler-free catch-up before S%1$dE%2$d</string>
     <string name="detail_recap_overview">Spoiler-free overview &amp; setup</string>
-    <string name="detail_recap_loading">Generating spoiler-free recap...</string>
+    <string name="detail_recap_loading">Writing your recap…</string>
     <string name="detail_ending_title">Explain Ending · %1$s</string>
     <string name="detail_ending_for_episode">Ending breakdown for S%1$dE%2$d</string>
     <string name="detail_ending_generic">Ending &amp; plot twist breakdown</string>
-    <string name="detail_ending_warning">Spoiler Warning: This AI breakdown reveals the ending, key twists, and thematic meaning of %1$s.</string>
-    <string name="detail_ending_reveal">Contains Spoilers — Reveal Ending Breakdown</string>
-    <string name="detail_ending_loading">Analyzing ending...</string>
+    <string name="detail_ending_warning">Spoilers ahead: this explains how %1$s ends and what it means.</string>
+    <string name="detail_ending_reveal">Show the ending (spoilers)</string>
+    <string name="detail_ending_loading">Thinking about the ending…</string>
 </resources>
