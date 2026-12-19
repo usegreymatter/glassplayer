@@ -31,6 +31,9 @@ import com.glassplayer.tv.PlaybackPosition
 import com.glassplayer.tv.PlayerUiState
 import com.glassplayer.tv.hub.browse.BrowseCatalog
 import com.glassplayer.tv.hub.ui.BrowseScreen
+import com.glassplayer.tv.hub.data.CastMember
+import com.glassplayer.tv.hub.data.CollectionInfo
+import com.glassplayer.tv.hub.data.MediaDetailsResult
 import com.glassplayer.tv.hub.data.MediaItemMeta
 import com.glassplayer.tv.hub.data.ProfileStore
 import com.glassplayer.tv.hub.data.ScraperStream
@@ -43,6 +46,7 @@ import com.glassplayer.tv.hub.ui.HubDetailScreen
 import com.glassplayer.tv.hub.ui.HubDetailUiState
 import com.glassplayer.tv.hub.ui.HubHomeScreen
 import com.glassplayer.tv.hub.ui.HubHomeUiState
+import com.glassplayer.tv.hub.ui.HubLibraryScreen
 import com.glassplayer.tv.hub.ui.HubProfileScreen
 import com.glassplayer.tv.hub.ui.HubSettingsScreen
 import com.glassplayer.tv.hub.ui.HubSettingsUiState
@@ -55,7 +59,7 @@ import com.glassplayer.tv.hub.versions.VersionsViewMode
 /**
  * DEBUG ONLY (src/debug): one screen at a time over fixture data, no network and no keys.
  * `adb shell am start -n <applicationId>/com.glassplayer.tv.debug.ScreenMatrixActivity --es screen <name>`
- * with name = home|detail|versions_simple|versions_full|player|settings|profiles|kids|qr|qr_modal|screensaver|first_run|first_run_connected|search|browse.
+ * with name = home|detail|versions_simple|versions_full|player|settings|profiles|kids|qr|qr_modal|screensaver|first_run|first_run_connected|search|browse|detail_full|library.
  * `search` also takes `--es state …`, see [SearchFixtureScreen].
  */
 class ScreenMatrixActivity : ComponentActivity() {
@@ -119,6 +123,17 @@ class ScreenMatrixActivity : ComponentActivity() {
             "home" -> Home(UserProfile(id = "adult", name = "Sam"), movies)
             "kids" -> Home(UserProfile(id = "kid", name = "Kid", isKids = true), emptyList())
             "detail" -> Detail(showVersions = false)
+            "detail_full" -> Detail(showVersions = false, full = true)
+            "library" -> HubLibraryScreen(
+                watchlist = movies.take(8),
+                continueWatching = movies.drop(8).take(4),
+                onOpenItem = {},
+                onPlayItem = {},
+                onToggleWatchlist = {},
+                onRemoveContinueWatching = {},
+                onMarkWatched = {},
+                onBack = { finish() }
+            )
             "versions_simple", "versions_full" -> Detail(showVersions = true)
             "player" -> Player()
             "settings" -> Settings()
@@ -164,10 +179,17 @@ class ScreenMatrixActivity : ComponentActivity() {
     }
 
     @Composable
-    private fun Detail(showVersions: Boolean) {
+    private fun Detail(showVersions: Boolean, full: Boolean = false) {
         val ranked = remember { StreamRanker.rank(streams()) }
+        val details = if (!full) null else MediaDetailsResult(
+            meta = movies.first(),
+            similar = movies.drop(1).take(10),
+            cast = (1..10).map { CastMember(personId = it, name = "Sample Actor $it", character = "Role $it") },
+            director = "Sample Director"
+        )
         HubDetailScreen(
-            state = HubDetailUiState(meta = movies.first(), rankedStreams = ranked),
+            state = HubDetailUiState(meta = movies.first(), rankedStreams = ranked, details = details),
+            collectionInfo = if (full) CollectionInfo(id = 1, name = "Sample Collection", parts = movies.take(6)) else null,
             lanServerUrl = LAN,
             lanServerError = null,
             focusSourcesOnOpen = showVersions,
