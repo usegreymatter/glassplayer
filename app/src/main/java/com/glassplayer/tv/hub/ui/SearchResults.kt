@@ -40,6 +40,23 @@ import androidx.compose.ui.unit.sp
 import com.glassplayer.tv.R
 import com.glassplayer.tv.hub.data.MediaItemMeta
 
+/** What the area under the Search header shows. */
+internal enum class SearchView { IDLE, LOADING, RESULTS, EMPTY, ERROR }
+
+internal object SearchEmptyState {
+    /**
+     * [pending] covers both the typing debounce and the request in flight. Invariant: [SearchView.EMPTY] ("No
+     * results") only describes a finished answer, never a pending query.
+     */
+    fun resolve(query: String, pending: Boolean, resultCount: Int, error: String?): SearchView = when {
+        !error.isNullOrBlank() -> SearchView.ERROR
+        resultCount > 0 -> SearchView.RESULTS
+        pending -> SearchView.LOADING
+        query.isBlank() -> SearchView.IDLE
+        else -> SearchView.EMPTY
+    }
+}
+
 /**
  * The clipped poster grid under the header. Focus scrolling rests the focused row on a row boundary, so a row is
  * never cut by the top edge. [upTarget] is where Up leaves the first row; [anchorIndex] holds [anchorFocus].

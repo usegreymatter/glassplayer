@@ -68,7 +68,6 @@ fun HubSearchScreen(
     val firstResultFocus = remember { FocusRequester() }
     var filtersOpen by remember { mutableStateOf(false) }
     var returnToFilters by remember { mutableStateOf(false) }
-    var focusResultsAfterSubmit by remember { mutableStateOf(false) }
     var selectedType by remember(initialType) { mutableStateOf(initialType) }
     val inferredProvider = remember(selectedProvider, state.activeChip) {
         selectedProvider?.takeIf { it != StreamingProvider.ALL }
@@ -119,11 +118,19 @@ fun HubSearchScreen(
             state.results
         }
     }
-    val hasError = !state.errorMessage.isNullOrBlank()
-    val hasRecoveryActions = hasError ||
-        (!state.isSearching && state.query.isNotBlank() && displayedResults.isEmpty())
-    val hasFocusableResults = (!hasError && displayedResults.isNotEmpty()) || hasRecoveryActions
-    val showRecents = !hasFocusableResults && !state.isSearching && displayedResults.isEmpty() && recentSearches.isNotEmpty()
+    val view = SearchEmptyState.resolve(state.query, state.isSearching, displayedResults.size, state.errorMessage)
+    val hasError = view == SearchView.ERROR
+    val hasFocusableResults = view == SearchView.RESULTS || view == SearchView.EMPTY || hasError
+    val showRecents = view == SearchView.IDLE && recentSearches.isNotEmpty()
+    val reveal = rememberSearchReveal(
+        query = state.query,
+        resultsQuery = state.resultsQuery,
+        pending = state.isSearching,
+        resultCount = if (view == SearchView.RESULTS) displayedResults.size else 0
+    ) {
+        keyboardController?.hide()
+        if (!SafeFocus.requestWhenAttached(firstResultFocus)) SafeFocus.requestWhenAttached(modeBarFocus)
+    }
     val contentFocus = when {
         hasFocusableResults -> firstResultFocus
         showRecents -> activeChipRowFocus
@@ -225,6 +232,8 @@ fun HubSearchScreen(
         val currentProvider = activeProvider
         val currentGenre = selectedGenre
         val browseType = if (selectedType == "tv") "tv" else "movie"
+        SafeFocus.requestNow(modeBarFocus) // the retry button goes away while loading
+        reveal.expect(state.query)
         when {
             state.query.isNotBlank() -> onSubmitSearch(state.query)
             currentVibe != null && onBrowseByVibe != null -> onBrowseByVibe(browseType, currentVibe)
@@ -249,12 +258,8 @@ fun HubSearchScreen(
 
     fun submitAndFocusResults() {
         keyboardController?.hide()
-        focusResultsAfterSubmit = true
+        reveal.expect(state.query)
         onSubmitSearch(state.query)
-        if (displayedResults.isNotEmpty()) {
-            focusResultsAfterSubmit = false
-            SafeFocus.requestNow(firstResultFocus)
-        }
     }
 
     // Only auto-focus text input when fresh & empty — returning from Detail preserves grid scroll & avoids reopening TV IME
@@ -265,6 +270,8 @@ fun HubSearchScreen(
             returnIdx.intValue = -1
         } else if (state.results.isEmpty() && state.query.isEmpty()) {
             SafeFocus.requestWhenAttached(searchFieldFocus)
+        } else {
+            SafeFocus.requestWhenAttached(modeBarFocus) // arriving mid-search must not leave focus nowhere
         }
     }
 
@@ -288,15 +295,6 @@ fun HubSearchScreen(
         }
     }
 
-    LaunchedEffect(displayedResults, state.isSearching, focusResultsAfterSubmit) {
-        if (focusResultsAfterSubmit && !state.isSearching) {
-            focusResultsAfterSubmit = false
-            if (displayedResults.isNotEmpty()) {
-                SafeFocus.requestWhenAttached(firstResultFocus)
-            }
-        }
-    }
-
     val shownGenre = selectedGenre ?: if (activeProvider == null && activeVibe == null) genreInHeading() else null
     val activeFilter = shownGenre?.let { stringResource(it.labelRes) }
         ?: activeProvider?.displayName
@@ -313,6 +311,7 @@ fun HubSearchScreen(
         modifier = Modifier
             .fillMaxSize()
             .background(palette.canvas)
+            .cancelRevealOnNavigation(reveal)
     ) {
         val layout = searchGridLayout(maxWidth.value, maxHeight.value, LocalDensity.current.fontScale)
         val isCompact = maxWidth < 600.dp
@@ -386,8 +385,8 @@ fun HubSearchScreen(
                     .fillMaxWidth()
                     .weight(1f)
             ) {
-                when {
-                    hasError -> Box(modifier = Modifier.padding(horizontal = layout.sidePad.dp, vertical = 12.dp)) {
+                when (view) {
+                    SearchView.ERROR -> Box(modifier = Modifier.padding(horizontal = layout.sidePad.dp, vertical = 12.dp)) {
                         SearchErrorPane(
                             message = state.errorMessage.orEmpty(),
                             retryFocus = firstResultFocus,
@@ -396,7 +395,7 @@ fun HubSearchScreen(
                         )
                     }
 
-                    displayedResults.isNotEmpty() -> {
+                    SearchView.RESULTS -> {
                         val anchorIndex by remember(displayedResults.size, gridState, returnIdx) {
                             derivedStateOf {
                                 returnIdx.intValue.takeIf { it >= 0 }
@@ -428,11 +427,11 @@ fun HubSearchScreen(
                         )
                     }
 
-                    state.isSearching -> Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                    SearchView.LOADING -> Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                         CircularProgressIndicator(color = palette.textPrimary, strokeWidth = 2.5.dp)
                     }
 
-                    state.query.isNotBlank() -> SearchNoResultsPane(
+                    SearchView.EMPTY -> SearchNoResultsPane(
                         query = state.query,
                         selectedType = selectedType,
                         sidePad = layout.sidePad,
@@ -445,14 +444,14 @@ fun HubSearchScreen(
                         }
                     )
 
-                    else -> SearchEmptyPane(
+                    SearchView.IDLE -> SearchEmptyPane(
                         recentSearches = recentSearches,
                         sidePad = layout.sidePad,
                         firstChipFocus = activeChipRowFocus,
                         upTarget = modeBarFocus,
                         onRecent = { query ->
                             SafeFocus.requestNow(modeBarFocus) // the chip goes away with the empty state
-                            focusResultsAfterSubmit = true
+                            reveal.expect(query)
                             onRecentClick(query)
                         }
                     )

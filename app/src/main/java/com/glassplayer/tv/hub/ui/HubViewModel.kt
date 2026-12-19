@@ -2058,10 +2058,9 @@ class HubViewModel(context: Context) {
             }
             return
         }
-        _searchState.update { it.copy(query = query, activeChip = null, personSummary = null, errorMessage = null) }
+        _searchState.update { it.awaiting(query) }
         searchJob = scope.launch {
             delay(380)
-            _searchState.update { it.copy(isSearching = true, errorMessage = null) }
             val trace = SearchTrace(trimmed, SearchSource.TYPED)
             try {
                 val found = searchCatalogWithPersonFilmography(trimmed, _activeProfile.value.isKids)
@@ -2088,7 +2087,7 @@ class HubViewModel(context: Context) {
      */
     fun submitSearch(query: String, allowSmartBrain: Boolean = true, source: SearchSource = SearchSource.TYPED) {
         _activeBrowseHeading.value = null
-        _searchState.update { it.copy(query = query, activeChip = null, personSummary = null, errorMessage = null) }
+        _searchState.update { it.awaiting(query) }
         searchJob?.cancel()
         val trimmed = query.trim()
         if (trimmed.isEmpty()) {
@@ -2101,22 +2100,24 @@ class HubViewModel(context: Context) {
         val smartBrain = allowSmartBrain && openAiUsable()
         if (usesSmartBrainFirst(trimmed, smartBrain, creds.hasTmdbKey)) {
             searchJob = scope.launch {
-                _searchState.update { it.copy(isSearching = false, errorMessage = null) }
                 processVoiceTranscript(trimmed, null, trace)
+                // The answer may have started a newer search, which owns the spinner now.
+                if (isActive) _searchState.update { it.copy(isSearching = false) }
             }
             return
         }
         searchJob = scope.launch {
-            _searchState.update { it.copy(isSearching = true, errorMessage = null) }
             try {
                 val found = searchCatalogWithPersonFilmography(trimmed, _activeProfile.value.isKids)
                 _activeBrowseHeading.value = found.heading
                 searchMoreJob?.cancel()
                 searchPaginationSource = found.pagination
-                _searchState.update { it.withCatalog(found) }
                 val wasDiscovery = found.pagination is SearchPaginationSource.Discovery
-                if (fallsBackToSmartBrain(trimmed, found.results.isEmpty(), smartBrain, wasDiscovery)) {
+                val fallBack = fallsBackToSmartBrain(trimmed, found.results.isEmpty(), smartBrain, wasDiscovery)
+                _searchState.update { it.withCatalog(found).copy(isSearching = fallBack) }
+                if (fallBack) {
                     processVoiceTranscript(trimmed, null, trace) // logs the one line for this search
+                    if (isActive) _searchState.update { it.copy(isSearching = false) }
                 } else {
                     logSearch(trace, found.results.size, _searchState.value.hasMore)
                 }

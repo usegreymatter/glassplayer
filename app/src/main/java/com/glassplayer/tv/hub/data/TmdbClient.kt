@@ -368,13 +368,8 @@ class TmdbClient(
     suspend fun getPersonCredits(personId: Int): List<MediaItemMeta> = withContext(Dispatchers.IO) {
         if (personId <= 0) return@withContext emptyList()
         val json = getJson("/person/$personId/combined_credits")
-        data class RankedCredit(
-            val meta: MediaItemMeta,
-            val popularity: Double,
-            val voteCount: Int
-        )
-
-        val merged = LinkedHashMap<String, RankedCredit>()
+        val acting = ArrayList<FilmCredit>()
+        val everything = ArrayList<FilmCredit>()
 
         fun absorb(arr: JSONArray?, requireDirector: Boolean) {
             if (arr == null) return
@@ -387,29 +382,16 @@ class TmdbClient(
                 if (mediaType != "movie" && mediaType != "tv") continue
                 val meta = parseSingleMediaResult(obj, mediaType) ?: continue
                 if (meta.tmdbId <= 0) continue
-                val key = "${meta.mediaType}:${meta.tmdbId}"
-                val popularity = obj.optDouble("popularity", 0.0)
-                val voteCount = obj.optInt("vote_count", 0)
-                val existing = merged[key]
-                if (existing == null || popularity > existing.popularity ||
-                    (popularity == existing.popularity && voteCount > existing.voteCount)
-                ) {
-                    merged[key] = RankedCredit(meta, popularity, voteCount)
-                }
+                val credit = filmCreditOf(obj, meta, isCrew = requireDirector)
+                everything.add(credit)
+                if (requireDirector || !isSelfOrTalkShowCredit(obj, mediaType)) acting.add(credit)
             }
         }
 
         absorb(json.optJSONArray("cast"), requireDirector = false)
         absorb(json.optJSONArray("crew"), requireDirector = true)
 
-        merged.values
-            .sortedWith(
-                compareByDescending<RankedCredit> { it.popularity }
-                    .thenByDescending { it.voteCount }
-                    .thenByDescending { it.meta.rating }
-            )
-            .take(24)
-            .map { it.meta }
+        FilmographyRanker.rank(acting.ifEmpty { everything }).take(24)
     }
 
     suspend fun seasonEpisodes(

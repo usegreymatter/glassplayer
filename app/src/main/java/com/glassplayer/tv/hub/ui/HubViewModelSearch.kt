@@ -36,7 +36,21 @@ data class HubSearchUiState(
     val page: Int = 1,
     val hasMore: Boolean = false,
     val isLoadingMore: Boolean = false,
-    val personSummary: PersonSummary? = null
+    val personSummary: PersonSummary? = null,
+    /** The text query [results] answer; while typing it lags behind [query]. */
+    val resultsQuery: String = ""
+)
+
+/**
+ * A text query was typed or submitted. Invariant: it is pending ([HubSearchUiState.isSearching]) from that very
+ * update, debounce included, until its own answer or error lands.
+ */
+internal fun HubSearchUiState.awaiting(query: String): HubSearchUiState = copy(
+    query = query,
+    activeChip = null,
+    personSummary = null,
+    errorMessage = null,
+    isSearching = query.isNotBlank()
 )
 
 internal sealed interface SearchPaginationSource {
@@ -57,6 +71,7 @@ internal data class CatalogResults(
 /** The state after page one of [found] arrived. */
 internal fun HubSearchUiState.withCatalog(found: CatalogResults): HubSearchUiState = copy(
     results = found.results,
+    resultsQuery = query,
     isSearching = false,
     page = 1,
     hasMore = found.pagination != null && found.results.isNotEmpty(),

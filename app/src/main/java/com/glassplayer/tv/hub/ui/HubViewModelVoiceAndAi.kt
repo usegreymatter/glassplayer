@@ -906,7 +906,7 @@ private fun HubViewModel.executeLocalVoiceCommand(cmd: LocalVoiceCommand, openAi
 }
 
 private fun <T : Any> HubViewModel.lookUpDuringPlayback(lookup: suspend () -> T?, open: (T) -> Unit) {
-    searchJob?.cancel()
+    supersedeSearchRequest() // a text search still pending must not keep its spinner
     val boundTo = onScreenSession()?.playbackId
     searchJob = scope.launch {
         openOnlyOnMatch(
@@ -959,7 +959,7 @@ private fun HubViewModel.executeVoicePlayTitle(query: String) {
     searchJob = scope.launch {
         try {
             val results = tmdbClient.searchMulti(trimmed, kidsMode = _activeProfile.value.isKids)
-            _searchState.update { it.copy(results = results, isSearching = false) }
+            _searchState.update { it.copy(results = results, resultsQuery = trimmed, isSearching = false) }
             logSearch(trace, results.size)
             val normQuery = normalizeTitleForCloudMatch(trimmed)
             val clearTopMatch = when {
@@ -1006,6 +1006,7 @@ internal fun HubViewModel.cancelPendingVoiceLookups() {
         _voiceAmplitude.value = 0f
         voiceController.reset()
     }
+    _searchState.update { it.copy(isSearching = false) } // a cancelled search never clears its own spinner
 }
 
 internal fun cancelVoiceWork(jobs: List<Job?>, state: VoiceSessionState, abandonSession: () -> Unit) {

@@ -20,10 +20,8 @@ internal const val PERSON_CREDITS_LIMIT = 120
 
 internal data class PersonCredits(val credits: List<MediaItemMeta>, val filmCount: Int, val showCount: Int)
 
-private data class RankedCredit(val meta: MediaItemMeta, val popularity: Double, val voteCount: Int)
-
 /**
- * Ranks a TMDB `combined_credits` payload. Invariant: every filter (self/talk show, Kids, type, timeframe)
+ * Ranks a TMDB `combined_credits` payload (order: [FilmographyRanker]). Invariant: every filter (self/talk show, Kids, type, timeframe)
  * runs BEFORE the size limit, and the limit counts per media type. A person with many popular TV credits
  * can therefore never push their films out of the list, whichever tab the screen then shows.
  */
@@ -39,17 +37,8 @@ internal fun rankPersonCredits(
     maxYear: Int?,
     parse: (JSONObject, String) -> MediaItemMeta?
 ): PersonCredits {
-    val filtered = LinkedHashMap<String, RankedCredit>()
-    val fallbackAll = LinkedHashMap<String, RankedCredit>()
-
-    fun LinkedHashMap<String, RankedCredit>.putIfBetter(key: String, ranked: RankedCredit) {
-        val existing = this[key]
-        if (existing == null || ranked.popularity > existing.popularity ||
-            (ranked.popularity == existing.popularity && ranked.voteCount > existing.voteCount)
-        ) {
-            this[key] = ranked
-        }
-    }
+    val filtered = ArrayList<FilmCredit>()
+    val fallbackAll = ArrayList<FilmCredit>()
 
     fun absorb(arr: JSONArray?, requireDirector: Boolean) {
         if (arr == null) return
@@ -64,12 +53,10 @@ internal fun rankPersonCredits(
             val meta = parse(obj, mediaType) ?: continue
             if (meta.tmdbId <= 0) continue
 
-            val key = "${meta.mediaType}:${meta.tmdbId}"
-            val popularity = obj.optDouble("popularity", 0.0).let { if (it.isNaN()) 0.0 else it }
-            val ranked = RankedCredit(meta, popularity, obj.optInt("vote_count", 0))
-            fallbackAll.putIfBetter(key, ranked)
+            val credit = filmCreditOf(obj, meta, isCrew = requireDirector)
+            fallbackAll.add(credit)
             if (requireDirector || !TmdbClient.isSelfOrTalkShowCredit(obj, mediaType)) {
-                filtered.putIfBetter(key, ranked)
+                filtered.add(credit)
             }
         }
     }
@@ -82,29 +69,24 @@ internal fun rankPersonCredits(
         if (includeDirectorCrew) absorb(creditsJson.optJSONArray("crew"), requireDirector = true)
     }
 
-    val pool = (if (filtered.isNotEmpty()) filtered else fallbackAll).values
+    val pool = if (filtered.isNotEmpty()) filtered else fallbackAll
     val hasTimeframe = minYear != null || maxYear != null
     val inTimeframe = pool.filter { credit ->
         if (!hasTimeframe) return@filter true
         val year = credit.meta.year ?: return@filter false
         (minYear == null || year >= minYear) && (maxYear == null || year <= maxYear)
     }
+    val ranked = FilmographyRanker.rank(inTimeframe)
     var films = 0
     var shows = 0
-    val credits = inTimeframe
-        .filter { mediaTypeFilter == null || it.meta.mediaType == mediaTypeFilter }
-        .sortedWith(
-            compareByDescending<RankedCredit> { it.popularity }
-                .thenByDescending { it.meta.rating }
-                .thenByDescending { it.voteCount }
-        )
-        // One popularity order for the "All" tab, with each type capped on its own.
-        .filter { if (it.meta.isTv) ++shows <= limit else ++films <= limit }
-        .map { it.meta }
+    val credits = ranked
+        .filter { mediaTypeFilter == null || it.mediaType == mediaTypeFilter }
+        // One ranked order for the "All" tab, with each type capped on its own.
+        .filter { if (it.isTv) ++shows <= limit else ++films <= limit }
 
     return PersonCredits(
         credits = credits,
-        filmCount = inTimeframe.count { !it.meta.isTv },
-        showCount = inTimeframe.count { it.meta.isTv }
+        filmCount = ranked.count { !it.isTv },
+        showCount = ranked.count { it.isTv }
     )
 }
