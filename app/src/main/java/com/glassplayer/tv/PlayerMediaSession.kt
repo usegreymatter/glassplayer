@@ -39,6 +39,24 @@ internal fun transportAction(command: TransportCommand): TransportAction = when 
     TransportCommand.REWIND -> TransportAction.SeekBy(-TRANSPORT_SEEK_SECONDS)
 }
 
+/**
+ * Which transport commands may still reach the player; one per media session. STOP exits once, and waits out an
+ * engine swap (the new engine has no position yet). PLAY needs a started activity: without one there is no surface.
+ */
+internal class TransportGate {
+    private var exited = false
+
+    fun admit(command: TransportCommand, foreground: Boolean, engineSwitching: Boolean): Boolean {
+        val allowed = !exited && when (command) {
+            TransportCommand.PLAY -> foreground
+            TransportCommand.STOP -> !engineSwitching
+            else -> true
+        }
+        if (allowed && command == TransportCommand.STOP) exited = true
+        return allowed
+    }
+}
+
 /** Keys the Activity handles itself; play/pause/FF/REW stay with the player overlay. */
 internal fun activityKeyCommand(keyCode: Int): TransportCommand? =
     if (keyCode == KeyEvent.KEYCODE_MEDIA_STOP) TransportCommand.STOP else null
@@ -92,12 +110,13 @@ internal class PlaybackMediaSession(lifecycle: Lifecycle) : DefaultLifecycleObse
     }
 
     @Composable
-    fun Effect(engine: PlayerEngine, onExit: () -> Unit) {
+    fun Effect(engine: PlayerEngine, isEngineSwitching: () -> Boolean, onExit: () -> Unit) {
         val context = LocalContext.current.applicationContext
         val latestEngine by rememberUpdatedState(engine)
         val latestExit by rememberUpdatedState(onExit)
+        val latestSwitching by rememberUpdatedState(isEngineSwitching)
         DisposableEffect(this) {
-            val mine = start(context) { command ->
+            val mine = start(context, { latestSwitching() }) { command ->
                 when (val action = transportAction(command)) {
                     is TransportAction.SetPaused -> latestEngine.setPaused(action.paused)
                     is TransportAction.SeekBy -> latestEngine.seekRelative(action.seconds)
@@ -116,18 +135,27 @@ internal class PlaybackMediaSession(lifecycle: Lifecycle) : DefaultLifecycleObse
         }
     }
 
-    private fun start(context: Context, run: (TransportCommand) -> Unit): MediaSession {
+    private fun start(
+        context: Context,
+        isEngineSwitching: () -> Boolean,
+        run: (TransportCommand) -> Unit
+    ): MediaSession {
         release()
         val created = MediaSession(context, "GlassPlayer")
+        val gate = TransportGate()
+        // A callback already queued for a replaced or released session must not reach the player.
+        val guarded: (TransportCommand) -> Unit = { command ->
+            if (session === created && gate.admit(command, foreground, isEngineSwitching())) run(command)
+        }
         created.setCallback(object : MediaSession.Callback() {
-            override fun onPlay() = run(TransportCommand.PLAY)
-            override fun onPause() = run(TransportCommand.PAUSE)
-            override fun onStop() = run(TransportCommand.STOP)
-            override fun onFastForward() = run(TransportCommand.FAST_FORWARD)
-            override fun onRewind() = run(TransportCommand.REWIND)
+            override fun onPlay() = guarded(TransportCommand.PLAY)
+            override fun onPause() = guarded(TransportCommand.PAUSE)
+            override fun onStop() = guarded(TransportCommand.STOP)
+            override fun onFastForward() = guarded(TransportCommand.FAST_FORWARD)
+            override fun onRewind() = guarded(TransportCommand.REWIND)
         }, Handler(Looper.getMainLooper()))
         session = created
-        onCommand = run
+        onCommand = guarded
         created.isActive = foreground
         return created
     }
@@ -153,6 +181,7 @@ internal class PlaybackMediaSession(lifecycle: Lifecycle) : DefaultLifecycleObse
     fun release() {
         session?.let {
             it.isActive = false
+            it.setCallback(null)
             it.release()
         }
         session = null

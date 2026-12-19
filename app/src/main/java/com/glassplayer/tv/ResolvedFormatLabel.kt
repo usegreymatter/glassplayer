@@ -26,13 +26,17 @@ internal enum class ResolvedFormat(val label: String) {
  * With a file playing it follows the playback evidence; before that it is the best this device can play.
  */
 internal object ResolvedFormatLabel {
-    /** An empty [hdrTypes] means the display is unknown, so the evidence is not capped. */
+    /**
+     * [hdrTypes] is [TvProfile.knownHdrTypes]: null = display unknown, so the evidence is not capped;
+     * empty = a display known to be SDR.
+     */
     fun ofPlayback(
         evidence: ContentHdrEvidence,
         hdrTag: ContentHdrTag = ContentHdrTag.UNKNOWN,
-        hdrTypes: Set<Int> = emptySet()
+        hdrTypes: Set<Int>? = null
     ): ResolvedFormat {
-        val plus = if (hdrTypes.isEmpty() || DisplayCapabilities.HDR_TYPE_HDR10_PLUS in hdrTypes) {
+        if (hdrTypes != null && hdrTypes.isEmpty()) return ResolvedFormat.SDR
+        val plus = if (hdrTypes == null || DisplayCapabilities.HDR_TYPE_HDR10_PLUS in hdrTypes) {
             ResolvedFormat.HDR10_PLUS
         } else {
             ResolvedFormat.HDR10

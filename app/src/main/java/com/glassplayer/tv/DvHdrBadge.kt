@@ -11,12 +11,12 @@ package com.glassplayer.tv
 internal fun hdrChipOf(
     evidence: ContentHdrEvidence,
     hdrTag: ContentHdrTag = ContentHdrTag.UNKNOWN,
-    hdrTypes: Set<Int> = emptySet()
+    hdrTypes: Set<Int>? = null
 ): String = ResolvedFormatLabel.ofPlayback(evidence, hdrTag, hdrTypes).badge
 
 /** MPV chip: libmpv `video-params/gamma` -> evidence -> the one [hdrChipOf] (pq/st2084 -> HDR10, hlg -> HLG, else ""). */
 internal fun mpvHdrChip(
     gamma: String?,
     hdrTag: ContentHdrTag = ContentHdrTag.UNKNOWN,
-    hdrTypes: Set<Int> = emptySet()
+    hdrTypes: Set<Int>? = null
 ): String = hdrChipOf(evidenceOf(EvidenceSignals(containerTransfer = transferOfMpvGamma(gamma))), hdrTag, hdrTypes)

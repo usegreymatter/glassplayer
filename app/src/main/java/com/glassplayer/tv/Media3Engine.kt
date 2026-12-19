@@ -558,7 +558,7 @@ class Media3Engine(
             Log.i(TAG, "Video format: ${format.sampleMimeType} ${format.codecs} ${format.width}x${format.height} @${format.frameRate} color=$color dv=$dvDecision")
             // Decoder input format is the final container-side signal (nothing known stays UNKNOWN -> seamless-only, fail closed).
             applyFormatSignals(containerSignalsOf(context, format), isFinal = true)
-            val hdr = hdrChipOf(frameRateEvidence, request.hdrTag, TvProfile.current(context).hdrTypes)
+            val hdr = hdrChipOf(frameRateEvidence, request.hdrTag, TvProfile.current(context).knownHdrTypes)
             format.id?.let { selectedVideoFormatId = it }
             FlightRecorder.playback(
                 "video_format",
@@ -874,7 +874,7 @@ class Media3Engine(
     private fun recomputeFrameRateEvidence() {
         frameRateEvidence = evidenceOf(signals)
         // The HUD / pause-line chip is a pure function of the same verdict (single source).
-        val chip = hdrChipOf(frameRateEvidence, request.hdrTag, TvProfile.current(context).hdrTypes)
+        val chip = hdrChipOf(frameRateEvidence, request.hdrTag, TvProfile.current(context).knownHdrTypes)
         _state.update { if (it.hdrBadge == chip) it else it.copy(hdrBadge = chip) }
     }
 

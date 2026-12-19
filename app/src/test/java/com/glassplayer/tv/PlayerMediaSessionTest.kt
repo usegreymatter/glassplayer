@@ -3,7 +3,9 @@ package com.glassplayer.tv
 import android.media.session.PlaybackState
 import android.view.KeyEvent
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class PlayerMediaSessionTest {
@@ -23,6 +25,35 @@ class PlayerMediaSessionTest {
         assertNull(activityKeyCommand(KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE))
         assertNull(activityKeyCommand(KeyEvent.KEYCODE_MEDIA_FAST_FORWARD))
         assertNull(activityKeyCommand(KeyEvent.KEYCODE_BACK))
+    }
+
+    private fun TransportGate.send(
+        command: TransportCommand,
+        foreground: Boolean = true,
+        switching: Boolean = false
+    ) = admit(command, foreground, switching)
+
+    @Test
+    fun `stop exits once and nothing follows it`() {
+        val gate = TransportGate()
+        assertTrue(gate.send(TransportCommand.STOP))
+        assertFalse(gate.send(TransportCommand.STOP))
+        assertFalse(gate.send(TransportCommand.PLAY))
+    }
+
+    @Test
+    fun `stop waits out an engine switch`() {
+        val gate = TransportGate()
+        assertFalse(gate.send(TransportCommand.STOP, switching = true))
+        assertTrue(gate.send(TransportCommand.STOP))
+    }
+
+    @Test
+    fun `play does nothing without a started activity`() {
+        val gate = TransportGate()
+        assertFalse(gate.send(TransportCommand.PLAY, foreground = false))
+        assertTrue(gate.send(TransportCommand.PAUSE, foreground = false))
+        assertTrue(gate.send(TransportCommand.PLAY))
     }
 
     @Test

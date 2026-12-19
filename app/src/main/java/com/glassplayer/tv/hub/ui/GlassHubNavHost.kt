@@ -853,7 +853,7 @@ private fun SettingsRouteHost(
         onSelectAmbientScreensaver = viewModel::setAmbientScreensaverEnabled,
         onSelectAutoDayNightTheme = viewModel::setAutoDayNightTheme,
         onSelectHdrMode = viewModel::setHdrMode,
-        detectedHdrLabel = ResolvedFormatLabel.planned(context, HdrMode.AUTO).label,
+        detectedHdrLabel = remember(context, detectedHdrMode) { ResolvedFormatLabel.planned(context, HdrMode.AUTO).label },
         onSelectCinemaClarity = viewModel::setCinemaClarity,
         watchPartyRoomCode = watchPartyState.roomCode,
         onToggleWatchParty = {

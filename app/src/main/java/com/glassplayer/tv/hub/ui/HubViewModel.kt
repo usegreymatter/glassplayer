@@ -2673,7 +2673,9 @@ class HubViewModel(context: Context) {
         updateCredentialsOptimistically {
             it.copy(hdrMode = parsed.key, tvSupportsDolbyVision = effectiveDv)
         }
-        showToast(if (parsed == HdrMode.AUTO) str(R.string.home_toast_hdr_auto, com.glassplayer.tv.ResolvedFormatLabel.planned(appContext, HdrMode.AUTO).label) else str(R.string.home_toast_hdr_mode, parsed.label))
+        // A forced mode never adds what the device lacks, so the toast names what will actually play.
+        val toastRes = if (parsed == HdrMode.AUTO) R.string.home_toast_hdr_auto else R.string.home_toast_hdr_mode
+        showToast(str(toastRes, com.glassplayer.tv.ResolvedFormatLabel.planned(appContext, parsed).label))
         scope.launch(Dispatchers.IO) {
             keyStore.setHdrMode(parsed.key)
             keyStore.setTvSupportsDolbyVision(effectiveDv)

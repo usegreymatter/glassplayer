@@ -26,6 +26,9 @@ data class TvProfile(
     val manufactureYear: Int?,
     val acceptedPassthroughFormats: Set<String>
 ) {
+    /** Null when the display could not be read, so "unreadable" is never mistaken for "SDR only". */
+    val knownHdrTypes: Set<Int>? get() = hdrTypes.takeIf { known }
+
     val supportsDolbyVision: Boolean get() = DisplayCapabilities.HDR_TYPE_DOLBY_VISION in hdrTypes
     val supportsHdr10: Boolean get() = DisplayCapabilities.HDR_TYPE_HDR10 in hdrTypes
     val supportsHdr10Plus: Boolean get() = DisplayCapabilities.HDR_TYPE_HDR10_PLUS in hdrTypes

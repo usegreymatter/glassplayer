@@ -52,6 +52,9 @@ internal class FrameHistogram {
     }
 }
 
+/** The periodic flush runs only while a measured screen is up and its activity is not stopped. */
+internal fun shouldTick(stopped: Boolean, hasActive: Boolean): Boolean = !stopped && hasActive
+
 /** One visit of a screen; [openedAtMs] is when it was first composed. */
 internal class ScreenVisit(val screen: SmoothScreen, val openedAtMs: Long) {
     var contentLogged = false

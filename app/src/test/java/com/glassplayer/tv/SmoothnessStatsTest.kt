@@ -2,7 +2,9 @@ package com.glassplayer.tv
 
 import com.glassplayer.tv.hub.data.FlightRecorder
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class SmoothnessStatsTest {
@@ -60,6 +62,14 @@ class SmoothnessStatsTest {
         tracker.flush()
         tracker.exit(visit)
         assertEquals(emptyList<String>(), logs)
+    }
+
+    @Test
+    fun `the tick runs only for a measured screen on a started activity`() {
+        assertTrue(shouldTick(stopped = false, hasActive = true))
+        assertFalse(shouldTick(stopped = true, hasActive = true))
+        assertFalse(shouldTick(stopped = false, hasActive = false))
+        assertFalse(shouldTick(stopped = true, hasActive = false))
     }
 
     @Test

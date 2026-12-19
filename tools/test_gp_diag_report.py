@@ -43,6 +43,24 @@ class GpDiagReportTest(unittest.TestCase):
         self.assertIn("840", table)
         self.assertIn("-", table)
 
+    def test_malformed_lines_are_skipped_and_counted(self):
+        text = "\n".join([
+            f"screen_frames | {FRAMES_A}",
+            "screen_frames | screen=home frames=abc janky=1.0 p50=1.0 p90=1.0",
+            "screen_frames | screen=home frames=10",
+            "screen_open | screen=detail ms=",
+            f"screen_open | {OPEN}",
+        ])
+        events, skipped = report.parse_report(text)
+        self.assertEqual(2, len(events))
+        self.assertEqual(3, skipped)
+        self.assertIn("detail", report.render(report.summarize(events)))
+
+    def test_broken_json_does_not_crash(self):
+        self.assertEqual(([], 1), report.parse_report('{"entries": ['))
+        events, skipped = report.parse_report(json.dumps({"entries": [None, {"event": "screen_open", "detail": OPEN}]}))
+        self.assertEqual((1, 1), (len(events), skipped))
+
     def test_empty_input(self):
         self.assertEqual("No smoothness events found.", report.render([]))
 

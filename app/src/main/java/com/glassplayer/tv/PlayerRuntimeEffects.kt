@@ -346,10 +346,10 @@ internal fun PlayerAutoTrackSelectionEffect(
             onExternalSrtResolved(downloaded)
             activeEngineProvider()?.addAndSelectExternalSubtitle(
                 Uri.fromFile(downloaded).toString(),
-                context.getString(R.string.player_track_auto, languageDisplayName(lang).ifBlank { lang }),
+                context.getString(R.string.player_track_auto, languageDisplayName(lang, context.resources.configuration.locales[0]).ifBlank { lang }),
                 lang
             )
-            onShowToast(context.getString(R.string.player_toast_subs_auto_loaded, languageDisplayName(lang).ifBlank { lang }))
+            onShowToast(context.getString(R.string.player_toast_subs_auto_loaded, languageDisplayName(lang, context.resources.configuration.locales[0]).ifBlank { lang }))
         } else if (onAutoRescueMissingSubtitles != null) {
             onAutoRescueMissingSubtitles(prefLang) { uri, label, lang ->
                 resolveLocalSrtFile(uri)?.let(onExternalSrtResolved)

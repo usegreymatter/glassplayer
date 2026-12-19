@@ -15,6 +15,9 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.platform.LocalContext
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.LifecycleOwner
 import com.glassplayer.tv.hub.data.FlightRecorder
 import com.glassplayer.tv.hub.data.TvProfile
 import java.lang.ref.WeakReference
@@ -47,12 +50,30 @@ private object ScreenFrameMonitor {
         }
     }
 
+    /** True while the measured activity is stopped: nothing is drawn, so nothing should wake up. */
+    @Volatile
+    private var stopped = false
+
     private val tick = object : Runnable {
         override fun run() {
+            if (!shouldTick(stopped, tracker.hasActive())) return
             readRefreshRate()
             tracker.flush()
-            handler.postDelayed(this, WINDOW_MS)
+            schedule() // re-checks: a stop or exit may have happened during the flush
         }
+    }
+
+    private fun schedule() {
+        handler.removeCallbacks(tick)
+        if (shouldTick(stopped, tracker.hasActive())) handler.postDelayed(tick, WINDOW_MS)
+    }
+
+    /** Ignores a window that is no longer measured: its onStop can arrive after the next one's onStart. */
+    fun setStopped(window: Window, value: Boolean) {
+        val measured = attached?.get()
+        if (stopped == value || (measured != null && measured !== window)) return
+        stopped = value
+        schedule()
     }
 
     private fun readRefreshRate() {
@@ -73,7 +94,7 @@ private object ScreenFrameMonitor {
                 attached = WeakReference(window)
             }
         }
-        if (wasIdle) handler.postDelayed(tick, WINDOW_MS)
+        if (wasIdle) schedule()
     }
 
     fun exit(visit: ScreenVisit) {
@@ -109,7 +130,17 @@ internal fun ScreenSmoothness(screen: SmoothScreen?, contentReady: Boolean = tru
     val visit = remember(screen) { ScreenVisit(screen, SystemClock.uptimeMillis()) }
     DisposableEffect(visit) {
         ScreenFrameMonitor.enter(activity, visit)
-        onDispose { ScreenFrameMonitor.exit(visit) }
+        // Adding the observer replays ON_START for a started activity, so a stale "stopped" is cleared.
+        val lifecycle = (activity as? LifecycleOwner)?.lifecycle
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_START) ScreenFrameMonitor.setStopped(activity.window, false)
+            if (event == Lifecycle.Event.ON_STOP) ScreenFrameMonitor.setStopped(activity.window, true)
+        }
+        lifecycle?.addObserver(observer)
+        onDispose {
+            lifecycle?.removeObserver(observer)
+            ScreenFrameMonitor.exit(visit)
+        }
     }
     LaunchedEffect(visit, contentReady) {
         if (contentReady) {

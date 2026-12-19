@@ -781,7 +781,7 @@ class MainActivity : ComponentActivity() {
         }
 
         val exitPlayer: () -> Unit = { pendingSourceSwitchHandoff = null; onExitEngine(engine) } // Back and STOP
-        transportSession.Effect(engine, exitPlayer)
+        transportSession.Effect(engine, { isEngineSwitching }, exitPlayer)
         // uiState has position zeroed so this whole screen doesn't recompose on every tick.
         val engineState = engine.state.collectAsState()
         val uiState by remember(engineState) { playbackChromeState(engineState) }

@@ -13,17 +13,50 @@ SCREENS = ["home", "browse", "search", "detail", "player-overlay"]
 EVENT = re.compile(r"\b(screen_frames|screen_open)(?:\s*\|\s*|\t)(.*)$")
 
 
-def parse_events(text):
-    """Returns [(event, {field: value})] for every smoothness line."""
+REQUIRED = {
+    "screen_frames": {"screen": str, "frames": int, "janky": float, "p50": float, "p90": float},
+    "screen_open": {"screen": str, "ms": float},
+}
+
+
+def _is_valid(event, fields):
+    try:
+        for key, kind in REQUIRED[event].items():
+            kind(fields[key])
+        float(fields.get("hz", 0))
+    except (KeyError, ValueError):
+        return False
+    return True
+
+
+def parse_report(text):
+    """Returns ([(event, {field: value})], count of malformed lines or entries that were skipped)."""
+    skipped = 0
+    rows = None
     if text.lstrip().startswith("{"):
-        rows = [(e.get("event"), e.get("detail", "")) for e in json.loads(text).get("entries", [])]
-    else:
+        try:
+            entries = json.loads(text).get("entries", [])
+            rows = [(e.get("event"), str(e.get("detail", ""))) for e in entries if isinstance(e, dict)]
+            skipped += len(entries) - len(rows)
+        except (ValueError, TypeError):
+            skipped += 1  # broken JSON (e.g. a cut-off export): salvage what reads as plain lines
+    if rows is None:
         rows = [m.groups() for m in map(EVENT.search, text.splitlines()) if m]
-    return [
-        (event, dict(part.split("=", 1) for part in detail.split() if "=" in part))
-        for event, detail in rows
-        if event in ("screen_frames", "screen_open")
-    ]
+    events = []
+    for event, detail in rows:
+        if event not in ("screen_frames", "screen_open"):
+            continue
+        fields = dict(part.split("=", 1) for part in detail.split() if "=" in part)
+        if _is_valid(event, fields):
+            events.append((event, fields))
+        else:
+            skipped += 1
+    return events, skipped
+
+
+def parse_events(text):
+    """Returns [(event, {field: value})] for every well-formed smoothness line."""
+    return parse_report(text)[0]
 
 
 def summarize(events):
@@ -76,7 +109,10 @@ def main(argv):
             text = handle.read()
     else:
         text = sys.stdin.read()
-    print(render(summarize(parse_events(text))))
+    events, skipped = parse_report(text)
+    print(render(summarize(events)))
+    if skipped:
+        print(f"Skipped {skipped} malformed line(s).")
 
 
 if __name__ == "__main__":

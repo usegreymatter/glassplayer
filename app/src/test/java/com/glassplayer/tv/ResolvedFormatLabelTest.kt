@@ -2,9 +2,11 @@ package com.glassplayer.tv
 
 import com.glassplayer.tv.hub.data.DisplayCapabilities
 import com.glassplayer.tv.hub.data.HdrMode
+import com.glassplayer.tv.hub.data.TvProfile
 import java.io.File
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -50,6 +52,24 @@ class ResolvedFormatLabelTest {
         val none = ResolvedFormatLabel.planned(HdrMode.AUTO, emptySet(), false)
         assertEquals("SDR", none.label)
         assertEquals("", none.badge)
+    }
+
+    @Test
+    fun `a display known to have no HDR caps every verdict to SDR`() {
+        for (evidence in ContentHdrEvidence.values()) {
+            assertEquals(
+                evidence.name,
+                ResolvedFormat.SDR,
+                ResolvedFormatLabel.ofPlayback(evidence, ContentHdrTag.HDR10_PLUS, emptySet())
+            )
+        }
+    }
+
+    @Test
+    fun `an unreadable display leaves the evidence uncapped`() {
+        assertNull(TvProfile.UNKNOWN.knownHdrTypes)
+        assertEquals(emptySet<Int>(), TvProfile.UNKNOWN.copy(known = true).knownHdrTypes)
+        assertEquals("HDR10+", hdrChipOf(ContentHdrEvidence.PQ_HDR10PLUS_PRESENT, hdrTypes = null))
     }
 
     @Test

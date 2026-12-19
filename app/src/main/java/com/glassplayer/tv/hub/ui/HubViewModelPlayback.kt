@@ -838,7 +838,8 @@ internal fun HubViewModel.autoRescueMissingSubtitlesImpl(
     }
 }
 
-private fun spokenOrCode(code: String): String = com.glassplayer.tv.languageDisplayName(code).ifBlank { code.uppercase() }
+private fun HubViewModel.spokenOrCode(code: String): String =
+    com.glassplayer.tv.languageDisplayName(code, appContext.resources.configuration.locales[0]).ifBlank { code.uppercase() }
 private fun HubViewModel.fetchExternalSkipSegmentsAsync(imdbId: String?, season: Int?, episode: Int?) {
     introDbJob?.cancel()
     _externalSkipSegments.value = emptyList()
