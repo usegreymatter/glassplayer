@@ -193,6 +193,28 @@ class TraktClientTest {
     }
 
     @Test
+    fun removePlaybackDeletesOnlyTheItemsOfThatTitle() = runBlocking {
+        api.reply(
+            """[
+              {"id":1,"type":"episode","show":{"ids":{"tmdb":9}}},
+              {"id":2,"type":"movie","movie":{"ids":{"tmdb":9}}},
+              {"id":3,"type":"episode","show":{"ids":{"tmdb":9}}},
+              {"id":4,"type":"episode","show":{"ids":{"tmdb":8}}}
+            ]"""
+        )
+        api.reply(code = 204, body = "")
+        api.reply(code = 204, body = "")
+        assertEquals(2, client.removePlayback("cid", "at", 9, "tv"))
+        assertEquals("/sync/playback", api.next().path)
+        for (id in listOf(1, 3)) {
+            val request = api.next()
+            assertEquals("DELETE", request.method)
+            assertEquals("/sync/playback/$id", request.path)
+        }
+        assertEquals(3, api.requestCount)
+    }
+
+    @Test
     fun watchlistPullSkipsFailuresUnlessAskedToThrow() = runBlocking {
         api.reply(code = 401)
         api.reply("[]")

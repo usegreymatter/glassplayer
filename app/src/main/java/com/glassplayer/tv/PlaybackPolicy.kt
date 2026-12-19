@@ -29,6 +29,29 @@ internal fun decideScrobbleAction(event: ScrobbleEvent, last: ScrobbleAction?): 
         if (last == null || last == ScrobbleAction.STOP) null else ScrobbleAction.STOP
 }
 
+/** Trakt marks an item watched (instead of keeping paused progress) on a stop at or past this. */
+private const val TRAKT_STOP_WATCHED_PERCENT = 80.0
+
+/**
+ * A pause/stop below [ContinueWatchingPolicy] would create Trakt progress for a title barely sampled,
+ * so it is not sent. `start` creates none, and a stop that marks the title watched still goes out.
+ */
+internal fun shouldSendScrobble(action: ScrobbleAction, positionMs: Long, durationMs: Long): Boolean =
+    action == ScrobbleAction.START ||
+        com.glassplayer.tv.hub.data.ContinueWatchingPolicy.qualifies(positionMs, durationMs) ||
+        (action == ScrobbleAction.STOP && durationMs > 0L &&
+            positionMs * 100.0 / durationMs >= TRAKT_STOP_WATCHED_PERCENT)
+
+/** How long "Press Back again to exit" stays armed. */
+internal const val EXIT_CONFIRM_WINDOW_MS = 3_500L
+
+/**
+ * True when this Back press leaves the player: paused playback exits at once, otherwise it must follow
+ * the press that armed the hint ([armedAtMs]) within [EXIT_CONFIRM_WINDOW_MS]. False means (re)arm.
+ */
+internal fun backExitsNow(isPaused: Boolean, armedAtMs: Long?, nowMs: Long): Boolean =
+    isPaused || (armedAtMs != null && nowMs - armedAtMs <= EXIT_CONFIRM_WINDOW_MS)
+
 /** Replay after the end must leave the player playing, not paused at 0:00. */
 internal fun shouldResumePlayAfterEndedSeek(hasEnded: Boolean): Boolean = hasEnded
 

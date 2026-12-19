@@ -43,16 +43,18 @@ class PlaybackProgressRuleTest {
         assertFalse(shouldWriteProgress(bookmark40, 60_000L, 120_000L, watchedMs = 60_000L, ended = false))
     }
 
-    @Test fun noStoredBookmark_writes() {
-        assertTrue(shouldWriteProgress(null, 0L, twoHours, watchedMs = 0L, ended = false))
+    @Test fun noStoredBookmark_writesOnlyPastTheContinueWatchingThreshold() {
+        assertFalse(shouldWriteProgress(null, 0L, twoHours, watchedMs = 0L, ended = false))
+        assertTrue(shouldWriteProgress(null, 3 * min, twoHours, watchedMs = 0L, ended = false)) // 2.5 % of 2 h
     }
 
     @Test fun higherPositionThanStored_writes() {
         assertTrue(shouldWriteProgress(bookmark40, 41 * min, twoHours, watchedMs = 0L, ended = false))
     }
 
-    @Test fun storedNotResumable_writes() {
-        assertTrue(shouldWriteProgress(stored(5_000L), 1_000L, twoHours, watchedMs = 0L, ended = false))
+    @Test fun storedNotResumable_followsTheContinueWatchingThreshold() {
+        assertFalse(shouldWriteProgress(stored(5_000L), 1_000L, twoHours, watchedMs = 0L, ended = false))
+        assertTrue(shouldWriteProgress(stored(5_000L), 3 * min, twoHours, watchedMs = 0L, ended = false))
     }
 
     @Test fun percentOnlyTraktBookmark_isProtectedToo() {

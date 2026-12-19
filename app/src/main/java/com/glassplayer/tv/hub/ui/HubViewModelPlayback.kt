@@ -1952,7 +1952,8 @@ internal fun HubViewModel.scrobbleLifecycle(
             videoWidth = 1280
         )
     ) return false
-    lastScrobbleAction = action
+    lastScrobbleAction = action // recorded even when not sent, so the next play sends a fresh start
+    if (!com.glassplayer.tv.shouldSendScrobble(action, pos, dur)) return true
     val entry = WatchProgressEntry(
         tmdbId = meta.tmdbId,
         imdbId = meta.imdbId,

@@ -282,6 +282,29 @@ class TraktClient(
     }
 
     /**
+     * Deletes the paused playback items of one title (every paused episode of a show).
+     * Returns how many were deleted.
+     */
+    suspend fun removePlayback(
+        clientId: String,
+        accessToken: String,
+        tmdbId: Int,
+        mediaType: String
+    ): Int = withContext(Dispatchers.IO) {
+        val isTv = mediaType.equals("tv", ignoreCase = true)
+        val arr = JSONArray(traktRequest("GET", "$baseUrl/sync/playback", clientId, accessToken, null))
+        val ids = (0 until arr.length()).mapNotNull { i ->
+            val item = arr.optJSONObject(i) ?: return@mapNotNull null
+            if (item.optString("type") != if (isTv) "episode" else "movie") return@mapNotNull null
+            val title = item.optJSONObject(if (isTv) "show" else "movie")
+            if (title?.optJSONObject("ids")?.optInt("tmdb", -1) != tmdbId) return@mapNotNull null
+            item.optLong("id").takeIf { it > 0L }
+        }
+        ids.forEach { traktRequest("DELETE", "$baseUrl/sync/playback/$it", clientId, accessToken, null) }
+        ids.size
+    }
+
+    /**
      * By default a failed half is skipped. With [failOnError] the failure is thrown, so a caller
      * can tell an expired token or no network apart from an empty watchlist.
      */

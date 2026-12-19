@@ -97,7 +97,6 @@ internal val GlassBorderFocused = Color(0xF5FFFFFF)
 /** Neutral luminous accent used until the first video sample arrives. */
 val DefaultMoodAccent = Color(0xFFDDE3EE)
 
-private const val EXIT_GUARD_MS = 2_200L
 private const val SCRUB_END_GUARD_SEC = 3.0
 private const val UP_NEXT_TRIGGER_REMAINING_SEC = 15.0
 private const val UP_NEXT_COUNTDOWN_SECONDS = 10
@@ -204,8 +203,7 @@ fun MinimalGlassOverlay(
     var focusOnTimeline by remember { mutableStateOf(false) }
     fun hideHud() { hudVisible = false; focusOnTimeline = false }
     var sheetFocusIndex by remember { mutableIntStateOf(0) }
-    var exitArmed by remember { mutableStateOf(false) }
-    var exitArmNonce by remember { mutableIntStateOf(0) }
+    var exitArmedAtMs by remember { mutableStateOf<Long?>(null) }
     var dismissedSkipSegmentId by remember { mutableStateOf<String?>(null) }
     var seekToast by remember { mutableStateOf<String?>(null) }
     var seekToastNonce by remember { mutableIntStateOf(0) }
@@ -600,6 +598,8 @@ fun MinimalGlassOverlay(
 
     // Close Tap-to-Sync / sheet -> cancel active hold-scrub -> hide HUD -> dismiss Up Next / Skip pill -> "Press Back again" guard -> exit player
     fun handleBack() {
+        val paused = state.isPaused && !state.hasEnded
+        val now = SystemClock.elapsedRealtime()
         when {
             stillWatchingShown -> onExit()
             isTouchLocked -> {
@@ -650,6 +650,7 @@ fun MinimalGlassOverlay(
                 hudVisible = true
                 interactionNonce++
             }
+            backExitsNow(paused, armedAtMs = null, nowMs = now) -> onExit() // paused: one Back, HUD or not
             upNextCardVisible && !hudVisible -> {
                 upNextCancelled = true
             }
@@ -657,19 +658,16 @@ fun MinimalGlassOverlay(
                 dismissedSkipSegmentId = activeSkipSegment?.id
             }
             hudVisible -> hideHud()
-            exitArmed -> onExit()
-            else -> {
-                exitArmed = true
-                exitArmNonce++
-            }
+            backExitsNow(paused, exitArmedAtMs, now) -> onExit()
+            else -> exitArmedAtMs = now
         }
     }
     BackHandler(enabled = !voiceOverlayVisible) { handleBack() }
 
-    LaunchedEffect(exitArmNonce) {
-        if (exitArmNonce > 0) {
-            delay(EXIT_GUARD_MS)
-            exitArmed = false
+    LaunchedEffect(exitArmedAtMs) {
+        if (exitArmedAtMs != null) {
+            delay(EXIT_CONFIRM_WINDOW_MS)
+            exitArmedAtMs = null
         }
     }
 
@@ -1146,7 +1144,8 @@ fun MinimalGlassOverlay(
                     pauseStage = PauseStage.Hud; hudVisible = true
                     val isTransport = keyEvent.key == Key.MediaPlay || keyEvent.key == Key.MediaPause || keyEvent.key == Key.MediaPlayPause
                     onUserInteraction?.invoke()
-                    if (wakeConsumesKey(wakeStage, isTransport)) return@onPreviewKeyEvent true
+                    val isBack = keyEvent.key == Key.Back || keyEvent.key == Key.Escape // exits while paused, never just a wake
+                    if (!isBack && wakeConsumesKey(wakeStage, isTransport)) return@onPreviewKeyEvent true
                 } else onUserInteraction?.invoke()
                 if (stillWatchingShown) {
                     when (keyEvent.key) {
@@ -2601,7 +2600,7 @@ fun MinimalGlassOverlay(
 
         // "Press Back again to exit" guard toast
         AnimatedVisibility(
-            visible = exitArmed,
+            visible = exitArmedAtMs != null,
             enter = HubMotion.fadeIn(),
             exit = HubMotion.fadeOut(),
             modifier = Modifier

@@ -54,6 +54,13 @@ suspend fun TraktClient.pullPlaybackProgress(creds: HubCredentials): List<WatchP
     return pullPlaybackProgress(clientId, accessToken)
 }
 
+/** 0 when Trakt is not linked. Throws on a network or HTTP failure. */
+suspend fun TraktClient.removePlayback(tmdbId: Int, mediaType: String, creds: HubCredentials): Int {
+    val clientId = creds.traktClientId.ifSet() ?: return 0
+    val accessToken = creds.traktAccessToken.ifSet() ?: return 0
+    return removePlayback(clientId, accessToken, tmdbId, mediaType)
+}
+
 suspend fun TraktClient.pullWatchlist(creds: HubCredentials): List<MediaItemMeta> {
     val clientId = creds.traktClientId.ifSet() ?: return emptyList()
     val accessToken = creds.traktAccessToken.ifSet() ?: return emptyList()

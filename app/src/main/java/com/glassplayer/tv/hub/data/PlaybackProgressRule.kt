@@ -10,7 +10,9 @@ internal const val MIN_SESSION_WATCHED_MS = 30_000L
  * - A stored RESUMABLE bookmark ([isResumableProgress]) is never replaced by a LOWER position unless this session really
  *   played >= [MIN_SESSION_WATCHED_MS] of video ([watchedMs] is accumulated play time, never the position) or the item [ended].
  *   This covers Start over / seek-not-settled / exit-while-buffering without any per-case flags.
- * - Otherwise (no stored bookmark, a non-resumable one, or a higher position) writing is allowed.
+ * - A title with no resumable bookmark only ENTERS Continue Watching once [ContinueWatchingPolicy.qualifies]
+ *   (completion still writes, so short items can be marked watched).
+ * - Otherwise (a resumable bookmark and a higher position) writing is allowed.
  */
 internal fun shouldWriteProgress(
     stored: WatchProgressEntry?,
@@ -26,7 +28,10 @@ internal fun shouldWriteProgress(
         return false
     }
     if (ended) return true
-    if (stored == null || !isResumableProgress(stored)) return true
+    if (stored == null || !isResumableProgress(stored)) {
+        return ContinueWatchingPolicy.qualifies(positionMs, durationMs) ||
+            positionMs * 100.0 / durationMs >= com.glassplayer.tv.COMPLETION_THRESHOLD_PERCENT
+    }
     val lower = if (stored.isPercentOnly) {
         positionMs * 100f / durationMs < stored.progressPercent
     } else {

@@ -1071,7 +1071,13 @@ class HubViewModel(context: Context) {
         val gen = profileGeneration.get()
         val profileId = _activeProfile.value.id
         scope.launch(Dispatchers.IO) {
-            watchProgressStore.removeTitleProgress(tmdbId, mediaType, expectedProfileId = profileId)
+            com.glassplayer.tv.hub.data.removeFromContinueWatchingEverywhere(
+                watchProgressStore, tmdbId, mediaType, profileId,
+                submitTrakt = scrobbleQueue::submit // after any pending pause/stop, which would recreate the item
+            ) {
+                val creds = keyStore.getCredentials()
+                if (profileGeneration.get() == gen) watchProgressStore.trakt.removePlayback(tmdbId, mediaType, creds)
+            }
             WatchNextPublisher.removeWatchNext(appContext, profileId, tmdbId, mediaType) {
                 profileGeneration.get() == gen && _activeProfile.value.id == profileId
             }
