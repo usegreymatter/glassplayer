@@ -86,8 +86,8 @@ internal fun DetailSectionSkeleton(title: String, round: Boolean) {
                         verticalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
                         Box(modifier = Modifier.size(86.dp).clip(CircleShape).background(fill))
-                        Text(text = " ", fontSize = 13.sp, maxLines = 1)
-                        Text(text = " ", fontSize = 11.sp, maxLines = 1)
+                        Text(text = " ", fontSize = 13.sp, lineHeight = 17.sp, minLines = 2, maxLines = 2)
+                        Text(text = " ", fontSize = 11.sp, lineHeight = 15.sp, minLines = 2, maxLines = 2)
                     }
                 } else {
                     Column(modifier = Modifier.width(142.dp)) {

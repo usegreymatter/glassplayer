@@ -12,7 +12,6 @@ import java.io.IOException
 import java.net.URLEncoder
 import java.text.Normalizer
 import java.time.LocalDate
-import java.time.temporal.ChronoUnit
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
 
@@ -173,7 +172,7 @@ class TmdbClient(
         val json = getJson(
             "/movie/$tmdbId",
             mapOf(
-                "append_to_response" to "external_ids,recommendations,similar,watch/providers,credits,videos,images",
+                "append_to_response" to "external_ids,recommendations,similar,watch/providers,credits,videos,images,release_dates",
                 "include_image_language" to "en,null"
             )
         )
@@ -215,7 +214,10 @@ class TmdbClient(
             cast = cast,
             trailerYoutubeKey = trailerKey,
             collectionId = collectionId,
-            collectionName = collectionName
+            collectionName = collectionName,
+            isInTheaters = TheatricalWindow.isInTheaters(
+                TheatricalWindow.parse(json.optJSONObject("release_dates")), today, watchRegion
+            )
         )
     }
 
@@ -1588,26 +1590,6 @@ class TmdbClient(
                 return false
             }
             return true
-        }
-
-        private const val IN_THEATERS_WINDOW_DAYS = 35L
-
-        /**
-         * Returns `true` when a movie has a valid ISO `release_date` (`YYYY-MM-DD`) on or before [today]
-         * and within the last 35 days — the typical theatrical-only window before 4K/1080p digital releases.
-         * Always returns `false` for TV shows or blank/unparseable/future dates.
-         */
-        fun isLikelyInTheatersOnly(
-            releaseDate: String?,
-            isTv: Boolean,
-            today: LocalDate = LocalDate.now()
-        ): Boolean {
-            if (isTv) return false
-            val clean = releaseDate?.trim()?.takeIf {
-                it.isNotEmpty() && !it.equals("null", ignoreCase = true)
-            } ?: return false
-            val parsed = runCatching { LocalDate.parse(clean) }.getOrNull() ?: return false
-            return !parsed.isAfter(today) && ChronoUnit.DAYS.between(parsed, today) <= IN_THEATERS_WINDOW_DAYS
         }
 
         fun selectBestLogoPath(logosArray: JSONArray?): String? {

@@ -1,11 +1,9 @@
 package com.glassplayer.tv.hub
 
-import com.glassplayer.tv.hub.data.TmdbClient
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.File
-import java.time.LocalDate
 
 class V710GoatTierTest {
 
@@ -17,99 +15,6 @@ class V710GoatTierTest {
         val file = candidates.firstOrNull { it.exists() }
             ?: error("Could not locate $relativePath from ${File(".").absolutePath}")
         return file.readText()
-    }
-
-    // ── 1. TmdbClient.isLikelyInTheatersOnly ────────────────────────────────
-
-    @Test
-    fun `isLikelyInTheatersOnly returns true for movies released 5 days ago or 35 days ago`() {
-        val today = LocalDate.of(2026, 6, 15)
-        assertTrue(
-            "Movie released 5 days ago must be flagged In Theaters",
-            TmdbClient.isLikelyInTheatersOnly(
-                releaseDate = today.minusDays(5).toString(),
-                isTv = false,
-                today = today
-            )
-        )
-        assertTrue(
-            "Movie released today (0 days ago) must be flagged In Theaters",
-            TmdbClient.isLikelyInTheatersOnly(
-                releaseDate = today.toString(),
-                isTv = false,
-                today = today
-            )
-        )
-        assertTrue(
-            "Movie released exactly 35 days ago must still be flagged In Theaters",
-            TmdbClient.isLikelyInTheatersOnly(
-                releaseDate = today.minusDays(35).toString(),
-                isTv = false,
-                today = today
-            )
-        )
-    }
-
-    @Test
-    fun `isLikelyInTheatersOnly returns false for movies released 60 days ago or future dates`() {
-        val today = LocalDate.of(2026, 6, 15)
-        assertFalse(
-            "Movie released 36 days ago must not be flagged In Theaters",
-            TmdbClient.isLikelyInTheatersOnly(
-                releaseDate = today.minusDays(36).toString(),
-                isTv = false,
-                today = today
-            )
-        )
-        assertFalse(
-            "Movie released 60 days ago must not be flagged In Theaters",
-            TmdbClient.isLikelyInTheatersOnly(
-                releaseDate = today.minusDays(60).toString(),
-                isTv = false,
-                today = today
-            )
-        )
-        assertFalse(
-            "Future unreleased movie must not be flagged In Theaters",
-            TmdbClient.isLikelyInTheatersOnly(
-                releaseDate = today.plusDays(14).toString(),
-                isTv = false,
-                today = today
-            )
-        )
-    }
-
-    @Test
-    fun `isLikelyInTheatersOnly returns false for TV shows and blank or invalid dates`() {
-        val today = LocalDate.of(2026, 6, 15)
-        assertFalse(
-            "TV shows must never be flagged In Theaters",
-            TmdbClient.isLikelyInTheatersOnly(
-                releaseDate = today.minusDays(5).toString(),
-                isTv = true,
-                today = today
-            )
-        )
-        assertFalse(
-            "Null date must return false",
-            TmdbClient.isLikelyInTheatersOnly(releaseDate = null, isTv = false, today = today)
-        )
-        assertFalse(
-            "Blank date must return false",
-            TmdbClient.isLikelyInTheatersOnly(releaseDate = "   ", isTv = false, today = today)
-        )
-        assertFalse(
-            "Literal 'null' date must return false",
-            TmdbClient.isLikelyInTheatersOnly(releaseDate = "null", isTv = false, today = today)
-        )
-        assertFalse(
-            "Invalid date string must return false",
-            TmdbClient.isLikelyInTheatersOnly(releaseDate = "2026-99-99", isTv = false, today = today)
-        )
-        assertFalse(
-            "Year-only date string must return false",
-            TmdbClient.isLikelyInTheatersOnly(releaseDate = "2026", isTv = false, today = today)
-        )
     }
 
     // ── 2. Source-level v7.10.0 invariants ──────────────────────────────────
@@ -210,8 +115,8 @@ class V710GoatTierTest {
                 detailScreen.contains("sortVersionsInstantFirst")
         )
         assertTrue(
-            "HubDetailScreen must render In Theaters pill via TmdbClient.isLikelyInTheatersOnly",
-            detailScreen.contains("TmdbClient.isLikelyInTheatersOnly") &&
+            "HubDetailScreen must render In Theaters pill from the TheatricalWindow result",
+            detailScreen.contains("state.details?.isInTheaters") &&
                 detailScreen.contains("stringResource(R.string.detail_in_theaters)") &&
                 readAppSource("res/values/strings_d6_detail.xml")
                     .contains("<string name=\"detail_in_theaters\">In Theaters</string>")

@@ -75,9 +75,16 @@ fun VersionsSafeScroll(state: LazyListState, content: @Composable () -> Unit) {
 fun Modifier.versionsSafePanel(): Modifier = composed {
     val safeHeight = LocalConfiguration.current.screenHeightDp * (1f - 2 * ScreenFitRules.SAFE_FRACTION)
     val maxHeight = (safeHeight - HEADER_ALLOWANCE_DP).coerceAtMost(PANEL_MAX_HEIGHT_DP.toFloat())
-    val responder = remember { WholeBoundsResponder() }
     Modifier
         .heightIn(max = maxHeight.dp)
+        .wholeBoundsIntoView()
+}
+
+/** When a child takes focus, the host list scrolls for this whole block, not for the focused child. */
+@OptIn(ExperimentalFoundationApi::class)
+fun Modifier.wholeBoundsIntoView(): Modifier = composed {
+    val responder = remember { WholeBoundsResponder() }
+    Modifier
         .onSizeChanged { responder.size = it }
         .bringIntoViewResponder(responder)
 }

@@ -764,21 +764,23 @@ internal fun CastMemberCard(
             color = palette.textPrimary,
             fontSize = 13.sp,
             fontWeight = if (focused) FontWeight.SemiBold else FontWeight.Medium,
-            maxLines = 1,
+            lineHeight = 17.sp,
+            minLines = 2,
+            maxLines = 2,
             overflow = TextOverflow.Ellipsis,
             textAlign = TextAlign.Center
         )
-        val role = person.character?.takeIf { it.isNotBlank() }
-        if (role != null) {
-            Text(
-                text = role,
-                color = palette.textMuted,
-                fontSize = 11.sp,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                textAlign = TextAlign.Center
-            )
-        }
+        // Always laid out (blank when unknown) so every card in the row has the same height.
+        Text(
+            text = person.character.orEmpty(),
+            color = palette.textMuted,
+            fontSize = 11.sp,
+            lineHeight = 15.sp,
+            minLines = 2,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
+            textAlign = TextAlign.Center
+        )
     }
 }
 

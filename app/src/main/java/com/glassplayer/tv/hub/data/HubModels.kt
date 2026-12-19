@@ -43,7 +43,9 @@ data class MediaDetailsResult(
     val collectionId: Int? = null,
     val collectionName: String? = null,
     val latestAiredSeason: Int? = null,
-    val latestAiredEpisode: Int? = null
+    val latestAiredEpisode: Int? = null,
+    /** Movies only, see [TheatricalWindow]. */
+    val isInTheaters: Boolean = false
 )
 
 data class CollectionInfo(

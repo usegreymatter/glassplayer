@@ -49,7 +49,6 @@ import com.glassplayer.tv.hub.data.MediaItemMeta
 import com.glassplayer.tv.hub.data.RadarTargetQuality
 import com.glassplayer.tv.hub.data.RankedStream
 import com.glassplayer.tv.hub.data.StreamRanker
-import com.glassplayer.tv.hub.data.TmdbClient
 import com.glassplayer.tv.hub.data.TvEpisodeMeta
 import com.glassplayer.tv.hub.data.WatchProgressEntry
 import com.glassplayer.tv.hub.data.WatchlistItem
@@ -62,6 +61,7 @@ import com.glassplayer.tv.hub.versions.VersionsPanelList
 import com.glassplayer.tv.hub.versions.VersionsSafeScroll
 import com.glassplayer.tv.hub.versions.versionsSafeContentPadding
 import com.glassplayer.tv.hub.versions.versionsSafePanel
+import com.glassplayer.tv.hub.versions.wholeBoundsIntoView
 import com.glassplayer.tv.hub.versions.VersionsStyle
 import com.glassplayer.tv.hub.versions.VersionsText
 import com.glassplayer.tv.hub.versions.rememberVersionsEnv
@@ -371,9 +371,7 @@ fun HubDetailScreen(
                             fallbackLineHeight = if (isCompact) 30.sp else 38.sp
                         )
                         val metaLine = detailMetaLine(meta)
-                        val isInTheaters = remember(meta.releaseDate, meta.isTv) {
-                            TmdbClient.isLikelyInTheatersOnly(meta.releaseDate, meta.isTv)
-                        }
+                        val isInTheaters = state.details?.isInTheaters == true
                         if (metaLine.isNotBlank() || isInTheaters) {
                             Spacer(modifier = Modifier.height(10.dp))
                             FlowRow(
@@ -599,7 +597,8 @@ fun HubDetailScreen(
                     }
                 } else {
                     Row(
-                        modifier = Modifier.fillMaxWidth(),
+                        // Focus scrolling targets the whole hero, so focusing Play never pushes the title art off-screen.
+                        modifier = Modifier.fillMaxWidth().wholeBoundsIntoView(),
                         horizontalArrangement = Arrangement.spacedBy(28.dp),
                         verticalAlignment = Alignment.Top
                     ) {
