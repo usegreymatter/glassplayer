@@ -12,9 +12,6 @@ import androidx.compose.material.icons.rounded.ViewSidebar
 import androidx.compose.material.icons.rounded.ViewStream
 import androidx.compose.material.icons.rounded.WbSunny
 import androidx.compose.runtime.Composable
-import androidx.compose.ui.Modifier
-import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.glassplayer.tv.R
@@ -28,7 +25,7 @@ internal fun homeStyleSubtitleRes(layout: HubHomeLayout): Int = when (layout) {
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-internal fun ThemeModeRow(themeModeKey: String, leftFocus: FocusRequester, onSelectThemeMode: (String) -> Unit) {
+internal fun ThemeModeRow(themeModeKey: String, onSelectThemeMode: (String) -> Unit) {
     val activeTheme = HubThemeMode.fromKey(themeModeKey)
     SettingsRowSection(
         title = stringResource(R.string.settings_row_theme, activeTheme.label),
@@ -38,7 +35,7 @@ internal fun ThemeModeRow(themeModeKey: String, leftFocus: FocusRequester, onSel
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            HubThemeMode.entries.forEachIndexed { idx, mode ->
+            HubThemeMode.entries.forEach { mode ->
                 val isSelected = activeTheme == mode
                 HubGlassPill(
                     label = mode.label,
@@ -50,8 +47,7 @@ internal fun ThemeModeRow(themeModeKey: String, leftFocus: FocusRequester, onSel
                     },
                     selected = isSelected,
                     primary = isSelected,
-                    onClick = { onSelectThemeMode(mode.key) },
-                    modifier = if (idx == 0) Modifier.focusProperties { start = leftFocus } else Modifier
+                    onClick = { onSelectThemeMode(mode.key) }
                 )
             }
         }
@@ -60,7 +56,7 @@ internal fun ThemeModeRow(themeModeKey: String, leftFocus: FocusRequester, onSel
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-internal fun HomeStyleRow(homeLayoutKey: String, leftFocus: FocusRequester, onSelectHomeLayout: (String) -> Unit) {
+internal fun HomeStyleRow(homeLayoutKey: String, onSelectHomeLayout: (String) -> Unit) {
     val activeLayout = HubHomeLayout.fromKey(homeLayoutKey)
     SettingsRowSection(
         title = stringResource(R.string.settings_row_home_style, activeLayout.label),
@@ -70,7 +66,7 @@ internal fun HomeStyleRow(homeLayoutKey: String, leftFocus: FocusRequester, onSe
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            HubHomeLayout.entries.forEachIndexed { idx, layout ->
+            HubHomeLayout.entries.forEach { layout ->
                 val isSelected = activeLayout == layout
                 HubGlassPill(
                     label = layout.label,
@@ -81,8 +77,7 @@ internal fun HomeStyleRow(homeLayoutKey: String, leftFocus: FocusRequester, onSe
                     },
                     selected = isSelected,
                     primary = isSelected,
-                    onClick = { onSelectHomeLayout(layout.key) },
-                    modifier = if (idx == 0) Modifier.focusProperties { start = leftFocus } else Modifier
+                    onClick = { onSelectHomeLayout(layout.key) }
                 )
             }
         }

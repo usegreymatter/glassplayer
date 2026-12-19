@@ -2,6 +2,7 @@ package com.glassplayer.tv.hub.ui
 
 import java.io.File
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -50,14 +51,17 @@ class SettingsPaneFocusTest {
     }
 
     @Test
-    fun sidebarAndPhonePaneNameTheirVerticalNeighbours() {
-        val screen = ui("HubSettingsScreen.kt")
-        assertTrue(screen.contains(".paneChainItem(sidebarChain.getValue("))
-        assertTrue(screen.contains("paneChain(listOf(firstFocus.requester, statusFocus, resetFocus))"))
-        listOf("firstFocus.requester", "statusFocus", "resetFocus").forEach {
-            assertTrue(it, screen.contains("paneChainItem(chain.getValue($it)"))
-        }
-        assertTrue(ui("SettingsPhoneHeader.kt").contains(".then(primaryChain)"))
-        assertTrue(ui("SettingsPhoneLink.kt").contains(".then(focusChain)"))
+    fun sidebarNamesItsVerticalNeighbours() {
+        assertTrue(ui("HubSettingsScreen.kt").contains(".paneChainItem(sidebarChain.getValue("))
+    }
+
+    /** The host owns the one pane-to-sidebar rule; a control that names its own neighbour is a second rule. */
+    @Test
+    fun paneControlsHaveNoFocusWiringOfTheirOwn() {
+        listOf(
+            "HubSettingsPlaybackPane.kt", "SettingsEverydayRows.kt", "SettingsLookRows.kt",
+            "SettingsPhoneHeader.kt", "SettingsPhoneLink.kt"
+        ).forEach { assertFalse(it, ui(it).contains("focusProperties")) }
+        assertFalse(ui("HubSettingsScreen.kt").contains("focusProperties"))
     }
 }

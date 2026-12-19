@@ -20,20 +20,25 @@ class SetupQrPaneFocusTest {
         val frame = ui("SettingsPhoneHeader.kt")
         assertFalse(frame.contains("LazyColumn"))
         assertTrue(frame.contains(".verticalScroll("))
-        assertTrue(frame.indexOf("PhonePaneHeader(hasLink") in 0 until frame.indexOf("content(short)"))
         assertTrue(frame.contains(".safeFocusTarget(firstFocus)"))
     }
 
     @Test
-    fun shortPanePutsTheCodeBesideItsInfo() {
+    fun theCodeSitsOnTopAndTheButtonsFollowInOneColumn() {
+        val frame = ui("SettingsPhoneHeader.kt")
+        val order = listOf("qr(short)", "reach(\"phone_primary\")", "content(short)").map { frame.indexOf(it) }
+        assertTrue(order.toString(), order.first() >= 0 && order == order.sorted())
+        assertFalse("no side-by-side layout", frame.contains("Row("))
+
+        val pane = ui("HubSettingsScreen.kt").substringAfter("private fun SetupQrPane").substringBefore("private fun ProfilesPinPane")
+        assertFalse(pane.contains("QrInfoLayout("))
+        assertTrue(pane.indexOf("reach(\"phone_status\")") in 0 until pane.indexOf("ResetPhoneLinkRow("))
+    }
+
+    @Test
+    fun shortPaneThreshold() {
         assertTrue(QrFit.shortHeight(400f))
         assertTrue(QrFit.shortHeight(420f))
         assertFalse(QrFit.shortHeight(421f))
-        // 960x540dp: a 572dp pane less 16dp list padding and 12dp card padding on each side.
-        assertTrue(QrFit.sideBySide(516f, shortHeight = true))
-        assertFalse("a tall pane still stacks", QrFit.sideBySide(516f))
-        assertFalse("the code is never squeezed", QrFit.sideBySide(479f, shortHeight = true))
-        assertFalse("the gap takes width too", QrFit.sideBySide(490f, shortHeight = true, spacingDp = 16f))
-        assertTrue(QrFit.sideBySide(496f, shortHeight = true, spacingDp = 16f))
     }
 }

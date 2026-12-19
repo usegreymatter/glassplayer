@@ -19,8 +19,7 @@ import androidx.compose.ui.unit.LayoutDirection
  * other region. A sidebar entry selects its category on focus, so such a jump also unmounted the pane being walked.
  *
  * - A pane is a focus group: UP/DOWN never leave it, and only the start-ward key exits to the sidebar.
- * - Items that are always composed (sidebar entries, phone pane) also get explicit vertical neighbours. Do not chain
- *   lazy-list items: a requester whose node is not composed cannot take focus.
+ * - Pane controls carry no focus wiring of their own. Only the sidebar entries name their vertical neighbours.
  */
 
 internal enum class PaneMove { UP, DOWN, LEFT, RIGHT, OTHER }

@@ -1,6 +1,5 @@
 package com.glassplayer.tv.hub.versions
 
-import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -77,18 +76,9 @@ class VersionsStyle(
     }
 }
 
-/** Emits the shared rows (sticky chips + body) into any host LazyColumn: Detail page or in-player sheet. */
-@OptIn(ExperimentalFoundationApi::class)
+/** Emits the shared rows (chip strip first, scrolling with them) into any host LazyColumn. */
 fun LazyListScope.versionsPanelItems(panel: VersionsPanel) {
-    val rows = panel.rows
-    var body = rows
-    if (rows.firstOrNull() is VersionsRow.Chips) {
-        stickyHeader(key = VersionsPanel.LIST_KEY_PREFIX + VersionsRow.KEY_CHIPS, contentType = "vp-chips") {
-            VersionsChipStrip(panel)
-        }
-        body = rows.drop(1)
-    }
-    items(body, key = { VersionsPanel.LIST_KEY_PREFIX + it.key }, contentType = { it::class }) { row ->
+    items(panel.rows, key = { VersionsPanel.LIST_KEY_PREFIX + it.key }, contentType = { it::class }) { row ->
         VersionsRowView(row, panel)
     }
 }
@@ -106,7 +96,7 @@ private fun VersionsRowView(row: VersionsRow, panel: VersionsPanel) {
             fontSize = 13.sp,
             modifier = Modifier.padding(vertical = 14.dp, horizontal = 4.dp)
         )
-        VersionsRow.Chips -> Unit
+        VersionsRow.Chips -> VersionsChipStrip(panel)
     }
 }
 
@@ -299,7 +289,7 @@ private fun EntryRow(row: VersionsRow.Entry, panel: VersionsPanel) {
     }
 }
 
-/** The sticky filter/sort strip: one focus stop per chip, scrolls sideways with the D-pad. */
+/** The filter/sort strip: one focus stop per chip, scrolls sideways with the D-pad. */
 @Composable
 internal fun VersionsChipStrip(panel: VersionsPanel) {
     val st = panel.style
@@ -335,7 +325,6 @@ private fun Chip(panel: VersionsPanel, key: String, label: String, selected: Boo
                 focused = it.isFocused
                 panel.onFocusChanged(focusKey, it.isFocused)
             }
-            .onPreviewKeyEvent { panel.onChipKey(it, focusKey) }
             .clickable(onClick = onClick)
             .padding(horizontal = 12.dp, vertical = 7.dp)
     )

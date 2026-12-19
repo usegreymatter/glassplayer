@@ -24,7 +24,7 @@ sealed interface VersionsRow {
         override val key: String get() = KEY_SEE_ALL
     }
 
-    /** The sticky filter/sort chip strip (a single list item; its chips are the focus stops inside it). */
+    /** The filter/sort chip strip (a single list item; its chips are the focus stops inside it). */
     object Chips : VersionsRow {
         override val key: String get() = KEY_CHIPS
     }

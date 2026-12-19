@@ -7,7 +7,7 @@ import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
-import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.*
@@ -18,7 +18,6 @@ import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
@@ -79,7 +78,6 @@ internal fun PlaybackAppPane(
     isCompact: Boolean = false,
     part: PlaybackPart = PlaybackPart.PICTURE_SOUND,
     firstFocusRequester: FocusRequester,
-    leftSidebarFocus: FocusRequester,
     onSelectDolbyVision: (Boolean) -> Unit,
     onSelectSubtitleLang: (String) -> Unit,
     onSelectAudioLang: (String) -> Unit = {},
@@ -133,7 +131,6 @@ internal fun PlaybackAppPane(
             Column(
                 modifier = Modifier
                     .focusRequester(firstFocusRequester)
-                    .focusProperties { start = leftSidebarFocus }
                     .onFocusChanged { headerFocused = it.isFocused }
                     .then(
                         if (headerFocused) {
@@ -162,20 +159,20 @@ internal fun PlaybackAppPane(
 
         // Everyday automatic rows lead the pane; each shows its current value (existing prefs only).
         partItem(part, "everyday_picture") {
-            EverydayPictureRow(creds.hdrMode, detectedHdrLabel, leftSidebarFocus, onSelectHdrMode)
+            EverydayPictureRow(creds.hdrMode, detectedHdrLabel, onSelectHdrMode)
         }
-        partItem(part, "everyday_sound") { EverydaySoundRow(playerPrefs, leftSidebarFocus) }
+        partItem(part, "everyday_sound") { EverydaySoundRow(playerPrefs) }
         partItem(part, "everyday_voices") {
-            EverydayToggleRow(R.string.settings_row_voices, R.string.settings_row_voices_sub, playerPrefs.dialogueBoost, leftSidebarFocus) {
+            EverydayToggleRow(R.string.settings_row_voices, R.string.settings_row_voices_sub, playerPrefs.dialogueBoost) {
                 playerPrefs.dialogueBoost = it
             }
         }
         partItem(part, "everyday_night") {
-            EverydayToggleRow(R.string.settings_row_night, R.string.settings_row_night_sub, playerPrefs.nightMode, leftSidebarFocus) {
+            EverydayToggleRow(R.string.settings_row_night, R.string.settings_row_night_sub, playerPrefs.nightMode) {
                 playerPrefs.nightMode = it
             }
         }
-        partItem(part, "everyday_engine") { EverydayEngineRow(playerPrefs, leftSidebarFocus) }
+        partItem(part, "everyday_engine") { EverydayEngineRow(playerPrefs) }
 
         // Auto Subtitles (1-click language pills + Auto-Download toggle)
         partItem(part, "subtitle_lang") {
@@ -191,7 +188,7 @@ internal fun PlaybackAppPane(
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                         verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        AUTO_SUBTITLE_PILLS.forEachIndexed { idx, (code, label) ->
+                        AUTO_SUBTITLE_PILLS.forEach { (code, label) ->
                             val isSelected = preferredSubLang.equals(code, ignoreCase = true)
                             HubGlassPill(
                                 label = label,
@@ -203,12 +200,7 @@ internal fun PlaybackAppPane(
                                     onSelectSubtitleLang(code)
                                 },
                                 horizontalPadding = 14.dp,
-                                verticalPadding = 8.dp,
-                                modifier = if (idx == 0) {
-                                    Modifier.focusProperties { start = leftSidebarFocus }
-                                } else {
-                                    Modifier
-                                }
+                                verticalPadding = 8.dp
                             )
                         }
                     }
@@ -226,8 +218,7 @@ internal fun PlaybackAppPane(
                             val next = !autoDownloadSubs
                             autoDownloadSubs = next
                             playerPrefs.autoDownloadSubtitles = next
-                        },
-                        modifier = Modifier.focusProperties { start = leftSidebarFocus }
+                        }
                     )
                 }
             }
@@ -257,8 +248,7 @@ internal fun PlaybackAppPane(
                                 val next = !familyAutoSkipExplicit
                                 familyAutoSkipExplicit = next
                                 playerPrefs.familyAutoSkipExplicit = next
-                            },
-                            modifier = Modifier.focusProperties { start = leftSidebarFocus }
+                            }
                         )
                         HubGlassPill(
                             label = if (familyMuteProfanity) {
@@ -288,7 +278,7 @@ internal fun PlaybackAppPane(
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                         verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        PANIC_SKIP_OPTIONS.forEachIndexed { idx, seconds ->
+                        PANIC_SKIP_OPTIONS.forEach { seconds ->
                             val isSelected = panicSkipSeconds == seconds
                             HubGlassPill(
                                 label = "${seconds}s",
@@ -300,12 +290,7 @@ internal fun PlaybackAppPane(
                                     playerPrefs.panicSkipSeconds = seconds
                                 },
                                 horizontalPadding = 14.dp,
-                                verticalPadding = 8.dp,
-                                modifier = if (idx == 0) {
-                                    Modifier.focusProperties { start = leftSidebarFocus }
-                                } else {
-                                    Modifier
-                                }
+                                verticalPadding = 8.dp
                             )
                         }
                     }
@@ -331,8 +316,7 @@ internal fun PlaybackAppPane(
                                 onClick = {
                                     playerPrefs.familySkipListUrl = ""
                                     familySkipListUrl = ""
-                                },
-                                modifier = Modifier.focusProperties { start = leftSidebarFocus }
+                                }
                             )
                         }
                     } else {
@@ -366,7 +350,7 @@ internal fun PlaybackAppPane(
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                         verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        MatchFrameRateMode.entries.forEachIndexed { idx, mode ->
+                        MatchFrameRateMode.entries.forEach { mode ->
                             val isSelected = frameRateMode == mode
                             HubGlassPill(
                                 label = mode.label,
@@ -378,12 +362,7 @@ internal fun PlaybackAppPane(
                                     playerPrefs.frameRateMode = mode
                                 },
                                 horizontalPadding = 14.dp,
-                                verticalPadding = 8.dp,
-                                modifier = if (idx == 0) {
-                                    Modifier.focusProperties { start = leftSidebarFocus }
-                                } else {
-                                    Modifier
-                                }
+                                verticalPadding = 8.dp
                             )
                         }
                     }
@@ -399,7 +378,7 @@ internal fun PlaybackAppPane(
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                         verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        HdrSwitchOwner.entries.forEachIndexed { idx, owner ->
+                        HdrSwitchOwner.entries.forEach { owner ->
                             val isSelected = hdrOwner == owner
                             HubGlassPill(
                                 label = owner.label,
@@ -411,12 +390,7 @@ internal fun PlaybackAppPane(
                                     playerPrefs.hdrSwitchPrefs.setHdrSwitchOwner(displayKey, owner)
                                 },
                                 horizontalPadding = 14.dp,
-                                verticalPadding = 8.dp,
-                                modifier = if (idx == 0) {
-                                    Modifier.focusProperties { start = leftSidebarFocus }
-                                } else {
-                                    Modifier
-                                }
+                                verticalPadding = 8.dp
                             )
                         }
                     }
@@ -432,7 +406,7 @@ internal fun PlaybackAppPane(
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                         verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        TV_SAFE_MARGIN_OPTIONS.forEachIndexed { idx, (dpValue, label) ->
+                        TV_SAFE_MARGIN_OPTIONS.forEach { (dpValue, label) ->
                             val isSelected = tvSafeAreaDp == dpValue
                             HubGlassPill(
                                 label = label,
@@ -444,12 +418,7 @@ internal fun PlaybackAppPane(
                                     playerPrefs.tvSafeAreaDp = dpValue
                                 },
                                 horizontalPadding = 14.dp,
-                                verticalPadding = 8.dp,
-                                modifier = if (idx == 0) {
-                                    Modifier.focusProperties { start = leftSidebarFocus }
-                                } else {
-                                    Modifier
-                                }
+                                verticalPadding = 8.dp
                             )
                         }
                     }
@@ -464,7 +433,7 @@ internal fun PlaybackAppPane(
                 subtitle = "Boosts matching & multi-audio streams and penalizes foreign-dub-only releases."
             ) {
                 LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    itemsIndexed(AUDIO_LANGS, key = { _, item -> item.first }) { idx, (code, name) ->
+                    items(AUDIO_LANGS, key = { it.first }) { (code, name) ->
                         HubGlassPill(
                             label = "$name (${code.uppercase()})",
                             selected = creds.preferredAudioLang.equals(code, ignoreCase = true),
@@ -473,12 +442,7 @@ internal fun PlaybackAppPane(
                                 onSelectAudioLang(code)
                             },
                             horizontalPadding = 14.dp,
-                            verticalPadding = 8.dp,
-                            modifier = if (idx == 0) {
-                                Modifier.focusProperties { start = leftSidebarFocus }
-                            } else {
-                                Modifier
-                            }
+                            verticalPadding = 8.dp
                         )
                     }
                 }
@@ -502,8 +466,7 @@ internal fun PlaybackAppPane(
                         icon = Icons.Rounded.Wifi,
                         selected = measuredWifiMbps > 0 && !isTestingWifiSpeed,
                         accentBorder = if (measuredWifiMbps > 0 && !isTestingWifiSpeed) successColor.copy(alpha = 0.7f) else null,
-                        onClick = { if (!isTestingWifiSpeed) onTestWifiSpeed() },
-                        modifier = Modifier.focusProperties { start = leftSidebarFocus }
+                        onClick = { if (!isTestingWifiSpeed) onTestWifiSpeed() }
                     )
                 }
             }
@@ -514,8 +477,7 @@ internal fun PlaybackAppPane(
                 label = stringResource(playbackMoreLabelRes(part, showMoreOptions)),
                 icon = if (showMoreOptions) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
                 selected = showMoreOptions,
-                onClick = { showMoreOptions = !showMoreOptions },
-                modifier = Modifier.focusProperties { start = leftSidebarFocus }
+                onClick = { showMoreOptions = !showMoreOptions }
             )
         }
 
@@ -531,8 +493,7 @@ internal fun PlaybackAppPane(
                         icon = Icons.Rounded.PhotoLibrary,
                         selected = creds.ambientScreensaverEnabled,
                         primary = creds.ambientScreensaverEnabled,
-                        onClick = { onSelectAmbientScreensaver(true) },
-                        modifier = Modifier.focusProperties { start = leftSidebarFocus }
+                        onClick = { onSelectAmbientScreensaver(true) }
                     )
                     HubGlassPill(
                         label = "Off",
@@ -555,8 +516,7 @@ internal fun PlaybackAppPane(
                         icon = Icons.Rounded.BrightnessAuto,
                         selected = creds.autoDayNightTheme,
                         primary = creds.autoDayNightTheme,
-                        onClick = { onSelectAutoDayNightTheme(true) },
-                        modifier = Modifier.focusProperties { start = leftSidebarFocus }
+                        onClick = { onSelectAutoDayNightTheme(true) }
                     )
                     HubGlassPill(
                         label = "Manual",
@@ -578,14 +538,13 @@ internal fun PlaybackAppPane(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    HdrMode.entries.forEachIndexed { idx, mode ->
+                    HdrMode.entries.forEach { mode ->
                         val isSelected = activeHdr == mode
                         HubGlassPill(
                             label = mode.label,
                             selected = isSelected,
                             primary = isSelected,
-                            onClick = { onSelectHdrMode(mode.key) },
-                            modifier = if (idx == 0) Modifier.focusProperties { start = leftSidebarFocus } else Modifier
+                            onClick = { onSelectHdrMode(mode.key) }
                         )
                     }
                 }
@@ -602,14 +561,13 @@ internal fun PlaybackAppPane(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    CinemaClarity.entries.forEachIndexed { idx, clarity ->
+                    CinemaClarity.entries.forEach { clarity ->
                         val isSelected = activeClarity == clarity
                         HubGlassPill(
                             label = clarity.label,
                             selected = isSelected,
                             primary = isSelected,
-                            onClick = { onSelectCinemaClarity(clarity.key) },
-                            modifier = if (idx == 0) Modifier.focusProperties { start = leftSidebarFocus } else Modifier
+                            onClick = { onSelectCinemaClarity(clarity.key) }
                         )
                     }
                 }
@@ -631,8 +589,7 @@ internal fun PlaybackAppPane(
                         icon = Icons.Rounded.VisibilityOff,
                         selected = creds.hideCamStreams,
                         accentBorder = if (creds.hideCamStreams) successColor.copy(alpha = 0.7f) else null,
-                        onClick = { onSelectHideCamStreams(true) },
-                        modifier = Modifier.focusProperties { start = leftSidebarFocus }
+                        onClick = { onSelectHideCamStreams(true) }
                     )
                     HubGlassPill(
                         label = "Show with ⚠ Warning",
@@ -659,8 +616,7 @@ internal fun PlaybackAppPane(
                         icon = Icons.Rounded.PlayArrow,
                         selected = !creds.alwaysChooseSource,
                         accentBorder = if (!creds.alwaysChooseSource) successColor.copy(alpha = 0.7f) else null,
-                        onClick = { onSelectAlwaysChooseSource(false) },
-                        modifier = Modifier.focusProperties { start = leftSidebarFocus }
+                        onClick = { onSelectAlwaysChooseSource(false) }
                     )
                     HubGlassPill(
                         label = "Choose Version",
@@ -680,18 +636,13 @@ internal fun PlaybackAppPane(
                 subtitle = "Streaming catalogs for Netflix, Disney+, Apple TV+, Max & Prime Video."
             ) {
                 LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    itemsIndexed(WATCH_REGIONS, key = { _, region -> region }) { idx, region ->
+                    items(WATCH_REGIONS, key = { it }) { region ->
                         HubGlassPill(
                             label = region,
                             selected = creds.watchRegion.equals(region, ignoreCase = true),
                             onClick = { onSelectRegion(region) },
                             horizontalPadding = 14.dp,
-                            verticalPadding = 8.dp,
-                            modifier = if (idx == 0) {
-                                Modifier.focusProperties { start = leftSidebarFocus }
-                            } else {
-                                Modifier
-                            }
+                            verticalPadding = 8.dp
                         )
                     }
                 }
@@ -773,19 +724,13 @@ internal fun PlaybackAppPane(
                             icon = Icons.Rounded.SystemUpdate,
                             selected = true,
                             accentBorder = successColor.copy(alpha = 0.8f),
-                            onClick = onInstallUpdate,
-                            modifier = Modifier.focusProperties { start = leftSidebarFocus }
+                            onClick = onInstallUpdate
                         )
                     }
                     HubGlassPill(
                         label = if (isCheckingUpdate) "Checking..." else "Check for Updates",
                         icon = Icons.Rounded.Refresh,
-                        onClick = onCheckForUpdate,
-                        modifier = if (!hasInstall) {
-                            Modifier.focusProperties { start = leftSidebarFocus }
-                        } else {
-                            Modifier
-                        }
+                        onClick = onCheckForUpdate
                     )
                 }
             }
@@ -820,13 +765,12 @@ internal fun PlaybackAppPane(
                 label = stringResource(if (showLook) R.string.settings_look_hide else R.string.settings_look_title),
                 icon = if (showLook) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
                 selected = showLook,
-                onClick = { showLook = !showLook },
-                modifier = Modifier.focusProperties { start = leftSidebarFocus }
+                onClick = { showLook = !showLook }
             )
         }
         if (showLook) {
-            partItem(part, "theme_mode") { ThemeModeRow(creds.themeMode, leftSidebarFocus, onSelectThemeMode) }
-            partItem(part, "home_layout") { HomeStyleRow(creds.homeLayout, leftSidebarFocus, onSelectHomeLayout) }
+            partItem(part, "theme_mode") { ThemeModeRow(creds.themeMode, onSelectThemeMode) }
+            partItem(part, "home_layout") { HomeStyleRow(creds.homeLayout, onSelectHomeLayout) }
         }
     }
 }

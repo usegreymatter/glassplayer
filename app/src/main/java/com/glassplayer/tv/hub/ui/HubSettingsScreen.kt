@@ -27,7 +27,6 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.Offset
@@ -243,7 +242,6 @@ internal fun HubSettingsScreen(
                 creds = creds,
                 isCompact = isCompact,
                 firstFocus = setupFirstFocus,
-                leftSidebarFocus = activeSidebarFocus,
                 onDone = onBack,
                 onRefreshQr = onStartLanServer,
                 onResetPhoneLink = onResetPhoneLink
@@ -255,7 +253,6 @@ internal fun HubSettingsScreen(
                 isCompact = isCompact,
                 addProfileFocus = addProfilePillFocus,
                 pinPillFocus = pinPillFocus,
-                leftSidebarFocus = activeSidebarFocus,
                 onOpenCreateProfile = { showCreateProfileModal = true },
                 onOpenProfilePicker = onOpenProfilePicker,
                 onOpenSetPin = {
@@ -280,7 +277,6 @@ internal fun HubSettingsScreen(
                 isTestingOpenAiKey = isTestingOpenAiKey,
                 isCompact = isCompact,
                 firstFocusRequester = accountsFirstFocus,
-                leftSidebarFocus = activeSidebarFocus,
                 onStartRdAuth = onStartRdAuth,
                 onDisconnectRd = onDisconnectRd,
                 onOpenCloud = onOpenCloud,
@@ -303,7 +299,6 @@ internal fun HubSettingsScreen(
                 onTestWifiSpeed = onTestWifiSpeed,
                 isCompact = isCompact,
                 firstFocusRequester = playbackFirstFocus,
-                leftSidebarFocus = activeSidebarFocus,
                 onSelectDolbyVision = onSelectDolbyVision,
                 onSelectSubtitleLang = onSelectSubtitleLang,
                 onSelectAudioLang = onSelectAudioLang,
@@ -697,7 +692,6 @@ private fun SetupQrPane(
     creds: HubCredentials,
     isCompact: Boolean = false,
     firstFocus: com.glassplayer.tv.hub.focus.SafeFocusTarget,
-    leftSidebarFocus: FocusRequester,
     onDone: () -> Unit,
     onRefreshQr: () -> Unit,
     onResetPhoneLink: () -> Unit
@@ -707,17 +701,11 @@ private fun SetupQrPane(
     val successColor = if (palette.isLight) Color(0xFF15803D) else HubTokens.AccentSuccess
     val dangerColor = if (palette.isLight) Color(0xFFB91C1C) else HubTokens.AccentDanger
     val lanUrl = state.lanServerUrl?.takeIf { it.isNotBlank() }
-    // The QR card between the header and these two is not focusable: name the neighbours instead of searching.
-    val statusFocus = remember { FocusRequester() }
-    val resetFocus = remember { FocusRequester() }
-    val chain = remember(firstFocus) { paneChain(listOf(firstFocus.requester, statusFocus, resetFocus)) }
 
     PhonePaneFrame(
-        primaryChain = Modifier.paneChainItem(chain.getValue(firstFocus.requester), exitTop = isCompact),
         hasLink = lanUrl != null,
         isCompact = isCompact,
         firstFocus = firstFocus,
-        leftSidebarFocus = leftSidebarFocus,
         onOpenLink = {
             runCatching {
                 val intent = Intent(Intent.ACTION_VIEW, Uri.parse(lanUrl)).apply {
@@ -726,13 +714,19 @@ private fun SetupQrPane(
                 context.startActivity(intent)
             }
         },
-        onRefreshQr = onRefreshQr
-    ) { short ->
-        val qrInfoContent: @Composable (Modifier) -> Unit = { colMod ->
+        onRefreshQr = onRefreshQr,
+        qr = { short ->
             Column(
-                modifier = colMod,
-                verticalArrangement = Arrangement.spacedBy(12.dp)
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(18.dp))
+                    .background(settingsCardFill(palette))
+                    .border(1.dp, settingsCardBorder(palette), RoundedCornerShape(18.dp))
+                    .padding(PhonePaneFit.cardPadDp(isCompact, short).dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(PhonePaneFit.gapDp(isCompact, short).dp)
             ) {
+                if (lanUrl != null) QrCodeCard(content = lanUrl)
                 Text(
                     text = stringResource(R.string.phone_scan_camera),
                     color = palette.textMuted,
@@ -748,48 +742,9 @@ private fun SetupQrPane(
                     fontFamily = FontFamily.Monospace,
                     fontWeight = FontWeight.SemiBold
                 )
-
-                FlowRow(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    CompactStatusPill("Real-Debrid", creds.hasRdAuth)
-                    CompactStatusPill("TorBox", creds.hasTorBoxKey)
-                    CompactStatusPill("AllDebrid", creds.hasAllDebridKey)
-                    CompactStatusPill("Premiumize", creds.hasPremiumizeKey)
-                    val addonCount = creds.scraperBaseUrls.size
-                    CompactStatusPill(label = addonChipLabel(addonCount), active = addonCount > 0)
-                    CompactStatusPill(tmdbChipText(creds), creds.hasTmdbKey)
-                    CompactStatusPill(stringResource(R.string.phone_chip_voice_optional), creds.hasOpenAiKey)
-                    CompactStatusPill(stringResource(R.string.phone_chip_subtitles_optional), creds.hasSubdlKey)
-                }
-
-                FilmSourcesReadyLine(creds, successColor)
-                Text(
-                    text = stringResource(R.string.phone_failover),
-                    color = palette.textMuted,
-                    fontSize = 11.sp,
-                    lineHeight = scaledLineHeight(11, 15)
-                )
             }
         }
-
-        val cardFill = settingsCardFill(palette)
-        val cardBorder = settingsCardBorder(palette)
-        QrInfoLayout(
-            modifier = Modifier
-                .fillMaxWidth()
-                .clip(RoundedCornerShape(18.dp))
-                .background(cardFill)
-                .border(1.dp, cardBorder, RoundedCornerShape(18.dp))
-                .padding(PhonePaneFit.cardPadDp(isCompact, short).dp),
-            spacing = if (isCompact || short) 16.dp else 24.dp,
-            shortHeight = short,
-            showQr = lanUrl != null,
-            qr = { QrCodeCard(content = lanUrl.orEmpty()) },
-            info = qrInfoContent
-        )
-
+    ) {
         val isReady = SetupReadiness.isReady(creds)
         var bannerFocused by remember { mutableStateOf(false) }
         val bannerShape = RoundedCornerShape(18.dp)
@@ -814,9 +769,6 @@ private fun SetupQrPane(
                 .clip(bannerShape)
                 .background(bannerBg)
                 .then(bannerBorderModifier)
-                .focusProperties { start = leftSidebarFocus }
-                .focusRequester(statusFocus)
-                .paneChainItem(chain.getValue(statusFocus))
                 .onFocusChanged { bannerFocused = it.isFocused }
                 .reach("phone_status")
                 .clickable(onClick = if (isReady) onDone else onRefreshQr)
@@ -849,7 +801,33 @@ private fun SetupQrPane(
             )
         }
 
-        ResetPhoneLinkRow(onResetPhoneLink, leftSidebarFocus, Modifier.focusRequester(resetFocus).paneChainItem(chain.getValue(resetFocus)))
+        // Above the last button on purpose: text below the last focus stop can never be scrolled to with a D-pad.
+        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                CompactStatusPill("Real-Debrid", creds.hasRdAuth)
+                CompactStatusPill("TorBox", creds.hasTorBoxKey)
+                CompactStatusPill("AllDebrid", creds.hasAllDebridKey)
+                CompactStatusPill("Premiumize", creds.hasPremiumizeKey)
+                val addonCount = creds.scraperBaseUrls.size
+                CompactStatusPill(label = addonChipLabel(addonCount), active = addonCount > 0)
+                CompactStatusPill(tmdbChipText(creds), creds.hasTmdbKey)
+                CompactStatusPill(stringResource(R.string.phone_chip_voice_optional), creds.hasOpenAiKey)
+                CompactStatusPill(stringResource(R.string.phone_chip_subtitles_optional), creds.hasSubdlKey)
+            }
+
+            FilmSourcesReadyLine(creds, successColor)
+            Text(
+                text = stringResource(R.string.phone_failover),
+                color = palette.textMuted,
+                fontSize = 11.sp,
+                lineHeight = scaledLineHeight(11, 15)
+            )
+        }
+
+        ResetPhoneLinkRow(onResetPhoneLink)
     }
 }
 
@@ -861,7 +839,6 @@ private fun ProfilesPinPane(
     isCompact: Boolean = false,
     addProfileFocus: FocusRequester,
     pinPillFocus: FocusRequester,
-    leftSidebarFocus: FocusRequester,
     onOpenCreateProfile: () -> Unit,
     onOpenProfilePicker: () -> Unit,
     onOpenSetPin: () -> Unit,
@@ -1008,7 +985,6 @@ private fun ProfilesPinPane(
                         onClick = onOpenCreateProfile,
                         modifier = Modifier
                             .focusRequester(addProfileFocus)
-                            .focusProperties { start = leftSidebarFocus }
                             .reach("profiles_add")
                     )
                     HubGlassPill(
@@ -1031,7 +1007,6 @@ private fun ProfilesPinPane(
                             onClick = onOpenSetPin,
                             modifier = Modifier
                                 .focusRequester(pinPillFocus)
-                                .focusProperties { start = leftSidebarFocus }
                                 .reach("pin_set")
                         )
                         if (activeProfile.hasPin) {
@@ -1056,7 +1031,7 @@ private fun ProfilesPinPane(
                             selected = activeProfile.isKids,
                             accentBorder = if (activeProfile.isKids) successColor.copy(alpha = 0.75f) else null,
                             onClick = onToggleActiveKidsMode,
-                            modifier = Modifier.focusProperties { start = leftSidebarFocus }.reach("kids_toggle")
+                            modifier = Modifier.reach("kids_toggle")
                         )
                         if (activeProfile.id != "default") {
                             HubGlassPill(
@@ -1086,7 +1061,6 @@ private fun AccountsAddonsPane(
     isTestingOpenAiKey: Boolean = false,
     isCompact: Boolean = false,
     firstFocusRequester: FocusRequester,
-    leftSidebarFocus: FocusRequester,
     onStartRdAuth: () -> Unit,
     onDisconnectRd: () -> Unit,
     onOpenCloud: () -> Unit = {},
@@ -1223,7 +1197,6 @@ private fun AccountsAddonsPane(
                             onClick = onOpenCloud,
                             modifier = Modifier
                                 .focusRequester(firstFocusRequester)
-                                .focusProperties { start = leftSidebarFocus }
                                 .reach("rd_cloud")
                         )
                         HubGlassPill(
@@ -1241,7 +1214,6 @@ private fun AccountsAddonsPane(
                             onClick = onStartRdAuth,
                             modifier = Modifier
                                 .focusRequester(firstFocusRequester)
-                                .focusProperties { start = leftSidebarFocus }
                                 .reach("rd_connect")
                         )
                         HubGlassPill(
@@ -1521,7 +1493,7 @@ private fun AccountsAddonsPane(
                                         }
                                     }
                                 },
-                                modifier = Modifier.focusProperties { start = leftSidebarFocus }.reach("trakt_sync")
+                                modifier = Modifier.reach("trakt_sync")
                             )
                         }
                         HubGlassPill(
@@ -1529,15 +1501,14 @@ private fun AccountsAddonsPane(
                             icon = Icons.Rounded.LinkOff,
                             accentBorder = dangerColor.copy(alpha = 0.55f),
                             onClick = onDisconnectTrakt,
-                            modifier = (if (onSyncTraktNow == null) Modifier.focusProperties { start = leftSidebarFocus } else Modifier)
-                                .reach("trakt_disconnect")
+                            modifier = Modifier.reach("trakt_disconnect")
                         )
                     } else {
                         HubGlassPill(
                             label = if (state.isPollingTrakt) "Waiting..." else "Connect Trakt",
                             icon = Icons.Rounded.Sync,
                             onClick = onStartTraktAuth,
-                            modifier = Modifier.focusProperties { start = leftSidebarFocus }.reach("trakt_connect")
+                            modifier = Modifier.reach("trakt_connect")
                         )
                     }
                 }
@@ -1570,7 +1541,7 @@ private fun AccountsAddonsPane(
                         label = if (isCheckingAddons) "Checking..." else "Refresh Health",
                         icon = Icons.Rounded.Refresh,
                         onClick = onRecheckAddons,
-                        modifier = Modifier.focusProperties { start = leftSidebarFocus }.reach("addons_refresh")
+                        modifier = Modifier.reach("addons_refresh")
                     )
                 }
 
@@ -1717,7 +1688,7 @@ private fun AccountsAddonsPane(
                         label = if (isTestingOpenAiKey) "Testing..." else "Test OpenAI",
                         icon = Icons.Rounded.VpnKey,
                         onClick = onTestOpenAiKey,
-                        modifier = Modifier.focusProperties { start = leftSidebarFocus }.reach("openai_test")
+                        modifier = Modifier.reach("openai_test")
                     )
                 }
                 if (!openAiKeyTestStatus.isNullOrBlank()) {

@@ -69,7 +69,7 @@ fun VersionsSafeScroll(state: LazyListState, content: @Composable () -> Unit) {
 
 /**
  * For the panel list nested in a host list: it is never taller than the safe area, and the host scrolls to the
- * WHOLE panel (not the focused row), so the sticky chips are not pushed past the top inset.
+ * WHOLE panel (not the focused row), so the chip strip is not pushed past the top inset.
  */
 @OptIn(ExperimentalFoundationApi::class)
 fun Modifier.versionsSafePanel(): Modifier = composed {

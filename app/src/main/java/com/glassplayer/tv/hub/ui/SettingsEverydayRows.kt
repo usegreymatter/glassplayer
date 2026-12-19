@@ -5,9 +5,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Modifier
-import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.res.stringResource
 import com.glassplayer.tv.ENGINE_MEDIA3
 import com.glassplayer.tv.ENGINE_MPV
@@ -38,15 +35,10 @@ private fun EverydayRow(
     title: String,
     subtitle: String,
     pillLabel: String,
-    leftFocus: FocusRequester,
     onClick: () -> Unit
 ) {
     SettingsRowSection(title = title, subtitle = subtitle) {
-        HubGlassPill(
-            label = pillLabel,
-            onClick = onClick,
-            modifier = Modifier.focusProperties { start = leftFocus }
-        )
+        HubGlassPill(label = pillLabel, onClick = onClick)
     }
 }
 
@@ -54,7 +46,6 @@ private fun EverydayRow(
 internal fun EverydayPictureRow(
     hdrModeKey: String,
     detectedHdrLabel: String,
-    leftFocus: FocusRequester,
     onSelectHdrMode: (String) -> Unit
 ) {
     val active = HdrMode.fromKey(hdrModeKey)
@@ -66,19 +57,17 @@ internal fun EverydayPictureRow(
     EverydayRow(
         title = stringResource(R.string.settings_row_picture, value),
         subtitle = stringResource(R.string.settings_row_picture_sub),
-        pillLabel = stringResource(R.string.settings_everyday_change),
-        leftFocus = leftFocus
+        pillLabel = stringResource(R.string.settings_everyday_change)
     ) { onSelectHdrMode(HdrMode.entries[(active.ordinal + 1) % HdrMode.entries.size].key) }
 }
 
 @Composable
-internal fun EverydaySoundRow(playerPrefs: PlayerPrefs, leftFocus: FocusRequester) {
+internal fun EverydaySoundRow(playerPrefs: PlayerPrefs) {
     var mode by remember(playerPrefs) { mutableStateOf(playerPrefs.passthroughMode) }
     EverydayRow(
         title = stringResource(R.string.settings_row_sound, stringResource(passthroughValueRes(mode))),
         subtitle = stringResource(R.string.settings_row_sound_sub),
-        pillLabel = stringResource(R.string.settings_everyday_change),
-        leftFocus = leftFocus
+        pillLabel = stringResource(R.string.settings_everyday_change)
     ) {
         mode = mode.next()
         playerPrefs.passthroughMode = mode
@@ -90,15 +79,13 @@ internal fun EverydayToggleRow(
     titleRes: Int,
     subtitleRes: Int,
     initial: Boolean,
-    leftFocus: FocusRequester,
     onChange: (Boolean) -> Unit
 ) {
     var on by remember(initial) { mutableStateOf(initial) }
     EverydayRow(
         title = stringResource(titleRes, stringResource(onOffRes(on))),
         subtitle = stringResource(subtitleRes),
-        pillLabel = stringResource(if (on) R.string.settings_everyday_turn_off else R.string.settings_everyday_turn_on),
-        leftFocus = leftFocus
+        pillLabel = stringResource(if (on) R.string.settings_everyday_turn_off else R.string.settings_everyday_turn_on)
     ) {
         on = !on
         onChange(on)
@@ -106,13 +93,12 @@ internal fun EverydayToggleRow(
 }
 
 @Composable
-internal fun EverydayEngineRow(playerPrefs: PlayerPrefs, leftFocus: FocusRequester) {
+internal fun EverydayEngineRow(playerPrefs: PlayerPrefs) {
     var engine by remember(playerPrefs) { mutableStateOf(playerPrefs.engine) }
     EverydayRow(
         title = stringResource(R.string.settings_row_engine, stringResource(engineValueRes(engine))),
         subtitle = stringResource(R.string.settings_row_engine_sub),
-        pillLabel = stringResource(R.string.settings_everyday_change),
-        leftFocus = leftFocus
+        pillLabel = stringResource(R.string.settings_everyday_change)
     ) {
         engine = nextEngine(engine)
         playerPrefs.engine = engine

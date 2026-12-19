@@ -19,7 +19,6 @@ import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
@@ -119,7 +118,6 @@ class VersionsPanel internal constructor(
     val chips: List<VersionChip>,
     private val listState: LazyListState,
     private val scope: CoroutineScope,
-    private val stickyPx: Int,
     private val hostStartIndex: Int,
     private val entryKey: String?,
     val playingId: String?,
@@ -162,7 +160,7 @@ class VersionsPanel internal constructor(
         if (idx < 0) return false
         val listKey = LIST_KEY_PREFIX + rowKey
         if (listState.layoutInfo.visibleItemsInfo.none { it.key == listKey }) {
-            listState.scrollToItem(hostOffset() + idx, -stickyPx)
+            listState.scrollToItem(hostOffset() + idx)
         }
         return SafeFocus.requestWhenAttached(targetFor(target), FOCUS_ATTEMPTS)
     }
@@ -174,16 +172,7 @@ class VersionsPanel internal constructor(
     /** Waits for the entry row (the playing copy / first pick) to be placed, then focuses it. */
     suspend fun focusEntry(): Boolean = entryKey?.let { focusKey(it) } ?: false
 
-    /** LEFT/RIGHT on a chip walks the strip; true when consumed. At either end the key is left to the host. */
-    internal fun onChipKey(ev: KeyEvent, key: String): Boolean {
-        if (ev.type != KeyEventType.KeyDown) return false
-        val target = VersionsChipNav.neighbour(VersionsFocusPlan.chipFocusKeys(chips), key, ev.key, layoutDirection)
-            ?: return false
-        launchFocus(target)
-        return true
-    }
-
-    /** UP / DOWN / start-side / paging keys on a row; true when consumed. Pure index math lives in [VersionsNav]/[rowKeyAction]. */
+    /** DOWN / start-side / paging keys on a row; true when consumed. Pure index math lives in [VersionsNav]/[rowKeyAction]. */
     internal fun onRowKey(ev: KeyEvent, key: String): Boolean {
         if (ev.type != KeyEventType.KeyDown) return false
         val index = rows.indexOfFirst { it.key == key }
@@ -197,16 +186,10 @@ class VersionsPanel internal constructor(
         }
         val header = VersionsNav.leftTarget(rows, index)
         val next = VersionsNav.downTarget(rows, index)
-        val underChips = VersionsChipNav.isFirstRowUnderChips(rows, index)
-        val action = rowKeyAction(ev.key, layoutDirection, header != null, next != null, underChips = underChips)
-        if (action == RowKeyAction.TO_CHIPS) {
-            launchFocus(VersionsRow.KEY_CHIPS)
-            return true
-        }
-        val target = when (action) {
+        val target = when (rowKeyAction(ev.key, layoutDirection, header != null, next != null)) {
             RowKeyAction.TO_GROUP_HEADER -> header
             RowKeyAction.TO_NEXT_HEADER -> next
-            RowKeyAction.TO_CHIPS, RowKeyAction.PASS -> null
+            RowKeyAction.PASS -> null
         } ?: return false
         launchFocus(rows[target].key)
         return true
@@ -244,10 +227,9 @@ fun rememberVersionsPanel(
     val chipKeys = VersionsFocusPlan.chipFocusKeys(chips)
     state.live = VersionsFocusPlan.liveKeys(rows, chipKeys)
     val scope = rememberCoroutineScope()
-    val stickyPx = with(LocalDensity.current) { STICKY_CHIPS_HEIGHT_DP.dp.roundToPx() }
     val entryKey = remember(rows, playingId) { VersionsNav.initialKey(rows, playingId) }
     val panel = VersionsPanel(
-        items, env, style, state, rows, chips, listState, scope, stickyPx, hostStartIndex,
+        items, env, style, state, rows, chips, listState, scope, hostStartIndex,
         entryKey, playingId, LocalLayoutDirection.current, allowOrder, onPlay, onOrder
     )
     // Focus is never lost when filtering / switching view: when the remembered key unmounts, land on its named fallback.
@@ -273,8 +255,6 @@ fun VersionsPanelList(panel: VersionsPanel, listState: LazyListState, modifier: 
         verticalArrangement = Arrangement.spacedBy(8.dp)
     ) { versionsPanelItems(panel) }
 }
-
-private const val STICKY_CHIPS_HEIGHT_DP = 60
 
 /** Device, display and language for the labels; read once per composition from the same sources the player uses. */
 @Composable

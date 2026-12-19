@@ -15,22 +15,19 @@ import androidx.compose.ui.unit.Dp
 /** When a QR code and its instructions fit side by side, and how big the square may be. */
 object QrFit {
     const val INFO_MIN_DP = 320
-
-    /** A narrower info column, accepted when there is no height to stack the code above it. */
-    const val INFO_MIN_SHORT_DP = 200
-    /** Panes this low (960x540dp TVs leave about 400dp) cannot stack a header, the code and more. */
+    /** Panes this low (960x540dp TVs leave about 400dp) get tighter spacing. */
     const val SHORT_HEIGHT_DP = 420
 
     fun shortHeight(paneHeightDp: Float): Boolean = paneHeightDp <= SHORT_HEIGHT_DP
 
-    fun sideBySide(availableDp: Float, shortHeight: Boolean = false, spacingDp: Float = 0f): Boolean =
-        availableDp - spacingDp >= ScreenFitRules.QR_MIN_DP + if (shortHeight) INFO_MIN_SHORT_DP else INFO_MIN_DP
+    fun sideBySide(availableDp: Float, spacingDp: Float = 0f): Boolean =
+        availableDp - spacingDp >= ScreenFitRules.QR_MIN_DP + INFO_MIN_DP
 
     /** The target side, shrunk only when the container is smaller, and always square. */
     fun squareSide(target: Int, maxWidth: Int, maxHeight: Int): Int = minOf(target, maxWidth, maxHeight)
 }
 
-/** Phone-setup pane spacing. Low panes use tighter values so the header plus a full-size code fit unscrolled. */
+/** Phone-setup pane spacing. Low panes use tighter values so more of the column fits unscrolled. */
 object PhonePaneFit {
     fun padDp(compact: Boolean, short: Boolean): Int = if (short) 12 else if (compact) 16 else 28
 
@@ -52,17 +49,15 @@ fun QrInfoLayout(
     modifier: Modifier = Modifier,
     spacing: Dp,
     showQr: Boolean = true,
-    shortHeight: Boolean = false,
     qr: @Composable () -> Unit,
     info: @Composable (Modifier) -> Unit
 ) {
     BoxWithConstraints(modifier) {
-        if (QrFit.sideBySide(maxWidth.value, shortHeight, spacing.value)) {
+        if (QrFit.sideBySide(maxWidth.value, spacing.value)) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(spacing),
-                // Top-aligned when short, so a tall info column cannot push the code down past the fold.
-                verticalAlignment = if (shortHeight) Alignment.Top else Alignment.CenterVertically
+                verticalAlignment = Alignment.CenterVertically
             ) {
                 if (showQr) qr()
                 info(Modifier.weight(1f))
