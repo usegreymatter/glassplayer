@@ -3,6 +3,7 @@ package com.glassplayer.tv.hub
 import com.glassplayer.tv.hub.data.CredentialStore
 import com.glassplayer.tv.hub.data.HubCredentials
 import com.glassplayer.tv.hub.data.LanConfigServer
+import com.glassplayer.tv.hub.data.LanConnectPages
 import com.glassplayer.tv.hub.data.SourceConfig
 import com.glassplayer.tv.hub.data.SourceTemplate
 import java.util.concurrent.CountDownLatch
@@ -118,8 +119,9 @@ class BuildSourcesSingleUseTest {
         b.join(8_000)
         assertEquals(200, won.get().first)
         assertEquals(403, lost.get().first)
-        // This message, not the pre-lock "Unauthorized": the late request was refused inside the lock.
-        assertTrue(lost.get().second.contains(LanConfigServer.SPENT_LINK_MESSAGE))
+        // Calm spent-link page, not the pre-lock "Unauthorized": the late request was refused inside the lock.
+        assertTrue(lost.get().second.contains(LanConnectPages.SPENT_HEADING))
+        assertTrue(lost.get().second.contains(LanConnectPages.SPENT_BODY))
     }
 
     @Test

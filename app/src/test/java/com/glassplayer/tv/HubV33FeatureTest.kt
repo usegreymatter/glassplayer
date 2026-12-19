@@ -508,7 +508,7 @@ class HubV33FeatureTest {
             val html = conn.inputStream.bufferedReader(StandardCharsets.UTF_8).readText()
             assertTrue("Expected pre-filled title_hint", html.contains("""value="Dune (2024)""""))
             assertTrue("Expected quick search query", html.contains("""value="Dune 2024 2160p""""))
-            assertTrue("Expected Copy Search Query button", html.contains("Copy Search Query"))
+            assertTrue("Expected Copy button", html.contains(">Copy</button>"))
 
             // Malformed percent-encoding should never crash the server
             val badConn = URL("http://127.0.0.1:${server.boundPort}/order?title=100%ZZ&year=2024")

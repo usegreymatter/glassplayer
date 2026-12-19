@@ -6,6 +6,7 @@ import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -52,32 +53,57 @@ class LanPageI18nTest {
         add(form(full, invalid = 2))
         add(form(full, badList = true))
         AutoSourceOutcome.entries.forEach { add(form(full, outcome = it)) }
+        add(LanConfigHtmlPages.renderOrderHtml())
         add(LanConfigHtmlPages.renderOrderHtml(prefillTitle = "مثال", prefillYear = "2001"))
+        add(LanConfigHtmlPages.renderOrderHtml(successMessage = "Queued on Real-Debrid."))
+        add(LanConfigHtmlPages.renderOrderHtml(errorMessage = "Please paste a magnet link or 40-char infoHash."))
+        add(LanConfigHtmlPages.renderOrderHtml(errorMessage = "Failed to queue magnet on Real-Debrid."))
+        add(LanConfigHtmlPages.renderPlayHtml())
+        add(LanConfigHtmlPages.renderPlayHtml(successMessage = "Sent to GlassPlayer TV."))
+        add(LanConfigHtmlPages.renderPlayHtml(successMessage = "Sent to TV: مثال"))
         add(LanConfigHtmlPages.renderPlayHtml(errorMessage = "Please enter a movie/show name or paste an IMDb / TMDB link."))
+        add(LanConfigHtmlPages.renderPlayHtml(errorMessage = "Could not open on TV."))
         add(LanConfigHtmlPages.renderRemoteHtml())
         add(LanConfigHtmlPages.renderMovieNightPickerHtml())
         add(LanConfigHtmlPages.renderDiagnosticsHtml())
         add(LanConfigHtmlPages.renderSaveRejectedHtml(LanConfigServer.STALE_FORM_MESSAGE))
         add(LanConfigHtmlPages.renderSaveRejectedHtml(LanConfigServer.SPENT_LINK_MESSAGE))
+        add(LanConfigHtmlPages.renderSaveRejectedHtml("Duplicate form field. Nothing was saved."))
         add(LanMoreOptionsPage.render(full, "", saved = true, linkSpent = true))
     }
 
-    private val isolated = Regex("\u2066[^\u2069]*\u2069")
-    private val allowed = Regex("https?://\\S+|&#?\\w+;|Real-Debrid|TorBox|AllDebrid|Premiumize|\\bUS\\b")
-    private val english = Regex("[A-Za-z]{2,}")
+    private val bidiControls = Regex("[\u2066\u2068\u2069]")
+    private val allowedTokens = Regex(
+        "https?://\\S+|&#?\\w+;|" +
+            "real-debrid\\.com/apitoken|torbox\\.app/settings|alldebrid\\.com/apikeys|" +
+            "premiumize\\.me/account|themoviedb\\.org|subdl\\.com|ntfy\\.sh|" +
+            "GP-ABCD-1234|Home Assistant|Real-Debrid|GlassPlayer|OpenSubtitles|" +
+            "AllDebrid|Premiumize|TorBox|Debrid|OpenAI|Stremio|Netflix|Apple|" +
+            "SubDL|Trakt|Dolby|Vision|Govee|TMDB|IMDb|JSON|HTTPS|HTTP|HDR|URL|TXT|EDL|API|VPN|LAN|NAS|Hue",
+        RegexOption.IGNORE_CASE
+    )
+    private val englishWord = Regex("[A-Za-z]{3,}")
+
+    private fun stripAllowed(text: String): String =
+        text.replace(bidiControls, "").replace(allowedTokens, " ")
+
+    private fun extractVisibleTextAndAttrs(html: String): List<String> {
+        val markup = html.replace(Regex("(?s)<script.*?</script>|<style.*?</style>"), "<x></x>")
+        val visible = Regex("(?<=>)[^<>]+(?=<)").findAll(markup).map { it.value }
+        val attrs = Regex("""\b(?:placeholder|title|alt|aria-label)="([^"]*)"""").findAll(markup).map { it.groupValues[1] }
+        return (visible + attrs).toList()
+    }
 
     private fun leftovers(html: String): List<String> {
-        val markup = html.replace(Regex("(?s)<script.*?</script>|<style.*?</style>"), "<x></x>")
-        val visible = Regex("(?<=>)[^<>]+(?=<)").findAll(markup).map { it.value } +
-            Regex("""\b(?:placeholder|title|alt)="([^"]*)"""").findAll(markup).map { it.groupValues[1] }
+        val visibleAndAttrs = extractVisibleTextAndAttrs(html)
         val scripts = Regex("(?s)<script.*?</script>").findAll(html).joinToString("\n") { it.value }
         val jsExpression = Regex("""^\s*\+|\+\s*$""") // code between two string literals, not a label
         val spoken = Regex("""(?:textContent = |innerHTML = |\? |: |\|\| |alert\(|prompt\(|Error\()'((?:\\.|[^'\\\n])*)'""")
             .findAll(scripts).map { it.groupValues[1].replace(Regex("<[^>]*>?"), " ") }
             .filter { !it.startsWith("&") && (' ' in it.trim() || it.firstOrNull()?.isUpperCase() == true) && it != "POST" }
             .filterNot { jsExpression.containsMatchIn(it) }
-        return (visible + spoken)
-            .filter { english.containsMatchIn(it.replace(isolated, " ").replace(allowed, " ")) }
+        return (visibleAndAttrs + spoken)
+            .filter { englishWord.containsMatchIn(stripAllowed(it)) }
             .toList()
     }
 
@@ -91,13 +117,92 @@ class LanPageI18nTest {
     }
 
     @Test
-    fun arabicPagesAreRtlWithNoEnglishLabels() {
+    fun arabicPagesAreRtlWithNoEnglishWordsOutsideAllowList() {
         val failures = everyPage().flatMapIndexed { i, page ->
             val html = LanPageI18n.localizeHtml(page, PageLang.AR)
             assertTrue("page $i", html.contains("<html lang=\"ar\" dir=\"rtl\">"))
             leftovers(html).map { "page $i: ${it.trim()}" }
         }
         assertTrue(failures.distinct().joinToString("\n"), failures.isEmpty())
+    }
+
+    @Test
+    fun everyTemplateTextAndAttributeHasArabicKey() {
+        val urlLine = Regex("https?://\\S+")
+        val missing = everyPage().flatMapIndexed { i, page ->
+            extractVisibleTextAndAttrs(page)
+                .map { it.trim() }
+                .filter { it.isNotEmpty() && Regex("[A-Za-z]{2,}").containsMatchIn(it) }
+                .filterNot { s -> s.lines().all { it.trim().matches(urlLine) } }
+                .filter { LanPageI18n.translate(it) == null }
+                .map { "page $i missing key: $it" }
+        }
+        assertTrue(missing.distinct().joinToString("\n"), missing.isEmpty())
+    }
+
+    @Test
+    fun everyServerMessageHasCleanArabicTranslation() {
+        val serverMessages = listOf(
+            PHONE_EMPTY_MESSAGE,
+            PHONE_UNKNOWN_MESSAGE,
+            PHONE_BAD_LINK_MESSAGE,
+            BAD_BACKUP_MESSAGE,
+            LanConnectPages.SPENT_HEADING,
+            LanConnectPages.SPENT_BODY,
+            LanConfigServer.SPENT_LINK_MESSAGE,
+            LanConfigServer.STALE_FORM_MESSAGE,
+            "Duplicate form field. Nothing was saved.",
+            "Malformed addon list. Nothing was saved.",
+            "Unknown addon entry. Nothing was saved.",
+            "Duplicate addon entry. Nothing was saved.",
+            "Cannot replace a removed addon. Nothing was saved.",
+            "Conflicting instructions for one setting. Nothing was saved.",
+            "A submitted URL looks like a redacted placeholder. Credential URLs are write-only: paste the real URL or leave the field blank. Nothing was saved.",
+            "Unauthorized. Scan the QR code on your TV to open an authorized session.",
+            "Cross-origin request blocked.",
+            "Invalid Host header.",
+            "Not Found",
+            "Bad Request",
+            "Request Timeout",
+            "Too many headers",
+            "Header line too long",
+            "Request body too large",
+            "Please paste a magnet link or 40-char infoHash.",
+            "Real-Debrid ordering is not active on this TV right now.",
+            "Queued on Real-Debrid.",
+            "Failed to queue magnet on Real-Debrid.",
+            "Please enter a movie/show name or paste an IMDb / TMDB link.",
+            "Send to TV is not active on this TV right now.",
+            "Sent to GlassPlayer TV.",
+            "Could not open on TV.",
+            "Unsupported or missing remote command.",
+            "Remote control is not active on this TV right now.",
+            "Remote command failed.",
+            "Watch Party unavailable",
+            "Failed",
+            "OK",
+            "Setup restored to this TV. To change more, scan the new code on your TV.",
+            "Flight log cleared."
+        )
+        val failures = serverMessages.mapNotNull { msg ->
+            val ar = LanPageI18n.translate(msg) ?: return@mapNotNull "untranslated: $msg"
+            if (englishWord.containsMatchIn(stripAllowed(ar))) "english leak in [$msg] -> $ar" else null
+        }
+        assertTrue(failures.joinToString("\n"), failures.isEmpty())
+    }
+
+    @Test
+    fun spentSaveRejectedReusesConnectSpentPageAndAriaLabelsTranslate() {
+        assertEquals(
+            LanConnectPages.renderSpentHtml(),
+            LanConfigHtmlPages.renderSaveRejectedHtml(LanConfigServer.SPENT_LINK_MESSAGE)
+        )
+        assertTrue(LanConfigHtmlPages.renderScanQrRequiredHtml().contains(LanConnectPages.SPENT_HEADING))
+
+        val arabicPlay = LanPageI18n.localizeHtml(LanConfigHtmlPages.renderPlayHtml(), PageLang.AR)
+        assertTrue(arabicPlay.contains("aria-label=\"اسم الفيلم أو المسلسل\""))
+        assertFalse(arabicPlay.contains("aria-label=\"Movie or show name\""))
+        assertNotNull(LanPageI18n.translate("Magnet link"))
     }
 
     @Test

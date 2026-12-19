@@ -480,9 +480,9 @@ class HubV35SuperpowersTest {
             assertEquals(200, remoteResp.first)
             assertTrue(remoteResp.second.contains("/api/now-playing"))
             assertTrue(remoteResp.second.contains("/api/remote-cmd"))
-            assertTrue(remoteResp.second.contains("What Did They Say?"))
-            assertTrue(remoteResp.second.contains("Night Mode"))
-            assertTrue(remoteResp.second.contains("X-Ray Cast"))
+            assertTrue(remoteResp.second.contains("What did they say?"))
+            assertTrue(remoteResp.second.contains("Night mode"))
+            assertTrue(remoteResp.second.contains("<summary>Cast</summary>"))
 
             // 2. GET /api/now-playing
             val npResp = httpGet("$base/api/now-playing")

@@ -301,7 +301,7 @@ class HubV31BackendTest {
             val getOrderConn = (URL("$base/order").openConnection() as HttpURLConnection)
             assertEquals(200, getOrderConn.responseCode)
             val orderHtml = getOrderConn.inputStream.bufferedReader().readText()
-            assertTrue(orderHtml.contains("Order Now to Real-Debrid"))
+            assertTrue(orderHtml.contains("Add to Real-Debrid"))
             getOrderConn.disconnect()
 
             // 2. POST /order invokes callback

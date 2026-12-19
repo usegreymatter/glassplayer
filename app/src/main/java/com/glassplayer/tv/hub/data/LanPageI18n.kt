@@ -68,7 +68,7 @@ internal object LanPageI18n {
 
     private val RAW_BLOCK = Regex("(?s)<script.*?</script>|<style.*?</style>")
     private val TEXT_NODE = Regex("(?<=>)[^<>]+(?=<)")
-    private val TEXT_ATTRIBUTE = Regex("""\b(placeholder|title|alt)="([^"]*)"""")
+    private val TEXT_ATTRIBUTE = Regex("""\b(placeholder|title|alt|aria-label)="([^"]*)"""")
     /** A leading sign, or the dot of a file extension (one not ending a word, as ".txt"), stays with its run. */
     private val LATIN_RUN =
         Regex("""(?:[+\-−]|(?<![\p{L}\p{M}\p{N}.])\.)?[A-Za-z0-9](?:[A-Za-z0-9 +./:?=_-]*(?:[A-Za-z0-9+/=]|\.\.\.))?""")

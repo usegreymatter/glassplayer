@@ -6,6 +6,9 @@ package com.glassplayer.tv.hub.data
  */
 internal object LanConnectPages {
 
+    const val SPENT_HEADING = "Scan the code on your TV again"
+    const val SPENT_BODY = "This link has already been used or has expired."
+
     /** Logical properties so RTL mirrors; long tokens wrap and nothing has a fixed width (320px phones). */
     const val PAGE_CSS = """
         :root { color-scheme: dark; }
@@ -34,7 +37,27 @@ internal object LanConnectPages {
         summary { min-height: 44px; padding-block: 12px; cursor: pointer; font-size: 14px; color: #c7d0dd; }
     """
 
-    private fun page(title: String, body: String): String = """
+    /** Shared navigation, status banners, labels and links for companion pages. */
+    const val NAV_BANNER_CSS = """
+        .nav { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 18px; }
+        .nav a {
+          flex: 1 1 auto; text-align: center; padding: 9px 10px; border-radius: 10px;
+          text-decoration: none; font-size: 13px; font-weight: 600;
+          color: #c7d0dd; background: rgba(255,255,255,0.05); border: 1px solid rgba(255,255,255,0.10);
+        }
+        .nav a.active { background: rgba(59,130,246,0.22); border-color: rgba(59,130,246,0.55); color: #fff; }
+        .banner {
+          background: rgba(52,199,89,0.18); border: 1px solid rgba(52,199,89,0.45);
+          color: #b7f5c6; padding: 12px 14px; border-radius: 12px; margin-bottom: 16px; font-size: 14px;
+        }
+        .banner.err { background: rgba(239,68,68,0.18); border-color: rgba(239,68,68,0.45); color: #fecaca; }
+        label { display: block; font-size: 13px; color: #c7d0dd; margin: 14px 0 6px; }
+        .hint { font-size: 13px; color: #8b95a5; margin: 14px 0 0; line-height: 1.5; }
+        .more { margin: 18px 0 0; text-align: center; font-size: 13px; }
+        .more a { display: inline-flex; min-height: 44px; min-width: 44px; align-items: center; color: #7dd3fc; }
+    """
+
+    fun shell(title: String, body: String, extraCss: String = "", tail: String = ""): String = """
         <!doctype html>
         <html lang="en">
         <head>
@@ -43,6 +66,22 @@ internal object LanConnectPages {
           <title>$title</title>
           <style>
             $PAGE_CSS
+            $extraCss
+          </style>
+        </head>
+        <body>
+          <main class="card">
+            $body
+          </main>
+          $tail
+          ${LanConfigHtmlPages.TOKEN_STRIP_SCRIPT}
+        </body>
+        </html>
+    """.trimIndent()
+
+    private fun page(title: String, body: String): String = shell(
+        title = title,
+        extraCss = """
             details { margin-top: 14px; }
             ol { margin: 0; padding-inline-start: 22px; font-size: 14px; color: #c7d0dd; line-height: 1.6; }
             li { margin-bottom: 8px; }
@@ -52,16 +91,9 @@ internal object LanConnectPages {
             }
             .more { margin: 18px 0 0; text-align: center; font-size: 13px; }
             .more a { display: inline-flex; min-height: 44px; min-width: 44px; align-items: center; color: #8b95a5; }
-          </style>
-        </head>
-        <body>
-          <main class="card">
-            $body
-          </main>
-          ${LanConfigHtmlPages.TOKEN_STRIP_SCRIPT}
-        </body>
-        </html>
-    """.trimIndent()
+        """,
+        body = body
+    )
 
     fun renderConnectHtml(error: String? = null): String {
         val errorHtml = error?.let { """<p class="error" role="alert">${LanConfigHtmlPages.escapeHtml(it)}</p>""" }.orEmpty()
@@ -102,8 +134,8 @@ internal object LanConnectPages {
     fun renderSpentHtml(): String = page(
         "Connect your TV",
         """
-        <h1>Scan the code on your TV again</h1>
-        <p class="sub">This link has already been used or has expired.</p>
+        <h1>$SPENT_HEADING</h1>
+        <p class="sub">$SPENT_BODY</p>
         """
     )
 }
