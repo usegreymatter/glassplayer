@@ -20,6 +20,5 @@
     <string name="phone_party_left">غادرت المشاهدة الجماعية</string>
     <string name="phone_party_bad_code">أدخل رمز غرفة صالحًا من 8 أحرف (مثل \u2066GP-ABCD-1234\u2069)</string>
     <string name="phone_party_unsupported">إجراء غير مدعوم للمشاهدة الجماعية</string>
-    <string name="phone_playing">قيد التشغيل</string>
     <string name="phone_external_stream">بث خارجي</string>
 </resources>

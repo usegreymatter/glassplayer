@@ -324,7 +324,7 @@ internal fun HubSettingsScreen(
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .onPreviewKeyEvent { if (it.type == KeyEventType.KeyDown) landing.onUserKey(); false }
+            .onPreviewKeyEvent { if (it.type == KeyEventType.KeyDown) landing.onUserKey(it.nativeKeyEvent.repeatCount); false }
             .background(canvasColor)
             .drawBehind {
                 val radius = maxOf(size.width, size.height) * 0.72f

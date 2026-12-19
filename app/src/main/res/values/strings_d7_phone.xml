@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <!-- Replies shown on the phone page after a command; built in the TV app's UI language. An Arabic phone
-         also gets the English ones translated, so every reply here needs wording in LanPageArabic.kt. -->
+    <!-- Replies shown on the phone page after a command; always read in English (phoneReplyContext). The server
+         translates them for an Arabic phone, so every reply here needs wording in LanPageArabic.kt. -->
     <string name="phone_enter_query">Enter a movie/show title, IMDb ID, or TMDB link.</string>
     <string name="phone_no_match">No match found for \"%1$s\".</string>
     <string name="phone_sent_to_tv">Sent to TV: %1$s</string>
@@ -22,6 +22,5 @@
     <string name="phone_party_left">Left Watch Party</string>
     <string name="phone_party_bad_code">Enter a valid 8-char room code (e.g. GP-ABCD-1234)</string>
     <string name="phone_party_unsupported">Unsupported Watch Party action</string>
-    <string name="phone_playing">Playing</string>
     <string name="phone_external_stream">External Stream</string>
 </resources>

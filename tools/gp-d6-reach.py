@@ -251,7 +251,7 @@ def rtl_flip(width):
 
 APP_PROCESS = re.compile(rf"Process: {re.escape(PKG)}(?![\w.])")
 APP_NAMED = re.compile(rf"{re.escape(PKG)}(?!\w)")  # the package or a class in it, not a longer package name
-CRASH_LOOKAHEAD = 12  # lines after FATAL EXCEPTION in which its Process: line must appear
+CRASH_LOOKAHEAD = 12  # the crashing process's own lines after FATAL EXCEPTION in which Process: must appear
 APP_PID = re.compile(
     rf"Start proc (\d+):{re.escape(PKG)}(?![\w.])|Process: {re.escape(PKG)}(?::\w+)?, PID: (\d+)"
 )
@@ -266,11 +266,13 @@ def count_app_crashes(text):
         if "FATAL EXCEPTION" not in line:
             continue
         pid = LOG_PID.match(line)
-        for after in lines[index + 1:index + 1 + CRASH_LOOKAHEAD]:
+        own = 0
+        for after in lines[index + 1:]:
             other = LOG_PID.match(after)
-            if pid and other and other[1] != pid[1]:
-                continue  # another process logging in between
-            if "FATAL EXCEPTION" in after:
+            if pid and (not other or other[1] != pid[1]):
+                continue  # another process logging in between does not use up the bound
+            own += 1
+            if own > CRASH_LOOKAHEAD or "FATAL EXCEPTION" in after:
                 break
             if "Process: " in after:
                 count += bool(APP_PROCESS.search(after))
@@ -322,7 +324,7 @@ def crash_selftest():
     other = head.format(444) + "java.lang.VerifyError: Verifier rejected class com.example.other.Thing"
     lookalike = head.format(555) + "java.lang.VerifyError: Verifier rejected class com.glassplayer.tvother.Thing"
     fatal, rest = app.split("\n", 1)
-    interleaved = "\n".join((fatal, other, uiautomator, lookalike, rest))
+    interleaved = "\n".join((fatal, *[other] * CRASH_LOOKAHEAD, uiautomator, lookalike, rest))
     started = "12-19 09:59:00.000  500  500 I ActivityManager: Start proc 222:com.glassplayer.tv/u0a99 for activity"
     bad = []
     if count_app_crashes(uiautomator) != 0:

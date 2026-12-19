@@ -28,6 +28,9 @@ internal object LanRequestHardening {
 
     fun truncatedHeaders() = Refusal(400, "Bad Request", "Bad Request")
 
+    /** Two `Content-Length` lines: which one ends the body is unknown, so neither is trusted. */
+    fun repeatedContentLength() = Refusal(400, "Bad Request", "Bad Request")
+
     /**
      * The number of body bytes to read for a `Content-Length` value; an absent header means none.
      * Throws a 400 [Refusal] for a value that is not plain digits (the body's end is then unknown), and a

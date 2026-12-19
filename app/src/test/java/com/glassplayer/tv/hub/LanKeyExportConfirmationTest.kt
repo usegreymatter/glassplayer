@@ -229,6 +229,27 @@ class LanKeyExportConfirmationTest {
         }
     }
 
+    /** A blank code used to count as "no code" and raise a fresh approval banner on the TV. */
+    @Test
+    fun blankConfirmCode_isRefused_andRaisesNoBanner() {
+        val server = newServer()
+        val http = OkHttpClient()
+        try {
+            server.start()
+            for (blank in listOf("", "   ")) {
+                val (status, body) = requestKeys(http, server, blank)
+                assertEquals(200, status)
+                assertNoSecrets(body)
+                assertEquals("invalid_confirmation", JSONObject(body).getString("keyExport"))
+            }
+            assertTrue(server.keyExportConfirmation.currentState() is LanKeyExportConfirmation.State.Idle)
+            // The setup page must therefore send no header at all when it has no code yet.
+            assertFalse(com.glassplayer.tv.hub.data.LanBackupPanels.SCRIPT.contains("code || ''"))
+        } finally {
+            server.stop()
+        }
+    }
+
     @Test
     fun crossOriginKeyRequest_isRefused_andRaisesNoBanner() {
         val server = newServer()

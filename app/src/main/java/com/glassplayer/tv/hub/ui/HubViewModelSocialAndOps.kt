@@ -714,7 +714,7 @@ internal fun HubViewModel.deleteRdTorrentImpl(torrent: RdTorrent) {
 internal suspend fun HubViewModel.handleRemotePlayFromPhone(rawQuery: String): Result<String> {
     val query = rawQuery.trim()
     if (query.isBlank()) {
-        return Result.failure(IllegalArgumentException(str(R.string.phone_enter_query)))
+        return Result.failure(IllegalArgumentException(phoneStr(R.string.phone_enter_query)))
     }
     val creds = withContext(Dispatchers.IO) { keyStore.getCredentials() }
     val region = creds.watchRegion
@@ -748,7 +748,7 @@ internal suspend fun HubViewModel.handleRemotePlayFromPhone(rawQuery: String): R
     }
 
     if (matchedMeta == null) {
-        return Result.failure(IllegalStateException(str(R.string.phone_no_match, query)))
+        return Result.failure(IllegalStateException(phoneStr(R.string.phone_no_match, query)))
     }
 
     withContext(Dispatchers.Main.immediate) {
@@ -764,7 +764,7 @@ internal suspend fun HubViewModel.handleRemotePlayFromPhone(rawQuery: String): R
             navigateTo(HubRoute.Detail(matchedMeta))
         }
     }
-    return Result.success(str(R.string.phone_sent_to_tv, matchedMeta.title))
+    return Result.success(phoneStr(R.string.phone_sent_to_tv, matchedMeta.title))
 }
 
 internal fun HubViewModel.startLanConfigServerImpl() {
@@ -780,7 +780,7 @@ internal fun HubViewModel.startLanConfigServerImpl() {
             keyStore = keyStore,
             onOrderMagnet = { magnet, titleHint ->
                 if (!keyStore.getCredentials().hasAnyDebridAuth) {
-                    Result.failure(IllegalStateException(str(R.string.phone_connect_debrid)))
+                    Result.failure(IllegalStateException(phoneStr(R.string.phone_connect_debrid)))
                 } else {
                     val ordered = activeDebridProvider.orderMagnet(magnet)
                     ordered.map { torrent ->
@@ -795,8 +795,8 @@ internal fun HubViewModel.startLanConfigServerImpl() {
                             }
                             refreshCloudTorrents(silent = true)
                         }
-                        str(R.string.phone_ordered, label, torrent.status)
-                    }.recoverCatching { throw IllegalStateException(errorText(it, R.string.phone_order_failed)) }
+                        phoneStr(R.string.phone_ordered, label, torrent.status)
+                    }.recoverCatching { throw IllegalStateException(phoneReplyContext(appContext).errorText(it, R.string.phone_order_failed)) }
                 }
             },
             onConfigSaved = { onPhoneSetupSaved(it) },
@@ -844,53 +844,53 @@ internal fun HubViewModel.startLanConfigServerImpl() {
                     "play_pause" -> {
                         val bridge = livePlayerBridge
                         if (bridge == null) {
-                            Result.failure(IllegalStateException(str(R.string.phone_nothing_playing)))
+                            Result.failure(IllegalStateException(phoneStr(R.string.phone_nothing_playing)))
                         } else {
                             withContext(Dispatchers.Main.immediate) { bridge.togglePause() }
-                            Result.success(str(R.string.phone_toggled_playback))
+                            Result.success(phoneStr(R.string.phone_toggled_playback))
                         }
                     }
                     "seek_rel" -> {
                         val bridge = livePlayerBridge
                         val deltaSec = value?.toLongOrNull() ?: 0L
                         if (bridge == null) {
-                            Result.failure(IllegalStateException(str(R.string.phone_nothing_playing)))
+                            Result.failure(IllegalStateException(phoneStr(R.string.phone_nothing_playing)))
                         } else {
                             withContext(Dispatchers.Main.immediate) { bridge.seekRelativeMs(deltaSec * 1000L) }
                             val sign = if (deltaSec >= 0) "+" else ""
-                            Result.success(str(R.string.phone_seeked, "${sign}${deltaSec}s"))
+                            Result.success(phoneStr(R.string.phone_seeked, "${sign}${deltaSec}s"))
                         }
                     }
                     "what_said" -> {
                         val bridge = livePlayerBridge
                         if (bridge == null) {
-                            Result.failure(IllegalStateException(str(R.string.phone_nothing_playing)))
+                            Result.failure(IllegalStateException(phoneStr(R.string.phone_nothing_playing)))
                         } else {
                             withContext(Dispatchers.Main.immediate) { bridge.triggerWhatDidTheySay() }
-                            Result.success(str(R.string.phone_rewound_temp_subs))
+                            Result.success(phoneStr(R.string.phone_rewound_temp_subs))
                         }
                     }
                     "night_mode" -> {
                         val bridge = livePlayerBridge
                         if (bridge == null) {
-                            Result.failure(IllegalStateException(str(R.string.phone_nothing_playing)))
+                            Result.failure(IllegalStateException(phoneStr(R.string.phone_nothing_playing)))
                         } else {
                             withContext(Dispatchers.Main.immediate) { bridge.toggleNightMode() }
-                            Result.success(str(R.string.phone_toggled_night))
+                            Result.success(phoneStr(R.string.phone_toggled_night))
                         }
                     }
                     "ask_ai" -> {
                         val q = value?.trim().orEmpty()
                         if (q.isBlank()) {
-                            Result.failure(IllegalArgumentException(str(R.string.phone_enter_question)))
+                            Result.failure(IllegalArgumentException(phoneStr(R.string.phone_enter_question)))
                         } else {
                             withContext(Dispatchers.Main.immediate) {
                                 handleFallbackSpeechTranscript(q)
                             }
-                            Result.success(str(R.string.phone_sent_to_ai, q))
+                            Result.success(phoneStr(R.string.phone_sent_to_ai, q))
                         }
                     }
-                    else -> Result.failure(IllegalArgumentException(str(R.string.phone_unknown_command, cmd)))
+                    else -> Result.failure(IllegalArgumentException(phoneStr(R.string.phone_unknown_command, cmd)))
                 }
             },
             pickCatalogProvider = {
@@ -916,22 +916,22 @@ internal fun HubViewModel.startLanConfigServerImpl() {
                 when (action) {
                     "host" -> {
                         val hosted = hostWatchParty(null)
-                        Result.success(str(R.string.phone_party_hosted, hosted))
+                        Result.success(phoneStr(R.string.phone_party_hosted, hosted))
                     }
                     "join" -> {
                         val clean = WatchPartyClient.normalizeRoomCode(code)
                         if (clean.isEmpty()) {
-                            Result.failure(IllegalArgumentException(str(R.string.phone_party_bad_code)))
+                            Result.failure(IllegalArgumentException(phoneStr(R.string.phone_party_bad_code)))
                         } else {
                             val joined = hostWatchParty(clean)
-                            Result.success(str(R.string.phone_party_joined, joined))
+                            Result.success(phoneStr(R.string.phone_party_joined, joined))
                         }
                     }
                     "leave" -> {
                         leaveWatchParty()
-                        Result.success(str(R.string.phone_party_left))
+                        Result.success(phoneStr(R.string.phone_party_left))
                     }
-                    else -> Result.failure(IllegalArgumentException(str(R.string.phone_party_unsupported)))
+                    else -> Result.failure(IllegalArgumentException(phoneStr(R.string.phone_party_unsupported)))
                 }
             },
             requireSessionToken = true,

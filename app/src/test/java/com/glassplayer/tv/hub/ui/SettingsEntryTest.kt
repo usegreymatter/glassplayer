@@ -31,6 +31,18 @@ class SettingsEntryTest {
     }
 
     @Test
+    fun aHeldKeyRepeating_doesNotReleaseTheLanding() {
+        val landing = SettingsLanding(SettingsCategory.SETUP_QR)
+        for (repeat in 1..3) landing.onUserKey(repeat)
+        assertFalse(landing.accepts(SettingsCategory.PICTURE_SOUND))
+        landing.onUserKey(0)
+        assertTrue(landing.accepts(SettingsCategory.PICTURE_SOUND))
+        val screen = listOf("src/main/java", "app/src/main/java")
+            .map { java.io.File("$it/com/glassplayer/tv/hub/ui/HubSettingsScreen.kt") }.first { it.exists() }.readText()
+        assertTrue(screen.contains("landing.onUserKey(it.nativeKeyEvent.repeatCount)"))
+    }
+
+    @Test
     fun settingsScreen_asksTheLandingGuardBeforeSelectingOnFocus() {
         val screen = listOf("src/main/java", "app/src/main/java")
             .map { java.io.File("$it/com/glassplayer/tv/hub/ui/HubSettingsScreen.kt") }.first { it.exists() }.readText()

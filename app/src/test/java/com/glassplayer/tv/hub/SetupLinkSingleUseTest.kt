@@ -95,6 +95,20 @@ class SetupLinkSingleUseTest {
         assertEquals("FIRST", store.creds.rdAccessToken)
     }
 
+    /** The reply that used the link up renewed its dead cookie for another ten minutes. */
+    @Test
+    fun theReplyThatSpendsTheLinkDoesNotReissueItsCookie() = withServer { s ->
+        val scanned = s.sessionToken
+        val cookie = mapOf("Cookie" to "gp_session=$scanned")
+        val (rejected, kept) = call(s, "/save", cookie, "revision=99")
+        assertEquals(409, rejected)
+        assertEquals(null, kept)
+        assertTrue(call(s, "/more", cookie).second!!.startsWith("gp_session=$scanned;"))
+        val (code, reissued) = call(s, "/save", cookie, "revision=0&rd_api_key=FIRST")
+        assertEquals(200, code)
+        assertEquals(null, reissued)
+    }
+
     @Test
     fun aRejectedSaveDoesNotConsume() = withServer { s ->
         val scanned = s.sessionToken

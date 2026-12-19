@@ -457,8 +457,8 @@ class MainActivity : ComponentActivity() {
                                     nowPlayingProvider = {
                                         val b = extBridgeRef.get() ?: return@LanConfigServer null
                                         NowPlayingSnapshot(
-                                            title = b.getTitle().ifBlank { title.ifBlank { applicationContext.getString(R.string.phone_playing) } },
-                                            subtitle = applicationContext.getString(R.string.phone_external_stream),
+                                            title = b.getTitle().ifBlank { title }, // blank: the page words it itself
+                                            subtitle = com.glassplayer.tv.hub.ui.phoneReplyContext(applicationContext).getString(R.string.phone_external_stream),
                                             positionMs = b.getPositionMs().coerceAtLeast(0L),
                                             durationMs = b.getDurationMs().coerceAtLeast(0L),
                                             isPaused = b.isPaused(),
@@ -467,27 +467,27 @@ class MainActivity : ComponentActivity() {
                                     },
                                     onRemoteCommand = { cmd, value ->
                                         val b = extBridgeRef.get() ?: return@LanConfigServer Result.failure(
-                                            IllegalStateException(applicationContext.getString(R.string.phone_nothing_playing))
+                                            IllegalStateException(com.glassplayer.tv.hub.ui.phoneReplyContext(applicationContext).getString(R.string.phone_nothing_playing))
                                         )
                                         when (cmd.lowercase()) {
                                             "play_pause" -> {
                                                 withContext(Dispatchers.Main.immediate) { b.togglePause() }
-                                                Result.success(applicationContext.getString(R.string.phone_toggled_playback))
+                                                Result.success(com.glassplayer.tv.hub.ui.phoneReplyContext(applicationContext).getString(R.string.phone_toggled_playback))
                                             }
                                             "seek_rel" -> {
                                                 val deltaSec = value?.toLongOrNull() ?: 0L
                                                 withContext(Dispatchers.Main.immediate) { b.seekRelativeMs(deltaSec * 1000L) }
-                                                Result.success(applicationContext.getString(R.string.phone_seeked, "${if (deltaSec >= 0) "+" else ""}${deltaSec}s"))
+                                                Result.success(com.glassplayer.tv.hub.ui.phoneReplyContext(applicationContext).getString(R.string.phone_seeked, "${if (deltaSec >= 0) "+" else ""}${deltaSec}s"))
                                             }
                                             "what_said" -> {
                                                 withContext(Dispatchers.Main.immediate) { b.triggerWhatDidTheySay() }
-                                                Result.success(applicationContext.getString(R.string.phone_rewound_subs))
+                                                Result.success(com.glassplayer.tv.hub.ui.phoneReplyContext(applicationContext).getString(R.string.phone_rewound_subs))
                                             }
                                             "night_mode" -> {
                                                 withContext(Dispatchers.Main.immediate) { b.toggleNightMode() }
-                                                Result.success(applicationContext.getString(R.string.phone_toggled_night))
+                                                Result.success(com.glassplayer.tv.hub.ui.phoneReplyContext(applicationContext).getString(R.string.phone_toggled_night))
                                             }
-                                            else -> Result.failure(IllegalArgumentException(applicationContext.getString(R.string.phone_unknown_command, cmd)))
+                                            else -> Result.failure(IllegalArgumentException(com.glassplayer.tv.hub.ui.phoneReplyContext(applicationContext).getString(R.string.phone_unknown_command, cmd)))
                                         }
                                     }
                                 ).also { it.start() }

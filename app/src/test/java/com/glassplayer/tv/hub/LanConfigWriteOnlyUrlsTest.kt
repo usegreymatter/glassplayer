@@ -56,7 +56,11 @@ class LanConfigWriteOnlyUrlsTest {
     private val http = OkHttpClient()
 
     private fun server(store: Store, skip: () -> String = { "" }, onSkip: (String) -> Unit = {}): LanConfigServer =
-        LanConfigServer(keyStore = store, port = 0, familySkipListUrlProvider = skip, onSaveFamilySkipListUrl = onSkip)
+        LanConfigServer(
+            keyStore = store, port = 0, familySkipListUrlProvider = skip, onSaveFamilySkipListUrl = onSkip,
+            // Assertions read English; the default follows the process locale, which other tests change.
+            tvLanguageProvider = { "en-US" }
+        )
 
     private fun get(s: LanConfigServer, path: String): String =
         http.newCall(
@@ -141,8 +145,9 @@ class LanConfigWriteOnlyUrlsTest {
         // Rides along with a valid key write: proves nothing is written before validation completes.
         val (code, body) = post(s, "$form&rd_api_key=SHOULD_NOT_STORE")
         assertTrue("expected 4xx, got $code", code in 400..499)
-        if (expectedCode != null) assertEquals(expectedCode, code)
-        assertTrue(body.contains("Not saved"))
+        val reply = "form=$form code=$code body=${body.substringAfter("<body>").take(400)}"
+        if (expectedCode != null) assertEquals(reply, expectedCode, code)
+        assertTrue(reply, body.contains("Not saved"))
         assertEquals(before, store.creds)
         assertEquals(revBefore, store.rev)
         assertFalse(body.contains("SHOULD_NOT_STORE"))

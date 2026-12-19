@@ -232,7 +232,6 @@ class LanPageI18nTest {
         val xml = listOf("src/main/res", "app/src/main/res")
             .map { java.io.File("$it/values/strings_d7_phone.xml") }.first { it.exists() }.readText()
         val replies = Regex("""<string name="(\w+)">(.*?)</string>""").findAll(xml)
-            .filter { it.groupValues[1] != "phone_playing" } // stands in for a media title, never reworded
             .map { it.groupValues[2].replace("\\\"", "\"").replace("%1\$s", "+10s").replace("%2\$s", "queued") }
             .toList()
         assertTrue(replies.size > 20)
@@ -243,6 +242,24 @@ class LanPageI18nTest {
         val nowPlaying = """{"active":true,"title":"Example Film","subtitle":"External Stream"}"""
         val arabic = LanPageI18n.localizeBody("application/json", nowPlaying, PageLang.AR)
         assertTrue(arabic.contains("Example Film") && arabic.contains("بث خارجي"))
+    }
+
+    /** Text built in the TV's language passed straight through to an English phone on an Arabic TV. */
+    @Test
+    fun repliesToAPhoneAreBuiltInEnglishNotInTheTvsLanguage() {
+        val main = listOf("src/main", "app/src/main").map { java.io.File(it) }.first { it.isDirectory }
+        val tvWorded = Regex("""(\bstr\(|applicationContext\.getString\(|(?<![.\w])errorText\(it, )R\.string\.phone_""")
+        val leaks = listOf("MainActivity.kt", "hub/ui/HubViewModelSocialAndOps.kt").flatMap { path ->
+            java.io.File(main, "java/com/glassplayer/tv/$path").readLines().filter { tvWorded.containsMatchIn(it) }
+        }
+        assertEquals(emptyList<String>(), leaks)
+
+        val errors = java.io.File(main, "res/values").listFiles().orEmpty().flatMap { file ->
+            Regex("""<string name="error_(?:network|debrid|rd)\w*">(.*?)</string>""")
+                .findAll(file.readText()).map { it.groupValues[1].replace("%1\$d", "502") }.toList()
+        }
+        assertTrue(errors.size >= 11)
+        assertEquals(emptyList<String>(), errors.filter { LanPageI18n.translate(it) == null })
     }
 
     @Test

@@ -45,7 +45,7 @@ internal object LanBackupPanels {
             var wantKeys = document.getElementById('backup_include_keys').checked && !skipKeys;
             var st = document.getElementById('backup_status');
             var request = wantKeys
-              ? fetch('/api/export-setup/request', { method: 'POST', headers: { 'X-GlassPlayer-Export-Confirm': code || '' } })
+              ? fetch('/api/export-setup/request', { method: 'POST', headers: code ? { 'X-GlassPlayer-Export-Confirm': code } : {} })
               : fetch('/api/export-setup');
             request
               .then(function(r) { if (!r.ok) throw new Error('Scan the TV QR code first.'); return r.text(); })

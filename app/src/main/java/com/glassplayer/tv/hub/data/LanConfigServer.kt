@@ -188,7 +188,9 @@ class LanConfigServer(
 
     private fun handleClient(socket: Socket) {
         socket.use { client ->
-            requestLang.set(PageLang.EN)
+            // One language per reply, refusals included: the TV's until the phone's header is read.
+            val tvTag = runCatching { tvLanguageProvider() }.getOrDefault("")
+            requestLang.set(PageLang.select(null, tvTag))
             val deadlineNs = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(REQUEST_DEADLINE_MS)
             client.soTimeout = REQUEST_DEADLINE_MS.toInt()
             val output = try {
@@ -220,13 +222,12 @@ class LanConfigServer(
                     if (headerCount > MAX_HEADERS) throw LanRequestHardening.tooManyHeaders()
                     val colon = line.indexOf(':')
                     if (colon > 0) {
-                        headers[line.substring(0, colon).trim().lowercase()] =
-                            line.substring(colon + 1).trim()
+                        val name = line.substring(0, colon).trim().lowercase()
+                        if (name == "content-length" && name in headers) throw LanRequestHardening.repeatedContentLength()
+                        headers[name] = line.substring(colon + 1).trim()
+                        if (name == "accept-language") requestLang.set(PageLang.select(headers[name], tvTag))
                     }
                 }
-                requestLang.set(
-                    PageLang.select(headers["accept-language"], runCatching { tvLanguageProvider() }.getOrDefault(""))
-                )
                 // Refuse an oversized body for every route, before any of them can act on part of it.
                 LanRequestHardening.bodyLength(headers["content-length"], MAX_BODY_BYTES)
 
@@ -256,7 +257,8 @@ class LanConfigServer(
                 val hasValidSession = presented != null
                 // The cookie only ever repeats the token this request proved it holds. Reading the current
                 // one here could hand a freshly rotated token to a request racing a submit.
-                val sessionCookieHeader = (queryToken ?: cookieToken)?.takeIf { requireSessionToken }?.let {
+                // Asked when the reply is written: a submit that just spent the link must not renew its cookie.
+                fun sessionCookie() = (queryToken ?: cookieToken)?.takeIf { requireSessionToken && tokensMatch(it) }?.let {
                     "gp_session=$it; Path=/; Max-Age=${sessionTtlMs / 1000L}; HttpOnly; SameSite=Strict"
                 }
 
@@ -297,7 +299,7 @@ class LanConfigServer(
                     method == "GET" && (path == "/" || path == "/index.html") -> {
                         writeResponse(
                             output, 200, "OK", "text/html; charset=utf-8", LanConnectPages.renderConnectHtml(),
-                            setCookie = sessionCookieHeader
+                            setCookie = sessionCookie()
                         )
                     }
                     method == "POST" && path == "/connect" -> {
@@ -306,7 +308,7 @@ class LanConfigServer(
                         val reply = connectPhone(value, presented)
                         writeResponse(
                             output, reply.status, reply.statusText, "text/html; charset=utf-8", reply.html,
-                            setCookie = sessionCookieHeader
+                            setCookie = sessionCookie()
                         )
                     }
                     method == "GET" && path == "/more" -> {
@@ -314,7 +316,7 @@ class LanConfigServer(
                         val snap = synchronized(saveLock) { snapshotForForm() }
                         writeResponse(
                             output, 200, "OK", "text/html; charset=utf-8", formHtml(snap),
-                            setCookie = sessionCookieHeader
+                            setCookie = sessionCookie()
                         )
                     }
                     method == "POST" && path == "/save" -> {
@@ -355,7 +357,7 @@ class LanConfigServer(
                                 writeResponse(
                                     output, 200, "OK", "text/html; charset=utf-8",
                                     formHtml(saved, true, result.invalidAddonCount, result.invalidSkipListUrl, linkSpent = linkSpent),
-                                    setCookie = sessionCookieHeader
+                                    setCookie = sessionCookie()
                                 )
                             }
                         }
@@ -373,7 +375,7 @@ class LanConfigServer(
                         } else {
                             writeResponse(
                                 output, 200, "OK", "text/html; charset=utf-8", page,
-                                setCookie = sessionCookieHeader
+                                setCookie = sessionCookie()
                             )
                         }
                     }
@@ -387,7 +389,7 @@ class LanConfigServer(
                             "OK",
                             "text/html; charset=utf-8",
                             LanConfigHtmlPages.renderOrderHtml(prefillTitle = prefillTitle, prefillYear = prefillYear),
-                            setCookie = sessionCookieHeader
+                            setCookie = sessionCookie()
                         )
                     }
                     method == "POST" && path == "/order" -> {
@@ -429,7 +431,7 @@ class LanConfigServer(
                             "OK",
                             "text/html; charset=utf-8",
                             LanConfigHtmlPages.renderPlayHtml(prefillQuery = prefillQuery),
-                            setCookie = sessionCookieHeader
+                            setCookie = sessionCookie()
                         )
                     }
                     method == "POST" && path == "/play" -> {
@@ -467,7 +469,7 @@ class LanConfigServer(
                             "OK",
                             "text/html; charset=utf-8",
                             LanConfigHtmlPages.renderRemoteHtml(),
-                            setCookie = sessionCookieHeader
+                            setCookie = sessionCookie()
                         )
                     }
                     method == "GET" && path == "/pick" -> {
@@ -477,7 +479,7 @@ class LanConfigServer(
                             "OK",
                             "text/html; charset=utf-8",
                             LanConfigHtmlPages.renderMovieNightPickerHtml(),
-                            setCookie = sessionCookieHeader
+                            setCookie = sessionCookie()
                         )
                     }
                     method == "GET" && path == "/api/pick-catalog" -> {
@@ -622,7 +624,7 @@ class LanConfigServer(
                             "OK",
                             "text/html; charset=utf-8",
                             LanConfigHtmlPages.renderDiagnosticsHtml(),
-                            setCookie = sessionCookieHeader
+                            setCookie = sessionCookie()
                         )
                     }
                     method == "GET" && path == "/api/diagnostics" -> {
@@ -928,9 +930,11 @@ class LanConfigServer(
      * asks on the TV, with one it spends it. Returns (approved, status).
      */
     private fun evaluateKeyApproval(params: Map<String, String>, headers: Map<String, String>): Pair<Boolean, String?> {
-        val confirmCode = params["confirm"]?.trim() ?: headers[EXPORT_CONFIRM_HEADER]?.trim()
-        if (!confirmCode.isNullOrEmpty()) {
-            return if (keyExportConfirmation.consume(confirmCode)) true to null else false to "invalid_confirmation"
+        val confirmCode = (params["confirm"] ?: headers[EXPORT_CONFIRM_HEADER])?.trim()
+        if (confirmCode != null) {
+            // A blank code is a wrong code, not a request to raise the TV banner: only an absent one asks.
+            val ok = confirmCode.isNotEmpty() && keyExportConfirmation.consume(confirmCode)
+            return if (ok) true to null else false to "invalid_confirmation"
         }
         keyExportConfirmation.requestApproval()
         return false to "approval_required"
@@ -1051,7 +1055,8 @@ class LanConfigServer(
         headers: Map<String, String>,
         hasValidSessionCookie: Boolean = false
     ): Boolean {
-        val origin = headers["origin"]?.trim()?.takeIf { it.isNotEmpty() } ?: return true
+        // Only an absent header passes unchecked; a blank one is an origin that matches nothing.
+        val origin = headers["origin"]?.trim() ?: return true
         if (origin.equals("null", ignoreCase = true)) {
             return hasValidSessionCookie
         }

@@ -15,7 +15,11 @@ internal fun savedBannerHtml(
     showBuildButton: Boolean,
     linkSpent: Boolean = false
 ): String {
-    if (!saved) return ""
+    // Spending the link is a separate fact from "saved": /build-sources spends it without a save banner.
+    val spent = if (linkSpent) {
+        """<div class="banner warn">This link is now used. To change anything else, scan the new code on your TV.</div>"""
+    } else ""
+    if (!saved) return spent
     val banner = when {
         invalidSkipListUrl ->
             """<div class="banner err">Saved to GlassPlayer TV — Family Skip-List URL was rejected. Use a public https:// .edl or .json URL (or leave blank to clear).</div>"""
@@ -32,9 +36,7 @@ internal fun savedBannerHtml(
         else ->
             """<div class="banner">Saved to GlassPlayer TV. Ready to watch — you can return to your TV now.</div>"""
     }
-    if (!linkSpent) return banner
-    return "$banner\n" +
-        """<div class="banner warn">This link is now used. To change anything else, scan the new code on your TV.</div>"""
+    return if (linkSpent) "$banner\n$spent" else banner
 }
 
 /** Build-outcome banner + "film sources ready" chip + the one-tap build button, in page order. */

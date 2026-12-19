@@ -8,8 +8,9 @@ package com.glassplayer.tv.hub.ui
 internal class SettingsLanding(private val target: SettingsCategory) {
     private var userActed = target == SettingsCategory.PICTURE_SOUND
 
-    fun onUserKey() {
-        userActed = true
+    /** A repeat belongs to a key held since before Settings opened, so only a fresh press counts. */
+    fun onUserKey(repeatCount: Int = 0) {
+        if (repeatCount == 0) userActed = true
     }
 
     /** Whether [focused] may become the selected category. */

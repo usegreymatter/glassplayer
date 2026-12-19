@@ -79,7 +79,9 @@ class BuildSourcesSingleUseTest {
     @Test
     fun aBuildThatWritesSpendsTheLink() = withServer { s ->
         val scanned = s.sessionToken
-        assertEquals(200, post(s, "/build-sources", scanned).first)
+        val (code, page) = post(s, "/build-sources", scanned)
+        assertEquals(200, code)
+        assertTrue("the page does not say the link is used up", page.contains("This link is now used."))
         assertNotEquals(scanned, s.sessionToken)
         assertEquals(403, post(s, "/build-sources", scanned).first)
         assertEquals(403, post(s, "/save", scanned, "revision=${store.rev}&home_cache_url=http%3A%2F%2Flate.example%3A1").first)
@@ -89,7 +91,9 @@ class BuildSourcesSingleUseTest {
     @Test
     fun aBuildThatChangesNothingKeepsTheLink() = withServer(cfg = null) { s ->
         val scanned = s.sessionToken
-        assertEquals(200, post(s, "/build-sources", scanned).first)
+        val (code, page) = post(s, "/build-sources", scanned)
+        assertEquals(200, code)
+        assertTrue(!page.contains("This link is now used."))
         assertEquals(scanned, s.sessionToken)
     }
 

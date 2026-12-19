@@ -68,7 +68,7 @@ class LanRequestHardeningTest {
 
     @Test
     fun originMustBeExactlyThePlainHttpHost() = withServer { s ->
-        for (origin in listOf("https://127.0.0.1:${s.boundPort}", "127.0.0.1:${s.boundPort}", "http://127.0.0.1:${s.boundPort}/x")) {
+        for (origin in listOf("", "   ", "https://127.0.0.1:${s.boundPort}", "127.0.0.1:${s.boundPort}", "http://127.0.0.1:${s.boundPort}/x")) {
             val response = send(
                 s,
                 listOf("POST /save?token=${s.sessionToken} HTTP/1.1", host(s), "Origin: $origin", "Content-Length: 0")
@@ -95,6 +95,50 @@ class LanRequestHardeningTest {
                 listOf("POST /save?token=${s.sessionToken} HTTP/1.1", host(s), "Content-Length: $value")
             )
             assertEquals("Content-Length '$value'", 400, status(response))
+        }
+    }
+
+    /** The last line used to win, so two lengths silently picked where the body ends. */
+    @Test
+    fun aRepeatedContentLengthIsABadRequest() = withServer { s ->
+        for ((first, second) in listOf("5" to "0", "0" to "0", "abc" to "0", "" to "0", "99999999999999999999" to "0")) {
+            val response = send(
+                s,
+                listOf(
+                    "POST /save?token=${s.sessionToken} HTTP/1.1", host(s),
+                    "Content-Length: $first", "content-length: $second"
+                )
+            )
+            assertEquals("Content-Length '$first' then '$second'", 400, status(response))
+        }
+    }
+
+    @Test
+    fun aRefusalDuringTheHeadersUsesThePhonesLanguage() = withServer { s ->
+        val response = send(
+            s,
+            listOf("POST /save HTTP/1.1", host(s), "Accept-Language: ar", "Content-Length: 0", "Content-Length: 0")
+        )
+        assertTrue(response.substringAfter("\r\n\r\n"), response.endsWith("طلب غير صالح"))
+    }
+
+    @Test
+    fun everyHtmlResponseForbidsFraming_errorAndSpentPagesIncluded() = withServer { s ->
+        val token = s.sessionToken
+        fun request(line: String, body: String = "") =
+            send(s, listOf(line, host(s), "Content-Length: ${body.length}"), body)
+        val responses = listOf(
+            200 to request("GET /?token=$token HTTP/1.1"),
+            401 to request("GET /more HTTP/1.1"),
+            403 to request("POST /connect HTTP/1.1", "value=x"),
+            400 to request("POST /connect?token=$token HTTP/1.1", "value=x"),
+            409 to request("POST /save?token=$token HTTP/1.1", "revision=99")
+        )
+        for ((code, response) in responses) {
+            val head = response.substringBefore("\r\n\r\n")
+            assertEquals(code, status(response))
+            assertTrue("$code is not a page", head.contains("Content-Type: text/html"))
+            assertTrue("$code can be framed", head.contains("Content-Security-Policy: frame-ancestors 'none'"))
         }
     }
 

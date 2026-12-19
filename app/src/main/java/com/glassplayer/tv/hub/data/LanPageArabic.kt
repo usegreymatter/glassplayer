@@ -223,6 +223,19 @@ internal object LanPageArabic {
         "Rewound 10s with subtitles" to "رجوع 10 ثوانٍ مع الترجمة",
         "Toggled Night Mode" to "تم تبديل الوضع الليلي",
         "Enter a question or command" to "أدخل سؤالًا أو أمرًا",
+        // A failed order is worded from the error_* resources (English for a phone), so they are needed here too.
+        "No connection. Check your internet and try again." to "لا يوجد اتصال. تأكد من الإنترنت وحاول مرة أخرى.",
+        "Check your debrid API key in Settings." to "تأكد من مفتاح خدمة debrid في الإعدادات.",
+        "This debrid key is in use on another network. Stop that stream and try again." to
+            "مفتاح debrid مستخدم على شبكة أخرى. أوقف التشغيل هناك وحاول مرة أخرى.",
+        "Debrid rate limit reached. Please try again in a moment." to "وصلت إلى حد طلبات debrid. حاول بعد قليل.",
+        "The stream took too long. Retry or pick another source." to "تأخر تجهيز النسخة. أعد المحاولة أو اختر مصدراً آخر.",
+        "No playable stream found. Pick another source." to "لم نجد نسخة صالحة للتشغيل. اختر مصدراً آخر.",
+        "This Real-Debrid key is streaming from another network (mobile data, another home or a VPN). Stop that stream, or add a Backup Key in Settings. (error 9)" to
+            "مفتاح Real-Debrid يشغّل الآن من شبكة أخرى (بيانات الهاتف أو بيت آخر أو VPN). أوقف التشغيل هناك، أو أضف مفتاحاً احتياطياً في الإعدادات. (خطأ 9)",
+        "Real-Debrid is not connected or the key expired. Reconnect it in Settings." to
+            "خدمة Real-Debrid غير متصلة أو انتهى المفتاح. أعد ربطها من الإعدادات.",
+        "Too many active Real-Debrid downloads." to "عدد كبير من التنزيلات النشطة في Real-Debrid.",
         "Left Watch Party" to "غادرت المشاهدة الجماعية",
         "Enter a valid 8-char room code (e.g. GP-ABCD-1234)" to "أدخل رمز غرفة صالحًا من 8 أحرف (مثل GP-ABCD-1234)",
         "Unsupported Watch Party action" to "إجراء غير مدعوم للمشاهدة الجماعية",
@@ -251,6 +264,10 @@ internal object LanPageArabic {
         Regex("Sent to TV: (.+)") to { m -> "أُرسل إلى التلفزيون: \u2068${m.groupValues[1]}\u2069" },
         Regex("Ordered: (.+) \\((.+)\\)") to
             { m -> "تم الطلب: \u2068${m.groupValues[1]}\u2069 (\u2068${m.groupValues[2]}\u2069)" },
+        Regex("The debrid service is unavailable \\(HTTP (\\d+)\\)\\.") to
+            { m -> "خدمة \u2066debrid\u2069 غير متاحة (\u2066HTTP ${m.groupValues[1]}\u2069)." },
+        Regex("Debrid request failed \\(HTTP (\\d+)\\)\\.") to
+            { m -> "فشل طلب \u2066debrid\u2069 (\u2066HTTP ${m.groupValues[1]}\u2069)." },
         Regex("Seeked ([+-]?\\d+s)") to { m -> "تم الانتقال \u2066${m.groupValues[1]}\u2069" },
         Regex("Sent to GlassPlayer AI: \"(.+)\"") to
             { m -> "أُرسل إلى \u2066GlassPlayer AI\u2069: \"\u2068${m.groupValues[1]}\u2069\"" },
