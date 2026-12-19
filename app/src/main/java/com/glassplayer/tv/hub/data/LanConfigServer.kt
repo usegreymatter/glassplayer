@@ -56,7 +56,7 @@ class LanConfigServer(
     private val clock: () -> Long = MonotonicClock::nowMs,
     private val sessionTtlMs: Long = SESSION_TTL_MS
 ) {
-    /** Persisted in the secure store with a sliding idle TTL; rotates only on [resetSessionToken] or expiry. */
+    /** Persisted; rotates on [resetSessionToken], on expiry and after one successful setup submit. */
     private val session = SetupSession(keyStore, clock, sessionTtlMs)
     val sessionToken: String get() = session.token
 
@@ -97,7 +97,7 @@ class LanConfigServer(
     val isRunning: Boolean get() = running.get()
     val boundPort: Int get() = serverSocket?.localPort ?: port
 
-    /** Rotates the session token if the idle TTL has lapsed so a freshly shown QR is always valid. */
+    /** Rotates the session token if the TTL has lapsed so a freshly shown QR is always valid. */
     private fun ensureFreshSession() = session.rotateIfExpired()
 
     fun localUrl(): String {
@@ -245,17 +245,16 @@ class LanConfigServer(
                 // 2. Capture ?token=... on GET requests to issue an HttpOnly SameSite=Strict session cookie
                 val queryParamsForAuth = parseFormUrlEncoded(queryString)
                 val suppliedQueryToken = queryParamsForAuth["token"]?.trim()
-                val cookieHeader = headers["cookie"].orEmpty()
-                val hasValidCookie = tokensMatch(extractCookie(cookieHeader, "gp_session"))
-                val hasValidQueryToken = tokensMatch(suppliedQueryToken)
-                val hasValidHeaderToken = tokensMatch(headers["x-glassplayer-token"]?.trim())
-                val hasValidSession = hasValidCookie || hasValidHeaderToken || hasValidQueryToken
-                // Renew the browser cookie together with the server's sliding expiry so /save still
-                // works after the first Max-Age window of active use.
-                val setSessionCookie = requireSessionToken && (hasValidQueryToken || hasValidCookie)
-                val sessionCookieHeader = if (setSessionCookie) {
-                    "gp_session=$sessionToken; Path=/; Max-Age=${sessionTtlMs / 1000L}; HttpOnly; SameSite=Strict"
-                } else null
+                val cookieToken = extractCookie(headers["cookie"].orEmpty(), "gp_session")?.takeIf(::tokensMatch)
+                val queryToken = suppliedQueryToken?.takeIf(::tokensMatch)
+                val headerToken = headers["x-glassplayer-token"]?.trim()?.takeIf(::tokensMatch)
+                val presented = cookieToken ?: headerToken ?: queryToken
+                val hasValidSession = presented != null
+                // The cookie only ever repeats the token this request proved it holds. Reading the current
+                // one here could hand a freshly rotated token to a request racing a submit.
+                val sessionCookieHeader = (queryToken ?: cookieToken)?.takeIf { requireSessionToken }?.let {
+                    "gp_session=$it; Path=/; Max-Age=${sessionTtlMs / 1000L}; HttpOnly; SameSite=Strict"
+                }
 
                 // 3. Enforce session token on mutating POSTs and sensitive GET /api/* routes when requireSessionToken is enabled
                 if (requireSessionToken && (method == "POST" || (method == "GET" && path.startsWith("/api/"))) && !hasValidSession) {
@@ -301,12 +300,18 @@ class LanConfigServer(
                         // lock with GET snapshots and /api/import-setup; the post-save snapshot is taken inside it too.
                         var snap: FormSnapshot? = null
                         var rdKeySaved = false
+                        var linkSpent = false
                         val result = synchronized(saveLock) {
-                            when (val plan = planSave(pairs)) {
+                            // Single use: a second submit that was waiting on this lock finds the link spent.
+                            val plan = if (linkStillValid(presented)) planSave(pairs)
+                                else SavePlan.Rejected(403, "Forbidden", SPENT_LINK_MESSAGE)
+                            when (plan) {
                                 is SavePlan.Rejected -> plan
                                 is SavePlan.Accepted -> plan.also {
                                     rdKeySaved = applySave(it, parseFormUrlEncoded(body))
                                     snap = snapshotForForm()
+                                    // A submit with an ignored value keeps the link so it can be corrected.
+                                    if (it.invalidAddonCount == 0 && !it.invalidSkipListUrl) linkSpent = spendSetupLink()
                                 }
                             }
                         }
@@ -324,7 +329,7 @@ class LanConfigServer(
                                 onConfigSaved?.invoke(saved.creds)
                                 writeResponse(
                                     output, 200, "OK", "text/html; charset=utf-8",
-                                    formHtml(saved, true, result.invalidAddonCount, result.invalidSkipListUrl),
+                                    formHtml(saved, true, result.invalidAddonCount, result.invalidSkipListUrl, linkSpent = linkSpent),
                                     setCookie = sessionCookieHeader
                                 )
                             }
@@ -569,24 +574,13 @@ class LanConfigServer(
                         )
                     }
                     method == "GET" && path == "/api/sync" -> {
-                        // Same TV-approval policy as /api/export-setup: no approval, no credential-bearing URLs.
-                        val (syncApproved, _) = evaluateKeyApproval(queryParamsForAuth, headers)
-                        val creds = keyStore.getCredentials()
-                        val scraperArray = JSONArray()
-                        creds.scraperBaseUrls.forEach { u ->
-                            disclosableUrlOrNull(u, syncApproved)?.let { scraperArray.put(it) }
-                        }
-                        val syncJson = JSONObject().put("scraperUrls", scraperArray)
-                        disclosableUrlOrNull(creds.homeCacheServerUrl, syncApproved)?.let {
-                            syncJson.put("homeCacheUrl", it)
-                        }
-                        writeResponse(
-                            output,
-                            200,
-                            "OK",
-                            "application/json; charset=utf-8",
-                            syncJson.toString()
-                        )
+                        // GET is a pure read: it never asks the TV for approval and never spends a code.
+                        writeResponse(output, 200, "OK", "application/json; charset=utf-8", syncJson(false).toString())
+                    }
+                    method == "POST" && path == "/api/sync/request" -> {
+                        readBody(input, headers, deadlineNs)
+                        val (approved, _) = evaluateKeyApproval(queryParamsForAuth, headers)
+                        writeResponse(output, 200, "OK", "application/json; charset=utf-8", syncJson(approved).toString())
                     }
                     method == "GET" && path == "/diagnostics" -> {
                         writeResponse(
@@ -627,52 +621,16 @@ class LanConfigServer(
                         )
                     }
                     method == "GET" && path == "/api/export-setup" -> {
+                        // Pure read: includeKeys only says that keys need a POST plus approval on the TV.
+                        val wantsKeys = queryParamsForAuth["includeKeys"].let { it == "1" || it.equals("true", ignoreCase = true) }
+                        val backup = exportSetupJson(false, "approval_required".takeIf { wantsKeys })
+                        writeResponse(output, 200, "OK", "application/json; charset=utf-8", backup.toString(2))
+                    }
+                    method == "POST" && path == "/api/export-setup/request" -> {
+                        readBody(input, headers, deadlineNs)
                         val (keysApproved, keyExportStatus) = evaluateKeyApproval(queryParamsForAuth, headers)
-                        val creds = keyStore.getCredentials()
-                        val scraperArray = JSONArray()
-                        // URLs can embed credentials (addon tokens, webhook secrets): without approval
-                        // they are omitted entirely (field absent, never ""), same as the API keys,
-                        // so importing the backup elsewhere cannot be mistaken for "clear this value".
-                        var omittedUrlFields = 0
-                        creds.scraperBaseUrls.forEach {
-                            val u = disclosableUrlOrNull(it, keysApproved)
-                            if (u == null) omittedUrlFields++ else scraperArray.put(u)
-                        }
-                        val backupJson = JSONObject()
-                            .put("schema", "glassplayer-setup-v1")
-                            .put("keysIncluded", keysApproved)
-                            .put("scraperUrls", scraperArray)
-                            .put("watchRegion", creds.watchRegion)
-                            .put("preferredSubtitleLang", creds.preferredSubtitleLang)
-                            .put("preferredAudioLang", creds.preferredAudioLang)
-                            .put("tvSupportsDolbyVision", creds.tvSupportsDolbyVision)
-                        listOf(
-                            "homeCacheUrl" to creds.homeCacheServerUrl,
-                            "smartLightsWebhook" to creds.smartLightsWebhookUrl,
-                            "watchPartyRelay" to creds.watchPartyRelayUrl
-                        ).forEach { (field, value) ->
-                            val u = disclosableUrlOrNull(value, keysApproved)
-                            if (u != null) backupJson.put(field, u) else omittedUrlFields++
-                        }
-                        if (omittedUrlFields > 0) backupJson.put("credentialUrlsOmitted", omittedUrlFields)
-                        keyExportStatus?.let { backupJson.put("keyExport", it) }
-                        if (keysApproved) {
-                            creds.rdAccessToken?.takeIf { it.isNotBlank() }?.let { backupJson.put("rdApiKey", it) }
-                            creds.torBoxApiKey.takeIf { it.isNotBlank() }?.let { backupJson.put("torBoxApiKey", it) }
-                            creds.allDebridApiKey.takeIf { it.isNotBlank() }?.let { backupJson.put("allDebridApiKey", it) }
-                            creds.premiumizeApiKey.takeIf { it.isNotBlank() }?.let { backupJson.put("premiumizeApiKey", it) }
-                            creds.tmdbApiKey?.takeIf { it.isNotBlank() }?.let { backupJson.put("tmdbKey", it) }
-                            creds.openAiApiKey?.takeIf { it.isNotBlank() }?.let { backupJson.put("openAiKey", it) }
-                            creds.subdlApiKey?.takeIf { it.isNotBlank() }?.let { backupJson.put("subdlKey", it) }
-                            creds.openSubtitlesApiKey?.takeIf { it.isNotBlank() }?.let { backupJson.put("openSubtitlesKey", it) }
-                        }
-                        writeResponse(
-                            output,
-                            200,
-                            "OK",
-                            "application/json; charset=utf-8",
-                            backupJson.toString(2)
-                        )
+                        val backup = exportSetupJson(keysApproved, keyExportStatus)
+                        writeResponse(output, 200, "OK", "application/json; charset=utf-8", backup.toString(2))
                     }
                     method == "POST" && path == "/api/import-setup" -> {
                         val body = readBody(input, headers, deadlineNs)
@@ -690,7 +648,8 @@ class LanConfigServer(
                             // values: absent OR empty ("" / [] from older builds) must not wipe stored ones.
                             val backupHasKeys = json.optBoolean("keysIncluded", false)
                             // Same lock as /save: the stored-list merge and every write below are one critical section.
-                            val (updated, newRevision) = synchronized(saveLock) {
+                            val restored = synchronized(saveLock) {
+                            if (!linkStillValid(presented)) return@synchronized null
                             val storedForImport = keyStore.getCredentials()
                             val importedScraper = if (json.has("scraperUrls")) {
                                 val arr = json.optJSONArray("scraperUrls")
@@ -749,16 +708,21 @@ class LanConfigServer(
                             importedUrl("watchPartyRelay")?.let { keyStore.setWatchPartyRelayUrl(it) }
                             // A restore always invalidates every open form, even if only key fields changed.
                             keyStore.bumpConfigRevision()
+                            spendSetupLink()
                             keyStore.getCredentials() to keyStore.getConfigRevision()
                             }
-                            onConfigSaved?.invoke(updated)
-                            writeResponse(
-                                output,
-                                200,
-                                "OK",
-                                "application/json; charset=utf-8",
-                                """{"ok":true,"revision":$newRevision,"message":"Setup restored to this TV. Reload the companion page before entering more keys."}"""
-                            )
+                            if (restored == null) {
+                                writeResponse(output, 403, "Forbidden", "application/json; charset=utf-8", """{"ok":false,"message":"$SPENT_LINK_MESSAGE"}""")
+                            } else {
+                                onConfigSaved?.invoke(restored.first)
+                                writeResponse(
+                                    output,
+                                    200,
+                                    "OK",
+                                    "application/json; charset=utf-8",
+                                    """{"ok":true,"revision":${restored.second},"message":"Setup restored to this TV. To change more, scan the new code on your TV."}"""
+                                )
+                            }
                         }
                     }
                     method == "POST" && path == "/api/remote-cmd" -> {
@@ -995,13 +959,11 @@ class LanConfigServer(
     }
 
     /**
-     * Single TV-approval decision for every companion response that can carry credentials.
-     * Keys/credential-bearing URLs leave the TV only with `includeKeys=1` plus a one-time, on-TV
-     * approved code; otherwise the response is built WITHOUT them. Returns (approved, status).
+     * Single TV-approval decision for every companion response that can carry credentials. It changes
+     * approval state, so only POST routes (session + exact-origin checked) may call it: without a code it
+     * asks on the TV, with one it spends it. Returns (approved, status).
      */
     private fun evaluateKeyApproval(params: Map<String, String>, headers: Map<String, String>): Pair<Boolean, String?> {
-        val includeKeys = params["includeKeys"] == "1" || params["includeKeys"].equals("true", ignoreCase = true)
-        if (!includeKeys) return false to null
         val confirmCode = params["confirm"]?.trim() ?: headers[EXPORT_CONFIRM_HEADER]?.trim()
         if (!confirmCode.isNullOrEmpty()) {
             return if (keyExportConfirmation.consume(confirmCode)) true to null else false to "invalid_confirmation"
@@ -1079,6 +1041,14 @@ class LanConfigServer(
     }
 
     private fun tokensMatch(candidate: String?): Boolean = session.matches(candidate)
+
+    private fun linkStillValid(presented: String?): Boolean = !requireSessionToken || tokensMatch(presented)
+
+    /** Call under [saveLock] after a successful setup submit; true when the link is now dead. */
+    private fun spendSetupLink(): Boolean {
+        if (requireSessionToken) session.consume()
+        return requireSessionToken
+    }
 
     private fun isAllowedHostHeader(headers: Map<String, String>): Boolean {
         val rawHost = headers["host"]?.trim()?.lowercase()?.takeIf { it.isNotEmpty() } ?: return false
@@ -1184,8 +1154,10 @@ class LanConfigServer(
 
     companion object {
         const val DEFAULT_PORT = 8765
-        /** Idle TTL of the phone setup session (sliding; refreshed by each authorized request). */
-        const val SESSION_TTL_MS = 30L * 60L * 1000L
+        /** Lifetime of one phone setup link from the moment it is minted; reads never extend it. */
+        const val SESSION_TTL_MS = 10L * 60L * 1000L
+        internal const val SPENT_LINK_MESSAGE =
+            "This setup link was already used. Scan the new code on your TV. Nothing was saved."
         const val EXPORT_CONFIRM_HEADER = "x-glassplayer-export-confirm"
 
         /**

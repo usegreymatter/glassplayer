@@ -231,11 +231,11 @@ class HubV34FeatureTest {
         val creds = InMemoryCredentialStore(HubCredentials(rdAccessToken = "HOUSEHOLD_RD_KEY"))
         val store = ProfileStore(indexFile, creds)
 
-        // Default "Main" profile always exists and cannot be deleted
+        // The default profile always exists and cannot be deleted
         val initial = store.getProfiles()
         assertEquals(1, initial.size)
         assertEquals("default", initial.first().id)
-        assertEquals("Main", initial.first().name)
+        assertEquals("Family", initial.first().name)
         assertFalse(store.deleteProfile("default"))
 
         // Create adult + kids profiles

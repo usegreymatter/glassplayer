@@ -214,8 +214,12 @@ internal object LanPageArabic {
         "Watch Party unavailable" to "المشاهدة الجماعية غير متاحة",
         "Failed" to "تعذر التنفيذ",
         "Invalid GlassPlayer backup file." to "ملف النسخة الاحتياطية غير صالح.",
-        "Setup restored to this TV. Reload the companion page before entering more keys." to
-            "تمت استعادة الإعداد على هذا التلفزيون. أعد تحميل الصفحة قبل إدخال مفاتيح أخرى.",
+        "Setup restored to this TV. To change more, scan the new code on your TV." to
+            "تمت استعادة الإعداد على هذا التلفزيون. لتغيير المزيد، امسح الرمز الجديد على التلفزيون.",
+        "This link is now used. To change anything else, scan the new code on your TV." to
+            "استُخدم هذا الرابط الآن. لتغيير أي شيء آخر، امسح الرمز الجديد على التلفزيون.",
+        "This setup link was already used. Scan the new code on your TV. Nothing was saved." to
+            "رابط الإعداد هذا استُخدم من قبل. امسح الرمز الجديد على التلفزيون. لم يُحفظ شيء.",
         "Flight log cleared." to "تم مسح السجل.",
 
         // Command replies built from strings_d7_phone.xml in the TV's language (English TV, Arabic phone).

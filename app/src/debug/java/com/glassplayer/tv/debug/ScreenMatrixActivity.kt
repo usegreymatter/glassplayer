@@ -35,6 +35,8 @@ import com.glassplayer.tv.hub.data.ScraperStream
 import com.glassplayer.tv.hub.data.StreamRanker
 import com.glassplayer.tv.hub.data.UserProfile
 import com.glassplayer.tv.hub.ui.AmbientScreensaverOverlay
+import com.glassplayer.tv.hub.ui.FirstRunConnectedScreen
+import com.glassplayer.tv.hub.ui.FirstRunScanScreen
 import com.glassplayer.tv.hub.ui.HubDetailScreen
 import com.glassplayer.tv.hub.ui.HubDetailUiState
 import com.glassplayer.tv.hub.ui.HubHomeScreen
@@ -51,7 +53,7 @@ import com.glassplayer.tv.hub.versions.VersionsViewMode
 /**
  * DEBUG ONLY (src/debug): one screen at a time over fixture data, no network and no keys.
  * `adb shell am start -n <applicationId>/com.glassplayer.tv.debug.ScreenMatrixActivity --es screen <name>`
- * with name = home|detail|versions_simple|versions_full|player|settings|profiles|kids|qr|qr_modal|screensaver.
+ * with name = home|detail|versions_simple|versions_full|player|settings|profiles|kids|qr|qr_modal|screensaver|first_run|first_run_connected.
  */
 class ScreenMatrixActivity : ComponentActivity() {
     private var savedMode: VersionsViewMode? = null
@@ -121,6 +123,8 @@ class ScreenMatrixActivity : ComponentActivity() {
             "qr" -> Settings(SettingsCategory.SETUP_QR)
             "qr_modal" -> OrderMagnetQrModal(lanServerUrl = LAN, lanServerError = null, titleHint = LONG_TITLE, onDismiss = { finish() })
             "screensaver" -> AmbientScreensaverOverlay(items = movies, onOpenItem = {}, onDismiss = { finish() })
+            "first_run" -> FirstRunScanScreen(lanUrl = LAN, failed = false, onSkip = { finish() })
+            "first_run_connected" -> FirstRunConnectedScreen()
             else -> Home(UserProfile(id = "adult", name = "Sam"), movies)
         }
     }
@@ -238,7 +242,9 @@ class ScreenMatrixActivity : ComponentActivity() {
             "profiles" to listOf("profile_0", "profile_1", "profile_add", "profile_continue"),
             "qr" to listOf("sidebar_setup_qr", "phone_primary", "phone_status", "phone_reset_link"),
             "qr_modal" to listOf("close"),
-            "screensaver" to listOf("surface")
+            "screensaver" to listOf("surface"),
+            "first_run" to listOf("skip"),
+            "first_run_connected" to listOf("connected")
         )
 
         const val LAN = "http://example.invalid:8765"

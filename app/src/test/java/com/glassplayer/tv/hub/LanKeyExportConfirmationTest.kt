@@ -6,6 +6,7 @@ import com.glassplayer.tv.hub.data.LanConfigServer
 import com.glassplayer.tv.hub.data.LanKeyExportConfirmation
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import okhttp3.RequestBody.Companion.toRequestBody
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -150,6 +151,24 @@ class LanKeyExportConfirmationTest {
                 .get().build()
         ).execute().use { it.code to it.body!!.string() }
 
+    /** The only route that can change approval state: asks on the TV, or spends [confirm]. */
+    private fun requestKeys(
+        http: OkHttpClient,
+        server: LanConfigServer,
+        confirm: String? = null,
+        origin: String? = null
+    ): Pair<Int, String> =
+        http.newCall(
+            Request.Builder()
+                .url("http://127.0.0.1:${server.boundPort}/api/export-setup/request")
+                .header("X-GlassPlayer-Token", server.sessionToken)
+                .apply {
+                    confirm?.let { header(LanConfigServer.EXPORT_CONFIRM_HEADER, it) }
+                    origin?.let { header("Origin", it) }
+                }
+                .post("".toRequestBody()).build()
+        ).execute().use { it.code to it.body!!.string() }
+
     private fun assertNoSecrets(body: String) {
         assertFalse(body.contains("RD_SECRET"))
         assertFalse(body.contains("OPENAI_SECRET"))
@@ -172,13 +191,52 @@ class LanKeyExportConfirmationTest {
             val j = JSONObject(body)
             assertFalse(j.getBoolean("keysIncluded"))
             assertEquals("approval_required", j.getString("keyExport"))
+            assertTrue(
+                "a GET must not raise the approval banner",
+                server.keyExportConfirmation.currentState() is LanKeyExportConfirmation.State.Idle
+            )
+
+            val (_, asked) = requestKeys(http, server)
+            assertNoSecrets(asked)
             assertTrue(server.keyExportConfirmation.currentState() is LanKeyExportConfirmation.State.AwaitingApproval)
 
             // A made-up confirm code must not unlock keys either.
-            val (c2, bogus) = get(http, server, "?includeKeys=1&confirm=ABCDEFGH")
+            val (c2, bogus) = requestKeys(http, server, "ABCDEFGH")
             assertEquals(200, c2)
             assertNoSecrets(bogus)
             assertEquals("invalid_confirmation", JSONObject(bogus).getString("keyExport"))
+        } finally {
+            server.stop()
+        }
+    }
+
+    @Test
+    fun getWithAnApprovedCode_neitherReleasesKeysNorSpendsTheCode() {
+        val server = newServer()
+        val http = OkHttpClient()
+        try {
+            server.start()
+            requestKeys(http, server)
+            val code = server.keyExportConfirmation.approve()!!
+
+            val (c, body) = get(http, server, "?includeKeys=1&confirm=$code")
+            assertEquals(200, c)
+            assertNoSecrets(body)
+            assertTrue(server.keyExportConfirmation.currentState() is LanKeyExportConfirmation.State.Approved)
+            assertTrue(requestKeys(http, server, code).second.contains("RD_SECRET"))
+        } finally {
+            server.stop()
+        }
+    }
+
+    @Test
+    fun crossOriginKeyRequest_isRefused_andRaisesNoBanner() {
+        val server = newServer()
+        val http = OkHttpClient()
+        try {
+            server.start()
+            assertEquals(403, requestKeys(http, server, origin = "http://evil.example").first)
+            assertTrue(server.keyExportConfirmation.currentState() is LanKeyExportConfirmation.State.Idle)
         } finally {
             server.stop()
         }
@@ -190,17 +248,17 @@ class LanKeyExportConfirmationTest {
         val http = OkHttpClient()
         try {
             server.start()
-            get(http, server, "?includeKeys=1")
+            requestKeys(http, server)
             val code = server.keyExportConfirmation.approve()!!
 
-            val (c, body) = get(http, server, "?includeKeys=1&confirm=$code")
+            val (c, body) = requestKeys(http, server, code)
             assertEquals(200, c)
             val j = JSONObject(body)
             assertTrue(j.getBoolean("keysIncluded"))
             assertEquals("RD_SECRET", j.getString("rdApiKey"))
             assertEquals("OPENAI_SECRET", j.getString("openAiKey"))
 
-            val (_, replay) = get(http, server, "?includeKeys=1&confirm=$code")
+            val (_, replay) = requestKeys(http, server, code)
             assertNoSecrets(replay)
         } finally {
             server.stop()
@@ -213,11 +271,12 @@ class LanKeyExportConfirmationTest {
         val http = OkHttpClient()
         try {
             server.start()
-            get(http, server, "?includeKeys=1")
+            requestKeys(http, server)
             val code = server.keyExportConfirmation.approve()!!
             now.addAndGet(LanKeyExportConfirmation.MAX_TTL_MS + 1)
-            // keep the setup session itself alive so only the code TTL is under test
-            val (_, body) = get(http, server, "?includeKeys=1&confirm=$code")
+            // still inside the setup link TTL, so only the code TTL is under test
+            val (status, body) = requestKeys(http, server, code)
+            assertEquals(200, status)
             assertNoSecrets(body)
         } finally {
             server.stop()
@@ -284,7 +343,7 @@ class LanKeyExportConfirmationTest {
             }
             server.keyExportConfirmation.requestApproval()
             val code = server.keyExportConfirmation.approve()!!
-            val (_, approved) = get(http, server, "?includeKeys=1&confirm=$code")
+            val (_, approved) = requestKeys(http, server, code)
             assertTrue(approved.contains("TOKEN123abcSECRET"))
             assertTrue(approved.contains("SECRETHOOK987"))
         } finally {
@@ -318,7 +377,7 @@ class LanKeyExportConfirmationTest {
     }
 
     @Test
-    fun sessionCookie_isRenewedOnCookieAuthenticatedRequests() {
+    fun sessionCookie_worksWithinTheTtl_andCookieUseDoesNotExtendIt() {
         val server = newServer()
         val http = OkHttpClient()
         try {
@@ -332,13 +391,13 @@ class LanKeyExportConfirmationTest {
             val first = page(emptyMap(), "/?token=${server.sessionToken}")
             assertTrue(first.any { it.startsWith("gp_session=") && it.contains("Max-Age=") })
 
-            now.addAndGet(20 * 60_000L)
-            val cookie = mapOf("Cookie" to "gp_session=${server.sessionToken}")
-            val renewed = page(cookie, "/")
-            assertTrue("cookie must be re-issued while in use", renewed.any { it.startsWith("gp_session=") })
+            val scanned = server.sessionToken
+            now.addAndGet(9 * 60_000L)
+            val cookie = mapOf("Cookie" to "gp_session=$scanned")
+            assertTrue(page(cookie, "/").any { it.startsWith("gp_session=$scanned;") })
 
-            now.addAndGet(11 * 60_000L) // 31 min after the QR scan, 11 after last use
-            assertTrue(page(cookie, "/").any { it.startsWith("gp_session=") })
+            now.addAndGet(2 * 60_000L) // 11 min after the QR scan, 2 after last use
+            assertTrue("an expired link gets no cookie", page(cookie, "/").isEmpty())
         } finally {
             server.stop()
         }
@@ -359,16 +418,16 @@ class LanKeyExportConfirmationTest {
     }
 
     @Test
-    fun setupSession_slidesWhileInUse() {
+    fun setupSession_doesNotSlideOnRead() {
         val server = newServer()
         val http = OkHttpClient()
         try {
             server.start()
-            val step = LanConfigServer.SESSION_TTL_MS * 2 / 3
-            repeat(3) {
-                now.addAndGet(step)
-                assertEquals(200, get(http, server, "").first)
-            }
+            val token = server.sessionToken
+            now.addAndGet(LanConfigServer.SESSION_TTL_MS * 2 / 3)
+            assertEquals(200, get(http, server, "", token).first)
+            now.addAndGet(LanConfigServer.SESSION_TTL_MS * 2 / 3)
+            assertEquals(403, get(http, server, "", token).first)
         } finally {
             server.stop()
         }

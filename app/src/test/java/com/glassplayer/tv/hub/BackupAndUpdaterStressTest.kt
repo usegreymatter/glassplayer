@@ -141,9 +141,9 @@ class BackupAndUpdaterStressTest {
             // 3a. includeKeys=1 on the normal session alone still returns NO keys (and asks for TV approval)
             val unapproved = http.newCall(
                 Request.Builder()
-                    .url("$base1/api/export-setup?includeKeys=1")
+                    .url("$base1/api/export-setup/request")
                     .header("X-GlassPlayer-Token", tv1Server.sessionToken)
-                    .get()
+                    .post("".toRequestBody(jsonType))
                     .build()
             ).execute().use { resp ->
                 assertEquals(200, resp.code)
@@ -158,9 +158,9 @@ class BackupAndUpdaterStressTest {
             val code = tv1Server.keyExportConfirmation.approve()!!
             val fullBackup = http.newCall(
                 Request.Builder()
-                    .url("$base1/api/export-setup?includeKeys=1&confirm=$code")
+                    .url("$base1/api/export-setup/request?confirm=$code")
                     .header("X-GlassPlayer-Token", tv1Server.sessionToken)
-                    .get()
+                    .post("".toRequestBody(jsonType))
                     .build()
             ).execute().use { resp ->
                 assertEquals(200, resp.code)

@@ -286,7 +286,11 @@ class LanConfigWriteOnlyUrlsTest {
     @Test
     fun importSetup_and_save_areMutuallyExclusive_andGetWaitsForBoth() {
         val store = Store(HubCredentials())
-        withServer(store) { s ->
+        // No session token: this test is about the lock. With single-use links the waiting import would
+        // rightly get 403 (see SetupLinkSingleUseTest).
+        val s = LanConfigServer(keyStore = store, port = 0, requireSessionToken = false)
+        try {
+            s.start()
             val entered = java.util.concurrent.CountDownLatch(1)
             val release = java.util.concurrent.CountDownLatch(1)
             val first = java.util.concurrent.atomic.AtomicBoolean(true)
@@ -320,6 +324,8 @@ class LanConfigWriteOnlyUrlsTest {
             assertNotNull("page must carry a revision field", pageRev)
             assertTrue("GET rendered before parked /save finished: rev=$pageRev", pageRev!! > 0)
             assertTrue("GET revision $pageRev ahead of store ${store.rev}", pageRev <= store.rev)
+        } finally {
+            s.stop()
         }
     }
 
@@ -350,7 +356,7 @@ class LanConfigWriteOnlyUrlsTest {
             assertTrue(store.rev > before)
             val j = org.json.JSONObject(body)
             assertEquals(store.rev, j.getLong("revision"))
-            assertTrue(j.getString("message").contains("Reload"))
+            assertTrue(j.getString("message").contains("scan the new code"))
             // A form rendered before the restore is stale; a fresh one carries the new revision.
             assertEquals(409, post(s, "revision=$before").first)
             assertTrue(get(s, "/").contains("""name="revision" value="${store.rev}""""))

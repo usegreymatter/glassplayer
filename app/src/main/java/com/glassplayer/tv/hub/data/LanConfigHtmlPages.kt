@@ -73,7 +73,8 @@ internal object LanConfigHtmlPages {
         /** True when a verified source config is cached and a one-tap build would work. */
         canBuildFilmSource: Boolean = false,
         /** Set only on the response to the one-tap build; drives a short status banner. */
-        buildOutcome: AutoSourceOutcome? = null
+        buildOutcome: AutoSourceOutcome? = null,
+        linkSpent: Boolean = false
     ): String {
         val showBuildButton = canBuildFilmSource && creds.scraperBaseUrls.isEmpty()
         val sourceSection = sourceBuildSectionHtml(
@@ -96,7 +97,7 @@ internal object LanConfigHtmlPages {
         val regionValue = escapeHtml(creds.watchRegion)
         val currentSubLang = creds.preferredSubtitleLang.lowercase()
         val dvChecked = if (creds.tvSupportsDolbyVision) " checked" else ""
-        val banner = savedBannerHtml(saved, creds, invalidAddonCount, invalidSkipListUrl, showBuildButton)
+        val banner = savedBannerHtml(saved, creds, invalidAddonCount, invalidSkipListUrl, showBuildButton, linkSpent)
         val subOptions = subtitleLangOptionsHtml(currentSubLang)
 
         return """
@@ -312,9 +313,10 @@ internal object LanConfigHtmlPages {
                   function downloadBackup(code, skipKeys) {
                     var wantKeys = document.getElementById('backup_include_keys').checked && !skipKeys;
                     var st = document.getElementById('backup_status');
-                    var url = '/api/export-setup?includeKeys=' + (wantKeys ? '1' : '0') +
-                      (code ? '&confirm=' + encodeURIComponent(code) : '');
-                    fetch(url)
+                    var request = wantKeys
+                      ? fetch('/api/export-setup/request', { method: 'POST', headers: { 'X-GlassPlayer-Export-Confirm': code || '' } })
+                      : fetch('/api/export-setup');
+                    request
                       .then(function(r) { if (!r.ok) throw new Error('Scan the TV QR code first.'); return r.text(); })
                       .then(function(txt) {
                         if (wantKeys) {
@@ -347,10 +349,8 @@ internal object LanConfigHtmlPages {
                       });
                     }).then(function(r) { return r.json(); })
                       .then(function(j) {
+                        // No reload: the restore used up this setup link, and the form here is stale.
                         st.textContent = j.message || (j.ok ? 'Restored!' : 'Failed.');
-                        // The restore bumped the config revision and changed the URL lists this page shows. Do NOT
-                        // adopt the new revision into this stale form (its list IDs may now point elsewhere): reload.
-                        if (j.ok) setTimeout(function() { window.location.reload(); }, 1500);
                       })
                       .catch(function() { st.textContent = 'Restore failed. Scan the TV QR code first.'; });
                   }

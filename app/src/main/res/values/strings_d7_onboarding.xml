@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="profile_default_family">Family</string>
+    <string name="onboarding_scan_title">Scan with your phone</string>
+    <string name="onboarding_scan_sentence">Point your phone camera at this code to add your accounts and start watching.</string>
+    <string name="onboarding_skip">Skip for now</string>
+    <string name="onboarding_connected">Connected ✓</string>
+</resources>

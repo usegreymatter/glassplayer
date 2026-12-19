@@ -38,14 +38,18 @@ class SecretUrlStorageTest {
             encrypt = ::seal
         )
 
-        private fun seal(key: String, value: String?) {
+        /** Like `commit()` on Android: a failed disk write still updates the in-memory copy. */
+        var commitFails = false
+
+        private fun seal(key: String, value: String?): Boolean {
             if (value == null) {
                 sealed.remove(key)
-                return
+                return !commitFails
             }
             check(!cipherBroken) { "no key" }
             encrypts++
             sealed[key] = "sealed:$value"
+            return !commitFails
         }
     }
 
@@ -69,6 +73,20 @@ class SecretUrlStorageTest {
         files.cipherBroken = false
         assertEquals(hook, files.store().read("hook"))
         assertTrue(files.plain.isEmpty())
+    }
+
+    /** Data-loss guard: the encrypted copy reads back from memory but never reached disk. */
+    @Test
+    fun aFailedCommitKeepsThePlaintext_andASucceedingOneRemovesIt() {
+        val files = Files().apply { plain["hook"] = hook; commitFails = true }
+        assertEquals(hook, files.store().read("hook"))
+        assertEquals(hook, files.plain["hook"])
+        files.store().write("hook", "http://new.example.test/y")
+        assertEquals(hook, files.plain["hook"])
+        files.commitFails = false
+        assertEquals(hook, files.store().read("hook"))
+        assertTrue(files.plain.isEmpty())
+        assertEquals(listOf("sealed:$hook"), files.sealed.values.toList())
     }
 
     @Test

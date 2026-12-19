@@ -84,6 +84,18 @@ class LanRequestHardeningTest {
         for (header in listOf("Vary: Accept-Language", "X-Content-Type-Options: nosniff", "X-Frame-Options: DENY", "Cache-Control: no-store")) {
             assertTrue("missing $header", head.contains(header))
         }
+        assertTrue(head.contains("Content-Security-Policy: frame-ancestors 'none'"))
+    }
+
+    @Test
+    fun aGarbageContentLengthIsABadRequest_notAnEmptyBody() = withServer { s ->
+        for (value in listOf("abc", "-1", "1e3", "12 34", "")) {
+            val response = send(
+                s,
+                listOf("POST /save?token=${s.sessionToken} HTTP/1.1", host(s), "Content-Length: $value")
+            )
+            assertEquals("Content-Length '$value'", 400, status(response))
+        }
     }
 
     @Test

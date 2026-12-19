@@ -12,10 +12,11 @@ internal fun savedBannerHtml(
     creds: HubCredentials,
     invalidAddonCount: Int,
     invalidSkipListUrl: Boolean,
-    showBuildButton: Boolean
+    showBuildButton: Boolean,
+    linkSpent: Boolean = false
 ): String {
     if (!saved) return ""
-    return when {
+    val banner = when {
         invalidSkipListUrl ->
             """<div class="banner err">Saved to GlassPlayer TV — Family Skip-List URL was rejected. Use a public https:// .edl or .json URL (or leave blank to clear).</div>"""
         invalidAddonCount > 0 -> {
@@ -31,6 +32,9 @@ internal fun savedBannerHtml(
         else ->
             """<div class="banner">Saved to GlassPlayer TV. Ready to watch — you can return to your TV now.</div>"""
     }
+    if (!linkSpent) return banner
+    return "$banner\n" +
+        """<div class="banner warn">This link is now used. To change anything else, scan the new code on your TV.</div>"""
 }
 
 /** Build-outcome banner + "film sources ready" chip + the one-tap build button, in page order. */

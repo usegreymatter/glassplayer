@@ -273,6 +273,7 @@ class HubViewModel(context: Context) {
     fun denyLanKeyExport() = lanKeyExportConfirmation.deny()
     fun expireLanKeyExport() { lanKeyExportConfirmation.currentState() }
     internal var lanServerJob: Job? = null
+    internal val firstRun by lazy { createFirstRun() }
     internal var rdPollJob: Job? = null
     internal var traktPollJob: Job? = null
     internal var cloudOrderPollJob: Job? = null
@@ -455,7 +456,7 @@ class HubViewModel(context: Context) {
     val profiles: StateFlow<List<UserProfile>> = _profiles.asStateFlow()
 
     internal val _activeProfile = MutableStateFlow(
-        UserProfile(id = "default", name = "Main", avatarColorHex = 0xFF4A90E2L)
+        UserProfile(id = "default", name = com.glassplayer.tv.hub.data.ProfileStore.DEFAULT_PROFILE_NAME, avatarColorHex = 0xFF4A90E2L)
     )
     val activeProfile: StateFlow<UserProfile> = _activeProfile.asStateFlow()
     init { VersionProfileScope.bind(activeProfile) } // per-profile versions filters/view (D4 M2)

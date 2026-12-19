@@ -52,6 +52,8 @@ class LanPageI18nTest {
         add(LanConfigHtmlPages.renderMovieNightPickerHtml())
         add(LanConfigHtmlPages.renderDiagnosticsHtml())
         add(LanConfigHtmlPages.renderSaveRejectedHtml(LanConfigServer.STALE_FORM_MESSAGE))
+        add(LanConfigHtmlPages.renderSaveRejectedHtml(LanConfigServer.SPENT_LINK_MESSAGE))
+        add(LanConfigHtmlPages.renderFormHtml(full, null, "", saved = true, linkSpent = true))
     }
 
     private val isolated = Regex("\u2066[^\u2069]*\u2069")

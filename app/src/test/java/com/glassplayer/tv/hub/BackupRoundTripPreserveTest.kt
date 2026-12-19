@@ -134,8 +134,9 @@ class BackupRoundTripPreserveTest {
                 assertEquals(1, j.getJSONArray("scraperUrls").length())
                 assertFalse(j.has("homeCacheUrl"))
             }
+            call(http, s, "/api/sync/request", "") // POST: ask on the TV
             val code = s.keyExportConfirmation.approve()!!
-            val approved = call(http, s, "/api/sync?includeKeys=1&confirm=$code")
+            val approved = call(http, s, "/api/sync/request?confirm=$code", "")
             assertTrue(approved.contains(addon.replace("/", "\\/")) || approved.contains(addon))
             assertTrue(JSONObject(approved).has("homeCacheUrl"))
         } finally {

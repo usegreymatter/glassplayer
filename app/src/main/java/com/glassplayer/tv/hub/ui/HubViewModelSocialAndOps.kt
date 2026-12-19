@@ -799,16 +799,7 @@ internal fun HubViewModel.startLanConfigServerImpl() {
                     }.recoverCatching { throw IllegalStateException(errorText(it, R.string.phone_order_failed)) }
                 }
             },
-            onConfigSaved = { updated ->
-                scope.launch {
-                    _settingsState.update { it.copy(credentials = updated) }
-                    _homeState.update { it.copy(credentials = updated) }
-                    showToast(str(R.string.home_toast_settings_from_phone))
-                    if (updated.hasRdAuth) refreshRdAccountStatus(forceRefresh = true) else _rdAccountInfo.value = null
-                    refreshHome()
-                    checkAddonsHealth()
-                }
-            },
+            onConfigSaved = { onPhoneSetupSaved(it) },
             sourceConfigProvider = { cachedSourceConfig() },
             onRdKeySaved = { refreshSourcesAfterRdKeySaved() },
             onRemotePlayRequest = { query -> handleRemotePlayFromPhone(query) },
@@ -954,6 +945,7 @@ internal fun HubViewModel.startLanConfigServerImpl() {
             }
             lanConfigServer = server
             _settingsState.update { it.copy(lanServerUrl = url, lanServerError = null) }
+            keepPhoneLinkFresh(server)
         } catch (ce: CancellationException) {
             server.stop()
             throw ce

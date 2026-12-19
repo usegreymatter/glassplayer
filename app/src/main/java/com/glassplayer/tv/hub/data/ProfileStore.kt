@@ -1,6 +1,7 @@
 package com.glassplayer.tv.hub.data
 
 import android.content.Context
+import com.glassplayer.tv.R
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
@@ -11,15 +12,19 @@ import java.util.UUID
 
 /**
  * Multi-profile persistence with atomic JSON writes, Kids Mode flag, and salted SHA-256 4-digit PIN lock.
- * Always guarantees a `"default"` ("Main") profile exists so existing installs migrate with zero data loss.
+ * Always guarantees a `"default"` profile exists so existing installs migrate with zero data loss. New
+ * installs store it as "Family" and show it in the UI language; a stored name from an older build or
+ * one the user typed is shown as it is.
  */
 class ProfileStore(
     private val indexFile: File,
-    private val credentialStore: CredentialStore
+    private val credentialStore: CredentialStore,
+    private val defaultDisplayName: () -> String = { DEFAULT_PROFILE_NAME }
 ) {
     constructor(context: Context, credentialStore: CredentialStore) : this(
         File(context.applicationContext.filesDir, INDEX_FILE_NAME),
-        credentialStore
+        credentialStore,
+        { context.applicationContext.getString(R.string.profile_default_family) }
     )
 
     private val profiles = LinkedHashMap<String, UserProfile>()
@@ -28,7 +33,7 @@ class ProfileStore(
     @Synchronized
     fun getProfiles(): List<UserProfile> {
         ensureLoaded()
-        return profiles.values.map { hydrate(it) }
+        return profiles.values.map { present(it) }
     }
 
     @Synchronized
@@ -36,7 +41,7 @@ class ProfileStore(
         ensureLoaded()
         val activeId = credentialStore.getActiveProfileId()
         val found = profiles[activeId] ?: profiles[DEFAULT_PROFILE_ID] ?: ensureDefaultProfileLocked()
-        return hydrate(found)
+        return present(found)
     }
 
     @Synchronized
@@ -44,7 +49,7 @@ class ProfileStore(
         ensureLoaded()
         val target = profiles[id.trim()] ?: return null
         credentialStore.setActiveProfileId(target.id)
-        return hydrate(target)
+        return present(target)
     }
 
     @Synchronized
@@ -86,7 +91,7 @@ class ProfileStore(
         )
         profiles[updated.id] = updated
         persistLocked()
-        return hydrate(updated)
+        return present(updated)
     }
 
     @Synchronized
@@ -150,6 +155,13 @@ class ProfileStore(
             expectedHex.toByteArray(StandardCharsets.UTF_8),
             actualHex.toByteArray(StandardCharsets.UTF_8)
         )
+    }
+
+    /** For callers only. Persisting uses [hydrate], so a localised name is never written to disk. */
+    private fun present(profile: UserProfile): UserProfile {
+        val p = hydrate(profile)
+        val untouchedDefault = p.id == DEFAULT_PROFILE_ID && p.name == DEFAULT_PROFILE_NAME
+        return if (untouchedDefault) p.copy(name = defaultDisplayName()) else p
     }
 
     private fun hydrate(profile: UserProfile): UserProfile {
@@ -223,7 +235,7 @@ class ProfileStore(
     companion object {
         const val INDEX_FILE_NAME = "profiles_index.json"
         const val DEFAULT_PROFILE_ID = CredentialStore.DEFAULT_PROFILE_ID
-        const val DEFAULT_PROFILE_NAME = "Main"
+        const val DEFAULT_PROFILE_NAME = "Family"
         const val DEFAULT_AVATAR_COLOR = 0xFF4F8EF7L
 
         private val secureRandom = SecureRandom()

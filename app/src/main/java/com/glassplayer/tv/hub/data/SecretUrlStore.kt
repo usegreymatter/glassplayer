@@ -11,7 +11,8 @@ internal class SecretUrlStore(
     private val plaintext: (String) -> String?,
     private val removePlaintext: (String) -> Unit,
     private val decrypt: (String) -> String?,
-    private val encrypt: (String, String?) -> Unit
+    /** Stores (null removes) an encrypted entry; true only when the write is known to be on disk. */
+    private val encrypt: (String, String?) -> Boolean
 ) {
     /** The URL under the legacy plaintext name [key], or "" when none is stored. */
     fun read(key: String): String = synchronized(LOCK) {
@@ -24,19 +25,21 @@ internal class SecretUrlStore(
         }
     }
 
-    /** The plaintext goes only once the encrypted copy reads back; a failed move is retried next time. */
+    /**
+     * The plaintext goes only once the encrypted copy is durably written AND reads back; a failed move is
+     * retried next time. Reading back alone is not enough: a failed disk write still reads back from memory.
+     */
     private fun moveToEncrypted(key: String, legacy: String) {
         runCatching {
-            encrypt(encryptedKey(key), legacy.ifBlank { null })
-            if (decrypt(encryptedKey(key)).orEmpty() == legacy.ifBlank { "" }) removePlaintext(key)
+            val durable = encrypt(encryptedKey(key), legacy.ifBlank { null })
+            if (durable && decrypt(encryptedKey(key)).orEmpty() == legacy.ifBlank { "" }) removePlaintext(key)
         }
     }
 
-    /** Stores [value] encrypted; blank clears it. */
+    /** Stores [value] encrypted; blank clears it. Any old plaintext stays if the write did not reach disk. */
     fun write(key: String, value: String) {
         synchronized(LOCK) {
-            encrypt(encryptedKey(key), value.ifBlank { null })
-            removePlaintext(key)
+            if (encrypt(encryptedKey(key), value.ifBlank { null })) removePlaintext(key)
         }
     }
 
@@ -46,7 +49,7 @@ internal class SecretUrlStore(
         /** Shared by every instance: several stores open the same preference files. */
         private val LOCK = Any()
 
-        fun over(prefs: SharedPreferences, decrypt: (String) -> String?, encrypt: (String, String?) -> Unit) =
+        fun over(prefs: SharedPreferences, decrypt: (String) -> String?, encrypt: (String, String?) -> Boolean) =
             SecretUrlStore(
                 plaintext = { prefs.getString(it, null) },
                 removePlaintext = { prefs.edit().remove(it).apply() },

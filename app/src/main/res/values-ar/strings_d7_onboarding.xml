@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="profile_default_family">العائلة</string>
+    <string name="onboarding_scan_title">امسح الرمز بهاتفك</string>
+    <string name="onboarding_scan_sentence">وجّه كاميرا هاتفك نحو هذا الرمز لإضافة حساباتك وبدء المشاهدة.</string>
+    <string name="onboarding_skip">تخطّي الآن</string>
+    <string name="onboarding_connected">تم الاتصال ✓</string>
+</resources>

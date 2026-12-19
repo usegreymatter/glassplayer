@@ -119,7 +119,7 @@ class SecureKeyStore(context: Context) : CredentialStore, SetupSessionStore {
     private val prefs: SharedPreferences =
         context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
 
-    internal fun secretUrlsOver(plaintext: SharedPreferences) = SecretUrlStore.over(plaintext, ::getEncrypted, ::putEncrypted)
+    internal fun secretUrlsOver(plaintext: SharedPreferences) = SecretUrlStore.over(plaintext, ::getEncrypted, ::commitEncrypted)
     private val secretUrls = secretUrlsOver(prefs)
 
     @Volatile
@@ -600,11 +600,13 @@ class SecureKeyStore(context: Context) : CredentialStore, SetupSessionStore {
         }
     }
 
-    private fun putEncrypted(key: String, value: String?) {
-        if (value.isNullOrBlank()) {
-            prefs.edit().remove(key).apply()
-            return
-        }
+    private fun putEncrypted(key: String, value: String?) = editEncrypted(key, value).apply()
+
+    /** Synchronous write for the plaintext migration: false means it did not reach disk. */
+    private fun commitEncrypted(key: String, value: String?): Boolean = editEncrypted(key, value).commit()
+
+    private fun editEncrypted(key: String, value: String?): SharedPreferences.Editor {
+        if (value.isNullOrBlank()) return prefs.edit().remove(key)
         val secretKey = getOrCreateSecretKey()
         val cipher = Cipher.getInstance(TRANSFORMATION)
         cipher.init(Cipher.ENCRYPT_MODE, secretKey)
@@ -615,7 +617,7 @@ class SecureKeyStore(context: Context) : CredentialStore, SetupSessionStore {
         System.arraycopy(iv, 0, payload, 1, iv.size)
         System.arraycopy(ciphertext, 0, payload, 1 + iv.size, ciphertext.size)
         val encoded = Base64.encodeToString(payload, Base64.NO_WRAP)
-        prefs.edit().putString(key, encoded).apply()
+        return prefs.edit().putString(key, encoded)
     }
 
     private fun getEncrypted(key: String): String? {

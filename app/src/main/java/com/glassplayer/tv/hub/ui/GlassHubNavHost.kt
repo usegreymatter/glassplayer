@@ -472,7 +472,7 @@ fun GlassHubNavHost(
                 onLaunchVoice = ::launchVoice,
                 renderPlayer = renderPlayer
             )
-        } else {
+        } else if (!firstRunShowing(viewModel, route, settingsState)) {
             // Seamless "One Sheet of Glass" crossfade over shared activePalette.canvas
             AnimatedContent(
                 targetState = route,

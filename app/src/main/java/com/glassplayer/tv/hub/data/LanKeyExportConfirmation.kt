@@ -12,7 +12,7 @@ object MonotonicClock {
 }
 
 /**
- * Explicit on-TV confirmation gate for LAN `/api/export-setup?includeKeys=1`.
+ * Explicit on-TV confirmation gate for LAN `POST /api/export-setup/request` (and `/api/sync/request`).
  *
  * Flow: a phone asks for keys -> [requestApproval] (TV shows an Approve banner) -> the person at the
  * TV presses Approve -> [approve] mints a one-time SecureRandom code shown ON THE TV -> the phone sends

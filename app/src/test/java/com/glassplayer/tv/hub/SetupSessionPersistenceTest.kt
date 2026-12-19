@@ -83,7 +83,7 @@ class SetupSessionPersistenceTest {
     fun token_rotatesOnExpiry_acrossRestart() {
         val store = FakeStore()
         val old = session(store).token
-        wall += ttl + 1L // idle longer than the sliding TTL while the app was closed
+        wall += ttl + 1L // older than the TTL by the time the app is opened again
         assertNotEquals(old, session(store).token)
     }
 
@@ -100,16 +100,28 @@ class SetupSessionPersistenceTest {
     }
 
     @Test
-    fun slidingTtl_isExtendedByAuth_andPersisted() {
+    fun authDoesNotExtendTheTtl_inProcessOrPersisted() {
         val store = FakeStore()
         var mono = 1_000L
         val s = session(store) { mono }
         val token = s.token
         wall += ttl - 60_000L
         mono += ttl - 60_000L
-        assertTrue(s.matches(token)) // slides the expiry by a full TTL from "now"
-        wall += ttl - 60_000L // beyond the ORIGINAL expiry, inside the slid one
-        assertEquals(token, session(store).token)
+        assertTrue(s.matches(token))
+        wall += 60_001L // just beyond the expiry set at mint time
+        mono += 60_001L
+        assertFalse(s.matches(token))
+        assertNotEquals(token, session(store).token)
+    }
+
+    @Test
+    fun consume_killsTheToken_andTheSpentOneDoesNotComeBackAfterRestart() {
+        val store = FakeStore()
+        val s = session(store)
+        val old = s.token
+        s.consume()
+        assertFalse(s.matches(old))
+        assertNotEquals(old, session(store).token)
     }
 
     @Test

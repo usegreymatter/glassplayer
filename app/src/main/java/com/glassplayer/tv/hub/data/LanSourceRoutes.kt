@@ -17,7 +17,9 @@ internal fun LanConfigServer.formHtml(
     saved: Boolean = false,
     invalidAddonCount: Int = 0,
     invalidSkipListUrl: Boolean = false,
-    buildOutcome: AutoSourceOutcome? = null
+    buildOutcome: AutoSourceOutcome? = null,
+    /** The submit that produced this page used up the setup link; nothing more can be posted from it. */
+    linkSpent: Boolean = false
 ): String = LanConfigHtmlPages.renderFormHtml(
     creds = s.creds,
     backupRdApiKey = s.backupRdApiKey,
@@ -26,8 +28,9 @@ internal fun LanConfigServer.formHtml(
     invalidAddonCount = invalidAddonCount,
     invalidSkipListUrl = invalidSkipListUrl,
     revision = s.revision,
-    canBuildFilmSource = canBuildFilmSource(s.creds),
-    buildOutcome = buildOutcome
+    canBuildFilmSource = !linkSpent && canBuildFilmSource(s.creds),
+    buildOutcome = buildOutcome,
+    linkSpent = linkSpent
 )
 
 /** POST /build-sources: builds from the cached, verified config under the settings lock, returns the page. */

@@ -304,7 +304,7 @@ fun HubHomeScreen(
     val isEmptyCatalog = state.trendingMovies.isEmpty() && state.trendingShows.isEmpty()
 
     val profileLabel = when {
-        activeProfile == null -> stringResource(R.string.home_profile_main)
+        activeProfile == null -> stringResource(R.string.profile_default_family)
         activeProfile.isKids -> "${activeProfile.name} · ${stringResource(R.string.profile_kids_badge)}"
         else -> activeProfile.name
     }

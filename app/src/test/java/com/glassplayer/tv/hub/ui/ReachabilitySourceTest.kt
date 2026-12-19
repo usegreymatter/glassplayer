@@ -32,7 +32,9 @@ class ReachabilitySourceTest {
         "profiles" to listOf("hub/ui/HubProfileScreen.kt"),
         "qr" to settings,
         "qr_modal" to listOf("hub/ui/HubTheme.kt"),
-        "screensaver" to listOf("hub/ui/AmbientScreensaverOverlay.kt")
+        "screensaver" to listOf("hub/ui/AmbientScreensaverOverlay.kt"),
+        "first_run" to listOf("hub/ui/FirstRunScreens.kt"),
+        "first_run_connected" to listOf("hub/ui/FirstRunScreens.kt")
     )
 
     private fun requiredTags(): Map<String, List<String>> {

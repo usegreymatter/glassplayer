@@ -13,7 +13,8 @@ internal object LanRequestHardening {
     const val RESPONSE_HEADERS = "Cache-Control: no-store\r\n" +
         "Vary: Accept-Language\r\n" +
         "X-Content-Type-Options: nosniff\r\n" +
-        "X-Frame-Options: DENY\r\n"
+        "X-Frame-Options: DENY\r\n" +
+        "Content-Security-Policy: frame-ancestors 'none'\r\n"
 
     private const val DRAIN_MAX_BYTES = 256 * 1024
     private const val DRAIN_READ_TIMEOUT_MS = 500
@@ -28,12 +29,14 @@ internal object LanRequestHardening {
     fun truncatedHeaders() = Refusal(400, "Bad Request", "Bad Request")
 
     /**
-     * The number of body bytes to read for a `Content-Length` value; absent or unreadable means none.
-     * Throws a 413 [Refusal] for a length over [maxBytes], including one too large for a Long.
+     * The number of body bytes to read for a `Content-Length` value; an absent header means none.
+     * Throws a 400 [Refusal] for a value that is not plain digits (the body's end is then unknown), and a
+     * 413 for a length over [maxBytes], including one too large for a Long.
      */
     fun bodyLength(header: String?, maxBytes: Int): Int {
-        val value = header?.trim().orEmpty()
-        if (value.isEmpty() || !value.all { it in '0'..'9' }) return 0
+        if (header == null) return 0
+        val value = header.trim()
+        if (value.isEmpty() || !value.all { it in '0'..'9' }) throw Refusal(400, "Bad Request", "Bad Request")
         val length = value.toLongOrNull() ?: Long.MAX_VALUE
         if (length > maxBytes) throw Refusal(413, "Payload Too Large", "Request body too large")
         return length.toInt()

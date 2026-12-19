@@ -32,7 +32,8 @@ MATRIX = REPO / "app/src/debug/java/com/glassplayer/tv/debug/ScreenMatrixActivit
 PROFILES = [("720p", "1280x720", 213, "1.0", "en-US"), ("1080p", "1920x1080", 320, "1.0", "en-US"),
             ("font1.3", "1920x1080", 320, "1.3", "en-US"), ("rtl_ar", "1920x1080", 320, "1.0", "ar-KW")]
 # "player" and "screensaver" are not gated by default; pass them with --screens.
-SCREENS = ["home", "detail", "versions_simple", "versions_full", "settings", "profiles", "kids", "qr", "qr_modal"]
+SCREENS = ["home", "detail", "versions_simple", "versions_full", "settings", "profiles", "kids", "qr", "qr_modal",
+           "first_run", "first_run_connected"]
 MAXPRESS = 40
 COVERAGE_MOVES = 3
 
