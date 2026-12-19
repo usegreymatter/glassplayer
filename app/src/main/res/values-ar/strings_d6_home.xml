@@ -104,9 +104,9 @@
     <string name="home_search_trending">الرائج</string>
     <string name="home_search_trending_movies">أفلام رائجة</string>
     <string name="home_search_trending_tv">مسلسلات رائجة</string>
-    <!-- Must start with %1$s: the selected genre/service chip is matched by the heading prefix. -->
-    <string name="home_search_heading_movies">%1$s · أفلام</string>
-    <string name="home_search_heading_tv">%1$s · مسلسلات</string>
+    <!-- Must start with %1$s (inside an isolate): the selected chip is matched by heading prefix, see BidiStrip.kt. -->
+    <string name="home_search_heading_movies">\u2068%1$s\u2069 · أفلام</string>
+    <string name="home_search_heading_tv">\u2068%1$s\u2069 · مسلسلات</string>
     <string name="home_search_results">عدد النتائج %1$d لـ \"\u2068%2$s\u2069\"</string>
     <string name="home_search_results_movies">عدد النتائج %1$d لـ \"\u2068%2$s\u2069\" (أفلام)</string>
     <string name="home_search_results_tv">عدد النتائج %1$d لـ \"\u2068%2$s\u2069\" (مسلسلات)</string>

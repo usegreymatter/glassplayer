@@ -22,7 +22,7 @@
     <string name="settings_home_sub_spatial">خلفية سينمائية بملء الشاشة مع شريط متحرك في الأسفل.</string>
     <string name="settings_home_sub_left_rail">شبكة كلاسيكية مع شريط جانبي بضغطة واحدة · جرّب المسرح السينمائي لخلفية بملء الشاشة.</string>
     <string name="settings_home_sub_top_bar">شبكة كلاسيكية مع شريط علوي بلا حدود · جرّب المسرح السينمائي لخلفية بملء الشاشة.</string>
-    <string name="settings_row_picture">الصورة · %1$s</string>
+    <string name="settings_row_picture">الصورة · \u2068%1$s\u2069</string>
     <string name="settings_row_picture_sub">\u2066Dolby Vision\u2069 أو \u2066HDR10+\u2069 أو صورة عادية. الوضع التلقائي هو الأفضل لمعظم الشاشات.</string>
     <string name="settings_row_sound">الصوت · %1$s</string>
     <string name="settings_row_sound_sub">يرسل الصوت المحيطي إلى التلفزيون أو مكبر الصوت عندما يمكنه تشغيله.</string>
@@ -53,13 +53,13 @@
     <string name="settings_version_short">الإصدار \u2066%1$s\u2069</string>
 
     <!-- PIN pop-up titles -->
-    <string name="settings_pin_change_title">تغيير رمز \u2066PIN\u2069 للملف %1$s</string>
-    <string name="settings_pin_set_title">تعيين رمز \u2066PIN\u2069 للملف %1$s</string>
+    <string name="settings_pin_change_title">تغيير رمز \u2066PIN\u2069 للملف \u2068%1$s\u2069</string>
+    <string name="settings_pin_set_title">تعيين رمز \u2066PIN\u2069 للملف \u2068%1$s\u2069</string>
     <string name="settings_pin_choose_subtitle">اختر رمز \u2066PIN\u2069 من 4 أرقام لقفل هذا الملف.</string>
     <string name="settings_pin_current_change">أدخل رمز \u2066PIN\u2069 الحالي لتغييره</string>
     <string name="settings_pin_current_remove">أدخل رمز \u2066PIN\u2069 الحالي لإزالته</string>
-    <string name="settings_pin_delete">أدخل رمز \u2066PIN\u2069 لحذف %1$s</string>
-    <string name="settings_pin_current_for">رمز \u2066PIN\u2069 الحالي المكوّن من 4 أرقام للملف %1$s.</string>
+    <string name="settings_pin_delete">أدخل رمز \u2066PIN\u2069 لحذف \u2068%1$s\u2069</string>
+    <string name="settings_pin_current_for">رمز \u2066PIN\u2069 الحالي المكوّن من 4 أرقام للملف \u2068%1$s\u2069.</string>
     <string name="settings_pin_incorrect">رمز \u2066PIN\u2069 غير صحيح</string>
 
     <!-- Profiles pane -->
@@ -67,7 +67,7 @@
     <string name="settings_profiles_lead">كل الملفات على شبكة \u2066Wi-Fi\u2069 المنزلية تشترك بأمان في مفتاح \u2066RD\u2069 الخاص بالعائلة.</string>
     <string name="settings_profile_active">نشط</string>
     <string name="settings_profile_pin_badge">🔒 رمز \u2066PIN\u2069</string>
-    <string name="settings_manage_profile">إدارة %1$s</string>
+    <string name="settings_manage_profile">إدارة \u2068%1$s\u2069</string>
     <string name="settings_manage_profiles">إدارة الملفات الشخصية</string>
     <string name="settings_add_profile">+ إضافة ملف شخصي</string>
     <string name="settings_switch_profile">تبديل الملف</string>

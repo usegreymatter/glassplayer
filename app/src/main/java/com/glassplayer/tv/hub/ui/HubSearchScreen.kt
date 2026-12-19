@@ -170,13 +170,13 @@ fun HubSearchScreen(
     val inferredProvider = remember(selectedProvider, state.activeChip) {
         selectedProvider?.takeIf { it != StreamingProvider.ALL }
             ?: SEARCH_SERVICE_CHIPS.firstOrNull { provider ->
-                state.activeChip?.startsWith(provider.displayName, ignoreCase = true) == true
+                state.activeChip?.headingStartsWith(provider.displayName, ignoreCase = true) == true
             }
     }
     val inferredGenre = remember(state.activeChip, inferredProvider) {
         if (inferredProvider == null) {
             SEARCH_GENRE_CHIPS.firstOrNull { genre ->
-                state.activeChip?.startsWith(context.getString(genre.labelRes), ignoreCase = true) == true
+                state.activeChip?.headingStartsWith(context.getString(genre.labelRes), ignoreCase = true) == true
             }
         } else {
             null
@@ -189,7 +189,7 @@ fun HubSearchScreen(
     val inferredVibe = remember(state.activeChip, inferredProvider, inferredGenre) {
         if (inferredProvider == null && inferredGenre == null) {
             TmdbClient.DiscoveryVibe.entries.firstOrNull { vibe ->
-                state.activeChip?.startsWith(context.getString(vibe.labelRes), ignoreCase = true) == true
+                state.activeChip?.headingStartsWith(context.getString(vibe.labelRes), ignoreCase = true) == true
             }
         } else {
             null
@@ -572,7 +572,7 @@ fun HubSearchScreen(
                 val currentVibe = activeVibe
                 val activeGenre = selectedGenre ?: if (currentProvider == null && currentVibe == null) {
                     SEARCH_GENRE_CHIPS.firstOrNull { genre ->
-                        state.activeChip?.startsWith(context.getString(genre.labelRes), ignoreCase = true) == true
+                        state.activeChip?.headingStartsWith(context.getString(genre.labelRes), ignoreCase = true) == true
                     }
                 } else {
                     null
@@ -695,7 +695,7 @@ fun HubSearchScreen(
                     val selectedGenreIdx = remember(selectedGenre, activeProvider, activeVibe, state.activeChip) {
                         SEARCH_GENRE_CHIPS.indexOfFirst { genre ->
                             selectedGenre?.labelRes == genre.labelRes ||
-                                (activeProvider == null && activeVibe == null && state.activeChip?.startsWith(context.getString(genre.labelRes), ignoreCase = true) == true)
+                                (activeProvider == null && activeVibe == null && state.activeChip?.headingStartsWith(context.getString(genre.labelRes), ignoreCase = true) == true)
                         }
                     }
                     val genreAnchorIndex by remember(selectedGenreIdx, genresRowState) {
@@ -721,7 +721,7 @@ fun HubSearchScreen(
                             contentType = { _, _ -> "search_genre_chip" }
                         ) { idx, genre ->
                             val isSelected = selectedGenre?.labelRes == genre.labelRes ||
-                                (activeProvider == null && activeVibe == null && state.activeChip?.startsWith(context.getString(genre.labelRes), ignoreCase = true) == true)
+                                (activeProvider == null && activeVibe == null && state.activeChip?.headingStartsWith(context.getString(genre.labelRes), ignoreCase = true) == true)
                             HubGlassPill(
                                 label = stringResource(genre.labelRes),
                                 selected = isSelected,
