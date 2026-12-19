@@ -41,6 +41,6 @@
     <string name="voice_answer_failed">تعذّر الإجابة عن ذلك بخصوص \"\u2068%1$s\u2069\" الآن.</string>
     <string name="voice_replay_needs_video">شغّل فيديو أولاً حتى أرجّع وأعرض ما قالوه.</string>
     <string name="voice_animated">رسوم متحركة</string>
-    <string name="voice_multiple_matches">وجدنا أكثر من نتيجة لـ \"\u2068%1$s\u2069\": \u2068%2$s\u2069؟</string>
+    <string name="voice_multiple_matches">وجدنا أكثر من نتيجة لـ \"\u2068%1$s\u2069\": %2$s؟</string>
     <string name="voice_or">" أو "</string>
 </resources>

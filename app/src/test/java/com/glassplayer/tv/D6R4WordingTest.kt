@@ -55,6 +55,14 @@ class D6R4WordingTest {
     }
 
     @Test
+    fun voiceCandidatesAreIsolatedOneByOne() {
+        assertFalse(strings("values-ar").getValue("voice_multiple_matches").contains("\\u2068%2\$s"))
+        val source = listOf(File("src/main/java"), File("app/src/main/java")).first { it.isDirectory }
+            .resolve("com/glassplayer/tv/hub/ui/VoiceWordsRes.kt").readText()
+        assertTrue(source.contains("""{ "\u2068${'$'}it\u2069" }"""))
+    }
+
+    @Test
     fun providerNamesShownToTheUserGoThroughTheLocalisedHelper() {
         val source = listOf(File("src/main/java"), File("app/src/main/java")).first { it.isDirectory }
             .resolve("com/glassplayer/tv/hub/ui/HubViewModelVoiceAndAi.kt").readText()

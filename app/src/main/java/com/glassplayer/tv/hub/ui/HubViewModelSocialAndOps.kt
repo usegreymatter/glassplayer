@@ -192,7 +192,7 @@ fun HubViewModel.downloadAndInstallUpdate(context: Context) {
                 }
                 context.startActivity(installIntent)
             }.onFailure { err ->
-                showToast(str(R.string.home_toast_installer_error, err.message ?: str(R.string.home_allow_unknown_apps)), 5_000L)
+                showToast(str(R.string.home_toast_installer_error, errorText(err, R.string.home_allow_unknown_apps)), 5_000L)
             }
         }.onFailure { err ->
             showToast(errorText(err, R.string.home_toast_update_download_failed))

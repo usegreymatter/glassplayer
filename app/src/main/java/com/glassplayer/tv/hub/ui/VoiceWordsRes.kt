@@ -22,7 +22,7 @@ internal fun voiceWords(context: Context): VoiceWords = VoiceWords(
     replayNeedsVideo = context.getString(R.string.voice_replay_needs_video),
     animated = context.getString(R.string.voice_animated),
     multipleMatches = { query, labels ->
-        context.getString(R.string.voice_multiple_matches, query, labels.joinToString(context.getString(R.string.voice_or)))
+        context.getString(R.string.voice_multiple_matches, query, labels.joinToString(context.getString(R.string.voice_or)) { "\u2068$it\u2069" })
     }
 )
 

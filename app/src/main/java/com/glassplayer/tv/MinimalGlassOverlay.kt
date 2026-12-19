@@ -2752,7 +2752,7 @@ fun MinimalGlassOverlay(
                         )
                     )
                     Text(
-                        text = formatScrubDelta(preview - scrubBaseSec),
+                        text = ltrSigned(formatScrubDelta(preview - scrubBaseSec)),
                         color = accent,
                         style = TextStyle(
                             fontSize = 14.sp,
