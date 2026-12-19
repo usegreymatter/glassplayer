@@ -43,7 +43,7 @@
     <string name="detail_watched_badge">✓ شوهدت</string>
     <string name="detail_part_of">جزء من \u2068%1$s\u2069</string>
     <plurals name="detail_films_count">
-        <item quantity="zero">%1$d أفلام</item>
+        <item quantity="zero">%1$d فيلم</item>
         <item quantity="one">فيلم واحد</item>
         <item quantity="two">فيلمان</item>
         <item quantity="few">%1$d أفلام</item>

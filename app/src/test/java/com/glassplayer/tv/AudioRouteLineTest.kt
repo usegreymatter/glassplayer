@@ -61,13 +61,13 @@ class AudioRouteLineTest {
             line("ac3", 6, AudioOutputClass.SOUNDBAR_ARC, setOf("ac3"), 6) to
                 "Source: Dolby Digital 5.1 -> Output: Soundbar (Dolby Digital bitstream)",
             line("dts", 6, AudioOutputClass.SOUNDBAR_ARC, setOf("ac3"), 6) to
-                "Source: DTS 5.1 -> Output: Soundbar (5.1 PCM)",
+                "Source: DTS 5.1 -> Output: Soundbar (\u20665.1 PCM\u2069)",
             line("truehd", 8, AudioOutputClass.RECEIVER_EARC, emptySet(), 8) to
-                "Source: TrueHD 7.1 -> Output: Receiver (7.1 PCM)",
+                "Source: TrueHD 7.1 -> Output: Receiver (\u20667.1 PCM\u2069)",
             line("aac", 2, AudioOutputClass.BLUETOOTH, emptySet(), 2) to
                 "Source: AAC stereo -> Output: Bluetooth (stereo)",
             line("eac3", 6, AudioOutputClass.SOUNDBAR_ARC, emptySet(), 0) to
-                "Source: Dolby Digital Plus 5.1 -> Output: Soundbar (5.1 PCM)",
+                "Source: Dolby Digital Plus 5.1 -> Output: Soundbar (\u20665.1 PCM\u2069)",
             line("aac", 0, AudioOutputClass.UNKNOWN, emptySet(), 0) to
                 "Source: AAC -> Output: Audio output (PCM)",
         )

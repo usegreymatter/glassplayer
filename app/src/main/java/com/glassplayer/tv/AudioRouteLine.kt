@@ -7,6 +7,9 @@ import android.media.AudioManager
 /** Pure helpers for the honest "Source -> Output" line and sink-driven channel layout. */
 object AudioRouteLine {
 
+    private const val LRI = "\u2066"
+    private const val PDI = "\u2069"
+
     /** Canonical codec/set-key spelling: lowercase, '_' -> '-', "true-hd" -> "truehd". */
     fun normalize(name: String): String =
         name.lowercase().replace("_", "-").replace("true-hd", "truehd")
@@ -102,7 +105,7 @@ object AudioRouteLine {
             val detail = when {
                 label.isEmpty() -> "PCM"
                 out == 1 || out == 2 -> label
-                else -> "$label PCM"
+                else -> "$LRI$label PCM$PDI" // isolated, or RTL text shows "PCM 5.1"
             }
             "${outputName(outputClass, bitstream = false, words = words)} ($detail)"
         }

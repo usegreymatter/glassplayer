@@ -3,16 +3,16 @@
     <!-- Keys declared in values/strings.xml that had no Arabic -->
     <string name="settings_title">الإعدادات</string>
     <string name="settings_screen_tagline">الصورة والصوت واللغات والملفات الشخصية والحسابات المتصلة</string>
-    <string name="settings_lead">كل شيء هنا تلقائي. يختار GlassPlayer أفضل صورة وصوت لكل فيلم على هذا التلفزيون. غيّر شيئًا فقط إذا بدت الصورة أو الصوت بشكل خاطئ.</string>
+    <string name="settings_lead">كل شيء هنا تلقائي. يختار \u2066GlassPlayer\u2069 أفضل صورة وصوت لكل فيلم على هذا التلفزيون. غيّر شيئًا فقط إذا بدت الصورة أو الصوت بشكل خاطئ.</string>
     <string name="settings_cat_picture_sound">الصورة والصوت</string>
     <string name="settings_cat_subtitles">الترجمة واللغة</string>
     <string name="settings_cat_profiles">الملفات والأطفال</string>
-    <string name="settings_cat_profiles_sub">من يشاهد وقفل PIN</string>
+    <string name="settings_cat_profiles_sub">من يشاهد وقفل \u2066PIN\u2069</string>
     <string name="settings_cat_sources">المصادر والحسابات</string>
     <string name="settings_cat_sources_sub">\u2066Real-Debrid\u2069 و\u2066Trakt\u2069 والإضافات</string>
     <string name="settings_cat_help">المساعدة</string>
-    <string name="settings_subtitles_lead">اختر لغاتك مرة واحدة، وسيتذكرها GlassPlayer لكل فيلم.</string>
-    <string name="settings_help_lead">تحقق من وجود إصدار أحدث من GlassPlayer وتعرّف عليه.</string>
+    <string name="settings_subtitles_lead">اختر لغاتك مرة واحدة، وسيتذكرها \u2066GlassPlayer\u2069 لكل فيلم.</string>
+    <string name="settings_help_lead">تحقق من وجود إصدار أحدث من \u2066GlassPlayer\u2069 وتعرّف عليه.</string>
     <string name="settings_more_picture">خيارات أكثر (\u2066HDR\u2069 والوضوح وشاشة التوقف)</string>
     <string name="settings_look_title">المظهر</string>
     <string name="settings_look_hide">إخفاء خيارات المظهر</string>
@@ -53,27 +53,27 @@
     <string name="settings_version_short">الإصدار \u2066%1$s\u2069</string>
 
     <!-- PIN pop-up titles -->
-    <string name="settings_pin_change_title">تغيير رمز PIN للملف %1$s</string>
-    <string name="settings_pin_set_title">تعيين رمز PIN للملف %1$s</string>
-    <string name="settings_pin_choose_subtitle">اختر رمز PIN من 4 أرقام لقفل هذا الملف.</string>
-    <string name="settings_pin_current_change">أدخل رمز PIN الحالي لتغييره</string>
-    <string name="settings_pin_current_remove">أدخل رمز PIN الحالي لإزالته</string>
-    <string name="settings_pin_delete">أدخل رمز PIN لحذف %1$s</string>
-    <string name="settings_pin_current_for">رمز PIN الحالي المكوّن من 4 أرقام للملف %1$s.</string>
-    <string name="settings_pin_incorrect">رمز PIN غير صحيح</string>
+    <string name="settings_pin_change_title">تغيير رمز \u2066PIN\u2069 للملف %1$s</string>
+    <string name="settings_pin_set_title">تعيين رمز \u2066PIN\u2069 للملف %1$s</string>
+    <string name="settings_pin_choose_subtitle">اختر رمز \u2066PIN\u2069 من 4 أرقام لقفل هذا الملف.</string>
+    <string name="settings_pin_current_change">أدخل رمز \u2066PIN\u2069 الحالي لتغييره</string>
+    <string name="settings_pin_current_remove">أدخل رمز \u2066PIN\u2069 الحالي لإزالته</string>
+    <string name="settings_pin_delete">أدخل رمز \u2066PIN\u2069 لحذف %1$s</string>
+    <string name="settings_pin_current_for">رمز \u2066PIN\u2069 الحالي المكوّن من 4 أرقام للملف %1$s.</string>
+    <string name="settings_pin_incorrect">رمز \u2066PIN\u2069 غير صحيح</string>
 
     <!-- Profiles pane -->
-    <string name="settings_profiles_title">الملفات الشخصية ورمز PIN</string>
+    <string name="settings_profiles_title">الملفات الشخصية ورمز \u2066PIN\u2069</string>
     <string name="settings_profiles_lead">كل الملفات على شبكة \u2066Wi-Fi\u2069 المنزلية تشترك بأمان في مفتاح \u2066RD\u2069 الخاص بالعائلة.</string>
     <string name="settings_profile_active">نشط</string>
-    <string name="settings_profile_pin_badge">🔒 رمز PIN</string>
+    <string name="settings_profile_pin_badge">🔒 رمز \u2066PIN\u2069</string>
     <string name="settings_manage_profile">إدارة %1$s</string>
     <string name="settings_manage_profiles">إدارة الملفات الشخصية</string>
     <string name="settings_add_profile">+ إضافة ملف شخصي</string>
     <string name="settings_switch_profile">تبديل الملف</string>
-    <string name="settings_pin_change">تغيير رمز PIN</string>
-    <string name="settings_pin_set">تعيين رمز PIN</string>
-    <string name="settings_pin_remove">إزالة رمز PIN</string>
+    <string name="settings_pin_change">تغيير رمز \u2066PIN\u2069</string>
+    <string name="settings_pin_set">تعيين رمز \u2066PIN\u2069</string>
+    <string name="settings_pin_remove">إزالة رمز \u2066PIN\u2069</string>
     <string name="settings_kids_mode_on">وضع الأطفال: مفعّل</string>
     <string name="settings_kids_mode_off">وضع الأطفال: متوقف</string>
     <string name="settings_delete_profile">حذف الملف</string>
@@ -96,7 +96,7 @@
     <string name="settings_debrid_title">التبديل التلقائي بين خدمات \u2066Debrid\u2069</string>
     <string name="settings_debrid_connected">المتصلة: %1$d</string>
     <string name="settings_debrid_none">لا يوجد</string>
-    <string name="settings_debrid_desc">أضف مفتاح \u2066Debrid\u2069 واحدًا أو أكثر ورابطين أو ثلاثة للإضافات من الهاتف، ويدمجها GlassPlayer ويبدّل بينها تلقائيًا للعثور على بث \u20664K\u2069 فوري.</string>
+    <string name="settings_debrid_desc">أضف مفتاح \u2066Debrid\u2069 واحدًا أو أكثر ورابطين أو ثلاثة للإضافات من الهاتف، ويدمجها \u2066GlassPlayer\u2069 ويبدّل بينها تلقائيًا للعثور على بث \u20664K\u2069 فوري.</string>
     <string name="settings_testing">جارٍ الفحص…</string>
     <string name="settings_health_test">فحص الخدمات والإضافات</string>
     <string name="settings_addon_tip">نصيحة: أضف رابط إضافة ثانيًا من الهاتف كاحتياط</string>
@@ -187,7 +187,7 @@
     <string name="settings_margin_wide">واسع</string>
     <string name="settings_wifi_result">شبكة \u2066Wi-Fi\u2069: \u2066%1$d Mbps\u2069</string>
     <string name="settings_wifi_title">فحص سرعة \u2066Wi-Fi\u2069</string>
-    <string name="settings_wifi_sub">يقيس سرعة التنزيل ليحدد GlassPlayer أي نسخة \u20664K\u2069 أو \u2066HD\u2069 تعمل بسلاسة على شبكتك.</string>
+    <string name="settings_wifi_sub">يقيس سرعة التنزيل ليحدد \u2066GlassPlayer\u2069 أي نسخة \u20664K\u2069 أو \u2066HD\u2069 تعمل بسلاسة على شبكتك.</string>
     <string name="settings_wifi_test">افحص شبكتي</string>
     <string name="settings_screensaver_title">شاشة توقف سينمائية \u20664K\u2069</string>
     <string name="settings_screensaver_sub">بعد دقيقتين من الخمول في الرئيسية يتحول التلفزيون إلى معرض لصور الأفلام بدقة \u20664K\u2069.</string>
@@ -196,7 +196,7 @@
     <string name="settings_auto">تلقائي</string>
     <string name="settings_manual">يدوي</string>
     <string name="settings_hdr_profile_auto">وضع \u2066HDR\u2069 للشاشة · تلقائي (\u2066%1$s\u2069)</string>
-    <string name="settings_hdr_profile">وضع \u2066HDR\u2069 للشاشة · %1$s</string>
+    <string name="settings_hdr_profile">وضع \u2066HDR\u2069 للشاشة · \u2066%1$s\u2069</string>
     <string name="settings_hdr_profile_sub">يكتشف \u2066Dolby Vision\u2069 أو \u2066HDR10+\u2069 أو \u2066SDR\u2069 تلقائيًا على أي تلفزيون أو شاشة أو جهاز لوحي.</string>
     <string name="settings_clarity_title">وضوح سينمائي وتنعيم التدرجات · %1$s</string>
     <string name="settings_clarity_sub">يقلل تشوه التدرجات في المشاهد المظلمة ويضيف حدة خفيفة على شاشات \u20661080p\u2069 و\u20664K\u2069.</string>
@@ -216,13 +216,13 @@
     <!-- Updates and legal -->
     <string name="settings_updates_title">تحديثات التطبيق (الإصدار \u2066%1$s\u2069)</string>
     <string name="settings_update_available">الإصدار \u2066%1$s\u2069 متوفر</string>
-    <string name="settings_update_downloading">جارٍ تنزيل GlassPlayer \u2066%1$s\u2069… %2$d%%</string>
-    <string name="settings_update_ready">إصدار GlassPlayer \u2066%1$s\u2069 جاهز للتثبيت.</string>
+    <string name="settings_update_downloading">جارٍ تنزيل \u2066GlassPlayer %1$s\u2069… %2$d%%</string>
+    <string name="settings_update_ready">إصدار \u2066GlassPlayer %1$s\u2069 جاهز للتثبيت.</string>
     <string name="settings_update_checking">جارٍ التحقق من إصدارات \u2066GitHub\u2069…</string>
-    <string name="settings_update_check_hint">تحقق من \u2066GitHub\u2069 للحصول على أحدث ملف \u2066APK\u2069 لتطبيق GlassPlayer.</string>
+    <string name="settings_update_check_hint">تحقق من \u2066GitHub\u2069 للحصول على أحدث ملف \u2066APK\u2069 لتطبيق \u2066GlassPlayer\u2069.</string>
     <string name="settings_update_install">تثبيت التحديث (\u2066%1$s\u2069)</string>
     <string name="settings_update_check">التحقق من التحديثات</string>
-    <string name="settings_legal_byo">GlassPlayer مشغّل وسائط تضيف أنت مصادره، ولا يستضيف أو يوفّر أي محتوى. المستخدم مسؤول عن الحسابات والإضافات التي يربطها.</string>
+    <string name="settings_legal_byo">\u2066GlassPlayer\u2069 مشغّل وسائط تضيف أنت مصادره، ولا يستضيف أو يوفّر أي محتوى. المستخدم مسؤول عن الحسابات والإضافات التي يربطها.</string>
     <string name="settings_legal_tmdb">يستخدم هذا المنتج واجهة \u2066TMDB\u2069 البرمجية لكنه غير معتمد أو مصادق عليه من \u2066TMDB\u2069.</string>
 
     <!-- Look -->

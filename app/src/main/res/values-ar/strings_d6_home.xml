@@ -32,7 +32,7 @@
     <string name="home_ok_for_details">موافق للتفاصيل</string>
     <string name="home_offline_cached">دون اتصال · نعرض القائمة المحفوظة</string>
     <string name="home_more_like_title">أعمال مشابهة لـ \u2068%1$s\u2069</string>
-    <string name="home_provider_title">%1$s · %2$s</string>
+    <string name="home_provider_title">\u2066%1$s\u2069 · %2$s</string>
     <string name="home_provider_picks">مختارات \u2068%1$s\u2069</string>
     <string name="home_region_press_ok">المنطقة \u2066%1$s\u2069 · اضغط موافق للتفاصيل</string>
     <string name="home_similar_to">مشابه لـ \u2068%1$s\u2069</string>
@@ -40,8 +40,8 @@
     <string name="home_filmography">الأعمال</string>
     <plurals name="home_title_count">
         <item quantity="zero">%1$d عنوان</item>
-        <item quantity="one">%1$d عنوان</item>
-        <item quantity="two">%1$d عنوان</item>
+        <item quantity="one">عنوان واحد</item>
+        <item quantity="two">عنوانان</item>
         <item quantity="few">%1$d عناوين</item>
         <item quantity="many">%1$d عنوانًا</item>
         <item quantity="other">%1$d عنوان</item>
@@ -155,8 +155,8 @@
     <string name="home_rd_expired">انتهى اشتراك \u2066Real-Debrid Premium\u2069 · جدّده لمواصلة المشاهدة بدقة \u20664K\u2069.</string>
     <plurals name="home_rd_expires_days">
         <item quantity="zero">ينتهي \u2066Real-Debrid\u2069 بعد %1$d يوم · جدّده قريبًا.</item>
-        <item quantity="one">ينتهي \u2066Real-Debrid\u2069 بعد %1$d يوم · جدّده قريبًا.</item>
-        <item quantity="two">ينتهي \u2066Real-Debrid\u2069 بعد %1$d يوم · جدّده قريبًا.</item>
+        <item quantity="one">ينتهي \u2066Real-Debrid\u2069 بعد يوم واحد · جدّده قريبًا.</item>
+        <item quantity="two">ينتهي \u2066Real-Debrid\u2069 بعد يومين · جدّده قريبًا.</item>
         <item quantity="few">ينتهي \u2066Real-Debrid\u2069 بعد %1$d أيام · جدّده قريبًا.</item>
         <item quantity="many">ينتهي \u2066Real-Debrid\u2069 بعد %1$d يومًا · جدّده قريبًا.</item>
         <item quantity="other">ينتهي \u2066Real-Debrid\u2069 بعد %1$d يوم · جدّده قريبًا.</item>
@@ -175,8 +175,8 @@
     <string name="home_rd_status_failed">فشل</string>
     <plurals name="home_rd_files">
         <item quantity="zero">%1$d ملف</item>
-        <item quantity="one">%1$d ملف</item>
-        <item quantity="two">%1$d ملف</item>
+        <item quantity="one">ملف واحد</item>
+        <item quantity="two">ملفان</item>
         <item quantity="few">%1$d ملفات</item>
         <item quantity="many">%1$d ملفًا</item>
         <item quantity="other">%1$d ملف</item>
@@ -250,10 +250,10 @@
     <string name="home_error_lan_server">تعذّر تشغيل الخادم المحلي على المنفذ \u2066%1$d\u2069: \u2066%2$s\u2069</string>
 
     <!-- Status and fallbacks used inside messages -->
-    <string name="home_status_checking_cache">جارٍ فحص الذاكرة المحلية…</string>
+    <string name="home_status_checking_cache">جارٍ فحص الخادم المنزلي…</string>
     <string name="home_status_finding">جارٍ البحث عن أفضل نسخة \u2066%1$s\u2069…</string>
     <string name="home_status_unrestricting">جارٍ تجهيز النسخة المحددة…</string>
-    <string name="home_local_cache">الذاكرة المحلية</string>
+    <string name="home_local_cache">الخادم المنزلي</string>
     <string name="home_unreachable">تعذّر الوصول</string>
     <string name="home_allow_unknown_apps">اسمح بالتطبيقات غير المعروفة من إعدادات \u2066Android TV\u2069</string>
     <string name="home_your_torrent">ملفك</string>

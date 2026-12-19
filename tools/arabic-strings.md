@@ -4,9 +4,6 @@ Every string in `values/*.xml`, with its Arabic from `values-ar/*.xml`, sorted b
 `translatable="false"`. Bidi isolate marks are left out and XML/Android escapes are decoded, for readability.
 Plurals have one row per quantity (`—` means English has no such form).
 
-**Not covered:** the code also references about 325 `R.string.home_*` / `R.plurals.home_*` names that no `values/`
-file declares yet, so they cannot appear here.
-
 ## strings.xml
 
 | Key | EN | AR |
@@ -249,7 +246,7 @@ file declares yet, so they cannot appear here.
 | detail_episode_badge | E%1$d | ح%1$d |
 | detail_explain_ending | Explain Ending | اشرح النهاية |
 | detail_explain_ending_sub | Spoiler-gated plot breakdown | شرح للقصة يحرق الأحداث، بعد موافقتك |
-| detail_films_count [zero] | — | %1$d أفلام |
+| detail_films_count [zero] | — | %1$d فيلم |
 | detail_films_count [one] | %1$d Film | فيلم واحد |
 | detail_films_count [two] | — | فيلمان |
 | detail_films_count [few] | — | %1$d أفلام |

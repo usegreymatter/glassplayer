@@ -72,7 +72,7 @@ class PassthroughEncodingsTest {
             AudioRouteLine.format("EAC3-JOC", 6, "", AudioOutputClass.TV_SPEAKERS, dd, 8)
         )
         assertEquals(
-            "Source: DTS-HD 5.1 -> Output: Receiver (5.1 PCM)",
+            "Source: DTS-HD 5.1 -> Output: Receiver (\u20665.1 PCM\u2069)",
             AudioRouteLine.format("DTS-HD", 6, "", AudioOutputClass.RECEIVER_EARC, dd, 6)
         )
     }

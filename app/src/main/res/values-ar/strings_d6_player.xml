@@ -288,12 +288,12 @@
     <string name="player_track_online_number">من الإنترنت %1$d</string>
 
     <!-- Frame-rate diagnostics and paused caption -->
-    <string name="player_rate_manual">%1$s (يدوي)</string>
+    <string name="player_rate_manual">\u2068%1$s\u2069 (يدوي)</string>
     <string name="player_rate_content">المحتوى \u2066%1$s\u2069</string>
-    <string name="player_rate_match_off">%1$s (المطابقة متوقفة)</string>
-    <string name="player_rate_switch_requested">%1$s (طُلب التبديل)</string>
-    <string name="player_rate_kept_steady_because">%1$s (%2$s — بقي ثابتًا)</string>
-    <string name="player_rate_kept_steady">%1$s (بقي ثابتًا)</string>
+    <string name="player_rate_match_off">\u2066%1$s\u2069 (المطابقة متوقفة)</string>
+    <string name="player_rate_switch_requested">\u2066%1$s\u2069 (طُلب التبديل)</string>
+    <string name="player_rate_kept_steady_because">\u2066%1$s\u2069 (\u2068%2$s\u2069 — بقي ثابتًا)</string>
+    <string name="player_rate_kept_steady">\u2066%1$s\u2069 (بقي ثابتًا)</string>
     <string name="player_rate_colour_unknown">الألوان غير معروفة</string>
     <string name="player_left_ends">متبقٍ %1$s · ينتهي %2$s</string>
     <string name="player_hours_minutes">%1$d س %2$d د</string>
