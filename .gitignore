@@ -32,3 +32,7 @@ hs_err_pid*
 
 # CodeGraph local index cache
 .codegraph/
+
+# Python bytecode
+__pycache__/
+*.pyc
