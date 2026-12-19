@@ -40,6 +40,14 @@ class SettingsEntryTest {
     }
 
     @Test
+    fun handingFocusBack_rechecksTheGuardAfterTheFrameWait() {
+        val screen = listOf("src/main/java", "app/src/main/java")
+            .map { java.io.File("$it/com/glassplayer/tv/hub/ui/HubSettingsScreen.kt") }.first { it.exists() }.readText()
+        val handBack = screen.substringAfter("hand the ring back").substringBefore("requestWhenAttached(sidebarRequesters")
+        assertTrue(handBack.substringAfter("withFrameNanos").contains("!landing.accepts(category)"))
+    }
+
+    @Test
     fun pendingRequest_isConsumedOnce_thenDefaultAgain() {
         val pending = PendingSettingsCategory()
         assertNull(pending.consume())

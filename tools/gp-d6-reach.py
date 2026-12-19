@@ -3,9 +3,9 @@
 
 The walk, profiles, required() lists and default screens are those of the D5 gate. Emulator only.
 In rtl_ar, each screen also gets a coverage check after its walk, and the RTL flip runs after the walks.
-After the run, logcat is read once: only GlassPlayer's own deaths (a FATAL EXCEPTION whose next line is
-`Process: com.glassplayer.tv`) and its own VerifyErrors fail the gate. uiautomator's crashes, which the walker
-itself provokes, are not the app's. One walker at a time (lock file gp-d6-logs/walker.lock).
+After the run, logcat is read once: only GlassPlayer's own deaths (a FATAL EXCEPTION block whose
+`Process:` line names com.glassplayer.tv) and its own VerifyErrors fail the gate. uiautomator's crashes, which the
+walker itself provokes, are not the app's. One walker at a time (lock file gp-d6-logs/walker.lock).
 
 Usage: tools/gp-d6-reach.py [--profiles rtl_ar] [--screens home,qr] [--out fail-before.md] [--wait]
        tools/gp-d6-reach.py --selftest   (no adb)
@@ -249,6 +249,8 @@ def rtl_flip(width):
 # ---- crash check and single-walker lock ----
 
 APP_PROCESS = re.compile(rf"Process: {re.escape(PKG)}(?![\w.])")
+APP_NAMED = re.compile(rf"{re.escape(PKG)}(?!\w)")  # the package or a class in it, not a longer package name
+CRASH_LOOKAHEAD = 12  # lines after FATAL EXCEPTION in which its Process: line must appear
 APP_PID = re.compile(
     rf"Start proc (\d+):{re.escape(PKG)}(?![\w.])|Process: {re.escape(PKG)}(?::\w+)?, PID: (\d+)"
 )
@@ -256,9 +258,23 @@ LOG_PID = re.compile(r"^\d\d-\d\d\s+[\d:.]+\s+(\d+)\s")  # logcat's default thre
 
 
 def count_app_crashes(text):
-    """FATAL EXCEPTION blocks that belong to the app: the line right after names its process."""
+    """FATAL EXCEPTION blocks that belong to the app: the block's first Process: line names it."""
     lines = text.splitlines()
-    return sum(1 for line, after in zip(lines, lines[1:]) if "FATAL EXCEPTION" in line and APP_PROCESS.search(after))
+    count = 0
+    for index, line in enumerate(lines):
+        if "FATAL EXCEPTION" not in line:
+            continue
+        pid = LOG_PID.match(line)
+        for after in lines[index + 1:index + 1 + CRASH_LOOKAHEAD]:
+            other = LOG_PID.match(after)
+            if pid and other and other[1] != pid[1]:
+                continue  # another process logging in between
+            if "FATAL EXCEPTION" in after:
+                break
+            if "Process: " in after:
+                count += bool(APP_PROCESS.search(after))
+                break
+    return count
 
 
 def count_verify_errors(text):
@@ -269,7 +285,7 @@ def count_verify_errors(text):
         if "VerifyError" not in line:
             continue
         pid = LOG_PID.match(line)
-        if PKG in line or (pid and pid[1] in pids):
+        if APP_NAMED.search(line) or (pid and pid[1] in pids):
             count += 1
     return count
 
@@ -303,15 +319,20 @@ def crash_selftest():
     verify = head.format(222) + "java.lang.VerifyError: Verifier rejected class androidx.example.Thing"
     named = head.format(333) + "java.lang.VerifyError: Verifier rejected class com.glassplayer.tv.Thing"
     other = head.format(444) + "java.lang.VerifyError: Verifier rejected class com.example.other.Thing"
+    lookalike = head.format(555) + "java.lang.VerifyError: Verifier rejected class com.glassplayer.tvother.Thing"
+    fatal, rest = app.split("\n", 1)
+    interleaved = "\n".join((fatal, other, uiautomator, lookalike, rest))
     started = "12-19 09:59:00.000  500  500 I ActivityManager: Start proc 222:com.glassplayer.tv/u0a99 for activity"
     bad = []
     if count_app_crashes(uiautomator) != 0:
         bad.append("uiautomator FATAL was counted")
     if count_app_crashes("\n".join((uiautomator, app))) != 1:
         bad.append("app FATAL was not counted once")
+    if count_app_crashes(interleaved) != 1:
+        bad.append("app FATAL with other processes' lines in between was not counted once")
     if count_app_crashes(app.replace("com.glassplayer.tv,", "com.glassplayer.tvother,")) != 0:
         bad.append("another package with the same prefix was counted")
-    if count_verify_errors("\n".join((started, verify, named, other))) != 2:
+    if count_verify_errors("\n".join((started, verify, named, other, lookalike))) != 2:
         bad.append("VerifyError attribution is wrong")
     with tempfile.TemporaryDirectory() as tmp:
         path = os.path.join(tmp, "walker.lock")
@@ -451,7 +472,7 @@ def main():
         signal.signal(signal.SIGTERM, lambda *_: sys.exit(2))
         fail = 0
         sh("logcat", "-G", "16M")  # a long walk must not rotate an early crash out of the buffer
-        sh("logcat", "-c")
+        adb("logcat", "-c")  # checked: stale crashes in the buffer would be blamed on this run
         try:
             for profile in PROFILES:
                 if profile[0] in profiles:

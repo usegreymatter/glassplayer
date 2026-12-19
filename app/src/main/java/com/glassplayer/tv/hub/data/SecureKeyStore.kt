@@ -119,6 +119,9 @@ class SecureKeyStore(context: Context) : CredentialStore, SetupSessionStore {
     private val prefs: SharedPreferences =
         context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
 
+    internal fun secretUrlsOver(plaintext: SharedPreferences) = SecretUrlStore.over(plaintext, ::getEncrypted, ::putEncrypted)
+    private val secretUrls = secretUrlsOver(prefs)
+
     @Volatile
     private var cachedSecretKey: SecretKey? = null
 
@@ -174,13 +177,9 @@ class SecureKeyStore(context: Context) : CredentialStore, SetupSessionStore {
             rawHomeLayout ?: DEFAULT_HOME_LAYOUT
         }
         val ambientScreensaver = prefs.getBoolean(KEY_AMBIENT_SCREENSAVER, true)
-        val smartLightsWebhook = SmartHomeWebhook.normalizeUrl(
-            prefs.getString(KEY_SMART_LIGHTS_WEBHOOK, "").orEmpty()
-        )
-        val watchPartyRelay = prefs.getString(KEY_WATCH_PARTY_RELAY, "").orEmpty().trim()
-        val homeCacheServerUrl = HomeCacheClient.normalizeServerUrl(
-            prefs.getString(KEY_HOME_CACHE_SERVER_URL, "").orEmpty()
-        )
+        val smartLightsWebhook = SmartHomeWebhook.normalizeUrl(secretUrls.read(KEY_SMART_LIGHTS_WEBHOOK))
+        val watchPartyRelay = secretUrls.read(KEY_WATCH_PARTY_RELAY).trim()
+        val homeCacheServerUrl = HomeCacheClient.normalizeServerUrl(secretUrls.read(KEY_HOME_CACHE_SERVER_URL))
         val rawHdrMode = prefs.getString(KEY_HDR_MODE, null)
         val hdrMode = if (rawHdrMode != null) {
             HdrMode.fromKey(rawHdrMode).key
@@ -432,9 +431,7 @@ class SecureKeyStore(context: Context) : CredentialStore, SetupSessionStore {
 
     @Synchronized
     override fun setSmartLightsWebhookUrl(url: String) {
-        val clean = SmartHomeWebhook.normalizeUrl(url)
-        if (clean.isEmpty()) prefs.edit().remove(KEY_SMART_LIGHTS_WEBHOOK).apply()
-        else prefs.edit().putString(KEY_SMART_LIGHTS_WEBHOOK, clean).apply()
+        secretUrls.write(KEY_SMART_LIGHTS_WEBHOOK, SmartHomeWebhook.normalizeUrl(url))
         cachedCredentials = null
         bumpConfigRevision()
     }
@@ -443,9 +440,7 @@ class SecureKeyStore(context: Context) : CredentialStore, SetupSessionStore {
 
     @Synchronized
     override fun setWatchPartyRelayUrl(url: String) {
-        val clean = url.trim().trimEnd('/')
-        if (clean.isEmpty()) prefs.edit().remove(KEY_WATCH_PARTY_RELAY).apply()
-        else prefs.edit().putString(KEY_WATCH_PARTY_RELAY, clean).apply()
+        secretUrls.write(KEY_WATCH_PARTY_RELAY, url.trim().trimEnd('/'))
         cachedCredentials = null
         bumpConfigRevision()
     }
@@ -454,9 +449,7 @@ class SecureKeyStore(context: Context) : CredentialStore, SetupSessionStore {
 
     @Synchronized
     override fun setHomeCacheServerUrl(url: String) {
-        val normalized = HomeCacheClient.normalizeServerUrl(url)
-        if (normalized.isEmpty()) prefs.edit().remove(KEY_HOME_CACHE_SERVER_URL).apply()
-        else prefs.edit().putString(KEY_HOME_CACHE_SERVER_URL, normalized).apply()
+        secretUrls.write(KEY_HOME_CACHE_SERVER_URL, HomeCacheClient.normalizeServerUrl(url))
         cachedCredentials = null
         bumpConfigRevision()
     }

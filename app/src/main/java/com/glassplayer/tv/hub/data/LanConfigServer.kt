@@ -212,19 +212,10 @@ class LanConfigServer(
                 var headerCount = 0
                 while (true) {
                     checkDeadline(deadlineNs)
-                    val line = readLine(input, deadlineNs) ?: break
+                    val line = readLine(input, deadlineNs) ?: throw LanRequestHardening.truncatedHeaders()
                     if (line.isEmpty()) break
                     headerCount++
-                    if (headerCount > MAX_HEADERS) {
-                        writeResponse(
-                            output,
-                            431,
-                            "Request Header Fields Too Large",
-                            "text/plain; charset=utf-8",
-                            "Too many headers"
-                        )
-                        return
-                    }
+                    if (headerCount > MAX_HEADERS) throw LanRequestHardening.tooManyHeaders()
                     val colon = line.indexOf(':')
                     if (colon > 0) {
                         headers[line.substring(0, colon).trim().lowercase()] =
@@ -232,6 +223,8 @@ class LanConfigServer(
                     }
                 }
                 requestLang.set(PageLang.fromAcceptLanguage(headers["accept-language"]))
+                // Refuse an oversized body for every route, before any of them can act on part of it.
+                LanRequestHardening.bodyLength(headers["content-length"], MAX_BODY_BYTES)
 
                 // 0. Reject DNS-rebinding attacks via non-local Host headers
                 if (!isAllowedHostHeader(headers)) {
@@ -283,8 +276,7 @@ class LanConfigServer(
                         401,
                         "Unauthorized",
                         "text/html; charset=utf-8",
-                        LanConfigHtmlPages.renderScanQrRequiredHtml(),
-                        noStore = true
+                        LanConfigHtmlPages.renderScanQrRequiredHtml()
                     )
                     return
                 }
@@ -325,8 +317,7 @@ class LanConfigServer(
                                 result.status,
                                 result.statusText,
                                 "text/html; charset=utf-8",
-                                LanConfigHtmlPages.renderSaveRejectedHtml(result.message),
-                                noStore = true
+                                LanConfigHtmlPages.renderSaveRejectedHtml(result.message)
                             )
                             is SavePlan.Accepted -> {
                                 val saved = snap!!
@@ -345,7 +336,7 @@ class LanConfigServer(
                         readBody(input, headers, deadlineNs)
                         writeResponse(
                             output, 200, "OK", "text/html; charset=utf-8", buildSourcesHtml(),
-                            setCookie = sessionCookieHeader, noStore = true
+                            setCookie = sessionCookieHeader
                         )
                     }
                     method == "GET" && path == "/order" -> {
@@ -604,8 +595,7 @@ class LanConfigServer(
                             "OK",
                             "text/html; charset=utf-8",
                             LanConfigHtmlPages.renderDiagnosticsHtml(),
-                            setCookie = sessionCookieHeader,
-                            noStore = true
+                            setCookie = sessionCookieHeader
                         )
                     }
                     method == "GET" && path == "/api/diagnostics" -> {
@@ -614,8 +604,7 @@ class LanConfigServer(
                             200,
                             "OK",
                             "application/json; charset=utf-8",
-                            FlightRecorder.exportJson().toString(2),
-                            noStore = true
+                            FlightRecorder.exportJson().toString(2)
                         )
                     }
                     method == "GET" && path == "/api/diagnostics.txt" -> {
@@ -624,8 +613,7 @@ class LanConfigServer(
                             200,
                             "OK",
                             "text/plain; charset=utf-8",
-                            FlightRecorder.exportText(),
-                            noStore = true
+                            FlightRecorder.exportText()
                         )
                     }
                     method == "POST" && path == "/api/diagnostics/clear" -> {
@@ -635,8 +623,7 @@ class LanConfigServer(
                             200,
                             "OK",
                             "application/json; charset=utf-8",
-                            """{"ok":true,"message":"Flight log cleared."}""",
-                            noStore = true
+                            """{"ok":true,"message":"Flight log cleared."}"""
                         )
                     }
                     method == "GET" && path == "/api/export-setup" -> {
@@ -684,8 +671,7 @@ class LanConfigServer(
                             200,
                             "OK",
                             "application/json; charset=utf-8",
-                            backupJson.toString(2),
-                            noStore = true
+                            backupJson.toString(2)
                         )
                     }
                     method == "POST" && path == "/api/import-setup" -> {
@@ -771,8 +757,7 @@ class LanConfigServer(
                                 200,
                                 "OK",
                                 "application/json; charset=utf-8",
-                                """{"ok":true,"revision":$newRevision,"message":"Setup restored to this TV. Reload the companion page before entering more keys."}""",
-                                noStore = true
+                                """{"ok":true,"revision":$newRevision,"message":"Setup restored to this TV. Reload the companion page before entering more keys."}"""
                             )
                         }
                     }
@@ -822,6 +807,11 @@ class LanConfigServer(
                 runCatching {
                     writeResponse(output, 408, "Request Timeout", "text/plain; charset=utf-8", "Request Timeout")
                 }
+            } catch (refusal: LanRequestHardening.Refusal) {
+                runCatching {
+                    writeResponse(output, refusal.status, refusal.statusText, "text/plain; charset=utf-8", refusal.message.orEmpty())
+                }
+                LanRequestHardening.drainAfterRefusal(client)
             } catch (_: Throwable) {
                 runCatching {
                     writeResponse(output, 400, "Bad Request", "text/plain; charset=utf-8", "Bad Request")
@@ -1027,7 +1017,7 @@ class LanConfigServer(
     }
 
     private fun readBody(input: BufferedInputStream, headers: Map<String, String>, deadlineNs: Long): String {
-        val contentLength = headers["content-length"]?.toIntOrNull()?.coerceIn(0, MAX_BODY_BYTES) ?: 0
+        val contentLength = LanRequestHardening.bodyLength(headers["content-length"], MAX_BODY_BYTES)
         val bodyBytes = ByteArray(contentLength)
         var read = 0
         while (read < contentLength) {
@@ -1132,12 +1122,8 @@ class LanConfigServer(
             return hasValidSessionCookie
         }
         val host = headers["host"]?.trim()?.lowercase()?.takeIf { it.isNotEmpty() } ?: return false
-        val originHost = origin
-            .removePrefix("http://")
-            .removePrefix("https://")
-            .substringBefore('/')
-            .lowercase()
-        return originHost == host
+        // Exactly the plain-HTTP origin of the already validated Host: no other scheme, no path.
+        return origin.lowercase() == "http://$host"
     }
 
     private fun extractCookie(cookieHeader: String, name: String): String? {
@@ -1155,8 +1141,7 @@ class LanConfigServer(
         statusText: String,
         contentType: String,
         body: String,
-        setCookie: String? = null,
-        noStore: Boolean = false
+        setCookie: String? = null
     ) {
         val bodyBytes = LanPageI18n.localizeBody(contentType, body, requestLang.get() ?: PageLang.EN)
             .toByteArray(StandardCharsets.UTF_8)
@@ -1165,9 +1150,7 @@ class LanConfigServer(
             if (!setCookie.isNullOrBlank()) {
                 append("Set-Cookie: ").append(setCookie).append("\r\n")
             }
-            if (noStore) {
-                append("Cache-Control: no-store\r\n")
-            }
+            append(LanRequestHardening.RESPONSE_HEADERS)
             append("Referrer-Policy: same-origin\r\n")
             append("Content-Type: ").append(contentType).append("\r\n")
             append("Content-Length: ").append(bodyBytes.size).append("\r\n")
@@ -1193,9 +1176,7 @@ class LanConfigServer(
                 val len = if (prev == '\r'.code && bytes.isNotEmpty()) bytes.size - 1 else bytes.size
                 return String(bytes, 0, len, StandardCharsets.UTF_8)
             }
-            if (buf.size() >= MAX_LINE_BYTES) {
-                return null
-            }
+            if (buf.size() >= MAX_LINE_BYTES) throw LanRequestHardening.lineTooLong()
             buf.write(b)
             prev = b
         }

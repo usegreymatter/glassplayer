@@ -23,23 +23,22 @@ private var hiddenHudPressDownTime = -1L
 
 /**
  * True when LEFT/RIGHT seek directly, so the physical key must be kept: the HUD is hidden, or this press
- * ([downTime]) began that way and has since revealed the HUD with the timeline focused.
+ * ([downTime]) began that way and has since revealed the HUD.
  */
 internal fun horizontalKeysSeek(
     tapSyncShowing: Boolean,
     sheetOpen: Boolean,
     hudVisible: Boolean,
     upNextCardVisible: Boolean,
-    focusOnTimeline: Boolean,
     downTime: Long
 ): Boolean {
     if (!hudVisible) hiddenHudPressDownTime = downTime
     return !tapSyncShowing && !sheetOpen &&
-        if (hudVisible) focusOnTimeline && downTime == hiddenHudPressDownTime else !upNextCardVisible
+        if (hudVisible) pressBeganHidden(downTime) else !upNextCardVisible
 }
 
-/** Timeline focus lives only as long as the HUD that draws it, else a later arrow is swapped as a scrub. */
-internal fun timelineFocusAfter(hudVisible: Boolean, focusOnTimeline: Boolean): Boolean = hudVisible && focusOnTimeline
+/** True while the press with this [downTime] is one that began with the HUD hidden, so a hold keeps scrubbing. */
+internal fun pressBeganHidden(downTime: Long): Boolean = downTime == hiddenHudPressDownTime
 
 /**
  * The key the overlay's handlers should act on. With [keepPhysical] the arrow is returned as pressed;

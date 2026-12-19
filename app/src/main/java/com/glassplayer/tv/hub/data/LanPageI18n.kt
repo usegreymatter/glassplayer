@@ -16,7 +16,9 @@ internal enum class PageLang(val code: String, val dir: String) {
                 val pieces = part.split(';').map { it.trim() }
                 val primary = pieces[0].substringBefore('-').lowercase()
                 val lang = entries.firstOrNull { it.code == primary } ?: continue
-                val q = pieces.drop(1).firstOrNull { it.startsWith("q=") }?.removePrefix("q=")?.toDoubleOrNull() ?: 1.0
+                val weight = pieces.drop(1).firstOrNull { it.startsWith("q=", ignoreCase = true) }
+                // No weight means 1. A weight that is unreadable or outside 0..1 (NaN included) drops the entry.
+                val q = if (weight == null) 1.0 else weight.substring(2).toDoubleOrNull()?.takeIf { it in 0.0..1.0 } ?: continue
                 if (q > bestQ) {
                     best = lang
                     bestQ = q
@@ -59,7 +61,9 @@ internal object LanPageI18n {
     private val RAW_BLOCK = Regex("(?s)<script.*?</script>|<style.*?</style>")
     private val TEXT_NODE = Regex("(?<=>)[^<>]+(?=<)")
     private val TEXT_ATTRIBUTE = Regex("""\b(placeholder|title|alt)="([^"]*)"""")
-    private val LATIN_RUN = Regex("""[+\-−]?[A-Za-z0-9](?:[A-Za-z0-9 +./:?=_-]*(?:[A-Za-z0-9+/=]|\.\.\.))?""")
+    /** A leading sign, or the dot of a file extension (one not ending a word, as ".txt"), stays with its run. */
+    private val LATIN_RUN =
+        Regex("""(?:[+\-−]|(?<![\p{L}\p{M}\p{N}.])\.)?[A-Za-z0-9](?:[A-Za-z0-9 +./:?=_-]*(?:[A-Za-z0-9+/=]|\.\.\.))?""")
 
     fun localizeBody(contentType: String, body: String, lang: PageLang): String = when {
         contentType.startsWith("text/html") -> localizeHtml(body, lang)

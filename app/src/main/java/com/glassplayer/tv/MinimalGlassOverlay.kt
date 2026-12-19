@@ -203,6 +203,7 @@ fun MinimalGlassOverlay(
     var activeSheet by remember { mutableStateOf(ActiveSheet.NONE) }
     var focusedPill by remember { mutableStateOf(HudPill.PLAY) }
     var focusOnTimeline by remember { mutableStateOf(false) }
+    fun hideHud() { hudVisible = false; focusOnTimeline = false }
     var sheetFocusIndex by remember { mutableIntStateOf(0) }
     var exitArmed by remember { mutableStateOf(false) }
     var exitArmNonce by remember { mutableIntStateOf(0) }
@@ -369,7 +370,7 @@ fun MinimalGlassOverlay(
         if (cue != null) {
             tapSyncCue = cue
             tapSyncFocusConfirm = true
-            hudVisible = false
+            hideHud()
         } else {
             seekToast = hudStrings.text(R.string.player_no_srt_cue)
             seekToastNonce++
@@ -566,7 +567,7 @@ fun MinimalGlassOverlay(
         if (upNextEligible) {
             upNextCountdownSec = UP_NEXT_COUNTDOWN_SECONDS
             upNextFocusPlay = true
-            hudVisible = false
+            hideHud()
         } else {
             upNextCountdownSec = UP_NEXT_COUNTDOWN_SECONDS
             upNextFocusPlay = true
@@ -656,7 +657,7 @@ fun MinimalGlassOverlay(
             !hudVisible && skipPillActive -> {
                 dismissedSkipSegmentId = activeSkipSegment?.id
             }
-            hudVisible -> hudVisible = false
+            hudVisible -> hideHud()
             exitArmed -> onExit()
             else -> {
                 exitArmed = true
@@ -677,10 +678,9 @@ fun MinimalGlassOverlay(
     LaunchedEffect(hudVisible, state.isPaused, activeSheet, interactionNonce, scrubPreviewSec) {
         if (hudVisible && !state.isPaused && activeSheet == ActiveSheet.NONE && scrubPreviewSec == null) {
             delay(4500)
-            hudVisible = false
+            hideHud()
         }
     }
-    LaunchedEffect(hudVisible) { focusOnTimeline = timelineFocusAfter(hudVisible, focusOnTimeline) }
     val context = LocalContext.current
     val familySkipPillVisible = remember(context, hudVisible) {
         val prefs = PlayerPrefs(context)
@@ -707,7 +707,7 @@ fun MinimalGlassOverlay(
         val idleAnchor = maxOf(lastInputAt, SystemClock.elapsedRealtime())
         while (true) {
             val next = pauseStageFor(pauseIdleMs(SystemClock.elapsedRealtime(), idleAnchor))
-            if (next != pauseStage) { pauseStage = next; if (next != PauseStage.Hud) hudVisible = false }
+            if (next != pauseStage) { pauseStage = next; if (next != PauseStage.Hud) hideHud() }
             val dur = latestDurationSec
             val remMs = ((dur - positionSec()) / latestPlaybackSpeed.coerceAtLeast(0.1) * 1000.0).toLong().coerceAtLeast(0L)
             pauseRemaining = if (dur > 0.0) formatRemainingLine(remMs, System.currentTimeMillis(), use24h, words = hudStrings.pauseWords) else null
@@ -1185,14 +1185,14 @@ fun MinimalGlassOverlay(
                         (allowWithHud || !hudVisible) &&
                         onVoiceClick != null
                     ) {
-                        hudVisible = false
+                        hideHud()
                         onVoiceClick()
                         return@onPreviewKeyEvent true
                     }
                     return@onPreviewKeyEvent false
                 }
 
-                when (logicalDpadKey(keyEvent.key, rtl, horizontalKeysSeek(tapSyncCue != null, activeSheet != ActiveSheet.NONE, hudVisible, upNextCardVisible, focusOnTimeline, keyEvent.nativeKeyEvent.downTime))) {
+                when (logicalDpadKey(keyEvent.key, rtl, horizontalKeysSeek(tapSyncCue != null, activeSheet != ActiveSheet.NONE, hudVisible, upNextCardVisible, keyEvent.nativeKeyEvent.downTime))) {
                     Key.MediaPlay, Key.MediaPause -> {
                         onSetPaused(keyEvent.key == Key.MediaPause)
                         bumpHud()
@@ -1275,7 +1275,7 @@ fun MinimalGlassOverlay(
                                 upNextFocusPlay = true
                                 true
                             }
-                            !hudVisible || focusOnTimeline -> {
+                            !hudVisible || focusOnTimeline || pressBeganHidden(keyEvent.nativeKeyEvent.downTime) -> {
                                 val rep = keyEvent.nativeKeyEvent.repeatCount
                                 if (rep == 0) handleQuickSeekTap(-1) else stepHoldScrub(-1, rep)
                                 true
@@ -1331,7 +1331,7 @@ fun MinimalGlassOverlay(
                                 upNextFocusPlay = false
                                 true
                             }
-                            !hudVisible || focusOnTimeline -> {
+                            !hudVisible || focusOnTimeline || pressBeganHidden(keyEvent.nativeKeyEvent.downTime) -> {
                                 val rep = keyEvent.nativeKeyEvent.repeatCount
                                 if (rep == 0) handleQuickSeekTap(1) else stepHoldScrub(1, rep)
                                 true
@@ -1581,7 +1581,7 @@ fun MinimalGlassOverlay(
                                     HudPill.SOURCES -> openSourcesSheet()
                                     HudPill.TOUCH_LOCK -> {
                                         isTouchLocked = true
-                                        hudVisible = false
+                                        hideHud()
                                         activeSheet = ActiveSheet.NONE
                                         unlockPillVisible = true
                                         unlockPillNonce++
@@ -1607,7 +1607,7 @@ fun MinimalGlassOverlay(
                             if (latestActiveSheet != ActiveSheet.NONE) {
                                 activeSheet = ActiveSheet.NONE
                             } else if (latestHudVisible) {
-                                hudVisible = false
+                                hideHud()
                             } else {
                                 bumpHud()
                             }
@@ -1910,7 +1910,7 @@ fun MinimalGlassOverlay(
                                                 return@launch
                                             }
                                             if (latestHudVisible) {
-                                                hudVisible = false
+                                                hideHud()
                                             } else {
                                                 bumpHud()
                                             }
@@ -2318,7 +2318,7 @@ fun MinimalGlassOverlay(
                                 focused = !focusOnTimeline && activeSheet == ActiveSheet.NONE && focusedPill == HudPill.TOUCH_LOCK,
                                 onClick = {
                                     isTouchLocked = true
-                                    hudVisible = false
+                                    hideHud()
                                     activeSheet = ActiveSheet.NONE
                                     unlockPillVisible = true
                                     unlockPillNonce++

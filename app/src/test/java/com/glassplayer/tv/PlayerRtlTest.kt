@@ -31,11 +31,11 @@ class PlayerRtlTest {
 
     @Test
     fun arrowsStayPhysicalOnlyForDirectSeekingWithTheHudHidden() {
-        fun physical(tap: Boolean = false, sheet: Boolean = false, hud: Boolean = false, upNext: Boolean = false, timeline: Boolean = false, press: Long) =
-            horizontalKeysSeek(tap, sheet, hud, upNext, timeline, press)
+        fun physical(tap: Boolean = false, sheet: Boolean = false, hud: Boolean = false, upNext: Boolean = false, press: Long) =
+            horizontalKeysSeek(tap, sheet, hud, upNext, press)
 
         assertTrue(physical(press = 1))
-        assertFalse(physical(hud = true, timeline = true, press = 2))
+        assertFalse(physical(hud = true, press = 2))
         assertFalse(physical(hud = true, press = 3))
         assertFalse(physical(upNext = true, press = 4))
         assertFalse(physical(sheet = true, press = 5))
@@ -45,7 +45,7 @@ class PlayerRtlTest {
     @Test
     fun focusedTimelineScrubFollowsTheDrawnDirection() {
         fun acted(key: Key, rtl: Boolean, press: Long) =
-            logicalDpadKey(key, rtl, horizontalKeysSeek(false, false, true, false, true, press))
+            logicalDpadKey(key, rtl, horizontalKeysSeek(false, false, true, false, press))
 
         assertEquals(Key.DirectionLeft, acted(Key.DirectionRight, rtl = true, press = 10))
         assertEquals(Key.DirectionRight, acted(Key.DirectionLeft, rtl = true, press = 11))
@@ -55,27 +55,53 @@ class PlayerRtlTest {
 
     @Test
     fun aHoldThatRevealsTheHudKeepsItsPhysicalDirectionUntilReleased() {
-        assertTrue(horizontalKeysSeek(false, false, false, false, true, 20))
-        assertTrue(horizontalKeysSeek(false, false, true, false, true, 20))
-        assertFalse(horizontalKeysSeek(false, false, true, false, true, 21))
+        assertTrue(horizontalKeysSeek(false, false, false, false, 20))
+        assertTrue(horizontalKeysSeek(false, false, true, false, 20))
+        assertFalse(horizontalKeysSeek(false, false, true, false, 21))
     }
 
     /** Two physical taps from a hidden HUD must never seek in opposite directions, in either language. */
     @Test
     fun twoTapsAfterTheHudAutoHidNeverSeekBackwards() {
         for ((index, key) in listOf(Key.DirectionRight, Key.DirectionLeft).withIndex()) {
-            // The user had the timeline focused, then the HUD auto-hid.
-            val focus = timelineFocusAfter(hudVisible = false, focusOnTimeline = true)
             val first = 100L + index * 10
-            assertEquals(key, logicalDpadKey(key, true, horizontalKeysSeek(false, false, false, false, focus, first)))
-            // The first tap reveals the HUD. The second is row walking, not a swapped scrub.
-            val secondSeeks = timelineFocusAfter(hudVisible = true, focusOnTimeline = focus)
-            assertFalse(secondSeeks)
-            assertFalse(horizontalKeysSeek(false, false, true, false, secondSeeks, first + 1))
+            assertEquals(key, logicalDpadKey(key, true, horizontalKeysSeek(false, false, false, false, first)))
+            // The first tap reveals the HUD. The second is row walking: not direct seeking, not a held press.
+            assertFalse(horizontalKeysSeek(false, false, true, false, first + 1))
+            assertFalse(pressBeganHidden(first + 1))
         }
-        assertTrue(timelineFocusAfter(hudVisible = true, focusOnTimeline = true))
-        assertTrue(source("MinimalGlassOverlay.kt")
-            .contains("LaunchedEffect(hudVisible) { focusOnTimeline = timelineFocusAfter(hudVisible, focusOnTimeline) }"))
+        val overlay = source("MinimalGlassOverlay.kt")
+        for (step in listOf("-1", "1")) {
+            val branch = overlay.substringBefore("if (rep == 0) handleQuickSeekTap($step)").takeLast(300)
+            assertTrue(branch.contains("!hudVisible || focusOnTimeline || pressBeganHidden(keyEvent.nativeKeyEvent.downTime) ->"))
+        }
+    }
+
+    /** The HUD drops timeline focus when it hides, so a hold must survive on the press itself. */
+    @Test
+    fun aHoldFromAHiddenHudStillScrubsAfterTheHudAppears() {
+        for ((index, key) in listOf(Key.DirectionRight, Key.DirectionLeft).withIndex()) {
+            val press = 200L + index
+            for (rtl in listOf(false, true)) {
+                assertTrue(horizontalKeysSeek(false, false, false, false, press))
+                val repeatSeeks = horizontalKeysSeek(false, false, true, false, press)
+                assertTrue(repeatSeeks)
+                assertTrue(pressBeganHidden(press))
+                assertEquals(key, logicalDpadKey(key, rtl, repeatSeeks))
+                // A second, separate tap walks the pill row; it never seeks backwards.
+                assertFalse(horizontalKeysSeek(false, false, true, false, press + 50))
+            }
+        }
+    }
+
+    /** Back then Right in one frame: no effect runs in between, so hiding must clear the focus itself. */
+    @Test
+    fun everyPlaceThatHidesTheHudClearsTimelineFocusInTheSameStep() {
+        val overlay = source("MinimalGlassOverlay.kt")
+        assertEquals(1, Regex("hudVisible = false").findAll(overlay).count())
+        assertTrue(overlay.contains("fun hideHud() { hudVisible = false; focusOnTimeline = false }"))
+        assertTrue(overlay.contains("hudVisible -> hideHud()"))
+        assertTrue(overlay.contains("delay(4500)\n            hideHud()"))
     }
 
     @Test

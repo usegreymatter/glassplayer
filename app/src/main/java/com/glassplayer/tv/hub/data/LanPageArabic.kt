@@ -198,6 +198,8 @@ internal object LanPageArabic {
         "Bad Request" to "طلب غير صالح",
         "Request Timeout" to "انتهت مهلة الطلب",
         "Too many headers" to "ترويسات كثيرة جدًا",
+        "Header line too long" to "سطر الترويسة طويل جدًا",
+        "Request body too large" to "حجم الطلب كبير جدًا",
         "Please paste a magnet link or 40-char infoHash." to "الصق رابط magnet أو infoHash من 40 حرفًا.",
         "Real-Debrid ordering is not active on this TV right now." to "الطلب من Real-Debrid غير متاح على هذا التلفزيون الآن.",
         "Queued on Real-Debrid." to "أُضيف إلى قائمة Real-Debrid.",

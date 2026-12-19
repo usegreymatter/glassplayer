@@ -558,7 +558,7 @@ internal fun HubSettingsScreen(
                                         if (landing.accepts(category)) selectedCategory = category
                                         else paneFocusScope.launch { // hand the ring back to the requested entry
                                             withFrameNanos { }
-                                            com.glassplayer.tv.hub.focus.SafeFocus.requestWhenAttached(sidebarRequesters.getValue(landingCategory))
+                                            if (!landing.accepts(category)) com.glassplayer.tv.hub.focus.SafeFocus.requestWhenAttached(sidebarRequesters.getValue(landingCategory)) // a key may have arrived meanwhile
                                         }
                                     },
                                     onClick = {

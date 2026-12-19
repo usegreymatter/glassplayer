@@ -2,12 +2,15 @@ package com.glassplayer.tv
 
 import android.content.Context
 import com.glassplayer.tv.hub.data.PassthroughMode
+import com.glassplayer.tv.hub.data.SecretMemo
+import com.glassplayer.tv.hub.data.SecureKeyStore
 
 /** Persists user-tunable player settings across launches. Unknown stored values fall back to defaults. */
 class PlayerPrefs(context: Context) {
 
-    private val prefs = context.applicationContext
-        .getSharedPreferences("glassplayer_prefs", Context.MODE_PRIVATE)
+    private val appContext = context.applicationContext
+    private val prefs = appContext.getSharedPreferences("glassplayer_prefs", Context.MODE_PRIVATE)
+    private val secretUrls by lazy { SecureKeyStore(appContext).secretUrlsOver(prefs) }
 
     /** Preferred engine; Media3 (native 4K HDR) unless the user picked MPV. Auto-fallback never writes this. */
     var engine: String
@@ -116,10 +119,10 @@ class PlayerPrefs(context: Context) {
         get() = prefs.getBoolean(KEY_FAMILY_AUTO_SKIP_EXPLICIT, false)
         set(v) = prefs.edit().putBoolean(KEY_FAMILY_AUTO_SKIP_EXPLICIT, v).apply()
 
-    /** Optional user-provided URL for EDL/JSON family skip lists. */
+    /** Optional user-provided URL for EDL/JSON family skip lists. May embed a credential, so stored encrypted. */
     var familySkipListUrl: String
-        get() = prefs.getString(KEY_FAMILY_SKIP_LIST_URL, "")?.trim().orEmpty()
-        set(v) = prefs.edit().putString(KEY_FAMILY_SKIP_LIST_URL, v.trim()).apply()
+        get() = familySkipListMemo.get { secretUrls.read(KEY_FAMILY_SKIP_LIST_URL).trim() }
+        set(v) = familySkipListMemo.set(v.trim()) { secretUrls.write(KEY_FAMILY_SKIP_LIST_URL, v.trim()) }
 
     private val frameRatePrefs = FrameRatePrefs(SharedPrefsKv(prefs))
 
@@ -203,9 +206,14 @@ class PlayerPrefs(context: Context) {
         if (prefs.contains(KEY_LEGACY_PICTURE) || prefs.contains(KEY_LEGACY_DIALOGUE)) {
             prefs.edit().remove(KEY_LEGACY_PICTURE).remove(KEY_LEGACY_DIALOGUE).apply()
         }
+        // A plaintext skip-list URL from an older build is encrypted as soon as these prefs are opened.
+        if (prefs.contains(KEY_FAMILY_SKIP_LIST_URL)) secretUrls.read(KEY_FAMILY_SKIP_LIST_URL)
     }
 
     companion object {
+        /** Process-wide: the player reads the skip-list URL on each recomposition, from several instances. */
+        private val familySkipListMemo = SecretMemo()
+
         private const val KEY_ENGINE = "engine"
         private const val KEY_PASSTHROUGH_MODE = "audioPassthroughMode"
         private const val KEY_LEGACY_PASSTHROUGH = "audioPassthrough"
