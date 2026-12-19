@@ -1261,8 +1261,8 @@ class MpvEngine(
                 if (type == "audio") audio.add(track) else subs.add(track)
             }
             val langFilter = _state.value.preferredLanguages
-            val filteredAudio = filterTracksByLanguage(audio, langFilter)
-            val filteredSubs = filterTracksByLanguage(subs, langFilter, extraKeepLang = prefs.preferredSubtitleLanguage)
+            val filteredAudio = dedupeTracks(filterTracksByLanguage(audio, langFilter))
+            val filteredSubs = dedupeTracks(filterTracksByLanguage(subs, langFilter, extraKeepLang = prefs.preferredSubtitleLanguage))
 
             val chapCount = MPVLib.getPropertyInt("chapter-list/count") ?: 0
             val chapters = mutableListOf<MediaChapter>()

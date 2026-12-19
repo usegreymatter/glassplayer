@@ -501,9 +501,9 @@ fun toggledLanguages(current: Set<String>, code: String?): Set<String> = when {
     else -> current + code
 }
 
-/** Settings-row text: "All Languages", "EN · AR", or "EN · AR +2" past three picks. */
-fun formatLanguageFilter(codes: Set<String>): String {
-    val ordered = LANGUAGE_OPTIONS.map { it.code }.filter { it in codes }.map { it.uppercase() }
+/** Settings-row text: "All Languages", "English · Arabic", or "English · Arabic +2" past three picks. */
+fun formatLanguageFilter(codes: Set<String>, locale: Locale = Locale.getDefault()): String {
+    val ordered = LANGUAGE_OPTIONS.filter { it.code in codes }.map { languageDisplayName(it.code, locale).ifBlank { it.label } }
     return when {
         ordered.isEmpty() -> "All Languages"
         ordered.size > 3 -> ordered.take(2).joinToString(" · ") + " +${ordered.size - 2}"

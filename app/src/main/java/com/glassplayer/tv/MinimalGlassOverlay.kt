@@ -2281,7 +2281,7 @@ fun MinimalGlassOverlay(
                                 }
                             )
                         }
-                        val subtitleChoice = hudStrings.subtitleChoice(state.subtitleTracks.firstOrNull { it.selected })
+                        val subtitleChoice = hudStrings.subtitleChoice(state.subtitleTracks)
                         GlassControlPill(
                             icon = Icons.Rounded.Subtitles,
                             label = subtitleChoice,
@@ -2290,7 +2290,7 @@ fun MinimalGlassOverlay(
                             focused = !focusOnTimeline && activeSheet == ActiveSheet.NONE && focusedPill == HudPill.SUBTITLES,
                             onClick = { openTrackSheet(ActiveSheet.SUBTITLES) }
                         )
-                        val soundChoice = hudStrings.soundChoice(state.audioTracks.firstOrNull { it.selected })
+                        val soundChoice = hudStrings.soundChoice(state.audioTracks)
                         GlassControlPill(
                             icon = Icons.Rounded.GraphicEq,
                             label = soundChoice,

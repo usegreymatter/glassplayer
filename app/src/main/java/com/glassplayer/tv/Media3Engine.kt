@@ -842,8 +842,8 @@ class Media3Engine(
             }
         }
         val filter = _state.value.preferredLanguages
-        val filteredAudio = filterTracksByLanguage(audio, filter)
-        val filteredSubs = filterTracksByLanguage(subs, filter, extraKeepLang = prefs.preferredSubtitleLanguage)
+        val filteredAudio = dedupeTracks(filterTracksByLanguage(audio, filter))
+        val filteredSubs = dedupeTracks(filterTracksByLanguage(subs, filter, extraKeepLang = prefs.preferredSubtitleLanguage))
         Log.i(TAG, "Tracks: audio=${filteredAudio.size}/${audio.size} subs=${filteredSubs.size}/${subs.size} selectedAudio=${audio.firstOrNull { it.selected }?.lang} selectedSub=${subs.firstOrNull { it.selected }?.lang ?: "off"}")
         _state.update { it.copy(audioTracks = filteredAudio, subtitleTracks = filteredSubs) }
     }

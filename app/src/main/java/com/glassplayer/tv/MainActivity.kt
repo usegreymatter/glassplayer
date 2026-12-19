@@ -101,6 +101,7 @@ class MainActivity : ComponentActivity() {
     private val pendingVoiceLaunchState = mutableStateOf(false)
     private var isInPipMode by mutableStateOf(false)
     private val prefs by lazy { PlayerPrefs(this) }
+    private val transportSession = PlaybackMediaSession(lifecycle) // observes start/stop/destroy itself
 
     // Adaptive Cinema Glass: tiny PixelCopy samples run off the main thread, only while chrome is visible
     private val samplerThread = HandlerThread("GlassMoodSampler").apply { start() }
@@ -779,6 +780,8 @@ class MainActivity : ComponentActivity() {
             }
         }
 
+        val exitPlayer: () -> Unit = { pendingSourceSwitchHandoff = null; onExitEngine(engine) } // Back and STOP
+        transportSession.Effect(engine, exitPlayer)
         // uiState has position zeroed so this whole screen doesn't recompose on every tick.
         val engineState = engine.state.collectAsState()
         val uiState by remember(engineState) { playbackChromeState(engineState) }
@@ -1702,10 +1705,7 @@ class MainActivity : ComponentActivity() {
                 },
                 onClearExternalAudio = { clearExternalAudio() },
                 onSetPlaybackSpeed = { engine.setPlaybackSpeed(it) },
-                onExit = {
-                    pendingSourceSwitchHandoff = null
-                    onExitEngine(engine)
-                },
+                onExit = exitPlayer,
                 moodAccent = moodAccent,
                 engineToast = engineToast,
                 onChromeVisibilityChanged = { chromeVisible = it },
@@ -1871,6 +1871,7 @@ class MainActivity : ComponentActivity() {
 
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
         if (com.glassplayer.tv.hub.ui.screensaverKeys.intercept(event.keyCode, event.action != KeyEvent.ACTION_UP, event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0)) return true
+        if (transportSession.handleKey(event)) return true
         val vm = activeHubViewModel
         if (vm != null &&
             event.action == KeyEvent.ACTION_DOWN &&
