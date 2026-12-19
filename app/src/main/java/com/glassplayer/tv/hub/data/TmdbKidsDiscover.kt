@@ -67,7 +67,8 @@ suspend fun TmdbClient.kidsDiscover(
         defaultMediaType = type,
         excludeAdult = true,
         excludeUnreleased = true,
-        today = today
+        today = today,
+        strict = originalLanguage != "ar" // the Kids Arabic row is Arabic on purpose
     )
     return if (isTv) items else items.map { it.copy(certification = KIDS_CAP_CERTIFICATION) }
 }

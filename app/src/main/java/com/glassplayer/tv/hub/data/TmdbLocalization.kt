@@ -4,22 +4,16 @@ import java.util.concurrent.ConcurrentHashMap
 import kotlinx.coroutines.CancellationException
 import org.json.JSONObject
 
-/** The title to show for a TMDB object in UI language [tag]; null when TMDB only has an untranslated foreign one. */
-internal fun pickDisplayTitle(obj: JSONObject, mediaType: String, tag: String): String? {
+/** The title to show for a TMDB object in UI language [tag]; see [ContentLanguage.pickTitle] for [strict]. */
+internal fun pickDisplayTitle(obj: JSONObject, mediaType: String, tag: String, strict: Boolean = false): String? {
     val tv = mediaType == "tv"
     return ContentLanguage.pickTitle(
         localized = obj.optString(if (tv) "name" else "title"),
         original = obj.optString(if (tv) "original_name" else "original_title"),
         originalLanguage = obj.optString("original_language"),
-        tag = tag
+        tag = tag,
+        strict = strict
     )
-}
-
-/** Details pages were asked for by id, so they always need some title, even an untranslated one. */
-internal fun lastResortTitle(obj: JSONObject, mediaType: String): String {
-    val tv = mediaType == "tv"
-    return obj.optString(if (tv) "name" else "title")
-        .ifBlank { obj.optString(if (tv) "original_name" else "original_title") }
 }
 
 /**
@@ -36,35 +30,50 @@ internal object GenreNames {
     }
 
     fun canonical(name: String): String = toEnglish[name.trim().lowercase()] ?: name
+
+    internal fun clearForTest() = toEnglish.clear()
 }
 
 /** Per-language TMDB genre names for `genre_ids`, which list endpoints return without names. */
 internal class GenreCatalog {
     private val byLanguage = ConcurrentHashMap<String, Map<Int, String>>()
 
+    private val lastFailureMs = ConcurrentHashMap<String, Long>()
+
     fun name(tag: String, id: Int): String? = byLanguage[tag]?.get(id) ?: TmdbClient.GENRE_ID_TO_NAME[id]
 
-    /** Fetches both genre lists once per language. A failure leaves the English names and retries next time. */
+    /**
+     * Fetches both genre lists once per language, keeping whichever succeeds. English needs no fetch
+     * ([TmdbClient.GENRE_ID_TO_NAME] is the fallback). When neither list yields names, waits before retrying.
+     */
     suspend fun ensure(tag: String, fetch: suspend (String, Map<String, String>) -> JSONObject) {
-        if (byLanguage.containsKey(tag)) return
-        try {
-            val names = HashMap<Int, String>()
-            for (path in listOf("/genre/movie/list", "/genre/tv/list")) {
+        if (tag == "en-US" || byLanguage.containsKey(tag)) return
+        val failedAt = lastFailureMs[tag]
+        if (failedAt != null && System.currentTimeMillis() - failedAt < RETRY_AFTER_MS) return
+        val names = HashMap<Int, String>()
+        for (path in listOf("/genre/movie/list", "/genre/tv/list")) {
+            try {
                 val arr = fetch(path, mapOf("language" to tag)).optJSONArray("genres") ?: continue
                 for (i in 0 until arr.length()) {
                     val genre = arr.optJSONObject(i) ?: continue
                     val name = genre.optString("name")
                     if (name.isNotBlank() && name != "null") names[genre.optInt("id")] = name
                 }
+            } catch (ce: CancellationException) {
+                throw ce
+            } catch (_: Exception) {
+                // Genre names are cosmetic: never fail the request that needed them.
             }
-            if (names.isNotEmpty()) {
-                GenreNames.learn(names)
-                byLanguage[tag] = names
-            }
-        } catch (ce: CancellationException) {
-            throw ce
-        } catch (_: Exception) {
-            // Genre names are cosmetic: never fail the request that needed them.
         }
+        if (names.isEmpty()) {
+            lastFailureMs[tag] = System.currentTimeMillis()
+        } else {
+            GenreNames.learn(names)
+            byLanguage[tag] = names
+        }
+    }
+
+    private companion object {
+        const val RETRY_AFTER_MS = 60_000L
     }
 }

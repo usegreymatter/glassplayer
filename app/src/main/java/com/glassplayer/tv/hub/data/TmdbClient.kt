@@ -331,7 +331,7 @@ class TmdbClient(
             val json = getJson("/collection/$collectionId")
             val id = json.optInt("id", collectionId)
             val name = json.optString("name").trim().ifEmpty { "Collection" }
-            val parts = parseResultsArray(json.optJSONArray("parts"), defaultMediaType = "movie")
+            val parts = parseResultsArray(json.optJSONArray("parts"), defaultMediaType = "movie", strict = false)
                 .sortedWith(
                     compareBy<MediaItemMeta> { it.year ?: Int.MAX_VALUE }
                         .thenBy { it.tmdbId }
@@ -945,9 +945,9 @@ class TmdbClient(
         if (clean.isEmpty() || !hasApiKey()) return@withContext null
         try {
             val json = getJson("/find/$clean", mapOf("external_source" to "imdb_id"))
-            val movie = parseResultsArray(json.optJSONArray("movie_results"), "movie").firstOrNull()
+            val movie = parseResultsArray(json.optJSONArray("movie_results"), "movie", strict = false).firstOrNull()
             if (movie != null) return@withContext movie.copy(imdbId = clean)
-            val tv = parseResultsArray(json.optJSONArray("tv_results"), "tv").firstOrNull()
+            val tv = parseResultsArray(json.optJSONArray("tv_results"), "tv", strict = false).firstOrNull()
             tv?.copy(imdbId = clean)
         } catch (ce: CancellationException) {
             throw ce
@@ -1093,7 +1093,8 @@ class TmdbClient(
         defaultMediaType: String?,
         excludeAdult: Boolean = false,
         excludeUnreleased: Boolean = false,
-        today: LocalDate = todayProvider()
+        today: LocalDate = todayProvider(),
+        strict: Boolean = true // passive discovery rows; pass false when the user asked for these items
     ): List<MediaItemMeta> {
         if (arr == null) return emptyList()
         return buildList(arr.length()) {
@@ -1110,13 +1111,13 @@ class TmdbClient(
                     }
                     if (!isReleasedYet(rawDate, today = today)) continue
                 }
-                parseSingleMediaResult(obj, mediaType)?.let { add(it) }
+                parseSingleMediaResult(obj, mediaType, strict)?.let { add(it) }
             }
         }
     }
 
-    private fun parseSingleMediaResult(obj: JSONObject, mediaType: String): MediaItemMeta? {
-        val title = pickDisplayTitle(obj, mediaType, languageProvider()) ?: return null
+    private fun parseSingleMediaResult(obj: JSONObject, mediaType: String, strict: Boolean = false): MediaItemMeta? {
+        val title = pickDisplayTitle(obj, mediaType, languageProvider(), strict) ?: return null
 
         val rawDate = if (mediaType == "tv") obj.optString("first_air_date") else obj.optString("release_date")
         val releaseDate = rawDate.trim().takeIf { it.isNotBlank() && !it.equals("null", ignoreCase = true) }
@@ -1146,7 +1147,7 @@ class TmdbClient(
     }
 
     private fun parseDetailsItem(obj: JSONObject, mediaType: String, watchRegion: String): MediaItemMeta {
-        val title = pickDisplayTitle(obj, mediaType, languageProvider()) ?: lastResortTitle(obj, mediaType)
+        val title = pickDisplayTitle(obj, mediaType, languageProvider()).orEmpty()
         val rawDate = if (mediaType == "tv") obj.optString("first_air_date") else obj.optString("release_date")
         val releaseDate = rawDate.trim().takeIf { it.isNotBlank() && !it.equals("null", ignoreCase = true) }
         val year = releaseDate?.take(4)?.toIntOrNull()
@@ -1166,8 +1167,11 @@ class TmdbClient(
         val genres = buildList {
             if (genresArr != null) {
                 for (i in 0 until genresArr.length()) {
-                    val name = genresArr.optJSONObject(i)?.optString("name")
-                    if (!name.isNullOrBlank()) add(name)
+                    val genre = genresArr.optJSONObject(i) ?: continue
+                    val name = genre.optString("name")
+                    if (name.isBlank()) continue
+                    GenreNames.learn(mapOf(genre.optInt("id") to name)) // Kids gate must not depend on the list fetch
+                    add(name)
                 }
             }
         }

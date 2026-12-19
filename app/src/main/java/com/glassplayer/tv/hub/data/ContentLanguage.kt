@@ -21,16 +21,29 @@ internal object ContentLanguage {
         if ("language" in params) params else LinkedHashMap(params).also { it["language"] = tag }
 
     /**
-     * TMDB echoes the original title when it has no translation. Returns null when the only title available is
-     * in a language that is neither English nor the UI language.
+     * TMDB echoes the original title when it has no translation. With [strict] (passive discovery rows only),
+     * returns null when the only title available is in a language that is neither English nor the UI language.
+     * Otherwise the user asked for the item, so any title is returned; null only when both are blank.
      */
-    fun pickTitle(localized: String, original: String, originalLanguage: String, tag: String): String? {
-        val ui = tag.substringBefore('-').lowercase()
-        val foreign = originalLanguage.isNotBlank() && originalLanguage != "en" && originalLanguage != ui
-        return if (localized.isNotBlank()) {
-            localized.takeUnless { foreign && it == original }
+    fun pickTitle(
+        localized: String,
+        original: String,
+        originalLanguage: String,
+        tag: String,
+        strict: Boolean = true
+    ): String? {
+        val shown = clean(localized)
+        val source = clean(original)
+        val language = clean(originalLanguage).lowercase(Locale.ROOT)
+        val ui = tag.substringBefore('-').lowercase(Locale.ROOT)
+        val foreign = strict && language.isNotEmpty() && language != "en" && language != ui
+        return if (shown.isNotEmpty()) {
+            shown.takeUnless { foreign && it == source }
         } else {
-            original.takeIf { it.isNotBlank() && !foreign }
+            source.takeIf { it.isNotEmpty() && !foreign }
         }
     }
+
+    /** Android's `optString` turns a JSON null into the text "null". */
+    private fun clean(value: String): String = if (value.isBlank() || value == "null") "" else value
 }

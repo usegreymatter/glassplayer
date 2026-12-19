@@ -26,7 +26,8 @@ suspend fun TmdbClient.arabicDiscover(page: Int = 1): List<MediaItemMeta> {
         val json = getJson("/discover/$type", params)
         return parseResultsArray(
             json.optJSONArray("results"), defaultMediaType = type,
-            excludeAdult = true, excludeUnreleased = true, today = today
+            excludeAdult = true, excludeUnreleased = true, today = today,
+            strict = false // the Arabic row is Arabic on purpose, whatever the UI language
         )
     }
     val movies = runCatching { one("movie") }.getOrDefault(emptyList())
