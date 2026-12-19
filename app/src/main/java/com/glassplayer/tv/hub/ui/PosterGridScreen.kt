@@ -102,7 +102,8 @@ fun PosterGridScreen(
     val initialFocus = remember { FocusRequester() }
     val returnIdx by rememberReturnIndex("grid:$routeKey", items)
     LaunchedEffect(routeKey) {
-        if (returnIdx >= 0 || (gridState.firstVisibleItemIndex == 0 && gridState.firstVisibleItemScrollOffset == 0)) {
+        if (returnIdx > 0) gridState.scrollToItem(returnIdx) // compose the card before asking it for focus
+        if (returnIdx >= 0 ||(gridState.firstVisibleItemIndex == 0 && gridState.firstVisibleItemScrollOffset == 0)) {
             com.glassplayer.tv.hub.focus.SafeFocus.requestWhenAttached(initialFocus)
         }
     }

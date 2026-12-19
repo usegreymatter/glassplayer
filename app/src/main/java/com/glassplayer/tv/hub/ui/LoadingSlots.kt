@@ -21,37 +21,46 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
 // Loading placeholders must be exactly as tall as what replaces them, or the rows below jump.
 
-/** The two lines under a poster. Always two lines tall (a blank line is kept), and shared with the placeholders. */
+/**
+ * The two lines under a poster. Always two lines tall (a blank line is kept), and shared with the placeholders.
+ * [centered] is the Search grid's form: centred, with the fixed line height its layout math counts on.
+ */
 @Composable
 internal fun ColumnScope.PosterCaption(
     title: String = "",
     subtitle: String = "",
     titleAlpha: () -> Float = { 1f },
-    subtitleAlpha: () -> Float = { 1f }
+    subtitleAlpha: () -> Float = { 1f },
+    centered: Boolean = false
 ) {
     val palette = hubThemePalette(LocalHubThemeMode.current)
+    val line = if (centered) SearchDimens.CAPTION_LINE_SP.sp else TextUnit.Unspecified
+    val place = if (centered) Modifier.align(Alignment.CenterHorizontally) else Modifier
     Spacer(modifier = Modifier.height(7.dp))
     Text(
         text = title.ifBlank { " " },
         color = palette.textPrimary,
         fontSize = 13.sp,
+        lineHeight = line,
         fontWeight = FontWeight.Medium,
         maxLines = 1,
         overflow = TextOverflow.Ellipsis,
-        modifier = Modifier.graphicsLayer { alpha = titleAlpha() }
+        modifier = place.graphicsLayer { alpha = titleAlpha() }
     )
     Text(
         text = subtitle.ifBlank { " " },
         color = palette.textMuted,
         fontSize = 11.sp,
+        lineHeight = line,
         maxLines = 1,
         overflow = TextOverflow.Ellipsis,
-        modifier = Modifier.graphicsLayer { alpha = subtitleAlpha() }
+        modifier = place.graphicsLayer { alpha = subtitleAlpha() }
     )
 }
 

@@ -529,7 +529,7 @@ fun HubLibraryScreen(
                                     prefetchBackdrop(context, displayedItems.getOrNull(index - 1)?.backdropUrl("w1280"))
                                 },
                                 onLongClick = { returnFocus.save("library", item.returnKey); menuIdx = index; quickMenuItem = item },
-                                modifier = if (index == (if (menuIdx >= 0) menuIdx else returnIdx.coerceAtLeast(0))) Modifier.focusRequester(firstPosterFocus) else Modifier
+                                modifier = if (index == libraryAnchorIndex(menuIdx, returnIdx, displayedItems.lastIndex)) Modifier.focusRequester(firstPosterFocus) else Modifier
                             )
                         }
                     }

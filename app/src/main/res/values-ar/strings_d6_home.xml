@@ -115,6 +115,11 @@
     <string name="home_search_show_all_types">عرض كل الأنواع</string>
     <string name="home_search_loading_more">جارٍ تحميل المزيد…</string>
     <string name="home_search_prompt">اكتب اسم العمل أعلاه، أو تصفّح حسب التصنيف أو الخدمة أو الأجواء.</string>
+    <string name="home_search_filters">تصفية</string>
+    <string name="home_search_filters_active">تصفية · \u2068%1$s\u2069</string>
+    <string name="home_search_tab_films">أفلام</string>
+    <string name="home_search_person_counts">أفلام %1$d · مسلسلات %2$d</string>
+    <string name="home_search_recent">الأخيرة</string>
     <string name="home_trending_add_key">الرائج: %1$s · أضف مفتاح \u2066TMDB\u2069 في الإعدادات لعرض \u2068%2$s\u2069</string>
 
     <!-- Voice -->

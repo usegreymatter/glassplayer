@@ -53,7 +53,8 @@ import com.glassplayer.tv.hub.versions.VersionsViewMode
 /**
  * DEBUG ONLY (src/debug): one screen at a time over fixture data, no network and no keys.
  * `adb shell am start -n <applicationId>/com.glassplayer.tv.debug.ScreenMatrixActivity --es screen <name>`
- * with name = home|detail|versions_simple|versions_full|player|settings|profiles|kids|qr|qr_modal|screensaver|first_run|first_run_connected.
+ * with name = home|detail|versions_simple|versions_full|player|settings|profiles|kids|qr|qr_modal|screensaver|first_run|first_run_connected|search.
+ * `search` also takes `--es state …`, see [SearchFixtureScreen].
  */
 class ScreenMatrixActivity : ComponentActivity() {
     private var savedMode: VersionsViewMode? = null
@@ -125,6 +126,7 @@ class ScreenMatrixActivity : ComponentActivity() {
             "screensaver" -> AmbientScreensaverOverlay(items = movies, onOpenItem = {}, onDismiss = { finish() })
             "first_run" -> FirstRunScanScreen(lanUrl = LAN, failed = false, onSkip = { finish() })
             "first_run_connected" -> FirstRunConnectedScreen(onDismiss = { finish() })
+            "search" -> SearchFixtureScreen(intent.getStringExtra("state") ?: "person", PERSON, LONG_TITLE, onClose = { finish() })
             else -> Home(UserProfile(id = "adult", name = "Sam"), movies)
         }
     }
@@ -244,10 +246,12 @@ class ScreenMatrixActivity : ComponentActivity() {
             "qr_modal" to listOf("close"),
             "screensaver" to listOf("surface"),
             "first_run" to listOf("skip"),
-            "first_run_connected" to listOf("connected")
+            "first_run_connected" to listOf("connected"),
+            "search" to listOf("back", "search_field", "voice", "type_all", "type_movie", "type_tv", "filters", "result_0")
         )
 
         const val LAN = "http://example.invalid:8765"
+        const val PERSON = "John Goodman"
         const val LONG_TITLE = "A Deliberately Very Long Sample Film Title That Must Ellipsize On Every Screen Size"
 
         val movies = (1..12).map {

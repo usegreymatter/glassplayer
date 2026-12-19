@@ -308,6 +308,15 @@ private fun StackedRow(
     val ownRequester = remember { FocusRequester() }
     val requester = if (isEntryRow) entryFocus else ownRequester
     val rowState = rememberLazyListState(initialFirstVisibleItemIndex = restoreIdx)
+    // The refresh after playback reorders Continue Watching later than focusedIdx was first set.
+    var syncedIdx by remember(deck) { mutableIntStateOf(restoreIdx) }
+    LaunchedEffect(playedIdx) {
+        val target = playedSyncTarget(playedIdx, focusedIdx, syncedIdx) ?: return@LaunchedEffect
+        focusedIdx = target
+        syncedIdx = target
+        memory[deck.deckKey] = target
+        rowState.scrollToItem(target)
+    }
     val upToTop = if (isFirstRow) Modifier.focusProperties { up = topNavFocus } else Modifier
     val content = rowContent(deck == SpatialDeckKind.EXPLORE, cards.isNotEmpty(), isLoading, deck.isLazyRemote, needsRetry)
     // Clamped: a row that shrank must still put its requester on a card that exists.

@@ -367,14 +367,17 @@ fun HubGlassPill(
 fun HubMediaSegmentControl(
     selectedType: String, // "all", "movie", "tv"
     onSelectType: (String) -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    labels: List<String>? = null, // all, movie, tv; null keeps the standard names
+    segmentModifier: @Composable (type: String, selected: Boolean) -> Modifier = { _, _ -> Modifier }
 ) {
     val palette = hubThemePalette(LocalHubThemeMode.current)
-    val segments = listOf(
-        androidx.compose.ui.res.stringResource(com.glassplayer.tv.R.string.home_nav_all) to "all",
-        androidx.compose.ui.res.stringResource(com.glassplayer.tv.R.string.home_nav_movies) to "movie",
-        androidx.compose.ui.res.stringResource(com.glassplayer.tv.R.string.home_nav_tv_shows) to "tv"
+    val names = labels ?: listOf(
+        androidx.compose.ui.res.stringResource(com.glassplayer.tv.R.string.home_nav_all),
+        androidx.compose.ui.res.stringResource(com.glassplayer.tv.R.string.home_nav_movies),
+        androidx.compose.ui.res.stringResource(com.glassplayer.tv.R.string.home_nav_tv_shows)
     )
+    val segments = names.zip(listOf("all", "movie", "tv"))
     val selectedIndex = when (selectedType.lowercase()) {
         "movie" -> 1
         "tv" -> 2
@@ -452,6 +455,7 @@ fun HubMediaSegmentControl(
                         }
                         .clip(RoundedCornerShape(999.dp))
                         .background(if (isFocused) palette.focusFill else Color.Transparent)
+                        .then(segmentModifier(typeKey, isSelected))
                         .onFocusChanged { isFocused = it.isFocused }
                         .clickable { onSelectType(typeKey) }
                         .padding(horizontal = 12.dp, vertical = 6.dp),
@@ -871,7 +875,8 @@ fun HubPosterCard(
     height: Dp = 212.dp,
     onFocused: (() -> Unit)? = null,
     onLongClick: (() -> Unit)? = null,
-    maxDecodeWidthPx: Int? = null
+    maxDecodeWidthPx: Int? = null,
+    posterWidth: Dp = width // narrower than [width]: the poster is centred and the caption uses the whole cell
 ) {
     val palette = hubThemePalette(LocalHubThemeMode.current)
     var focused by remember { mutableStateOf(false) }
@@ -892,7 +897,7 @@ fun HubPosterCard(
     )
     val context = LocalContext.current
     val density = LocalDensity.current
-    val imageRequest = rememberOptimizedImageRequest(context, posterUrl, width, height, maxDecodeWidthPx = maxDecodeWidthPx)
+    val imageRequest = rememberOptimizedImageRequest(context, posterUrl, posterWidth, height, maxDecodeWidthPx = maxDecodeWidthPx)
     val focusRimBrush = remember(palette.focusFill, width, height, density) {
         val maxDimPx = with(density) { maxOf(width, height).toPx().coerceAtLeast(1f) }
         // 28° diagonal specular catchlight (cos 28° ≈ 0.883, sin 28° ≈ 0.469)
@@ -921,7 +926,8 @@ fun HubPosterCard(
     ) {
         Box(
             modifier = Modifier
-                .fillMaxWidth()
+                .width(posterWidth)
+                .align(Alignment.CenterHorizontally)
                 .height(height)
                 .graphicsLayer {
                     scaleX = scale
@@ -1062,7 +1068,7 @@ fun HubPosterCard(
             }
         }
 
-        PosterCaption(title, subtitle, { captionAlpha }, { subtitleAlpha })
+        PosterCaption(title, subtitle, { captionAlpha }, { subtitleAlpha }, centered = posterWidth < width)
     }
 }
 

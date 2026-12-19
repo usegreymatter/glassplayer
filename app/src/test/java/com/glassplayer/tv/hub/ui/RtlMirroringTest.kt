@@ -35,8 +35,10 @@ class RtlMirroringTest {
 
     @Test
     fun searchBarFocusLinksFollowTheLayoutDirection() {
-        val search = main("ui/HubSearchScreen.kt")
-        assertFalse(Regex("\\b(left|right) = (searchFieldFocus|clearButtonFocus|voiceMicFocus|FocusRequester)").containsMatchIn(search))
+        val search = listOf("HubSearchScreen", "SearchHeader", "SearchFilterRow", "SearchResults")
+            .joinToString("\n") { main("ui/$it.kt") }
+        assertFalse(Regex("\\b(left|right) = (searchFieldFocus|clearButtonFocus|voiceMicFocus|focus\\.|FocusRequester)").containsMatchIn(search))
         assertFalse(search.contains("Key.DirectionRight ->"))
+        assertFalse(search.contains("Key.DirectionLeft ->"))
     }
 }

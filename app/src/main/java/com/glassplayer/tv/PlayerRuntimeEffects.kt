@@ -326,17 +326,13 @@ internal fun PlayerAutoTrackSelectionEffect(
         val embeddedMatch = matchSubtitleTrackForLanguage(tracks, prefLang)
         val backup = subtitleFallbackLang(!preferredShowSubLang.isNullOrBlank() || prefs.chosenSubtitleLanguage != null, prefLang)
         val backupMatch = backup?.let { matchSubtitleTrackForLanguage(tracks, it) }
-        if (embeddedMatch == null && backupMatch?.selected == false) currentEngine.selectSubtitleTrack(backupMatch.id)
-        if (embeddedMatch != null) {
-            if (!autoEmbeddedSelected) {
-                autoEmbeddedSelected = true
-                if (!embeddedMatch.selected) {
-                    currentEngine.selectSubtitleTrack(embeddedMatch.id)
-                }
-            }
-            if (!shouldAutoDownloadSubtitles(embeddedMatch, prefs.autoDownloadSubtitles)) {
-                return@LaunchedEffect
-            }
+        // Once per video: a later run of this effect must not undo the viewer's own choice.
+        autoSubtitlePick(embeddedMatch ?: backupMatch, autoEmbeddedSelected)?.let { pick ->
+            autoEmbeddedSelected = true
+            if (!pick.selected) currentEngine.selectSubtitleTrack(pick.id)
+        }
+        if (embeddedMatch != null && !shouldAutoDownloadSubtitles(embeddedMatch, prefs.autoDownloadSubtitles)) {
+            return@LaunchedEffect
         }
 
         if (!durationReady || autoDownloadAttempted || !prefs.autoDownloadSubtitles) {

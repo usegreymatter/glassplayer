@@ -349,6 +349,8 @@ Covers every `<string>` / `<plurals>` in `values/*.xml` with its Arabic from `va
 | home_scene_start | Start of movie | بداية الفيلم |
 | home_screensaver_open | Press OK to open | اضغط موافق للفتح |
 | home_search_clear_cd | Clear search | مسح البحث |
+| home_search_filters | Filters | تصفية |
+| home_search_filters_active | Filters · %1$s | تصفية · ⟦FSI⟧%1$s⟦PDI⟧ |
 | home_search_heading_movies | %1$s Movies | ⟦FSI⟧%1$s⟦PDI⟧ · أفلام |
 | home_search_heading_tv | %1$s TV Shows | ⟦FSI⟧%1$s⟦PDI⟧ · مسلسلات |
 | home_search_loading_more | Loading more titles… | جارٍ تحميل المزيد… |
@@ -356,13 +358,16 @@ Covers every `<string>` / `<plurals>` in `values/*.xml` with its Arabic from `va
 | home_search_no_results_movies | No results for "%1$s" in movies. | لا توجد أفلام تطابق "⟦FSI⟧%1$s⟦PDI⟧". |
 | home_search_no_results_tv | No results for "%1$s" in TV shows. | لا توجد مسلسلات تطابق "⟦FSI⟧%1$s⟦PDI⟧". |
 | home_search_placeholder | Search movies, TV shows, actors... | ابحث عن أفلام أو مسلسلات أو ممثلين… |
+| home_search_person_counts | Films %1$d · Shows %2$d | أفلام %1$d · مسلسلات %2$d |
 | home_search_placeholder_short | Search movies & TV... | ابحث عن أفلام ومسلسلات… |
 | home_search_prompt | Type a title above or browse by genre, service, or vibe. | اكتب اسم العمل أعلاه، أو تصفّح حسب التصنيف أو الخدمة أو الأجواء. |
+| home_search_recent | Recent | الأخيرة |
 | home_search_results | %1$d results for "%2$s" | عدد النتائج %1$d لـ "⟦FSI⟧%2$s⟦PDI⟧" |
 | home_search_results_movies | %1$d results for "%2$s" (Movies) | عدد النتائج %1$d لـ "⟦FSI⟧%2$s⟦PDI⟧" (أفلام) |
 | home_search_results_tv | %1$d results for "%2$s" (TV Shows) | عدد النتائج %1$d لـ "⟦FSI⟧%2$s⟦PDI⟧" (مسلسلات) |
 | home_search_show_all_types | Show All Types | عرض كل الأنواع |
 | home_search_speak | Speak | تحدّث |
+| home_search_tab_films | Films | أفلام |
 | home_search_trending | Trending | الرائج |
 | home_search_trending_movies | Trending Movies | أفلام رائجة |
 | home_search_trending_tv | Trending TV Shows | مسلسلات رائجة |

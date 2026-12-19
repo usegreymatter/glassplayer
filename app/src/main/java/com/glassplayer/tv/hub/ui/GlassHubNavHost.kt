@@ -721,35 +721,6 @@ private fun LibraryRouteHost(
 }
 
 @Composable
-private fun SearchRouteHost(
-    viewModel: HubViewModel,
-    searchGridState: androidx.compose.foundation.lazy.grid.LazyGridState,
-    onLaunchVoice: () -> Unit
-) {
-    val searchState by viewModel.searchState.collectAsState()
-    val activeBrowseHeading by viewModel.activeBrowseHeading.collectAsState()
-
-    HubSearchScreen(
-        state = searchState,
-        gridState = searchGridState,
-        initialType = searchState.selectedType,
-        onTypeChanged = viewModel::setSearchMediaType,
-        onBack = { viewModel.navigateBack() },
-        onQueryChange = viewModel::searchManual,
-        onSubmitSearch = viewModel::submitSearch,
-        onClearQuery = viewModel::clearSearch,
-        onSelectQuickChip = viewModel::searchQuickChip,
-        onOpenDetails = { meta -> viewModel.navigateTo(HubRoute.Detail(meta)) },
-        onVoiceClick = onLaunchVoice,
-        onBrowseByGenre = viewModel::browseByGenre,
-        onBrowseByProvider = viewModel::browseByProviderInSearch,
-        onBrowseByVibe = viewModel::browseByVibeInSearch,
-        onLoadMore = viewModel::loadMoreSearchResults,
-        activeBrowseHeading = activeBrowseHeading
-    )
-}
-
-@Composable
 private fun DetailRouteHost(
     viewModel: HubViewModel,
     current: HubRoute.Detail,

@@ -110,6 +110,11 @@
     <string name="home_search_show_all_types">Show All Types</string>
     <string name="home_search_loading_more">Loading more titles…</string>
     <string name="home_search_prompt">Type a title above or browse by genre, service, or vibe.</string>
+    <string name="home_search_filters">Filters</string>
+    <string name="home_search_filters_active">Filters · %1$s</string>
+    <string name="home_search_tab_films">Films</string>
+    <string name="home_search_person_counts">Films %1$d · Shows %2$d</string>
+    <string name="home_search_recent">Recent</string>
     <string name="home_trending_add_key">Trending %1$s · Add TMDB key in Settings for %2$s</string>
 
     <!-- Voice -->

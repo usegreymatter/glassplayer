@@ -33,7 +33,7 @@ PROFILES = [("720p", "1280x720", 213, "1.0", "en-US"), ("1080p", "1920x1080", 32
             ("font1.3", "1920x1080", 320, "1.3", "en-US"), ("rtl_ar", "1920x1080", 320, "1.0", "ar-KW")]
 # "player" and "screensaver" are not gated by default; pass them with --screens.
 SCREENS = ["home", "detail", "versions_simple", "versions_full", "settings", "profiles", "kids", "qr", "qr_modal",
-           "first_run", "first_run_connected"]
+           "first_run", "first_run_connected", "search"]
 MAXPRESS = 40
 COVERAGE_MOVES = 3
 
@@ -140,6 +140,7 @@ def read_matrix():
     streams = int(re.search(r"fun streams\(\)[^=]*= \(1\.\.(\d+)\)", src)[1])
     titles = {long_title, *(f"Sample Film {i}" for i in range(2, movies + 1))}
     data = {overview, *titles, *names, *(n[0] for n in names)}  # n[0]: avatar initial
+    data.add(re.search(r'const val PERSON = "([^"]+)"', src)[1])  # the Search fixture's person
     data |= {f"Sample.Film.{'1080p' if i % 3 == 0 else '2160p'}.WEB-DL-FX{i}" for i in range(1, streams + 1)}
     return tags, data, titles
 

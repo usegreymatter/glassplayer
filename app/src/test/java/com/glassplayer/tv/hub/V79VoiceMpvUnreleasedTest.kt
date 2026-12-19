@@ -322,7 +322,9 @@ class V79VoiceMpvUnreleasedTest {
                 sheetModel.contains("isEngineConfirmArmed")
         )
 
-        val hubSearch = readAppSource("java/com/glassplayer/tv/hub/ui/HubSearchScreen.kt")
+        // The screen owns the tiers; the controls that link to them live in its header and results files.
+        val hubSearch = listOf("HubSearchScreen", "SearchHeader", "SearchFilterRow", "SearchResults")
+            .joinToString("\n") { readAppSource("java/com/glassplayer/tv/hub/ui/$it.kt") }
         assertTrue(
             "HubSearchScreen must wire explicit 4-tier focusProperties",
             hubSearch.contains("searchFieldFocus") &&

@@ -55,7 +55,6 @@ class FileSizeRatchetTest {
             M + "hub/data/TmdbClient.kt" to 1941,
             M + "hub/ui/HubSettingsScreen.kt" to 1825,
             M + "hub/ui/HubHomeScreen.kt" to 1877,
-            M + "hub/ui/HubSearchScreen.kt" to 1704,
             M + "hub/voice/OpenAiVoiceClient.kt" to 1663,
             M + "hub/data/LanConfigServer.kt" to 1567,
             M + "hub/ui/HubDetailSections.kt" to 1394,
