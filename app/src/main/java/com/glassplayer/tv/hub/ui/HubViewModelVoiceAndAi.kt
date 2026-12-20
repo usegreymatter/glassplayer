@@ -611,6 +611,12 @@ fun HubViewModel.startVoiceCapture(
                 FlightRecorder.system("voice_stt_fallback", captureResult.reason, FlightRecorder.Level.WARN)
                 if (voiceAttempts.finish(attempt, "capture_unavailable")) launchHeadlessSpeechFallback()
             }
+            is VoiceAudioCapture.CaptureResult.StoppedBeforeAudio -> {
+                // Done was tapped before any audio: the user ended it, so no headless-recognizer fallback.
+                if (voiceAttempts.finish(attempt, "stopped")) {
+                    showVoiceFailure(VoiceFailureUi.NO_SPEECH, SpeechRecognizer.ERROR_SPEECH_TIMEOUT)
+                }
+            }
             is VoiceAudioCapture.CaptureResult.Failed -> {
                 if (voiceAttempts.finish(attempt, "no_speech")) {
                     showVoiceFailure(VoiceFailureUi.NO_SPEECH, SpeechRecognizer.ERROR_SPEECH_TIMEOUT)
@@ -854,9 +860,8 @@ private fun HubViewModel.executeVoicePlayTitle(query: String) {
     if (trimmed.isEmpty()) return
     searchJob?.cancel()
     resetSearchPagination() // a late page-2 of the previous query must not append onto this one
-    _searchState.update {
-        it.copy(query = trimmed, activeChip = null, personSummary = null, isSearching = true, errorMessage = null)
-    }
+    // awaiting() also resets page/hasMore/isLoadingMore: the cancelled page job never clears its own spinner
+    _searchState.update { it.awaiting(trimmed) }
     showToast(str(R.string.home_toast_finding, trimmed))
     val trace = newVoiceSearch(trimmed)
     searchJob = scope.launch {

@@ -84,6 +84,26 @@ class VoiceOverlapD2Test {
     }
 
     @Test
+    fun stopArrivingWhileWaitingForRecorderLockNeverOpensRecorderOrFallsBack() {
+        val src = source("voice/VoiceAudioCapture.kt")
+        val captureFn = src.substring(src.indexOf("suspend fun capture("), src.indexOf("private suspend fun captureLocked"))
+        val lock = captureFn.indexOf("recorderLock.withLock")
+        val check = captureFn.indexOf("stopRequested.get()")
+        val enter = captureFn.indexOf("captureLocked(")
+        assertTrue("stopRequested must be checked inside the lock", lock >= 0 && check > lock)
+        assertTrue("check must precede captureLocked (getMinBufferSize/createRecorder/startRecording)", check < enter)
+        assertTrue(captureFn.contains("CaptureResult.StoppedBeforeAudio"))
+        assertTrue("user stop with no audio must not be a fallback", src.contains("object StoppedBeforeAudio"))
+
+        val vm = body(source("ui/HubViewModelVoiceAndAi.kt"), "fun HubViewModel.startVoiceCapture(")
+        val branch = vm.indexOf("CaptureResult.StoppedBeforeAudio ->")
+        assertTrue("caller must handle StoppedBeforeAudio", branch >= 0)
+        val stopped = vm.substring(branch, vm.indexOf("CaptureResult.Failed ->"))
+        assertFalse("must not launch headless fallback", stopped.contains("launchHeadlessSpeechFallback"))
+        assertTrue("must end the attempt through the owner", stopped.contains("voiceAttempts.finish(attempt"))
+    }
+
+    @Test
     fun captureDoesNotEraseStopRequestOfItsOwnInstanceOnEntry() {
         val src = source("voice/VoiceAudioCapture.kt")
         assertFalse(

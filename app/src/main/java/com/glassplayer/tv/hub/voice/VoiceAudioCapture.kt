@@ -41,6 +41,9 @@ class VoiceAudioCapture(
 
         data class FallbackToSpeechRecognizer(val reason: String) : CaptureResult
         data class Failed(val message: String) : CaptureResult
+
+        /** The user stopped this capture before any audio was recorded: not a capture failure, no fallback. */
+        object StoppedBeforeAudio : CaptureResult
     }
 
     private val stopRequested = AtomicBoolean(false)
@@ -52,7 +55,10 @@ class VoiceAudioCapture(
     @SuppressLint("MissingPermission")
     suspend fun capture(onAmplitude: ((Double) -> Unit)? = null): CaptureResult =
         // One AudioRecord at a time process-wide: a new attempt waits until the previous one released its own.
-        recorderLock.withLock { captureLocked(onAmplitude) }
+        recorderLock.withLock {
+            // A stop() that arrived while we waited for the lock must not open (or start) an AudioRecord.
+            if (stopRequested.get()) CaptureResult.StoppedBeforeAudio else captureLocked(onAmplitude)
+        }
 
     @SuppressLint("MissingPermission")
     private suspend fun captureLocked(onAmplitude: ((Double) -> Unit)?): CaptureResult = withContext(Dispatchers.IO) {
@@ -171,6 +177,9 @@ class VoiceAudioCapture(
 
         val pcmBytes = pcmOut.toByteArray()
         val durationMs = ((pcmBytes.size.toLong() / BYTES_PER_SAMPLE) * 1000L) / SAMPLE_RATE_HZ
+        if (pcmBytes.isEmpty() && stopRequested.get()) {
+            return@withContext CaptureResult.StoppedBeforeAudio
+        }
         if (pcmBytes.isEmpty() || !nonZeroFrameSeen) {
             return@withContext CaptureResult.FallbackToSpeechRecognizer("Captured audio contained no speech frames")
         }

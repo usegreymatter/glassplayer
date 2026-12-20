@@ -2051,6 +2051,8 @@ class HubViewModel(context: Context) {
     internal fun resetSearchPagination() {
         searchMoreJob?.cancel()
         searchPaginationSource = null
+        // The cancelled page job rethrows CancellationException and never clears its own spinner.
+        _searchState.update { if (it.isLoadingMore) it.copy(isLoadingMore = false) else it }
     }
 
     fun searchManual(query: String) {

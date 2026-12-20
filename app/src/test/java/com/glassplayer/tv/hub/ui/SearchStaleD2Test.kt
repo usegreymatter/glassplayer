@@ -127,4 +127,26 @@ class SearchStaleD2Test {
         assertTrue("executeVoicePlayTitle must reset pagination", reset >= 0)
         assertTrue("reset must precede state updates", reset < fn.indexOf("_searchState.update"))
     }
+
+    @Test
+    fun voicePlayTitleWritesFreshPaginationStateInsteadOfPreservingStalePaging() {
+        val fn = body(source("ui/HubViewModelVoiceAndAi.kt"), "fun HubViewModel.executeVoicePlayTitle(")
+        val firstUpdate = fn.substring(fn.indexOf("_searchState.update"), fn.indexOf("showToast("))
+        assertTrue("must reuse awaiting() so page/hasMore/isLoadingMore reset", firstUpdate.contains(".awaiting(trimmed)"))
+        assertFalse("must not copy() over stale paging state", firstUpdate.contains(".copy("))
+        // The awaiting() contract the voice path relies on: a stuck spinner/page from the cancelled job is cleared.
+        val stale = HubSearchUiState(query = "old", page = 4, hasMore = true, isLoadingMore = true)
+        val next = stale.awaiting("dune")
+        assertEquals(1, next.page)
+        assertFalse(next.hasMore)
+        assertFalse(next.isLoadingMore)
+        assertTrue(next.isSearching)
+    }
+
+    @Test
+    fun resetSearchPaginationClearsLoadingMoreSinceCancelledJobNeverDoes() {
+        val fn = body(source("ui/HubViewModel.kt"), "fun resetSearchPagination(")
+        assertTrue(fn.contains("_searchState.update"))
+        assertTrue(fn.contains("isLoadingMore = false"))
+    }
 }
