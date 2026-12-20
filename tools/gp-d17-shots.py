@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
-"""GlassPlayer D17: comparable before/after screenshots of 8 screens. Emulator only, 1080p, EN and AR.
+"""GlassPlayer D17: comparable before/after screenshots of 10 screens. Emulator only, 1080p, EN and AR.
 
 Captures debug ScreenMatrixActivity fixtures into DIR/<label>-<name>-<lang>.png, plus detail_cast_similar2 (three more
-DOWN presses). Both builds need the detail "full" and home "library" variants: without them the plain screen renders silently.
+DOWN presses). `profiles` is the profile picker fixture; `player_overlay` is the player HUD with its settings sheet opened
+(WAKE, FORWARD x5 to the last pill, OK; see KEYS). Both builds need the detail "full" and home "library" variants: without them the plain screen renders silently.
 
 Usage: tools/gp-d17-shots.py --label before|after --out DIR [--contact] [--max-seconds N]
        tools/gp-d17-shots.py --contact --out DIR   (contact sheets from existing shots, no adb)
@@ -24,7 +25,16 @@ import gp_walker_guard as guard  # noqa: E402
 LABELS = ("before", "after")
 LOCALES = (("en", "en-US"), ("ar", "ar-KW"))
 WIDTH, HEIGHT, DENSITY = 1920, 1080, 320
-# (fixture screen, extra `am start` args, ((shot name, DOWN presses before it), ...)) from one launch
+# (fixture screen, extra `am start` args, ((shot name, DOWN presses before it[, key tokens after them]), ...)) from one launch
+# Key tokens are expanded per locale by KEYS. FORWARD is toward the END of a mirrored row: the player overlay walks its
+# pills "logically", so physical RIGHT in en but LEFT in ar (PlayerRtl.kt). The fixture is not paused, so the HUD hides
+# 4.5 s after launch; WAKE (DOWN, idempotent on a visible HUD) shows it before the walk, otherwise RIGHT would seek.
+PILL_WALK = ("WAKE",) + ("FORWARD",) * 5 + ("OK",)  # PLAY..SETTINGS is at most 5 pills (clamped at the last)
+KEYS = {
+    "WAKE": {"en": "KEYCODE_DPAD_DOWN", "ar": "KEYCODE_DPAD_DOWN"},
+    "FORWARD": {"en": "KEYCODE_DPAD_RIGHT", "ar": "KEYCODE_DPAD_LEFT"},
+    "OK": {"en": "KEYCODE_DPAD_CENTER", "ar": "KEYCODE_DPAD_CENTER"},
+}
 LAUNCHES = (
     ("home", (), (("home", 0),)),
     ("browse", (), (("browse", 0),)),
@@ -34,8 +44,10 @@ LAUNCHES = (
     ("detail", ("--es", "variant", "full"), (("detail_cast_similar", 3), ("detail_cast_similar2", 3))),
     ("home", ("--es", "variant", "library"), (("library", 0),)),
     ("settings", (), (("settings", 0),)),
+    ("profiles", (), (("profiles", 0),)),
+    ("player", (), (("player_overlay", 0, PILL_WALK),)),
 )
-NAMES = tuple(name for _, _, shots in LAUNCHES for name, _ in shots)
+NAMES = tuple(shot[0] for _, _, shots in LAUNCHES for shot in shots)
 SHEET_ROWS = tuple(name for name in NAMES if name != "detail_cast_similar2")
 CELL_W, CELL_H, LEFT, TOP, GAP = 640, 360, 200, 40, 8
 
@@ -80,13 +92,18 @@ def capture(gate, label, out, taken):
             if "Error" in started:
                 raise RuntimeError(f"am start failed: {started.strip()}")
             gate.time.sleep(4)
-            for name, downs in shots:
+            for name, downs, *rest in shots:
                 for press in range(downs):
                     if press:
                         gate.time.sleep(1)
                     gate.adb("shell", "input", "keyevent", "KEYCODE_DPAD_DOWN")
                 if downs:
                     gate.time.sleep(2)
+                for token in (rest[0] if rest else ()):
+                    gate.adb("shell", "input", "keyevent", KEYS[token][lang])
+                    gate.time.sleep(0.5)
+                if rest:
+                    gate.time.sleep(2)  # the sheet slides in
                 gate.adb("shell", "pidof", gate.PKG)  # raises if the app died: not a shot of this screen
                 path = out / f"{label}-{name}-{lang}.png"
                 screenshot(gate, path)
@@ -138,8 +155,12 @@ def contact(out, pil):
 
 def selftest():
     bad = []
-    if len(SHEET_ROWS) != 8 or len(NAMES) != 9 or len(set(NAMES)) != len(NAMES):
+    if len(SHEET_ROWS) != 10 or len(NAMES) != 11 or len(set(NAMES)) != len(NAMES) \
+            or not {"profiles", "player_overlay"} <= set(SHEET_ROWS):
         bad.append(f"shot names: {NAMES}")
+    tokens = {token for _, _, shots in LAUNCHES for shot in shots for token in (shot[2] if len(shot) > 2 else ())}
+    if not tokens <= set(KEYS) or any(set(keys) != {lang for lang, _ in LOCALES} for keys in KEYS.values()):
+        bad.append(f"key tokens: {sorted(tokens)}")
     # an unknown screen name renders Home without any error, so every launched one needs its own branch
     source = load_gate().MATRIX.read_text(encoding="utf-8")
     body = source.split("private fun Screen(name: String)", 1)[1].split("private fun Home(", 1)[0]
@@ -152,7 +173,7 @@ def selftest():
         out = Path(folder)
         contact(out, None)
         listed = (out / "contact-ar.txt").read_text(encoding="utf-8").splitlines()
-        if len(listed) != 16 or not all(line.endswith("(missing)") for line in listed):
+        if len(listed) != 20 or not all(line.endswith("(missing)") for line in listed):
             bad.append("file list is wrong")
         pil = load_pil()
         if pil:
