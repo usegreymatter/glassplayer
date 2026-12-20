@@ -5,7 +5,6 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -32,12 +31,12 @@ internal fun PinDigitKey(
     Box(
         modifier = modifier
             .size(46.dp)
-            .clip(RoundedCornerShape(12.dp))
+            .clip(HubShape.Card)
             .background(if (focused) palette.focusFill else palette.pillFill)
             .border(
-                width = if (focused) 2.dp else 1.dp,
+                width = if (focused) HubFocus.OutlineWidth else HubStroke.Hairline,
                 color = if (focused) palette.focusFill else palette.borderSubtle,
-                shape = RoundedCornerShape(12.dp)
+                shape = HubShape.Card
             )
             .onFocusChanged { focused = it.isFocused }
             .clickable(onClick = onClick),

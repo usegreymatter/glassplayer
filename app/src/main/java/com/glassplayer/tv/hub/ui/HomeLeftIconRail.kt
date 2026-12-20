@@ -4,7 +4,6 @@ import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.Icon
@@ -183,7 +182,7 @@ private fun HomeRailNavItem(
     Row(
         modifier = modifier
             .then(if (expanded) Modifier.fillMaxWidth() else Modifier.size(44.dp))
-            .clip(RoundedCornerShape(999.dp))
+            .clip(HubShape.Pill)
             .background(bg)
             .onFocusChanged { focused = it.isFocused }
             .clickable(onClick = onClick)

@@ -29,7 +29,6 @@ import com.glassplayer.tv.hub.ui.HubMotion
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
@@ -59,6 +58,8 @@ import java.io.File
 import com.glassplayer.tv.hub.ui.GlassHubNavHost
 import com.glassplayer.tv.hub.ui.HubPlaybackSession
 import com.glassplayer.tv.hub.ui.HubRoute
+import com.glassplayer.tv.hub.ui.HubShape
+import com.glassplayer.tv.hub.ui.HubStroke
 import com.glassplayer.tv.hub.ui.HubViewModel
 import com.glassplayer.tv.hub.ui.VoiceAliasDecision
 import com.glassplayer.tv.hub.ui.VoiceAliasGuard
@@ -1531,20 +1532,19 @@ class MainActivity : ComponentActivity() {
                         ),
                     contentAlignment = Alignment.Center
                 ) {
-                    val pillShape = RoundedCornerShape(999.dp)
                     Row(
                         modifier = Modifier
-                            .clip(pillShape)
+                            .clip(HubShape.Pill)
                             .background(Color(0xCC121722))
                             .border(
-                                width = 1.dp,
+                                width = HubStroke.Hairline,
                                 brush = Brush.verticalGradient(
                                     colors = listOf(
                                         Color.White.copy(alpha = 0.24f),
                                         Color.White.copy(alpha = 0.06f)
                                     )
                                 ),
-                                shape = pillShape
+                                shape = HubShape.Pill
                             )
                             .padding(horizontal = 20.dp, vertical = 11.dp),
                         verticalAlignment = Alignment.CenterVertically,

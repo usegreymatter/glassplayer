@@ -7,7 +7,6 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -47,12 +46,12 @@ fun LanKeyExportBanner(viewModel: HubViewModel, modifier: Modifier = Modifier) {
         viewModel.expireLanKeyExport()
     }
 
-    val shape = RoundedCornerShape(16.dp)
+    val shape = HubShape.Card
     Column(
         modifier = modifier
             .clip(shape)
             .background(HubTokens.GlassFillFocused)
-            .border(1.dp, Color(0x77FFFFFF), shape)
+            .border(HubStroke.Hairline, Color(0x77FFFFFF), shape)
             .padding(horizontal = 24.dp, vertical = 14.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
@@ -83,7 +82,7 @@ fun LanKeyExportBanner(viewModel: HubViewModel, modifier: Modifier = Modifier) {
 
 @Composable
 private fun BannerButton(label: String, modifier: Modifier, onClick: () -> Unit) {
-    val shape = RoundedCornerShape(999.dp)
+    val shape = HubShape.Pill
     Text(
         text = label,
         color = Color.White,
@@ -91,7 +90,7 @@ private fun BannerButton(label: String, modifier: Modifier, onClick: () -> Unit)
         fontWeight = FontWeight.Medium,
         modifier = modifier
             .clip(shape)
-            .border(1.dp, Color(0x99FFFFFF), shape)
+            .border(HubStroke.Hairline, Color(0x99FFFFFF), shape)
             .clickable(onClick = onClick)
             .padding(horizontal = 22.dp, vertical = 8.dp)
     )

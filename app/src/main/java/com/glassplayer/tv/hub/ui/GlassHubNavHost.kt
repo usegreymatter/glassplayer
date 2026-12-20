@@ -22,7 +22,6 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -1062,9 +1061,9 @@ private fun ToastOverlayHost(
     ) {
         Box(
             modifier = Modifier
-                .clip(RoundedCornerShape(999.dp))
+                .clip(HubShape.Pill)
                 .background(HubTokens.GlassFillFocused)
-                .border(1.dp, Color(0x77FFFFFF), RoundedCornerShape(999.dp))
+                .border(HubStroke.Hairline, Color(0x77FFFFFF), HubShape.Pill)
                 .padding(horizontal = 22.dp, vertical = 10.dp)
         ) {
             Text(

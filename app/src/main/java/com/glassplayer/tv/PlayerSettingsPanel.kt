@@ -19,7 +19,6 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.rounded.Check
@@ -50,6 +49,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.glassplayer.tv.hub.ui.HubFocus
+import com.glassplayer.tv.hub.ui.HubShape
+import com.glassplayer.tv.hub.ui.HubStroke
 import com.glassplayer.tv.hub.ui.HubType
 import com.glassplayer.tv.hub.ui.hubFocus
 
@@ -106,7 +107,7 @@ internal fun PlayerSettingsPanel(
                         .size(36.dp)
                         .clip(CircleShape)
                         .background(Color(0x24FFFFFF))
-                        .border(1.dp, Color(0x38FFFFFF), CircleShape)
+                        .border(HubStroke.Hairline, Color(0x38FFFFFF), CircleShape)
                         .clickable(onClick = onCloseSheet),
                     contentAlignment = Alignment.Center
                 ) {
@@ -274,7 +275,7 @@ private fun rowText(
 
 @Composable
 private fun PanelRow(text: PanelRowText, focused: Boolean, onClick: () -> Unit) {
-    val shape = RoundedCornerShape(14.dp)
+    val shape = HubShape.Card
     Row(
         modifier = Modifier
             .fillMaxWidth()

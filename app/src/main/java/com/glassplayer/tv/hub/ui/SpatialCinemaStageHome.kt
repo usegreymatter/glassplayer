@@ -9,7 +9,6 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.Icon
@@ -526,13 +525,13 @@ private fun SpatialTopRightCapsule(
         modifier = modifier
             .shadow(
                 elevation = 12.dp,
-                shape = RoundedCornerShape(999.dp),
+                shape = HubShape.Pill,
                 ambientColor = Color.Black.copy(alpha = 0.40f),
                 spotColor = Color.Black.copy(alpha = 0.50f)
             )
-            .clip(RoundedCornerShape(999.dp))
+            .clip(HubShape.Pill)
             .background(capsuleFill)
-            .border(1.dp, capsuleBorder, RoundedCornerShape(999.dp))
+            .border(HubStroke.Hairline, capsuleBorder, HubShape.Pill)
             .padding(horizontal = 6.dp, vertical = 5.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(4.dp)
@@ -609,7 +608,7 @@ private fun SpatialCapsuleIconButton(
 
     Row(
         modifier = modifier
-            .clip(RoundedCornerShape(999.dp))
+            .clip(HubShape.Pill)
             .background(bg)
             .onFocusChanged { focused = it.isFocused }
             .clickable(onClick = onClick)

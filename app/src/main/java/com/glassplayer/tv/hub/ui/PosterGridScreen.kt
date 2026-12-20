@@ -18,7 +18,6 @@ import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.itemsIndexed
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Mic
@@ -180,13 +179,13 @@ fun PosterGridScreen(
                         .heightIn(min = if (isCompact) 44.dp else 48.dp)
                         .shadow(
                             elevation = 10.dp,
-                            shape = RoundedCornerShape(999.dp),
+                            shape = HubShape.Pill,
                             ambientColor = Color.Black.copy(alpha = if (palette.isLight) 0.12f else 0.40f),
                             spotColor = Color.Black.copy(alpha = if (palette.isLight) 0.16f else 0.48f)
                         )
-                        .clip(RoundedCornerShape(999.dp))
+                        .clip(HubShape.Pill)
                         .background(headerFill)
-                        .border(1.dp, headerSpecularBorder, RoundedCornerShape(999.dp))
+                        .border(HubStroke.Hairline, headerSpecularBorder, HubShape.Pill)
                         .padding(
                             horizontal = if (isCompact) 14.dp else 20.dp,
                             vertical = if (isCompact) 7.dp else 8.dp
@@ -231,9 +230,9 @@ fun PosterGridScreen(
                     }
                     Box(
                         modifier = Modifier
-                            .clip(RoundedCornerShape(999.dp))
+                            .clip(HubShape.Pill)
                             .background(countBadgeFill)
-                            .border(1.dp, countBadgeBorder, RoundedCornerShape(999.dp))
+                            .border(HubStroke.Hairline, countBadgeBorder, HubShape.Pill)
                             .padding(horizontal = 10.dp, vertical = 4.dp),
                         contentAlignment = Alignment.Center
                     ) {
@@ -278,9 +277,9 @@ fun PosterGridScreen(
                 ) {
                     Box(
                         modifier = Modifier
-                            .clip(RoundedCornerShape(22.dp))
+                            .clip(HubShape.Sheet)
                             .background(emptyFill)
-                            .border(1.dp, emptyBorder, RoundedCornerShape(22.dp))
+                            .border(HubStroke.Hairline, emptyBorder, HubShape.Sheet)
                             .padding(horizontal = 28.dp, vertical = 22.dp)
                     ) {
                         Text(
@@ -490,7 +489,7 @@ private fun PosterGridGlassBackButton(
     val palette = hubThemePalette(LocalHubThemeMode.current)
     var focused by remember { mutableStateOf(false) }
     val scale by animateFloatAsState(
-        targetValue = if (focused) 1.04f else 1.0f,
+        targetValue = if (focused) HubFocus.Scale else 1.0f,
         animationSpec = HubMotion.spec(),
         label = "poster_grid_back_scale"
     )
@@ -516,17 +515,17 @@ private fun PosterGridGlassBackButton(
             }
             .shadow(
                 elevation = if (focused) 12.dp else 8.dp,
-                shape = RoundedCornerShape(999.dp),
+                shape = HubShape.Pill,
                 ambientColor = Color.Black.copy(alpha = if (palette.isLight) 0.12f else 0.38f),
                 spotColor = Color.Black.copy(alpha = if (palette.isLight) 0.16f else 0.46f)
             )
-            .clip(RoundedCornerShape(999.dp))
+            .clip(HubShape.Pill)
             .background(fill)
             .then(
                 if (focused) {
-                    Modifier.border(2.dp, palette.focusFill, RoundedCornerShape(999.dp))
+                    Modifier.border(HubFocus.OutlineWidth, palette.focusFill, HubShape.Pill)
                 } else {
-                    Modifier.border(1.dp, specularBorder, RoundedCornerShape(999.dp))
+                    Modifier.border(HubStroke.Hairline, specularBorder, HubShape.Pill)
                 }
             )
             .onFocusChanged { focused = it.isFocused }
@@ -564,7 +563,7 @@ private fun PosterGridVoiceOrb(
     val palette = hubThemePalette(LocalHubThemeMode.current)
     var focused by remember { mutableStateOf(false) }
     val scale by animateFloatAsState(
-        targetValue = if (focused) 1.05f else 1.0f,
+        targetValue = if (focused) HubFocus.Scale else 1.0f,
         animationSpec = HubMotion.spec(),
         label = "poster_grid_voice_orb_scale"
     )
@@ -601,11 +600,11 @@ private fun PosterGridVoiceOrb(
             }
             .shadow(
                 elevation = if (focused) 16.dp else 10.dp,
-                shape = RoundedCornerShape(999.dp),
+                shape = HubShape.Pill,
                 ambientColor = if (palette.isLight) Color.Black.copy(alpha = 0.14f) else ambientGlowColor.copy(alpha = 0.65f),
                 spotColor = if (palette.isLight) Color.Black.copy(alpha = 0.18f) else Color.White.copy(alpha = 0.28f)
             )
-            .clip(RoundedCornerShape(999.dp))
+            .clip(HubShape.Pill)
             .background(orbFill)
             .then(
                 if (!focused) {
@@ -627,9 +626,9 @@ private fun PosterGridVoiceOrb(
             )
             .then(
                 if (focused) {
-                    Modifier.border(2.dp, palette.focusFill, RoundedCornerShape(999.dp))
+                    Modifier.border(HubFocus.OutlineWidth, palette.focusFill, HubShape.Pill)
                 } else {
-                    Modifier.border(1.2.dp, unfocusedBorder, RoundedCornerShape(999.dp))
+                    Modifier.border(HubStroke.Hairline, unfocusedBorder, HubShape.Pill)
                 }
             )
             .onFocusChanged { focused = it.isFocused }
@@ -701,12 +700,12 @@ private fun PosterGridFocusedPreviewStrip(
         }
     }
 
-    val stripShape = RoundedCornerShape(if (isCompact) 14.dp else 999.dp)
+    val stripShape = if (isCompact) HubShape.Card else HubShape.Pill
     Row(
         modifier = modifier
             .clip(stripShape)
             .background(stripFill)
-            .border(1.dp, stripBorder, stripShape)
+            .border(HubStroke.Hairline, stripBorder, stripShape)
             .padding(
                 horizontal = if (isCompact) 12.dp else 16.dp,
                 vertical = if (isCompact) 7.dp else 8.dp

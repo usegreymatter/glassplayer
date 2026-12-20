@@ -16,7 +16,6 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.CircularProgressIndicator
@@ -382,9 +381,9 @@ fun HubHomeScreen(
                         modifier = Modifier
                             .fillMaxWidth()
                             .padding(horizontal = horizontalInset, vertical = 4.dp)
-                            .clip(RoundedCornerShape(14.dp))
+                            .clip(HubShape.Card)
                             .background(if (palette.isLight) Color(0xECF0FDF4) else Color(0xCC111D2B))
-                            .border(1.dp, successColor.copy(alpha = 0.55f), RoundedCornerShape(14.dp))
+                            .border(HubStroke.Hairline, successColor.copy(alpha = 0.55f), HubShape.Card)
                             .padding(horizontal = 18.dp, vertical = 10.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.SpaceBetween
@@ -429,9 +428,9 @@ fun HubHomeScreen(
                         modifier = Modifier
                             .fillMaxWidth()
                             .padding(horizontal = horizontalInset, vertical = 4.dp)
-                            .clip(RoundedCornerShape(14.dp))
+                            .clip(HubShape.Card)
                             .background(if (palette.isLight) Color(0xECFFFBEB) else Color(0xCC261D0D))
-                            .border(1.dp, warnColor.copy(alpha = 0.7f), RoundedCornerShape(14.dp))
+                            .border(HubStroke.Hairline, warnColor.copy(alpha = 0.7f), HubShape.Card)
                             .padding(horizontal = 18.dp, vertical = 10.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.SpaceBetween
@@ -490,13 +489,13 @@ fun HubHomeScreen(
                         modifier = Modifier
                             .fillMaxWidth()
                             .padding(horizontal = horizontalInset, vertical = 8.dp)
-                            .clip(RoundedCornerShape(14.dp))
+                            .clip(HubShape.Card)
                             .background(bannerBg)
                             .border(
-                                1.dp,
+                                HubStroke.Hairline,
                                 if (state.isOfflineCache) warnColor.copy(alpha = 0.55f)
                                 else dangerColor.copy(alpha = 0.6f),
-                                RoundedCornerShape(14.dp)
+                                HubShape.Card
                             )
                             .padding(horizontal = 18.dp, vertical = 12.dp),
                         verticalAlignment = Alignment.CenterVertically,
@@ -816,13 +815,13 @@ fun HubHomeScreen(
                         modifier = Modifier
                             .shadow(
                                 elevation = 14.dp,
-                                shape = RoundedCornerShape(999.dp),
+                                shape = HubShape.Pill,
                                 ambientColor = Color.Black.copy(alpha = 0.45f),
                                 spotColor = Color.Black.copy(alpha = 0.55f)
                             )
-                            .clip(RoundedCornerShape(999.dp))
+                            .clip(HubShape.Pill)
                             .background(pillSurface)
-                            .border(1.dp, pillBorderBrush, RoundedCornerShape(999.dp))
+                            .border(HubStroke.Hairline, pillBorderBrush, HubShape.Pill)
                             .horizontalScroll(rememberScrollState())
                             .padding(horizontal = 8.dp, vertical = 6.dp),
                         verticalAlignment = Alignment.CenterVertically,
@@ -1055,9 +1054,9 @@ private fun SurprisePickModal(
         Column(
             modifier = Modifier
                 .widthIn(max = 680.dp)
-                .clip(RoundedCornerShape(22.dp))
+                .clip(HubShape.Sheet)
                 .background(palette.surface)
-                .border(1.5.dp, palette.borderSubtle, RoundedCornerShape(22.dp))
+                .border(HubStroke.Hairline, palette.borderSubtle, HubShape.Sheet)
         ) {
             Box(
                 modifier = Modifier
@@ -1414,9 +1413,9 @@ private fun SetupOnboardingCard(
         modifier = Modifier
             .padding(horizontal = horizontalInset, vertical = 14.dp)
             .fillMaxWidth(if (layoutMetrics.isCompactPhone) 1f else 0.78f)
-            .clip(RoundedCornerShape(22.dp))
+            .clip(HubShape.Sheet)
             .background(if (palette.isLight) palette.surface.copy(alpha = 0.94f) else HubTokens.GlassFill)
-            .border(1.dp, palette.borderSubtle, RoundedCornerShape(22.dp))
+            .border(HubStroke.Hairline, palette.borderSubtle, HubShape.Sheet)
             .padding(24.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
@@ -1499,7 +1498,7 @@ private fun SetupStepRow(
         Box(
             modifier = Modifier
                 .size(26.dp)
-                .clip(RoundedCornerShape(999.dp))
+                .clip(HubShape.Pill)
                 .background(
                     when {
                         completed -> successColor.copy(alpha = 0.16f)
@@ -1508,13 +1507,13 @@ private fun SetupStepRow(
                     }
                 )
                 .border(
-                    1.dp,
+                    HubStroke.Hairline,
                     when {
                         completed -> successColor.copy(alpha = 0.7f)
                         optional -> palette.borderSubtle
                         else -> warnColor.copy(alpha = 0.7f)
                     },
-                    RoundedCornerShape(999.dp)
+                    HubShape.Pill
                 ),
             contentAlignment = Alignment.Center
         ) {

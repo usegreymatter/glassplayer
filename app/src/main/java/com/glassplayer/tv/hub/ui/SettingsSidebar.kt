@@ -14,7 +14,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyListState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.CloudQueue
 import androidx.compose.material.icons.rounded.Info
@@ -92,7 +91,7 @@ internal fun SidebarCategoryItem(
 ) {
     val palette = hubThemePalette(LocalHubThemeMode.current)
     var focused by remember { mutableStateOf(false) }
-    val itemShape = RoundedCornerShape(16.dp)
+    val itemShape = HubShape.Card
     val bg = when {
         focused -> palette.focusFill
         selected -> if (palette.isLight) Color(0xFFEBE9E2) else Color(0x28FFFFFF)
@@ -102,7 +101,7 @@ internal fun SidebarCategoryItem(
     val borderModifier = when {
         focused -> Modifier
         selected -> Modifier.border(
-            width = 1.dp,
+            width = HubStroke.Hairline,
             brush = if (palette.isLight) {
                 Brush.verticalGradient(listOf(Color.Black.copy(alpha = 0.16f), Color.Black.copy(alpha = 0.06f)))
             } else {
@@ -110,7 +109,7 @@ internal fun SidebarCategoryItem(
             },
             shape = itemShape
         )
-        else -> Modifier.border(1.dp, Color.Transparent, itemShape)
+        else -> Modifier.border(HubStroke.Hairline, Color.Transparent, itemShape)
     }
     val contentColor = when {
         focused -> palette.focusText
@@ -153,13 +152,13 @@ internal fun SidebarCategoryItem(
             modifier = Modifier
                 .width(3.5.dp)
                 .height(24.dp)
-                .clip(RoundedCornerShape(999.dp))
+                .clip(HubShape.Pill)
                 .background(indicatorColor)
         )
         Box(
             modifier = Modifier
                 .size(34.dp)
-                .clip(RoundedCornerShape(10.dp))
+                .clip(HubShape.Card)
                 .background(iconContainerBg),
             contentAlignment = Alignment.Center
         ) {

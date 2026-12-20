@@ -15,7 +15,6 @@ import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.itemsIndexed
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Add
@@ -228,7 +227,7 @@ fun HubLibraryScreen(
                 )
         ) {
             // Row 1: VisionOS Frosted Glass Top Header Bar
-            val headerShape = RoundedCornerShape(if (isCompact) 20.dp else 999.dp)
+            val headerShape = if (isCompact) HubShape.Sheet else HubShape.Pill
             if (isCompact) {
                 Column(
                     modifier = Modifier
@@ -241,7 +240,7 @@ fun HubLibraryScreen(
                         )
                         .clip(headerShape)
                         .background(glassSurfaceFill)
-                        .border(1.dp, glassSpecularBorder, headerShape)
+                        .border(HubStroke.Hairline, glassSpecularBorder, headerShape)
                         .padding(horizontal = 14.dp, vertical = 12.dp),
                     verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
@@ -298,7 +297,7 @@ fun HubLibraryScreen(
                             )
                             .clip(headerShape)
                             .background(glassSurfaceFill)
-                            .border(1.dp, glassSpecularBorder, headerShape)
+                            .border(HubStroke.Hairline, glassSpecularBorder, headerShape)
                             .padding(start = 20.dp, end = 10.dp, top = 7.dp, bottom = 7.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.SpaceBetween
@@ -351,7 +350,7 @@ fun HubLibraryScreen(
             Spacer(modifier = Modifier.height(12.dp))
 
             // Row 2: VisionOS Frosted Filter Dock (Media Type Segment Control + Continue Watching toggle)
-            val filterDockShape = RoundedCornerShape(if (isCompact) 18.dp else 999.dp)
+            val filterDockShape = if (isCompact) HubShape.Card else HubShape.Pill
             val filterDockFill = if (palette.isLight) Color(0xD9FFFFFF) else Color(0x9910141D)
             if (isCompact) {
                 FlowRow(
@@ -359,7 +358,7 @@ fun HubLibraryScreen(
                         .fillMaxWidth()
                         .clip(filterDockShape)
                         .background(filterDockFill)
-                        .border(1.dp, glassSpecularBorder, filterDockShape)
+                        .border(HubStroke.Hairline, glassSpecularBorder, filterDockShape)
                         .padding(horizontal = 10.dp, vertical = 8.dp),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp)
@@ -384,7 +383,7 @@ fun HubLibraryScreen(
                         .fillMaxWidth()
                         .clip(filterDockShape)
                         .background(filterDockFill)
-                        .border(1.dp, glassSpecularBorder, filterDockShape)
+                        .border(HubStroke.Hairline, glassSpecularBorder, filterDockShape)
                         .padding(horizontal = 10.dp, vertical = 6.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.SpaceBetween
@@ -420,9 +419,9 @@ fun HubLibraryScreen(
                         verticalArrangement = Arrangement.spacedBy(12.dp),
                         modifier = Modifier
                             .widthIn(max = 520.dp)
-                            .clip(RoundedCornerShape(24.dp))
+                            .clip(HubShape.Sheet)
                             .background(emptyCardFill)
-                            .border(1.dp, glassSpecularBorder, RoundedCornerShape(24.dp))
+                            .border(HubStroke.Hairline, glassSpecularBorder, HubShape.Sheet)
                             .padding(horizontal = 28.dp, vertical = 26.dp)
                     ) {
                         Icon(
@@ -632,9 +631,9 @@ internal fun PosterQuickMenuModal(
         Column(
             modifier = Modifier
                 .widthIn(min = if (isCompact) 280.dp else 340.dp, max = 420.dp)
-                .clip(RoundedCornerShape(22.dp))
+                .clip(HubShape.Sheet)
                 .background(palette.surface.copy(alpha = 0.96f))
-                .border(1.2.dp, palette.borderSubtle, RoundedCornerShape(22.dp))
+                .border(HubStroke.Hairline, palette.borderSubtle, HubShape.Sheet)
                 .padding(horizontal = 22.dp, vertical = 20.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
@@ -752,9 +751,9 @@ private fun QuickMenuActionRow(
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(12.dp))
+            .clip(HubShape.Card)
             .background(bg)
-            .border(if (focused) 2.dp else 1.dp, border, RoundedCornerShape(12.dp))
+            .border(if (focused) HubFocus.OutlineWidth else HubStroke.Hairline, border, HubShape.Card)
             .onFocusChanged { focused = it.isFocused }
             .clickable(onClick = onClick)
             .padding(horizontal = 16.dp, vertical = 12.dp),
@@ -877,7 +876,7 @@ private fun LibraryGlassBackButton(
     val palette = hubThemePalette(LocalHubThemeMode.current)
     var focused by remember { mutableStateOf(false) }
     val scale by animateFloatAsState(
-        targetValue = if (focused) 1.04f else 1.0f,
+        targetValue = if (focused) HubFocus.Scale else 1.0f,
         animationSpec = HubMotion.spec(),
         label = "library_back_focus_scale"
     )
@@ -903,17 +902,17 @@ private fun LibraryGlassBackButton(
             }
             .shadow(
                 elevation = if (focused) 12.dp else 8.dp,
-                shape = RoundedCornerShape(999.dp),
+                shape = HubShape.Pill,
                 ambientColor = Color.Black.copy(alpha = if (palette.isLight) 0.12f else 0.38f),
                 spotColor = Color.Black.copy(alpha = if (palette.isLight) 0.16f else 0.46f)
             )
-            .clip(RoundedCornerShape(999.dp))
+            .clip(HubShape.Pill)
             .background(fill)
             .then(
                 if (focused) {
-                    Modifier.border(2.dp, palette.focusFill, RoundedCornerShape(999.dp))
+                    Modifier.border(HubFocus.OutlineWidth, palette.focusFill, HubShape.Pill)
                 } else {
-                    Modifier.border(1.dp, specularBorder, RoundedCornerShape(999.dp))
+                    Modifier.border(HubStroke.Hairline, specularBorder, HubShape.Pill)
                 }
             )
             .onFocusChanged { focused = it.isFocused }
@@ -951,9 +950,9 @@ private fun LibraryCountBadge(
     val badgeBorder = if (isLight) Color.Black.copy(alpha = 0.10f) else Color.White.copy(alpha = 0.20f)
     Box(
         modifier = Modifier
-            .clip(RoundedCornerShape(999.dp))
+            .clip(HubShape.Pill)
             .background(badgeFill)
-            .border(1.dp, badgeBorder, RoundedCornerShape(999.dp))
+            .border(HubStroke.Hairline, badgeBorder, HubShape.Pill)
             .padding(horizontal = 9.dp, vertical = 3.dp),
         contentAlignment = Alignment.Center
     ) {
@@ -1006,12 +1005,12 @@ private fun LibraryFocusedPreviewStrip(
         }
     }
 
-    val stripShape = RoundedCornerShape(if (isCompact) 14.dp else 999.dp)
+    val stripShape = if (isCompact) HubShape.Card else HubShape.Pill
     Row(
         modifier = modifier
             .clip(stripShape)
             .background(stripFill)
-            .border(1.dp, stripBorder, stripShape)
+            .border(HubStroke.Hairline, stripBorder, stripShape)
             .padding(
                 horizontal = if (isCompact) 12.dp else 16.dp,
                 vertical = if (isCompact) 7.dp else 8.dp

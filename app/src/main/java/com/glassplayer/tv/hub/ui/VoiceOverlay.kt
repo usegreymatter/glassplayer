@@ -8,7 +8,6 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.CircularProgressIndicator
@@ -169,9 +168,9 @@ private fun ListeningBar(
 
     Row(
         modifier = modifier
-            .clip(RoundedCornerShape(999.dp))
+            .clip(HubShape.Pill)
             .background(Color(0xE810131A))
-            .border(1.5.dp, Color(0xCCFFFFFF), RoundedCornerShape(999.dp))
+            .border(HubStroke.Hairline, Color(0xCCFFFFFF), HubShape.Pill)
             .padding(horizontal = 24.dp, vertical = 16.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(18.dp)
@@ -196,7 +195,7 @@ private fun ListeningBar(
                     modifier = Modifier
                         .width(4.dp)
                         .height(animH)
-                        .clip(RoundedCornerShape(999.dp))
+                        .clip(HubShape.Pill)
                         .background(Color.White)
                 )
             }
@@ -240,9 +239,9 @@ private fun ProcessingBar(
 
     Row(
         modifier = modifier
-            .clip(RoundedCornerShape(999.dp))
+            .clip(HubShape.Pill)
             .background(Color(0xE810131A))
-            .border(1.dp, HubTokens.GlassBorder, RoundedCornerShape(999.dp))
+            .border(HubStroke.Hairline, HubTokens.GlassBorder, HubShape.Pill)
             .padding(horizontal = 24.dp, vertical = 14.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(14.dp)
@@ -283,9 +282,9 @@ private fun DisambiguationStrip(
     Column(
         modifier = modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(22.dp))
+            .clip(HubShape.Sheet)
             .background(Color(0xF00E1118))
-            .border(1.dp, Color(0x66FFFFFF), RoundedCornerShape(22.dp))
+            .border(HubStroke.Hairline, Color(0x66FFFFFF), HubShape.Sheet)
             .padding(24.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
@@ -352,12 +351,12 @@ private fun DisambiguationCard(
 
     Row(
         modifier = modifier
-            .clip(RoundedCornerShape(16.dp))
+            .clip(HubShape.Card)
             .background(if (focused) HubTokens.GlassFillFocused else HubTokens.GlassFill)
             .border(
-                width = if (focused) 2.5.dp else 1.dp,
+                width = if (focused) 2.5.dp else HubStroke.Hairline,
                 color = if (focused) HubTokens.GlassBorderFocused else HubTokens.GlassBorder,
-                shape = RoundedCornerShape(16.dp)
+                shape = HubShape.Card
             )
             .onFocusChanged { focused = it.isFocused }
             .clickable(onClick = onClick)
@@ -369,7 +368,7 @@ private fun DisambiguationCard(
             modifier = Modifier
                 .width(64.dp)
                 .height(94.dp)
-                .clip(RoundedCornerShape(10.dp))
+                .clip(HubShape.Card)
                 .background(HubTokens.BgSurface)
         ) {
             val posterRequest = rememberOptimizedImageRequest(
@@ -433,9 +432,9 @@ private fun SceneMatchesBar(
     Column(
         modifier = modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(20.dp))
+            .clip(HubShape.Sheet)
             .background(Color(0xF00E1118))
-            .border(1.dp, Color(0x66FFFFFF), RoundedCornerShape(20.dp))
+            .border(HubStroke.Hairline, Color(0x66FFFFFF), HubShape.Sheet)
             .padding(22.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
@@ -505,12 +504,12 @@ private fun SceneMatchPillCard(
 
     Column(
         modifier = modifier
-            .clip(RoundedCornerShape(14.dp))
+            .clip(HubShape.Card)
             .background(if (focused) HubTokens.GlassFillFocused else HubTokens.GlassFill)
             .border(
-                width = if (focused) 2.dp else 1.dp,
+                width = if (focused) HubFocus.OutlineWidth else HubStroke.Hairline,
                 color = if (focused) HubTokens.GlassBorderFocused else HubTokens.GlassBorder,
-                shape = RoundedCornerShape(14.dp)
+                shape = HubShape.Card
             )
             .onFocusChanged { focused = it.isFocused }
             .clickable(onClick = onClick)
@@ -560,9 +559,9 @@ private fun MessageActionBar(
 
     Row(
         modifier = modifier
-            .clip(RoundedCornerShape(999.dp))
+            .clip(HubShape.Pill)
             .background(Color(0xEE11141C))
-            .border(1.dp, HubTokens.GlassBorder, RoundedCornerShape(999.dp))
+            .border(HubStroke.Hairline, HubTokens.GlassBorder, HubShape.Pill)
             .padding(horizontal = 22.dp, vertical = 14.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(14.dp)
@@ -604,9 +603,9 @@ private fun VoiceRecapCard(
     Column(
         modifier = modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(22.dp))
+            .clip(HubShape.Sheet)
             .background(Color(0xF20E121B))
-            .border(1.5.dp, Color(0x88FFFFFF), RoundedCornerShape(22.dp))
+            .border(HubStroke.Hairline, Color(0x88FFFFFF), HubShape.Sheet)
             .padding(24.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
@@ -686,9 +685,9 @@ private fun ZeroSpoilerAnswerCard(
     Column(
         modifier = modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(22.dp))
+            .clip(HubShape.Sheet)
             .background(Color(0xF20E121B))
-            .border(1.5.dp, Color(0x88FFFFFF), RoundedCornerShape(22.dp))
+            .border(HubStroke.Hairline, Color(0x88FFFFFF), HubShape.Sheet)
             .padding(24.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {

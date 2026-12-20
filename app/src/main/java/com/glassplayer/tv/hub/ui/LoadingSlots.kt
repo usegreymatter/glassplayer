@@ -12,7 +12,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
@@ -96,7 +95,7 @@ internal fun DetailSectionSkeleton(title: String, round: Boolean) {
                     }
                 } else {
                     Column(modifier = Modifier.width(142.dp)) {
-                        Box(modifier = Modifier.size(142.dp, 212.dp).clip(RoundedCornerShape(14.dp)).background(fill))
+                        Box(modifier = Modifier.size(142.dp, 212.dp).clip(HubShape.Card).background(fill))
                         PosterCaption()
                     }
                 }

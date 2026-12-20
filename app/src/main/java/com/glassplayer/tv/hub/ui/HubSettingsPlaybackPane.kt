@@ -8,7 +8,6 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.Text
@@ -133,7 +132,7 @@ internal fun PlaybackAppPane(
                     .onFocusChanged { headerFocused = it.isFocused }
                     .then(
                         if (headerFocused) {
-                            Modifier.border(2.dp, palette.textSecondary, RoundedCornerShape(10.dp))
+                            Modifier.border(HubFocus.OutlineWidth, palette.textSecondary, HubShape.Card)
                         } else {
                             Modifier
                         }
@@ -642,9 +641,9 @@ internal fun PlaybackAppPane(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clip(RoundedCornerShape(18.dp))
+                    .clip(HubShape.Card)
                     .background(palette.pillFill)
-                    .border(1.dp, palette.borderSubtle, RoundedCornerShape(18.dp))
+                    .border(HubStroke.Hairline, palette.borderSubtle, HubShape.Card)
                     .padding(18.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
@@ -687,14 +686,14 @@ internal fun PlaybackAppPane(
                         modifier = Modifier
                             .fillMaxWidth()
                             .height(6.dp)
-                            .clip(RoundedCornerShape(999.dp))
+                            .clip(HubShape.Pill)
                             .background(palette.borderSubtle)
                     ) {
                         Box(
                             modifier = Modifier
                                 .fillMaxHeight()
                                 .fillMaxWidth((updateDownloadProgress / 100f).coerceIn(0.03f, 1f))
-                                .clip(RoundedCornerShape(999.dp))
+                                .clip(HubShape.Pill)
                                 .background(successColor)
                         )
                     }
@@ -772,9 +771,9 @@ internal fun SettingsRowSection(
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(18.dp))
+            .clip(HubShape.Card)
             .background(palette.pillFill)
-            .border(1.dp, palette.borderSubtle, RoundedCornerShape(18.dp))
+            .border(HubStroke.Hairline, palette.borderSubtle, HubShape.Card)
             .padding(18.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {

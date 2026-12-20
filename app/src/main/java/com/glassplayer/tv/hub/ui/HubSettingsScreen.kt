@@ -13,7 +13,6 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.*
@@ -463,9 +462,9 @@ internal fun HubSettingsScreen(
                     state = compactRowState,
                     modifier = Modifier
                         .fillMaxWidth()
-                        .clip(RoundedCornerShape(999.dp))
+                        .clip(HubShape.Pill)
                         .background(sidebarGlassFill)
-                        .border(1.dp, glassContainerBorder, RoundedCornerShape(999.dp)),
+                        .border(HubStroke.Hairline, glassContainerBorder, HubShape.Pill),
                     contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalAlignment = Alignment.CenterVertically
@@ -485,7 +484,7 @@ internal fun HubSettingsScreen(
                     }
                 }
 
-                val compactPaneShape = RoundedCornerShape(20.dp)
+                val compactPaneShape = HubShape.Sheet
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -498,13 +497,13 @@ internal fun HubSettingsScreen(
                         )
                         .clip(compactPaneShape)
                         .background(detailPaneGlassFill)
-                        .border(1.dp, glassContainerBorder, compactPaneShape)
+                        .border(HubStroke.Hairline, glassContainerBorder, compactPaneShape)
                 ) {
                     activePaneContent()
                 }
             } else {
-                val sidebarShape = RoundedCornerShape(22.dp)
-                val detailPaneShape = RoundedCornerShape(24.dp)
+                val sidebarShape = HubShape.Sheet
+                val detailPaneShape = HubShape.Sheet
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -523,7 +522,7 @@ internal fun HubSettingsScreen(
                             )
                             .clip(sidebarShape)
                             .background(sidebarGlassFill)
-                            .border(1.dp, glassContainerBorder, sidebarShape)
+                            .border(HubStroke.Hairline, glassContainerBorder, sidebarShape)
                             .padding(14.dp),
                         verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
@@ -616,7 +615,7 @@ internal fun HubSettingsScreen(
                             )
                             .clip(detailPaneShape)
                             .background(detailPaneGlassFill)
-                            .border(1.dp, glassContainerBorder, detailPaneShape)
+                            .border(HubStroke.Hairline, glassContainerBorder, detailPaneShape)
                     ) {
                         activePaneContent()
                     }
@@ -732,9 +731,9 @@ private fun SetupQrPane(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clip(RoundedCornerShape(18.dp))
+                    .clip(HubShape.Card)
                     .background(settingsCardFill(palette))
-                    .border(1.dp, settingsCardBorder(palette), RoundedCornerShape(18.dp))
+                    .border(HubStroke.Hairline, settingsCardBorder(palette), HubShape.Card)
                     .padding(PhonePaneFit.cardPadDp(isCompact, short).dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(PhonePaneFit.gapDp(isCompact, short).dp)
@@ -760,16 +759,16 @@ private fun SetupQrPane(
     ) {
         val isReady = SetupReadiness.isReady(creds)
         var bannerFocused by remember { mutableStateOf(false) }
-        val bannerShape = RoundedCornerShape(18.dp)
+        val bannerShape = HubShape.Card
         val bannerBg = when {
             bannerFocused -> palette.focusFill
             isReady -> successColor.copy(alpha = 0.14f)
             else -> settingsCardFill(palette)
         }
         val bannerBorderModifier = when {
-            bannerFocused -> Modifier.border(2.dp, palette.focusFill, bannerShape)
-            isReady -> Modifier.border(1.dp, successColor.copy(alpha = 0.45f), bannerShape)
-            else -> Modifier.border(1.dp, settingsCardBorder(palette), bannerShape)
+            bannerFocused -> Modifier.border(HubFocus.OutlineWidth, palette.focusFill, bannerShape)
+            isReady -> Modifier.border(HubStroke.Hairline, successColor.copy(alpha = 0.45f), bannerShape)
+            else -> Modifier.border(HubStroke.Hairline, settingsCardBorder(palette), bannerShape)
         }
         val bannerContentColor = when {
             bannerFocused -> palette.focusText
@@ -898,11 +897,11 @@ private fun ProfilesPinPane(
             ) {
                 items(displayProfiles, key = { it.id }) { profile ->
                     val isActive = activeProfile?.id == profile.id
-                    val chipShape = RoundedCornerShape(16.dp)
+                    val chipShape = HubShape.Card
                     val chipBorderModifier = if (isActive) {
-                        Modifier.border(1.dp, successColor.copy(alpha = 0.42f), chipShape)
+                        Modifier.border(HubStroke.Hairline, successColor.copy(alpha = 0.42f), chipShape)
                     } else {
-                        Modifier.border(1.dp, settingsCardBorder(palette), chipShape)
+                        Modifier.border(HubStroke.Hairline, settingsCardBorder(palette), chipShape)
                     }
                     Row(
                         modifier = Modifier
@@ -975,9 +974,9 @@ private fun ProfilesPinPane(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clip(RoundedCornerShape(18.dp))
+                    .clip(HubShape.Card)
                     .background(settingsCardFill(palette))
-                    .border(1.dp, settingsCardBorder(palette), RoundedCornerShape(18.dp))
+                    .border(HubStroke.Hairline, settingsCardBorder(palette), HubShape.Card)
                     .padding(20.dp),
                 verticalArrangement = Arrangement.spacedBy(14.dp)
             ) {
@@ -1113,9 +1112,9 @@ private fun AccountsAddonsPane(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clip(RoundedCornerShape(18.dp))
+                    .clip(HubShape.Card)
                     .background(settingsCardFill(palette))
-                    .border(1.dp, settingsCardBorder(palette), RoundedCornerShape(18.dp))
+                    .border(HubStroke.Hairline, settingsCardBorder(palette), HubShape.Card)
                     .padding(20.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
@@ -1253,9 +1252,9 @@ private fun AccountsAddonsPane(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clip(RoundedCornerShape(18.dp))
+                    .clip(HubShape.Card)
                     .background(settingsCardFill(palette))
-                    .border(1.dp, settingsCardBorder(palette), RoundedCornerShape(18.dp))
+                    .border(HubStroke.Hairline, settingsCardBorder(palette), HubShape.Card)
                     .padding(20.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
@@ -1347,9 +1346,9 @@ private fun AccountsAddonsPane(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clip(RoundedCornerShape(18.dp))
+                    .clip(HubShape.Card)
                     .background(settingsCardFill(palette))
-                    .border(1.dp, settingsCardBorder(palette), RoundedCornerShape(18.dp))
+                    .border(HubStroke.Hairline, settingsCardBorder(palette), HubShape.Card)
                     .padding(20.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
@@ -1425,9 +1424,9 @@ private fun AccountsAddonsPane(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clip(RoundedCornerShape(18.dp))
+                    .clip(HubShape.Card)
                     .background(settingsCardFill(palette))
-                    .border(1.dp, settingsCardBorder(palette), RoundedCornerShape(18.dp))
+                    .border(HubStroke.Hairline, settingsCardBorder(palette), HubShape.Card)
                     .padding(20.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
@@ -1535,9 +1534,9 @@ private fun AccountsAddonsPane(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clip(RoundedCornerShape(18.dp))
+                    .clip(HubShape.Card)
                     .background(settingsCardFill(palette))
-                    .border(1.dp, settingsCardBorder(palette), RoundedCornerShape(18.dp))
+                    .border(HubStroke.Hairline, settingsCardBorder(palette), HubShape.Card)
                     .padding(20.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
@@ -1626,9 +1625,9 @@ private fun AccountsAddonsPane(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clip(RoundedCornerShape(18.dp))
+                    .clip(HubShape.Card)
                     .background(settingsCardFill(palette))
-                    .border(1.dp, settingsCardBorder(palette), RoundedCornerShape(18.dp))
+                    .border(HubStroke.Hairline, settingsCardBorder(palette), HubShape.Card)
                     .padding(20.dp),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
@@ -1675,9 +1674,9 @@ private fun AccountsAddonsPane(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clip(RoundedCornerShape(18.dp))
+                    .clip(HubShape.Card)
                     .background(settingsCardFill(palette))
-                    .border(1.dp, settingsCardBorder(palette), RoundedCornerShape(18.dp))
+                    .border(HubStroke.Hairline, settingsCardBorder(palette), HubShape.Card)
                     .padding(18.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
@@ -1777,9 +1776,9 @@ private fun SettingsCompactGlassBackButton(
             .background(fill)
             .then(
                 if (focused) {
-                    Modifier.border(2.dp, palette.focusFill, CircleShape)
+                    Modifier.border(HubFocus.OutlineWidth, palette.focusFill, CircleShape)
                 } else {
-                    Modifier.border(1.dp, specularBorder, CircleShape)
+                    Modifier.border(HubStroke.Hairline, specularBorder, CircleShape)
                 }
             )
             .onFocusChanged { focused = it.isFocused }

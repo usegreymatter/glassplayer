@@ -9,7 +9,6 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -171,7 +170,7 @@ private fun QuickButton(
 ) {
     val palette = hubThemePalette(LocalHubThemeMode.current)
     var focused by remember { mutableStateOf(false) }
-    val shape = RoundedCornerShape(999.dp)
+    val shape = HubShape.Pill
     Box(
         modifier = modifier
             .onFocusChanged {
@@ -180,7 +179,7 @@ private fun QuickButton(
             }
             .clip(shape)
             .clickable(onClick = onClick)
-            .border(2.dp, if (focused) palette.focusFill else Color.Transparent, shape)
+            .border(HubFocus.OutlineWidth, if (focused) palette.focusFill else Color.Transparent, shape)
             .padding(4.dp)
     ) {
         Box(
@@ -188,7 +187,7 @@ private fun QuickButton(
                 .clip(shape)
                 .then(
                     if (action.filled) Modifier.background(palette.accent)
-                    else Modifier.border(Dp.Hairline, palette.textMuted, shape)
+                    else Modifier.border(HubStroke.Hairline, palette.textMuted, shape)
                 )
                 .padding(horizontal = 20.dp, vertical = 10.dp)
         ) {
@@ -223,7 +222,7 @@ private fun BrowseTileCard(
         animationSpec = HubMotion.spec(),
         label = "browse_tile_focus_scale"
     )
-    val shape = RoundedCornerShape(14.dp)
+    val shape = HubShape.Card
     val request = rememberOptimizedImageRequest(LocalContext.current, artUrl, width, height)
     Box(
         modifier = modifier
@@ -266,7 +265,7 @@ private fun BrowseTileCard(
         // Drawn last so the artwork never covers the ring.
         Box(
             Modifier.fillMaxSize()
-                .border(if (focused) HubFocus.OutlineWidth else 1.dp, if (focused) palette.focusFill else palette.borderSubtle, shape)
+                .border(if (focused) HubFocus.OutlineWidth else HubStroke.Hairline, if (focused) palette.focusFill else palette.borderSubtle, shape)
         )
     }
 }

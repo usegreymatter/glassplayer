@@ -16,7 +16,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
@@ -36,6 +35,9 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.glassplayer.tv.hub.focus.safeFocusTarget
+import com.glassplayer.tv.hub.ui.HubFocus
+import com.glassplayer.tv.hub.ui.HubShape
+import com.glassplayer.tv.hub.ui.HubStroke
 import com.glassplayer.tv.hub.ui.HubThemePalette
 import com.glassplayer.tv.hub.ui.HubTokens
 
@@ -118,7 +120,7 @@ private fun FocusBox(
         modifier = modifier
             .clip(shape)
             .background(if (focused) st.focusFill else if (selected) st.selectedFill else st.rowFill)
-            .border(if (focused) 2.dp else 1.dp, if (focused) st.focusFill else st.border, shape)
+            .border(if (focused) HubFocus.OutlineWidth else HubStroke.Hairline, if (focused) st.focusFill else st.border, shape)
             .safeFocusTarget(panel.targetFor(key))
             .reach("version_" + key.replace(':', '_'))
             .onFocusChanged {
@@ -133,12 +135,12 @@ private fun FocusBox(
 
 @Composable
 private fun Pill(text: String, color: Color) {
-    val shape = RoundedCornerShape(6.dp)
+    val shape = HubShape.Card
     Text(
         text = text, color = color, fontSize = 11.sp, fontWeight = FontWeight.SemiBold, maxLines = 1,
         modifier = Modifier
             .background(color.copy(alpha = 0.16f), shape)
-            .border(1.dp, color.copy(alpha = 0.45f), shape)
+            .border(HubStroke.Hairline, color.copy(alpha = 0.45f), shape)
             .padding(horizontal = 7.dp, vertical = 2.dp)
     )
 }
@@ -148,7 +150,7 @@ private fun Pill(text: String, color: Color) {
 private fun SideAction(panel: VersionsPanel, label: String, accent: Boolean, onClick: () -> Unit) {
     var focused by remember { mutableStateOf(false) }
     val st = panel.style
-    val shape = RoundedCornerShape(10.dp)
+    val shape = HubShape.Card
     Text(
         text = label,
         color = if (focused) st.focusText else if (accent) st.success else st.textMuted,
@@ -158,7 +160,7 @@ private fun SideAction(panel: VersionsPanel, label: String, accent: Boolean, onC
         modifier = Modifier
             .clip(shape)
             .background(if (focused) st.focusFill else Color.Transparent)
-            .border(if (focused) 2.dp else 1.dp, if (focused) st.focusFill else st.border, shape)
+            .border(if (focused) HubFocus.OutlineWidth else HubStroke.Hairline, if (focused) st.focusFill else st.border, shape)
             .onFocusChanged { focused = it.isFocused }
             .reach(if (accent) "version_order" else "version_details")
             .clickable(onClick = onClick)
@@ -172,7 +174,7 @@ private fun PickCard(row: VersionsRow.Pick, panel: VersionsPanel) {
     val env = panel.env
     val st = panel.style
     FocusBox(
-        panel, row.key, RoundedCornerShape(14.dp), Modifier.fillMaxWidth().padding(vertical = 3.dp),
+        panel, row.key, HubShape.Card, Modifier.fillMaxWidth().padding(vertical = 3.dp),
         selected = item.id == panel.playingId, onClick = { panel.onPlay(item) }
     ) { focused ->
         val primary = if (focused) st.focusText else st.textPrimary
@@ -208,7 +210,7 @@ private fun PickCard(row: VersionsRow.Pick, panel: VersionsPanel) {
 private fun SeeAllRow(row: VersionsRow.SeeAll, panel: VersionsPanel) {
     val st = panel.style
     FocusBox(
-        panel, row.key, RoundedCornerShape(14.dp), Modifier.fillMaxWidth().padding(top = 6.dp, bottom = 3.dp),
+        panel, row.key, HubShape.Card, Modifier.fillMaxWidth().padding(top = 6.dp, bottom = 3.dp),
         onClick = { panel.state.changeMode(VersionsViewMode.FULL) }
     ) { focused ->
         Text(
@@ -226,7 +228,7 @@ private fun HeaderRow(row: VersionsRow.Header, panel: VersionsPanel) {
     val g = row.group
     val action = VersionsText.headerAction(g, panel.env.lang)
     FocusBox(
-        panel, row.key, RoundedCornerShape(10.dp), Modifier.fillMaxWidth().padding(top = 10.dp, bottom = 2.dp),
+        panel, row.key, HubShape.Card, Modifier.fillMaxWidth().padding(top = 10.dp, bottom = 2.dp),
         onClick = { if (action != null) panel.state.toggleGroup(g.key) }
     ) { focused ->
         Row(
@@ -258,7 +260,7 @@ private fun EntryRow(row: VersionsRow.Entry, panel: VersionsPanel) {
         horizontalArrangement = Arrangement.spacedBy(6.dp)
     ) {
         FocusBox(
-            panel, row.key, RoundedCornerShape(10.dp), Modifier.weight(1f),
+            panel, row.key, HubShape.Card, Modifier.weight(1f),
             selected = playing, onClick = { panel.onPlay(item) }
         ) { focused ->
             val muted = if (focused) st.focusText.copy(alpha = 0.78f) else st.textMuted
@@ -308,7 +310,7 @@ private fun Chip(panel: VersionsPanel, key: String, label: String, selected: Boo
     var focused by remember { mutableStateOf(false) }
     val st = panel.style
     val focusKey = VersionsRow.CHIP_PREFIX + key
-    val shape = RoundedCornerShape(50)
+    val shape = HubShape.Pill
     Text(
         text = label,
         color = if (focused) st.focusText else if (selected) st.chipOnText else st.textPrimary,
@@ -318,7 +320,7 @@ private fun Chip(panel: VersionsPanel, key: String, label: String, selected: Boo
         modifier = Modifier
             .clip(shape)
             .background(if (focused) st.focusFill else if (selected) st.chipOnFill else st.rowFill)
-            .border(if (focused) 2.dp else 1.dp, if (focused) st.focusFill else st.border, shape)
+            .border(if (focused) HubFocus.OutlineWidth else HubStroke.Hairline, if (focused) st.focusFill else st.border, shape)
             .safeFocusTarget(panel.targetFor(focusKey))
             .reach("version_chip_$key")
             .onFocusChanged {

@@ -15,7 +15,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Lock
@@ -62,7 +61,7 @@ internal fun ProfileAvatarTile(
         profile.name.trim().firstOrNull()?.uppercaseChar()?.toString() ?: "G"
     }
 
-    val cardShape = RoundedCornerShape(24.dp)
+    val cardShape = HubShape.Sheet
     val cardFill = when {
         palette.isLight && focused -> Color(0xFCFFFFFF)
         palette.isLight -> Color(0xE8FFFFFF)
@@ -99,7 +98,7 @@ internal fun ProfileAvatarTile(
             )
             .clip(cardShape)
             .background(cardFill)
-            .then(if (focused) Modifier else Modifier.border(1.2.dp, specularBorder, cardShape))
+            .then(if (focused) Modifier else Modifier.border(HubStroke.Hairline, specularBorder, cardShape))
             .onFocusChanged { state ->
                 focused = state.isFocused
                 if (state.isFocused) onFocused()
@@ -129,7 +128,7 @@ internal fun ProfileAvatarTile(
                 // Focus is the card's single [hubFocus] outline; the avatar only shows the resting active/idle ring.
                 .then(
                     if (focused) Modifier else Modifier.border(
-                        width = if (isActive) 2.dp else 1.dp,
+                        width = if (isActive) HubFocus.OutlineWidth else HubStroke.Hairline,
                         color = if (isActive) successColor else (if (palette.isLight) Color.Black.copy(alpha = 0.18f) else Color.White.copy(alpha = 0.32f)),
                         shape = CircleShape
                     )
@@ -151,7 +150,7 @@ internal fun ProfileAvatarTile(
                         .size(if (isCompact) 30.dp else 38.dp)
                         .clip(CircleShape)
                         .background(palette.surface)
-                        .border(1.dp, palette.borderSubtle, CircleShape),
+                        .border(HubStroke.Hairline, palette.borderSubtle, CircleShape),
                     contentAlignment = Alignment.Center
                 ) {
                     Icon(
@@ -207,7 +206,7 @@ internal fun AddProfileTile(
     val themeMode = LocalHubThemeMode.current
     val palette = hubThemePalette(themeMode)
     var focused by remember { mutableStateOf(false) }
-    val cardShape = RoundedCornerShape(24.dp)
+    val cardShape = HubShape.Sheet
     val cardFill = when {
         palette.isLight && focused -> Color(0xFCFFFFFF)
         palette.isLight -> Color(0xDEFFFFFF)
@@ -238,7 +237,7 @@ internal fun AddProfileTile(
             )
             .clip(cardShape)
             .background(cardFill)
-            .then(if (focused) Modifier else Modifier.border(1.2.dp, specularBorder, cardShape))
+            .then(if (focused) Modifier else Modifier.border(HubStroke.Hairline, specularBorder, cardShape))
             .onFocusChanged { state ->
                 focused = state.isFocused
                 if (state.isFocused) onFocused()
@@ -252,7 +251,7 @@ internal fun AddProfileTile(
                 .size(avatarSize)
                 .clip(CircleShape)
                 .background(if (focused) palette.focusFill else palette.pillFill)
-                .then(if (focused) Modifier else Modifier.border(1.2.dp, palette.borderSubtle, CircleShape)),
+                .then(if (focused) Modifier else Modifier.border(HubStroke.Hairline, palette.borderSubtle, CircleShape)),
             contentAlignment = Alignment.Center
         ) {
             Icon(

@@ -10,7 +10,6 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.CircularProgressIndicator
@@ -356,9 +355,9 @@ fun HubDetailScreen(
                         modifier = Modifier
                             .width(if (isCompact) 136.dp else 172.dp)
                             .height(if (isCompact) 202.dp else 256.dp)
-                            .clip(RoundedCornerShape(16.dp))
+                            .clip(HubShape.Card)
                             .background(palette.surface)
-                            .border(1.dp, palette.borderSubtle, RoundedCornerShape(16.dp))
+                            .border(HubStroke.Hairline, palette.borderSubtle, HubShape.Card)
                     ) {
                         if (detailPosterRequest != null) {
                             AsyncImage(
@@ -404,12 +403,12 @@ fun HubDetailScreen(
                                     Box(
                                         modifier = Modifier
                                             .align(Alignment.CenterVertically)
-                                            .clip(RoundedCornerShape(999.dp))
+                                            .clip(HubShape.Pill)
                                             .background(warnColor.copy(alpha = if (palette.isLight) 0.14f else 0.16f))
                                             .border(
-                                                width = 1.dp,
+                                                width = HubStroke.Hairline,
                                                 color = warnColor.copy(alpha = if (palette.isLight) 0.42f else 0.45f),
-                                                shape = RoundedCornerShape(999.dp)
+                                                shape = HubShape.Pill
                                             )
                                             .padding(horizontal = 10.dp, vertical = 3.dp)
                                     ) {

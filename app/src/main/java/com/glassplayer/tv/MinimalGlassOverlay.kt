@@ -28,7 +28,6 @@ import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.CircularProgressIndicator
@@ -65,7 +64,10 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.glassplayer.tv.hub.data.TvProfile
+import com.glassplayer.tv.hub.ui.HubFocus
 import com.glassplayer.tv.hub.ui.HubSafeArea
+import com.glassplayer.tv.hub.ui.HubShape
+import com.glassplayer.tv.hub.ui.HubStroke
 import com.glassplayer.tv.hub.ui.HubType
 import com.glassplayer.tv.hub.ui.isDedicatedVoiceHardwareKeyCode
 import com.glassplayer.tv.hub.ui.isVoiceShortcutKeyCode
@@ -1947,9 +1949,9 @@ fun MinimalGlassOverlay(
         ) {
             Row(
                 modifier = Modifier
-                    .clip(RoundedCornerShape(999.dp))
+                    .clip(HubShape.Pill)
                     .background(GlassFillFocused)
-                    .border(1.dp, accent.copy(alpha = 0.6f), RoundedCornerShape(999.dp))
+                    .border(HubStroke.Hairline, accent.copy(alpha = 0.6f), HubShape.Pill)
                     .padding(horizontal = 22.dp, vertical = 10.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -1979,9 +1981,9 @@ fun MinimalGlassOverlay(
                 .joinToString(" · ")
             Box(
                 modifier = Modifier
-                    .clip(RoundedCornerShape(10.dp))
+                    .clip(HubShape.Card)
                     .background(GlassFill)
-                    .border(1.dp, GlassBorder, RoundedCornerShape(10.dp))
+                    .border(HubStroke.Hairline, GlassBorder, HubShape.Card)
                     .padding(horizontal = 14.dp, vertical = 8.dp)
             ) {
                 Text(
@@ -2000,7 +2002,7 @@ fun MinimalGlassOverlay(
                     .align(Alignment.Center)
                     .clip(CircleShape)
                     .background(GlassFill)
-                    .border(1.dp, GlassBorder, CircleShape)
+                    .border(HubStroke.Hairline, GlassBorder, CircleShape)
                     .padding(20.dp),
                 contentAlignment = Alignment.Center
             ) {
@@ -2021,9 +2023,9 @@ fun MinimalGlassOverlay(
         ) {
             Box(
                 modifier = Modifier
-                    .clip(RoundedCornerShape(999.dp))
+                    .clip(HubShape.Pill)
                     .background(GlassFill)
-                    .border(1.dp, GlassBorder, RoundedCornerShape(999.dp))
+                    .border(HubStroke.Hairline, GlassBorder, HubShape.Pill)
                     .padding(horizontal = 24.dp, vertical = 10.dp)
             ) {
                 Text(
@@ -2040,9 +2042,9 @@ fun MinimalGlassOverlay(
             Box(
                 modifier = Modifier
                     .align(Alignment.Center)
-                    .clip(RoundedCornerShape(16.dp))
+                    .clip(HubShape.Card)
                     .background(Color(0xE6181014))
-                    .border(1.dp, Color(0x88FF6B6B), RoundedCornerShape(16.dp))
+                    .border(HubStroke.Hairline, Color(0x88FF6B6B), HubShape.Card)
                     .padding(horizontal = 28.dp, vertical = 20.dp)
             ) {
                 Text(
@@ -2092,10 +2094,9 @@ fun MinimalGlassOverlay(
                             val width = minOf(200.dp, maxWidth)
                             val left = (maxWidth * visualFraction(progress, rtl) - width / 2).coerceIn(0.dp, maxWidth - width)
                             val chapter = resolvedChapters.lastOrNull { it.timeSec <= preview }?.title
-                            val shape = RoundedCornerShape(12.dp)
                             Column(
                                 Modifier.align(AbsoluteAlignment.TopLeft).absoluteOffset(x = left).width(width)
-                                    .background(GlassFill, shape).border(1.dp, GlassBorder, shape)
+                                    .background(GlassFill, HubShape.Card).border(HubStroke.Hairline, GlassBorder, HubShape.Card)
                                     .padding(horizontal = 12.dp, vertical = 6.dp),
                                 horizontalAlignment = Alignment.CenterHorizontally
                             ) {
@@ -2349,9 +2350,9 @@ fun MinimalGlassOverlay(
         ) {
             Row(
                 modifier = Modifier
-                    .clip(RoundedCornerShape(999.dp))
+                    .clip(HubShape.Pill)
                     .background(Color(0xCC0A0C10))
-                    .border(1.dp, Color(0x557CE8A8), RoundedCornerShape(999.dp))
+                    .border(HubStroke.Hairline, Color(0x557CE8A8), HubShape.Pill)
                     .padding(horizontal = 14.dp, vertical = 7.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -2388,9 +2389,9 @@ fun MinimalGlassOverlay(
             }
             Row(
                 modifier = Modifier
-                    .clip(RoundedCornerShape(14.dp))
+                    .clip(HubShape.Card)
                     .background(Color(0xCC0A0C10))
-                    .border(1.dp, Color(0x28FFFFFF), RoundedCornerShape(14.dp))
+                    .border(HubStroke.Hairline, Color(0x28FFFFFF), HubShape.Card)
                     .padding(horizontal = 16.dp, vertical = 10.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(10.dp)
@@ -2424,7 +2425,7 @@ fun MinimalGlassOverlay(
             val seg = activeSkipSegment
             Row(
                 modifier = Modifier
-                    .clip(RoundedCornerShape(999.dp))
+                    .clip(HubShape.Pill)
                     .background(Color.White)
                     .clickable {
                         if (seg != null) {
@@ -2463,9 +2464,9 @@ fun MinimalGlassOverlay(
                 modifier = Modifier
                     .widthIn(max = 380.dp)
                     .fillMaxWidth(0.92f)
-                    .clip(RoundedCornerShape(20.dp))
+                    .clip(HubShape.Sheet)
                     .background(Color(0xEB0E1016))
-                    .border(1.dp, accent.copy(alpha = 0.45f), RoundedCornerShape(20.dp))
+                    .border(HubStroke.Hairline, accent.copy(alpha = 0.45f), HubShape.Sheet)
                     .padding(20.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
@@ -2504,7 +2505,7 @@ fun MinimalGlassOverlay(
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(3.dp)
-                        .clip(RoundedCornerShape(999.dp))
+                        .clip(HubShape.Pill)
                         .background(Color.White.copy(alpha = 0.16f))
                 ) {
                     Box(
@@ -2521,12 +2522,12 @@ fun MinimalGlassOverlay(
                     Row(
                         modifier = Modifier
                             .weight(1f)
-                            .clip(RoundedCornerShape(999.dp))
+                            .clip(HubShape.Pill)
                             .background(if (upNextFocusPlay) Color.White else GlassFill)
                             .border(
-                                width = if (upNextFocusPlay) 2.dp else 1.dp,
+                                width = if (upNextFocusPlay) HubFocus.OutlineWidth else HubStroke.Hairline,
                                 color = if (upNextFocusPlay) Color.White else GlassBorder,
-                                shape = RoundedCornerShape(999.dp)
+                                shape = HubShape.Pill
                             )
                             .clickable {
                                 upNextTriggered = true
@@ -2553,12 +2554,12 @@ fun MinimalGlassOverlay(
                     Box(
                         modifier = Modifier
                             .weight(1f)
-                            .clip(RoundedCornerShape(999.dp))
+                            .clip(HubShape.Pill)
                             .background(if (!upNextFocusPlay) GlassFillFocused else GlassFill)
                             .border(
-                                width = if (!upNextFocusPlay) 2.dp else 1.dp,
+                                width = if (!upNextFocusPlay) HubFocus.OutlineWidth else HubStroke.Hairline,
                                 color = if (!upNextFocusPlay) GlassBorderFocused else GlassBorder,
-                                shape = RoundedCornerShape(999.dp)
+                                shape = HubShape.Pill
                             )
                             .clickable { upNextCancelled = true }
                             .padding(horizontal = 16.dp, vertical = 10.dp),
@@ -2610,9 +2611,9 @@ fun MinimalGlassOverlay(
         ) {
             Box(
                 modifier = Modifier
-                    .clip(RoundedCornerShape(999.dp))
+                    .clip(HubShape.Pill)
                     .background(GlassFill)
-                    .border(1.dp, GlassBorder, RoundedCornerShape(999.dp))
+                    .border(HubStroke.Hairline, GlassBorder, HubShape.Pill)
                     .padding(horizontal = 22.dp, vertical = 10.dp)
             ) {
                 Text(hudStrings.text(R.string.player_back_again_to_exit), color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.Medium)
@@ -2733,9 +2734,9 @@ fun MinimalGlassOverlay(
                 val chapter = resolvedChapters.lastOrNull { it.timeSec <= preview }?.title
                 Column(
                     modifier = Modifier
-                        .clip(RoundedCornerShape(16.dp))
+                        .clip(HubShape.Card)
                         .background(GlassFillFocused)
-                        .border(1.dp, accent.copy(alpha = 0.55f), RoundedCornerShape(16.dp))
+                        .border(HubStroke.Hairline, accent.copy(alpha = 0.55f), HubShape.Card)
                         .padding(horizontal = 24.dp, vertical = 12.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.spacedBy(2.dp)
@@ -2784,9 +2785,9 @@ fun MinimalGlassOverlay(
         ) {
             Row(
                 modifier = Modifier
-                    .clip(RoundedCornerShape(999.dp))
+                    .clip(HubShape.Pill)
                     .background(GlassFillFocused)
-                    .border(1.dp, accent.copy(alpha = 0.65f), RoundedCornerShape(999.dp))
+                    .border(HubStroke.Hairline, accent.copy(alpha = 0.65f), HubShape.Pill)
                     .padding(horizontal = 20.dp, vertical = 9.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -2836,9 +2837,9 @@ fun MinimalGlassOverlay(
         ) {
             Row(
                 modifier = Modifier
-                    .clip(RoundedCornerShape(999.dp))
+                    .clip(HubShape.Pill)
                     .background(Color(0x99111318))
-                    .border(1.dp, accent.copy(alpha = 0.55f), RoundedCornerShape(999.dp))
+                    .border(HubStroke.Hairline, accent.copy(alpha = 0.55f), HubShape.Pill)
                     .clickable {
                         isTouchLocked = false
                         unlockPillVisible = false
@@ -2954,9 +2955,9 @@ private fun BoxScope.ComposeSubtitles(
 internal fun GlassBadge(text: String) {
     Box(
         modifier = Modifier
-            .clip(RoundedCornerShape(6.dp))
+            .clip(HubShape.Card)
             .background(Color(0x40FFFFFF))
-            .border(1.dp, Color(0x55FFFFFF), RoundedCornerShape(6.dp))
+            .border(HubStroke.Hairline, Color(0x55FFFFFF), HubShape.Card)
             .padding(horizontal = 9.dp, vertical = 3.dp)
     ) {
         Text(
@@ -3028,9 +3029,9 @@ private fun TouchVerticalLevelPill(
     Column(
         modifier = Modifier
             .width(52.dp)
-            .clip(RoundedCornerShape(999.dp))
+            .clip(HubShape.Pill)
             .background(GlassFillFocused)
-            .border(1.dp, accent.copy(alpha = 0.5f), RoundedCornerShape(999.dp))
+            .border(HubStroke.Hairline, accent.copy(alpha = 0.5f), HubShape.Pill)
             .padding(vertical = 14.dp, horizontal = 10.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(10.dp)
@@ -3045,7 +3046,7 @@ private fun TouchVerticalLevelPill(
             modifier = Modifier
                 .width(6.dp)
                 .height(120.dp)
-                .clip(RoundedCornerShape(999.dp))
+                .clip(HubShape.Pill)
                 .background(Color.White.copy(alpha = 0.22f)),
             contentAlignment = Alignment.BottomCenter
         ) {
@@ -3053,7 +3054,7 @@ private fun TouchVerticalLevelPill(
                 modifier = Modifier
                     .fillMaxWidth()
                     .fillMaxHeight(clamped)
-                    .clip(RoundedCornerShape(999.dp))
+                    .clip(HubShape.Pill)
                     .background(accent)
             )
         }

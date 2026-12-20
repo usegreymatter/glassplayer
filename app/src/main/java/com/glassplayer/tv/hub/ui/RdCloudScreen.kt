@@ -9,7 +9,6 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.*
@@ -165,9 +164,9 @@ fun RdCloudScreen(
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .clip(RoundedCornerShape(16.dp))
+                        .clip(HubShape.Card)
                         .background(palette.surface)
-                        .border(1.dp, HubTokens.AccentDanger.copy(alpha = 0.6f), RoundedCornerShape(16.dp))
+                        .border(HubStroke.Hairline, HubTokens.AccentDanger.copy(alpha = 0.6f), HubShape.Card)
                         .padding(24.dp)
                 ) {
                     Text(text = state.errorMessage, color = palette.textPrimary, fontSize = 15.sp)
@@ -207,9 +206,9 @@ fun RdCloudScreen(
                         Column(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .clip(RoundedCornerShape(16.dp))
+                                .clip(HubShape.Card)
                                 .background(palette.surface)
-                                .border(1.dp, palette.borderSubtle, RoundedCornerShape(16.dp))
+                                .border(HubStroke.Hairline, palette.borderSubtle, HubShape.Card)
                                 .padding(horizontal = 20.dp, vertical = 14.dp),
                             verticalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
@@ -330,14 +329,14 @@ fun RdCloudScreen(
                                     modifier = Modifier
                                         .fillMaxWidth()
                                         .height(5.dp)
-                                        .clip(RoundedCornerShape(999.dp))
+                                        .clip(HubShape.Pill)
                                         .background(palette.borderSubtle)
                                 ) {
                                     Box(
                                         modifier = Modifier
                                             .fillMaxHeight()
                                             .fillMaxWidth((progressPct / 100f).coerceIn(0.03f, 1f))
-                                            .clip(RoundedCornerShape(999.dp))
+                                            .clip(HubShape.Pill)
                                             .background(warnColor)
                                     )
                                 }
@@ -414,9 +413,9 @@ private fun SeasonPackFilePickerModal(
             modifier = Modifier
                 .fillMaxWidth(0.78f)
                 .heightIn(max = 540.dp)
-                .clip(RoundedCornerShape(22.dp))
+                .clip(HubShape.Sheet)
                 .background(palette.surface)
-                .border(1.5.dp, palette.borderSubtle, RoundedCornerShape(22.dp))
+                .border(HubStroke.Hairline, palette.borderSubtle, HubShape.Sheet)
                 .padding(26.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
@@ -480,12 +479,12 @@ private fun SeasonPackFilePickerModal(
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .clip(RoundedCornerShape(12.dp))
+                                    .clip(HubShape.Card)
                                     .background(if (focused) palette.focusFill else palette.pillFill)
                                     .border(
-                                        width = if (focused) 2.dp else 1.dp,
+                                        width = if (focused) HubFocus.OutlineWidth else HubStroke.Hairline,
                                         color = if (focused) palette.focusFill else palette.borderSubtle,
-                                        shape = RoundedCornerShape(12.dp)
+                                        shape = HubShape.Card
                                     )
                                     .then(if (isFirstPlayable) Modifier.focusRequester(firstFocus) else Modifier)
                                     .onFocusChanged { focused = it.isFocused }
@@ -564,9 +563,9 @@ private fun DeleteTorrentConfirmModal(
         Column(
             modifier = Modifier
                 .widthIn(max = 520.dp)
-                .clip(RoundedCornerShape(22.dp))
+                .clip(HubShape.Sheet)
                 .background(palette.surface)
-                .border(1.5.dp, HubTokens.AccentDanger.copy(alpha = 0.75f), RoundedCornerShape(22.dp))
+                .border(HubStroke.Hairline, HubTokens.AccentDanger.copy(alpha = 0.75f), HubShape.Sheet)
                 .padding(26.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {

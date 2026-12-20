@@ -14,7 +14,6 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
@@ -373,13 +372,13 @@ fun PinEntryModal(
                 .widthIn(min = if (isCompact) 280.dp else 480.dp, max = 640.dp)
                 .shadow(
                     elevation = 20.dp,
-                    shape = RoundedCornerShape(24.dp),
+                    shape = HubShape.Sheet,
                     ambientColor = Color.Black.copy(alpha = if (palette.isLight) 0.18f else 0.55f),
                     spotColor = Color.Black.copy(alpha = if (palette.isLight) 0.22f else 0.65f)
                 )
-                .clip(RoundedCornerShape(24.dp))
+                .clip(HubShape.Sheet)
                 .background(palette.surface.copy(alpha = 0.96f))
-                .border(1.2.dp, modalBorder, RoundedCornerShape(24.dp))
+                .border(HubStroke.Hairline, modalBorder, HubShape.Sheet)
                 .padding(if (isCompact) 20.dp else 28.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(16.dp)
@@ -419,7 +418,7 @@ fun PinEntryModal(
                             .size(18.dp)
                             .clip(CircleShape)
                             .background(if (filled) palette.textPrimary else Color.Transparent)
-                            .border(2.dp, if (filled) palette.textPrimary else palette.borderSubtle, CircleShape)
+                            .border(HubFocus.OutlineWidth, if (filled) palette.textPrimary else palette.borderSubtle, CircleShape)
                     )
                 }
             }
@@ -519,13 +518,13 @@ fun CreateProfileModal(
                 .widthIn(min = if (isCompact) 280.dp else 520.dp, max = 680.dp)
                 .shadow(
                     elevation = 20.dp,
-                    shape = RoundedCornerShape(24.dp),
+                    shape = HubShape.Sheet,
                     ambientColor = Color.Black.copy(alpha = if (palette.isLight) 0.18f else 0.55f),
                     spotColor = Color.Black.copy(alpha = if (palette.isLight) 0.22f else 0.65f)
                 )
-                .clip(RoundedCornerShape(24.dp))
+                .clip(HubShape.Sheet)
                 .background(palette.surface.copy(alpha = 0.96f))
-                .border(1.2.dp, createModalBorder, RoundedCornerShape(24.dp))
+                .border(HubStroke.Hairline, createModalBorder, HubShape.Sheet)
                 .then(if (isCompact) Modifier.verticalScroll(rememberScrollState()) else Modifier)
                 .padding(if (isCompact) 20.dp else 28.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp)
@@ -541,12 +540,12 @@ fun CreateProfileModal(
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clip(RoundedCornerShape(12.dp))
+                    .clip(HubShape.Card)
                     .background(if (nameBoxFocused) palette.pillSelectedFill else palette.pillFill)
                     .border(
-                        width = if (nameBoxFocused) 2.dp else 1.dp,
+                        width = if (nameBoxFocused) HubFocus.OutlineWidth else HubStroke.Hairline,
                         color = if (nameBoxFocused) palette.focusFill else palette.borderSubtle,
-                        shape = RoundedCornerShape(12.dp)
+                        shape = HubShape.Card
                     )
                     .onFocusChanged { nameContainerFocused = it.isFocused }
                     .clickable { activateNameKeyboard() }
@@ -633,7 +632,7 @@ fun CreateProfileModal(
                             .clip(CircleShape)
                             .background(Color(hex))
                             .border(
-                                width = if (focused || selected) 3.dp else 1.dp,
+                                width = if (focused || selected) 3.dp else HubStroke.Hairline,
                                 color = if (focused) palette.focusFill else if (selected) palette.textPrimary else palette.borderSubtle,
                                 shape = CircleShape
                             )

@@ -11,7 +11,6 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material3.Text
@@ -109,9 +108,9 @@ internal fun SearchFiltersSheet(
             modifier = Modifier
                 .padding(horizontal = 32.dp, vertical = 72.dp)
                 .fillMaxWidth()
-                .clip(RoundedCornerShape(22.dp))
+                .clip(HubShape.Sheet)
                 .background(palette.surface)
-                .border(1.dp, palette.borderSubtle, RoundedCornerShape(22.dp))
+                .border(HubStroke.Hairline, palette.borderSubtle, HubShape.Sheet)
                 .padding(horizontal = 20.dp, vertical = 18.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
@@ -204,7 +203,7 @@ private fun SearchServiceChip(
     val brandAccent = provider.brandAccentColor(palette.isLight)
     var focused by remember { mutableStateOf(false) }
     val scale by animateFloatAsState(
-        targetValue = if (focused) 1.04f else 1.0f,
+        targetValue = if (focused) HubFocus.Scale else 1.0f,
         animationSpec = HubMotion.spec(),
         label = "service_chip_focus_scale"
     )
@@ -220,9 +219,8 @@ private fun SearchServiceChip(
         else -> brandAccent.copy(alpha = if (palette.isLight) 0.42f else 0.48f)
     }
     val borderWidth = when {
-        focused -> 2.dp
-        selected -> 1.5.dp
-        else -> 1.dp
+        focused -> HubFocus.OutlineWidth
+        else -> HubStroke.Hairline
     }
     val textColor = if (focused) palette.focusText else palette.textPrimary
     val dotColor = if (focused && provider == StreamingProvider.APPLE_TV) {
@@ -237,9 +235,9 @@ private fun SearchServiceChip(
                 scaleX = scale
                 scaleY = scale
             }
-            .clip(RoundedCornerShape(999.dp))
+            .clip(HubShape.Pill)
             .background(bg)
-            .border(borderWidth, borderColor, RoundedCornerShape(999.dp))
+            .border(borderWidth, borderColor, HubShape.Pill)
             .onFocusChanged { focused = it.isFocused }
             .clickable(onClick = onClick)
             .padding(horizontal = 14.dp, vertical = 7.dp),

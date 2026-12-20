@@ -2,6 +2,9 @@ package com.glassplayer.tv
 
 import androidx.compose.animation.AnimatedVisibility
 import com.glassplayer.tv.hub.ui.HubMotion
+import com.glassplayer.tv.hub.ui.HubFocus
+import com.glassplayer.tv.hub.ui.HubShape
+import com.glassplayer.tv.hub.ui.HubStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -135,7 +138,7 @@ internal fun BoxScope.TapToSyncSubtitlesModal(
     ) {
         val cue = tapSyncCue
         if (cue != null) {
-            val modalShape = RoundedCornerShape(24.dp)
+            val modalShape = HubShape.Sheet
             val modalBorder = Brush.verticalGradient(
                 listOf(
                     accent.copy(alpha = 0.70f),
@@ -154,7 +157,7 @@ internal fun BoxScope.TapToSyncSubtitlesModal(
                     )
                     .clip(modalShape)
                     .background(Color(0xE60D1119))
-                    .border(1.5.dp, modalBorder, modalShape)
+                    .border(HubStroke.Hairline, modalBorder, modalShape)
                     .padding(24.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
@@ -180,12 +183,12 @@ internal fun BoxScope.TapToSyncSubtitlesModal(
                     Box(
                         modifier = Modifier
                             .weight(1f)
-                            .clip(RoundedCornerShape(999.dp))
+                            .clip(HubShape.Pill)
                             .background(if (tapSyncFocusConfirm) Color.White else GlassFill)
                             .border(
-                                width = if (tapSyncFocusConfirm) 2.dp else 1.dp,
+                                width = if (tapSyncFocusConfirm) HubFocus.OutlineWidth else HubStroke.Hairline,
                                 color = if (tapSyncFocusConfirm) Color.White else GlassBorder,
-                                shape = RoundedCornerShape(999.dp)
+                                shape = HubShape.Pill
                             )
                             .clickable { onConfirmSync(cue.first) }
                             .padding(horizontal = 16.dp, vertical = 10.dp),
@@ -201,12 +204,12 @@ internal fun BoxScope.TapToSyncSubtitlesModal(
                     Box(
                         modifier = Modifier
                             .weight(1f)
-                            .clip(RoundedCornerShape(999.dp))
+                            .clip(HubShape.Pill)
                             .background(if (!tapSyncFocusConfirm) GlassFillFocused else GlassFill)
                             .border(
-                                width = if (!tapSyncFocusConfirm) 2.dp else 1.dp,
+                                width = if (!tapSyncFocusConfirm) HubFocus.OutlineWidth else HubStroke.Hairline,
                                 color = if (!tapSyncFocusConfirm) GlassBorderFocused else GlassBorder,
-                                shape = RoundedCornerShape(999.dp)
+                                shape = HubShape.Pill
                             )
                             .clickable { onCancel() }
                             .padding(horizontal = 16.dp, vertical = 10.dp),
@@ -541,12 +544,12 @@ private fun SubtitlesSheetContent(
             item(key = "sub-timing") {
                 val rowFocused = sheetFocusIndex == subTimingRowIdx
                 val hasOffset = abs(state.subDelaySec) > 0.005
-                val timingRowShape = RoundedCornerShape(14.dp)
+                val timingRowShape = HubShape.Card
                 val timingRowBorder = if (rowFocused) {
-                    Modifier.border(1.5.dp, Color.White, timingRowShape)
+                    Modifier.border(HubFocus.OutlineWidth, Color.White, timingRowShape)
                 } else {
                     Modifier.border(
-                        width = 1.dp,
+                        width = HubStroke.Hairline,
                         brush = Brush.verticalGradient(
                             listOf(Color.White.copy(alpha = 0.14f), Color.White.copy(alpha = 0.04f))
                         ),
@@ -590,9 +593,9 @@ private fun SubtitlesSheetContent(
                         Box(
                             modifier = Modifier
                                 .weight(1f)
-                                .clip(RoundedCornerShape(999.dp))
+                                .clip(HubShape.Pill)
                                 .background(Color(0x26FFFFFF))
-                                .border(1.dp, Color(0x38FFFFFF), RoundedCornerShape(999.dp))
+                                .border(HubStroke.Hairline, Color(0x38FFFFFF), HubShape.Pill)
                                 .clickable {
                                     onSetSheetFocusIndex(subTimingRowIdx)
                                     onAdjustSubDelay?.invoke(-0.25)
@@ -612,12 +615,12 @@ private fun SubtitlesSheetContent(
                         Box(
                             modifier = Modifier
                                 .weight(1f)
-                                .clip(RoundedCornerShape(999.dp))
+                                .clip(HubShape.Pill)
                                 .background(if (hasOffset) Color(0x33FFFFFF) else Color(0x18FFFFFF))
                                 .border(
-                                    width = 1.dp,
+                                    width = HubStroke.Hairline,
                                     color = if (hasOffset) Color(0x55FFFFFF) else Color(0x26FFFFFF),
-                                    shape = RoundedCornerShape(999.dp)
+                                    shape = HubShape.Pill
                                 )
                                 .clickable(enabled = hasOffset) {
                                     onSetSheetFocusIndex(subTimingRowIdx)
@@ -639,9 +642,9 @@ private fun SubtitlesSheetContent(
                         Box(
                             modifier = Modifier
                                 .weight(1f)
-                                .clip(RoundedCornerShape(999.dp))
+                                .clip(HubShape.Pill)
                                 .background(Color(0x26FFFFFF))
-                                .border(1.dp, Color(0x38FFFFFF), RoundedCornerShape(999.dp))
+                                .border(HubStroke.Hairline, Color(0x38FFFFFF), HubShape.Pill)
                                 .clickable {
                                     onSetSheetFocusIndex(subTimingRowIdx)
                                     onAdjustSubDelay?.invoke(+0.25)
@@ -676,12 +679,12 @@ private fun SubtitlesSheetContent(
             if (onTranslateSubtitlesAvailable) {
                 item(key = "sub-ai-translate") {
                     val rowFocused = sheetFocusIndex == subAiTranslateRowIdx
-                    val aiRowShape = RoundedCornerShape(14.dp)
+                    val aiRowShape = HubShape.Card
                     val aiRowBorder = if (rowFocused) {
-                        Modifier.border(1.5.dp, Color.White, aiRowShape)
+                        Modifier.border(HubFocus.OutlineWidth, Color.White, aiRowShape)
                     } else {
                         Modifier.border(
-                            width = 1.dp,
+                            width = HubStroke.Hairline,
                             brush = Brush.verticalGradient(
                                 listOf(Color.White.copy(alpha = 0.14f), Color.White.copy(alpha = 0.04f))
                             ),
@@ -726,14 +729,14 @@ private fun SubtitlesSheetContent(
                                 Box(
                                     modifier = Modifier
                                         .weight(1f)
-                                        .clip(RoundedCornerShape(999.dp))
+                                        .clip(HubShape.Pill)
                                         .background(
                                             if (pillFocused) Color.White else Color(0x26FFFFFF)
                                         )
                                         .border(
-                                            width = if (pillFocused) 1.5.dp else 1.dp,
+                                            width = HubStroke.Hairline,
                                             color = if (pillFocused) Color.White else Color(0x33FFFFFF),
-                                            shape = RoundedCornerShape(999.dp)
+                                            shape = HubShape.Pill
                                         )
                                         .clickable(enabled = !isTranslatingSubtitles) {
                                             onSetAiTranslateLangIndex(pillIdx)
@@ -906,9 +909,9 @@ private fun AudioSyncSheetContent(
             Spacer(modifier = Modifier.height(8.dp))
             Row(
                 modifier = Modifier
-                    .clip(RoundedCornerShape(999.dp))
+                    .clip(HubShape.Pill)
                     .background(Color(0x1EFFFFFF))
-                    .border(1.dp, Color(0x33FFFFFF), RoundedCornerShape(999.dp))
+                    .border(HubStroke.Hairline, Color(0x33FFFFFF), HubShape.Pill)
                     .padding(horizontal = 11.dp, vertical = 5.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(6.dp)
@@ -951,14 +954,14 @@ private fun AudioSyncSheetContent(
                 val rowFocused = sheetFocusIndex == rowIdx
                 when (row) {
                     is AudioSheetRow.ActiveExternalBanner -> {
-                        val extBannerShape = RoundedCornerShape(14.dp)
+                        val extBannerShape = HubShape.Card
                         Column(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .clip(extBannerShape)
                                 .background(if (rowFocused) Color(0x3D4ADE80) else Color(0x2422C55E))
                                 .border(
-                                    width = if (rowFocused) 1.5.dp else 1.dp,
+                                    width = HubStroke.Hairline,
                                     color = if (rowFocused) Color(0xFF86EFAC) else Color(0x664ADE80),
                                     shape = extBannerShape
                                 )
@@ -985,7 +988,7 @@ private fun AudioSyncSheetContent(
                             ) {
                                 Box(
                                     modifier = Modifier
-                                        .clip(RoundedCornerShape(999.dp))
+                                        .clip(HubShape.Pill)
                                         .background(if (rowFocused) Color.White else Color(0x33FFFFFF))
                                         .padding(horizontal = 10.dp, vertical = 4.dp)
                                 ) {
@@ -1044,12 +1047,12 @@ private fun AudioSyncSheetContent(
                         )
                     }
                     AudioSheetRow.QuickPresets -> {
-                        val presetRowShape = RoundedCornerShape(14.dp)
+                        val presetRowShape = HubShape.Card
                         val presetRowBorder = if (rowFocused) {
-                            Modifier.border(1.5.dp, Color.White, presetRowShape)
+                            Modifier.border(HubFocus.OutlineWidth, Color.White, presetRowShape)
                         } else {
                             Modifier.border(
-                                width = 1.dp,
+                                width = HubStroke.Hairline,
                                 brush = Brush.verticalGradient(
                                     listOf(Color.White.copy(alpha = 0.14f), Color.White.copy(alpha = 0.04f))
                                 ),
@@ -1081,7 +1084,7 @@ private fun AudioSyncSheetContent(
                                     Box(
                                         modifier = Modifier
                                             .weight(1f)
-                                            .clip(RoundedCornerShape(999.dp))
+                                            .clip(HubShape.Pill)
                                             .background(
                                                 when {
                                                     chipFocused -> Color.White
@@ -1090,13 +1093,13 @@ private fun AudioSyncSheetContent(
                                                 }
                                             )
                                             .border(
-                                                width = if (chipFocused) 1.5.dp else 1.dp,
+                                                width = HubStroke.Hairline,
                                                 color = when {
                                                     chipFocused -> Color.White
                                                     isCurrentPreset -> Color(0x9993C5FD)
                                                     else -> Color(0x33FFFFFF)
                                                 },
-                                                shape = RoundedCornerShape(999.dp)
+                                                shape = HubShape.Pill
                                             )
                                             .clickable {
                                                 onSetSheetFocusIndex(rowIdx)
@@ -1366,12 +1369,12 @@ private fun CastSheetContent(
                             .build()
                     }
                 }
-                val castRowShape = RoundedCornerShape(14.dp)
+                val castRowShape = HubShape.Card
                 val castRowBorder = if (focused) {
-                    Modifier.border(1.5.dp, Color.White, castRowShape)
+                    Modifier.border(HubFocus.OutlineWidth, Color.White, castRowShape)
                 } else {
                     Modifier.border(
-                        width = 1.dp,
+                        width = HubStroke.Hairline,
                         brush = Brush.verticalGradient(
                             listOf(Color.White.copy(alpha = 0.14f), Color.White.copy(alpha = 0.04f))
                         ),
@@ -1397,7 +1400,7 @@ private fun CastSheetContent(
                             .size(44.dp)
                             .clip(CircleShape)
                             .background(Color(0x26FFFFFF))
-                            .border(1.dp, Color(0x33FFFFFF), CircleShape),
+                            .border(HubStroke.Hairline, Color(0x33FFFFFF), CircleShape),
                         contentAlignment = Alignment.Center
                     ) {
                         if (imageRequest != null) {
@@ -1558,7 +1561,7 @@ private fun GlassSheetHeader(
                                 .size(30.dp)
                                 .clip(CircleShape)
                                 .background(Color(0x24FFFFFF))
-                                .border(1.dp, Color(0x38FFFFFF), CircleShape)
+                                .border(HubStroke.Hairline, Color(0x38FFFFFF), CircleShape)
                                 .clickable(onClick = onClose),
                             contentAlignment = Alignment.Center
                         ) {
@@ -1594,12 +1597,12 @@ internal fun GlassSheetRow(
     badges: List<String> = emptyList(),
     onClick: (() -> Unit)? = null
 ) {
-    val rowShape = RoundedCornerShape(14.dp)
+    val rowShape = HubShape.Card
     val rowBorderModifier = if (focused) {
-        Modifier.border(1.5.dp, Color.White, rowShape)
+        Modifier.border(HubFocus.OutlineWidth, Color.White, rowShape)
     } else {
         Modifier.border(
-            width = 1.dp,
+            width = HubStroke.Hairline,
             brush = Brush.verticalGradient(
                 listOf(
                     Color.White.copy(alpha = if (selected) 0.24f else 0.14f),

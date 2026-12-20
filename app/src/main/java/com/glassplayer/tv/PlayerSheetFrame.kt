@@ -10,7 +10,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -25,6 +24,8 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.unit.dp
+import com.glassplayer.tv.hub.ui.HubShape
+import com.glassplayer.tv.hub.ui.HubStroke
 
 /**
  * Frame of the player's sheet host. Every sheet is a floating card, except the settings sheet on a TV-width screen,
@@ -66,16 +67,16 @@ private fun Modifier.consumeTaps(): Modifier = pointerInput(Unit) { detectTapGes
 /** Background, border, size and padding of the sheet itself (card or side panel). */
 internal fun Modifier.sheetFrame(sidePanel: Boolean): Modifier {
     if (sidePanel) {
-        val shape = RoundedCornerShape(topStart = 20.dp, bottomStart = 20.dp)
+        val shape = HubShape.SheetEdge
         return fillMaxSize()
             .clip(shape)
             .background(Color(0xF70D1119))
-            .border(1.dp, Color.White.copy(alpha = 0.10f), shape)
+            .border(HubStroke.Hairline, Color.White.copy(alpha = 0.10f), shape)
             .consumeTaps()
             // TV-safe: the panel touches the right, top and bottom screen edges.
             .padding(start = 20.dp, end = 48.dp, top = 28.dp, bottom = 28.dp)
     }
-    val shape = RoundedCornerShape(24.dp)
+    val shape = HubShape.Sheet
     val specularBorder = Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.24f), Color.White.copy(alpha = 0.06f)))
     return widthIn(max = 400.dp)
         .fillMaxWidth(0.92f)
@@ -88,7 +89,7 @@ internal fun Modifier.sheetFrame(sidePanel: Boolean): Modifier {
         )
         .clip(shape)
         .background(Color(0xE60D1119))
-        .border(1.dp, specularBorder, shape)
+        .border(HubStroke.Hairline, specularBorder, shape)
         .consumeTaps()
         .padding(24.dp)
 }

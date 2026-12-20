@@ -1,5 +1,6 @@
 package com.glassplayer.tv.hub.ui
 
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.TextUnit
@@ -31,6 +32,45 @@ object HubFocus {
     const val Scale = 1.06f
     const val WideScale = 1.02f
     val OutlineWidth: Dp = 2.dp
+}
+
+/** Corner radii: pill for controls, [Card] for tiles and rows, [Sheet] for modals and panes. */
+object HubShape {
+    val Pill = RoundedCornerShape(999.dp)
+    val Card = RoundedCornerShape(14.dp)
+    val Sheet = RoundedCornerShape(22.dp)
+    val Chip = Pill
+    /** Side sheet docked to the end edge: only the start corners are rounded. */
+    val SheetEdge = RoundedCornerShape(topStart = 22.dp, bottomStart = 22.dp)
+}
+
+object HubStroke {
+    /** Resting subtle outline only; never looks like focus. */
+    val Hairline: Dp = 1.dp
+    /** No outline, for width expressions that switch the border off. */
+    val None: Dp = 0.dp
+}
+
+/** 4/8/12/16/24/32/48 spacing scale. */
+object HubSpace {
+    val S4: Dp = 4.dp
+    val S8: Dp = 8.dp
+    val S12: Dp = 12.dp
+    val S16: Dp = 16.dp
+    val S24: Dp = 24.dp
+    val S32: Dp = 32.dp
+    val S48: Dp = 48.dp
+}
+
+/** Card and row dimensions. */
+object HubCard {
+    val PosterW: Dp = 112.dp
+    val PosterH: Dp = 168.dp
+    val WideW: Dp = 190.dp
+    val WideH: Dp = 107.dp
+    val PersonSize: Dp = 80.dp
+    val RowH: Dp = 56.dp
+    val PosterGap: Dp = HubSpace.S12
 }
 
 /**

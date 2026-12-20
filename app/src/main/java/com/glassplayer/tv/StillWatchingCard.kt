@@ -9,7 +9,6 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
@@ -23,6 +22,9 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.glassplayer.tv.hub.ui.HubFocus
+import com.glassplayer.tv.hub.ui.HubShape
+import com.glassplayer.tv.hub.ui.HubStroke
 
 /** Calm "Still watching?" prompt; [keepFocused] picks which pill the D-pad currently highlights. */
 @Composable
@@ -37,9 +39,9 @@ fun StillWatchingCard(
     Column(
         modifier = modifier
             .widthIn(max = 420.dp)
-            .clip(RoundedCornerShape(20.dp))
+            .clip(HubShape.Sheet)
             .background(Color(0xEB0E1016))
-            .border(1.dp, accent.copy(alpha = 0.45f), RoundedCornerShape(20.dp))
+            .border(HubStroke.Hairline, accent.copy(alpha = 0.45f), HubShape.Sheet)
             .padding(24.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
@@ -65,9 +67,9 @@ fun StillWatchingCard(
 private fun Pill(label: String, focused: Boolean, onClick: () -> Unit, modifier: Modifier) {
     Box(
         modifier = modifier
-            .clip(RoundedCornerShape(999.dp))
+            .clip(HubShape.Pill)
             .background(if (focused) Color.White else Color.White.copy(alpha = 0.08f))
-            .border(if (focused) 2.dp else 1.dp, if (focused) Color.White else Color.White.copy(alpha = 0.24f), RoundedCornerShape(999.dp))
+            .border(if (focused) HubFocus.OutlineWidth else HubStroke.Hairline, if (focused) Color.White else Color.White.copy(alpha = 0.24f), HubShape.Pill)
             .clickable(onClick = onClick)
             .padding(horizontal = 16.dp, vertical = 10.dp),
         contentAlignment = Alignment.Center

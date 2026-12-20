@@ -8,7 +8,6 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
@@ -81,7 +80,7 @@ internal fun SearchTopRow(
     val startward = startwardKey(rtl)
     var fieldFocused by remember { mutableStateOf(false) }
     var clearFocused by remember { mutableStateOf(false) }
-    val shape = RoundedCornerShape(999.dp)
+    val shape = HubShape.Pill
 
     Row(
         modifier = Modifier
@@ -112,7 +111,7 @@ internal fun SearchTopRow(
                     }
                 )
                 .border(
-                    if (fieldFocused) 2.dp else 1.dp,
+                    if (fieldFocused) HubFocus.OutlineWidth else HubStroke.Hairline,
                     if (fieldFocused) palette.focusFill else palette.borderSubtle,
                     shape
                 )
@@ -198,7 +197,7 @@ internal fun SearchTopRow(
                         .height(30.dp)
                         .clip(shape)
                         .background(if (clearFocused) palette.focusFill else palette.pillFill)
-                        .border(1.dp, if (clearFocused) palette.focusFill else palette.borderSubtle, shape)
+                        .border(HubStroke.Hairline, if (clearFocused) palette.focusFill else palette.borderSubtle, shape)
                         .focusRequester(focus.clear)
                         .focusProperties {
                             start = focus.field
@@ -252,12 +251,12 @@ private fun SearchBackButton(isCompact: Boolean, onClick: () -> Unit, modifier: 
     val palette = hubThemePalette(LocalHubThemeMode.current)
     var focused by remember { mutableStateOf(false) }
     val scale by animateFloatAsState(
-        targetValue = if (focused) 1.04f else 1.0f,
+        targetValue = if (focused) HubFocus.Scale else 1.0f,
         animationSpec = HubMotion.spec(),
         label = "search_back_focus_scale"
     )
     val contentColor = if (focused) palette.focusText else palette.textPrimary
-    val shape = RoundedCornerShape(999.dp)
+    val shape = HubShape.Pill
 
     Row(
         modifier = modifier
@@ -269,7 +268,7 @@ private fun SearchBackButton(isCompact: Boolean, onClick: () -> Unit, modifier: 
             }
             .clip(shape)
             .background(if (focused) palette.focusFill else palette.pillFill)
-            .border(1.dp, if (focused) palette.focusFill else palette.borderSubtle, shape)
+            .border(HubStroke.Hairline, if (focused) palette.focusFill else palette.borderSubtle, shape)
             .onFocusChanged { focused = it.isFocused }
             .clickable(onClick = onClick)
             .padding(horizontal = if (isCompact) 0.dp else 14.dp),
@@ -301,12 +300,12 @@ private fun SearchVoiceMicOrb(onClick: () -> Unit, modifier: Modifier = Modifier
     var focused by remember { mutableStateOf(false) }
     var lastClickMs by remember { mutableStateOf(0L) }
     val scale by animateFloatAsState(
-        targetValue = if (focused) 1.05f else 1.0f,
+        targetValue = if (focused) HubFocus.Scale else 1.0f,
         animationSpec = HubMotion.spec(),
         label = "voice_orb_focus_scale"
     )
     val contentColor = if (focused) palette.focusText else palette.textPrimary
-    val shape = RoundedCornerShape(999.dp)
+    val shape = HubShape.Pill
 
     Row(
         modifier = modifier
@@ -318,7 +317,7 @@ private fun SearchVoiceMicOrb(onClick: () -> Unit, modifier: Modifier = Modifier
             }
             .clip(shape)
             .background(if (focused) palette.focusFill else palette.pillFill)
-            .border(1.dp, if (focused) palette.focusFill else palette.accent.copy(alpha = 0.45f), shape)
+            .border(HubStroke.Hairline, if (focused) palette.focusFill else palette.accent.copy(alpha = 0.45f), shape)
             .onFocusChanged { focused = it.isFocused }
             .clickable(onClickLabel = stringResource(R.string.home_search_voice_cd)) {
                 val now = System.currentTimeMillis()

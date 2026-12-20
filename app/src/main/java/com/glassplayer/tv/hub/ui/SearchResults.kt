@@ -13,7 +13,6 @@ import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.itemsIndexed
 import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Apps
 import androidx.compose.material.icons.rounded.Close
@@ -159,9 +158,9 @@ internal fun SearchErrorPane(message: String, retryFocus: FocusRequester, upTarg
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(18.dp))
+            .clip(HubShape.Card)
             .background(if (palette.isLight) Color(0x1FB91C1C) else Color(0xCC241216))
-            .border(1.dp, HubTokens.AccentDanger.copy(alpha = 0.6f), RoundedCornerShape(18.dp))
+            .border(HubStroke.Hairline, HubTokens.AccentDanger.copy(alpha = 0.6f), HubShape.Card)
             .padding(20.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {

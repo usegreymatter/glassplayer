@@ -13,7 +13,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -37,6 +36,8 @@ import androidx.compose.ui.unit.dp
 import com.glassplayer.tv.hub.data.TvProfile
 import com.glassplayer.tv.hub.ui.HubFocus
 import com.glassplayer.tv.hub.ui.HubSafeArea
+import com.glassplayer.tv.hub.ui.HubShape
+import com.glassplayer.tv.hub.ui.HubStroke
 import com.glassplayer.tv.hub.ui.HubType
 import com.glassplayer.tv.hub.ui.hubFocus
 import kotlin.math.abs
@@ -176,13 +177,13 @@ internal fun GlassControlPill(
     accent: Color = DefaultMoodAccent,
     contentDescription: String = label
 ) {
-    val shape = RoundedCornerShape(999.dp)
+    val shape = HubShape.Pill
     Row(
         modifier = Modifier
             .hubFocus(focused, shape, onDarkScrim = true)
             .clip(shape)
             .background(if (focused) GlassFillFocused else GlassFill)
-            .then(if (focused) Modifier else Modifier.border(1.dp, accent.copy(alpha = 0.28f), shape))
+            .then(if (focused) Modifier else Modifier.border(HubStroke.Hairline, accent.copy(alpha = 0.28f), shape))
             .clickable(onClick = onClick)
             .padding(horizontal = 16.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,

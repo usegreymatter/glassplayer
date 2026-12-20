@@ -14,7 +14,6 @@ import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
@@ -289,7 +288,7 @@ fun HubGlassPill(
     val palette = hubThemePalette(LocalHubThemeMode.current)
     var focused by remember { mutableStateOf(false) }
     val scale by animateFloatAsState(
-        targetValue = if (focused) 1.04f else 1.0f,
+        targetValue = if (focused) HubFocus.Scale else 1.0f,
         animationSpec = HubMotion.spec(),
         label = "pill_focus_scale"
     )
@@ -318,10 +317,10 @@ fun HubGlassPill(
         else -> palette.borderSubtle
     }
     val borderWidth = when {
-        focused -> 2.dp
-        primary -> 1.5.dp
-        borderColor == Color.Transparent -> 0.dp
-        else -> 1.dp
+        focused -> HubFocus.OutlineWidth
+        primary -> HubStroke.Hairline
+        borderColor == Color.Transparent -> HubStroke.None
+        else -> HubStroke.Hairline
     }
 
     Row(
@@ -331,10 +330,10 @@ fun HubGlassPill(
                 scaleY = scale
                 alpha = if (enabled) 1f else 0.4f
             }
-            .clip(RoundedCornerShape(999.dp))
+            .clip(HubShape.Pill)
             .background(bg)
             .then(
-                if (borderWidth > 0.dp) Modifier.border(borderWidth, borderColor, RoundedCornerShape(999.dp))
+                if (borderWidth > 0.dp) Modifier.border(borderWidth, borderColor, HubShape.Pill)
                 else Modifier
             )
             .onFocusChanged { state ->
@@ -412,9 +411,9 @@ fun HubMediaSegmentControl(
 
     Box(
         modifier = modifier
-            .clip(RoundedCornerShape(999.dp))
+            .clip(HubShape.Pill)
             .background(palette.surface.copy(alpha = 0.78f))
-            .border(1.dp, palette.borderSubtle, RoundedCornerShape(999.dp))
+            .border(HubStroke.Hairline, palette.borderSubtle, HubShape.Pill)
             .padding(3.dp)
     ) {
         Row(
@@ -432,7 +431,7 @@ fun HubMediaSegmentControl(
                         topLeft = Offset(indicatorX, 0f),
                         size = Size(indicatorW, size.height),
                         cornerRadius = radius,
-                        style = Stroke(width = 1.dp.toPx())
+                        style = Stroke(width = HubStroke.Hairline.toPx())
                     )
                 }
             },
@@ -455,7 +454,7 @@ fun HubMediaSegmentControl(
                             if (segmentLefts[index] != x) segmentLefts[index] = x
                             if (segmentWidths[index] != w) segmentWidths[index] = w
                         }
-                        .clip(RoundedCornerShape(999.dp))
+                        .clip(HubShape.Pill)
                         .background(if (isFocused) palette.focusFill else Color.Transparent)
                         .then(segmentModifier(typeKey, isSelected))
                         .onFocusChanged { isFocused = it.isFocused }
@@ -491,9 +490,9 @@ fun HubBadge(
     val resolvedText = if (textColor != Color.Unspecified) textColor else palette.textPrimary
     Box(
         modifier = modifier
-            .clip(RoundedCornerShape(6.dp))
+            .clip(HubShape.Card)
             .background(resolvedTint)
-            .border(1.dp, resolvedBorder, RoundedCornerShape(6.dp))
+            .border(HubStroke.Hairline, resolvedBorder, HubShape.Card)
             .padding(horizontal = 8.dp, vertical = 3.dp)
     ) {
         Text(
@@ -884,7 +883,7 @@ fun HubPosterCard(
     val palette = hubThemePalette(LocalHubThemeMode.current)
     var focused by remember { mutableStateOf(false) }
     val scale by animateFloatAsState(
-        targetValue = if (focused) 1.06f else 1.0f,
+        targetValue = if (focused) HubFocus.Scale else 1.0f,
         animationSpec = HubMotion.spec(),
         label = "poster_focus_scale"
     )
@@ -936,20 +935,20 @@ fun HubPosterCard(
                     scaleX = scale
                     scaleY = scale
                 }
-                .clip(RoundedCornerShape(14.dp))
+                .clip(HubShape.Card)
                 .background(palette.surface)
                 .then(
                     if (focused) {
                         Modifier.border(
-                            width = 2.dp,
+                            width = HubFocus.OutlineWidth,
                             brush = focusRimBrush,
-                            shape = RoundedCornerShape(14.dp)
+                            shape = HubShape.Card
                         )
                     } else {
                         Modifier.border(
-                            width = 1.dp,
+                            width = HubStroke.Hairline,
                             color = palette.borderSubtle,
-                            shape = RoundedCornerShape(14.dp)
+                            shape = HubShape.Card
                         )
                     }
                 )
@@ -1057,14 +1056,14 @@ fun HubPosterCard(
                         .fillMaxWidth()
                         .padding(horizontal = 10.dp, vertical = 10.dp)
                         .height(4.dp)
-                        .clip(RoundedCornerShape(999.dp))
+                        .clip(HubShape.Pill)
                         .background(Color.White.copy(alpha = 0.25f))
                 ) {
                     Box(
                         modifier = Modifier
                             .fillMaxHeight()
                             .fillMaxWidth(progressFraction.coerceIn(0.04f, 1f))
-                            .clip(RoundedCornerShape(999.dp))
+                            .clip(HubShape.Pill)
                             .background(Color.White)
                     )
                 }
@@ -1085,7 +1084,7 @@ fun QrCodeCard(
     Box(
         modifier = modifier
             .squareFit(size.coerceAtLeast(ScreenFitRules.QR_MIN_DP.dp))
-            .clip(RoundedCornerShape(14.dp))
+            .clip(HubShape.Card)
             .background(Color.White)
             .padding(10.dp),
         contentAlignment = Alignment.Center
@@ -1217,8 +1216,8 @@ fun OrderMagnetQrModal(
         contentAlignment = Alignment.Center
     ) {
         QrInfoLayout(
-            modifier = Modifier.widthIn(max = 720.dp).clip(RoundedCornerShape(22.dp)).background(palette.surface)
-                .border(1.5.dp, palette.borderSubtle, RoundedCornerShape(22.dp))
+            modifier = Modifier.widthIn(max = 720.dp).clip(HubShape.Sheet).background(palette.surface)
+                .border(HubStroke.Hairline, palette.borderSubtle, HubShape.Sheet)
                 .verticalScroll(androidx.compose.foundation.rememberScrollState()).padding(28.dp),
             spacing = 26.dp,
             qr = {
@@ -1228,7 +1227,7 @@ fun OrderMagnetQrModal(
                 Box(
                     modifier = Modifier
                         .size(180.dp)
-                        .clip(RoundedCornerShape(14.dp))
+                        .clip(HubShape.Card)
                         .background(palette.canvas),
                     contentAlignment = Alignment.Center
                 ) {

@@ -21,7 +21,6 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.GridView
 import androidx.compose.material.icons.rounded.Refresh
@@ -313,9 +312,9 @@ private fun StackedRow(
                     Column { Box(
                         modifier = (if (slot == targetIdx) Modifier.focusRequester(requester) else Modifier)
                             .then(upToTop)
-                            .size(cardW, cardH).clip(RoundedCornerShape(14.dp))
+                            .size(cardW, cardH).clip(HubShape.Card)
                             .background(palette.surface.copy(alpha = 0.65f))
-                            .border(if (focused) 2.dp else 1.dp, if (focused) palette.focusFill else palette.borderSubtle, RoundedCornerShape(14.dp))
+                            .border(if (focused) HubFocus.OutlineWidth else HubStroke.Hairline, if (focused) palette.focusFill else palette.borderSubtle, HubShape.Card)
                             .onFocusChanged {
                                 heldBy = heldAfterFocusEvent(heldBy, RowContent.SKELETON, liveContent, focused, it.isFocused)
                                 focused = it.isFocused
@@ -423,9 +422,9 @@ private fun RowActionCard(
     Column(
         modifier = modifier
             .size(width, height)
-            .clip(RoundedCornerShape(14.dp))
+            .clip(HubShape.Card)
             .background(bg)
-            .border(1.dp, if (focused) palette.focusFill else palette.borderSubtle, RoundedCornerShape(14.dp))
+            .border(HubStroke.Hairline, if (focused) palette.focusFill else palette.borderSubtle, HubShape.Card)
             .onFocusChanged { focused = it.isFocused }
             .clickable(onClick = onClick)
             .padding(10.dp),

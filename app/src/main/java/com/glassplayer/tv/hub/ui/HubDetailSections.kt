@@ -9,7 +9,6 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.CircularProgressIndicator
@@ -224,9 +223,9 @@ internal fun MoreActionsModal(
         Column(
             modifier = Modifier
                 .widthIn(min = if (isCompact) 280.dp else 380.dp, max = 460.dp)
-                .clip(RoundedCornerShape(22.dp))
+                .clip(HubShape.Sheet)
                 .background(palette.surface.copy(alpha = 0.96f))
-                .border(1.5.dp, palette.borderSubtle, RoundedCornerShape(22.dp))
+                .border(HubStroke.Hairline, palette.borderSubtle, HubShape.Sheet)
                 .padding(24.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
@@ -356,16 +355,16 @@ private fun MoreActionRow(
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(14.dp))
+            .clip(HubShape.Card)
             .background(if (focused) palette.focusFill else palette.pillFill)
             .border(
-                width = if (focused) 2.dp else 1.dp,
+                width = if (focused) HubFocus.OutlineWidth else HubStroke.Hairline,
                 color = when {
                     focused -> palette.focusFill
                     accentBorder != null -> accentBorder
                     else -> palette.borderSubtle
                 },
-                shape = RoundedCornerShape(14.dp)
+                shape = HubShape.Card
             )
             .onFocusChanged { focused = it.isFocused }
             .clickable(onClick = onClick)
@@ -434,9 +433,9 @@ internal fun AiRecapModal(
         Column(
             modifier = Modifier
                 .widthIn(max = 680.dp)
-                .clip(RoundedCornerShape(22.dp))
+                .clip(HubShape.Sheet)
                 .background(palette.surface.copy(alpha = 0.96f))
-                .border(1.5.dp, palette.borderSubtle, RoundedCornerShape(22.dp))
+                .border(HubStroke.Hairline, palette.borderSubtle, HubShape.Sheet)
                 .padding(28.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
@@ -570,12 +569,12 @@ internal fun ExplainEndingModal(
         Column(
             modifier = Modifier
                 .widthIn(max = 680.dp)
-                .clip(RoundedCornerShape(22.dp))
+                .clip(HubShape.Sheet)
                 .background(palette.surface.copy(alpha = 0.96f))
                 .border(
-                    width = 1.5.dp,
+                    width = HubStroke.Hairline,
                     color = if (spoilerConfirmed) palette.borderSubtle else warnColor.copy(alpha = 0.75f),
-                    shape = RoundedCornerShape(22.dp)
+                    shape = HubShape.Sheet
                 )
                 .padding(28.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp)
@@ -718,12 +717,12 @@ internal fun CastMemberCard(
     Column(
         modifier = Modifier
             .width(112.dp)
-            .clip(RoundedCornerShape(14.dp))
+            .clip(HubShape.Card)
             .background(if (focused) palette.pillSelectedFill else Color.Transparent)
             .border(
-                width = if (focused) 2.dp else 0.dp,
+                width = if (focused) HubFocus.OutlineWidth else HubStroke.None,
                 color = if (focused) palette.focusFill else Color.Transparent,
-                shape = RoundedCornerShape(14.dp)
+                shape = HubShape.Card
             )
             .onFocusChanged { focused = it.isFocused }
             .clickable(onClick = onClick)
@@ -737,7 +736,7 @@ internal fun CastMemberCard(
                 .clip(CircleShape)
                 .background(palette.surface)
                 .border(
-                    width = if (focused) 2.dp else 1.dp,
+                    width = if (focused) HubFocus.OutlineWidth else HubStroke.Hairline,
                     color = if (focused) palette.focusFill else palette.borderSubtle,
                     shape = CircleShape
                 ),
@@ -800,16 +799,16 @@ private fun EpisodeCard(
     Column(
         modifier = Modifier
             .width(236.dp)
-            .clip(RoundedCornerShape(14.dp))
+            .clip(HubShape.Card)
             .background(if (focused) palette.pillSelectedFill else palette.surface)
             .border(
-                width = if (focused) 2.dp else 1.dp,
+                width = if (focused) HubFocus.OutlineWidth else HubStroke.Hairline,
                 color = when {
                     focused -> palette.focusFill
                     selected -> palette.textPrimary.copy(alpha = 0.55f)
                     else -> palette.borderSubtle
                 },
-                shape = RoundedCornerShape(14.dp)
+                shape = HubShape.Card
             )
             .onFocusChanged {
                 focused = it.isFocused
@@ -870,14 +869,14 @@ private fun EpisodeCard(
                         .fillMaxWidth()
                         .padding(horizontal = 8.dp, vertical = 6.dp)
                         .height(3.5.dp)
-                        .clip(RoundedCornerShape(999.dp))
+                        .clip(HubShape.Pill)
                         .background(Color.White.copy(alpha = 0.25f))
                 ) {
                     Box(
                         modifier = Modifier
                             .fillMaxHeight()
                             .fillMaxWidth(fraction.coerceIn(0.05f, 1f))
-                            .clip(RoundedCornerShape(999.dp))
+                            .clip(HubShape.Pill)
                             .background(Color.White)
                     )
                 }

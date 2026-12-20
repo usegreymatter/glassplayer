@@ -56,9 +56,9 @@ internal fun DetailCompactGlassBackButton(
             .background(fill)
             .then(
                 if (focused) {
-                    Modifier.border(2.dp, palette.focusFill, CircleShape)
+                    Modifier.border(HubFocus.OutlineWidth, palette.focusFill, CircleShape)
                 } else {
-                    Modifier.border(1.dp, specularBorder, CircleShape)
+                    Modifier.border(HubStroke.Hairline, specularBorder, CircleShape)
                 }
             )
             .onFocusChanged { focused = it.isFocused }
