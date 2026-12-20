@@ -312,6 +312,7 @@ internal fun HubViewModel.loadPicks(answers: PickAnswers) {
             val excluded = excludedTitles()
             val region = withContext(Dispatchers.IO) { keyStore.getWatchRegion() }
             val picks = ArrayList<MediaItemMeta>(PICK_COUNT)
+            var failures = 0
             var page = 0
             while (picks.size < PICK_COUNT && page < 4) {
                 page++
@@ -324,13 +325,21 @@ internal fun HubViewModel.loadPicks(answers: PickAnswers) {
                 for (chunk in candidates.chunked(PICK_COUNT)) {
                     if (picks.size >= PICK_COUNT) break
                     // Discover pages carry no runtime; the reason line shows the real one.
-                    val timed = coroutineScope {
-                        chunk.map { item -> async { item.copy(runtimeMin = movieRuntime(item.tmdbId, region)) } }.awaitAll()
+                    val looked = coroutineScope {
+                        chunk.map { item -> async { item to movieRuntime(item.tmdbId, region) } }.awaitAll()
                     }
-                    picks.addAll(timed.filter { time.accepts(it.runtimeMin) }.take(PICK_COUNT - picks.size))
+                    failures += looked.count { it.second is RuntimeLookup.Failed }
+                    // A failed lookup keeps the candidate: TMDB already filtered it by runtime in the query.
+                    picks.addAll(
+                        looked.filter { admitPick(time, it.second) }
+                            .map { (item, lookup) -> item.copy(runtimeMin = (lookup as? RuntimeLookup.Found)?.min) }
+                            .take(PICK_COUNT - picks.size)
+                    )
                 }
             }
-            browse.state.update { it.copy(pick = BrowsePickState(answers = answers, picks = picks)) }
+            browse.state.update {
+                it.copy(pick = BrowsePickState(answers = answers, picks = picks, failed = shouldFailPicks(picks.isEmpty(), failures)))
+            }
             FlightRecorder.system(
                 "quick_pick",
                 "mood=${answers.mood?.value} time=${time.name} who=${answers.who?.name} n=${picks.size} ms=${elapsedMs(started)}"
@@ -343,10 +352,25 @@ internal fun HubViewModel.loadPicks(answers: PickAnswers) {
     }
 }
 
-private suspend fun HubViewModel.movieRuntime(tmdbId: Int, region: String): Int? = try {
-    tmdbClient.movieDetails(tmdbId, region).meta.runtimeMin
+/** A runtime lookup is either answered (the runtime may still be unknown) or failed; the two must never look alike. */
+internal sealed interface RuntimeLookup {
+    data class Found(val min: Int?) : RuntimeLookup
+    object Failed : RuntimeLookup
+}
+
+/** A found runtime must fit the answer; a failed lookup keeps the candidate, TMDB already filtered it by runtime. */
+internal fun admitPick(time: PickTime, lookup: RuntimeLookup): Boolean = when (lookup) {
+    is RuntimeLookup.Found -> time.accepts(lookup.min)
+    RuntimeLookup.Failed -> true
+}
+
+/** No picks and at least one failed lookup is an error with Retry, not "no unwatched match". */
+internal fun shouldFailPicks(picksEmpty: Boolean, failures: Int): Boolean = picksEmpty && failures > 0
+
+private suspend fun HubViewModel.movieRuntime(tmdbId: Int, region: String): RuntimeLookup = try {
+    RuntimeLookup.Found(tmdbClient.movieDetails(tmdbId, region).meta.runtimeMin)
 } catch (ce: CancellationException) {
     throw ce
 } catch (_: Exception) {
-    null
+    RuntimeLookup.Failed
 }

@@ -27,6 +27,14 @@ import com.glassplayer.tv.hub.focus.SafeFocus
 internal fun gridRestoreIndex(items: List<MediaItemMeta>, saved: String?): Int =
     returnIndex(items, saved).coerceAtLeast(0)
 
+/** Retry / Load more pill: after an error, or when every page so far was filtered away but more exist. */
+internal fun showBrowseRetry(failed: Boolean, itemsEmpty: Boolean, hasMore: Boolean, loading: Boolean): Boolean =
+    !loading && (failed || (itemsEmpty && hasMore))
+
+/** Near the end of the loaded cards, and not already auto-loaded at this item count. */
+internal fun shouldAutoLoadMore(index: Int, itemCount: Int, columns: Int, lastAutoLoadedAtCount: Int): Boolean =
+    index >= itemCount - 2 * columns && itemCount != lastAutoLoadedAtCount
+
 private val BrowseSort.labelRes: Int
     get() = when (this) {
         BrowseSort.POPULAR -> R.string.browse_sort_popular
@@ -123,6 +131,8 @@ internal fun BrowseGridScreen(
                     val gridState = rememberLazyGridState(
                         initialFirstVisibleItemIndex = anchor - anchor % layout.columns
                     )
+                    // The item count an auto-load already ran at: focus moves must not re-fire it for the same count.
+                    var lastAutoLoadedAt by remember { mutableStateOf(-1) }
                     SearchResultsGrid(
                         results = grid.items,
                         layout = layout,
@@ -134,7 +144,12 @@ internal fun BrowseGridScreen(
                         upTarget = sortFocus,
                         onItemFocused = { index, item ->
                             onFocused(item.returnKey)
-                            if (index >= grid.items.size - 2 * layout.columns) onLoadMore()
+                            // After a failed load the guard is lifted so a focus move retries, as before.
+                            val last = if (grid.failed) -1 else lastAutoLoadedAt
+                            if (shouldAutoLoadMore(index, grid.items.size, layout.columns, last)) {
+                                lastAutoLoadedAt = grid.items.size
+                                onLoadMore()
+                            }
                         },
                         onOpen = onOpen,
                         modifier = Modifier.weight(1f).fillMaxWidth()
@@ -164,7 +179,7 @@ internal fun BrowseGridScreen(
                                 fontSize = 15.sp,
                                 letterSpacing = 0.sp
                             )
-                            if (grid.failed) {
+                            if (showBrowseRetry(grid.failed, !hasItems, grid.hasMore, grid.loading)) {
                                 HubGlassPill(label = stringResource(R.string.home_row_retry), onClick = onLoadMore)
                             }
                         }
