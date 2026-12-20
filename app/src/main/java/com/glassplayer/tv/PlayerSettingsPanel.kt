@@ -52,12 +52,6 @@ import com.glassplayer.tv.hub.ui.HubShape
 import com.glassplayer.tv.hub.ui.HubStroke
 import com.glassplayer.tv.hub.ui.HubType
 
-/**
- * First visible item when [focusItem] gains focus. Root cause: the old `focusItem - 4` assumed 5 rows always fit the
- * viewport; wrapped 2-line rows or fontScale >= 1.25 push the focused row below it. Same 2-row lead as PlayerSheets lists.
- */
-internal fun panelScrollTarget(focusItem: Int): Int = (focusItem - 2).coerceAtLeast(0)
-
 /** What one rendered row shows. Built per row from existing state only (no new data, no saved-for-this-film claims). */
 private data class PanelRowText(
     val title: String,
@@ -128,7 +122,7 @@ internal fun PlayerSettingsPanel(
         // The six default rows and both labels fit one TV screen; scrolling is only the safety net (More options open).
         val listState = rememberLazyListState()
         val focusItem = PlayerSettingsSheetModel.listItemIndex(items, focusIndex)
-        LaunchedEffect(focusItem) { listState.animateScrollToItem(panelScrollTarget(focusItem)) }
+        LaunchedEffect(focusItem) { listState.revealItem(focusItem) }
         LazyColumn(
             state = listState,
             modifier = Modifier.weight(1f),

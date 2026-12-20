@@ -41,7 +41,9 @@ internal data class BrowseGridState(
     val page: Int = 0,
     val hasMore: Boolean = true,
     val loading: Boolean = false,
-    val failed: Boolean = false
+    val failed: Boolean = false,
+    /** The last load gave up after [BROWSE_EMPTY_PAGE_CAP] filtered-away pages while TMDB still has more. */
+    val stalled: Boolean = false
 )
 
 internal data class BrowsePickState(
@@ -83,6 +85,10 @@ internal class BrowseStore {
 }
 
 private const val MAX_BROWSE_PAGE = 500
+internal const val BROWSE_EMPTY_PAGE_CAP = 3
+
+/** Gave up on filtered-away pages (cap reached, nothing added) although more pages exist: the grid must not dead-end. */
+internal fun browseLoadStalled(added: Int, more: Boolean): Boolean = added == 0 && more
 private const val PICK_COUNT = 6
 
 private fun elapsedMs(startedNs: Long): Long = (System.nanoTime() - startedNs) / 1_000_000L
@@ -203,14 +209,14 @@ internal fun HubViewModel.loadMoreBrowse(openedAtNs: Long? = null) {
     if (!grid.hasMore || browse.gridJob?.isActive == true) return
     val profile = activeProfile.value
     browse.gridJob = scope.launch {
-        browse.state.update { it.copy(grid = grid.copy(loading = true, failed = false)) }
+        browse.state.update { it.copy(grid = grid.copy(loading = true, failed = false, stalled = false)) }
         try {
             val seen = grid.items.mapTo(HashSet()) { it.returnKey }
             var page = grid.page
             var more = true
             var added = emptyList<MediaItemMeta>()
             var tries = 0
-            while (added.isEmpty() && more && tries < 3) {
+            while (added.isEmpty() && more && tries < BROWSE_EMPTY_PAGE_CAP) {
                 page++
                 tries++
                 val raw = fetchBrowse(grid.tile, grid.mediaType, grid.sort, page, profile.isKids)
@@ -220,7 +226,12 @@ internal fun HubViewModel.loadMoreBrowse(openedAtNs: Long? = null) {
                     .distinctBy { it.returnKey }
             }
             browse.state.update {
-                it.copy(grid = grid.copy(items = grid.items + added, page = page, hasMore = more, loading = false))
+                it.copy(
+                    grid = grid.copy(
+                        items = grid.items + added, page = page, hasMore = more, loading = false, failed = false,
+                        stalled = browseLoadStalled(added.size, more)
+                    )
+                )
             }
             if (openedAtNs != null) {
                 FlightRecorder.system(
@@ -231,7 +242,7 @@ internal fun HubViewModel.loadMoreBrowse(openedAtNs: Long? = null) {
         } catch (ce: CancellationException) {
             throw ce
         } catch (_: Exception) {
-            browse.state.update { it.copy(grid = grid.copy(loading = false, failed = true)) }
+            browse.state.update { it.copy(grid = grid.copy(loading = false, failed = true, stalled = false)) }
         }
     }
 }

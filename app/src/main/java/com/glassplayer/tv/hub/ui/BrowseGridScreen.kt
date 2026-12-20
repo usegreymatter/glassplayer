@@ -28,12 +28,25 @@ internal fun gridRestoreIndex(items: List<MediaItemMeta>, saved: String?): Int =
     returnIndex(items, saved).coerceAtLeast(0)
 
 /** Retry / Load more pill: after an error, or when every page so far was filtered away but more exist. */
-internal fun showBrowseRetry(failed: Boolean, itemsEmpty: Boolean, hasMore: Boolean, loading: Boolean): Boolean =
-    !loading && (failed || (itemsEmpty && hasMore))
+internal fun showBrowseRetry(
+    failed: Boolean,
+    itemsEmpty: Boolean,
+    hasMore: Boolean,
+    loading: Boolean,
+    stalled: Boolean = false
+): Boolean = !loading && (failed || (stalled && hasMore) || (itemsEmpty && hasMore))
 
-/** Near the end of the loaded cards, and not already auto-loaded at this item count. */
-internal fun shouldAutoLoadMore(index: Int, itemCount: Int, columns: Int, lastAutoLoadedAtCount: Int): Boolean =
-    index >= itemCount - 2 * columns && itemCount != lastAutoLoadedAtCount
+/**
+ * Near the end of the loaded cards, and not already auto-loaded at this item count. [rearm] (failed or stalled load)
+ * lifts that guard so the next focus move in the last rows tries again. It is user-driven, so never an automatic loop.
+ */
+internal fun shouldAutoLoadMore(
+    index: Int,
+    itemCount: Int,
+    columns: Int,
+    lastAutoLoadedAtCount: Int,
+    rearm: Boolean = false
+): Boolean = index >= itemCount - 2 * columns && (rearm || itemCount != lastAutoLoadedAtCount)
 
 private val BrowseSort.labelRes: Int
     get() = when (this) {
@@ -144,9 +157,10 @@ internal fun BrowseGridScreen(
                         upTarget = sortFocus,
                         onItemFocused = { index, item ->
                             onFocused(item.returnKey)
-                            // After a failed load the guard is lifted so a focus move retries, as before.
-                            val last = if (grid.failed) -1 else lastAutoLoadedAt
-                            if (shouldAutoLoadMore(index, grid.items.size, layout.columns, last)) {
+                            // After a failed or stalled load (3 filtered-away pages, more exist) the guard is lifted so the
+                            // next focus move in the last rows retries; a retry clears the stall, so each try is user-driven.
+                            val rearm = grid.failed || (grid.stalled && grid.hasMore)
+                            if (shouldAutoLoadMore(index, grid.items.size, layout.columns, lastAutoLoadedAt, rearm)) {
                                 lastAutoLoadedAt = grid.items.size
                                 onLoadMore()
                             }
@@ -179,7 +193,7 @@ internal fun BrowseGridScreen(
                                 fontSize = 15.sp,
                                 letterSpacing = 0.sp
                             )
-                            if (showBrowseRetry(grid.failed, !hasItems, grid.hasMore, grid.loading)) {
+                            if (showBrowseRetry(grid.failed, !hasItems, grid.hasMore, grid.loading, grid.stalled)) {
                                 HubGlassPill(label = stringResource(R.string.home_row_retry), onClick = onLoadMore)
                             }
                         }

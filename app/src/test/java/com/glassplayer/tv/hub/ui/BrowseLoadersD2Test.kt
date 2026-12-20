@@ -90,4 +90,47 @@ class BrowseLoadersD2Test {
         }
         assertTrue(fired == 1)
     }
+
+    // Non-empty grid that stalls after 3 filtered-away pages must not dead-end.
+
+    @Test
+    fun stalledLoadIsReportedOnlyWhenNothingAddedAndMoreExists() {
+        assertTrue(browseLoadStalled(added = 0, more = true))
+        assertFalse(browseLoadStalled(added = 0, more = false))
+        assertFalse(browseLoadStalled(added = 5, more = true))
+        assertFalse(browseLoadStalled(added = 5, more = false))
+    }
+
+    @Test
+    fun stalledNonEmptyGridRearmsAutoLoadAtSameItemCount() {
+        // Guard says "already loaded at 40"; without rearm the grid is stuck, with it the next focus entry loads again.
+        assertFalse(shouldAutoLoadMore(index = 35, itemCount = 40, columns = 5, lastAutoLoadedAtCount = 40))
+        assertTrue(shouldAutoLoadMore(index = 35, itemCount = 40, columns = 5, lastAutoLoadedAtCount = 40, rearm = true))
+        // Rearm never fires away from the end of the grid.
+        assertFalse(shouldAutoLoadMore(index = 10, itemCount = 40, columns = 5, lastAutoLoadedAtCount = 40, rearm = true))
+    }
+
+    @Test
+    fun stalledNonEmptyGridShowsRetryOnlyWhenIdleAndMoreExists() {
+        assertTrue(showBrowseRetry(failed = false, itemsEmpty = false, hasMore = true, loading = false, stalled = true))
+        assertFalse(showBrowseRetry(failed = false, itemsEmpty = false, hasMore = true, loading = true, stalled = true))
+        assertFalse(showBrowseRetry(failed = false, itemsEmpty = false, hasMore = false, loading = false, stalled = true))
+        assertFalse(showBrowseRetry(failed = false, itemsEmpty = false, hasMore = true, loading = false, stalled = false))
+    }
+
+    @Test
+    fun stalledRetryIsBoundedByFocusMovesNotAnAutoLoop() {
+        // Each retry that stalls again re-arms, but only a focus move in the last rows fires it: no focus, no load.
+        val items = 40
+        var fired = 0
+        var lastAt = -1
+        val focusMoves = listOf(35, 36, 10, 37)
+        for (index in focusMoves) {
+            if (shouldAutoLoadMore(index, items, 5, lastAt, rearm = true)) {
+                lastAt = items
+                fired++
+            }
+        }
+        assertTrue(fired == 3) // 35, 36, 37; the move to 10 did not load
+    }
 }
