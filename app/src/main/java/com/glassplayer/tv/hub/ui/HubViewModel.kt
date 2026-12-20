@@ -235,7 +235,8 @@ class HubViewModel(context: Context) {
         matcherClient = openAiClient,
         cacheDir = File(appContext.cacheDir, "scene_transcripts"), labels = sceneTimeLabels(appContext)
     )
-    internal val voiceAudioCapture = VoiceAudioCapture()
+    /** Replaced per OPENAI_CAPTURE attempt so a stale attempt keeps its own stop flag; stop() hits the current one. */
+    internal var voiceAudioCapture = VoiceAudioCapture()
     internal val voiceAttempts = newVoiceAttemptOwner() // the only holder of the mic: HubViewModelVoiceListen.kt
 
     internal var lanConfigServer: LanConfigServer? = null

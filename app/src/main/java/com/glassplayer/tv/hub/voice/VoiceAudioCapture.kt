@@ -13,6 +13,8 @@ import kotlin.math.sqrt
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.isActive
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 
 /**
@@ -48,8 +50,12 @@ class VoiceAudioCapture(
     }
 
     @SuppressLint("MissingPermission")
-    suspend fun capture(onAmplitude: ((Double) -> Unit)? = null): CaptureResult = withContext(Dispatchers.IO) {
-        stopRequested.set(false)
+    suspend fun capture(onAmplitude: ((Double) -> Unit)? = null): CaptureResult =
+        // One AudioRecord at a time process-wide: a new attempt waits until the previous one released its own.
+        recorderLock.withLock { captureLocked(onAmplitude) }
+
+    @SuppressLint("MissingPermission")
+    private suspend fun captureLocked(onAmplitude: ((Double) -> Unit)?): CaptureResult = withContext(Dispatchers.IO) {
 
         val minBuf = AudioRecord.getMinBufferSize(
             SAMPLE_RATE_HZ,
@@ -210,6 +216,9 @@ class VoiceAudioCapture(
     }
 
     companion object {
+        /** Serializes AudioRecord open..release across every [VoiceAudioCapture] instance. */
+        private val recorderLock = Mutex()
+
         const val SAMPLE_RATE_HZ = 16_000
         const val CHANNEL_COUNT = 1
         const val BITS_PER_SAMPLE = 16

@@ -561,10 +561,13 @@ fun HubViewModel.startVoiceCapture(
 
     showListeningCue()
     val attempt = beginVoiceAttempt(VoicePath.OPENAI_CAPTURE)
-    voiceAttempts.open(attempt) { CaptureMic(voiceAudioCapture) }
+    // Fresh instance per attempt: a superseded attempt still unwinding keeps its own stop flag.
+    val capture = VoiceAudioCapture()
+    voiceAudioCapture = capture
+    voiceAttempts.open(attempt) { CaptureMic(capture) }
 
     scope.launch(attempt.job) {
-        val captureResult = voiceAudioCapture.capture { rms ->
+        val captureResult = capture.capture { rms ->
             val normalized = ((rms / 4500.0).toFloat()).coerceIn(0.08f, 1f)
             if (attempt.job.isActive) _voiceAmplitude.value = normalized
         }
@@ -889,7 +892,13 @@ private fun HubViewModel.executeVoicePlayTitle(query: String) {
 
 /** [backgrounded]: we were paused, which Google's recognizer screen does just by opening. */
 internal fun HubViewModel.dismissVoiceImpl(backgrounded: Boolean = false) {
-    if (backgrounded) voiceAttempts.endForBackground("cancelled") else voiceAttempts.end("cancelled")
+    if (backgrounded) {
+        // Google's recognizer screen keeps its attempt alive: leave openAiSttFailed and the controller alone
+        if (voiceAttempts.current?.screenShown == true) return
+        voiceAttempts.endForBackground("cancelled")
+    } else {
+        voiceAttempts.end("cancelled")
+    }
     openAiSttFailed = false
     voiceAudioCapture.stop()
     voiceTranscriptJob?.cancel()
