@@ -73,8 +73,13 @@ class VoiceOverlapD2Test {
         val companion = src.substring(src.indexOf("companion object"))
         assertTrue("process-wide Mutex must live in the companion", companion.contains("Mutex()"))
         assertTrue("capture must run under the lock", src.contains(".withLock"))
-        val captureFn = body(src, "suspend fun capture(")
-        assertTrue("capture() must take the lock", captureFn.contains("withLock"))
+        // capture() is an expression body (no braces), so slice it between its header and captureLocked's.
+        val captureStart = src.indexOf("suspend fun capture(")
+        val captureEnd = src.indexOf("private suspend fun captureLocked")
+        assertTrue("missing suspend fun capture(", captureStart >= 0)
+        assertTrue("capture() must delegate to captureLocked", captureEnd > captureStart)
+        val captureFn = src.substring(captureStart, captureEnd)
+        assertTrue("capture() must take the lock", captureFn.contains("recorderLock.withLock"))
         assertEquals("exactly one lock site", 1, Regex("withLock").findAll(src).count() - 1) // import line
     }
 

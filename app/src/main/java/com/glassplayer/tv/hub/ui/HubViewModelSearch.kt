@@ -50,7 +50,10 @@ internal fun HubSearchUiState.awaiting(query: String): HubSearchUiState = copy(
     activeChip = null,
     personSummary = null,
     errorMessage = null,
-    isSearching = query.isNotBlank()
+    isSearching = query.isNotBlank(),
+    page = 1,
+    hasMore = false,
+    isLoadingMore = false
 )
 
 internal sealed interface SearchPaginationSource {

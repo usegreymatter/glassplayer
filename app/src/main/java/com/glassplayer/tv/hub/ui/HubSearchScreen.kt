@@ -50,7 +50,8 @@ fun HubSearchScreen(
     initialType: String = "all",
     onTypeChanged: ((String) -> Unit)? = null,
     recentSearches: List<String> = emptyList(),
-    onRecentClick: (String) -> Unit = onSubmitSearch
+    onRecentClick: (String) -> Unit = onSubmitSearch,
+    voiceOverlayVisible: Boolean = false
 ) {
     val palette = hubThemePalette(LocalHubThemeMode.current)
     val context = LocalContext.current
@@ -126,7 +127,8 @@ fun HubSearchScreen(
         query = state.query,
         resultsQuery = state.resultsQuery,
         pending = state.isSearching,
-        resultCount = if (view == SearchView.RESULTS) displayedResults.size else 0
+        resultCount = if (view == SearchView.RESULTS) displayedResults.size else 0,
+        blocked = filtersOpen || voiceOverlayVisible
     ) {
         keyboardController?.hide()
         if (!SafeFocus.requestWhenAttached(firstResultFocus)) SafeFocus.requestWhenAttached(modeBarFocus)

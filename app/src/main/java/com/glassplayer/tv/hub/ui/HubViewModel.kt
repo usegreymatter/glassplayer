@@ -2047,6 +2047,12 @@ class HubViewModel(context: Context) {
     internal suspend fun hasCatalogResults(query: String): Boolean =
         searchCatalogWithPersonFilmography(query, _activeProfile.value.isKids).results.isNotEmpty()
 
+    /** A new search owns the screen: a late "more results" page of the previous one must not append to it. */
+    internal fun resetSearchPagination() {
+        searchMoreJob?.cancel()
+        searchPaginationSource = null
+    }
+
     fun searchManual(query: String) {
         _activeBrowseHeading.value = null
         searchJob?.cancel()
@@ -2095,12 +2101,22 @@ class HubViewModel(context: Context) {
      * if 0 results for 3+ words.
      */
     fun submitSearch(query: String, allowSmartBrain: Boolean = true, source: SearchSource = SearchSource.TYPED) {
+        resetSearchPagination()
         _activeBrowseHeading.value = null
         _searchState.update { it.awaiting(query) }
         searchJob?.cancel()
         val trimmed = query.trim()
         if (trimmed.isEmpty()) {
-            _searchState.update { it.copy(results = emptyList(), isSearching = false) }
+            _searchState.update {
+                it.copy(
+                    results = emptyList(),
+                    resultsQuery = "",
+                    activeChip = null, personSummary = null,
+                    isSearching = false,
+                    hasMore = false,
+                    isLoadingMore = false
+                )
+            }
             return
         }
         recentSearchStore.add(_activeProfile.value.id, trimmed)
@@ -2141,9 +2157,15 @@ class HubViewModel(context: Context) {
     }
 
     fun searchQuickChip(label: String, genreName: String? = null, mediaType: String = "movie") {
+        resetSearchPagination()
         searchJob?.cancel()
         _activeBrowseHeading.value = null
-        _searchState.update { it.copy(query = "", activeChip = label, personSummary = null, isSearching = true, errorMessage = null) }
+        _searchState.update {
+            it.copy(
+                query = "", activeChip = label, personSummary = null, isSearching = true, errorMessage = null,
+                page = 1, hasMore = false, isLoadingMore = false
+            )
+        }
         val trace = SearchTrace(label, SearchSource.CHIP)
         searchJob = scope.launch {
             try {

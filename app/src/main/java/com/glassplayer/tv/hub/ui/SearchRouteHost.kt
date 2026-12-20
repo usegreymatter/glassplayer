@@ -8,6 +8,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import com.glassplayer.tv.hub.voice.VoiceSessionState
 
 /** What the Search grid shows for a text search; empty otherwise. Paging appends, so it does not change this. */
 internal fun searchScrollKey(state: HubSearchUiState): String =
@@ -39,8 +40,10 @@ internal fun SearchRouteHost(
     val searchState by viewModel.searchState.collectAsState()
     val activeBrowseHeading by viewModel.activeBrowseHeading.collectAsState()
     val recentSearches by viewModel.recentSearches.collectAsState()
+    val voiceState by viewModel.voiceState.collectAsState()
 
     HubSearchScreen(
+        voiceOverlayVisible = voiceState != VoiceSessionState.Idle,
         state = searchState,
         gridState = searchGridState,
         initialType = searchState.selectedType,
