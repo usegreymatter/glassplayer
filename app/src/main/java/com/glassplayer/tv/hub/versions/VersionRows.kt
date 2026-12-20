@@ -113,6 +113,21 @@ object VersionsNav {
         return ((index + 1) until rows.size).firstOrNull { rows[it] is VersionsRow.Header }
     }
 
+    /** A pick card with an Order button underneath: the button is a plain focus stop that is not a row of its own. */
+    fun hasOrderAction(row: VersionsRow?, canOrder: (VersionItem) -> Boolean): Boolean =
+        (row as? VersionsRow.Pick)?.let { canOrder(it.item) } == true
+
+    /**
+     * True when a step must be left to the default focus search because the Order button sits between the row and its
+     * neighbour: DOWN from an orderable pick, and UP into the row that follows one (UP must retrace DOWN).
+     */
+    fun orderBetween(rows: List<VersionsRow>, index: Int, direction: Int, canOrder: (VersionItem) -> Boolean): Boolean =
+        when {
+            direction > 0 -> hasOrderAction(rows.getOrNull(index), canOrder)
+            direction < 0 -> hasOrderAction(stepTarget(rows, index, direction)?.let { rows[it] }, canOrder)
+            else -> false
+        }
+
     /** UP (-1) / DOWN (+1): the neighbouring focusable row; null past either end, where focus leaves the list. */
     fun stepTarget(rows: List<VersionsRow>, index: Int, direction: Int): Int? {
         if (direction == 0) return null

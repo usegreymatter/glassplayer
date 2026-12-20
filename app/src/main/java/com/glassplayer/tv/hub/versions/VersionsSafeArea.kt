@@ -11,8 +11,11 @@ import androidx.compose.ui.composed
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.toRect
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.toSize
 import com.glassplayer.tv.hub.ui.tvSafeVertical
 
@@ -37,16 +40,22 @@ internal fun safeScrollDistance(base: Float, offset: Float, size: Float, contain
 @OptIn(ExperimentalFoundationApi::class)
 fun Modifier.wholeBoundsIntoView(): Modifier = composed {
     val responder = remember { WholeBoundsResponder() }
+    // The whole block only helps while it fits between the TV-safe insets; a taller one scrolls for its focused child.
+    val screen = LocalConfiguration.current.screenHeightDp.dp
+    responder.safeHeight = with(LocalDensity.current) { (screen - tvSafeVertical(0.dp) * 2).toPx() }
     Modifier
         .onSizeChanged { responder.size = it }
         .bringIntoViewResponder(responder)
 }
 
 @OptIn(ExperimentalFoundationApi::class)
-private class WholeBoundsResponder : BringIntoViewResponder {
+internal class WholeBoundsResponder : BringIntoViewResponder {
     var size = IntSize.Zero
+    var safeHeight = Float.POSITIVE_INFINITY
 
-    override fun calculateRectForParent(localRect: Rect): Rect = size.toSize().toRect()
+    /** The whole block while it fits the safe height; otherwise the focused child's own rect. */
+    override fun calculateRectForParent(localRect: Rect): Rect =
+        if (size.height <= safeHeight) size.toSize().toRect() else localRect
 
     override suspend fun bringChildIntoView(localRect: () -> Rect?) = Unit
 }

@@ -194,6 +194,8 @@ class VersionsPanel internal constructor(
      */
     fun focusLast(): Boolean {
         val last = rows.lastOrNull { it !is VersionsRow.NoMatch } ?: return false
+        // The Order button under an orderable pick is the lowest stop: not consumed, so the default search lands on it.
+        if (VersionsNav.hasOrderAction(last) { canOrder(it) }) return false
         launchFocus(last.key)
         return true
     }
@@ -236,8 +238,8 @@ class VersionsPanel internal constructor(
             else -> 0
         }
         if (step != 0) {
-            // A pick card has its Order button underneath: DOWN must still reach it.
-            if (step > 0 && (rows[index] as? VersionsRow.Pick)?.let { canOrder(it.item) } == true) return false
+            // A pick card has its Order button underneath: DOWN must reach it, and UP from the next row must too.
+            if (VersionsNav.orderBetween(rows, index, step) { canOrder(it) }) return false
             val neighbour = VersionsNav.stepTarget(rows, index, step) ?: return false
             launchFocus(rows[neighbour].key)
             return true

@@ -6,7 +6,6 @@ import androidx.compose.foundation.clickable
 import com.glassplayer.tv.hub.ui.reach
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
@@ -88,7 +87,8 @@ val LocalVersionsSidePadding = compositionLocalOf { 0.dp }
 /** Emits the shared rows (chip strip first, scrolling with them) into any host LazyColumn. */
 fun LazyListScope.versionsPanelItems(panel: VersionsPanel) {
     items(panel.rows, key = { VersionsPanel.LIST_KEY_PREFIX + it.key }, contentType = { it::class }) { row ->
-        Box(Modifier.fillMaxWidth().padding(horizontal = LocalVersionsSidePadding.current)) {
+        // Column, not Box: PickCard emits two siblings (card + Order row) that must stack, not overlap at TopStart.
+        Column(Modifier.fillMaxWidth().padding(horizontal = LocalVersionsSidePadding.current)) {
             VersionsRowView(row, panel)
         }
     }
