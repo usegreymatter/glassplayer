@@ -422,6 +422,8 @@ data class PlayerUiState(
     val bufferedAheadSec: Double = 0.0,
     val resolutionBadge: String = "",
     val hdrBadge: String = "",
+    /** Uncapped: the stream is positively HDR (not display-capped like [hdrBadge]); gates the mood PixelCopy probe. */
+    val contentHdr: Boolean = false,
     val audioBadge: String = "",
     val videoCodec: String = "",
     val decoderName: String = "",

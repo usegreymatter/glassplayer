@@ -1390,7 +1390,7 @@ class MainActivity : ComponentActivity() {
 
         // Sample only while HUD/sheet is visible and a video frame is ready; cancelled the moment chrome hides
         val samplerDisabled = remember(engine) { java.util.concurrent.atomic.AtomicBoolean(false) }
-        val hdrSurface = uiState.engineName == ENGINE_MEDIA3 && uiState.hdrBadge.isNotBlank()
+        val hdrSurface = !moodProbeAllowed(uiState.engineName, uiState.contentHdr)
         val videoReady = !uiState.isBuffering && uiState.videoWidth > 0
         LaunchedEffect(engine, chromeVisible, surfaceView, hdrSurface, videoReady) {
             val view = surfaceView ?: return@LaunchedEffect

@@ -571,7 +571,7 @@ class Media3Engine(
             }
             _state.update {
                 it.copy(
-                    hdrBadge = hdr,
+                    hdrBadge = hdr, contentHdr = isHdrContentEvidence(frameRateEvidence),
                     videoCodec = videoCodecLabel(format),
                     fps = format.frameRate.takeIf { f -> f > 0f }?.toDouble()?.also { fpsFromFormat = true } ?: it.fps,
                     bitrateMbps = format.bitrate.takeIf { b -> b > 0 }?.let { b -> bitrateFromFormat = true; b / 1_000_000.0 } ?: it.bitrateMbps
@@ -875,7 +875,7 @@ class Media3Engine(
         frameRateEvidence = evidenceOf(signals)
         // The HUD / pause-line chip is a pure function of the same verdict (single source).
         val chip = hdrChipOf(frameRateEvidence, request.hdrTag, TvProfile.current(context).knownHdrTypes)
-        _state.update { if (it.hdrBadge == chip) it else it.copy(hdrBadge = chip) }
+        _state.update { isHdrContentEvidence(frameRateEvidence).let { ch -> if (it.hdrBadge == chip && it.contentHdr == ch) it else it.copy(hdrBadge = chip, contentHdr = ch) } }
     }
 
     /**
