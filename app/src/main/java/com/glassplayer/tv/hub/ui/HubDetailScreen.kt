@@ -135,6 +135,9 @@ fun HubDetailScreen(
     // newest intent wins, so a late request can never take focus back from a newer one.
     val focusOwner = rememberFocusIntentOwner()
     val sourcesRequested = focusSourcesOnOpen || returnVersion != null
+    // The ONE way the viewer closes Versions: the in-flight focusSources intent lives on focusOwner (it outlives the
+    // effect that started it), so closing must cancel it or late streams focus a section that is no longer shown.
+    fun closeSources() { pendingSourceFocus = false; focusOwner.cancel(); showSources = false }
     LaunchedEffect(meta.tmdbId) {
         showMoreModal = false
         showOrderQrModal = false
@@ -201,6 +204,7 @@ fun HubDetailScreen(
     // (state flips are re-reads, not re-scrolls), until the viewer presses a D-pad key or another intent supersedes it.
     val latestState by rememberUpdatedState(state)
     val latestPanel by rememberUpdatedState(versionsPanel)
+    val latestShowSources by rememberUpdatedState(showSources)
     LaunchedEffect(meta.tmdbId, showSources, pendingSourceFocus) {
         if (!(pendingSourceFocus && showSources)) return@LaunchedEffect
         focusOwner.request {
@@ -218,7 +222,11 @@ fun HubDetailScreen(
                     } ?: SourcesWait.SETTLED_EMPTY
                 },
                 // The panel waits until its entry row is attached (rows compose a frame later).
-                focusEntry = { intent -> yield(); latestPanel.focusEntryIn(intent) }
+                // Re-checks the section is still open: it may have been closed while the intent waited on the streams.
+                focusEntry = { intent ->
+                    yield()
+                    if (DetailFocusPolicy.mayFocusSourcesEntry(latestShowSources)) latestPanel.focusEntryIn(intent)
+                }
             )
             if (outcome != SourcesOutcome.SUPERSEDED) pendingSourceFocus = false
         }
@@ -516,9 +524,10 @@ fun HubDetailScreen(
                                             selected = showSources,
                                             modifier = Modifier.focusRequester(versionsPillFocus).reach("versions"),
                                             onClick = {
-                                                val nextShow = !showSources
-                                                showSources = nextShow
-                                                pendingSourceFocus = nextShow
+                                                if (showSources) closeSources() else {
+                                                    showSources = true
+                                                    pendingSourceFocus = true
+                                                }
                                             }
                                         )
 

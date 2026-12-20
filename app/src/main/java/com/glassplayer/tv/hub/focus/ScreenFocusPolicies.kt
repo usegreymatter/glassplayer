@@ -12,6 +12,9 @@ internal object DetailFocusPolicy {
     /** Opening on Versions (focusSourcesOnOpen / returning from the player) means Play is never requested at all. */
     fun start(sourcesRequested: Boolean): DetailStart = if (sourcesRequested) DetailStart.SOURCES else DetailStart.PLAY
 
+    /** The Versions entry row may take focus only while the section is still open (closing it cancels the intent too). */
+    fun mayFocusSourcesEntry(showSources: Boolean): Boolean = showSources
+
     /** Rows exist, or the page finished loading with nothing to show, or it is still loading. */
     fun sourcesWait(
         hasRows: Boolean,
@@ -44,6 +47,17 @@ internal suspend fun FocusIntentScope.focusSources(
     if (settled != SourcesWait.ROWS) return SourcesOutcome.NOTHING_TO_FOCUS
     focusEntry(this)
     return if (live) SourcesOutcome.FOCUSED else SourcesOutcome.SUPERSEDED
+}
+
+internal object HomeEntryFocusPolicy {
+    /**
+     * Entry-focus requests (rows finished loading, a placeholder was replaced, no rows -> top capsule) bump the shared
+     * owner's epoch and move focus. While an overlay (surprise pick, quick menu, screensaver) is up they must not run:
+     * they would cancel the overlay's own intent and steal focus behind it. The overlay's dismiss restores focus.
+     */
+    fun mayRequestEntryFocus(overlayOpen: Boolean): Boolean = !overlayOpen
+
+    fun mayEnterRows(overlayOpen: Boolean): Boolean = mayRequestEntryFocus(overlayOpen)
 }
 
 internal object HomeFocusPolicy {

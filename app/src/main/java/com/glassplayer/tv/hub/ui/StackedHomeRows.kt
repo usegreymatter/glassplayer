@@ -57,6 +57,7 @@ import com.glassplayer.tv.R
 import com.glassplayer.tv.hub.data.MediaItemMeta
 import com.glassplayer.tv.hub.data.WatchProgressEntry
 import com.glassplayer.tv.hub.focus.FocusIntentOwner
+import com.glassplayer.tv.hub.focus.HomeEntryFocusPolicy
 import com.glassplayer.tv.hub.focus.SafeFocus
 import com.glassplayer.tv.hub.focus.enterRow
 import com.glassplayer.tv.hub.home.HomeRow
@@ -112,6 +113,7 @@ internal fun StackedHomeRows(
     rowsAnchor: FocusRequester,
     topNavFocus: FocusRequester,
     focusOwner: FocusIntentOwner,
+    overlayOpen: () -> Boolean,
     onFocusHero: (MediaItemMeta) -> Unit,
     onOpenDetails: (MediaItemMeta) -> Unit,
     onResumeWatching: (WatchProgressEntry) -> Unit,
@@ -134,8 +136,13 @@ internal fun StackedHomeRows(
     val listState = rememberLazyListState(initialFirstVisibleItemIndex = entryIdx)
 
     var focusedRow by remember { mutableStateOf<String?>(null) }
+    val latestOverlayOpen = rememberUpdatedState(overlayOpen)
+    val overlayOpenNow: () -> Boolean = remember { { latestOverlayOpen.value() } }
     LaunchedEffect(decks.isNotEmpty(), entryDeckKey, focusNonce) {
         if (decks.isEmpty()) return@LaunchedEffect
+        // An overlay owns focus: rows that finish loading behind it must not bump the owner's epoch or steal focus.
+        // Not keyed on the overlay: its dismiss restores focus itself, re-entering here would race that restore.
+        if (!HomeEntryFocusPolicy.mayEnterRows(overlayOpenNow())) return@LaunchedEffect
         val target = keys.getOrNull(entryIdx)
         // One bounded intent on the screen's owner: a request made while the row is still composing is silently lost, so
         // it asks until the row has focus, and stops the moment the viewer (or an overlay) takes focus anywhere else.
@@ -202,7 +209,7 @@ internal fun StackedHomeRows(
                 deck = deck, title = title, cards = cards, isLoading = isLoading,
                 needsRetry = queue.needsRetry(deck.deckKey), onRetry = { queue = queue.retry(deck.deckKey) },
                 isEntryRow = deck.deckKey == (keys.getOrNull(entryIdx)), isFirstRow = rowIdx == 0,
-                entryFocus = entryFocus, topNavFocus = topNavFocus, focusOwner = focusOwner, memory = memory,
+                entryFocus = entryFocus, topNavFocus = topNavFocus, focusOwner = focusOwner, overlayOpen = overlayOpenNow, memory = memory,
                 onFocusHero = onFocusHero, onOpenDetails = onOpenDetails, onResumeWatching = onResumeWatching,
                 onOpenQuickMenu = onOpenQuickMenu, onLoadMoreTrending = onLoadMoreTrending,
                 onLoadSpatialDeck = onLoadSpatialDeck, onOpenSpatialDeckGrid = onOpenSpatialDeckGrid,
@@ -228,6 +235,7 @@ private fun StackedRow(
     entryFocus: FocusRequester,
     topNavFocus: FocusRequester,
     focusOwner: FocusIntentOwner,
+    overlayOpen: () -> Boolean,
     memory: MutableMap<String, Int>,
     onFocusHero: (MediaItemMeta) -> Unit,
     onOpenDetails: (MediaItemMeta) -> Unit,
@@ -272,7 +280,7 @@ private fun StackedRow(
     LaunchedEffect(content) {
         if (reclaimsFocus(heldBy, content)) {
             heldBy = null
-            focusOwner.request(requester)
+            if (HomeEntryFocusPolicy.mayRequestEntryFocus(overlayOpen())) focusOwner.request(requester)
         }
     }
 

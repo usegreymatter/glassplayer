@@ -45,6 +45,7 @@ import com.glassplayer.tv.hub.data.UserProfile
 import com.glassplayer.tv.hub.data.WatchProgressEntry
 import com.glassplayer.tv.hub.data.WatchlistItem
 import com.glassplayer.tv.hub.focus.FocusIntentOwner
+import com.glassplayer.tv.hub.focus.HomeEntryFocusPolicy
 import com.glassplayer.tv.hub.focus.HomeFocusPolicy
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.StateFlow
@@ -194,8 +195,9 @@ internal fun BoxScope.SpatialCinemaStageHome(
         }
     }
     // No rows (loading / empty): focus the top capsule instead.
-    LaunchedEffect(availableDecks.isEmpty()) {
-        if (availableDecks.isEmpty()) {
+    // Keyed on overlayOpen so the capsule is still focused once an overlay closes on an empty Home; never behind one.
+    LaunchedEffect(availableDecks.isEmpty(), overlayOpen) {
+        if (availableDecks.isEmpty() && HomeEntryFocusPolicy.mayRequestEntryFocus(overlayOpen)) {
             focusOwner.request {
                 delay(40)
                 focus(topNavFocus)
@@ -335,6 +337,7 @@ internal fun BoxScope.SpatialCinemaStageHome(
                 rowsAnchor = rowsAnchor,
                 topNavFocus = topNavFocus,
                 focusOwner = focusOwner,
+                overlayOpen = { overlayOpen },
                 onFocusHero = onFocusHero,
                 onOpenDetails = onOpenDetails,
                 onResumeWatching = onResumeWatching,

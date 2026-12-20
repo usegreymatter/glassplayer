@@ -1,6 +1,7 @@
 package com.glassplayer.tv.hub.focus
 
 import kotlinx.coroutines.CompletableDeferred
+import java.io.File
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -188,6 +189,83 @@ class FocusRaceMajorsTest {
         }
         assertEquals(SourcesOutcome.NOTHING_TO_FOCUS, outcome)
         assertEquals(0, focuses)
+    }
+
+    // ---- R2 HubDetailScreen: closing Versions via the pill left the in-flight focusSources intent alive ----
+
+    @Test
+    fun closingVersionsCancelsTheInFlightIntentSoLateStreamsStealNothing() {
+        var scrolls = 0
+        var focuses = 0
+        val settled = CompletableDeferred<SourcesWait>()
+        h.owner.request {
+            focusSources(scrollToSection = { scrolls++ }, awaitSettled = { settled.await() }, focusEntry = { focuses++ })
+        }
+        h.owner.cancel() // closeSources(): the pill closed the section while streams were still loading
+        settled.complete(SourcesWait.ROWS) // streams arrive afterwards
+        assertEquals(1, scrolls)
+        assertEquals("a closed Versions section must not take focus", 0, focuses)
+    }
+
+    @Test
+    fun theEntryRowMayTakeFocusOnlyWhileTheSectionIsOpen() {
+        assertTrue(DetailFocusPolicy.mayFocusSourcesEntry(showSources = true))
+        assertFalse(DetailFocusPolicy.mayFocusSourcesEntry(showSources = false))
+    }
+
+    @Test
+    fun detailClosesVersionsThroughOneHelperThatCancelsTheOwner() {
+        val src = sourceOf("hub/ui/HubDetailScreen.kt")
+        val body = src.substringAfter("fun closeSources() {").substringBefore("\n    }")
+        assertTrue("closeSources must cancel the owner", body.contains("focusOwner.cancel()"))
+        assertTrue(body.contains("pendingSourceFocus = false"))
+        assertTrue(body.contains("showSources = false"))
+        assertTrue("the pill close path must use closeSources()", src.contains("if (showSources) closeSources()"))
+        assertTrue("focusEntry must re-check the section is open", src.contains("DetailFocusPolicy.mayFocusSourcesEntry("))
+    }
+
+    // ---- R1 Home: entry-focus requests behind an open overlay stole focus and cancelled the overlay's own intent ----
+
+    @Test
+    fun entryFocusIsSkippedWhileAnOverlayIsOpen() {
+        assertFalse(HomeEntryFocusPolicy.mayEnterRows(overlayOpen = true))
+        assertTrue(HomeEntryFocusPolicy.mayEnterRows(overlayOpen = false))
+        assertFalse(HomeEntryFocusPolicy.mayRequestEntryFocus(overlayOpen = true))
+        assertTrue(HomeEntryFocusPolicy.mayRequestEntryFocus(overlayOpen = false))
+    }
+
+    @Test
+    fun rowsFinishingLoadingBehindAModalDoNotCancelTheModalsIntent() {
+        var overlayOpen = true
+        val modalToken = h.owner.request { run({ true }, {}, { false }) } // SurprisePickModal's playNowFocus
+        var rowAsks = 0
+        // rows arrive: the entry effect asks the policy before touching the owner
+        if (HomeEntryFocusPolicy.mayEnterRows(overlayOpen)) h.owner.request { run({ true }, { rowAsks++ }, { false }) }
+        assertEquals(0, rowAsks)
+        assertTrue("the modal's intent is still the live one", h.owner.isLive(modalToken))
+        overlayOpen = false
+        assertTrue(HomeEntryFocusPolicy.mayEnterRows(overlayOpen))
+    }
+
+    @Test
+    fun homeEntryFocusRequestsAreGuardedByTheOverlayPolicy() {
+        val stacked = sourceOf("hub/ui/StackedHomeRows.kt")
+        val entry = stacked.substringAfter("LaunchedEffect(decks.isNotEmpty(), entryDeckKey, focusNonce) {").substringBefore("focusOwner.request {")
+        assertTrue("entry request must check the overlay first", entry.contains("HomeEntryFocusPolicy.mayEnterRows("))
+        assertTrue(
+            "placeholder-reclaim request must check the overlay",
+            stacked.contains("if (HomeEntryFocusPolicy.mayRequestEntryFocus(overlayOpen())) focusOwner.request(requester)")
+        )
+        val stage = sourceOf("hub/ui/SpatialCinemaStageHome.kt")
+        assertTrue("StackedHomeRows must be handed the overlay state", stage.contains("overlayOpen = { overlayOpen }"))
+        val empty = stage.substringAfter("LaunchedEffect(availableDecks.isEmpty(), overlayOpen) {").substringBefore("focusOwner.request {")
+        assertTrue("no-rows capsule request must check the overlay", empty.contains("HomeEntryFocusPolicy.mayRequestEntryFocus(overlayOpen)"))
+    }
+
+    private fun sourceOf(path: String): String {
+        val root = listOf(File("src/main/java/com/glassplayer/tv"), File("app/src/main/java/com/glassplayer/tv"))
+            .firstOrNull { it.isDirectory } ?: error("Could not locate sources from ${File(".").absolutePath}")
+        return File(root, path).readText()
     }
 
     @Test
