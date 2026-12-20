@@ -21,8 +21,8 @@ android {
         applicationId = "com.glassplayer.tv"
         minSdk = 26
         targetSdk = 35
-        versionCode = 124
-        versionName = "8.9.30"
+        versionCode = 125
+        versionName = "8.9.32-tv3"
 
         buildConfigField("String", "TMDB_API_KEY", buildConfigString("GP_TMDB_API_KEY"))
         buildConfigField("String", "SOURCE_CONFIG_URL", buildConfigString("GP_SOURCE_CONFIG_URL"))
@@ -77,6 +77,12 @@ android {
             useLegacyPackaging = true
         }
     }
+
+    testOptions {
+        unitTests {
+            isIncludeAndroidResources = true
+        }
+    }
 }
 
 dependencies {
@@ -103,6 +109,12 @@ dependencies {
     implementation("androidx.compose.ui:ui-graphics")
     implementation("androidx.compose.material3:material3")
     implementation("androidx.compose.material:material-icons-extended")
+
+    // Composed D-pad gate tests on the JVM (DetailDpadScrollGateTest).
+    testImplementation(composeBom)
+    testImplementation("androidx.compose.ui:ui-test-junit4")
+    debugImplementation("androidx.compose.ui:ui-test-manifest")
+    testImplementation("org.robolectric:robolectric:4.14.1")
 
     implementation("com.squareup.okhttp3:okhttp:4.12.0")
     implementation("io.coil-kt.coil3:coil-compose:3.0.4")

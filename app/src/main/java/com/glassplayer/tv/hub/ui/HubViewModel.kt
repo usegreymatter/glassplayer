@@ -253,6 +253,7 @@ class HubViewModel(context: Context) {
     internal var cloudOrderPollJob: Job? = null
     internal val networkRecovery = NetworkRecovery()
     internal val playbackGeneration = PlaybackGeneration()
+    internal val startSession = com.glassplayer.tv.PlaybackStartSession(nowMs = { System.nanoTime() / 1_000_000L })
     /** The viewer's current resolve. Replacing or clearing it drops any pending auto-reconnect. */
     internal var resolveJob: Job? = null
         set(value) {
@@ -770,6 +771,7 @@ class HubViewModel(context: Context) {
         heroFactsJob?.cancel()
         heroDetails.clear() // fetched for the previous viewer, in their language
         resolveJob?.cancel()
+        startSession.cancel()
         networkRecovery.cancel()
         providerLoadJob?.cancel()
         providerMoreJob?.cancel()
@@ -964,6 +966,7 @@ class HubViewModel(context: Context) {
 
 
     fun navigateBack(): Boolean {
+        if (startSession.swallowRepeatedBack()) return true // a double press must not close the page behind
         if (backStack.size <= 1) return false
         if (_currentRoute.value == HubRoute.Profiles &&
             !ProfilePinPolicy.canDismissPicker(_activeProfile.value.hasPin, launchAuthenticated)
@@ -978,8 +981,15 @@ class HubViewModel(context: Context) {
             _showProfilePickerOnLaunch.value = true
             return false
         }
+        if (resolveJob?.isActive == true) { // a resolve in flight must not open the player after the user left
+            resolveJob?.cancel()
+            resolveJob = null
+            startSession.cancel()
+            _detailState.update { it.copy(isResolvingStream = false, resolvingStatus = null) }
+        }
         val popped = backStack.removeAt(backStack.lastIndex)
         if (popped is HubRoute.Player) {
+            startSession.cancel()
             cancelPlayerBackgroundJobs()
         }
         if (popped is HubRoute.Detail) {

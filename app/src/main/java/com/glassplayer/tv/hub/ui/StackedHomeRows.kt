@@ -171,7 +171,7 @@ internal fun StackedHomeRows(
         }
     }
 
-    LazyColumn(
+    FocusPivotScroll(listState) { LazyColumn(
         state = listState,
         // Always composed while there are rows, so the capsule's DOWN never points at a card that is not there.
         modifier = modifier.focusRequester(rowsAnchor).focusGroup(),
@@ -207,7 +207,7 @@ internal fun StackedHomeRows(
                 onRowFocus = { has -> if (has) focusedRow = deck.deckKey else if (focusedRow == deck.deckKey) focusedRow = null }
             )
         }
-    }
+    } }
 }
 
 @OptIn(ExperimentalComposeUiApi::class)

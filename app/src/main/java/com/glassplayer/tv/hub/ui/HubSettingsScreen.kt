@@ -868,7 +868,9 @@ private fun ProfilesPinPane(
         if (profiles.isNotEmpty()) profiles else listOfNotNull(activeProfile)
     }
 
-    LazyColumn(
+    val listState = androidx.compose.foundation.lazy.rememberLazyListState()
+    FocusPivotScroll(listState) { LazyColumn(
+        state = listState,
         modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(if (isCompact) 16.dp else 28.dp),
         verticalArrangement = Arrangement.spacedBy(if (isCompact) 16.dp else 20.dp)
@@ -1064,7 +1066,7 @@ private fun ProfilesPinPane(
         item(key = "pin_grace") { pinGraceRow() }
 
         item(key = "recent_searches") { RecentSearchesSettingsRow(onClearRecentSearches) }
-    }
+    } }
 }
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -1093,7 +1095,9 @@ private fun AccountsAddonsPane(
     val warnColor = if (palette.isLight) Color(0xFFB45309) else HubTokens.AccentWarn
     val dangerColor = if (palette.isLight) Color(0xFFB91C1C) else HubTokens.AccentDanger
 
-    LazyColumn(
+    val listState = androidx.compose.foundation.lazy.rememberLazyListState()
+    FocusPivotScroll(listState) { LazyColumn(
+        state = listState,
         modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(if (isCompact) 16.dp else 28.dp),
         verticalArrangement = Arrangement.spacedBy(if (isCompact) 14.dp else 18.dp)
@@ -1714,7 +1718,7 @@ private fun AccountsAddonsPane(
                 }
             }
         }
-    }
+    } }
 }
 
 

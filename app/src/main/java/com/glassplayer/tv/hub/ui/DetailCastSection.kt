@@ -53,8 +53,10 @@ internal fun DetailCastSection(
     castList: List<CastMember>,
     directorName: String?,
     onOpenPersonCredits: (CastMember) -> Unit,
-    sidePadding: Dp = HubSafeArea.Horizontal
+    sidePadding: Dp = HubSafeArea.Horizontal,
+    onUp: (() -> Boolean)? = null
 ) {
+    val castRow = rememberRowEntry()
     Column {
         HubSectionHeader(
             title = stringResource(R.string.detail_cast_and_crew),
@@ -64,8 +66,17 @@ internal fun DetailCastSection(
         if (castList.isNotEmpty() && !castHasAnyPhoto(castList)) {
             DetailCastNamesLine(castList, Modifier.padding(start = sidePadding, end = sidePadding))
         } else if (castList.isNotEmpty()) {
-            HubPosterRow(items = castList, key = { it.personId }, sidePadding = sidePadding) { person ->
-                CastMemberCard(person = person, onClick = { onOpenPersonCredits(person) })
+            HubPosterRow(
+                items = castList,
+                key = { it.personId },
+                modifier = Modifier.onUpKey(onUp).then(castRow.row(castList.firstOrNull()?.personId?.toString())),
+                sidePadding = sidePadding
+            ) { person ->
+                CastMemberCard(
+                    person = person,
+                    onClick = { onOpenPersonCredits(person) },
+                    modifier = castRow.card(person.personId.toString())
+                )
             }
         }
     }
@@ -91,7 +102,8 @@ internal fun DetailCastNamesLine(castList: List<CastMember>, modifier: Modifier 
 @Composable
 internal fun CastMemberCard(
     person: CastMember,
-    onClick: () -> Unit
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
 ) {
     val palette = hubThemePalette(LocalHubThemeMode.current)
     var focused by remember { mutableStateOf(false) }
@@ -105,7 +117,7 @@ internal fun CastMemberCard(
     )
 
     Column(
-        modifier = Modifier
+        modifier = modifier
             .width(CAST_CARD_WIDTH)
             .onFocusChanged { focused = it.isFocused }
             // No indication: the default one would paint a rectangle over the whole column.

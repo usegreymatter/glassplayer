@@ -24,8 +24,11 @@ class VersionsSafeAreaTest {
             .first { it.isDirectory }
         val detail = File(root, "hub/ui/HubDetailScreen.kt").readText()
         assertTrue(detail.contains("contentPadding = versionsSafeContentPadding("))
-        assertTrue(detail.contains("VersionsSafeScroll(detailListState)"))
-        assertTrue(detail.contains("Modifier.fillMaxWidth().versionsSafePanel()"))
+        assertTrue(Regex("""DetailScrollHost\(\s*state = detailListState,""").containsMatchIn(detail))
+        assertTrue(File(root, "hub/ui/DetailScrollHost.kt").readText().contains("FocusPivotScroll(state)"))
+        // Version rows are items of the page list, never a second scrolling list inside it.
+        assertTrue(detail.contains("versionsPanelItems(versionsPanel)"))
+        assertTrue(!detail.contains("VersionsPanelList("))
         assertTrue(File(root, "PlayerSheetFrame.kt").readText().contains("tvSafeHorizontal(52.dp)"))
     }
 }

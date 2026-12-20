@@ -5,7 +5,6 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -54,12 +53,11 @@ import com.glassplayer.tv.R
 import com.glassplayer.tv.hub.versions.AvailabilityResolver
 import com.glassplayer.tv.hub.versions.LabelLang
 import com.glassplayer.tv.hub.versions.VersionMapper
+import com.glassplayer.tv.hub.versions.LocalVersionsSidePadding
 import com.glassplayer.tv.hub.versions.VersionsBack
 import com.glassplayer.tv.hub.versions.versionsBack
-import com.glassplayer.tv.hub.versions.VersionsPanelList
-import com.glassplayer.tv.hub.versions.VersionsSafeScroll
+import com.glassplayer.tv.hub.versions.versionsPanelItems
 import com.glassplayer.tv.hub.versions.versionsSafeContentPadding
-import com.glassplayer.tv.hub.versions.versionsSafePanel
 import com.glassplayer.tv.hub.versions.wholeBoundsIntoView
 import com.glassplayer.tv.hub.versions.VersionsStyle
 import com.glassplayer.tv.hub.versions.VersionsText
@@ -162,10 +160,12 @@ fun HubDetailScreen(
     val rankedByVersionId = remember(state.rankedStreams) {
         HashMap<String, RankedStream>().also { m -> state.rankedStreams.forEach { m.putIfAbsent(rankedSourceId(it), it) } }
     }
-    val versionsListState = rememberLazyListState()
+    // Version rows are items of the page list itself (a nested list made two scrollers answer one focus move).
+    val hasTopRow = isCompact || meta.providers.isNotEmpty()
+    val sourcesHeaderIndex = if (hasTopRow) 2 else 1
     val versionsPanel = rememberVersionsPanel(
-        items = versionItems, env = versionsEnv, style = versionsStyle, listState = versionsListState,
-        resetKey = meta.tmdbId, focusId = returnVersion,
+        items = versionItems, env = versionsEnv, style = versionsStyle, listState = detailListState,
+        resetKey = meta.tmdbId, focusId = returnVersion, hostStartIndex = sourcesHeaderIndex + 1,
         onPlay = { v ->
             rankedByVersionId[v.id]?.let {
                 returnFocus.save("versions:${meta.tmdbId}", v.id)
@@ -191,11 +191,10 @@ fun HubDetailScreen(
         isCompact
     ) {
         if (pendingSourceFocus && showSources) {
-            val sourcesHeaderIndex = if (isCompact || meta.providers.isNotEmpty()) 2 else 1
             runCatching { detailListState.scrollToItem(index = sourcesHeaderIndex) }
             if (state.rankedStreams.isNotEmpty()) {
                 yield()
-                // The panel waits until its entry row is attached (nested list composes a frame later).
+                // The panel waits until its entry row is attached (rows compose a frame later).
                 versionsPanel.focusEntry()
                 pendingSourceFocus = false
             } else if (!state.isLoadingDetails && !state.isLoadingStreams && state.details != null && (!meta.isTv || state.seasonEpisodes.isNotEmpty())) {
@@ -269,7 +268,7 @@ fun HubDetailScreen(
     val sidePad = tvSafeHorizontal(if (isCompact) 16.dp else HubSafeArea.Horizontal)
     val sideInset = Modifier.padding(start = sidePad, end = sidePad)
 
-    CompositionLocalProvider(LocalHubFlatPills provides true) { Box(
+    CompositionLocalProvider(LocalHubFlatPills provides true, LocalVersionsSidePadding provides sidePad) { Box(
         modifier = Modifier
             .fillMaxSize()
             .background(canvasColor)
@@ -317,14 +316,18 @@ fun HubDetailScreen(
             )
         }
 
-        VersionsSafeScroll(detailListState) { LazyColumn(
+        DetailScrollHost(
             state = detailListState,
-            modifier = Modifier.fillMaxSize(),
             contentPadding = versionsSafeContentPadding(vertical = if (isCompact) 18.dp else 28.dp),
-            verticalArrangement = Arrangement.spacedBy(22.dp)
+            rowOwner = "${meta.mediaType}_${meta.tmdbId}"
         ) {
+            val sectionGap = Modifier.padding(top = 14.dp)
+            val versionsShown = (showSources || !hasConfiguredAddons) && versionItems.isNotEmpty()
+            // UP from the first row under the versions goes to the last version row.
+            val upToVersions: (() -> Boolean)? = if (versionsShown) ({ versionsPanel.focusLast() }) else null
+
             // Compact phone circular frosted glass Back button (hidden on TV) + minimal provider label
-            if (isCompact || meta.providers.isNotEmpty()) {
+            if (hasTopRow) {
                 item(key = "detail_top") {
                     Row(
                         modifier = sideInset.fillMaxWidth(),
@@ -596,7 +599,7 @@ fun HubDetailScreen(
                     }
                 }
 
-                Box(sideInset) {
+                Box((if (hasTopRow) sectionGap else Modifier).then(sideInset)) {
                     if (isCompact) {
                         Column(
                             modifier = Modifier.fillMaxWidth(),
@@ -624,6 +627,7 @@ fun HubDetailScreen(
             item(key = "stream_picker_header") {
                 HubSectionHeader(
                     title = VersionsText.title(versionsEnv.lang),
+                    modifier = sectionGap,
                     // Counts come from the same availability resolver as every row (never "Instant" next to "Needs Download").
                     count = VersionsText.headerSummary(versionItems, versionsEnv.lang).takeIf { it.isNotBlank() },
                     sidePadding = sidePad,
@@ -640,7 +644,7 @@ fun HubDetailScreen(
             }
             if (state.rankedStreams.isEmpty() && !state.isLoadingStreams) {
                 item(key = "no_streams") {
-                    Box(sideInset) {
+                    Box(sectionGap.then(sideInset)) {
                         DetailNoStreams(hasConfiguredAddons, onRetryStreams, onOpenSettings) {
                             onEnsureLanServer()
                             showOrderQrModal = true
@@ -648,11 +652,7 @@ fun HubDetailScreen(
                     }
                 }
             } else if (versionItems.isNotEmpty()) {
-                item(key = "versions_panel") {
-                    Box(sideInset) {
-                        VersionsPanelList(versionsPanel, versionsListState, Modifier.fillMaxWidth().versionsSafePanel())
-                    }
-                }
+                versionsPanelItems(versionsPanel)
             }
             }
 
@@ -660,7 +660,8 @@ fun HubDetailScreen(
             val seasons = state.details?.seasons?.filter { it.seasonNumber > 0 }.orEmpty()
             if (meta.isTv && seasons.isNotEmpty()) {
                 item(key = "tv_seasons") {
-                    DetailSeasonsSection(
+                    Box(sectionGap) { DetailSeasonsSection(
+                        onUp = upToVersions,
                         seasons = seasons,
                         selectedSeason = state.selectedSeason,
                         seasonEpisodes = state.seasonEpisodes,
@@ -672,9 +673,12 @@ fun HubDetailScreen(
                             onSmartPlay(meta, ep.seasonNumber, ep.episodeNumber, ep.title)
                         },
                         sidePadding = sidePad
-                    )
+                    ) }
                 }
             }
+            // UP out of the first row under the versions goes to the last version row: rows run in screen order
+            // (seasons, cast, collection, similar) and only the first one present takes [upToVersions].
+            val hasSeasonsRow = meta.isTv && seasons.isNotEmpty()
 
             // Cast & Director Row (above Similar Titles)
             val castList = state.details?.cast.orEmpty()
@@ -682,29 +686,39 @@ fun HubDetailScreen(
             // While the full TMDB payload is still loading, hold each section's slot with a calm
             // skeleton (same item key) so the page does not pop in all at once.
             val detailsPending = state.isLoadingDetails && state.details == null
+            val hasCastRow = castList.isNotEmpty() && castHasAnyPhoto(castList)
             if (detailsPending) {
-                item(key = "cast_row") { DetailSectionSkeleton(title = stringResource(R.string.detail_cast), round = true, sidePadding = sidePad) }
+                item(key = "cast_row") {
+                    Box(sectionGap) { DetailSectionSkeleton(title = stringResource(R.string.detail_cast), round = true, sidePadding = sidePad) }
+                }
             }
             if (castList.isNotEmpty() || directorName != null) {
                 item(key = "cast_row") {
-                    DetailCastSection(
-                        castList = castList,
-                        directorName = directorName,
-                        onOpenPersonCredits = onOpenPersonCredits,
-                        sidePadding = sidePad
-                    )
+                    Box(sectionGap) {
+                        DetailCastSection(
+                            castList = castList,
+                            directorName = directorName,
+                            onOpenPersonCredits = onOpenPersonCredits,
+                            sidePadding = sidePad,
+                            onUp = upToVersions.takeIf { !hasSeasonsRow }
+                        )
+                    }
                 }
             }
 
             // Franchise / Collection Row (chronological, below Cast so its late arrival never moves the cast)
+            val hasCollectionRow = collectionInfo != null && collectionInfo.parts.size > 1
             if (collectionInfo != null && collectionInfo.parts.size > 1) {
                 item(key = "collection_row") {
-                    DetailCollectionSection(
-                        collectionInfo = collectionInfo,
-                        currentTmdbId = meta.tmdbId,
-                        onOpenPart = onOpenSimilar,
-                        sidePadding = sidePad
-                    )
+                    Box(sectionGap) {
+                        DetailCollectionSection(
+                            collectionInfo = collectionInfo,
+                            currentTmdbId = meta.tmdbId,
+                            onOpenPart = onOpenSimilar,
+                            sidePadding = sidePad,
+                            onUp = upToVersions.takeIf { !hasSeasonsRow && !hasCastRow }
+                        )
+                    }
                 }
             }
 
@@ -713,18 +727,23 @@ fun HubDetailScreen(
                 .distinctBy { it.tmdbId }
                 .take(16)
             if (detailsPending) {
-                item(key = "similar_row") { DetailSectionSkeleton(title = stringResource(R.string.detail_more_like_this), round = false, sidePadding = sidePad) }
+                item(key = "similar_row") {
+                    Box(sectionGap) { DetailSectionSkeleton(title = stringResource(R.string.detail_more_like_this), round = false, sidePadding = sidePad) }
+                }
             }
             if (similarList.isNotEmpty()) {
                 item(key = "similar_row") {
-                    DetailSimilarSection(
-                        similarList = similarList,
-                        onOpenSimilar = onOpenSimilar,
-                        sidePadding = sidePad
-                    )
+                    Box(sectionGap) {
+                        DetailSimilarSection(
+                            similarList = similarList,
+                            onOpenSimilar = onOpenSimilar,
+                            sidePadding = sidePad,
+                            onUp = upToVersions.takeIf { !hasSeasonsRow && !hasCastRow && !hasCollectionRow }
+                        )
+                    }
                 }
             }
-        } }
+        }
 
         // Compact Dark-Glass More Actions Modal
         if (showMoreModal) {

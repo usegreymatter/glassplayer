@@ -6,6 +6,7 @@ import androidx.compose.foundation.clickable
 import com.glassplayer.tv.hub.ui.reach
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
@@ -19,6 +20,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -80,10 +82,15 @@ class VersionsStyle(
     }
 }
 
+/** Side inset the host wants around the rows (the page's section rows pad themselves; these rows do not). */
+val LocalVersionsSidePadding = compositionLocalOf { 0.dp }
+
 /** Emits the shared rows (chip strip first, scrolling with them) into any host LazyColumn. */
 fun LazyListScope.versionsPanelItems(panel: VersionsPanel) {
     items(panel.rows, key = { VersionsPanel.LIST_KEY_PREFIX + it.key }, contentType = { it::class }) { row ->
-        VersionsRowView(row, panel)
+        Box(Modifier.fillMaxWidth().padding(horizontal = LocalVersionsSidePadding.current)) {
+            VersionsRowView(row, panel)
+        }
     }
 }
 

@@ -113,6 +113,14 @@ object VersionsNav {
         return ((index + 1) until rows.size).firstOrNull { rows[it] is VersionsRow.Header }
     }
 
+    /** UP (-1) / DOWN (+1): the neighbouring focusable row; null past either end, where focus leaves the list. */
+    fun stepTarget(rows: List<VersionsRow>, index: Int, direction: Int): Int? {
+        if (direction == 0) return null
+        var target = index + direction
+        while (target in rows.indices && rows[target] is VersionsRow.NoMatch) target += direction
+        return target.takeIf { it in rows.indices }
+    }
+
     /** Channel/Page keys and FF/REW page by one screen; always lands on a focusable row inside the list. */
     fun pageTarget(rows: List<VersionsRow>, index: Int, direction: Int, pageSize: Int): Int {
         if (rows.isEmpty()) return 0

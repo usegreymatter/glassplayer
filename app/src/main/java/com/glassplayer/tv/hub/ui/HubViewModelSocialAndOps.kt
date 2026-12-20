@@ -525,6 +525,12 @@ internal fun HubViewModel.loadTorrentDetailsImpl(torrent: RdTorrent) {
 }
 
 internal fun HubViewModel.dismissTorrentDetailsImpl() {
+    if (resolveJob?.isActive == true || _cloudState.value.resolvingTorrentId != null) { // Back abandons the resolve.
+        startSession.cancel()
+        resolveJob?.cancel()
+        resolveJob = null
+        _cloudState.update { it.copy(resolvingTorrentId = null) }
+    }
     _cloudState.update {
         it.copy(activeDetailsTorrent = null, activeTorrentDetails = null, isLoadingDetails = false)
     }
@@ -607,6 +613,7 @@ private suspend fun HubViewModel.buildCloudPlaybackSession(
 }
 
 internal fun HubViewModel.playTorrentFileImpl(torrent: RdTorrent, file: RdTorrentFile, details: RdTorrentDetails) {
+    val startToken = startSession.begin()
     resolveJob?.cancel()
     resolveJob = scope.launch {
         _cloudState.update { it.copy(resolvingTorrentId = torrent.id) }
@@ -624,13 +631,8 @@ internal fun HubViewModel.playTorrentFileImpl(torrent: RdTorrent, file: RdTorren
                 primaryFilename = displayName,
                 fallbackFilename = torrent.filename
             )
-            _cloudState.update {
-                it.copy(
-                    resolvingTorrentId = null,
-                    activeDetailsTorrent = null,
-                    activeTorrentDetails = null
-                )
-            }
+            _cloudState.update { it.copy(resolvingTorrentId = null, activeDetailsTorrent = null, activeTorrentDetails = null) }
+            if (!startSession.isLive(startToken)) return@launch
             navigateTo(HubRoute.Player(session))
         } catch (ce: CancellationException) {
             _cloudState.update { state ->
@@ -651,6 +653,7 @@ internal fun HubViewModel.playRdTorrentImpl(torrent: RdTorrent) {
         loadTorrentDetails(torrent)
         return
     }
+    val startToken = startSession.begin()
     resolveJob?.cancel()
     resolveJob = scope.launch {
         _cloudState.update { it.copy(resolvingTorrentId = torrent.id, errorMessage = null) }
@@ -683,6 +686,7 @@ internal fun HubViewModel.playRdTorrentImpl(torrent: RdTorrent) {
                 fallbackFilename = torrent.filename
             )
             _cloudState.update { it.copy(resolvingTorrentId = null) }
+            if (!startSession.isLive(startToken)) return@launch
             navigateTo(HubRoute.Player(session))
         } catch (ce: CancellationException) {
             _cloudState.update { state ->

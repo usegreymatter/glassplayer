@@ -358,7 +358,7 @@ fun HubHomeScreen(
                 .fillMaxSize()
                 .padding(start = if (isLeftRail) 68.dp else 0.dp)
         ) {
-            LazyColumn(
+            FocusPivotScroll(listState) { LazyColumn(
                 state = listState,
                 modifier = Modifier.fillMaxSize(),
                 contentPadding = PaddingValues(top = if (isLeftRail) 18.dp else 89.dp, bottom = 36.dp)
@@ -763,7 +763,7 @@ fun HubHomeScreen(
                     }
                 }
             }
-            }
+            } }
 
             // Pinned & Isolated Hero Spotlight (melts away on scroll; zero top-edge slicing or rail recomposition)
             if (!kidsHidesHero(kidsViewer, homeRowsFiltered.isNotEmpty())) PinnedHeroOverlay(

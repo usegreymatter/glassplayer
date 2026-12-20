@@ -251,7 +251,7 @@ class Media3Engine(
             hwdecMode = "mediacodec"
         )
     )
-    override val state: StateFlow<PlayerUiState> = _state.asStateFlow()
+    override val state: StateFlow<PlayerUiState> = _state.asStateFlow().also { frameRateMatcher.followPlaybackStop(scope, it) }
 
     private val trackSelector = DefaultTrackSelector(context).apply {
         val initialSubLang = startHandoff.subLang

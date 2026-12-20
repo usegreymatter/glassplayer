@@ -295,6 +295,7 @@ internal fun HubViewModel.orderUncachedStreamImpl(stream: RankedStream) {
 internal fun HubViewModel.cancelSmartPlayImpl() {
     resolveJob?.cancel()
     resolveJob = null
+    startSession.cancel()
     _detailState.update {
         it.copy(isResolvingStream = false, resolvingStatus = null)
     }
@@ -340,6 +341,7 @@ internal fun HubViewModel.smartPlay(
         return
     }
 
+    startSession.begin()
     resolveJob?.cancel()
     resolveJob = scope.launch {
         val hdrLabel = com.glassplayer.tv.ResolvedFormatLabel.planned(appContext, HdrMode.fromKey(creds.hdrMode)).loadingQuality
@@ -548,6 +550,7 @@ fun HubViewModel.playManualStream(
         navigateTo(HubRoute.Settings)
         return
     }
+    startSession.begin()
     resolveJob?.cancel()
     resolveJob = scope.launch {
         _detailState.update {
@@ -1436,6 +1439,7 @@ fun HubViewModel.playNextEpisode(currentSession: HubPlaybackSession, exitOnFailu
         }
         // One budget from the button press: waiting on the prefetch counts against it
         val deadline = ResolveDeadline()
+        startSession.begin()
         resolveJob?.cancel()
         resolveJob = scope.launch {
             try {
@@ -1573,6 +1577,7 @@ internal suspend fun HubViewModel.resolveAndLaunch(
     deadline: ResolveDeadline? = null, // already running when the request had earlier steps
     startFromBeginning: Boolean = false
 ) {
+    val startToken = startSession.current()
     playFocusDwellJob?.cancel()
     playFocusDwellJob = null
 
@@ -1787,6 +1792,10 @@ internal suspend fun HubViewModel.resolveAndLaunch(
     fetchExternalSkipSegmentsAsync(meta.imdbId, season, episode)
 
     _detailState.update { it.copy(isResolvingStream = false, resolvingStatus = null) }
+    if (!startSession.isLive(startToken)) { // the viewer backed out while this was resolving
+        GPStartup.finish("aborted", "why" to "cancelled")
+        return
+    }
     GPStartup.mark("nav_player", "resumeMs" to resumeMs)
     navigateTo(HubRoute.Player(session))
 
