@@ -1,6 +1,5 @@
 package com.glassplayer.tv.hub.ui
 
-import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -19,7 +18,6 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
@@ -120,14 +118,7 @@ internal fun BrowseScreen(
                 initialFirstVisibleItemIndex = if (rowIndex == restore.row) restore.item else 0
             )
             Column {
-                Text(
-                    text = stringResource(row.kind.titleRes),
-                    color = palette.textPrimary,
-                    fontSize = 16.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    letterSpacing = 0.sp,
-                    modifier = Modifier.padding(horizontal = HubSafeArea.Horizontal)
-                )
+                HubSectionHeader(title = stringResource(row.kind.titleRes), bottomPadding = HubSpace.S4)
                 LazyRow(
                     state = rowState,
                     contentPadding = PaddingValues(horizontal = HubSafeArea.Horizontal, vertical = 8.dp),
@@ -145,7 +136,7 @@ internal fun BrowseScreen(
                                 onFocused = focused
                             )
                             BrowseRowKind.GENRES ->
-                                BrowseTileCard(label, art[tile.id], 190.dp, 107.dp, { onTile(tile) }, focused, modifier)
+                                BrowseTileCard(label, art[tile.id], HubCard.WideW, HubCard.WideH, { onTile(tile) }, focused, modifier)
                             else ->
                                 BrowseTileCard(label, null, 150.dp, 64.dp, { onTile(tile) }, focused, modifier)
                         }
@@ -157,8 +148,8 @@ internal fun BrowseScreen(
 }
 
 /**
- * The white focus ring sits outside the button, so it reads the same around the filled primary and around the
- * outlined action, whose own edge is a muted one-pixel hairline.
+ * The filled primary is a tile: scale plus a focus ring drawn outside its fill (its fill alone can't show focus where
+ * accent and focus colours match). The secondary keeps a muted hairline at rest and fills on focus, with no ring.
  */
 @Composable
 private fun QuickButton(
@@ -177,23 +168,30 @@ private fun QuickButton(
                 focused = it.isFocused
                 if (it.isFocused) onFocused(action.name)
             }
+            .then(if (action.filled) Modifier.hubFocus(focused, shape) else Modifier)
             .clip(shape)
             .clickable(onClick = onClick)
-            .border(HubFocus.OutlineWidth, if (focused) palette.focusFill else Color.Transparent, shape)
-            .padding(4.dp)
+            .padding(HubSpace.S4)
     ) {
         Box(
             modifier = Modifier
                 .clip(shape)
                 .then(
-                    if (action.filled) Modifier.background(palette.accent)
-                    else Modifier.border(HubStroke.Hairline, palette.textMuted, shape)
+                    when {
+                        action.filled -> Modifier.background(palette.accent)
+                        focused -> Modifier.background(palette.focusFill)
+                        else -> Modifier.border(HubStroke.Hairline, palette.textMuted, shape)
+                    }
                 )
                 .padding(horizontal = 20.dp, vertical = 10.dp)
         ) {
             Text(
                 text = label,
-                color = if (action.filled) palette.canvas else palette.textPrimary,
+                color = when {
+                    action.filled -> palette.canvas
+                    focused -> palette.focusText
+                    else -> palette.textPrimary
+                },
                 fontSize = HubType.Label,
                 fontWeight = FontWeight.SemiBold,
                 letterSpacing = 0.sp,
@@ -217,24 +215,16 @@ private fun BrowseTileCard(
 ) {
     val palette = hubThemePalette(LocalHubThemeMode.current)
     var focused by remember { mutableStateOf(false) }
-    val scale by animateFloatAsState(
-        targetValue = if (focused) HubFocus.Scale else 1f,
-        animationSpec = HubMotion.spec(),
-        label = "browse_tile_focus_scale"
-    )
     val shape = HubShape.Card
     val request = rememberOptimizedImageRequest(LocalContext.current, artUrl, width, height)
     Box(
         modifier = modifier
             .size(width, height)
-            .graphicsLayer {
-                scaleX = scale
-                scaleY = scale
-            }
             .onFocusChanged {
                 focused = it.isFocused
                 if (it.isFocused) onFocused()
             }
+            .hubFocus(focused, shape)
             .clip(shape)
             .background(palette.surface)
             .clickable(onClick = onClick),
@@ -262,10 +252,7 @@ private fun BrowseTileCard(
             overflow = TextOverflow.Ellipsis,
             modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
         )
-        // Drawn last so the artwork never covers the ring.
-        Box(
-            Modifier.fillMaxSize()
-                .border(if (focused) HubFocus.OutlineWidth else HubStroke.Hairline, if (focused) palette.focusFill else palette.borderSubtle, shape)
-        )
+        // Resting hairline, drawn last so the artwork never covers it.
+        if (!focused) Box(Modifier.fillMaxSize().border(HubStroke.Hairline, palette.borderSubtle, shape))
     }
 }

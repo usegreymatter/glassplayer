@@ -766,7 +766,7 @@ private fun SetupQrPane(
             else -> settingsCardFill(palette)
         }
         val bannerBorderModifier = when {
-            bannerFocused -> Modifier.border(HubFocus.OutlineWidth, palette.focusFill, bannerShape)
+            bannerFocused -> Modifier
             isReady -> Modifier.border(HubStroke.Hairline, successColor.copy(alpha = 0.45f), bannerShape)
             else -> Modifier.border(HubStroke.Hairline, settingsCardBorder(palette), bannerShape)
         }
@@ -1757,11 +1757,6 @@ private fun SettingsCompactGlassBackButton(
         else -> Color(0xB312151E)
     }
     val contentColor = if (focused) palette.focusText else palette.textPrimary
-    val specularBorder = if (palette.isLight) {
-        Brush.verticalGradient(listOf(Color.Black.copy(alpha = 0.14f), Color.Black.copy(alpha = 0.06f)))
-    } else {
-        Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.30f), Color.White.copy(alpha = 0.10f)))
-    }
 
     Box(
         modifier = modifier
@@ -1774,13 +1769,7 @@ private fun SettingsCompactGlassBackButton(
             )
             .clip(CircleShape)
             .background(fill)
-            .then(
-                if (focused) {
-                    Modifier.border(HubFocus.OutlineWidth, palette.focusFill, CircleShape)
-                } else {
-                    Modifier.border(HubStroke.Hairline, specularBorder, CircleShape)
-                }
-            )
+            .then(if (!focused) Modifier.border(HubStroke.Hairline, palette.borderSubtle, CircleShape) else Modifier)
             .onFocusChanged { focused = it.isFocused }
             .clickable(onClick = onClick),
         contentAlignment = Alignment.Center

@@ -3,7 +3,6 @@ package com.glassplayer.tv.hub.ui
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandHorizontally
 import androidx.compose.animation.shrinkHorizontally
@@ -488,31 +487,17 @@ private fun PosterGridGlassBackButton(
 ) {
     val palette = hubThemePalette(LocalHubThemeMode.current)
     var focused by remember { mutableStateOf(false) }
-    val scale by animateFloatAsState(
-        targetValue = if (focused) HubFocus.Scale else 1.0f,
-        animationSpec = HubMotion.spec(),
-        label = "poster_grid_back_scale"
-    )
     val fill = when {
         focused -> palette.focusFill
         palette.isLight -> Color(0xD9FFFFFF)
         else -> Color(0xB312151E)
     }
     val contentColor = if (focused) palette.focusText else palette.textPrimary
-    val specularBorder = if (palette.isLight) {
-        Brush.verticalGradient(listOf(Color.Black.copy(alpha = 0.14f), Color.Black.copy(alpha = 0.06f)))
-    } else {
-        Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.30f), Color.White.copy(alpha = 0.10f)))
-    }
 
     Row(
         modifier = modifier
             .height(if (isCompact) 44.dp else 48.dp)
             .then(if (isCompact) Modifier.width(44.dp) else Modifier)
-            .graphicsLayer {
-                scaleX = scale
-                scaleY = scale
-            }
             .shadow(
                 elevation = if (focused) 12.dp else 8.dp,
                 shape = HubShape.Pill,
@@ -521,13 +506,7 @@ private fun PosterGridGlassBackButton(
             )
             .clip(HubShape.Pill)
             .background(fill)
-            .then(
-                if (focused) {
-                    Modifier.border(HubFocus.OutlineWidth, palette.focusFill, HubShape.Pill)
-                } else {
-                    Modifier.border(HubStroke.Hairline, specularBorder, HubShape.Pill)
-                }
-            )
+            .then(if (!focused) Modifier.border(HubStroke.Hairline, palette.borderSubtle, HubShape.Pill) else Modifier)
             .onFocusChanged { focused = it.isFocused }
             .clickable(onClick = onClick)
             .padding(horizontal = if (isCompact) 0.dp else 16.dp),
@@ -562,11 +541,6 @@ private fun PosterGridVoiceOrb(
 ) {
     val palette = hubThemePalette(LocalHubThemeMode.current)
     var focused by remember { mutableStateOf(false) }
-    val scale by animateFloatAsState(
-        targetValue = if (focused) HubFocus.Scale else 1.0f,
-        animationSpec = HubMotion.spec(),
-        label = "poster_grid_voice_orb_scale"
-    )
     val orbSize = if (isCompact) 44.dp else 48.dp
     val orbFill = when {
         focused -> palette.focusFill
@@ -574,30 +548,11 @@ private fun PosterGridVoiceOrb(
         else -> Color(0xC4161D2C)
     }
     val contentColor = if (focused) palette.focusText else palette.textPrimary
-    val unfocusedBorder = if (palette.isLight) {
-        Brush.verticalGradient(
-            listOf(
-                palette.accent.copy(alpha = 0.55f),
-                Color.Black.copy(alpha = 0.12f)
-            )
-        )
-    } else {
-        Brush.verticalGradient(
-            listOf(
-                Color.White.copy(alpha = 0.48f),
-                palette.accent.copy(alpha = 0.28f)
-            )
-        )
-    }
 
     Row(
         modifier = modifier
             .height(orbSize)
             .defaultMinSize(minWidth = orbSize)
-            .graphicsLayer {
-                scaleX = scale
-                scaleY = scale
-            }
             .shadow(
                 elevation = if (focused) 16.dp else 10.dp,
                 shape = HubShape.Pill,
@@ -624,13 +579,7 @@ private fun PosterGridVoiceOrb(
                     Modifier
                 }
             )
-            .then(
-                if (focused) {
-                    Modifier.border(HubFocus.OutlineWidth, palette.focusFill, HubShape.Pill)
-                } else {
-                    Modifier.border(HubStroke.Hairline, unfocusedBorder, HubShape.Pill)
-                }
-            )
+            .then(if (!focused) Modifier.border(HubStroke.Hairline, palette.borderSubtle, HubShape.Pill) else Modifier)
             .onFocusChanged { focused = it.isFocused }
             .clickable(onClick = onClick)
             .padding(horizontal = if (focused) 15.dp else 12.dp),

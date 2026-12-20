@@ -2304,7 +2304,7 @@ fun MinimalGlassOverlay(
                         if (availableSources.size > 1) {
                             GlassControlPill(
                                 icon = Icons.Rounded.SwapHoriz,
-                                label = hudStrings.labelOtherVersions,
+                                label = hudStrings.text(R.string.detail_versions_count, availableSources.size),
                                 accent = accent,
                                 focused = !focusOnTimeline && activeSheet == ActiveSheet.NONE && focusedPill == HudPill.SOURCES,
                                 onClick = { openSourcesSheet() }

@@ -354,7 +354,7 @@ private fun DisambiguationCard(
             .clip(HubShape.Card)
             .background(if (focused) HubTokens.GlassFillFocused else HubTokens.GlassFill)
             .border(
-                width = if (focused) 2.5.dp else HubStroke.Hairline,
+                width = if (focused) HubFocus.OutlineWidth else HubStroke.Hairline,
                 color = if (focused) HubTokens.GlassBorderFocused else HubTokens.GlassBorder,
                 shape = HubShape.Card
             )

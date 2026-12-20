@@ -3,7 +3,6 @@ package com.glassplayer.tv.hub.ui
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -745,7 +744,6 @@ private fun QuickMenuActionRow(
     val resolvedAccent = if (accentColor != Color.Unspecified) accentColor else palette.textPrimary
     var focused by remember { mutableStateOf(false) }
     val bg = if (focused) palette.focusFill else palette.pillFill
-    val border = if (focused) palette.focusFill else palette.borderSubtle
     val contentColor = if (focused) palette.focusText else resolvedAccent
 
     Row(
@@ -753,7 +751,7 @@ private fun QuickMenuActionRow(
             .fillMaxWidth()
             .clip(HubShape.Card)
             .background(bg)
-            .border(if (focused) HubFocus.OutlineWidth else HubStroke.Hairline, border, HubShape.Card)
+            .then(if (!focused) Modifier.border(HubStroke.Hairline, palette.borderSubtle, HubShape.Card) else Modifier)
             .onFocusChanged { focused = it.isFocused }
             .clickable(onClick = onClick)
             .padding(horizontal = 16.dp, vertical = 12.dp),
@@ -875,31 +873,17 @@ private fun LibraryGlassBackButton(
 ) {
     val palette = hubThemePalette(LocalHubThemeMode.current)
     var focused by remember { mutableStateOf(false) }
-    val scale by animateFloatAsState(
-        targetValue = if (focused) HubFocus.Scale else 1.0f,
-        animationSpec = HubMotion.spec(),
-        label = "library_back_focus_scale"
-    )
     val fill = when {
         focused -> palette.focusFill
         palette.isLight -> Color(0xD9FFFFFF)
         else -> Color(0xB312151E)
     }
     val contentColor = if (focused) palette.focusText else palette.textPrimary
-    val specularBorder = if (palette.isLight) {
-        Brush.verticalGradient(listOf(Color.Black.copy(alpha = 0.14f), Color.Black.copy(alpha = 0.06f)))
-    } else {
-        Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.30f), Color.White.copy(alpha = 0.10f)))
-    }
 
     Row(
         modifier = modifier
             .height(if (isCompact) 40.dp else 46.dp)
             .then(if (isCompact) Modifier.width(40.dp) else Modifier)
-            .graphicsLayer {
-                scaleX = scale
-                scaleY = scale
-            }
             .shadow(
                 elevation = if (focused) 12.dp else 8.dp,
                 shape = HubShape.Pill,
@@ -908,13 +892,7 @@ private fun LibraryGlassBackButton(
             )
             .clip(HubShape.Pill)
             .background(fill)
-            .then(
-                if (focused) {
-                    Modifier.border(HubFocus.OutlineWidth, palette.focusFill, HubShape.Pill)
-                } else {
-                    Modifier.border(HubStroke.Hairline, specularBorder, HubShape.Pill)
-                }
-            )
+            .then(if (!focused) Modifier.border(HubStroke.Hairline, palette.borderSubtle, HubShape.Pill) else Modifier)
             .onFocusChanged { focused = it.isFocused }
             .clickable(onClick = onClick)
             .padding(horizontal = if (isCompact) 0.dp else 16.dp),

@@ -284,11 +284,10 @@ internal fun SearchEmptyPane(
             .padding(top = 20.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
-        Text(
-            text = stringResource(R.string.home_search_recent),
-            color = palette.textMuted,
-            fontSize = 14.sp,
-            modifier = Modifier.padding(horizontal = sidePad.dp)
+        HubSectionHeader(
+            title = stringResource(R.string.home_search_recent),
+            sidePadding = sidePad.dp,
+            bottomPadding = 0.dp
         )
         LazyRow(
             horizontalArrangement = Arrangement.spacedBy(10.dp),

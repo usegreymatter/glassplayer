@@ -130,13 +130,9 @@ internal fun PlaybackAppPane(
                 modifier = Modifier
                     .focusRequester(firstFocusRequester)
                     .onFocusChanged { headerFocused = it.isFocused }
-                    .then(
-                        if (headerFocused) {
-                            Modifier.border(HubFocus.OutlineWidth, palette.textSecondary, HubShape.Card)
-                        } else {
-                            Modifier
-                        }
-                    )
+                    .clip(HubShape.Card)
+                    // A quiet fill, not the strong focus fill: this stop is only a safe landing spot.
+                    .background(if (headerFocused) palette.pillSelectedFill else Color.Transparent)
                     .focusable()
                     .padding(4.dp),
                 verticalArrangement = Arrangement.spacedBy(4.dp)
@@ -777,12 +773,7 @@ internal fun SettingsRowSection(
             .padding(18.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
-        Text(
-            text = title,
-            color = palette.textPrimary,
-            fontSize = 16.sp,
-            fontWeight = FontWeight.SemiBold
-        )
+        HubSectionHeader(title = title, sidePadding = 0.dp, bottomPadding = 0.dp)
         Text(
             text = subtitle,
             color = palette.textSecondary,

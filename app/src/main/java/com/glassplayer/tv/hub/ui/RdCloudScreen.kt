@@ -138,7 +138,6 @@ fun RdCloudScreen(
                     HubGlassPill(
                         label = stringResource(R.string.home_rd_order_magnet),
                         icon = Icons.Rounded.QrCode2,
-                        accentBorder = palette.textPrimary.copy(alpha = 0.45f),
                         onClick = {
                             restoreModalFocus = orderQrPillFocus
                             onEnsureLanServer()
@@ -481,11 +480,7 @@ private fun SeasonPackFilePickerModal(
                                     .fillMaxWidth()
                                     .clip(HubShape.Card)
                                     .background(if (focused) palette.focusFill else palette.pillFill)
-                                    .border(
-                                        width = if (focused) HubFocus.OutlineWidth else HubStroke.Hairline,
-                                        color = if (focused) palette.focusFill else palette.borderSubtle,
-                                        shape = HubShape.Card
-                                    )
+                                    .then(if (!focused) Modifier.border(HubStroke.Hairline, palette.borderSubtle, HubShape.Card) else Modifier)
                                     .then(if (isFirstPlayable) Modifier.focusRequester(firstFocus) else Modifier)
                                     .onFocusChanged { focused = it.isFocused }
                                     .clickable(enabled = playable) { onSelectFile(file) }

@@ -2,7 +2,6 @@ package com.glassplayer.tv.hub.ui
 
 import androidx.annotation.StringRes
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -34,7 +33,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.onFocusChanged
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.stringResource
@@ -97,20 +95,7 @@ internal fun SidebarCategoryItem(
         selected -> if (palette.isLight) Color(0xFFEBE9E2) else Color(0x28FFFFFF)
         else -> Color.Transparent
     }
-    // Focus outline + scale come from [hubFocus]; only the resting selected/idle border is drawn here.
-    val borderModifier = when {
-        focused -> Modifier
-        selected -> Modifier.border(
-            width = HubStroke.Hairline,
-            brush = if (palette.isLight) {
-                Brush.verticalGradient(listOf(Color.Black.copy(alpha = 0.16f), Color.Black.copy(alpha = 0.06f)))
-            } else {
-                Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.28f), Color.White.copy(alpha = 0.08f)))
-            },
-            shape = itemShape
-        )
-        else -> Modifier.border(HubStroke.Hairline, Color.Transparent, itemShape)
-    }
+    // Focus is the fill; the selected category is marked by its fill, weight and indicator bar. No outline.
     val contentColor = when {
         focused -> palette.focusText
         selected -> palette.textPrimary
@@ -135,10 +120,8 @@ internal fun SidebarCategoryItem(
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .hubFocus(focused, itemShape, HubFocus.WideScale)
             .clip(itemShape)
             .background(bg)
-            .then(borderModifier)
             .onFocusChanged { state ->
                 focused = state.isFocused
                 if (state.isFocused) onFocused()

@@ -12,10 +12,14 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -83,14 +87,21 @@ fun LanKeyExportBanner(viewModel: HubViewModel, modifier: Modifier = Modifier) {
 @Composable
 private fun BannerButton(label: String, modifier: Modifier, onClick: () -> Unit) {
     val shape = HubShape.Pill
+    // The banner is always dark, so focus uses the dark palette whatever the theme.
+    val dark = hubThemePalette(HubThemeMode.PURE_OLED)
+    var focused by remember { mutableStateOf(false) }
     Text(
         text = label,
-        color = Color.White,
+        color = if (focused) dark.focusText else Color.White,
         fontSize = 14.sp,
         fontWeight = FontWeight.Medium,
         modifier = modifier
             .clip(shape)
-            .border(HubStroke.Hairline, Color(0x99FFFFFF), shape)
+            .then(
+                if (focused) Modifier.background(dark.focusFill)
+                else Modifier.border(HubStroke.Hairline, Color(0x99FFFFFF), shape)
+            )
+            .onFocusChanged { focused = it.isFocused }
             .clickable(onClick = onClick)
             .padding(horizontal = 22.dp, vertical = 8.dp)
     )

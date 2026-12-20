@@ -1,7 +1,6 @@
 package com.glassplayer.tv.hub.ui
 
 import androidx.activity.compose.BackHandler
-import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -24,7 +23,6 @@ import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -114,7 +112,7 @@ internal fun SearchFiltersSheet(
                 .padding(horizontal = 20.dp, vertical = 18.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            SheetSectionTitle(stringResource(R.string.home_browse_genres))
+            HubSectionHeader(title = stringResource(R.string.home_browse_genres), sidePadding = HubSpace.S4, bottomPadding = 0.dp)
             LazyRow(
                 state = genres,
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -132,7 +130,7 @@ internal fun SearchFiltersSheet(
                 }
             }
 
-            SheetSectionTitle(stringResource(R.string.home_browse_services))
+            HubSectionHeader(title = stringResource(R.string.home_browse_services), sidePadding = HubSpace.S4, bottomPadding = 0.dp)
             LazyRow(
                 state = services,
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -148,7 +146,7 @@ internal fun SearchFiltersSheet(
                 }
             }
 
-            SheetSectionTitle(stringResource(R.string.home_browse_vibes))
+            HubSectionHeader(title = stringResource(R.string.home_browse_vibes), sidePadding = HubSpace.S4, bottomPadding = 0.dp)
             LazyRow(
                 state = vibeRow,
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -168,17 +166,6 @@ internal fun SearchFiltersSheet(
             }
         }
     }
-}
-
-@Composable
-private fun SheetSectionTitle(text: String) {
-    Text(
-        text = text,
-        color = hubThemePalette(LocalHubThemeMode.current).textMuted,
-        fontSize = 13.sp,
-        fontWeight = FontWeight.SemiBold,
-        maxLines = 1
-    )
 }
 
 private fun StreamingProvider.brandAccentColor(isLight: Boolean): Color = when (this) {
@@ -202,25 +189,11 @@ private fun SearchServiceChip(
     val palette = hubThemePalette(LocalHubThemeMode.current)
     val brandAccent = provider.brandAccentColor(palette.isLight)
     var focused by remember { mutableStateOf(false) }
-    val scale by animateFloatAsState(
-        targetValue = if (focused) HubFocus.Scale else 1.0f,
-        animationSpec = HubMotion.spec(),
-        label = "service_chip_focus_scale"
-    )
 
     val bg = when {
         focused -> palette.focusFill
         selected -> brandAccent.copy(alpha = if (palette.isLight) 0.16f else 0.24f)
         else -> palette.pillFill
-    }
-    val borderColor = when {
-        focused -> palette.focusFill
-        selected -> brandAccent.copy(alpha = 0.88f)
-        else -> brandAccent.copy(alpha = if (palette.isLight) 0.42f else 0.48f)
-    }
-    val borderWidth = when {
-        focused -> HubFocus.OutlineWidth
-        else -> HubStroke.Hairline
     }
     val textColor = if (focused) palette.focusText else palette.textPrimary
     val dotColor = if (focused && provider == StreamingProvider.APPLE_TV) {
@@ -231,13 +204,9 @@ private fun SearchServiceChip(
 
     Row(
         modifier = modifier
-            .graphicsLayer {
-                scaleX = scale
-                scaleY = scale
-            }
             .clip(HubShape.Pill)
             .background(bg)
-            .border(borderWidth, borderColor, HubShape.Pill)
+            .then(if (!focused) Modifier.border(HubStroke.Hairline, palette.borderSubtle, HubShape.Pill) else Modifier)
             .onFocusChanged { focused = it.isFocused }
             .clickable(onClick = onClick)
             .padding(horizontal = 14.dp, vertical = 7.dp),

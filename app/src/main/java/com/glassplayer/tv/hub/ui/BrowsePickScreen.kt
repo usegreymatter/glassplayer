@@ -181,8 +181,10 @@ private fun PickResults(
                         HubPosterCard(
                             title = item.title,
                             posterUrl = item.posterUrl("w500"),
+                            // The cell stays six-across for the reason text; the poster is the shared row size.
                             width = cardWidth,
-                            height = cardWidth * SearchDimens.POSTER_ASPECT,
+                            posterWidth = HubCard.PosterW,
+                            height = HubCard.PosterH,
                             modifier = (if (index == anchor) Modifier.focusRequester(cardFocus) else Modifier)
                                 .reach("pick_$index"),
                             onFocused = { onFocused(item.returnKey) },

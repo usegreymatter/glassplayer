@@ -129,11 +129,7 @@ fun HubHomeScreen(
     val isLeftRail = homeLayout == HubHomeLayout.LEFT_RAIL
     val layoutMetrics = rememberHubLayoutMetrics()
     val isSpatialStage = homeLayout == HubHomeLayout.SPATIAL_STAGE && !layoutMetrics.isCompactPhone
-    val horizontalInset = when {
-        layoutMetrics.isCompactPhone -> layoutMetrics.horizontalPadding
-        isLeftRail -> 32.dp
-        else -> 48.dp
-    }
+    val horizontalInset = homeRailInset(layoutMetrics)
     val context = LocalContext.current
     val playerPrefs = remember(context) { PlayerPrefs(context) }
     var hasUsedLongPress by remember(playerPrefs) { mutableStateOf(playerPrefs.hasUsedLongPress) }
@@ -523,45 +519,31 @@ fun HubHomeScreen(
             // 4b. Quality Radar · Now Available! Rail
             if (readyRadarItems.isNotEmpty()) {
                 item(key = "quality_radar_ready") {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = horizontalInset, vertical = 8.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween
-                    ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(10.dp)
-                        ) {
+                    HubSectionHeader(
+                        title = stringResource(R.string.home_radar_ready_title),
+                        count = stringResource(R.string.home_radar_ready_badge, readyRadarItems.size),
+                        countAccent = successColor,
+                        modifier = Modifier.padding(top = HubSpace.S8),
+                        sidePadding = horizontalInset,
+                        leading = {
                             Icon(
                                 imageVector = Icons.Rounded.Radar,
                                 contentDescription = null,
                                 tint = successColor,
                                 modifier = Modifier.size(20.dp)
                             )
-                            Text(
-                                text = stringResource(R.string.home_radar_ready_title),
-                                color = palette.textPrimary,
-                                fontSize = 18.sp,
-                                fontWeight = FontWeight.SemiBold
-                            )
-                            HubBadge(
-                                text = stringResource(R.string.home_radar_ready_badge, readyRadarItems.size),
-                                tint = successColor.copy(alpha = 0.16f),
-                                borderTint = successColor.copy(alpha = 0.45f),
-                                textColor = successColor
-                            )
+                        },
+                        action = {
+                            focusedRadarItem?.let { activeRadar ->
+                                HubGlassPill(
+                                    label = stringResource(R.string.home_radar_clear),
+                                    icon = Icons.Rounded.Close,
+                                    accentBorder = dangerColor.copy(alpha = 0.45f),
+                                    onClick = { onRemoveRadarItem(activeRadar.tmdbId, activeRadar.mediaType) }
+                                )
+                            }
                         }
-                        focusedRadarItem?.let { activeRadar ->
-                            HubGlassPill(
-                                label = stringResource(R.string.home_radar_clear),
-                                icon = Icons.Rounded.Close,
-                                accentBorder = dangerColor.copy(alpha = 0.45f),
-                                onClick = { onRemoveRadarItem(activeRadar.tmdbId, activeRadar.mediaType) }
-                            )
-                        }
-                    }
+                    )
                     LazyRow(
                         contentPadding = PaddingValues(horizontal = horizontalInset, vertical = 10.dp),
                         horizontalArrangement = Arrangement.spacedBy(18.dp)
@@ -1147,7 +1129,6 @@ private fun SurprisePickModal(
                         label = stringResource(R.string.player_play_now),
                         icon = Icons.Rounded.PlayArrow,
                         selected = true,
-                        accentBorder = palette.focusFill.copy(alpha = 0.85f),
                         onClick = onPlayNow,
                         modifier = Modifier.focusRequester(playNowFocus)
                     )
@@ -1400,13 +1381,8 @@ private fun SetupOnboardingCard(
     val palette = hubThemePalette(LocalHubThemeMode.current)
     val successColor = if (palette.isLight) Color(0xFF15803D) else HubTokens.AccentSuccess
     val warnColor = if (palette.isLight) Color(0xFFB45309) else HubTokens.AccentWarn
-    val isLeftRail = LocalHubHomeLayout.current == HubHomeLayout.LEFT_RAIL
     val layoutMetrics = rememberHubLayoutMetrics()
-    val horizontalInset = when {
-        layoutMetrics.isCompactPhone -> layoutMetrics.horizontalPadding
-        isLeftRail -> 32.dp
-        else -> 48.dp
-    }
+    val horizontalInset = homeRailInset(layoutMetrics)
     val completedCount = if (hasRd) 1 else 0 // Real-Debrid is the only required step
     val badgeAccent = if (completedCount >= 1) successColor else warnColor
     Column(
@@ -1549,15 +1525,13 @@ private fun SetupStepRow(
     }
 }
 
+/** Start/end padding of every Home rail, header and banner. */
+private fun homeRailInset(metrics: HubLayoutMetrics): Dp =
+    if (metrics.isCompactPhone) metrics.horizontalPadding else HubSafeArea.Horizontal
+
 @Composable
 private fun RailSectionHeader(title: String, trailing: String? = null) {
-    val isLeftRail = LocalHubHomeLayout.current == HubHomeLayout.LEFT_RAIL
-    val layoutMetrics = rememberHubLayoutMetrics()
-    val horizontalInset = when {
-        layoutMetrics.isCompactPhone -> layoutMetrics.horizontalPadding
-        isLeftRail -> 32.dp
-        else -> 48.dp
-    }
+    val horizontalInset = homeRailInset(rememberHubLayoutMetrics())
     HubSectionHeader(
         title = title,
         modifier = Modifier.padding(top = HubSpace.S8),
@@ -1592,13 +1566,8 @@ private fun MediaPosterRail(
 
     val context = LocalContext.current
     val palette = hubThemePalette(LocalHubThemeMode.current)
-    val isLeftRail = LocalHubHomeLayout.current == HubHomeLayout.LEFT_RAIL
     val layoutMetrics = rememberHubLayoutMetrics()
-    val horizontalInset = when {
-        layoutMetrics.isCompactPhone -> layoutMetrics.horizontalPadding
-        isLeftRail -> 32.dp
-        else -> 48.dp
-    }
+    val horizontalInset = homeRailInset(layoutMetrics)
     LazyRow(
         state = rowState,
         contentPadding = PaddingValues(horizontal = horizontalInset, vertical = 10.dp),

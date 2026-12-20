@@ -8,14 +8,16 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.sp
 
 /**
- * The one section header: title, optional count pill, then [accessory] (e.g. a spinner) and end-aligned [trailing]
- * text. It pads itself by [sidePadding], so the host must not add side padding of its own.
+ * The one section header: [leading] icon, title, optional count pill (tinted by [countAccent]), then [accessory]
+ * (e.g. a spinner), end-aligned [trailing] text and [action]. It pads itself by [sidePadding], so the host must not
+ * add side padding of its own.
  */
 @Composable
 fun HubSectionHeader(
@@ -24,13 +26,17 @@ fun HubSectionHeader(
     modifier: Modifier = Modifier,
     sidePadding: Dp = HubSafeArea.Horizontal,
     trailing: String? = null,
+    bottomPadding: Dp = HubSpace.S12,
+    countAccent: Color? = null,
+    leading: @Composable () -> Unit = {},
+    action: @Composable () -> Unit = {},
     accessory: @Composable () -> Unit = {}
 ) {
     val palette = hubThemePalette(LocalHubThemeMode.current)
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .padding(start = sidePadding, end = sidePadding, bottom = HubSpace.S12),
+            .padding(start = sidePadding, end = sidePadding, bottom = bottomPadding),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(HubSpace.S12)
     ) {
@@ -39,6 +45,7 @@ fun HubSectionHeader(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(HubSpace.S12)
         ) {
+            leading()
             Text(
                 text = title,
                 color = palette.textPrimary,
@@ -51,9 +58,9 @@ fun HubSectionHeader(
             if (count != null) {
                 HubBadge(
                     text = count,
-                    tint = palette.pillSelectedFill,
-                    borderTint = palette.borderSubtle,
-                    textColor = palette.textSecondary
+                    tint = countAccent?.copy(alpha = 0.16f) ?: palette.pillSelectedFill,
+                    borderTint = countAccent?.copy(alpha = 0.45f) ?: palette.borderSubtle,
+                    textColor = countAccent ?: palette.textSecondary
                 )
             }
             accessory()
@@ -61,5 +68,6 @@ fun HubSectionHeader(
         if (!trailing.isNullOrBlank()) {
             Text(text = trailing, color = palette.textMuted, fontSize = 13.sp)
         }
+        action()
     }
 }

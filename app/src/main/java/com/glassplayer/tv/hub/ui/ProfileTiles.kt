@@ -70,19 +70,8 @@ internal fun ProfileAvatarTile(
         focused -> palette.surface.copy(alpha = 0.94f)
         else -> Color(0xBD121620)
     }
-    val specularBorder = remember(palette.isLight, isActive, successColor) {
-        when {
-            isActive -> Brush.verticalGradient(
-                listOf(successColor.copy(alpha = 0.72f), successColor.copy(alpha = 0.22f))
-            )
-            palette.isLight -> Brush.verticalGradient(
-                listOf(Color.Black.copy(alpha = 0.15f), Color.Black.copy(alpha = 0.05f))
-            )
-            else -> Brush.verticalGradient(
-                listOf(Color.White.copy(alpha = 0.30f), Color.White.copy(alpha = 0.07f))
-            )
-        }
-    }
+    // Resting hairline; the active profile keeps its success tint.
+    val restingBorder = if (isActive) successColor.copy(alpha = 0.72f) else palette.borderSubtle
     val cardWidth = if (isCompact) 156.dp else 184.dp
     val avatarSize = if (isCompact) 96.dp else 120.dp
 
@@ -98,7 +87,7 @@ internal fun ProfileAvatarTile(
             )
             .clip(cardShape)
             .background(cardFill)
-            .then(if (focused) Modifier else Modifier.border(HubStroke.Hairline, specularBorder, cardShape))
+            .then(if (focused) Modifier else Modifier.border(HubStroke.Hairline, restingBorder, cardShape))
             .onFocusChanged { state ->
                 focused = state.isFocused
                 if (state.isFocused) onFocused()
@@ -128,8 +117,8 @@ internal fun ProfileAvatarTile(
                 // Focus is the card's single [hubFocus] outline; the avatar only shows the resting active/idle ring.
                 .then(
                     if (focused) Modifier else Modifier.border(
-                        width = if (isActive) HubFocus.OutlineWidth else HubStroke.Hairline,
-                        color = if (isActive) successColor else (if (palette.isLight) Color.Black.copy(alpha = 0.18f) else Color.White.copy(alpha = 0.32f)),
+                        width = HubStroke.Hairline,
+                        color = if (isActive) successColor else palette.borderSubtle,
                         shape = CircleShape
                     )
                 ),
@@ -215,13 +204,6 @@ internal fun AddProfileTile(
         focused -> palette.surface.copy(alpha = 0.94f)
         else -> Color(0xB3121620)
     }
-    val specularBorder = remember(palette.isLight) {
-        if (palette.isLight) {
-            Brush.verticalGradient(listOf(Color.Black.copy(alpha = 0.15f), Color.Black.copy(alpha = 0.05f)))
-        } else {
-            Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.28f), Color.White.copy(alpha = 0.07f)))
-        }
-    }
     val cardWidth = if (isCompact) 156.dp else 184.dp
     val avatarSize = if (isCompact) 96.dp else 120.dp
 
@@ -237,7 +219,7 @@ internal fun AddProfileTile(
             )
             .clip(cardShape)
             .background(cardFill)
-            .then(if (focused) Modifier else Modifier.border(HubStroke.Hairline, specularBorder, cardShape))
+            .then(if (focused) Modifier else Modifier.border(HubStroke.Hairline, palette.borderSubtle, cardShape))
             .onFocusChanged { state ->
                 focused = state.isFocused
                 if (state.isFocused) onFocused()

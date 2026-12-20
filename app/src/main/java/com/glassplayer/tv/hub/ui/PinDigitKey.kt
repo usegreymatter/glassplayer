@@ -33,11 +33,7 @@ internal fun PinDigitKey(
             .size(46.dp)
             .clip(HubShape.Card)
             .background(if (focused) palette.focusFill else palette.pillFill)
-            .border(
-                width = if (focused) HubFocus.OutlineWidth else HubStroke.Hairline,
-                color = if (focused) palette.focusFill else palette.borderSubtle,
-                shape = HubShape.Card
-            )
+            .then(if (!focused) Modifier.border(HubStroke.Hairline, palette.borderSubtle, HubShape.Card) else Modifier)
             .onFocusChanged { focused = it.isFocused }
             .clickable(onClick = onClick),
         contentAlignment = Alignment.Center

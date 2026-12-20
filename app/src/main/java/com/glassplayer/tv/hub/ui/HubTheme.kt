@@ -270,7 +270,7 @@ object HubTokens {
     )
 }
 
-/** When true, pills signal focus by fill alone: no resting border and no scale. */
+/** When true, pills draw no resting border either (fill only). Focus is always fill alone: no border, no scale. */
 val LocalHubFlatPills = staticCompositionLocalOf { false }
 
 @Composable
@@ -291,11 +291,6 @@ fun HubGlassPill(
     val palette = hubThemePalette(LocalHubThemeMode.current)
     var focused by remember { mutableStateOf(false) }
     val flat = LocalHubFlatPills.current
-    val scale by animateFloatAsState(
-        targetValue = if (focused && !flat) HubFocus.Scale else 1.0f,
-        animationSpec = HubMotion.spec(),
-        label = "pill_focus_scale"
-    )
 
     val bg = when {
         focused -> palette.focusFill
@@ -312,32 +307,21 @@ fun HubGlassPill(
         borderless -> palette.textMuted
         else -> palette.textPrimary
     }
+    // Resting outline only: focus is the fill, selection is fill + weight (an accent ring can look like focus).
     val borderColor = when {
-        focused -> palette.focusFill
         accentBorder != null -> accentBorder
-        primary -> palette.accent
-        borderless -> Color.Transparent
-        selected -> palette.textPrimary.copy(alpha = 0.45f)
+        borderless && !primary -> Color.Transparent
         else -> palette.borderSubtle
     }
-    val borderWidth = when {
-        focused -> HubFocus.OutlineWidth
-        primary -> HubStroke.Hairline
-        borderColor == Color.Transparent -> HubStroke.None
-        else -> HubStroke.Hairline
-    }
+    val showBorder = !focused && !flat && borderColor != Color.Transparent
 
     Row(
         modifier = modifier
-            .graphicsLayer {
-                scaleX = scale
-                scaleY = scale
-                alpha = if (enabled) 1f else 0.4f
-            }
+            .graphicsLayer { alpha = if (enabled) 1f else 0.4f }
             .clip(HubShape.Pill)
             .background(bg)
             .then(
-                if (!flat && borderWidth > 0.dp) Modifier.border(borderWidth, borderColor, HubShape.Pill)
+                if (showBorder) Modifier.border(HubStroke.Hairline, borderColor, HubShape.Pill)
                 else Modifier
             )
             .onFocusChanged { state ->
@@ -407,11 +391,7 @@ fun HubMediaSegmentControl(
     } else {
         Color.White.copy(alpha = 0.18f)
     }
-    val indicatorStroke = if (palette.isLight) {
-        Color.Black.copy(alpha = 0.12f)
-    } else {
-        Color.White.copy(alpha = 0.30f)
-    }
+    val indicatorStroke = palette.borderSubtle
 
     Box(
         modifier = modifier

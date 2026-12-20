@@ -629,16 +629,19 @@ fun CreateProfileModal(
                     Box(
                         modifier = Modifier
                             .size(34.dp)
+                            .hubFocus(focused, CircleShape)
                             .clip(CircleShape)
                             .background(Color(hex))
-                            .border(
-                                width = if (focused || selected) 3.dp else HubStroke.Hairline,
-                                color = if (focused) palette.focusFill else if (selected) palette.textPrimary else palette.borderSubtle,
-                                shape = CircleShape
-                            )
+                            .then(if (!focused) Modifier.border(HubStroke.Hairline, palette.borderSubtle, CircleShape) else Modifier)
                             .onFocusChanged { focused = it.isFocused }
-                            .clickable { selectedColor = hex }
-                    )
+                            .clickable { selectedColor = hex },
+                        contentAlignment = Alignment.Center
+                    ) {
+                        // The chosen colour carries a check, so it never reads as the focus ring.
+                        if (selected) {
+                            Icon(Icons.Rounded.Check, contentDescription = null, tint = Color.Black, modifier = Modifier.size(18.dp))
+                        }
+                    }
                 }
             }
 

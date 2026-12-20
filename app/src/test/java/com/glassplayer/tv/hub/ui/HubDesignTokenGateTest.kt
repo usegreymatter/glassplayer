@@ -21,16 +21,12 @@ class HubDesignTokenGateTest {
     )
 
     private val WAIVERS = mapOf(
-        "PlayerSheets.kt" to "4dp stream badge tag: far smaller than any shape token.",
-        "hub/ui/HubProfileScreen.kt" to "3dp ring marks the chosen color swatch; no token is that wide.",
-        "hub/ui/VoiceOverlay.kt" to "2.5dp voice card focus ring is wider than HubFocus.OutlineWidth."
+        "PlayerSheets.kt" to "4dp stream badge tag: far smaller than any shape token."
     )
 
     /** A waiver covers only this one literal in its file, not the whole file. */
     private val waivedLiterals = mapOf(
-        "PlayerSheets.kt" to "RoundedCornerShape(4.dp)",
-        "hub/ui/HubProfileScreen.kt" to "border(width = if (focused || selected) 3.dp else HubStroke.Hairline)",
-        "hub/ui/VoiceOverlay.kt" to "border(width = if (focused) 2.5.dp else HubStroke.Hairline)"
+        "PlayerSheets.kt" to "RoundedCornerShape(4.dp)"
     )
 
     private val shapeCall = Regex("""\bRoundedCornerShape\s*\(""")

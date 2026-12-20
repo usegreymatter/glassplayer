@@ -288,15 +288,8 @@ private fun StackedRow(
     }
 
     Column(modifier = Modifier.fillMaxWidth().onFocusChanged { onRowFocus(it.hasFocus) }) {
-        Text(
-            text = title,
-            color = palette.textPrimary,
-            fontSize = 16.sp,
-            fontWeight = FontWeight.SemiBold,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.padding(horizontal = HubSafeArea.Horizontal, vertical = 2.dp)
-        )
+        // Tight bottom: the strip's own top padding completes the gap, so the peek of the next row stays.
+        HubSectionHeader(title = title, bottomPadding = HubSpace.S4)
         LazyRow(
             state = rowState,
             // Re-enter the row on the card last focused in it (requester sits on exactly that composed card).
@@ -312,9 +305,9 @@ private fun StackedRow(
                     Column { Box(
                         modifier = (if (slot == targetIdx) Modifier.focusRequester(requester) else Modifier)
                             .then(upToTop)
-                            .size(cardW, cardH).clip(HubShape.Card)
+                            .size(cardW, cardH).hubFocus(focused, HubShape.Card).clip(HubShape.Card)
                             .background(palette.surface.copy(alpha = 0.65f))
-                            .border(if (focused) HubFocus.OutlineWidth else HubStroke.Hairline, if (focused) palette.focusFill else palette.borderSubtle, HubShape.Card)
+                            .then(if (!focused) Modifier.border(HubStroke.Hairline, palette.borderSubtle, HubShape.Card) else Modifier)
                             .onFocusChanged {
                                 heldBy = heldAfterFocusEvent(heldBy, RowContent.SKELETON, liveContent, focused, it.isFocused)
                                 focused = it.isFocused
@@ -424,7 +417,7 @@ private fun RowActionCard(
             .size(width, height)
             .clip(HubShape.Card)
             .background(bg)
-            .border(HubStroke.Hairline, if (focused) palette.focusFill else palette.borderSubtle, HubShape.Card)
+            .then(if (!focused) Modifier.border(HubStroke.Hairline, palette.borderSubtle, HubShape.Card) else Modifier)
             .onFocusChanged { focused = it.isFocused }
             .clickable(onClick = onClick)
             .padding(10.dp),
