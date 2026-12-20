@@ -22,7 +22,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.glassplayer.tv.hub.ui.HubFocus
 import com.glassplayer.tv.hub.ui.HubShape
 import com.glassplayer.tv.hub.ui.HubStroke
 
@@ -65,18 +64,19 @@ fun StillWatchingCard(
 
 @Composable
 private fun Pill(label: String, focused: Boolean, onClick: () -> Unit, modifier: Modifier) {
+    val focus = rememberPlayerFocus()
     Box(
         modifier = modifier
             .clip(HubShape.Pill)
-            .background(if (focused) Color.White else Color.White.copy(alpha = 0.08f))
-            .border(if (focused) HubFocus.OutlineWidth else HubStroke.Hairline, if (focused) Color.White else Color.White.copy(alpha = 0.24f), HubShape.Pill)
+            .background(if (focused) focus.fill else Color.White.copy(alpha = 0.08f))
+            .border(HubStroke.Hairline, if (focused) focus.fill else Color.White.copy(alpha = 0.24f), HubShape.Pill)
             .clickable(onClick = onClick)
             .padding(horizontal = 16.dp, vertical = 10.dp),
         contentAlignment = Alignment.Center
     ) {
         Text(
             text = label,
-            color = if (focused) Color.Black else Color.White,
+            color = if (focused) focus.content else Color.White,
             fontSize = 14.sp,
             fontWeight = FontWeight.SemiBold,
             maxLines = 1,

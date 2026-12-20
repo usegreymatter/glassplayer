@@ -364,13 +364,7 @@ internal fun HubSettingsScreen(
                         horizontalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
                         SettingsCompactGlassBackButton(onClick = onBack, modifier = Modifier.reach("back"))
-                        Text(
-                            text = stringResource(R.string.settings_title),
-                            color = palette.textPrimary,
-                            fontSize = 24.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            letterSpacing = (-0.3).sp
-                        )
+                        HubSectionHeader(stringResource(R.string.settings_title), modifier = Modifier.weight(1f), sidePadding = HubSpace.None, bottomPadding = HubSpace.None)
                     }
                     FlowRow(
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -412,15 +406,7 @@ internal fun HubSettingsScreen(
                         modifier = Modifier.weight(1f).padding(end = 16.dp),
                         verticalArrangement = Arrangement.spacedBy(2.dp)
                     ) {
-                        Text(
-                            text = stringResource(R.string.settings_title),
-                            color = palette.textPrimary,
-                            fontSize = 30.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            letterSpacing = (-0.4).sp,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
+                        HubSectionHeader(stringResource(R.string.settings_title), sidePadding = HubSpace.None, bottomPadding = HubSpace.None)
                         Text(
                             text = stringResource(R.string.settings_screen_tagline),
                             color = palette.textMuted,
@@ -877,12 +863,7 @@ private fun ProfilesPinPane(
     ) {
         item(key = "profiles_header") {
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text(
-                    text = stringResource(R.string.settings_profiles_title),
-                    color = palette.textPrimary,
-                    fontSize = 22.sp,
-                    fontWeight = FontWeight.SemiBold
-                )
+                HubSectionHeader(stringResource(R.string.settings_profiles_title), sidePadding = HubSpace.None, bottomPadding = HubSpace.None)
                 Text(
                     text = stringResource(R.string.settings_profiles_lead),
                     color = palette.textSecondary,
@@ -1103,12 +1084,7 @@ private fun AccountsAddonsPane(
         verticalArrangement = Arrangement.spacedBy(if (isCompact) 14.dp else 18.dp)
     ) {
         item(key = "accounts_header") {
-            Text(
-                text = stringResource(R.string.settings_accounts_title),
-                color = palette.textPrimary,
-                fontSize = 22.sp,
-                fontWeight = FontWeight.SemiBold
-            )
+            HubSectionHeader(stringResource(R.string.settings_accounts_title), sidePadding = HubSpace.None, bottomPadding = HubSpace.None)
         }
 
         // Real-Debrid Card
@@ -1127,12 +1103,7 @@ private fun AccountsAddonsPane(
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Text(
-                        text = serviceName("Real-Debrid"),
-                        color = palette.textPrimary,
-                        fontSize = 17.sp,
-                        fontWeight = FontWeight.SemiBold
-                    )
+                    HubSectionHeader(serviceName("Real-Debrid"), modifier = Modifier.weight(1f), sidePadding = HubSpace.None, bottomPadding = HubSpace.None)
                     Row(
                         horizontalArrangement = Arrangement.spacedBy(6.dp),
                         verticalAlignment = Alignment.CenterVertically
@@ -1267,12 +1238,7 @@ private fun AccountsAddonsPane(
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Text(
-                        text = stringResource(R.string.settings_debrid_title),
-                        color = palette.textPrimary,
-                        fontSize = 17.sp,
-                        fontWeight = FontWeight.SemiBold
-                    )
+                    HubSectionHeader(stringResource(R.string.settings_debrid_title), modifier = Modifier.weight(1f), sidePadding = HubSpace.None, bottomPadding = HubSpace.None)
                     CompactStatusPill(
                         label = if (connectedCount > 0) stringResource(R.string.settings_debrid_connected, connectedCount) else stringResource(R.string.settings_debrid_none),
                         active = connectedCount > 0
@@ -1361,12 +1327,7 @@ private fun AccountsAddonsPane(
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Text(
-                        text = stringResource(R.string.settings_flight_title),
-                        color = palette.textPrimary,
-                        fontSize = 17.sp,
-                        fontWeight = FontWeight.SemiBold
-                    )
+                    HubSectionHeader(stringResource(R.string.settings_flight_title), modifier = Modifier.weight(1f), sidePadding = HubSpace.None, bottomPadding = HubSpace.None)
                     CompactStatusPill(
                         label = stringResource(R.string.settings_flight_events, flightSummary.totalEvents, FlightRecorder.MAX_ENTRIES),
                         active = flightSummary.errorCount == 0 && flightSummary.crashCount == 0
@@ -1439,12 +1400,7 @@ private fun AccountsAddonsPane(
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Text(
-                        text = stringResource(R.string.settings_trakt_title),
-                        color = palette.textPrimary,
-                        fontSize = 17.sp,
-                        fontWeight = FontWeight.SemiBold
-                    )
+                    HubSectionHeader(stringResource(R.string.settings_trakt_title), modifier = Modifier.weight(1f), sidePadding = HubSpace.None, bottomPadding = HubSpace.None)
                     Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         CompactStatusPill(stringResource(R.string.settings_trakt_app_keys), creds.hasTraktClientCreds)
                         CompactStatusPill(stringResource(R.string.settings_trakt_sync), creds.hasTraktAuth)
@@ -1549,12 +1505,7 @@ private fun AccountsAddonsPane(
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Text(
-                        text = stringResource(R.string.settings_addons_connected, creds.scraperBaseUrls.size),
-                        color = palette.textPrimary,
-                        fontSize = 17.sp,
-                        fontWeight = FontWeight.SemiBold
-                    )
+                    HubSectionHeader(stringResource(R.string.settings_addons_connected, creds.scraperBaseUrls.size), modifier = Modifier.weight(1f), sidePadding = HubSpace.None, bottomPadding = HubSpace.None)
                     HubGlassPill(
                         label = stringResource(if (isCheckingAddons) R.string.settings_checking else R.string.settings_refresh_health),
                         icon = Icons.Rounded.Refresh,

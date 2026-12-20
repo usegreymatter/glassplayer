@@ -12,6 +12,7 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Dp
@@ -41,6 +42,9 @@ fun <T> HubPosterRow(
     modifier: Modifier = Modifier,
     state: LazyListState = rememberLazyListState(),
     sidePadding: Dp = HubSafeArea.Horizontal,
+    verticalAlignment: Alignment.Vertical = Alignment.Top,
+    /** Optional last cell after [items] (a loading spinner, a "View all" tile). */
+    trailing: (@Composable () -> Unit)? = null,
     itemContent: @Composable (T) -> Unit
 ) {
     val inset = with(LocalDensity.current) { sidePadding.toPx() }
@@ -55,9 +59,11 @@ fun <T> HubPosterRow(
             modifier = modifier,
             state = state,
             contentPadding = PaddingValues(start = sidePadding, top = HubSpace.S12, end = sidePadding, bottom = HubSpace.S12),
-            horizontalArrangement = Arrangement.spacedBy(HubSpace.S16)
+            horizontalArrangement = Arrangement.spacedBy(HubSpace.S16),
+            verticalAlignment = verticalAlignment
         ) {
             items(items, key = key) { itemContent(it) }
+            if (trailing != null) item(key = "poster_row_trailing") { trailing() }
         }
     }
 }

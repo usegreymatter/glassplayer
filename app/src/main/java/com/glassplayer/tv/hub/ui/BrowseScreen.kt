@@ -88,13 +88,7 @@ internal fun BrowseScreen(
                 modifier = Modifier.padding(horizontal = HubSafeArea.Horizontal),
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                Text(
-                    text = stringResource(R.string.browse_nav),
-                    color = palette.textPrimary,
-                    fontSize = HubType.Headline,
-                    fontWeight = FontWeight.Bold,
-                    letterSpacing = 0.sp
-                )
+                HubSectionHeader(stringResource(R.string.browse_nav), sidePadding = HubSpace.None, bottomPadding = HubSpace.None)
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     QuickButton(
                         action = QuickAction.JUST_PLAY,

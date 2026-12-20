@@ -48,11 +48,9 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import com.glassplayer.tv.hub.ui.HubFocus
 import com.glassplayer.tv.hub.ui.HubShape
 import com.glassplayer.tv.hub.ui.HubStroke
 import com.glassplayer.tv.hub.ui.HubType
-import com.glassplayer.tv.hub.ui.hubFocus
 
 /** What one rendered row shows. Built per row from existing state only (no new data, no saved-for-this-film claims). */
 private data class PanelRowText(
@@ -276,14 +274,12 @@ private fun rowText(
 @Composable
 private fun PanelRow(text: PanelRowText, focused: Boolean, onClick: () -> Unit) {
     val shape = HubShape.Card
+    val focus = rememberPlayerFocus()
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            // Side padding leaves room for the scaled focus outline inside the lazy list's clip bounds.
-            .padding(horizontal = 6.dp)
-            .hubFocus(focused, shape, HubFocus.WideScale, onDarkScrim = true)
             .clip(shape)
-            .background(if (focused) Color(0x38FFFFFF) else Color(0x12FFFFFF))
+            .background(glassRowFill(focus, focused))
             .clickable(onClick = onClick)
             .padding(horizontal = 12.dp, vertical = 7.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -292,13 +288,13 @@ private fun PanelRow(text: PanelRowText, focused: Boolean, onClick: () -> Unit) 
         Icon(
             imageVector = text.icon,
             contentDescription = null,
-            tint = Color.White.copy(alpha = if (focused) 1f else 0.8f),
+            tint = glassRowContent(focus, focused, alpha = 1f, restAlpha = 0.8f),
             modifier = Modifier.size(20.dp)
         )
         Column(modifier = Modifier.weight(1f)) {
             Text(
                 text = text.title,
-                color = Color.White,
+                color = glassRowContent(focus, focused),
                 fontSize = HubType.CompactRowTitle,
                 fontWeight = if (focused || text.checked) FontWeight.SemiBold else FontWeight.Medium,
                 maxLines = 2,
@@ -307,7 +303,7 @@ private fun PanelRow(text: PanelRowText, focused: Boolean, onClick: () -> Unit) 
             if (text.helper.isNotBlank()) {
                 Text(
                     text = text.helper,
-                    color = Color.White.copy(alpha = if (focused) 0.85f else 0.68f),
+                    color = glassRowContent(focus, focused, alpha = 0.85f, restAlpha = 0.68f),
                     fontSize = HubType.Caption,
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis
@@ -317,7 +313,7 @@ private fun PanelRow(text: PanelRowText, focused: Boolean, onClick: () -> Unit) 
         if (text.value.isNotBlank()) {
             Text(
                 text = text.value,
-                color = Color.White.copy(alpha = 0.9f),
+                color = glassRowContent(focus, focused, alpha = 0.9f),
                 fontSize = HubType.Caption,
                 fontWeight = FontWeight.Medium,
                 maxLines = 1,
@@ -326,13 +322,13 @@ private fun PanelRow(text: PanelRowText, focused: Boolean, onClick: () -> Unit) 
             )
         }
         if (text.checked && text.trailing == null) {
-            Icon(Icons.Rounded.Check, contentDescription = null, tint = Color.White, modifier = Modifier.size(18.dp))
+            Icon(Icons.Rounded.Check, contentDescription = null, tint = glassRowContent(focus, focused), modifier = Modifier.size(18.dp))
         }
         text.trailing?.let {
             Icon(
                 imageVector = it,
                 contentDescription = null,
-                tint = Color.White.copy(alpha = if (focused) 0.95f else 0.55f),
+                tint = glassRowContent(focus, focused, alpha = 0.95f, restAlpha = 0.55f),
                 modifier = Modifier.size(20.dp)
             )
         }

@@ -22,11 +22,10 @@ class HubPosterRowScrollTest {
     }
 
     @Test
-    fun playerSheetPillsWidenTheirOutlineOnFocus() {
+    fun playerSheetPillsUseFillFocusNotOutline() {
         val candidates = listOf(File("src/main/java/com/glassplayer/tv"), File("app/src/main/java/com/glassplayer/tv"))
         val sheets = File(candidates.first { it.isDirectory }, "PlayerSheets.kt").readText()
-        listOf("pillFocused", "rowFocused", "chipFocused").forEach {
-            assertTrue(it, sheets.contains("width = if ($it) HubFocus.OutlineWidth else HubStroke.Hairline"))
-        }
+        assertTrue("PlayerSheets must not use the outline-widening focus", !sheets.contains("HubFocus.OutlineWidth"))
+        assertTrue("PlayerSheets must use fill focus", sheets.contains("rememberPlayerFocus"))
     }
 }

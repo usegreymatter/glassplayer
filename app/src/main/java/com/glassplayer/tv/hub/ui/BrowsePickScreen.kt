@@ -16,7 +16,6 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -71,7 +70,7 @@ internal fun BrowsePickScreen(
             .fillMaxSize()
             .padding(vertical = HubSafeArea.Vertical),
         verticalArrangement = Arrangement.spacedBy(18.dp, Alignment.CenterVertically),
-        horizontalAlignment = Alignment.CenterHorizontally
+        horizontalAlignment = Alignment.Start
     ) {
         if (step != PickStep.DONE) {
             val total = if (kidsViewer) 2 else 3
@@ -90,24 +89,22 @@ internal fun BrowsePickScreen(
                 text = stringResource(R.string.browse_step, (step.ordinal + 1).toString(), total.toString()),
                 color = palette.textMuted,
                 fontSize = HubType.Caption,
-                letterSpacing = 0.sp
+                letterSpacing = 0.sp,
+                modifier = Modifier.padding(horizontal = HubSafeArea.Horizontal)
             )
-            Text(
-                text = stringResource(
+            HubSectionHeader(
+                stringResource(
                     when (step) {
                         PickStep.MOOD -> R.string.browse_q_mood
                         PickStep.TIME -> R.string.browse_q_time
                         else -> R.string.browse_q_who
                     }
-                ),
-                color = palette.textPrimary,
-                fontSize = HubType.Headline,
-                fontWeight = FontWeight.Bold,
-                letterSpacing = 0.sp
+                )
             )
             key(step) {
                 Row(
                     modifier = Modifier
+                        .fillMaxWidth()
                         .horizontalScroll(rememberScrollState())
                         .padding(horizontal = HubSafeArea.Horizontal, vertical = 6.dp),
                     horizontalArrangement = Arrangement.spacedBy(10.dp)
@@ -140,7 +137,9 @@ private fun PickResults(
     val palette = hubThemePalette(LocalHubThemeMode.current)
     val context = LocalContext.current
     if (pick.loading) {
-        CircularProgressIndicator(color = palette.textPrimary, strokeWidth = 2.dp)
+        Box(modifier = Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+            CircularProgressIndicator(color = palette.textPrimary, strokeWidth = 2.dp)
+        }
         return
     }
     val restartFocus = remember { FocusRequester() }
@@ -154,18 +153,14 @@ private fun PickResults(
         ?.takeUnless { pick.answers.who == PickWho.KIDS && it is BrowseTile.Mood }
         ?.let { browseTileLabel(it, genreNames) }
 
-    Text(
-        text = stringResource(
+    HubSectionHeader(
+        stringResource(
             when {
                 pick.failed -> R.string.browse_load_failed
                 pick.picks.isEmpty() -> R.string.browse_no_picks
                 else -> R.string.browse_picks_title
             }
-        ),
-        color = palette.textPrimary,
-        fontSize = HubType.SheetTitle,
-        fontWeight = FontWeight.Bold,
-        letterSpacing = 0.sp
+        )
     )
     if (pick.picks.isNotEmpty()) {
         BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
@@ -209,7 +204,10 @@ private fun PickResults(
             }
         }
     }
-    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+    Row(
+        modifier = Modifier.padding(horizontal = HubSafeArea.Horizontal),
+        horizontalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
         if (pick.failed) HubGlassPill(label = stringResource(R.string.home_row_retry), onClick = onRetry)
         HubGlassPill(
             label = stringResource(R.string.browse_start_over),

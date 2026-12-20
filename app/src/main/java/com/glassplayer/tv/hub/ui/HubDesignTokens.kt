@@ -25,8 +25,9 @@ object HubSafeArea {
 }
 
 /**
- * Single focus treatment: palette-colored outline + scale (wide rows use [WideScale] so the outline is not clipped).
- * The outline color comes from the theme palette (see [hubFocusOutlineColor]), never a hard-coded white.
+ * Focus for tiles and posters: palette-colored outline + scale (wide tiles use [WideScale] so the outline is not clipped).
+ * Chips, rows and buttons use fill focus instead ([HubFillFocus]). The outline color comes from the theme palette
+ * (see [hubFocusOutlineColor]), never a hard-coded white.
  */
 object HubFocus {
     const val Scale = 1.06f
@@ -53,6 +54,8 @@ object HubStroke {
 
 /** 4/8/12/16/24/32/48 spacing scale. */
 object HubSpace {
+    /** No padding, for headers that sit inside a host that already pads. */
+    val None: Dp = 0.dp
     val S4: Dp = 4.dp
     val S8: Dp = 8.dp
     val S12: Dp = 12.dp
@@ -74,10 +77,21 @@ object HubCard {
 }
 
 /**
- * Focus outline color for [mode]. [onDarkScrim] is for chrome that always sits on a dark video scrim (player HUD/panel):
- * a light theme's dark outline would vanish there, so it falls back to the dark palette's focus color.
+ * Fill focus for chips, rows and buttons: the focused control fills with [fill] and its text/icons flip to [content].
+ * No outline and no scale (those are for tiles and posters, see [HubFocus]).
  */
-fun hubFocusOutlineColor(mode: HubThemeMode, onDarkScrim: Boolean = false): Color {
-    val palette = hubThemePalette(mode)
-    return if (onDarkScrim && palette.isLight) hubThemePalette(HubThemeMode.PURE_OLED).focusFill else palette.focusFill
+data class HubFillFocus(val fill: Color, val content: Color)
+
+/**
+ * Fill-focus colors for [mode]. [onDarkScrim] is for chrome that always sits on a dark video scrim (player HUD/panel):
+ * a light theme's dark focus fill would vanish there, so it falls back to the dark palette.
+ */
+fun hubFillFocus(mode: HubThemeMode, onDarkScrim: Boolean = false): HubFillFocus {
+    val light = hubThemePalette(mode).isLight
+    val palette = hubThemePalette(if (onDarkScrim && light) HubThemeMode.PURE_OLED else mode)
+    return HubFillFocus(fill = palette.focusFill, content = palette.focusText)
 }
+
+/** Focus outline color for [mode] (same [onDarkScrim] rule as [hubFillFocus]). */
+fun hubFocusOutlineColor(mode: HubThemeMode, onDarkScrim: Boolean = false): Color =
+    hubFillFocus(mode, onDarkScrim).fill

@@ -2,7 +2,6 @@ package com.glassplayer.tv
 
 import androidx.compose.animation.AnimatedVisibility
 import com.glassplayer.tv.hub.ui.HubMotion
-import com.glassplayer.tv.hub.ui.HubFocus
 import com.glassplayer.tv.hub.ui.HubShape
 import com.glassplayer.tv.hub.ui.HubStroke
 import androidx.compose.foundation.background
@@ -139,6 +138,7 @@ internal fun BoxScope.TapToSyncSubtitlesModal(
         val cue = tapSyncCue
         if (cue != null) {
             val modalShape = HubShape.Sheet
+            val focus = rememberPlayerFocus()
             val modalBorder = Brush.verticalGradient(
                 listOf(
                     accent.copy(alpha = 0.70f),
@@ -184,19 +184,15 @@ internal fun BoxScope.TapToSyncSubtitlesModal(
                         modifier = Modifier
                             .weight(1f)
                             .clip(HubShape.Pill)
-                            .background(if (tapSyncFocusConfirm) Color.White else GlassFill)
-                            .border(
-                                width = if (tapSyncFocusConfirm) HubFocus.OutlineWidth else HubStroke.Hairline,
-                                color = if (tapSyncFocusConfirm) Color.White else GlassBorder,
-                                shape = HubShape.Pill
-                            )
+                            .background(if (tapSyncFocusConfirm) focus.fill else GlassFill)
+                            .border(HubStroke.Hairline, if (tapSyncFocusConfirm) focus.fill else GlassBorder, HubShape.Pill)
                             .clickable { onConfirmSync(cue.first) }
                             .padding(horizontal = 16.dp, vertical = 10.dp),
                         contentAlignment = Alignment.Center
                     ) {
                         Text(
                             text = stringResource(R.string.player_tapsync_now),
-                            color = if (tapSyncFocusConfirm) Color.Black else Color.White,
+                            color = if (tapSyncFocusConfirm) focus.content else Color.White,
                             fontSize = 14.sp,
                             fontWeight = FontWeight.SemiBold
                         )
@@ -205,19 +201,15 @@ internal fun BoxScope.TapToSyncSubtitlesModal(
                         modifier = Modifier
                             .weight(1f)
                             .clip(HubShape.Pill)
-                            .background(if (!tapSyncFocusConfirm) GlassFillFocused else GlassFill)
-                            .border(
-                                width = if (!tapSyncFocusConfirm) HubFocus.OutlineWidth else HubStroke.Hairline,
-                                color = if (!tapSyncFocusConfirm) GlassBorderFocused else GlassBorder,
-                                shape = HubShape.Pill
-                            )
+                            .background(if (!tapSyncFocusConfirm) focus.fill else GlassFill)
+                            .border(HubStroke.Hairline, if (!tapSyncFocusConfirm) focus.fill else GlassBorder, HubShape.Pill)
                             .clickable { onCancel() }
                             .padding(horizontal = 16.dp, vertical = 10.dp),
                         contentAlignment = Alignment.Center
                     ) {
                         Text(
                             text = stringResource(R.string.profile_cancel),
-                            color = Color.White,
+                            color = if (!tapSyncFocusConfirm) focus.content else Color.White,
                             fontSize = 14.sp,
                             fontWeight = if (!tapSyncFocusConfirm) FontWeight.SemiBold else FontWeight.Medium
                         )
@@ -544,31 +536,23 @@ private fun SubtitlesSheetContent(
             item(key = "sub-timing") {
                 val rowFocused = sheetFocusIndex == subTimingRowIdx
                 val hasOffset = abs(state.subDelaySec) > 0.005
-                val timingRowShape = HubShape.Card
-                val timingRowBorder = if (rowFocused) {
-                    Modifier.border(HubFocus.OutlineWidth, Color.White, timingRowShape)
-                } else {
-                    Modifier.border(
-                        width = HubStroke.Hairline,
-                        brush = Brush.verticalGradient(
-                            listOf(Color.White.copy(alpha = 0.14f), Color.White.copy(alpha = 0.04f))
-                        ),
-                        shape = timingRowShape
-                    )
-                }
+                val focus = rememberPlayerFocus()
+                val onFill = glassRowContent(focus, rowFocused)
+                val buttonFill = if (rowFocused) focus.content.copy(alpha = 0.12f) else Color(0x26FFFFFF)
+                val buttonBorder = if (rowFocused) focus.content.copy(alpha = 0.32f) else Color(0x38FFFFFF)
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .clip(timingRowShape)
-                        .background(if (rowFocused) Color(0x38FFFFFF) else Color(0x12FFFFFF))
-                        .then(timingRowBorder)
+                        .clip(HubShape.Card)
+                        .background(glassRowFill(focus, rowFocused))
+                        .glassRowHairline(rowFocused)
                         .padding(horizontal = 14.dp, vertical = 12.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                         Text(
                             text = stringResource(R.string.player_sub_timing, formatSubDelay(state.subDelaySec)),
-                            color = Color.White,
+                            color = onFill,
                             fontSize = 14.sp,
                             fontWeight = if (rowFocused) FontWeight.SemiBold else FontWeight.Medium,
                             maxLines = 1,
@@ -580,7 +564,7 @@ private fun SubtitlesSheetContent(
                                 hasOffset -> stringResource(R.string.player_sub_timing_reset_hint, subTimingKeysHint(rememberRtl()))
                                 else -> subTimingKeysHint(rememberRtl())
                             },
-                            color = Color.White.copy(alpha = 0.62f),
+                            color = glassRowContent(focus, rowFocused, alpha = 0.75f, restAlpha = 0.62f),
                             fontSize = 12.sp,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
@@ -594,8 +578,8 @@ private fun SubtitlesSheetContent(
                             modifier = Modifier
                                 .weight(1f)
                                 .clip(HubShape.Pill)
-                                .background(Color(0x26FFFFFF))
-                                .border(HubStroke.Hairline, Color(0x38FFFFFF), HubShape.Pill)
+                                .background(buttonFill)
+                                .border(HubStroke.Hairline, buttonBorder, HubShape.Pill)
                                 .clickable {
                                     onSetSheetFocusIndex(subTimingRowIdx)
                                     onAdjustSubDelay?.invoke(-0.25)
@@ -606,7 +590,7 @@ private fun SubtitlesSheetContent(
                         ) {
                             Text(
                                 text = "-0.25s",
-                                color = Color.White,
+                                color = onFill,
                                 fontSize = 12.sp,
                                 fontWeight = FontWeight.SemiBold,
                                 maxLines = 1
@@ -616,10 +600,10 @@ private fun SubtitlesSheetContent(
                             modifier = Modifier
                                 .weight(1f)
                                 .clip(HubShape.Pill)
-                                .background(if (hasOffset) Color(0x33FFFFFF) else Color(0x18FFFFFF))
+                                .background(if (rowFocused) buttonFill else if (hasOffset) Color(0x33FFFFFF) else Color(0x18FFFFFF))
                                 .border(
                                     width = HubStroke.Hairline,
-                                    color = if (hasOffset) Color(0x55FFFFFF) else Color(0x26FFFFFF),
+                                    color = if (rowFocused) buttonBorder else if (hasOffset) Color(0x55FFFFFF) else Color(0x26FFFFFF),
                                     shape = HubShape.Pill
                                 )
                                 .clickable(enabled = hasOffset) {
@@ -633,7 +617,7 @@ private fun SubtitlesSheetContent(
                         ) {
                             Text(
                                 text = stringResource(R.string.player_reset),
-                                color = if (hasOffset) Color.White else Color.White.copy(alpha = 0.45f),
+                                color = if (hasOffset) onFill else onFill.copy(alpha = 0.45f),
                                 fontSize = 12.sp,
                                 fontWeight = FontWeight.SemiBold,
                                 maxLines = 1
@@ -643,8 +627,8 @@ private fun SubtitlesSheetContent(
                             modifier = Modifier
                                 .weight(1f)
                                 .clip(HubShape.Pill)
-                                .background(Color(0x26FFFFFF))
-                                .border(HubStroke.Hairline, Color(0x38FFFFFF), HubShape.Pill)
+                                .background(buttonFill)
+                                .border(HubStroke.Hairline, buttonBorder, HubShape.Pill)
                                 .clickable {
                                     onSetSheetFocusIndex(subTimingRowIdx)
                                     onAdjustSubDelay?.invoke(+0.25)
@@ -655,7 +639,7 @@ private fun SubtitlesSheetContent(
                         ) {
                             Text(
                                 text = "+0.25s",
-                                color = Color.White,
+                                color = onFill,
                                 fontSize = 12.sp,
                                 fontWeight = FontWeight.SemiBold,
                                 maxLines = 1
@@ -679,24 +663,14 @@ private fun SubtitlesSheetContent(
             if (onTranslateSubtitlesAvailable) {
                 item(key = "sub-ai-translate") {
                     val rowFocused = sheetFocusIndex == subAiTranslateRowIdx
-                    val aiRowShape = HubShape.Card
-                    val aiRowBorder = if (rowFocused) {
-                        Modifier.border(HubFocus.OutlineWidth, Color.White, aiRowShape)
-                    } else {
-                        Modifier.border(
-                            width = HubStroke.Hairline,
-                            brush = Brush.verticalGradient(
-                                listOf(Color.White.copy(alpha = 0.14f), Color.White.copy(alpha = 0.04f))
-                            ),
-                            shape = aiRowShape
-                        )
-                    }
+                    val focus = rememberPlayerFocus()
+                    // The focused pill inside carries the fill focus; the row only tints as its group.
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .clip(aiRowShape)
+                            .clip(HubShape.Card)
                             .background(if (rowFocused) Color(0x38FFFFFF) else Color(0x12FFFFFF))
-                            .then(aiRowBorder)
+                            .glassRowHairline(rowFocused)
                             .padding(horizontal = 14.dp, vertical = 12.dp),
                         verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
@@ -730,14 +704,8 @@ private fun SubtitlesSheetContent(
                                     modifier = Modifier
                                         .weight(1f)
                                         .clip(HubShape.Pill)
-                                        .background(
-                                            if (pillFocused) Color.White else Color(0x26FFFFFF)
-                                        )
-                                        .border(
-                                            width = if (pillFocused) HubFocus.OutlineWidth else HubStroke.Hairline,
-                                            color = if (pillFocused) Color.White else Color(0x33FFFFFF),
-                                            shape = HubShape.Pill
-                                        )
+                                        .background(if (pillFocused) focus.fill else Color(0x26FFFFFF))
+                                        .border(HubStroke.Hairline, if (pillFocused) focus.fill else Color(0x33FFFFFF), HubShape.Pill)
                                         .clickable(enabled = !isTranslatingSubtitles) {
                                             onSetAiTranslateLangIndex(pillIdx)
                                             onTriggerAiTranslate(code, label)
@@ -748,7 +716,7 @@ private fun SubtitlesSheetContent(
                                 ) {
                                     Text(
                                         text = label,
-                                        color = if (pillFocused) Color.Black else Color.White,
+                                        color = if (pillFocused) focus.content else Color.White,
                                         fontSize = 11.sp,
                                         fontWeight = if (pillFocused) FontWeight.SemiBold else FontWeight.Medium,
                                         maxLines = 1,
@@ -955,16 +923,13 @@ private fun AudioSyncSheetContent(
                 when (row) {
                     is AudioSheetRow.ActiveExternalBanner -> {
                         val extBannerShape = HubShape.Card
+                        val focus = rememberPlayerFocus()
                         Column(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .clip(extBannerShape)
-                                .background(if (rowFocused) Color(0x3D4ADE80) else Color(0x2422C55E))
-                                .border(
-                                    width = if (rowFocused) HubFocus.OutlineWidth else HubStroke.Hairline,
-                                    color = if (rowFocused) Color(0xFF86EFAC) else Color(0x664ADE80),
-                                    shape = extBannerShape
-                                )
+                                .background(if (rowFocused) focus.fill else Color(0x2422C55E))
+                                .border(HubStroke.Hairline, if (rowFocused) focus.fill else Color(0x664ADE80), extBannerShape)
                                 .clickable {
                                     onSetSheetFocusIndex(rowIdx)
                                     onClearExternalAudio?.invoke()
@@ -976,7 +941,7 @@ private fun AudioSyncSheetContent(
                         ) {
                             Text(
                                 text = stringResource(R.string.player_using_audio_from, row.label),
-                                color = Color(0xFFDCFCE7),
+                                color = if (rowFocused) focus.content else Color(0xFFDCFCE7),
                                 fontSize = 13.sp,
                                 fontWeight = FontWeight.SemiBold,
                                 maxLines = 2,
@@ -989,12 +954,12 @@ private fun AudioSyncSheetContent(
                                 Box(
                                     modifier = Modifier
                                         .clip(HubShape.Pill)
-                                        .background(if (rowFocused) Color.White else Color(0x33FFFFFF))
+                                        .background(if (rowFocused) focus.content else Color(0x33FFFFFF))
                                         .padding(horizontal = 10.dp, vertical = 4.dp)
                                 ) {
                                     Text(
                                         text = stringResource(R.string.player_back_to_original),
-                                        color = if (rowFocused) Color.Black else Color.White,
+                                        color = if (rowFocused) focus.fill else Color.White,
                                         fontSize = 11.sp,
                                         fontWeight = FontWeight.SemiBold
                                     )
@@ -1047,24 +1012,14 @@ private fun AudioSyncSheetContent(
                         )
                     }
                     AudioSheetRow.QuickPresets -> {
-                        val presetRowShape = HubShape.Card
-                        val presetRowBorder = if (rowFocused) {
-                            Modifier.border(HubFocus.OutlineWidth, Color.White, presetRowShape)
-                        } else {
-                            Modifier.border(
-                                width = HubStroke.Hairline,
-                                brush = Brush.verticalGradient(
-                                    listOf(Color.White.copy(alpha = 0.14f), Color.White.copy(alpha = 0.04f))
-                                ),
-                                shape = presetRowShape
-                            )
-                        }
+                        val focus = rememberPlayerFocus()
+                        // The focused chip inside carries the fill focus; the row only tints as its group.
                         Column(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .clip(presetRowShape)
+                                .clip(HubShape.Card)
                                 .background(if (rowFocused) Color(0x38FFFFFF) else Color(0x12FFFFFF))
-                                .then(presetRowBorder)
+                                .glassRowHairline(rowFocused)
                                 .padding(horizontal = 14.dp, vertical = 12.dp),
                             verticalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
@@ -1087,15 +1042,15 @@ private fun AudioSyncSheetContent(
                                             .clip(HubShape.Pill)
                                             .background(
                                                 when {
-                                                    chipFocused -> Color.White
+                                                    chipFocused -> focus.fill
                                                     isCurrentPreset -> Color(0x4093C5FD)
                                                     else -> Color(0x26FFFFFF)
                                                 }
                                             )
                                             .border(
-                                                width = if (chipFocused) HubFocus.OutlineWidth else HubStroke.Hairline,
+                                                width = HubStroke.Hairline,
                                                 color = when {
-                                                    chipFocused -> Color.White
+                                                    chipFocused -> focus.fill
                                                     isCurrentPreset -> Color(0x9993C5FD)
                                                     else -> Color(0x33FFFFFF)
                                                 },
@@ -1111,7 +1066,7 @@ private fun AudioSyncSheetContent(
                                     ) {
                                         Text(
                                             text = stringResource(audioPresetLabelRes(delayMs)),
-                                            color = if (chipFocused) Color.Black else Color.White,
+                                            color = if (chipFocused) focus.content else Color.White,
                                             fontSize = 11.sp,
                                             fontWeight = if (chipFocused || isCurrentPreset) FontWeight.SemiBold else FontWeight.Medium,
                                             maxLines = 1,
@@ -1369,24 +1324,13 @@ private fun CastSheetContent(
                             .build()
                     }
                 }
-                val castRowShape = HubShape.Card
-                val castRowBorder = if (focused) {
-                    Modifier.border(HubFocus.OutlineWidth, Color.White, castRowShape)
-                } else {
-                    Modifier.border(
-                        width = HubStroke.Hairline,
-                        brush = Brush.verticalGradient(
-                            listOf(Color.White.copy(alpha = 0.14f), Color.White.copy(alpha = 0.04f))
-                        ),
-                        shape = castRowShape
-                    )
-                }
+                val focus = rememberPlayerFocus()
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .clip(castRowShape)
-                        .background(if (focused) Color(0x38FFFFFF) else Color(0x12FFFFFF))
-                        .then(castRowBorder)
+                        .clip(HubShape.Card)
+                        .background(glassRowFill(focus, focused))
+                        .glassRowHairline(focused)
                         .clickable {
                             onSetSheetFocusIndex(idx)
                             onBumpHud()
@@ -1422,7 +1366,7 @@ private fun CastSheetContent(
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
                             text = member.name,
-                            color = Color.White,
+                            color = glassRowContent(focus, focused),
                             fontSize = 14.sp,
                             fontWeight = if (focused) FontWeight.SemiBold else FontWeight.Medium,
                             maxLines = 1,
@@ -1431,7 +1375,7 @@ private fun CastSheetContent(
                         if (!member.character.isNullOrBlank()) {
                             Text(
                                 text = member.character,
-                                color = Color.White.copy(alpha = 0.62f),
+                                color = glassRowContent(focus, focused, alpha = 0.75f, restAlpha = 0.62f),
                                 fontSize = 12.sp,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
@@ -1597,33 +1541,13 @@ internal fun GlassSheetRow(
     badges: List<String> = emptyList(),
     onClick: (() -> Unit)? = null
 ) {
-    val rowShape = HubShape.Card
-    val rowBorderModifier = if (focused) {
-        Modifier.border(HubFocus.OutlineWidth, Color.White, rowShape)
-    } else {
-        Modifier.border(
-            width = HubStroke.Hairline,
-            brush = Brush.verticalGradient(
-                listOf(
-                    Color.White.copy(alpha = if (selected) 0.24f else 0.14f),
-                    Color.White.copy(alpha = 0.04f)
-                )
-            ),
-            shape = rowShape
-        )
-    }
+    val focus = rememberPlayerFocus()
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(rowShape)
-            .background(
-                when {
-                    focused -> Color(0x38FFFFFF)
-                    selected -> Color(0x20FFFFFF)
-                    else -> Color(0x12FFFFFF)
-                }
-            )
-            .then(rowBorderModifier)
+            .clip(HubShape.Card)
+            .background(glassRowFill(focus, focused, selected))
+            .glassRowHairline(focused, selected)
             .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
             .padding(horizontal = 14.dp, vertical = 12.dp),
         horizontalArrangement = Arrangement.SpaceBetween,
@@ -1632,7 +1556,7 @@ internal fun GlassSheetRow(
         Column(modifier = Modifier.weight(1f)) {
             Text(
                 text = title,
-                color = Color.White,
+                color = glassRowContent(focus, focused),
                 fontSize = 14.sp,
                 fontWeight = if (focused || selected) FontWeight.SemiBold else FontWeight.Normal,
                 maxLines = 1,
@@ -1641,7 +1565,7 @@ internal fun GlassSheetRow(
             if (subtitle.isNotBlank()) {
                 Text(
                     text = subtitle,
-                    color = Color.White.copy(alpha = 0.62f),
+                    color = glassRowContent(focus, focused, alpha = 0.75f, restAlpha = 0.62f),
                     fontSize = 12.sp,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
@@ -1651,10 +1575,10 @@ internal fun GlassSheetRow(
         badges.forEach { label ->
             Text(
                 text = label,
-                color = Color.White.copy(alpha = 0.86f),
+                color = glassRowContent(focus, focused, alpha = 0.86f),
                 fontSize = 10.sp,
                 modifier = Modifier.padding(end = 5.dp)
-                    .background(Color.White.copy(alpha = 0.12f), RoundedCornerShape(4.dp))
+                    .background(glassRowContent(focus, focused, alpha = 0.12f), RoundedCornerShape(4.dp))
                     .padding(horizontal = 5.dp, vertical = 2.dp)
             )
         }
@@ -1662,7 +1586,7 @@ internal fun GlassSheetRow(
             Icon(
                 imageVector = Icons.Rounded.Check,
                 contentDescription = stringResource(R.string.player_selected),
-                tint = Color.White,
+                tint = glassRowContent(focus, focused),
                 modifier = Modifier.size(18.dp)
             )
         }

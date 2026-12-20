@@ -17,7 +17,19 @@ class HubDesignTokenGateTest {
         "StillWatchingCard.kt",
         "PlayerSettingsPanel.kt",
         "PlayerHudChrome.kt",
+        "PlayerFocusStyle.kt",
         "MainActivity.kt"
+    )
+
+    /** Hub files D17 step5 moved onto the shared headers, rows and focus; they must stay inside the scan. */
+    private val step5Hub = listOf(
+        "hub/ui/BrowsePickScreen.kt",
+        "hub/ui/BrowseScreen.kt",
+        "hub/ui/HubHomeScreen.kt",
+        "hub/ui/HubPosterRow.kt",
+        "hub/ui/HubSettingsPlaybackPane.kt",
+        "hub/ui/HubSettingsScreen.kt",
+        "hub/ui/HubFocusModifier.kt"
     )
 
     private val WAIVERS = mapOf(
@@ -149,6 +161,34 @@ class HubDesignTokenGateTest {
         val focusedHairline =
             Regex("""if\s*\(\w*[Ff]ocused\)\s*\{\s*Modifier\.border\(\s*(width\s*=\s*)?HubStroke\.Hairline""")
         assertEquals(emptySet<String>(), sources().filterValues { focusedHairline.containsMatchIn(it) }.keys)
+    }
+
+    @Test
+    fun scanCoversEveryStep5File() {
+        val covered = sources().keys
+        val expected = playerFiles + step5Hub
+        assertEquals(emptyList<String>(), expected.filterNot { it in covered })
+    }
+
+    /** A literal planted in any covered file (not just a synthetic one) must be reported against that file. */
+    @Test
+    fun literalPlantedInACoveredFileIsCaught() {
+        val real = sources()
+        (playerFiles + step5Hub).forEach { name ->
+            val text = real.getValue(name)
+            val before = scan(mapOf(name to text)).size
+            val after = scan(mapOf(name to "$text\nval planted = RoundedCornerShape(9.dp)\n")).size
+            assertEquals("planted literal not caught in $name", before + 1, after)
+        }
+    }
+
+    /** Player chrome uses fill focus (HubFillFocus); the outline + scale modifier is for tiles and posters only. */
+    @Test
+    fun playerChromeHasNoOutlineScaleFocus() {
+        val offenders = sources().filterKeys { it in playerFiles }
+            .filterValues { Regex("""\bhubFocus\s*\(|\bHubFocus\.(Scale|WideScale|OutlineWidth)\b""").containsMatchIn(it) }
+            .keys
+        assertEquals(emptySet<String>(), offenders)
     }
 
     @Test

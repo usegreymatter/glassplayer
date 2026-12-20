@@ -34,12 +34,10 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.glassplayer.tv.hub.data.TvProfile
-import com.glassplayer.tv.hub.ui.HubFocus
 import com.glassplayer.tv.hub.ui.HubSafeArea
 import com.glassplayer.tv.hub.ui.HubShape
 import com.glassplayer.tv.hub.ui.HubStroke
 import com.glassplayer.tv.hub.ui.HubType
-import com.glassplayer.tv.hub.ui.hubFocus
 import kotlin.math.abs
 
 /** Player HUD chrome (title + year, quality facts, bottom scrim, control pill). Kept out of the 3k-line overlay file. */
@@ -167,7 +165,7 @@ internal fun BoxScope.PlayerHudTop(
     }
 }
 
-/** Rounded control pill with the shared focus treatment (white outline + [HubFocus.Scale]). */
+/** Rounded control pill with the shared fill focus (palette focus fill, flipped content; no outline or scale). */
 @Composable
 internal fun GlassControlPill(
     icon: ImageVector,
@@ -178,11 +176,12 @@ internal fun GlassControlPill(
     contentDescription: String = label
 ) {
     val shape = HubShape.Pill
+    val focus = rememberPlayerFocus()
+    val content = if (focused) focus.content else Color.White
     Row(
         modifier = Modifier
-            .hubFocus(focused, shape, onDarkScrim = true)
             .clip(shape)
-            .background(if (focused) GlassFillFocused else GlassFill)
+            .background(if (focused) focus.fill else GlassFill)
             .then(if (focused) Modifier else Modifier.border(HubStroke.Hairline, accent.copy(alpha = 0.28f), shape))
             .clickable(onClick = onClick)
             .padding(horizontal = 16.dp, vertical = 10.dp),
@@ -192,12 +191,12 @@ internal fun GlassControlPill(
         Icon(
             imageVector = icon,
             contentDescription = contentDescription,
-            tint = Color.White,
+            tint = content,
             modifier = Modifier.size(20.dp)
         )
         Text(
             text = label,
-            color = Color.White,
+            color = content,
             fontSize = HubType.Label,
             fontWeight = if (focused) FontWeight.SemiBold else FontWeight.Medium,
             maxLines = 1,

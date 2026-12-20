@@ -12,8 +12,6 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.LazyListState
-import androidx.compose.foundation.lazy.LazyRow
-import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material.icons.Icons
@@ -544,15 +542,11 @@ fun HubHomeScreen(
                             }
                         }
                     )
-                    LazyRow(
-                        contentPadding = PaddingValues(horizontal = horizontalInset, vertical = 10.dp),
-                        horizontalArrangement = Arrangement.spacedBy(18.dp)
-                    ) {
-                        itemsIndexed(
-                            readyRadarItems,
-                            key = { _, it -> "radar_${it.mediaType}_${it.tmdbId}" },
-                            contentType = { _, _ -> "poster" }
-                        ) { _, item ->
+                    HubPosterRow(
+                        items = readyRadarItems,
+                        key = { "radar_${it.mediaType}_${it.tmdbId}" },
+                        sidePadding = horizontalInset
+                    ) { item ->
                             val meta = remember(item.tmdbId, item.mediaType, item.title, item.year, item.posterPath, item.imdbId) {
                                 MediaItemMeta(
                                     tmdbId = item.tmdbId,
@@ -579,7 +573,6 @@ fun HubHomeScreen(
                                     pendingHero = meta
                                 }
                             )
-                        }
                     }
                     Spacer(modifier = Modifier.height(22.dp))
                 }
@@ -589,15 +582,11 @@ fun HubHomeScreen(
             if (filteredContinueWatching.isNotEmpty()) {
                 item(key = "continue_watching") {
                     RailSectionHeader(title = stringResource(if (kidsViewer) R.string.home_row_keep_watching else R.string.home_row_continue_watching))
-                    LazyRow(
-                        contentPadding = PaddingValues(horizontal = horizontalInset, vertical = 10.dp),
-                        horizontalArrangement = Arrangement.spacedBy(18.dp)
-                    ) {
-                        itemsIndexed(
-                            filteredContinueWatching,
-                            key = { _, it -> it.storageKey },
-                            contentType = { _, _ -> "poster" }
-                        ) { index, entry ->
+                    HubPosterRow(
+                        items = filteredContinueWatching,
+                        key = { it.storageKey },
+                        sidePadding = horizontalInset
+                    ) { entry ->
                             val cardArtworkUrl = remember(entry.backdropPath, entry.posterPath) {
                                 tmdbImageUrl(entry.backdropPath, "w780") ?: tmdbImageUrl(entry.posterPath, "w500")
                             }
@@ -650,6 +639,7 @@ fun HubHomeScreen(
                                     if (listState.firstVisibleItemIndex > 0 || listState.firstVisibleItemScrollOffset > 0) {
                                         coroutineScope.launch { listState.animateScrollToItem(0) }
                                     }
+                                    val index = filteredContinueWatching.indexOf(entry)
                                     prefetchBackdrop(
                                         context,
                                         tmdbImageUrl(filteredContinueWatching.getOrNull(index + 1)?.backdropPath, "w1280")
@@ -660,7 +650,6 @@ fun HubHomeScreen(
                                     )
                                 }
                             )
-                        }
                     }
                     Spacer(modifier = Modifier.height(22.dp))
                 }
@@ -677,49 +666,45 @@ fun HubHomeScreen(
                             stringResource(R.string.home_list_saved, filteredWatchlist.size)
                         }
                     )
-                    LazyRow(
-                        contentPadding = PaddingValues(horizontal = horizontalInset, vertical = 10.dp),
-                        horizontalArrangement = Arrangement.spacedBy(18.dp)
-                    ) {
-                        itemsIndexed(
-                            filteredWatchlist,
-                            key = { _, it -> "${it.mediaType}_${it.tmdbId}" },
-                            contentType = { _, _ -> "poster" }
-                        ) { index, item ->
-                            val meta = remember(item.tmdbId, item.mediaType, item.title, item.year, item.posterPath) {
-                                MediaItemMeta(
-                                    tmdbId = item.tmdbId,
-                                    mediaType = item.mediaType,
-                                    title = item.title,
-                                    year = item.year?.toIntOrNull(),
-                                    posterPath = item.posterPath
-                                )
-                            }
-                            val newEpBadge = if (item.mediaType.equals("tv", true)) {
-                                newEpisodeBadges[item.tmdbId]
-                            } else null
-                            HubPosterCard(
+                    HubPosterRow(
+                        items = filteredWatchlist,
+                        key = { "${it.mediaType}_${it.tmdbId}" },
+                        sidePadding = horizontalInset
+                    ) { item ->
+                        val meta = remember(item.tmdbId, item.mediaType, item.title, item.year, item.posterPath) {
+                            MediaItemMeta(
+                                tmdbId = item.tmdbId,
+                                mediaType = item.mediaType,
                                 title = item.title,
-                                subtitle = item.year.orEmpty(),
-                                posterUrl = item.posterUrl("w500"),
-                                badge = newEpBadge ?: if (item.mediaType.equals("tv", true) && showsTvBadge(filteredWatchlist.map { it.mediaType })) stringResource(R.string.home_badge_tv) else null,
-                                badgeTint = if (newEpBadge != null) Color(0xE61F2A12) else Color(0xCC0D1017),
-                                badgeBorderTint = if (newEpBadge != null) HubTokens.AccentWarn.copy(alpha = 0.9f) else Color(0x66FFFFFF),
-                                badgeTextColor = if (newEpBadge != null) HubTokens.AccentWarn else Color.White,
-                                titleLines = 2,
-                                onClick = { onOpenDetails(meta) },
-                                onLongClick = { openQuickMenu(meta) },
-                                onFocused = {
-                                    pendingHero = meta
-                                    val nextWl = filteredWatchlist.getOrNull(index + 1)
-                                    val prevWl = filteredWatchlist.getOrNull(index - 1)
-                                    val nextBackdrop = nextWl?.let { w -> trendingById[w.tmdbId]?.backdropUrl("w1280") }
-                                    val prevBackdrop = prevWl?.let { w -> trendingById[w.tmdbId]?.backdropUrl("w1280") }
-                                    prefetchBackdrop(context, nextBackdrop)
-                                    prefetchBackdrop(context, prevBackdrop)
-                                }
+                                year = item.year?.toIntOrNull(),
+                                posterPath = item.posterPath
                             )
                         }
+                        val newEpBadge = if (item.mediaType.equals("tv", true)) {
+                            newEpisodeBadges[item.tmdbId]
+                        } else null
+                        HubPosterCard(
+                            title = item.title,
+                            subtitle = item.year.orEmpty(),
+                            posterUrl = item.posterUrl("w500"),
+                            badge = newEpBadge ?: if (item.mediaType.equals("tv", true) && showsTvBadge(filteredWatchlist.map { it.mediaType })) stringResource(R.string.home_badge_tv) else null,
+                            badgeTint = if (newEpBadge != null) Color(0xE61F2A12) else Color(0xCC0D1017),
+                            badgeBorderTint = if (newEpBadge != null) HubTokens.AccentWarn.copy(alpha = 0.9f) else Color(0x66FFFFFF),
+                            badgeTextColor = if (newEpBadge != null) HubTokens.AccentWarn else Color.White,
+                            titleLines = 2,
+                            onClick = { onOpenDetails(meta) },
+                            onLongClick = { openQuickMenu(meta) },
+                            onFocused = {
+                                pendingHero = meta
+                                val index = filteredWatchlist.indexOf(item)
+                                val nextWl = filteredWatchlist.getOrNull(index + 1)
+                                val prevWl = filteredWatchlist.getOrNull(index - 1)
+                                val nextBackdrop = nextWl?.let { w -> trendingById[w.tmdbId]?.backdropUrl("w1280") }
+                                val prevBackdrop = prevWl?.let { w -> trendingById[w.tmdbId]?.backdropUrl("w1280") }
+                                prefetchBackdrop(context, nextBackdrop)
+                                prefetchBackdrop(context, prevBackdrop)
+                            }
+                        )
                     }
                     Spacer(modifier = Modifier.height(22.dp))
                 }
@@ -1568,40 +1553,13 @@ private fun MediaPosterRail(
     val palette = hubThemePalette(LocalHubThemeMode.current)
     val layoutMetrics = rememberHubLayoutMetrics()
     val horizontalInset = homeRailInset(layoutMetrics)
-    LazyRow(
+    HubPosterRow(
+        items = items,
+        key = { "${it.mediaType}_${it.tmdbId}" },
         state = rowState,
-        contentPadding = PaddingValues(horizontal = horizontalInset, vertical = 10.dp),
-        horizontalArrangement = Arrangement.spacedBy(layoutMetrics.gridGap),
-        verticalAlignment = Alignment.Top
-    ) {
-        itemsIndexed(
-            items,
-            key = { _, it -> "${it.mediaType}_${it.tmdbId}" },
-            contentType = { _, _ -> "poster" }
-        ) { index, item ->
-            val sub = remember(item.year, item.rating) {
-                listOfNotNull(
-                    item.year?.toString(),
-                    if (item.rating > 0.1) String.format(Locale.US, "★ %.1f", item.rating) else null
-                ).joinToString(" · ")
-            }
-            HubPosterCard(
-                title = item.title,
-                subtitle = sub,
-                posterUrl = item.posterUrl("w500"),
-                badge = if (item.isTv && showsTvBadge(items.map { it.mediaType })) stringResource(R.string.home_badge_tv) else null,
-                titleLines = 2,
-                onClick = { onItemClick(item) },
-                onLongClick = onItemLongClick?.let { cb -> { cb(item) } },
-                onFocused = {
-                    onItemFocused(item)
-                    prefetchBackdrop(context, items.getOrNull(index + 1)?.backdropUrl("w1280"))
-                    prefetchBackdrop(context, items.getOrNull(index - 1)?.backdropUrl("w1280"))
-                }
-            )
-        }
-        if (isLoadingMore) {
-            item(key = "rail_loading_more") {
+        sidePadding = horizontalInset,
+        trailing = if (isLoadingMore) {
+            {
                 Box(
                     modifier = Modifier
                         .width(64.dp)
@@ -1615,7 +1573,29 @@ private fun MediaPosterRail(
                     )
                 }
             }
+        } else null
+    ) { item ->
+        val sub = remember(item.year, item.rating) {
+            listOfNotNull(
+                item.year?.toString(),
+                if (item.rating > 0.1) String.format(Locale.US, "★ %.1f", item.rating) else null
+            ).joinToString(" · ")
         }
+        HubPosterCard(
+            title = item.title,
+            subtitle = sub,
+            posterUrl = item.posterUrl("w500"),
+            badge = if (item.isTv && showsTvBadge(items.map { it.mediaType })) stringResource(R.string.home_badge_tv) else null,
+            titleLines = 2,
+            onClick = { onItemClick(item) },
+            onLongClick = onItemLongClick?.let { cb -> { cb(item) } },
+            onFocused = {
+                onItemFocused(item)
+                val index = items.indexOf(item)
+                prefetchBackdrop(context, items.getOrNull(index + 1)?.backdropUrl("w1280"))
+                prefetchBackdrop(context, items.getOrNull(index - 1)?.backdropUrl("w1280"))
+            }
+        )
     }
 }
 

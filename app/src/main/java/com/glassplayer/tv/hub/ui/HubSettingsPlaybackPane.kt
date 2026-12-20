@@ -139,12 +139,7 @@ internal fun PlaybackAppPane(
                     .padding(4.dp),
                 verticalArrangement = Arrangement.spacedBy(4.dp)
             ) {
-                Text(
-                    text = stringResource(playbackPartTitleRes(part)),
-                    color = palette.textPrimary,
-                    fontSize = HubType.SheetTitle,
-                    fontWeight = FontWeight.SemiBold
-                )
+                HubSectionHeader(stringResource(playbackPartTitleRes(part)), sidePadding = HubSpace.None, bottomPadding = HubSpace.None)
                 Text(
                     text = stringResource(playbackPartLeadRes(part)),
                     color = palette.textSecondary,

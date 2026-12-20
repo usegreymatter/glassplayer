@@ -64,7 +64,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.glassplayer.tv.hub.data.TvProfile
-import com.glassplayer.tv.hub.ui.HubFocus
 import com.glassplayer.tv.hub.ui.HubSafeArea
 import com.glassplayer.tv.hub.ui.HubShape
 import com.glassplayer.tv.hub.ui.HubStroke
@@ -2515,6 +2514,7 @@ fun MinimalGlassOverlay(
                             .background(accent)
                     )
                 }
+                val focus = rememberPlayerFocus()
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(10.dp)
@@ -2523,12 +2523,8 @@ fun MinimalGlassOverlay(
                         modifier = Modifier
                             .weight(1f)
                             .clip(HubShape.Pill)
-                            .background(if (upNextFocusPlay) Color.White else GlassFill)
-                            .border(
-                                width = if (upNextFocusPlay) HubFocus.OutlineWidth else HubStroke.Hairline,
-                                color = if (upNextFocusPlay) Color.White else GlassBorder,
-                                shape = HubShape.Pill
-                            )
+                            .background(if (upNextFocusPlay) focus.fill else GlassFill)
+                            .border(HubStroke.Hairline, if (upNextFocusPlay) focus.fill else GlassBorder, HubShape.Pill)
                             .clickable {
                                 upNextTriggered = true
                                 effectivePlayNext?.invoke()
@@ -2540,13 +2536,13 @@ fun MinimalGlassOverlay(
                         Icon(
                             imageVector = Icons.Rounded.PlayArrow,
                             contentDescription = null,
-                            tint = if (upNextFocusPlay) Color.Black else Color.White,
+                            tint = if (upNextFocusPlay) focus.content else Color.White,
                             modifier = Modifier.size(18.dp)
                         )
                         Spacer(modifier = Modifier.width(6.dp))
                         Text(
                             text = hudStrings.text(R.string.player_play_now),
-                            color = if (upNextFocusPlay) Color.Black else Color.White,
+                            color = if (upNextFocusPlay) focus.content else Color.White,
                             fontSize = 14.sp,
                             fontWeight = FontWeight.SemiBold
                         )
@@ -2555,19 +2551,15 @@ fun MinimalGlassOverlay(
                         modifier = Modifier
                             .weight(1f)
                             .clip(HubShape.Pill)
-                            .background(if (!upNextFocusPlay) GlassFillFocused else GlassFill)
-                            .border(
-                                width = if (!upNextFocusPlay) HubFocus.OutlineWidth else HubStroke.Hairline,
-                                color = if (!upNextFocusPlay) GlassBorderFocused else GlassBorder,
-                                shape = HubShape.Pill
-                            )
+                            .background(if (!upNextFocusPlay) focus.fill else GlassFill)
+                            .border(HubStroke.Hairline, if (!upNextFocusPlay) focus.fill else GlassBorder, HubShape.Pill)
                             .clickable { upNextCancelled = true }
                             .padding(horizontal = 16.dp, vertical = 10.dp),
                         contentAlignment = Alignment.Center
                     ) {
                         Text(
                             text = hudStrings.text(R.string.profile_cancel),
-                            color = Color.White,
+                            color = if (!upNextFocusPlay) focus.content else Color.White,
                             fontSize = 14.sp,
                             fontWeight = if (!upNextFocusPlay) FontWeight.SemiBold else FontWeight.Medium
                         )
