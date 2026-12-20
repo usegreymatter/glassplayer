@@ -93,7 +93,8 @@ class VersionsBackAndDedupeTest {
         val relative = "src/main/java/com/glassplayer/tv/hub/ui/HubDetailScreen.kt"
         val detail = listOf(File(relative), File("app/$relative")).first { it.exists() }.readText()
         assertEquals(1, Regex("versionsPanel\\.collapseOnBack\\(\\)").findAll(detail).count())
-        val focus = detail.indexOf("requestWhenAttached(versionsPillFocus)")
+        // The pill is focused through the screen's focus owner (an intent), and the panel only closes after that.
+        val focus = detail.indexOf("focus(versionsPillFocus)")
         assertTrue(focus >= 0)
         assertTrue(detail.indexOf("showSources = false", focus) > focus)
         assertTrue(detail.contains("Modifier.focusRequester(versionsPillFocus)"))

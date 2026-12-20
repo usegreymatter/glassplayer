@@ -49,6 +49,14 @@ object SafeFocus {
         false
     }
 
+    /**
+     * The raw call for [FocusIntentOwner] intents, which own the retry/ordering themselves: throws the
+     * [IllegalStateException] of a requester that is not attached, so the intent can wait one frame and ask again.
+     */
+    internal fun requestOrThrow(requester: FocusRequester) {
+        requester.requestFocus()
+    }
+
     /** Index clamped into `0..size-1`; 0 for an empty list, so it is always safe to hand to a "focus item N" call. */
     fun clampIndex(index: Int, size: Int): Int = if (size <= 0) 0 else index.coerceIn(0, size - 1)
 

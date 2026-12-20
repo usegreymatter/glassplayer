@@ -63,8 +63,19 @@ import com.glassplayer.tv.hub.versions.VersionsStyle
 import com.glassplayer.tv.hub.versions.VersionsText
 import com.glassplayer.tv.hub.versions.rememberVersionsEnv
 import com.glassplayer.tv.hub.versions.rememberVersionsPanel
-import kotlinx.coroutines.launch
+import com.glassplayer.tv.hub.focus.DetailFocusPolicy
+import com.glassplayer.tv.hub.focus.DetailStart
+import com.glassplayer.tv.hub.focus.SourcesOutcome
+import com.glassplayer.tv.hub.focus.SourcesWait
+import com.glassplayer.tv.hub.focus.focusSources
+import com.glassplayer.tv.hub.focus.rememberFocusIntentOwner
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.yield
+
+/** The most a "focus Versions" intent waits for the sources to arrive; the D-pad or another intent ends it sooner. */
+private const val SOURCES_WAIT_MS = 10_000L
+private val DPAD_KEYS = setOf(Key.DirectionUp, Key.DirectionDown, Key.DirectionLeft, Key.DirectionRight)
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -120,22 +131,27 @@ fun HubDetailScreen(
         mutableStateOf(focusSourcesOnOpen || returnVersion != null)
     }
 
+    // The ONE focus owner of this page: initial Play, restore-after-modal/Back and Versions focus all go through it,
+    // newest intent wins, so a late request can never take focus back from a newer one.
+    val focusOwner = rememberFocusIntentOwner()
+    val sourcesRequested = focusSourcesOnOpen || returnVersion != null
     LaunchedEffect(meta.tmdbId) {
         showMoreModal = false
         showOrderQrModal = false
         showEndingModal = false
         endingSpoilerConfirmed = false
-        com.glassplayer.tv.hub.focus.SafeFocus.requestWhenAttached(playFocus)
+        // Opening on Versions never asks for Play first: that request raced the Versions scroll and focus.
+        if (DetailFocusPolicy.start(sourcesRequested) == DetailStart.PLAY) focusOwner.request(playFocus)
     }
 
     var wasResolvingStream by remember(meta.tmdbId) { mutableStateOf(false) }
     LaunchedEffect(state.isResolvingStream) {
         if (state.isResolvingStream) {
             wasResolvingStream = true
-            com.glassplayer.tv.hub.focus.SafeFocus.requestWhenAttached(playFocus)
+            focusOwner.request(playFocus)
         } else if (wasResolvingStream) {
             wasResolvingStream = false
-            com.glassplayer.tv.hub.focus.SafeFocus.requestWhenAttached(playFocus)
+            focusOwner.request(playFocus)
         }
     }
 
@@ -166,6 +182,7 @@ fun HubDetailScreen(
     val versionsPanel = rememberVersionsPanel(
         items = versionItems, env = versionsEnv, style = versionsStyle, listState = detailListState,
         resetKey = meta.tmdbId, focusId = returnVersion, hostStartIndex = sourcesHeaderIndex + 1,
+        focusOwner = focusOwner,
         onPlay = { v ->
             rankedByVersionId[v.id]?.let {
                 returnFocus.save("versions:${meta.tmdbId}", v.id)
@@ -180,26 +197,30 @@ fun HubDetailScreen(
             }
         }
     )
-    LaunchedEffect(
-        meta.tmdbId,
-        showSources,
-        state.rankedStreams.isNotEmpty(),
-        state.isLoadingDetails,
-        state.seasonEpisodes.isNotEmpty(),
-        state.isLoadingStreams,
-        pendingSourceFocus,
-        isCompact
-    ) {
-        if (pendingSourceFocus && showSources) {
-            runCatching { detailListState.scrollToItem(index = sourcesHeaderIndex) }
-            if (state.rankedStreams.isNotEmpty()) {
-                yield()
+    // Versions focus is ONE intent per explicit open: it scrolls to the section once and waits for the sources to settle
+    // (state flips are re-reads, not re-scrolls), until the viewer presses a D-pad key or another intent supersedes it.
+    val latestState by rememberUpdatedState(state)
+    val latestPanel by rememberUpdatedState(versionsPanel)
+    LaunchedEffect(meta.tmdbId, showSources, pendingSourceFocus) {
+        if (!(pendingSourceFocus && showSources)) return@LaunchedEffect
+        focusOwner.request {
+            val outcome = focusSources(
+                scrollToSection = { runCatching { detailListState.scrollToItem(index = sourcesHeaderIndex) } },
+                awaitSettled = {
+                    withTimeoutOrNull(SOURCES_WAIT_MS) {
+                        snapshotFlow {
+                            val s = latestState
+                            DetailFocusPolicy.sourcesWait(
+                                s.rankedStreams.isNotEmpty(), s.isLoadingDetails, s.isLoadingStreams,
+                                s.details != null, meta.isTv, s.seasonEpisodes.isNotEmpty()
+                            )
+                        }.first { it != SourcesWait.PENDING }
+                    } ?: SourcesWait.SETTLED_EMPTY
+                },
                 // The panel waits until its entry row is attached (rows compose a frame later).
-                versionsPanel.focusEntry()
-                pendingSourceFocus = false
-            } else if (!state.isLoadingDetails && !state.isLoadingStreams && state.details != null && (!meta.isTv || state.seasonEpisodes.isNotEmpty())) {
-                pendingSourceFocus = false
-            }
+                focusEntry = { intent -> yield(); latestPanel.focusEntryIn(intent) }
+            )
+            if (outcome != SourcesOutcome.SUPERSEDED) pendingSourceFocus = false
         }
     }
 
@@ -218,24 +239,26 @@ fun HubDetailScreen(
             hadModalOpen = true
         } else if (hadModalOpen) {
             hadModalOpen = false
-            com.glassplayer.tv.hub.focus.SafeFocus.requestWhenAttached(morePillFocus)
+            focusOwner.request(morePillFocus)
         }
     }
 
     // The one Back owner for Versions: collapse an opened-up list, else close the section and return to its pill.
     val versionsPillFocus = remember { FocusRequester() }
-    val versionsBackScope = rememberCoroutineScope()
     val back = versionsBack(showSources, !hasConfiguredAddons, versionItems.isNotEmpty() && versionsPanel.canCollapse)
     BackHandler(enabled = back != VersionsBack.NOT_HANDLED && !anyModalOpen && !state.isResolvingStream) {
         if (back == VersionsBack.COLLAPSE) {
             versionsPanel.collapseOnBack()
         } else {
-            versionsBackScope.launch {
-                // Focus moves to the pill (scrolled back into composition) BEFORE the panel goes, so it is never lost.
-                runCatching { detailListState.scrollToItem(index = 0) }
-                com.glassplayer.tv.hub.focus.SafeFocus.requestWhenAttached(versionsPillFocus)
-                pendingSourceFocus = false
-                showSources = false
+            pendingSourceFocus = false // synchronously: a late streams arrival must not re-focus a row about to unmount
+            focusOwner.request {
+                try {
+                    // Focus moves to the pill (scrolled back into composition) BEFORE the panel goes, so it is never lost.
+                    runCatching { detailListState.scrollToItem(index = 0) }
+                    focus(versionsPillFocus)
+                } finally {
+                    showSources = false
+                }
             }
         }
     }
@@ -273,6 +296,11 @@ fun HubDetailScreen(
             .fillMaxSize()
             .background(canvasColor)
             .onPreviewKeyEvent { keyEvent ->
+                // The viewer took the D-pad: a Versions focus still waiting for streams must not pull focus back later.
+                if (pendingSourceFocus && keyEvent.type == KeyEventType.KeyDown && keyEvent.key in DPAD_KEYS) {
+                    pendingSourceFocus = false
+                    focusOwner.cancel()
+                }
                 if (keyEvent.type == KeyEventType.KeyDown &&
                     keyEvent.nativeKeyEvent.repeatCount == 0 &&
                     (keyEvent.key == Key.MediaPlayPause || keyEvent.key == Key.MediaPlay) &&

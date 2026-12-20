@@ -44,7 +44,8 @@ import com.glassplayer.tv.hub.data.SetupReadiness
 import com.glassplayer.tv.hub.data.UserProfile
 import com.glassplayer.tv.hub.data.WatchProgressEntry
 import com.glassplayer.tv.hub.data.WatchlistItem
-import com.glassplayer.tv.hub.focus.SafeFocus
+import com.glassplayer.tv.hub.focus.FocusIntentOwner
+import com.glassplayer.tv.hub.focus.HomeFocusPolicy
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.StateFlow
 
@@ -89,6 +90,8 @@ internal fun BoxScope.SpatialCinemaStageHome(
     updateDownloadProgress: Int?,
     updateDownloadProgressFlow: StateFlow<Int?>? = null,
     topNavFocus: FocusRequester,
+    focusOwner: FocusIntentOwner,
+    overlayOpen: Boolean,
     onNavigateSearch: () -> Unit, onNavigateBrowse: () -> Unit = {},
     onVoiceClick: () -> Unit,
     onOpenLibrary: () -> Unit,
@@ -173,20 +176,30 @@ internal fun BoxScope.SpatialCinemaStageHome(
         entryDeckKey = deck.deckKey
         focusRowsNonce++
     }
+    // An overlay (quick menu, surprise pick, screensaver) owns focus: the rows no longer do, and nothing waiting to
+    // enter them may run behind it. Without this a removed Continue Watching row pulled focus out of the open menu.
+    LaunchedEffect(overlayOpen) {
+        if (overlayOpen) {
+            rowsOwnFocus = HomeFocusPolicy.rowsStillOwnFocus(rowsOwnFocus, overlayOpen = true)
+            focusOwner.cancel()
+        }
+    }
     var shownDecks by remember { mutableStateOf(availableDecks) }
     LaunchedEffect(availableDecks) {
         val target = FocusAfterMutation.target(shownDecks, availableDecks, activeDeck)
         shownDecks = availableDecks
         if (target != null && target != activeDeck) {
-            if (rowsOwnFocus) focusDeck(target) else activeDeck = target
+            if (HomeFocusPolicy.refocusRowsAfterDeckChange(rowsOwnFocus, overlayOpen)) focusDeck(target) else activeDeck = target
             firstMetaForDeck(target)?.let(onFocusHero)
         }
     }
     // No rows (loading / empty): focus the top capsule instead.
     LaunchedEffect(availableDecks.isEmpty()) {
         if (availableDecks.isEmpty()) {
-            delay(40)
-            SafeFocus.requestWhenAttached(topNavFocus)
+            focusOwner.request {
+                delay(40)
+                focus(topNavFocus)
+            }
         }
     }
     // Hero follows a lazy row as soon as its first page lands.
@@ -321,6 +334,7 @@ internal fun BoxScope.SpatialCinemaStageHome(
                 entryFocus = activeDeckTabFocus,
                 rowsAnchor = rowsAnchor,
                 topNavFocus = topNavFocus,
+                focusOwner = focusOwner,
                 onFocusHero = onFocusHero,
                 onOpenDetails = onOpenDetails,
                 onResumeWatching = onResumeWatching,

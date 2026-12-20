@@ -6,6 +6,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import com.glassplayer.tv.SwitchableSource
+import com.glassplayer.tv.hub.focus.rememberFocusIntentOwner
 
 /** Pure: the source a picked version maps back to, or null when it is the one already playing. */
 internal fun sourceToSwitch(
@@ -35,16 +36,18 @@ fun PlayerVersionsList(
             .distinctBy { it.id }
     }
     val listState = rememberLazyListState()
+    val focusOwner = rememberFocusIntentOwner()
     val panel = rememberVersionsPanel(
         items = items, env = env, style = VersionsStyle.glass(), listState = listState,
         playingId = activeSourceId, allowOrder = false,
         onPlay = { v ->
             sourceToSwitch(sources, v.id, activeSourceId)?.let { onSwitchSource?.invoke(it, positionMs()) }
             onDone()
-        }
+        },
+        focusOwner = focusOwner
     )
     LaunchedEffect(items.isNotEmpty()) {
-        if (items.isNotEmpty()) panel.focusEntry()
+        if (items.isNotEmpty()) focusOwner.request { panel.focusEntryIn(this) }
     }
     VersionsPanelList(panel, listState, modifier)
 }

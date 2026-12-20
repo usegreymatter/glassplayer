@@ -56,7 +56,9 @@ import androidx.compose.ui.unit.sp
 import com.glassplayer.tv.R
 import com.glassplayer.tv.hub.data.MediaItemMeta
 import com.glassplayer.tv.hub.data.WatchProgressEntry
+import com.glassplayer.tv.hub.focus.FocusIntentOwner
 import com.glassplayer.tv.hub.focus.SafeFocus
+import com.glassplayer.tv.hub.focus.enterRow
 import com.glassplayer.tv.hub.home.HomeRow
 import kotlinx.coroutines.delay
 
@@ -89,7 +91,6 @@ private val LANDSCAPE_W = HubCard.WideW
 private val LANDSCAPE_H = HubCard.WideH
 private const val SKELETON_SLOTS = 6
 private const val TITLE_LINES = 2
-private const val ENTRY_FOCUS_TRIES = 5
 
 /**
  * Vertically stacked D2 rows (title + horizontal strip) like Netflix / Apple TV / Google TV. Host gives it a fixed
@@ -110,6 +111,7 @@ internal fun StackedHomeRows(
     entryFocus: FocusRequester,
     rowsAnchor: FocusRequester,
     topNavFocus: FocusRequester,
+    focusOwner: FocusIntentOwner,
     onFocusHero: (MediaItemMeta) -> Unit,
     onOpenDetails: (MediaItemMeta) -> Unit,
     onResumeWatching: (WatchProgressEntry) -> Unit,
@@ -135,14 +137,16 @@ internal fun StackedHomeRows(
     LaunchedEffect(decks.isNotEmpty(), entryDeckKey, focusNonce) {
         if (decks.isEmpty()) return@LaunchedEffect
         val target = keys.getOrNull(entryIdx)
-        runCatching { listState.scrollToItem(entryIdx) }
-        // A request made while the row is still composing is silently lost: ask until the row really has focus.
-        repeat(ENTRY_FOCUS_TRIES) {
-            delay(40)
-            SafeFocus.requestWhenAttached(entryFocus)
-            if (focusedRow == target) return@LaunchedEffect
+        // One bounded intent on the screen's owner: a request made while the row is still composing is silently lost, so
+        // it asks until the row has focus, and stops the moment the viewer (or an overlay) takes focus anywhere else.
+        focusOwner.request {
+            enterRow(
+                scroll = { runCatching { listState.scrollToItem(entryIdx) } },
+                requestEntry = { SafeFocus.requestOrThrow(entryFocus) },
+                requestAnchor = { SafeFocus.requestOrThrow(rowsAnchor) },
+                rowHasFocus = { focusedRow == target }
+            )
         }
-        SafeFocus.requestWhenAttached(rowsAnchor)
     }
 
     // Lazy remote decks load through one queue: one request in flight, row order, no automatic second attempt.
@@ -198,7 +202,7 @@ internal fun StackedHomeRows(
                 deck = deck, title = title, cards = cards, isLoading = isLoading,
                 needsRetry = queue.needsRetry(deck.deckKey), onRetry = { queue = queue.retry(deck.deckKey) },
                 isEntryRow = deck.deckKey == (keys.getOrNull(entryIdx)), isFirstRow = rowIdx == 0,
-                entryFocus = entryFocus, topNavFocus = topNavFocus, memory = memory,
+                entryFocus = entryFocus, topNavFocus = topNavFocus, focusOwner = focusOwner, memory = memory,
                 onFocusHero = onFocusHero, onOpenDetails = onOpenDetails, onResumeWatching = onResumeWatching,
                 onOpenQuickMenu = onOpenQuickMenu, onLoadMoreTrending = onLoadMoreTrending,
                 onLoadSpatialDeck = onLoadSpatialDeck, onOpenSpatialDeckGrid = onOpenSpatialDeckGrid,
@@ -223,6 +227,7 @@ private fun StackedRow(
     isFirstRow: Boolean,
     entryFocus: FocusRequester,
     topNavFocus: FocusRequester,
+    focusOwner: FocusIntentOwner,
     memory: MutableMap<String, Int>,
     onFocusHero: (MediaItemMeta) -> Unit,
     onOpenDetails: (MediaItemMeta) -> Unit,
@@ -267,7 +272,7 @@ private fun StackedRow(
     LaunchedEffect(content) {
         if (reclaimsFocus(heldBy, content)) {
             heldBy = null
-            SafeFocus.requestWhenAttached(requester)
+            focusOwner.request(requester)
         }
     }
 
@@ -282,9 +287,12 @@ private fun StackedRow(
         val held = heldCard?.takeIf { it !in cardKeys } ?: return@LaunchedEffect
         val target = FocusAfterMutation.target(old, cardKeys, held) ?: return@LaunchedEffect
         focusedIdx = cardKeys.indexOf(target)
-        rowState.scrollToItem(focusedIdx)
-        delay(40) // the requester moves to the target card on the next composition
-        SafeFocus.requestWhenAttached(requester)
+        val idx = focusedIdx
+        // The requester moves to the target card on the next composition: the intent scrolls, then waits for it.
+        focusOwner.request {
+            rowState.scrollToItem(idx)
+            focus(requester)
+        }
     }
 
     Column(modifier = Modifier.fillMaxWidth().onFocusChanged { onRowFocus(it.hasFocus) }) {

@@ -63,11 +63,15 @@ import com.glassplayer.tv.hub.home.HomeRow
 import com.glassplayer.tv.hub.home.HomeRowKind
 import com.glassplayer.tv.hub.home.showsTvBadge
 import com.glassplayer.tv.hub.data.tmdbImageUrl
+import com.glassplayer.tv.hub.focus.FocusIntentOwner
+import com.glassplayer.tv.hub.focus.rememberFocusIntentOwner
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
 import java.util.Locale
+
+private val HOME_DPAD_KEYS = setOf(Key.DirectionUp, Key.DirectionDown, Key.DirectionLeft, Key.DirectionRight)
 
 @Composable
 fun HubHomeScreen(
@@ -214,6 +218,9 @@ fun HubHomeScreen(
     val initialFocus = remember { FocusRequester() }
     val topNavFocus = remember { FocusRequester() }
     val coroutineScope = rememberCoroutineScope()
+    // The ONE focus owner of Home (rows, top bar, modals): newest intent wins, a key press or an overlay drops pending ones.
+    val homeFocus = rememberFocusIntentOwner()
+    val overlayOpen = surprisePick != null || quickMenuItem != null || screensaverActive
 
     // Standard TV couch ergonomics: Back when scrolled scrolls smoothly to top & focuses Top Bar
     BackHandler(
@@ -222,11 +229,14 @@ fun HubHomeScreen(
             quickMenuItem == null &&
             (listState.firstVisibleItemIndex > 0 || listState.firstVisibleItemScrollOffset > 0)
     ) {
-        coroutineScope.launch {
+        homeFocus.request {
             listState.animateScrollToItem(0)
-            com.glassplayer.tv.hub.focus.SafeFocus.requestWhenAttached(topNavFocus)
+            focus(topNavFocus)
         }
     }
+
+    // An overlay owns focus while it is up: whatever was still waiting to move focus underneath is dropped.
+    LaunchedEffect(overlayOpen) { if (overlayOpen) homeFocus.cancel() }
 
     // Restore focus cleanly to Top Nav when SurprisePickModal dismisses
     var hadSurpriseModal by remember { mutableStateOf(false) }
@@ -235,7 +245,7 @@ fun HubHomeScreen(
             hadSurpriseModal = true
         } else if (hadSurpriseModal) {
             hadSurpriseModal = false
-            com.glassplayer.tv.hub.focus.SafeFocus.requestWhenAttached(topNavFocus)
+            homeFocus.request(topNavFocus)
         }
     }
 
@@ -246,7 +256,7 @@ fun HubHomeScreen(
             hadQuickMenu = true
         } else if (hadQuickMenu) {
             hadQuickMenu = false
-            com.glassplayer.tv.hub.focus.SafeFocus.requestWhenAttached(topNavFocus)
+            homeFocus.request(topNavFocus)
         }
     }
 
@@ -258,7 +268,7 @@ fun HubHomeScreen(
             hadScreensaver = true
         } else if (hadScreensaver) {
             hadScreensaver = false
-            com.glassplayer.tv.hub.focus.SafeFocus.requestWhenAttached(topNavFocus)
+            homeFocus.request(topNavFocus)
         }
     }
 
@@ -285,9 +295,7 @@ fun HubHomeScreen(
         if (isSpatialStage) return@LaunchedEffect
         val atTop = listState.firstVisibleItemIndex == 0 && listState.firstVisibleItemScrollOffset == 0
         val needsSetupNow = !SetupReadiness.isReady(state.credentials)
-        com.glassplayer.tv.hub.focus.SafeFocus.requestWhenAttached(
-            if (atTop && needsSetupNow) initialFocus else topNavFocus
-        )
+        homeFocus.request(if (atTop && needsSetupNow) initialFocus else topNavFocus)
     }
 
     val isEmptyCatalog = state.trendingMovies.isEmpty() && state.trendingShows.isEmpty()
@@ -306,6 +314,8 @@ fun HubHomeScreen(
                 val down = ev.type == KeyEventType.KeyDown
                 val ok = ev.key == Key.DirectionCenter || ev.key == Key.Enter || ev.key == Key.NumPadEnter
                 if (down) lastInteractionMs = System.currentTimeMillis()
+                // The viewer took the D-pad: a focus move still waiting (entry into the rows, a restore) is dropped.
+                if (down && ev.key in HOME_DPAD_KEYS) homeFocus.cancel()
                 // The key that wakes the screensaver never also clicks what is focused underneath.
                 val swallow = wakeGate.swallowsWakeKey(down, screensaverActive, ok || isScreensaverSystemKey(ev.nativeKeyEvent.keyCode))
                 if (swallow) screensaverActive = false
@@ -324,6 +334,8 @@ fun HubHomeScreen(
                 updateDownloadProgress = updateDownloadProgress,
                 updateDownloadProgressFlow = updateDownloadProgressFlow,
                 topNavFocus = topNavFocus,
+                focusOwner = homeFocus,
+                overlayOpen = overlayOpen,
                 onNavigateSearch = onNavigateSearch,
                 onNavigateBrowse = onNavigateBrowse,
                 onVoiceClick = onVoiceClick,
@@ -920,6 +932,7 @@ fun HubHomeScreen(
         if (surprisePick != null) {
             SurprisePickModal(
                 pick = surprisePick,
+                focusOwner = homeFocus,
                 onPlayNow = {
                     onDismissSurprise()
                     onSmartPlay(surprisePick)
@@ -987,6 +1000,7 @@ fun HubHomeScreen(
 @Composable
 private fun SurprisePickModal(
     pick: MediaItemMeta,
+    focusOwner: FocusIntentOwner,
     onPlayNow: () -> Unit,
     onNextPick: () -> Unit,
     onDetails: () -> Unit,
@@ -995,9 +1009,7 @@ private fun SurprisePickModal(
     val palette = hubThemePalette(LocalHubThemeMode.current)
     val warnColor = if (palette.isLight) Color(0xFFB45309) else HubTokens.AccentWarn
     val playNowFocus = remember { FocusRequester() }
-    LaunchedEffect(pick.tmdbId) {
-        com.glassplayer.tv.hub.focus.SafeFocus.requestWhenAttached(playNowFocus)
-    }
+    LaunchedEffect(pick.tmdbId) { focusOwner.request(playNowFocus) }
     BackHandler(onBack = onClose)
 
     val context = LocalContext.current
