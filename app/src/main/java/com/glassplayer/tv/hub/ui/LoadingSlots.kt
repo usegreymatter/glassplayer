@@ -20,6 +20,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -73,29 +74,29 @@ internal fun ColumnScope.PosterCaption(
  * [DetailCastSection] / [CastMemberCard] and [DetailSimilarSection] / [HubPosterCard].
  */
 @Composable
-internal fun DetailSectionSkeleton(title: String, round: Boolean) {
+internal fun DetailSectionSkeleton(title: String, round: Boolean, sidePadding: Dp = HubSafeArea.Horizontal) {
     val palette = hubThemePalette(LocalHubThemeMode.current)
     val fill = palette.surface.copy(alpha = 0.55f)
-    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        Text(text = title, color = palette.textMuted, fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
+    Column {
+        HubSectionHeader(title = title, sidePadding = sidePadding)
         Row(
-            modifier = Modifier.padding(vertical = if (round) 0.dp else 10.dp),
-            horizontalArrangement = Arrangement.spacedBy(16.dp)
+            modifier = Modifier.padding(start = sidePadding, top = HubSpace.S12, bottom = HubSpace.S12),
+            horizontalArrangement = Arrangement.spacedBy(HubSpace.S16)
         ) {
             repeat(6) {
                 if (round) {
                     Column(
-                        modifier = Modifier.width(112.dp).padding(horizontal = 8.dp, vertical = 10.dp),
+                        modifier = Modifier.width(CAST_CARD_WIDTH),
                         horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                        verticalArrangement = Arrangement.spacedBy(HubSpace.S8)
                     ) {
-                        Box(modifier = Modifier.size(86.dp).clip(CircleShape).background(fill))
+                        Box(modifier = Modifier.size(HubCard.PersonSize).clip(CircleShape).background(fill))
                         Text(text = " ", fontSize = 13.sp, lineHeight = scaledLineHeight(13, 17), minLines = 2, maxLines = 2)
                         Text(text = " ", fontSize = 11.sp, lineHeight = scaledLineHeight(11, 15), minLines = 2, maxLines = 2)
                     }
                 } else {
-                    Column(modifier = Modifier.width(142.dp)) {
-                        Box(modifier = Modifier.size(142.dp, 212.dp).clip(HubShape.Card).background(fill))
+                    Column(modifier = Modifier.width(HubCard.PosterW)) {
+                        Box(modifier = Modifier.size(HubCard.PosterW, HubCard.PosterH).clip(HubShape.Card).background(fill))
                         PosterCaption()
                     }
                 }

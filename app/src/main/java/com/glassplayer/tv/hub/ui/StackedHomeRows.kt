@@ -83,10 +83,10 @@ private fun cwSubtitleFor(ctx: Context, e: WatchProgressEntry): String {
 
 // ---- Composables ---------------------------------------------------------------------------------------------------
 
-private val POSTER_W = 112.dp
-private val POSTER_H = 168.dp
-private val LANDSCAPE_W = 190.dp
-private val LANDSCAPE_H = 107.dp
+private val POSTER_W = HubCard.PosterW
+private val POSTER_H = HubCard.PosterH
+private val LANDSCAPE_W = HubCard.WideW
+private val LANDSCAPE_H = HubCard.WideH
 private const val SKELETON_SLOTS = 6
 private const val TITLE_LINES = 2
 private const val ENTRY_FOCUS_TRIES = 5

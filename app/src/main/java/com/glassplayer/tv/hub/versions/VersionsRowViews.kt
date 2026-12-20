@@ -56,7 +56,9 @@ class VersionsStyle(
     val chipOnFill: Color,
     val chipOnText: Color,
     val success: Color,
-    val warn: Color
+    val warn: Color,
+    /** Keeps an outline on focus: only for a see-through [focusFill] that is too faint to signal focus alone. */
+    val focusOutline: Boolean = false
 ) {
     companion object {
         fun glass() = VersionsStyle(
@@ -64,7 +66,7 @@ class VersionsStyle(
             focusFill = Color(0x38FFFFFF), focusText = Color.White, textPrimary = Color.White,
             textSecondary = Color.White.copy(alpha = 0.82f), textMuted = Color.White.copy(alpha = 0.62f),
             border = Color.White.copy(alpha = 0.14f), chipOnFill = Color.White, chipOnText = Color(0xFF0D1119),
-            success = Color(0xFF7CE8A8), warn = Color(0xFFFFCF7D)
+            success = Color(0xFF7CE8A8), warn = Color(0xFFFFCF7D), focusOutline = true
         )
 
         fun hub(p: HubThemePalette) = VersionsStyle(
@@ -102,7 +104,14 @@ private fun VersionsRowView(row: VersionsRow, panel: VersionsPanel) {
     }
 }
 
-/** One focus stop: fill/border follow focus, keys feed [VersionsPanel.onRowKey], OK runs [onClick]. */
+/** Resting hairline; focus is the fill alone unless the style asks for an outline. */
+private fun Modifier.rowOutline(style: VersionsStyle, focused: Boolean, shape: Shape): Modifier = when {
+    !focused -> border(HubStroke.Hairline, style.border, shape)
+    style.focusOutline -> border(HubFocus.OutlineWidth, style.focusFill, shape)
+    else -> this
+}
+
+/** One focus stop: fill follows focus, keys feed [VersionsPanel.onRowKey], OK runs [onClick]. */
 @Composable
 private fun FocusBox(
     panel: VersionsPanel,
@@ -120,7 +129,7 @@ private fun FocusBox(
         modifier = modifier
             .clip(shape)
             .background(if (focused) st.focusFill else if (selected) st.selectedFill else st.rowFill)
-            .border(if (focused) HubFocus.OutlineWidth else HubStroke.Hairline, if (focused) st.focusFill else st.border, shape)
+            .rowOutline(st, focused, shape)
             .safeFocusTarget(panel.targetFor(key))
             .reach("version_" + key.replace(':', '_'))
             .onFocusChanged {
@@ -160,7 +169,7 @@ private fun SideAction(panel: VersionsPanel, label: String, accent: Boolean, onC
         modifier = Modifier
             .clip(shape)
             .background(if (focused) st.focusFill else Color.Transparent)
-            .border(if (focused) HubFocus.OutlineWidth else HubStroke.Hairline, if (focused) st.focusFill else st.border, shape)
+            .rowOutline(st, focused, shape)
             .onFocusChanged { focused = it.isFocused }
             .reach(if (accent) "version_order" else "version_details")
             .clickable(onClick = onClick)
@@ -320,7 +329,7 @@ private fun Chip(panel: VersionsPanel, key: String, label: String, selected: Boo
         modifier = Modifier
             .clip(shape)
             .background(if (focused) st.focusFill else if (selected) st.chipOnFill else st.rowFill)
-            .border(if (focused) HubFocus.OutlineWidth else HubStroke.Hairline, if (focused) st.focusFill else st.border, shape)
+            .rowOutline(st, focused, shape)
             .safeFocusTarget(panel.targetFor(focusKey))
             .reach("version_chip_$key")
             .onFocusChanged {

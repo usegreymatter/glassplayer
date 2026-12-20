@@ -59,8 +59,9 @@ import com.glassplayer.tv.hub.versions.VersionsViewMode
 /**
  * DEBUG ONLY (src/debug): one screen at a time over fixture data, no network and no keys.
  * `adb shell am start -n <applicationId>/com.glassplayer.tv.debug.ScreenMatrixActivity --es screen <name>`
- * with name = home|detail|versions_simple|versions_full|player|settings|profiles|kids|qr|qr_modal|screensaver|first_run|first_run_connected|search|browse|detail_full|library.
+ * with name = home|detail|versions_simple|versions_full|player|settings|profiles|kids|qr|qr_modal|screensaver|first_run|first_run_connected|search|browse.
  * `search` also takes `--es state …`, see [SearchFixtureScreen].
+ * `--es variant full` on detail adds similar, cast and collection; `--es variant library` on home shows the library.
  */
 class ScreenMatrixActivity : ComponentActivity() {
     private var savedMode: VersionsViewMode? = null
@@ -120,11 +121,7 @@ class ScreenMatrixActivity : ComponentActivity() {
     @Composable
     private fun Screen(name: String) {
         when (name) {
-            "home" -> Home(UserProfile(id = "adult", name = "Sam"), movies)
-            "kids" -> Home(UserProfile(id = "kid", name = "Kid", isKids = true), emptyList())
-            "detail" -> Detail(showVersions = false)
-            "detail_full" -> Detail(showVersions = false, full = true)
-            "library" -> HubLibraryScreen(
+            "home" -> if (intent.getStringExtra("variant") == "library") HubLibraryScreen(
                 watchlist = movies.take(8),
                 continueWatching = movies.drop(8).take(4),
                 onOpenItem = {},
@@ -133,7 +130,9 @@ class ScreenMatrixActivity : ComponentActivity() {
                 onRemoveContinueWatching = {},
                 onMarkWatched = {},
                 onBack = { finish() }
-            )
+            ) else Home(UserProfile(id = "adult", name = "Sam"), movies)
+            "kids" -> Home(UserProfile(id = "kid", name = "Kid", isKids = true), emptyList())
+            "detail" -> Detail(showVersions = false, full = intent.getStringExtra("variant") == "full")
             "versions_simple", "versions_full" -> Detail(showVersions = true)
             "player" -> Player()
             "settings" -> Settings()

@@ -8,7 +8,6 @@ import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.CircularProgressIndicator
@@ -31,12 +30,11 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import com.glassplayer.tv.R
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil3.compose.AsyncImage
-import com.glassplayer.tv.hub.data.CastMember
 import com.glassplayer.tv.hub.data.CollectionInfo
 import com.glassplayer.tv.hub.data.MediaItemMeta
 import com.glassplayer.tv.hub.data.RankedStream
@@ -65,17 +63,15 @@ internal fun DetailSeasonsSection(
     episodeProgressMap: Map<Int, WatchProgressEntry>,
     onSelectSeason: (Int) -> Unit,
     onSelectEpisode: (TvEpisodeMeta, Long) -> Unit,
-    onPlayEpisode: (TvEpisodeMeta) -> Unit
+    onPlayEpisode: (TvEpisodeMeta) -> Unit,
+    sidePadding: Dp = HubSafeArea.Horizontal
 ) {
-    val palette = hubThemePalette(LocalHubThemeMode.current)
-    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        Text(
-            text = stringResource(R.string.detail_seasons_episodes),
-            color = palette.textPrimary,
-            fontSize = 18.sp,
-            fontWeight = FontWeight.SemiBold
-        )
-        LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+    Column {
+        HubSectionHeader(title = stringResource(R.string.detail_seasons_episodes), sidePadding = sidePadding)
+        LazyRow(
+            contentPadding = PaddingValues(start = sidePadding, end = sidePadding),
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
             items(seasons, key = { it.seasonNumber }) { s ->
                 HubGlassPill(
                     label = stringResource(R.string.detail_season_number, s.seasonNumber),
@@ -85,20 +81,22 @@ internal fun DetailSeasonsSection(
             }
         }
         if (seasonEpisodes.isNotEmpty()) {
-            LazyRow(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-                items(seasonEpisodes, key = { "${it.seasonNumber}_${it.episodeNumber}" }) { ep ->
-                    val epProgress = episodeProgressMap[ep.episodeNumber]
-                    EpisodeCard(
-                        episode = ep,
-                        selected = selectedEpisode?.episodeNumber == ep.episodeNumber,
-                        progress = epProgress,
-                        onClick = {
-                            onSelectEpisode(ep, 0L)
-                            onPlayEpisode(ep)
-                        },
-                        onFocused = { onSelectEpisode(ep, 350L) }
-                    )
-                }
+            HubPosterRow(
+                items = seasonEpisodes,
+                key = { "${it.seasonNumber}_${it.episodeNumber}" },
+                sidePadding = sidePadding
+            ) { ep ->
+                val epProgress = episodeProgressMap[ep.episodeNumber]
+                EpisodeCard(
+                    episode = ep,
+                    selected = selectedEpisode?.episodeNumber == ep.episodeNumber,
+                    progress = epProgress,
+                    onClick = {
+                        onSelectEpisode(ep, 0L)
+                        onPlayEpisode(ep)
+                    },
+                    onFocused = { onSelectEpisode(ep, 350L) }
+                )
             }
         }
     }
@@ -108,49 +106,33 @@ internal fun DetailSeasonsSection(
 internal fun DetailCollectionSection(
     collectionInfo: CollectionInfo,
     currentTmdbId: Int,
-    onOpenPart: (MediaItemMeta) -> Unit
+    onOpenPart: (MediaItemMeta) -> Unit,
+    sidePadding: Dp = HubSafeArea.Horizontal
 ) {
-    val palette = hubThemePalette(LocalHubThemeMode.current)
-    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(10.dp)
-        ) {
-            Text(
-                text = stringResource(R.string.detail_part_of, collectionInfo.name),
-                color = palette.textPrimary,
-                fontSize = 18.sp,
-                fontWeight = FontWeight.SemiBold
+    Column {
+        HubSectionHeader(
+            title = stringResource(R.string.detail_part_of, collectionInfo.name),
+            count = androidx.compose.ui.res.pluralStringResource(R.plurals.detail_films_count, collectionInfo.parts.size, collectionInfo.parts.size),
+            sidePadding = sidePadding
+        )
+        HubPosterRow(
+            items = collectionInfo.parts,
+            key = { "col_${it.mediaType}_${it.tmdbId}" },
+            sidePadding = sidePadding
+        ) { part ->
+            val isCurrent = part.tmdbId == currentTmdbId
+            HubPosterCard(
+                title = part.title,
+                subtitle = part.year?.toString().orEmpty(),
+                posterUrl = part.posterUrl("w500"),
+                badge = if (isCurrent) stringResource(R.string.detail_badge_current) else null,
+                badgeTint = if (isCurrent) Color(0xE00E2418) else Color(0xCC0D1017),
+                badgeBorderTint = if (isCurrent) HubTokens.AccentSuccess.copy(alpha = 0.85f) else Color(0x66FFFFFF),
+                badgeTextColor = if (isCurrent) HubTokens.AccentSuccess else Color.White,
+                onClick = {
+                    if (!isCurrent) onOpenPart(part)
+                }
             )
-            HubBadge(
-                text = androidx.compose.ui.res.pluralStringResource(R.plurals.detail_films_count, collectionInfo.parts.size, collectionInfo.parts.size),
-                tint = palette.pillSelectedFill,
-                borderTint = palette.borderSubtle,
-                textColor = palette.textSecondary
-            )
-        }
-        LazyRow(
-            horizontalArrangement = Arrangement.spacedBy(16.dp),
-            contentPadding = PaddingValues(vertical = 10.dp)
-        ) {
-            items(
-                collectionInfo.parts,
-                key = { "col_${it.mediaType}_${it.tmdbId}" }
-            ) { part ->
-                val isCurrent = part.tmdbId == currentTmdbId
-                HubPosterCard(
-                    title = part.title,
-                    subtitle = part.year?.toString().orEmpty(),
-                    posterUrl = part.posterUrl("w500"),
-                    badge = if (isCurrent) stringResource(R.string.detail_badge_current) else null,
-                    badgeTint = if (isCurrent) Color(0xE00E2418) else Color(0xCC0D1017),
-                    badgeBorderTint = if (isCurrent) HubTokens.AccentSuccess.copy(alpha = 0.85f) else Color(0x66FFFFFF),
-                    badgeTextColor = if (isCurrent) HubTokens.AccentSuccess else Color.White,
-                    onClick = {
-                        if (!isCurrent) onOpenPart(part)
-                    }
-                )
-            }
         }
     }
 }
@@ -158,28 +140,26 @@ internal fun DetailCollectionSection(
 @Composable
 internal fun DetailSimilarSection(
     similarList: List<MediaItemMeta>,
-    onOpenSimilar: (MediaItemMeta) -> Unit
+    onOpenSimilar: (MediaItemMeta) -> Unit,
+    sidePadding: Dp = HubSafeArea.Horizontal
 ) {
-    val palette = hubThemePalette(LocalHubThemeMode.current)
-    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        Text(
-            text = stringResource(R.string.detail_similar_titles),
-            color = palette.textPrimary,
-            fontSize = 18.sp,
-            fontWeight = FontWeight.SemiBold
+    Column {
+        HubSectionHeader(
+            title = stringResource(R.string.detail_similar_titles),
+            count = similarList.size.toString(),
+            sidePadding = sidePadding
         )
-        LazyRow(
-            horizontalArrangement = Arrangement.spacedBy(16.dp),
-            contentPadding = PaddingValues(vertical = 10.dp)
-        ) {
-            items(similarList, key = { "${it.mediaType}_${it.tmdbId}" }) { sim ->
-                HubPosterCard(
-                    title = sim.title,
-                    subtitle = sim.year?.toString().orEmpty(),
-                    posterUrl = sim.posterUrl("w500"),
-                    onClick = { onOpenSimilar(sim) }
-                )
-            }
+        HubPosterRow(
+            items = similarList,
+            key = { "${it.mediaType}_${it.tmdbId}" },
+            sidePadding = sidePadding
+        ) { sim ->
+            HubPosterCard(
+                title = sim.title,
+                subtitle = sim.year?.toString().orEmpty(),
+                posterUrl = sim.posterUrl("w500"),
+                onClick = { onOpenSimilar(sim) }
+            )
         }
     }
 }
@@ -290,7 +270,6 @@ internal fun MoreActionsModal(
                     subtitle = stringResource(R.string.detail_preload_home_sub),
                     icon = Icons.Rounded.DownloadForOffline,
                     iconTint = successColor,
-                    accentBorder = successColor.copy(alpha = 0.55f),
                     onClick = onPreloadToHomeServer
                 )
             }
@@ -301,11 +280,6 @@ internal fun MoreActionsModal(
                     subtitle = stringResource(if (isOnRadar) R.string.detail_watching_4k_sub else R.string.detail_watch_4k_sub),
                     icon = if (isOnRadar) Icons.Rounded.Check else Icons.Rounded.Radar,
                     iconTint = if (isOnRadar) successColor else warnColor,
-                    accentBorder = if (isOnRadar) {
-                        successColor.copy(alpha = 0.65f)
-                    } else {
-                        warnColor.copy(alpha = 0.55f)
-                    },
                     onClick = onToggleRadar
                 )
             }
@@ -316,7 +290,6 @@ internal fun MoreActionsModal(
                     subtitle = stringResource(R.string.detail_queue_rd_sub),
                     icon = Icons.Rounded.CloudDownload,
                     iconTint = warnColor,
-                    accentBorder = warnColor.copy(alpha = 0.55f),
                     onClick = onQueueBestToRd
                 )
             }
@@ -344,7 +317,6 @@ private fun MoreActionRow(
     subtitle: String,
     icon: ImageVector,
     iconTint: Color = Color.Unspecified,
-    accentBorder: Color? = null,
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -357,14 +329,9 @@ private fun MoreActionRow(
             .fillMaxWidth()
             .clip(HubShape.Card)
             .background(if (focused) palette.focusFill else palette.pillFill)
-            .border(
-                width = if (focused) HubFocus.OutlineWidth else HubStroke.Hairline,
-                color = when {
-                    focused -> palette.focusFill
-                    accentBorder != null -> accentBorder
-                    else -> palette.borderSubtle
-                },
-                shape = HubShape.Card
+            .then(
+                if (!focused) Modifier.border(HubStroke.Hairline, palette.borderSubtle, HubShape.Card)
+                else Modifier
             )
             .onFocusChanged { focused = it.isFocused }
             .clickable(onClick = onClick)
@@ -700,90 +667,6 @@ internal fun ExplainEndingModal(
 }
 
 @Composable
-internal fun CastMemberCard(
-    person: CastMember,
-    onClick: () -> Unit
-) {
-    val palette = hubThemePalette(LocalHubThemeMode.current)
-    var focused by remember { mutableStateOf(false) }
-    val context = LocalContext.current
-    val avatarRequest = rememberOptimizedImageRequest(
-        context = context,
-        url = person.profileUrl("w185"),
-        widthDp = 86.dp,
-        heightDp = 86.dp
-    )
-
-    Column(
-        modifier = Modifier
-            .width(112.dp)
-            .clip(HubShape.Card)
-            .background(if (focused) palette.pillSelectedFill else Color.Transparent)
-            .border(
-                width = if (focused) HubFocus.OutlineWidth else HubStroke.None,
-                color = if (focused) palette.focusFill else Color.Transparent,
-                shape = HubShape.Card
-            )
-            .onFocusChanged { focused = it.isFocused }
-            .clickable(onClick = onClick)
-            .padding(horizontal = 8.dp, vertical = 10.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(6.dp)
-    ) {
-        Box(
-            modifier = Modifier
-                .size(86.dp)
-                .clip(CircleShape)
-                .background(palette.surface)
-                .border(
-                    width = if (focused) HubFocus.OutlineWidth else HubStroke.Hairline,
-                    color = if (focused) palette.focusFill else palette.borderSubtle,
-                    shape = CircleShape
-                ),
-            contentAlignment = Alignment.Center
-        ) {
-            if (avatarRequest != null) {
-                AsyncImage(
-                    model = avatarRequest,
-                    contentDescription = person.name,
-                    contentScale = ContentScale.Crop,
-                    modifier = Modifier.fillMaxSize()
-                )
-            } else {
-                Icon(
-                    imageVector = Icons.Rounded.Person,
-                    contentDescription = person.name,
-                    tint = palette.textMuted,
-                    modifier = Modifier.size(34.dp)
-                )
-            }
-        }
-        Text(
-            text = person.name,
-            color = palette.textPrimary,
-            fontSize = 13.sp,
-            fontWeight = if (focused) FontWeight.SemiBold else FontWeight.Medium,
-            lineHeight = scaledLineHeight(13, 17),
-            minLines = 2,
-            maxLines = 2,
-            overflow = TextOverflow.Ellipsis,
-            textAlign = TextAlign.Center
-        )
-        // Always laid out (blank when unknown) so every card in the row has the same height.
-        Text(
-            text = person.character.orEmpty(),
-            color = palette.textMuted,
-            fontSize = 11.sp,
-            lineHeight = scaledLineHeight(11, 15),
-            minLines = 2,
-            maxLines = 2,
-            overflow = TextOverflow.Ellipsis,
-            textAlign = TextAlign.Center
-        )
-    }
-}
-
-@Composable
 private fun EpisodeCard(
     episode: TvEpisodeMeta,
     selected: Boolean,
@@ -799,16 +682,12 @@ private fun EpisodeCard(
     Column(
         modifier = Modifier
             .width(236.dp)
+            .hubFocus(focused, HubShape.Card)
             .clip(HubShape.Card)
-            .background(if (focused) palette.pillSelectedFill else palette.surface)
-            .border(
-                width = if (focused) HubFocus.OutlineWidth else HubStroke.Hairline,
-                color = when {
-                    focused -> palette.focusFill
-                    selected -> palette.textPrimary.copy(alpha = 0.55f)
-                    else -> palette.borderSubtle
-                },
-                shape = HubShape.Card
+            .background(if (focused || selected) palette.pillSelectedFill else palette.surface)
+            .then(
+                if (!focused) Modifier.border(HubStroke.Hairline, palette.borderSubtle, HubShape.Card)
+                else Modifier
             )
             .onFocusChanged {
                 focused = it.isFocused

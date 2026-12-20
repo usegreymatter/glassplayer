@@ -1,18 +1,40 @@
 package com.glassplayer.tv.hub.ui
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.lazy.LazyRow
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Person
+import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import coil3.compose.AsyncImage
 import com.glassplayer.tv.R
 import com.glassplayer.tv.hub.data.CastMember
 
@@ -23,40 +45,27 @@ internal fun castHasAnyPhoto(cast: List<CastMember>): Boolean = cast.any { it.pr
 internal fun castNamesLine(cast: List<CastMember>, max: Int = 10): String =
     cast.map { it.name.trim() }.filter { it.isNotEmpty() }.take(max).joinToString(" · ")
 
+/** Name and role column under a person's circle. */
+internal val CAST_CARD_WIDTH: Dp = HubCard.PersonSize + HubSpace.S16
+
 @Composable
 internal fun DetailCastSection(
     castList: List<CastMember>,
     directorName: String?,
-    onOpenPersonCredits: (CastMember) -> Unit
+    onOpenPersonCredits: (CastMember) -> Unit,
+    sidePadding: Dp = HubSafeArea.Horizontal
 ) {
-    val palette = hubThemePalette(LocalHubThemeMode.current)
-    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
-            Text(
-                text = stringResource(R.string.detail_cast_and_crew),
-                color = palette.textPrimary,
-                fontSize = 18.sp,
-                fontWeight = FontWeight.SemiBold
-            )
-            if (directorName != null) {
-                HubBadge(
-                    text = stringResource(R.string.detail_directed_by, directorName),
-                    tint = palette.pillSelectedFill,
-                    borderTint = palette.borderSubtle,
-                    textColor = palette.textSecondary
-                )
-            }
-        }
+    Column {
+        HubSectionHeader(
+            title = stringResource(R.string.detail_cast_and_crew),
+            count = directorName?.let { stringResource(R.string.detail_directed_by, it) },
+            sidePadding = sidePadding
+        )
         if (castList.isNotEmpty() && !castHasAnyPhoto(castList)) {
-            DetailCastNamesLine(castList)
+            DetailCastNamesLine(castList, Modifier.padding(start = sidePadding, end = sidePadding))
         } else if (castList.isNotEmpty()) {
-            LazyRow(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-                items(castList, key = { it.personId }) { person ->
-                    CastMemberCard(person = person, onClick = { onOpenPersonCredits(person) })
-                }
+            HubPosterRow(items = castList, key = { it.personId }, sidePadding = sidePadding) { person ->
+                CastMemberCard(person = person, onClick = { onOpenPersonCredits(person) })
             }
         }
     }
@@ -64,9 +73,9 @@ internal fun DetailCastSection(
 
 /** Cast with no photos: heading + one names line instead of empty grey circles. */
 @Composable
-internal fun DetailCastNamesLine(castList: List<CastMember>) {
+internal fun DetailCastNamesLine(castList: List<CastMember>, modifier: Modifier = Modifier) {
     val palette = hubThemePalette(LocalHubThemeMode.current)
-    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+    Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Text(
             text = castNamesLine(castList),
             color = palette.textSecondary,
@@ -74,6 +83,85 @@ internal fun DetailCastNamesLine(castList: List<CastMember>) {
             maxLines = 3,
             overflow = TextOverflow.Ellipsis,
             fontWeight = FontWeight.Normal
+        )
+    }
+}
+
+/** A person: the focus scale and outline follow the circle only; name and role sit outside it. */
+@Composable
+internal fun CastMemberCard(
+    person: CastMember,
+    onClick: () -> Unit
+) {
+    val palette = hubThemePalette(LocalHubThemeMode.current)
+    var focused by remember { mutableStateOf(false) }
+    val interaction = remember { MutableInteractionSource() }
+    val context = LocalContext.current
+    val avatarRequest = rememberOptimizedImageRequest(
+        context = context,
+        url = person.profileUrl("w185"),
+        widthDp = HubCard.PersonSize,
+        heightDp = HubCard.PersonSize
+    )
+
+    Column(
+        modifier = Modifier
+            .width(CAST_CARD_WIDTH)
+            .onFocusChanged { focused = it.isFocused }
+            // No indication: the default one would paint a rectangle over the whole column.
+            .clickable(interactionSource = interaction, indication = null, onClick = onClick),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(HubSpace.S8)
+    ) {
+        Box(
+            modifier = Modifier
+                .size(HubCard.PersonSize)
+                .hubFocus(focused, CircleShape)
+                .clip(CircleShape)
+                .background(palette.surface)
+                .then(
+                    if (!focused) Modifier.border(HubStroke.Hairline, palette.borderSubtle, CircleShape)
+                    else Modifier
+                ),
+            contentAlignment = Alignment.Center
+        ) {
+            if (avatarRequest != null) {
+                AsyncImage(
+                    model = avatarRequest,
+                    contentDescription = person.name,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.fillMaxSize()
+                )
+            } else {
+                Icon(
+                    imageVector = Icons.Rounded.Person,
+                    contentDescription = person.name,
+                    tint = palette.textMuted,
+                    modifier = Modifier.size(34.dp)
+                )
+            }
+        }
+        Text(
+            text = person.name,
+            color = palette.textPrimary,
+            fontSize = 13.sp,
+            fontWeight = if (focused) FontWeight.SemiBold else FontWeight.Medium,
+            lineHeight = scaledLineHeight(13, 17),
+            minLines = 2,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
+            textAlign = TextAlign.Center
+        )
+        // Always laid out (blank when unknown) so every card in the row has the same height.
+        Text(
+            text = person.character.orEmpty(),
+            color = palette.textMuted,
+            fontSize = 11.sp,
+            lineHeight = scaledLineHeight(11, 15),
+            minLines = 2,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
+            textAlign = TextAlign.Center
         )
     }
 }

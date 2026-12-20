@@ -734,7 +734,7 @@ private fun SubtitlesSheetContent(
                                             if (pillFocused) Color.White else Color(0x26FFFFFF)
                                         )
                                         .border(
-                                            width = HubStroke.Hairline,
+                                            width = if (pillFocused) HubFocus.OutlineWidth else HubStroke.Hairline,
                                             color = if (pillFocused) Color.White else Color(0x33FFFFFF),
                                             shape = HubShape.Pill
                                         )
@@ -961,7 +961,7 @@ private fun AudioSyncSheetContent(
                                 .clip(extBannerShape)
                                 .background(if (rowFocused) Color(0x3D4ADE80) else Color(0x2422C55E))
                                 .border(
-                                    width = HubStroke.Hairline,
+                                    width = if (rowFocused) HubFocus.OutlineWidth else HubStroke.Hairline,
                                     color = if (rowFocused) Color(0xFF86EFAC) else Color(0x664ADE80),
                                     shape = extBannerShape
                                 )
@@ -1093,7 +1093,7 @@ private fun AudioSyncSheetContent(
                                                 }
                                             )
                                             .border(
-                                                width = HubStroke.Hairline,
+                                                width = if (chipFocused) HubFocus.OutlineWidth else HubStroke.Hairline,
                                                 color = when {
                                                     chipFocused -> Color.White
                                                     isCurrentPreset -> Color(0x9993C5FD)

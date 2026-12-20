@@ -265,7 +265,11 @@ fun HubDetailScreen(
         heightDp = 256.dp
     )
 
-    Box(
+    // Section rows run to the screen edges and pad themselves; every other item gets the same side inset.
+    val sidePad = tvSafeHorizontal(if (isCompact) 16.dp else HubSafeArea.Horizontal)
+    val sideInset = Modifier.padding(start = sidePad, end = sidePad)
+
+    CompositionLocalProvider(LocalHubFlatPills provides true) { Box(
         modifier = Modifier
             .fillMaxSize()
             .background(canvasColor)
@@ -316,17 +320,14 @@ fun HubDetailScreen(
         VersionsSafeScroll(detailListState) { LazyColumn(
             state = detailListState,
             modifier = Modifier.fillMaxSize(),
-            contentPadding = versionsSafeContentPadding(
-                horizontal = if (isCompact) 16.dp else 48.dp,
-                vertical = if (isCompact) 18.dp else 28.dp
-            ),
+            contentPadding = versionsSafeContentPadding(vertical = if (isCompact) 18.dp else 28.dp),
             verticalArrangement = Arrangement.spacedBy(22.dp)
         ) {
             // Compact phone circular frosted glass Back button (hidden on TV) + minimal provider label
             if (isCompact || meta.providers.isNotEmpty()) {
                 item(key = "detail_top") {
                     Row(
-                        modifier = Modifier.fillMaxWidth(),
+                        modifier = sideInset.fillMaxWidth(),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
@@ -595,23 +596,25 @@ fun HubDetailScreen(
                     }
                 }
 
-                if (isCompact) {
-                    Column(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalArrangement = Arrangement.spacedBy(16.dp)
-                    ) {
-                        heroPoster()
-                        heroMetaAndActions(Modifier.fillMaxWidth())
-                    }
-                } else {
-                    Row(
-                        // Focus scrolling targets the whole hero, so focusing Play never pushes the title art off-screen.
-                        modifier = Modifier.fillMaxWidth().wholeBoundsIntoView(),
-                        horizontalArrangement = Arrangement.spacedBy(28.dp),
-                        verticalAlignment = Alignment.Top
-                    ) {
-                        heroPoster()
-                        heroMetaAndActions(Modifier.weight(1f))
+                Box(sideInset) {
+                    if (isCompact) {
+                        Column(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalArrangement = Arrangement.spacedBy(16.dp)
+                        ) {
+                            heroPoster()
+                            heroMetaAndActions(Modifier.fillMaxWidth())
+                        }
+                    } else {
+                        Row(
+                            // Focus scrolling targets the whole hero, so focusing Play never pushes the title art off-screen.
+                            modifier = Modifier.fillMaxWidth().wholeBoundsIntoView(),
+                            horizontalArrangement = Arrangement.spacedBy(28.dp),
+                            verticalAlignment = Alignment.Top
+                        ) {
+                            heroPoster()
+                            heroMetaAndActions(Modifier.weight(1f))
+                        }
                     }
                 }
             }
@@ -619,39 +622,36 @@ fun HubDetailScreen(
             // Available Versions: the shared panel (3 "For this TV" picks by default, grouped full list on demand)
             if (showSources || !hasConfiguredAddons) {
             item(key = "stream_picker_header") {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    Text(
-                        text = VersionsText.title(versionsEnv.lang),
-                        color = palette.textPrimary,
-                        fontSize = 18.sp,
-                        fontWeight = FontWeight.SemiBold
-                    )
+                HubSectionHeader(
+                    title = VersionsText.title(versionsEnv.lang),
                     // Counts come from the same availability resolver as every row (never "Instant" next to "Needs Download").
-                    VersionsText.headerSummary(versionItems, versionsEnv.lang).takeIf { it.isNotBlank() }?.let {
-                        Text(text = it, color = palette.textMuted, fontSize = 13.sp)
+                    count = VersionsText.headerSummary(versionItems, versionsEnv.lang).takeIf { it.isNotBlank() },
+                    sidePadding = sidePad,
+                    accessory = {
+                        if (state.isLoadingStreams) {
+                            CircularProgressIndicator(
+                                color = palette.textPrimary,
+                                strokeWidth = 2.dp,
+                                modifier = Modifier.size(16.dp)
+                            )
+                        }
                     }
-                    if (state.isLoadingStreams) {
-                        CircularProgressIndicator(
-                            color = palette.textPrimary,
-                            strokeWidth = 2.dp,
-                            modifier = Modifier.size(16.dp)
-                        )
-                    }
-                }
+                )
             }
             if (state.rankedStreams.isEmpty() && !state.isLoadingStreams) {
                 item(key = "no_streams") {
-                    DetailNoStreams(hasConfiguredAddons, onRetryStreams, onOpenSettings) {
-                        onEnsureLanServer()
-                        showOrderQrModal = true
+                    Box(sideInset) {
+                        DetailNoStreams(hasConfiguredAddons, onRetryStreams, onOpenSettings) {
+                            onEnsureLanServer()
+                            showOrderQrModal = true
+                        }
                     }
                 }
             } else if (versionItems.isNotEmpty()) {
                 item(key = "versions_panel") {
-                    VersionsPanelList(versionsPanel, versionsListState, Modifier.fillMaxWidth().versionsSafePanel())
+                    Box(sideInset) {
+                        VersionsPanelList(versionsPanel, versionsListState, Modifier.fillMaxWidth().versionsSafePanel())
+                    }
                 }
             }
             }
@@ -670,7 +670,8 @@ fun HubDetailScreen(
                         onSelectEpisode = onSelectEpisode,
                         onPlayEpisode = { ep ->
                             onSmartPlay(meta, ep.seasonNumber, ep.episodeNumber, ep.title)
-                        }
+                        },
+                        sidePadding = sidePad
                     )
                 }
             }
@@ -682,14 +683,15 @@ fun HubDetailScreen(
             // skeleton (same item key) so the page does not pop in all at once.
             val detailsPending = state.isLoadingDetails && state.details == null
             if (detailsPending) {
-                item(key = "cast_row") { DetailSectionSkeleton(title = stringResource(R.string.detail_cast), round = true) }
+                item(key = "cast_row") { DetailSectionSkeleton(title = stringResource(R.string.detail_cast), round = true, sidePadding = sidePad) }
             }
             if (castList.isNotEmpty() || directorName != null) {
                 item(key = "cast_row") {
                     DetailCastSection(
                         castList = castList,
                         directorName = directorName,
-                        onOpenPersonCredits = onOpenPersonCredits
+                        onOpenPersonCredits = onOpenPersonCredits,
+                        sidePadding = sidePad
                     )
                 }
             }
@@ -700,7 +702,8 @@ fun HubDetailScreen(
                     DetailCollectionSection(
                         collectionInfo = collectionInfo,
                         currentTmdbId = meta.tmdbId,
-                        onOpenPart = onOpenSimilar
+                        onOpenPart = onOpenSimilar,
+                        sidePadding = sidePad
                     )
                 }
             }
@@ -710,13 +713,14 @@ fun HubDetailScreen(
                 .distinctBy { it.tmdbId }
                 .take(16)
             if (detailsPending) {
-                item(key = "similar_row") { DetailSectionSkeleton(title = stringResource(R.string.detail_more_like_this), round = false) }
+                item(key = "similar_row") { DetailSectionSkeleton(title = stringResource(R.string.detail_more_like_this), round = false, sidePadding = sidePad) }
             }
             if (similarList.isNotEmpty()) {
                 item(key = "similar_row") {
                     DetailSimilarSection(
                         similarList = similarList,
-                        onOpenSimilar = onOpenSimilar
+                        onOpenSimilar = onOpenSimilar,
+                        sidePadding = sidePad
                     )
                 }
             }
@@ -831,7 +835,7 @@ fun HubDetailScreen(
                 onDismiss = { showOrderQrModal = false }
             )
         }
-    }
+    } }
 }
 
 @OptIn(ExperimentalLayoutApi::class)

@@ -2,7 +2,7 @@
 """GlassPlayer D17: comparable before/after screenshots of 8 screens. Emulator only, 1080p, EN and AR.
 
 Captures debug ScreenMatrixActivity fixtures into DIR/<label>-<name>-<lang>.png, plus detail_cast_similar2 (three more
-DOWN presses). Both builds need the detail_full and library fixtures: an unknown screen name silently renders Home.
+DOWN presses). Both builds need the detail "full" and home "library" variants: without them the plain screen renders silently.
 
 Usage: tools/gp-d17-shots.py --label before|after --out DIR [--contact] [--max-seconds N]
        tools/gp-d17-shots.py --contact --out DIR   (contact sheets from existing shots, no adb)
@@ -29,10 +29,10 @@ LAUNCHES = (
     ("home", (), (("home", 0),)),
     ("browse", (), (("browse", 0),)),
     ("search", ("--es", "state", "comedy"), (("search", 0),)),
-    ("detail_full", (), (("detail_top", 0),)),
+    ("detail", ("--es", "variant", "full"), (("detail_top", 0),)),
     ("versions_simple", (), (("detail_versions", 0),)),
-    ("detail_full", (), (("detail_cast_similar", 3), ("detail_cast_similar2", 3))),
-    ("library", (), (("library", 0),)),
+    ("detail", ("--es", "variant", "full"), (("detail_cast_similar", 3), ("detail_cast_similar2", 3))),
+    ("home", ("--es", "variant", "library"), (("library", 0),)),
     ("settings", (), (("settings", 0),)),
 )
 NAMES = tuple(name for _, _, shots in LAUNCHES for name, _ in shots)
@@ -143,7 +143,9 @@ def selftest():
     # an unknown screen name renders Home without any error, so every launched one needs its own branch
     source = load_gate().MATRIX.read_text(encoding="utf-8")
     body = source.split("private fun Screen(name: String)", 1)[1].split("private fun Home(", 1)[0]
-    absent = sorted({screen for screen, _, _ in LAUNCHES if f'"{screen}"' not in body})
+    wanted = {screen for screen, _, _ in LAUNCHES}
+    wanted |= {extra[2] for _, extra, _ in LAUNCHES if extra[1:2] == ("variant",)}
+    absent = sorted(name for name in wanted if f'"{name}"' not in body)
     if absent:
         bad.append(f"no fixture for: {absent}")
     with tempfile.TemporaryDirectory() as folder:

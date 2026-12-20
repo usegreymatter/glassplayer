@@ -23,20 +23,18 @@ import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.toSize
 import com.glassplayer.tv.hub.ui.ScreenFitRules
-import com.glassplayer.tv.hub.ui.tvSafeHorizontal
 import com.glassplayer.tv.hub.ui.tvSafeVertical
 
 /** Room above the panel for the host's "Available versions" header and its list spacing. */
-private const val HEADER_ALLOWANCE_DP = 56
+private const val HEADER_ALLOWANCE_DP = 68
 private const val PANEL_MAX_HEIGHT_DP = 560
 
-/** contentPadding for a list that hosts the panel: never less than the TV-safe 5% on any side. */
+/**
+ * contentPadding for a list that hosts the panel: never less than the TV-safe 5% top and bottom. Sides are left to
+ * the items (section rows run edge to edge and pad themselves).
+ */
 @Composable
-fun versionsSafeContentPadding(horizontal: Dp, vertical: Dp): PaddingValues {
-    val h = tvSafeHorizontal(horizontal)
-    val v = tvSafeVertical(vertical)
-    return PaddingValues(horizontal = h, vertical = v)
-}
+fun versionsSafeContentPadding(vertical: Dp): PaddingValues = PaddingValues(vertical = tvSafeVertical(vertical))
 
 /**
  * Pure: adjusts the scroll distance [base] so an item that fits between the insets also ends up between them.

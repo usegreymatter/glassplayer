@@ -270,6 +270,9 @@ object HubTokens {
     )
 }
 
+/** When true, pills signal focus by fill alone: no resting border and no scale. */
+val LocalHubFlatPills = staticCompositionLocalOf { false }
+
 @Composable
 fun HubGlassPill(
     label: String,
@@ -287,8 +290,9 @@ fun HubGlassPill(
 ) {
     val palette = hubThemePalette(LocalHubThemeMode.current)
     var focused by remember { mutableStateOf(false) }
+    val flat = LocalHubFlatPills.current
     val scale by animateFloatAsState(
-        targetValue = if (focused) HubFocus.Scale else 1.0f,
+        targetValue = if (focused && !flat) HubFocus.Scale else 1.0f,
         animationSpec = HubMotion.spec(),
         label = "pill_focus_scale"
     )
@@ -333,7 +337,7 @@ fun HubGlassPill(
             .clip(HubShape.Pill)
             .background(bg)
             .then(
-                if (borderWidth > 0.dp) Modifier.border(borderWidth, borderColor, HubShape.Pill)
+                if (!flat && borderWidth > 0.dp) Modifier.border(borderWidth, borderColor, HubShape.Pill)
                 else Modifier
             )
             .onFocusChanged { state ->
@@ -872,8 +876,8 @@ fun HubPosterCard(
     badgeBorderTint: Color = Color(0x66FFFFFF),
     badgeTextColor: Color = Color.White,
     progressFraction: Float? = null,
-    width: Dp = 142.dp,
-    height: Dp = 212.dp,
+    width: Dp = HubCard.PosterW,
+    height: Dp = HubCard.PosterH,
     onFocused: (() -> Unit)? = null,
     onLongClick: (() -> Unit)? = null,
     maxDecodeWidthPx: Int? = null,

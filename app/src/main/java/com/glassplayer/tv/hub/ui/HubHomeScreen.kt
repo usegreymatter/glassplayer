@@ -649,8 +649,8 @@ fun HubHomeScreen(
                                 badgeTextColor = if (newEpBadge != null) HubTokens.AccentWarn else Color.White,
                                 progressFraction = entry.progressPercent / 100f,
                                 titleLines = 2,
-                                width = 236.dp,
-                                height = 133.dp,
+                                width = HubCard.WideW,
+                                height = HubCard.WideH,
                                 maxDecodeWidthPx = CONTINUE_WATCHING_MAX_DECODE_WIDTH_PX,
                                 modifier = Modifier.onFocusChanged { focusState ->
                                     if (!focusState.isFocused &&
@@ -1551,7 +1551,6 @@ private fun SetupStepRow(
 
 @Composable
 private fun RailSectionHeader(title: String, trailing: String? = null) {
-    val palette = hubThemePalette(LocalHubThemeMode.current)
     val isLeftRail = LocalHubHomeLayout.current == HubHomeLayout.LEFT_RAIL
     val layoutMetrics = rememberHubLayoutMetrics()
     val horizontalInset = when {
@@ -1559,23 +1558,12 @@ private fun RailSectionHeader(title: String, trailing: String? = null) {
         isLeftRail -> 32.dp
         else -> 48.dp
     }
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = horizontalInset, vertical = 8.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.SpaceBetween
-    ) {
-        Text(
-            text = title,
-            color = palette.textPrimary,
-            fontSize = 18.sp,
-            fontWeight = FontWeight.SemiBold
-        )
-        if (!trailing.isNullOrBlank()) {
-            Text(text = trailing, color = palette.textMuted, fontSize = 13.sp)
-        }
-    }
+    HubSectionHeader(
+        title = title,
+        modifier = Modifier.padding(top = HubSpace.S8),
+        sidePadding = horizontalInset,
+        trailing = trailing
+    )
 }
 
 @Composable
@@ -1648,7 +1636,7 @@ private fun MediaPosterRail(
                 Box(
                     modifier = Modifier
                         .width(64.dp)
-                        .height(212.dp),
+                        .height(HubCard.PosterH),
                     contentAlignment = Alignment.Center
                 ) {
                     CircularProgressIndicator(
