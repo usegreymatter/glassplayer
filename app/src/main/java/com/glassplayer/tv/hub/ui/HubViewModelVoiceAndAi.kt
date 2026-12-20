@@ -853,6 +853,7 @@ private fun HubViewModel.executeVoicePlayTitle(query: String) {
     val trimmed = query.trim()
     if (trimmed.isEmpty()) return
     searchJob?.cancel()
+    resetSearchPagination() // a late page-2 of the previous query must not append onto this one
     _searchState.update {
         it.copy(query = trimmed, activeChip = null, personSummary = null, isSearching = true, errorMessage = null)
     }

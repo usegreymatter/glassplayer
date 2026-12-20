@@ -45,11 +45,13 @@ import androidx.compose.ui.layout.positionInParent
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -484,11 +486,14 @@ fun HubBadge(
             color = resolvedText,
             fontSize = 11.sp,
             fontWeight = FontWeight.SemiBold,
-            letterSpacing = 0.6.sp,
+            letterSpacing = badgeLetterSpacingSp(LocalLayoutDirection.current == LayoutDirection.Rtl).sp,
             maxLines = 1
         )
     }
 }
+
+/** Badge tracking in sp. Arabic (RTL) must not be letter-spaced: it breaks cursive joining (see StillWatchingCard). */
+internal fun badgeLetterSpacingSp(isRtl: Boolean): Float = if (isRtl) 0f else 0.6f
 
 /** Decode geometry (pixels) chosen for an image request. */
 internal data class ImageDecodeSize(val width: Int, val height: Int)

@@ -250,13 +250,15 @@ fun HubProfileScreen(
                     )
                 }
 
-                item(key = "add_profile_tile", contentType = "add_profile_card") {
-                    AddProfileTile(
-                        isCompact = isCompact,
-                        modifier = Modifier.focusRequester(addProfileFocus).reach("profile_add"),
-                        onFocused = { focusedGlowTarget = palette.accent },
-                        onClick = { showCreateModal = true }
-                    )
+                if (canAddProfileAtLaunch(launchAuthenticated = !continueRequiresPin(), anyProfileHasPin = profiles.any { it.hasPin })) {
+                    item(key = "add_profile_tile", contentType = "add_profile_card") {
+                        AddProfileTile(
+                            isCompact = isCompact,
+                            modifier = Modifier.focusRequester(addProfileFocus).reach("profile_add"),
+                            onFocused = { focusedGlowTarget = palette.accent },
+                            onClick = { showCreateModal = true }
+                        )
+                    }
                 }
             }
 
@@ -314,6 +316,17 @@ fun HubProfileScreen(
     }
 }
 
+/** PIN error text to render: the caller's message, hidden only while the user types a new attempt. */
+internal fun pinErrorToShow(errorMessage: String?, typingNewAttempt: Boolean): String? =
+    if (typingNewAttempt) null else errorMessage?.takeIf { it.isNotBlank() }
+
+/**
+ * The launch picker (unauthenticated, PIN-locked) must not offer "Add profile": the new PIN-less profile would be
+ * switched to with launchAuthenticated = true and unlock Home. Authenticated pickers (Settings) and PIN-less setups keep it.
+ */
+internal fun canAddProfileAtLaunch(launchAuthenticated: Boolean, anyProfileHasPin: Boolean): Boolean =
+    launchAuthenticated || !anyProfileHasPin
+
 /**
  * TV-remote-friendly 4-digit PIN Modal used both for unlocking a profile and setting a new PIN.
  * Enforces strict focus trapping while mounted.
@@ -332,7 +345,10 @@ fun PinEntryModal(
     val dangerColor = if (palette.isLight) Color(0xFFB91C1C) else HubTokens.AccentDanger
     val isCompact = LocalConfiguration.current.screenWidthDp < 600
     var digits by remember { mutableStateOf("") }
-    var localError by remember(errorMessage) { mutableStateOf(errorMessage) }
+    // Root cause: a remember(errorMessage)-keyed copy never recomputed when the caller re-emitted the SAME message, so
+    // attempts 2-4 showed nothing. The caller's message is shown directly; typing a new attempt only hides it.
+    var typingNewAttempt by remember { mutableStateOf(false) }
+    val shownError = pinErrorToShow(errorMessage, typingNewAttempt)
     val firstDigitFocus = remember { FocusRequester() }
 
     LaunchedEffect(Unit) {
@@ -342,12 +358,14 @@ fun PinEntryModal(
 
     fun appendDigit(d: String) {
         if (digits.length >= 4) return
-        localError = null
         val next = digits + d
         digits = next
         if (next.length == 4) {
+            typingNewAttempt = false // a finished attempt re-shows the caller's (possibly identical) error
             onSubmitPin(next)
             digits = ""
+        } else {
+            typingNewAttempt = true
         }
     }
 
@@ -423,9 +441,9 @@ fun PinEntryModal(
                 }
             }
 
-            if (!localError.isNullOrBlank()) {
+            if (shownError != null) {
                 Text(
-                    text = localError.orEmpty(),
+                    text = shownError,
                     color = dangerColor,
                     fontSize = 13.sp,
                     fontWeight = FontWeight.Medium

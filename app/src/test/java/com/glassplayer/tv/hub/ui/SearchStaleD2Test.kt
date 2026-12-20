@@ -119,4 +119,12 @@ class SearchStaleD2Test {
         assertTrue(fn.contains("searchMoreJob?.cancel()"))
         assertTrue(fn.contains("searchPaginationSource = null"))
     }
+
+    @Test
+    fun voicePlayTitleInvalidatesPaginationBeforeAnyStateUpdate() {
+        val fn = body(source("ui/HubViewModelVoiceAndAi.kt"), "fun HubViewModel.executeVoicePlayTitle(")
+        val reset = fn.indexOf("resetSearchPagination()")
+        assertTrue("executeVoicePlayTitle must reset pagination", reset >= 0)
+        assertTrue("reset must precede state updates", reset < fn.indexOf("_searchState.update"))
+    }
 }
