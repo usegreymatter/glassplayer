@@ -3,6 +3,7 @@ package com.glassplayer.tv.hub.ui
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.expandHorizontally
 import androidx.compose.animation.shrinkHorizontally
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -59,7 +60,9 @@ internal class SearchHeaderFocus(
  * IME options of the search field. The on-screen keyboard must open only on OK/Enter (the field's key handler calls
  * `keyboard?.show()`), never on plain focus: otherwise D-pad Up/Down into the field pops the IME and traps the arrows.
  */
-internal fun searchFieldKeyboardOptions(): KeyboardOptions = KeyboardOptions(imeAction = ImeAction.Search)
+@OptIn(ExperimentalFoundationApi::class)
+internal fun searchFieldKeyboardOptions(): KeyboardOptions =
+    KeyboardOptions(imeAction = ImeAction.Search, showKeyboardOnFocus = false)
 
 /** The one header row: Back, search field, mic. Down from any of them lands on [below]. */
 @OptIn(ExperimentalComposeUiApi::class)

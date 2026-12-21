@@ -49,6 +49,7 @@ internal fun ColumnScope.PosterCaption(
     Spacer(modifier = Modifier.height(7.dp))
     Text(
         text = title.ifBlank { " " },
+        style = contentStyle(),
         color = palette.textPrimary,
         fontSize = 13.sp,
         lineHeight = titleLine,
@@ -60,6 +61,7 @@ internal fun ColumnScope.PosterCaption(
     )
     Text(
         text = subtitle.ifBlank { " " },
+        style = contentStyle(),
         color = palette.textMuted,
         fontSize = 11.sp,
         lineHeight = line,

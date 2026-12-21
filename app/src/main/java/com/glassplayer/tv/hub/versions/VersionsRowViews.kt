@@ -230,7 +230,7 @@ private fun SeeAllRow(row: VersionsRow.SeeAll, panel: VersionsPanel) {
         onClick = { panel.state.changeMode(VersionsViewMode.FULL) }
     ) { focused ->
         Text(
-            text = VersionsText.seeAllLabel(row.total, panel.env.lang) + "  " + VersionsText.FORWARD_CHEVRON,
+            text = VersionsText.seeAllLabel(row.total, panel.env.lang) + "  " + VersionsText.forwardChevron(panel.env.lang),
             color = if (focused) st.focusText else st.textPrimary,
             fontSize = 14.sp, fontWeight = FontWeight.SemiBold, maxLines = 1,
             modifier = Modifier.padding(horizontal = 14.dp, vertical = 11.dp)

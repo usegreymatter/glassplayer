@@ -786,6 +786,7 @@ fun HubTitleLogoOrText(
             val palette = hubThemePalette(LocalHubThemeMode.current)
             Text(
                 text = title,
+                style = contentStyle(),
                 color = palette.textPrimary,
                 fontSize = fallbackFontSize,
                 fontWeight = FontWeight.Bold,
@@ -969,6 +970,7 @@ fun HubPosterCard(
                 ) {
                     Text(
                         text = title,
+                        style = contentStyle(),
                         color = palette.textSecondary,
                         fontSize = 13.sp,
                         fontWeight = FontWeight.Medium,

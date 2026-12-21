@@ -431,6 +431,7 @@ fun HubDetailScreen(
                                 if (metaLine.isNotBlank()) {
                                     Text(
                                         text = metaLine,
+                                        style = contentStyle(),
                                         color = palette.textMuted,
                                         fontSize = 14.sp,
                                         fontWeight = FontWeight.Medium,
@@ -468,6 +469,7 @@ fun HubDetailScreen(
                             Spacer(modifier = Modifier.height(14.dp))
                             Text(
                                 text = meta.overview,
+                                style = contentStyle(),
                                 color = palette.textSecondary,
                                 fontSize = 14.sp,
                                 lineHeight = 21.sp,

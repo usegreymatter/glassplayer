@@ -1,8 +1,11 @@
 package com.glassplayer.tv.hub.ui
 
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.LocalTextStyle
+import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
@@ -24,7 +27,11 @@ object HubType {
  * strings: its paragraph direction must follow its own first strong character, not the layout, or an English overview
  * in the Arabic UI puts its full stop on the wrong side.
  */
-internal fun contentTextStyle(base: TextStyle): TextStyle = base
+internal fun contentTextStyle(base: TextStyle): TextStyle = base.copy(textDirection = TextDirection.Content)
+
+/** [contentTextStyle] over the ambient style, for `Text(style = contentStyle(), fontSize = ...)` call sites. */
+@Composable
+internal fun contentStyle(): TextStyle = contentTextStyle(LocalTextStyle.current)
 
 /** TV safe area (48dp sides, 27dp top/bottom); primary content stays inside it. */
 object HubSafeArea {

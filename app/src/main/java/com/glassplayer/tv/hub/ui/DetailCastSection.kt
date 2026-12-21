@@ -89,6 +89,7 @@ internal fun DetailCastNamesLine(castList: List<CastMember>, modifier: Modifier 
     Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Text(
             text = castNamesLine(castList),
+            style = contentStyle(),
             color = palette.textSecondary,
             fontSize = HubType.Body,
             maxLines = 3,
@@ -155,6 +156,7 @@ internal fun CastMemberCard(
         }
         Text(
             text = person.name,
+            style = contentStyle(),
             color = palette.textPrimary,
             fontSize = 13.sp,
             fontWeight = if (focused) FontWeight.SemiBold else FontWeight.Medium,
@@ -167,6 +169,7 @@ internal fun CastMemberCard(
         // Always laid out (blank when unknown) so every card in the row has the same height.
         Text(
             text = person.character.orEmpty(),
+            style = contentStyle(),
             color = palette.textMuted,
             fontSize = 11.sp,
             lineHeight = scaledLineHeight(11, 15),

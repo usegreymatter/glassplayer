@@ -32,20 +32,23 @@ object VersionsText {
     fun backToSimpleLabel(lang: LabelLang) = t(lang, "Simple view", "العرض المبسّط")
 
     /**
-     * Point toward "more" (the reading direction's end) and back toward its start. One glyph for every language:
-     * U+203A/U+2039 are bidi-mirrored, so right-to-left text flips them itself and a hand swap would flip them back.
+     * Point toward "more" (the reading direction's end) and back toward its start. U+203A/U+2039 are Bidi_Mirrored
+     * in Unicode, but verified on the emulator: Compose Text does NOT mirror them when they prefix a string, so
+     * "‹" renders the same (pointing left) in Arabic. Anything that must point at the reading start in Arabic
+     * therefore picks the glyph by language ([backChevron]) instead of relying on bidi mirroring.
      */
     const val FORWARD_CHEVRON = "›"
 
     const val BACK_CHEVRON = "‹"
 
     /**
-     * The glyph that prefixes the "Simple view" chip. EN keeps [BACK_CHEVRON]; Arabic must read as pointing right
-     * (same as the search header's mirrored Back arrow). NOTE: the bidi-mirroring note above applies when the glyph
-     * sits inside an RTL run; if the platform already mirrors it there, a hand-picked Arabic glyph would flip back,
-     * so the Arabic form has to be confirmed on a device before it ships.
+     * The glyph that prefixes the "Simple view" chip. EN keeps [BACK_CHEVRON] ("‹"); Arabic uses "›" (U+203A) so it
+     * points right, toward the start of the line, like the search header's mirrored Back arrow.
      */
-    fun backChevron(lang: LabelLang): String = BACK_CHEVRON
+    fun backChevron(lang: LabelLang): String = if (lang == LabelLang.AR) FORWARD_CHEVRON else BACK_CHEVRON
+
+    /** Suffix of "See all versions": EN "›"; Arabic "‹" so it points left, toward the end of the line (no auto-mirroring). */
+    fun forwardChevron(lang: LabelLang): String = if (lang == LabelLang.AR) BACK_CHEVRON else FORWARD_CHEVRON
 
     /** Header of the in-player Switch Version sheet. */
     fun switchVersionTitle(lang: LabelLang) = t(lang, "Switch Version", "تبديل النسخة")
