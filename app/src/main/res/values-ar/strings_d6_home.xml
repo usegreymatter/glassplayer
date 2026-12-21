@@ -29,7 +29,7 @@
     <string name="home_loading">جارٍ التحميل…</string>
     <string name="home_press_ok_details">اضغط موافق للتفاصيل</string>
     <string name="home_ok_for_details">موافق للتفاصيل</string>
-    <string name="home_offline_cached">لا يوجد اتصال · نعرض العناوين المحفوظة</string>
+    <string name="home_offline_cached">لا يوجد اتصال ، نعرض العناوين المحفوظة</string>
     <string name="home_more_like_title">أعمال مشابهة لـ \u2068%1$s\u2069</string>
     <string name="home_provider_title">\u2066%1$s\u2069 ، %2$s</string>
     <string name="home_provider_picks">مختارات \u2068%1$s\u2069</string>
@@ -50,7 +50,7 @@
     <string name="home_dna_heading">لك الليلة</string>
     <string name="home_dna_heading_named">لك الليلة ، \u2068%1$s\u2069</string>
     <string name="home_dna_tag">على ذوقك</string>
-    <string name="home_radar_ready_title">جودة أفضل · متوفرة الآن</string>
+    <string name="home_radar_ready_title">جودة أفضل ، متوفرة الآن</string>
     <string name="home_radar_ready_badge">الجاهز: %1$d</string>
     <string name="home_radar_clear">مسح التنبيهات</string>
     <string name="home_surprise_badge">اختيار مفاجئ</string>
@@ -104,8 +104,8 @@
     <string name="home_search_trending_movies">أفلام رائجة</string>
     <string name="home_search_trending_tv">مسلسلات رائجة</string>
     <!-- Must start with %1$s (inside an isolate): the selected chip is matched by heading prefix, see BidiStrip.kt. -->
-    <string name="home_search_heading_movies">\u2068%1$s\u2069 · أفلام</string>
-    <string name="home_search_heading_tv">\u2068%1$s\u2069 · مسلسلات</string>
+    <string name="home_search_heading_movies">\u2068%1$s\u2069 ، أفلام</string>
+    <string name="home_search_heading_tv">\u2068%1$s\u2069 ، مسلسلات</string>
     <string name="home_search_results">عدد النتائج %1$d لـ \"\u2068%2$s\u2069\"</string>
     <string name="home_search_results_movies">عدد النتائج %1$d لـ \"\u2068%2$s\u2069\" (أفلام)</string>
     <string name="home_search_results_tv">عدد النتائج %1$d لـ \"\u2068%2$s\u2069\" (مسلسلات)</string>
@@ -149,20 +149,20 @@
     <string name="home_none_in_rd_cloud">لا شيء في \u2066Real-Debrid\u2069 (نعرض الكل)</string>
     <string name="home_filter_under_min">أقل من %1$d د</string>
     <string name="home_press_ok_smart_play">اضغط موافق للتشغيل</string>
-    <string name="home_follow_up_hint">اسأل من جديد لتضييق النتائج · موافق للتشغيل</string>
+    <string name="home_follow_up_hint">اسأل من جديد لتضييق النتائج ، موافق للتشغيل</string>
     <string name="home_speech_nothing_heard">لم نسمعك جيدًا. اضغط مطوّلًا على زر الميكروفون في الريموت أثناء التحدث.</string>
     <string name="home_speech_permission">اسمح باستخدام الميكروفون من الإعدادات لاستخدام الأوامر الصوتية.</string>
     <string name="home_speech_error">لم يعمل الميكروفون (%1$d). حاول مرة أخرى.</string>
 
     <!-- Real-Debrid account and cloud -->
-    <string name="home_rd_expired">انتهى اشتراك \u2066Real-Debrid\u2069 · جدّده لتكمل المشاهدة بدقة \u20664K\u2069.</string>
+    <string name="home_rd_expired">انتهى اشتراك \u2066Real-Debrid\u2069 ، جدّده لتكمل المشاهدة بدقة \u20664K\u2069.</string>
     <plurals name="home_rd_expires_days">
-        <item quantity="zero">ينتهي \u2066Real-Debrid\u2069 بعد %1$d يوم · جدّده قريبًا.</item>
-        <item quantity="one">ينتهي \u2066Real-Debrid\u2069 بعد يوم واحد · جدّده قريبًا.</item>
-        <item quantity="two">ينتهي \u2066Real-Debrid\u2069 بعد يومين · جدّده قريبًا.</item>
-        <item quantity="few">ينتهي \u2066Real-Debrid\u2069 بعد %1$d أيام · جدّده قريبًا.</item>
-        <item quantity="many">ينتهي \u2066Real-Debrid\u2069 بعد %1$d يومًا · جدّده قريبًا.</item>
-        <item quantity="other">ينتهي \u2066Real-Debrid\u2069 بعد %1$d يوم · جدّده قريبًا.</item>
+        <item quantity="zero">ينتهي \u2066Real-Debrid\u2069 بعد %1$d يوم ، جدّده قريبًا.</item>
+        <item quantity="one">ينتهي \u2066Real-Debrid\u2069 بعد يوم واحد ، جدّده قريبًا.</item>
+        <item quantity="two">ينتهي \u2066Real-Debrid\u2069 بعد يومين ، جدّده قريبًا.</item>
+        <item quantity="few">ينتهي \u2066Real-Debrid\u2069 بعد %1$d أيام ، جدّده قريبًا.</item>
+        <item quantity="many">ينتهي \u2066Real-Debrid\u2069 بعد %1$d يومًا ، جدّده قريبًا.</item>
+        <item quantity="other">ينتهي \u2066Real-Debrid\u2069 بعد %1$d يوم ، جدّده قريبًا.</item>
     </plurals>
     <string name="home_rd_cloud_title">مكتبة \u2066Real-Debrid\u2069</string>
     <string name="home_rd_cloud_summary">المحفوظ: %1$d ، اختر الحلقات أو أرسل روابط من هاتفك</string>
@@ -266,7 +266,7 @@
 
     <!-- Toasts: profiles and library -->
     <string name="home_toast_profile_created">تم إنشاء الملف: \u2068%1$s\u2069</string>
-    <string name="home_toast_profile_deleted">تم حذف الملف · الملف الحالي: \u2068%1$s\u2069</string>
+    <string name="home_toast_profile_deleted">تم حذف الملف ، الملف الحالي: \u2068%1$s\u2069</string>
     <string name="home_toast_pin_for_kids">أدخل الرمز السري المكوّن من 4 أرقام لتغيير وضع الأطفال</string>
     <string name="home_toast_kids_on">\u2068%1$s\u2069: وضع الأطفال مفعّل</string>
     <string name="home_toast_recent_cleared">تم مسح عمليات البحث الأخيرة</string>

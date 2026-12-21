@@ -102,7 +102,7 @@ internal fun routeSpokenTranscript(
         viewModel.dismissVoice()
         viewModel.submitSearch(query, source = SearchSource.VOICE)
         val toastLabel = if (parsedPerson.isExplicitPersonIntent) {
-            listOfNotNull(parsedPerson.personName, parsedPerson.timeframeLabel).joinToString(" · ")
+            com.glassplayer.tv.hub.versions.joinMeta(listOfNotNull(parsedPerson.personName, parsedPerson.timeframeLabel), viewModel.metaLang())
         } else {
             query
         }
@@ -116,7 +116,7 @@ internal fun routeSpokenTranscript(
         viewModel.dismissVoice()
         viewModel.navigateTo(HubRoute.Search)
         viewModel.submitSearch(clean, source = SearchSource.VOICE)
-        val toastLabel = listOfNotNull(parsedPerson.personName, parsedPerson.timeframeLabel).joinToString(" · ")
+        val toastLabel = com.glassplayer.tv.hub.versions.joinMeta(listOfNotNull(parsedPerson.personName, parsedPerson.timeframeLabel), viewModel.metaLang())
         viewModel.showToast(viewModel.appContext.getString(com.glassplayer.tv.R.string.home_toast_searching, toastLabel))
         return
     }

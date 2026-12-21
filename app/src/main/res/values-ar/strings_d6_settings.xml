@@ -20,8 +20,8 @@
     <string name="settings_row_theme_sub">أسود خالص، أو زجاجي بسيط، أو سينما دافئة، أو ورق نهاري للغرف المضيئة.</string>
     <string name="settings_row_home_style">نمط الرئيسية ، %1$s</string>
     <string name="settings_home_sub_spatial">صورة بملء الشاشة والعناوين في الأسفل.</string>
-    <string name="settings_home_sub_left_rail">صفوف كلاسيكية مع قائمة جانبية · جرّب المسرح السينمائي لصورة بملء الشاشة.</string>
-    <string name="settings_home_sub_top_bar">صفوف كلاسيكية مع قائمة علوية · جرّب المسرح السينمائي لصورة بملء الشاشة.</string>
+    <string name="settings_home_sub_left_rail">صفوف كلاسيكية مع قائمة جانبية ، جرّب المسرح السينمائي لصورة بملء الشاشة.</string>
+    <string name="settings_home_sub_top_bar">صفوف كلاسيكية مع قائمة علوية ، جرّب المسرح السينمائي لصورة بملء الشاشة.</string>
     <string name="settings_row_picture">الصورة ، \u2068%1$s\u2069</string>
     <string name="settings_row_picture_sub">الوضع التلقائي يعطي أفضل صورة في معظم التلفزيونات.</string>
     <string name="settings_row_sound">الصوت ، %1$s</string>
@@ -136,8 +136,8 @@
     <string name="settings_lan_ready">جاهز</string>
     <string name="settings_optional">اختياري</string>
     <string name="settings_voice_key_title">مفتاح الصوت (اختياري)</string>
-    <string name="settings_openai_connected">متصل · اختر فحص للتأكد من مفتاحك.</string>
-    <string name="settings_openai_missing">غير مضاف · أضفه من هاتفك لاستخدام الأوامر الصوتية.</string>
+    <string name="settings_openai_connected">متصل ، اختر فحص للتأكد من مفتاحك.</string>
+    <string name="settings_openai_missing">غير مضاف ، أضفه من هاتفك لاستخدام الأوامر الصوتية.</string>
     <string name="settings_test_openai">فحص \u2066OpenAI\u2069</string>
 
     <!-- Subtitles, audio and family safe mode -->
@@ -198,7 +198,7 @@
     <string name="settings_day_night_sub">يستخدم الورق النهاري خلال النهار (من 7 صباحًا إلى 6 مساءً) وسمتك الداكنة ليلًا.</string>
     <string name="settings_auto">تلقائي</string>
     <string name="settings_manual">يدوي</string>
-    <string name="settings_hdr_profile_auto">نوع صورة التلفزيون · تلقائي (\u2066%1$s\u2069)</string>
+    <string name="settings_hdr_profile_auto">نوع صورة التلفزيون ، تلقائي (\u2066%1$s\u2069)</string>
     <string name="settings_hdr_profile">نوع صورة التلفزيون ، \u2066%1$s\u2069</string>
     <string name="settings_hdr_profile_sub">نختار أفضل صورة تقدر شاشتك على عرضها.</string>
     <string name="settings_clarity_title">وضوح سينمائي ، %1$s</string>

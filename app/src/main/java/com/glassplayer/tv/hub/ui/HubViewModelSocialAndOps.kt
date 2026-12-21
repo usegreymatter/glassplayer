@@ -815,7 +815,7 @@ internal fun HubViewModel.startLanConfigServerImpl() {
                     val s = playerRoute.session
                     val meta = s.meta
                     val subtitle = if (meta?.isTv == true && s.season != null && s.episode != null) {
-                        val ep = s.episodeTitle?.takeIf { it.isNotBlank() }?.let { " · $it" }.orEmpty()
+                        val ep = s.episodeTitle?.takeIf { it.isNotBlank() }?.let { listSeparator(metaLang()) + it }.orEmpty()
                         "S${s.season}E${s.episode}$ep"
                     } else {
                         meta?.year?.toString().orEmpty()

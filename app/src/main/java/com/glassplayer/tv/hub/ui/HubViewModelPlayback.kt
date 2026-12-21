@@ -370,7 +370,7 @@ internal fun HubViewModel.smartPlay(
                 if (!cachedStreamUrl.isNullOrBlank()) {
                     val localStream = ScraperStream(
                         infoHash = "local-cache-${meta.tmdbId}",
-                        title = "$LOCAL_CACHE_SOURCE_LABEL · ${meta.title}",
+                        title = "$LOCAL_CACHE_SOURCE_LABEL${listSeparator(metaLang())}${meta.title}",
                         source = LOCAL_CACHE_SOURCE_LABEL,
                         directUrl = cachedStreamUrl
                     )
@@ -744,7 +744,7 @@ internal fun HubViewModel.translateSubtitlesForActiveSessionImpl(
             }
             if (translated.exists()) {
                 activePlayerSrtPath = translated.absolutePath
-                onLoaded(Uri.fromFile(translated).toString(), "AI · $targetLang", langCode)
+                onLoaded(Uri.fromFile(translated).toString(), "AI${listSeparator(metaLang())}$targetLang", langCode)
                 showToast(str(R.string.home_toast_ai_subs_loaded, targetLang))
             } else {
                 showToast(str(R.string.home_toast_translate_no_file))

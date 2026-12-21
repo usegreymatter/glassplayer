@@ -8,6 +8,10 @@ import androidx.compose.ui.platform.LocalConfiguration
 internal fun labelLangOf(context: Context): LabelLang =
     LabelLang.of(context.resources.configuration.locales.get(0)?.toLanguageTag())
 
+/** [listSeparator] for code that has the display [locale] but no Context (track labels, sheet rows, settings values). */
+internal fun listSeparatorFor(locale: java.util.Locale, wide: Boolean = false): String =
+    listSeparator(LabelLang.of(locale.toLanguageTag()), wide)
+
 /** [labelLangOf] for composables; follows the configuration, so a locale change recomposes the meta lines. */
 @Composable
 internal fun rememberLabelLang(): LabelLang =

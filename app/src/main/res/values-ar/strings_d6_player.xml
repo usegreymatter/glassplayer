@@ -58,7 +58,7 @@
     <!-- Tap-to-sync subtitles card -->
     <string name="player_tapsync_heading">مزامنة الترجمة بضغطة</string>
     <string name="player_tapsync_prompt">اضغط موافق لحظة سماعك: \"\u2068%1$s\u2069\"</string>
-    <string name="player_tapsync_now">موافق · زامن الآن</string>
+    <string name="player_tapsync_now">موافق ، زامن الآن</string>
 
     <!-- Subtitles sheet -->
     <string name="player_subtitles">الترجمة</string>
@@ -89,12 +89,12 @@
     <string name="player_online_language">"اللغة: %1$s  ◀ / ▶ للتبديل"</string>
     <string name="player_searching">جارٍ البحث…</string>
     <plurals name="player_online_results">
-        <item quantity="zero">لا نتائج · اضغط موافق أو ◀ / ▶</item>
-        <item quantity="one">نتيجة واحدة · اضغط موافق أو ◀ / ▶</item>
-        <item quantity="two">نتيجتان · اضغط موافق أو ◀ / ▶</item>
-        <item quantity="few">%1$d نتائج · اضغط موافق أو ◀ / ▶</item>
-        <item quantity="many">%1$d نتيجة · اضغط موافق أو ◀ / ▶</item>
-        <item quantity="other">%1$d نتيجة · اضغط موافق أو ◀ / ▶</item>
+        <item quantity="zero">لا نتائج ، اضغط موافق أو ◀ / ▶</item>
+        <item quantity="one">نتيجة واحدة ، اضغط موافق أو ◀ / ▶</item>
+        <item quantity="two">نتيجتان ، اضغط موافق أو ◀ / ▶</item>
+        <item quantity="few">%1$d نتائج ، اضغط موافق أو ◀ / ▶</item>
+        <item quantity="many">%1$d نتيجة ، اضغط موافق أو ◀ / ▶</item>
+        <item quantity="other">%1$d نتيجة ، اضغط موافق أو ◀ / ▶</item>
     </plurals>
     <string name="player_searching_language">جارٍ البحث عن ترجمة: %1$s…</string>
     <string name="player_no_online_subs">لا توجد ترجمة: %1$s. جرّب لغة أخرى.</string>
@@ -201,7 +201,7 @@
     <string name="player_toast_audio_upgraded">تم تحسين الصوت: \u2068%1$s\u2069</string>
     <string name="player_toast_audio_attach_failed">تعذّرت إضافة الصوت. جرّب نسخة أخرى.</string>
     <string name="player_toast_original_audio">تمت العودة إلى الصوت الأصلي</string>
-    <string name="player_toast_rewound_subs">رجوع 10 ثوانٍ · ترجمة مؤقتة</string>
+    <string name="player_toast_rewound_subs">رجوع 10 ثوانٍ ، ترجمة مؤقتة</string>
     <string name="player_toast_rewound">رجوع 10 ثوانٍ</string>
     <string name="player_toast_dialogue_needs_pcm">لتعزيز الحوار، اضبط «الصوت المحيطي للمستقبِل» على تلقائي أو إيقاف</string>
     <string name="player_toast_switched_to">تم التبديل إلى %1$s</string>
@@ -278,7 +278,7 @@
     <string name="player_value_fill">ملء</string>
     <string name="player_value_fast">سريع</string>
     <string name="player_value_compatibility">التوافق</string>
-    <string name="player_value_frame_rate_on">تشغيل · قد تسودّ الشاشة لثانية في بعض أجهزة التلفزيون</string>
+    <string name="player_value_frame_rate_on">تشغيل ، قد تسودّ الشاشة لثانية في بعض أجهزة التلفزيون</string>
 
     <!-- Engine errors and track names -->
     <string name="player_error_stream">حدثت مشكلة \u2066(%1$s)\u2069. اضغط رجوع وجرّب نسخة أخرى.</string>

@@ -22,7 +22,7 @@ class TrackLabelsTest {
     fun `Arabic differentiators use the Arabic words`() {
         val arabic = TrackWords(sdh = "لضعاف السمع", forced = "إجبارية")
         assertEquals(
-            listOf("العربية", "العربية · لضعاف السمع", "العربية · إجبارية"),
+            listOf("العربية", "العربية ، لضعاف السمع", "العربية ، إجبارية"),
             labels(
                 track(1, "ar"), track(2, "ar").copy(sdh = true), track(3, "ar").copy(forced = true),
                 locale = Locale.forLanguageTag("ar"), words = arabic

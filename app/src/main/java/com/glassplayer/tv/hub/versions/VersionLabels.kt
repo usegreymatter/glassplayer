@@ -241,7 +241,7 @@ object VersionLabels {
             if (audio == null && channels == null && item.lossless) t(lang, "Lossless", "بدون فقدان") else null,
             item.sizeBytes?.let { formatSize(it) }
         )
-        val technical = tokens.joinToString(" · ")
+        val technical = joinMeta(tokens, lang)
         return VersionDetails(if (lang == LabelLang.AR) ltr(technical) else technical, name)
     }
 }

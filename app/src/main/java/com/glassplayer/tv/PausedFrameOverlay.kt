@@ -123,7 +123,7 @@ fun buildPauseCaption(
         listOfNotNull(year?.toString(), runtimeMin?.takeIf { it > 0 }?.let { formatRuntime(it, words) })
     }
     val line2 = joinMeta(line2Parts, lang).ifEmpty { null }
-    val cast = castNames.filter { it.isNotBlank() }.take(3).joinToString(" · ").ifEmpty { null }
+    val cast = castNames.filter { it.isNotBlank() }.take(3).let { joinMeta(it, lang) }.ifEmpty { null }
     return PauseCaption(logoUrl?.takeIf { it.isNotBlank() }, line2, cast)
 }
 

@@ -694,7 +694,8 @@ private suspend fun HubViewModel.dispatchVoiceTranscript(
         isInPlayer = currentRoute is HubRoute.Player,
         isOnSearchScreen = currentRoute == HubRoute.Search,
         openAiUsable = openAiUsable,
-        hasTmdbKey = keyStore.getCredentials().hasTmdbKey
+        hasTmdbKey = keyStore.getCredentials().hasTmdbKey,
+        lang = metaLang()
     )
     when (plan) {
         is TranscriptRoute.Command -> executeLocalVoiceCommand(plan.command, openAiUsable)
@@ -1206,12 +1207,13 @@ internal fun planTranscriptRoute(
     isInPlayer: Boolean,
     isOnSearchScreen: Boolean,
     openAiUsable: Boolean,
-    hasTmdbKey: Boolean = false
+    hasTmdbKey: Boolean = false,
+    lang: com.glassplayer.tv.hub.versions.LabelLang = com.glassplayer.tv.hub.versions.LabelLang.EN
 ): TranscriptRoute {
     LocalVoiceCommandParser.parse(transcript, hasLivePlayer || isInPlayer, openAiUsable)?.let {
         return TranscriptRoute.Command(it)
     }
-    resolveVoiceSearchRoute(transcript, isOnSearchScreen, isInPlayer, openAiUsable)?.let { (query, label) ->
+    resolveVoiceSearchRoute(transcript, isOnSearchScreen, isInPlayer, openAiUsable, lang)?.let { (query, label) ->
         return TranscriptRoute.Search(query, label)
     }
     // Discovery can filter this itself, so an OpenAI failure cannot lose it
@@ -1239,7 +1241,8 @@ fun resolveVoiceSearchRoute(
     transcript: String,
     isOnSearchScreen: Boolean,
     isInPlayer: Boolean,
-    hasOpenAiKey: Boolean
+    hasOpenAiKey: Boolean,
+    lang: com.glassplayer.tv.hub.versions.LabelLang = com.glassplayer.tv.hub.versions.LabelLang.EN
 ): Pair<String, String>? {
     val clean = transcript.trim()
     if (clean.isEmpty()) return null
@@ -1248,7 +1251,7 @@ fun resolveVoiceSearchRoute(
         val toastLabel = listOfNotNull(
             parsedPerson.personName.takeIf { it.isNotBlank() },
             parsedPerson.timeframeLabel
-        ).joinToString(" · ").ifBlank { clean }
+        ).let { joinMeta(it, lang) }.ifBlank { clean }
         return clean to toastLabel
     }
     if (isOnSearchScreen) {

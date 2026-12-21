@@ -508,8 +508,8 @@ fun formatLanguageFilter(codes: Set<String>, locale: Locale = Locale.getDefault(
     val ordered = LANGUAGE_OPTIONS.filter { it.code in codes }.map { languageDisplayName(it.code, locale).ifBlank { it.label } }
     return when {
         ordered.isEmpty() -> "All Languages"
-        ordered.size > 3 -> ordered.take(2).joinToString(" · ") + " \u2066+${ordered.size - 2}\u2069"
-        else -> ordered.joinToString(" · ")
+        ordered.size > 3 -> ordered.take(2).joinToString(com.glassplayer.tv.hub.versions.listSeparatorFor(locale)) + " \u2066+${ordered.size - 2}\u2069"
+        else -> ordered.joinToString(com.glassplayer.tv.hub.versions.listSeparatorFor(locale))
     }
 }
 

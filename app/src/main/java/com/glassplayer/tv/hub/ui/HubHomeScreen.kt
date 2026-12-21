@@ -304,7 +304,7 @@ fun HubHomeScreen(
 
     val profileLabel = when {
         activeProfile == null -> stringResource(R.string.profile_default_family)
-        activeProfile.isKids -> "${activeProfile.name} · ${stringResource(R.string.profile_kids_badge)}"
+        activeProfile.isKids -> joinMeta(listOf(activeProfile.name, stringResource(R.string.profile_kids_badge)), rememberLabelLang())
         else -> activeProfile.name
     }
 

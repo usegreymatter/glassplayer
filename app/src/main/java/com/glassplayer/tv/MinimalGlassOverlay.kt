@@ -2381,8 +2381,9 @@ fun MinimalGlassOverlay(
                 .align(Alignment.TopStart)
                 .padding(start = 48.dp, top = 36.dp, end = 48.dp)
         ) {
-            val summary = remember(castMembers) {
-                castMembers.take(4).joinToString("  ·  ") { c ->
+            val castSep = com.glassplayer.tv.hub.versions.listSeparator(com.glassplayer.tv.hub.versions.rememberLabelLang(), wide = true)
+            val summary = remember(castMembers, castSep) {
+                castMembers.take(4).joinToString(castSep) { c ->
                     if (!c.character.isNullOrBlank()) "${c.name} (${c.character})" else c.name
                 }
             }

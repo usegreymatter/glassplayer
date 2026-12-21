@@ -815,7 +815,7 @@ private fun OnlineSubtitlesSheetContent(
                             title = opt.label,
                             subtitle = listOf(languageDisplayName(opt.language, locale), opt.source)
                                 .filter { it.isNotBlank() }
-                                .joinToString(" · "),
+                                .joinToString(com.glassplayer.tv.hub.versions.listSeparatorFor(locale)),
                             badges = if (opt.isHearingImpaired) listOf(sdhBadge) else emptyList(),
                             selected = false,
                             focused = sheetFocusIndex == idx + 1,

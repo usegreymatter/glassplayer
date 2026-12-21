@@ -375,7 +375,7 @@ fun HubDetailScreen(
                         }
                         if (meta.providers.isNotEmpty()) {
                             Text(
-                                text = stringResource(R.string.detail_available_on, meta.providers.take(3).joinToString(" · ") { it.displayName }),
+                                text = stringResource(R.string.detail_available_on, meta.providers.take(3).joinToString(com.glassplayer.tv.hub.versions.listSeparator(com.glassplayer.tv.hub.versions.rememberLabelLang())) { it.displayName }),
                                 color = palette.textMuted,
                                 fontSize = 12.sp,
                                 fontWeight = FontWeight.Medium,

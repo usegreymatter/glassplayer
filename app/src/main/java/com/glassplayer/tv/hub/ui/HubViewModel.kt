@@ -1848,7 +1848,7 @@ class HubViewModel(context: Context) {
         searchMoreJob?.cancel()
         val safeType = if (mediaType == "tv") "tv" else "movie"
         searchPaginationSource = SearchPaginationSource.Vibe(safeType, vibe)
-        val heading = "${str(vibe.labelRes)} · ${str(if (safeType == "tv") R.string.home_nav_tv_shows else R.string.home_nav_movies)}"
+        val heading = joinMeta(listOf(str(vibe.labelRes), str(if (safeType == "tv") R.string.home_nav_tv_shows else R.string.home_nav_movies)), metaLang())
         _activeBrowseHeading.value = heading
         _searchState.update {
             it.copy(

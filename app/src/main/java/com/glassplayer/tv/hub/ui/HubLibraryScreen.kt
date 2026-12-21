@@ -317,7 +317,7 @@ fun HubLibraryScreen(
                             )
                             LibraryCountBadge(count = displayedItems.size, isLight = palette.isLight)
                             Text(
-                                text = "· ${hubLongPressHintText()}",
+                                text = "${listSeparator(com.glassplayer.tv.hub.versions.rememberLabelLang()).trim()} ${hubLongPressHintText()}",
                                 color = palette.textMuted,
                                 fontSize = 12.sp,
                                 fontWeight = FontWeight.Medium,

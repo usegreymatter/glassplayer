@@ -42,8 +42,11 @@ import com.glassplayer.tv.hub.data.CastMember
 internal fun castHasAnyPhoto(cast: List<CastMember>): Boolean = cast.any { it.profileUrl() != null }
 
 /** Names-only line, capped so it stays a single glanceable paragraph. */
-internal fun castNamesLine(cast: List<CastMember>, max: Int = 10): String =
-    cast.map { it.name.trim() }.filter { it.isNotEmpty() }.take(max).joinToString(" · ")
+internal fun castNamesLine(
+    cast: List<CastMember>,
+    max: Int = 10,
+    lang: com.glassplayer.tv.hub.versions.LabelLang = com.glassplayer.tv.hub.versions.LabelLang.EN
+): String = com.glassplayer.tv.hub.versions.joinMeta(cast.map { it.name.trim() }.filter { it.isNotEmpty() }.take(max), lang)
 
 /** Name and role column under a person's circle. */
 internal val CAST_CARD_WIDTH: Dp = HubCard.PersonSize + HubSpace.S16
@@ -88,7 +91,7 @@ internal fun DetailCastNamesLine(castList: List<CastMember>, modifier: Modifier 
     val palette = hubThemePalette(LocalHubThemeMode.current)
     Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Text(
-            text = castNamesLine(castList),
+            text = castNamesLine(castList, lang = com.glassplayer.tv.hub.versions.rememberLabelLang()),
             style = contentStyle(),
             color = palette.textSecondary,
             fontSize = HubType.Body,

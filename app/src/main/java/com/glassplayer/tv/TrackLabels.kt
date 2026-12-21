@@ -80,10 +80,10 @@ internal fun trackLabels(
                 words.forced.takeIf { track.forced || FORCED_TITLE.containsMatchIn(track.title) },
                 words.commentary.takeIf { COMMENTARY_TITLE.containsMatchIn(track.title) },
                 layoutName(track.channels, words).takeIf { layoutsDiffer && it.isNotEmpty() }
-            ).joinToString(" · ")
+            ).joinToString(com.glassplayer.tv.hub.versions.listSeparatorFor(locale))
             val count = (used[label] ?: 0) + 1
             used[label] = count
-            labels[track.id] = if (count == 1) label else "$label · $count"
+            labels[track.id] = if (count == 1) label else "$label${com.glassplayer.tv.hub.versions.listSeparatorFor(locale)}$count"
         }
     }
     return labels
