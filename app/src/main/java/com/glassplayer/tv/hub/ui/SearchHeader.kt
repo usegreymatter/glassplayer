@@ -9,8 +9,11 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.text.BasicTextField
-import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.input.KeyboardActionHandler
+import androidx.compose.foundation.text.input.TextFieldLineLimits
+import androidx.compose.foundation.text.input.rememberTextFieldState
+import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Close
@@ -36,7 +39,7 @@ import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.platform.LocalLayoutDirection
-import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -58,14 +61,17 @@ internal class SearchHeaderFocus(
 
 /**
  * IME options of the search field. The on-screen keyboard must open only on OK/Enter (the field's key handler calls
- * `keyboard?.show()`), never on plain focus: otherwise D-pad Up/Down into the field pops the IME and traps the arrows.
+ * `showIme()`), never on plain focus: otherwise D-pad Up/Down into the field pops the IME and traps the arrows.
  */
 @OptIn(ExperimentalFoundationApi::class)
 internal fun searchFieldKeyboardOptions(): KeyboardOptions =
     KeyboardOptions(imeAction = ImeAction.Search, showKeyboardOnFocus = false)
 
+/** Non-Compose bridge state: last text seen on the field, and field edits the hoisted query has not echoed yet. */
+private class QuerySync(var seen: String, val inflight: ArrayDeque<String> = ArrayDeque())
+
 /** The one header row: Back, search field, mic. Down from any of them lands on [below]. */
-@OptIn(ExperimentalComposeUiApi::class)
+@OptIn(ExperimentalComposeUiApi::class, ExperimentalFoundationApi::class)
 @Composable
 internal fun SearchTopRow(
     query: String,
@@ -81,13 +87,45 @@ internal fun SearchTopRow(
     onVoiceClick: (() -> Unit)?
 ) {
     val palette = hubThemePalette(LocalHubThemeMode.current)
-    val keyboard = LocalSoftwareKeyboardController.current
+    val view = LocalView.current
+    // SoftwareKeyboardController.show() is a no-op for the state-based BasicTextField (foundation 1.7.x): use the platform.
+    val showIme = {
+        @Suppress("DEPRECATION")
+        androidx.core.view.ViewCompat.getWindowInsetsController(view)?.show(androidx.core.view.WindowInsetsCompat.Type.ime())
+        Unit
+    }
     val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
     val endward = rememberEndwardKey()
     val startward = startwardKey(rtl)
     var fieldFocused by remember { mutableStateOf(false) }
     var clearFocused by remember { mutableStateOf(false) }
     val shape = HubShape.Pill
+
+    // State-based field (the legacy value overload ignores showKeyboardOnFocus). Two-way sync with the hoisted [query]:
+    // field edits are pushed up once each; a query that is not the echo of a pending edit is external (clear, voice,
+    // restore) and replaces the field text with the cursor at the end.
+    val fieldState = rememberTextFieldState(query)
+    val sync = remember { QuerySync(query) }
+    val latestOnQueryChange by rememberUpdatedState(onQueryChange)
+    LaunchedEffect(query) {
+        val echo = sync.inflight.indexOf(query)
+        if (echo >= 0) {
+            repeat(echo + 1) { sync.inflight.removeFirst() }
+        } else if (fieldState.text.toString() != query) {
+            sync.inflight.clear()
+            sync.seen = query
+            fieldState.setTextAndPlaceCursorAtEnd(query)
+        }
+    }
+    LaunchedEffect(fieldState) {
+        snapshotFlow { fieldState.text.toString() }.collect { text ->
+            if (text != sync.seen) {
+                sync.seen = text
+                sync.inflight.addLast(text)
+                latestOnQueryChange(text)
+            }
+        }
+    }
 
     Row(
         modifier = Modifier
@@ -148,13 +186,12 @@ internal fun SearchTopRow(
                     )
                 }
                 BasicTextField(
-                    value = query,
-                    onValueChange = onQueryChange,
-                    singleLine = true,
+                    state = fieldState,
+                    lineLimits = TextFieldLineLimits.SingleLine,
                     textStyle = TextStyle(color = palette.textPrimary, fontSize = 15.sp, fontWeight = FontWeight.Medium),
                     cursorBrush = SolidColor(palette.textPrimary),
                     keyboardOptions = searchFieldKeyboardOptions(),
-                    keyboardActions = KeyboardActions(onSearch = { onSubmit() }),
+                    onKeyboardAction = KeyboardActionHandler { onSubmit() },
                     modifier = Modifier
                         .fillMaxWidth()
                         .focusRequester(focus.field)
@@ -169,11 +206,11 @@ internal fun SearchTopRow(
                             if (event.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
                             when (event.key) {
                                 Key.DirectionCenter -> {
-                                    keyboard?.show()
+                                    showIme()
                                     true
                                 }
                                 Key.Enter, Key.NumPadEnter -> {
-                                    if (query.isNotBlank()) onSubmit() else keyboard?.show()
+                                    if (query.isNotBlank()) onSubmit() else showIme()
                                     true
                                 }
                                 endward -> when {
@@ -215,7 +252,7 @@ internal fun SearchTopRow(
                         .clickable {
                             onClear()
                             SafeFocus.requestNow(focus.field)
-                            keyboard?.show()
+                            showIme()
                         }
                         .padding(horizontal = 10.dp),
                     verticalAlignment = Alignment.CenterVertically,
