@@ -37,9 +37,9 @@ class SearchKeyboardAndContentTextTest {
         val header = source("hub/ui/SearchHeader.kt")
         assertTrue(header.contains("keyboardOptions = searchFieldKeyboardOptions()"))
         val okBranch = header.substringAfter("Key.DirectionCenter ->").substringBefore("Key.Enter")
-        assertTrue(okBranch.contains("keyboard?.show()"))
+        assertTrue(okBranch.contains("showIme()"))
         val enterBranch = header.substringAfter("Key.Enter, Key.NumPadEnter ->").substringBefore("endward ->")
-        assertTrue(enterBranch.contains("keyboard?.show()"))
+        assertTrue(enterBranch.contains("showIme()"))
     }
 
     // ---- Bidi on content text ----
