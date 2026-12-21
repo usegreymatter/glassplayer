@@ -122,7 +122,7 @@ internal fun PlayerSettingsPanel(
         // The six default rows and both labels fit one TV screen; scrolling is only the safety net (More options open).
         val listState = rememberLazyListState()
         val focusItem = PlayerSettingsSheetModel.listItemIndex(items, focusIndex)
-        LaunchedEffect(focusItem) { listState.revealItem(focusItem) }
+        LaunchedEffect(focusItem) { listState.animateScrollToItem((focusItem - 4).coerceAtLeast(0)) }
         LazyColumn(
             state = listState,
             modifier = Modifier.weight(1f),
