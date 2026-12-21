@@ -521,7 +521,7 @@ fun HubDetailScreen(
 
                                         DetailAction.VERSIONS -> HubGlassPill(
                                             label = if (state.rankedStreams.isEmpty()) stringResource(R.string.detail_versions)
-                                                else stringResource(R.string.detail_versions_count, state.rankedStreams.size),
+                                                else stringResource(R.string.detail_versions_count, com.glassplayer.tv.hub.versions.rememberCountText(state.rankedStreams.size)),
                                             icon = Icons.Rounded.Tune,
                                             selected = showSources,
                                             modifier = Modifier.focusRequester(versionsPillFocus).reach("versions"),

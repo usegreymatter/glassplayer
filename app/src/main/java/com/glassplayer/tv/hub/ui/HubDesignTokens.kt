@@ -4,9 +4,12 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.LocalTextStyle
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -26,12 +29,27 @@ object HubType {
  * [base] for text that comes from content (overview, titles, cast names, metadata) rather than from the app's own
  * strings: its paragraph direction must follow its own first strong character, not the layout, or an English overview
  * in the Arabic UI puts its full stop on the wrong side.
+ *
+ * Alignment: `TextAlign.Start` resolves against the *resolved text direction*, and with [TextDirection.Content] an
+ * English line resolves LTR, so Start would be the left edge even in an RTL layout (English text stranded away from
+ * the poster). So an unspecified or `Start` alignment is pinned to the layout's start edge: Right under an RTL
+ * [layoutDirection], Left under LTR. Explicit Center/End/Left/Right are kept as given.
  */
-internal fun contentTextStyle(base: TextStyle): TextStyle = base.copy(textDirection = TextDirection.Content)
+internal fun contentTextStyle(base: TextStyle, layoutDirection: LayoutDirection = LayoutDirection.Ltr): TextStyle {
+    val align = if (base.textAlign == TextAlign.Unspecified || base.textAlign == TextAlign.Start) {
+        if (layoutDirection == LayoutDirection.Rtl) TextAlign.Right else TextAlign.Left
+    } else {
+        base.textAlign // explicit Center/End/Left/Right are kept
+    }
+    return base.copy(textDirection = TextDirection.Content, textAlign = align)
+}
 
-/** [contentTextStyle] over the ambient style, for `Text(style = contentStyle(), fontSize = ...)` call sites. */
+/**
+ * [contentTextStyle] over the ambient style and layout direction, for `Text(style = contentStyle(), fontSize = ...)`
+ * call sites. Do not also pass `textAlign = TextAlign.Start` to the `Text`: a non-default parameter overrides this.
+ */
 @Composable
-internal fun contentStyle(): TextStyle = contentTextStyle(LocalTextStyle.current)
+internal fun contentStyle(): TextStyle = contentTextStyle(LocalTextStyle.current, LocalLayoutDirection.current)
 
 /** TV safe area (48dp sides, 27dp top/bottom); primary content stays inside it. */
 object HubSafeArea {

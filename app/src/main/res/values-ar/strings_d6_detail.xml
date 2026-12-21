@@ -21,7 +21,7 @@
     <string name="detail_available_on">متوفر على \u2066%1$s\u2069</string>
     <string name="detail_in_theaters">في السينما</string>
     <string name="detail_versions">النسخ</string>
-    <string name="detail_versions_count">النسخ (%1$d)</string>
+    <string name="detail_versions_count">النسخ (%1$s)</string>
     <string name="detail_trailer">الإعلان</string>
     <string name="detail_trailer_no_player">لمشاهدة الإعلانات، ثبّت \u2066YouTube\u2069 أو \u2066SmartTube\u2069.</string>
     <string name="detail_press_back_cancel">%1$s (اضغط رجوع للإلغاء)</string>

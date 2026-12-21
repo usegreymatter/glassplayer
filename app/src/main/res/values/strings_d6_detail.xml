@@ -9,7 +9,7 @@
     <string name="detail_available_on">Available on %1$s</string>
     <string name="detail_in_theaters">In Theaters</string>
     <string name="detail_versions">Versions</string>
-    <string name="detail_versions_count">Versions (%1$d)</string>
+    <string name="detail_versions_count">Versions (%1$s)</string>
     <string name="detail_trailer">Trailer</string>
     <string name="detail_trailer_no_player">To watch trailers, install YouTube or SmartTube.</string>
     <string name="detail_press_back_cancel">%1$s (Press Back to cancel)</string>

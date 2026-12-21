@@ -125,6 +125,14 @@ object VersionLabels {
         }
     }
 
+    /**
+     * A count shown on the detail/versions surface. The rule: UI counts there are Western digits (never Arabic-Indic),
+     * LRI-isolated in Arabic so they keep their place in RTL text; sizes/GB, resolutions and technical values are
+     * Western too. The pill "Versions (12)" and the panel's [copiesLabel] must show the same digits, which a `%d`
+     * resource does not guarantee (it renders Arabic-Indic digits under the `ar` locale), so counts go through a `%s`.
+     */
+    fun countText(n: Int, lang: LabelLang): String = if (lang == LabelLang.AR) ltr("$n") else "$n"
+
     fun formatSize(bytes: Long): String {
         val gb = bytes / VersionItem.BYTES_PER_GB
         return if (gb >= 10.0) String.format(Locale.US, "%.0f GB", gb) else String.format(Locale.US, "%.1f GB", gb)

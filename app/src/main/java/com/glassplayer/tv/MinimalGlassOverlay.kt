@@ -2303,7 +2303,10 @@ fun MinimalGlassOverlay(
                         if (availableSources.size > 1) {
                             GlassControlPill(
                                 icon = Icons.Rounded.SwapHoriz,
-                                label = hudStrings.text(R.string.detail_versions_count, availableSources.size),
+                                label = hudStrings.text(
+                                    R.string.detail_versions_count,
+                                    com.glassplayer.tv.hub.versions.rememberCountText(availableSources.size)
+                                ),
                                 accent = accent,
                                 focused = !focusOnTimeline && activeSheet == ActiveSheet.NONE && focusedPill == HudPill.SOURCES,
                                 onClick = { openSourcesSheet() }
@@ -2919,12 +2922,13 @@ private fun BoxScope.ComposeSubtitles(
     if (text.isBlank()) return
     val px = SUB_SIZES.firstOrNull { it.first == state.subSize }?.second ?: 46
     val fontSize = (px * 0.75f).sp
-    val base = TextStyle(
-        fontSize = fontSize,
-        lineHeight = fontSize * 1.18f,
-        fontWeight = FontWeight.Medium,
-        textAlign = TextAlign.Center,
-        textDirection = androidx.compose.ui.text.style.TextDirection.Content
+    val base = com.glassplayer.tv.hub.ui.contentTextStyle(
+        TextStyle(
+            fontSize = fontSize,
+            lineHeight = fontSize * 1.18f,
+            fontWeight = FontWeight.Medium,
+            textAlign = TextAlign.Center
+        )
     )
     val horizontalPad = if (isCompactWidth) 20.dp else 96.dp
     Box(

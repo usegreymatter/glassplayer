@@ -17,6 +17,10 @@ internal fun listSeparatorFor(locale: java.util.Locale, wide: Boolean = false): 
 internal fun rememberLabelLang(): LabelLang =
     LabelLang.of(LocalConfiguration.current.locales.get(0)?.toLanguageTag())
 
+/** [VersionLabels.countText] for [n] in the current UI label language (Arabic gets the LTR-isolated numeral). */
+@Composable
+internal fun rememberCountText(n: Int): String = VersionLabels.countText(n, rememberLabelLang())
+
 /** Player launch subtitle: season+episode tags (plus title if present) joined, else the episode title, else null. */
 internal fun episodeSubtitleLine(seasonTag: String?, episodeTag: String?, epTitle: String?, lang: LabelLang): String? =
     if (seasonTag != null && episodeTag != null) joinMeta(listOfNotNull(seasonTag, episodeTag, epTitle), lang) else epTitle
