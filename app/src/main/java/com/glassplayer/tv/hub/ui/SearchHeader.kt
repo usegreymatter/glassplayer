@@ -39,7 +39,6 @@ import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.platform.LocalLayoutDirection
-import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -50,6 +49,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.glassplayer.tv.R
 import com.glassplayer.tv.hub.focus.SafeFocus
+import kotlinx.coroutines.flow.first
 
 /** Focus requesters of the header row, owned by the screen. */
 internal class SearchHeaderFocus(
@@ -60,18 +60,18 @@ internal class SearchHeaderFocus(
 )
 
 /**
- * IME options of the search field. The on-screen keyboard must open only on OK/Enter (the field's key handler calls
- * `showIme()`), never on plain focus: otherwise D-pad Up/Down into the field pops the IME and traps the arrows.
+ * IME options of the search field. The on-screen keyboard must open only on OK/Enter/Clear (which set `editing`),
+ * never on plain focus: otherwise D-pad Up/Down into the field pops the IME and traps the arrows.
  */
 @OptIn(ExperimentalFoundationApi::class)
-internal fun searchFieldKeyboardOptions(): KeyboardOptions =
-    KeyboardOptions(imeAction = ImeAction.Search, showKeyboardOnFocus = false)
+internal fun searchFieldKeyboardOptions(editing: Boolean = false): KeyboardOptions =
+    KeyboardOptions(imeAction = ImeAction.Search, showKeyboardOnFocus = editing)
 
 /** Non-Compose bridge state: last text seen on the field, and field edits the hoisted query has not echoed yet. */
 private class QuerySync(var seen: String, val inflight: ArrayDeque<String> = ArrayDeque())
 
 /** The one header row: Back, search field, mic. Down from any of them lands on [below]. */
-@OptIn(ExperimentalComposeUiApi::class, ExperimentalFoundationApi::class)
+@OptIn(ExperimentalComposeUiApi::class, ExperimentalFoundationApi::class, ExperimentalLayoutApi::class)
 @Composable
 internal fun SearchTopRow(
     query: String,
@@ -87,12 +87,20 @@ internal fun SearchTopRow(
     onVoiceClick: (() -> Unit)?
 ) {
     val palette = hubThemePalette(LocalHubThemeMode.current)
-    val view = LocalView.current
-    // SoftwareKeyboardController.show() is a no-op for the state-based BasicTextField (foundation 1.7.x): use the platform.
-    val showIme = {
-        @Suppress("DEPRECATION")
-        androidx.core.view.ViewCompat.getWindowInsetsController(view)?.show(androidx.core.view.WindowInsetsCompat.Type.ime())
-        Unit
+    // The state-based field starts its platform input session only on a tap or on focus when showKeyboardOnFocus is true;
+    // an IME raised any other way (a platform show call) is bound to no editor and BACK falls through to the activity.
+    // So the field is readOnly (no session, no keyboard on plain focus) until OK/Enter/Clear flips [editing], which makes
+    // it writeable with showKeyboardOnFocus = true: the field then starts its OWN session and shows the IME.
+    var editing by remember { mutableStateOf(false) }
+    val startEditing = { editing = true }
+    val imeVisible by rememberUpdatedState(WindowInsets.isImeVisible)
+    LaunchedEffect(editing) {
+        if (editing) {
+            // Only drop back to readOnly after the IME has actually shown and then hidden (BACK), never before it showed.
+            snapshotFlow { imeVisible }.first { it }
+            snapshotFlow { imeVisible }.first { !it }
+            editing = false
+        }
     }
     val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
     val endward = rememberEndwardKey()
@@ -190,7 +198,8 @@ internal fun SearchTopRow(
                     lineLimits = TextFieldLineLimits.SingleLine,
                     textStyle = TextStyle(color = palette.textPrimary, fontSize = 15.sp, fontWeight = FontWeight.Medium),
                     cursorBrush = SolidColor(palette.textPrimary),
-                    keyboardOptions = searchFieldKeyboardOptions(),
+                    readOnly = !editing,
+                    keyboardOptions = searchFieldKeyboardOptions(editing),
                     onKeyboardAction = KeyboardActionHandler { onSubmit() },
                     modifier = Modifier
                         .fillMaxWidth()
@@ -200,17 +209,20 @@ internal fun SearchTopRow(
                             start = focus.back
                             if (showClear) end = focus.clear else if (onVoiceClick != null) end = focus.mic
                         }
-                        .onFocusChanged { fieldFocused = it.isFocused }
+                        .onFocusChanged {
+                            fieldFocused = it.isFocused
+                            if (!it.isFocused) editing = false
+                        }
                         .reach("search_field")
                         .onPreviewKeyEvent { event ->
                             if (event.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
                             when (event.key) {
                                 Key.DirectionCenter -> {
-                                    showIme()
+                                    startEditing()
                                     true
                                 }
                                 Key.Enter, Key.NumPadEnter -> {
-                                    if (query.isNotBlank()) onSubmit() else showIme()
+                                    if (query.isNotBlank()) onSubmit() else startEditing()
                                     true
                                 }
                                 endward -> when {
@@ -252,7 +264,7 @@ internal fun SearchTopRow(
                         .clickable {
                             onClear()
                             SafeFocus.requestNow(focus.field)
-                            showIme()
+                            startEditing()
                         }
                         .padding(horizontal = 10.dp),
                     verticalAlignment = Alignment.CenterVertically,

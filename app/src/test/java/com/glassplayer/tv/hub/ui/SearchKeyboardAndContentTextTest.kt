@@ -35,11 +35,48 @@ class SearchKeyboardAndContentTextTest {
     @Test
     fun searchFieldStillOpensTheKeyboardOnOkAndEnter() {
         val header = source("hub/ui/SearchHeader.kt")
-        assertTrue(header.contains("keyboardOptions = searchFieldKeyboardOptions()"))
+        assertTrue(header.contains("keyboardOptions = searchFieldKeyboardOptions(editing)"))
         val okBranch = header.substringAfter("Key.DirectionCenter ->").substringBefore("Key.Enter")
-        assertTrue(okBranch.contains("showIme()"))
+        assertTrue(okBranch.contains("startEditing()"))
         val enterBranch = header.substringAfter("Key.Enter, Key.NumPadEnter ->").substringBefore("endward ->")
-        assertTrue(enterBranch.contains("showIme()"))
+        assertTrue(enterBranch.contains("startEditing()"))
+        val clearClick = header.substringAfter(".clickable {").substringBefore(".padding(horizontal = 10.dp)")
+        assertTrue(clearClick.contains("onClear()"))
+        assertTrue(clearClick.contains("startEditing()"))
+    }
+
+    @Test
+    fun keyboardOptionsFollowEditingAndPlainFocusNeverShowsIt() {
+        assertEquals(false, searchFieldKeyboardOptions().showKeyboardOnFocus)
+        assertEquals(false, searchFieldKeyboardOptions(editing = false).showKeyboardOnFocus)
+        assertEquals(true, searchFieldKeyboardOptions(editing = true).showKeyboardOnFocus)
+        assertEquals(ImeAction.Search, searchFieldKeyboardOptions(editing = true).imeAction)
+    }
+
+    @Test
+    fun fieldIsReadOnlyUntilEditingSoFocusAloneStartsNoInputSession() {
+        // The IME must be owned by the field's own input session (BACK is consumed by it). Raising it through the insets
+        // controller or InputMethodManager binds it to no editor, so BACK falls through to the activity.
+        val header = source("hub/ui/SearchHeader.kt")
+        assertTrue(header.contains("var editing by remember { mutableStateOf(false) }"))
+        assertTrue(header.contains("readOnly = !editing"))
+        assertTrue(header.contains("keyboardOptions = searchFieldKeyboardOptions(editing)"))
+        assertTrue(!header.contains("getWindowInsetsController"))
+        assertTrue(!header.contains("InputMethodManager"))
+        assertTrue(!header.contains("showIme"))
+    }
+
+    @Test
+    fun editingEndsOnFocusLossAndOnlyAfterTheImeHasShownAndHidden() {
+        val header = source("hub/ui/SearchHeader.kt")
+        val focusChanged = header.substringAfter(".onFocusChanged {").substringBefore(".reach(\"search_field\")")
+        assertTrue(focusChanged.contains("if (!it.isFocused) editing = false"))
+        val effect = header.substringAfter("LaunchedEffect(editing) {").substringBefore("val rtl")
+        val shown = effect.indexOf("snapshotFlow { imeVisible }.first { it }")
+        val hidden = effect.indexOf("snapshotFlow { imeVisible }.first { !it }")
+        val reset = effect.indexOf("editing = false")
+        assertTrue(shown in 0 until hidden)
+        assertTrue(hidden in 0 until reset)
     }
 
     // ---- Bidi on content text ----
