@@ -6,6 +6,7 @@ import androidx.core.content.FileProvider
 import com.glassplayer.tv.MediaRequest
 import com.glassplayer.tv.R
 import com.glassplayer.tv.hub.data.*
+import com.glassplayer.tv.hub.versions.listSeparator
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.update
 import org.json.JSONArray
@@ -594,7 +595,7 @@ private suspend fun HubViewModel.buildCloudPlaybackSession(
     }
     val resumePlan = resumePlanFor(savedEntry, startFromBeginning = false, rewindMs = playerPrefs.resumeRewindSec * 1_000L)
     val displayTitle = if (matchedMeta.isTv && season != null && episode != null) {
-        "${matchedMeta.title} · S${season.toString().padStart(2, '0')}E${episode.toString().padStart(2, '0')}"
+        "${matchedMeta.title}${listSeparator(metaLang())}S${season.toString().padStart(2, '0')}E${episode.toString().padStart(2, '0')}"
     } else {
         matchedMeta.title
     }

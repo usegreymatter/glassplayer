@@ -47,6 +47,8 @@ import androidx.compose.ui.res.stringResource
 import coil3.compose.AsyncImage
 import coil3.network.NetworkHeaders
 import coil3.network.httpHeaders
+import com.glassplayer.tv.hub.versions.LabelLang
+import com.glassplayer.tv.hub.versions.joinMeta
 import kotlinx.coroutines.delay
 import java.time.Instant
 import java.time.ZoneId
@@ -112,13 +114,15 @@ fun buildPauseCaption(
     year: Int?,
     runtimeMin: Int?,
     castNames: List<String>,
-    words: PauseWords = PauseWords()
+    words: PauseWords = PauseWords(),
+    lang: LabelLang = LabelLang.EN
 ): PauseCaption {
-    val line2 = if (season != null && episode != null) {
+    val line2Parts = if (season != null && episode != null) {
         listOfNotNull(String.format(words.season, season), String.format(words.episode, episode), episodeTitle?.takeIf { it.isNotBlank() }?.let { "\"$it\"" })
     } else {
         listOfNotNull(year?.toString(), runtimeMin?.takeIf { it > 0 }?.let { formatRuntime(it, words) })
-    }.joinToString(" · ").ifEmpty { null }
+    }
+    val line2 = joinMeta(line2Parts, lang).ifEmpty { null }
     val cast = castNames.filter { it.isNotBlank() }.take(3).joinToString(" · ").ifEmpty { null }
     return PauseCaption(logoUrl?.takeIf { it.isNotBlank() }, line2, cast)
 }

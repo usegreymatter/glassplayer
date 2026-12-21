@@ -51,6 +51,9 @@ import androidx.compose.ui.unit.sp
 import coil3.compose.AsyncImage
 import com.glassplayer.tv.R
 import com.glassplayer.tv.hub.data.MediaItemMeta
+import com.glassplayer.tv.hub.versions.joinMeta
+import com.glassplayer.tv.hub.versions.listSeparator
+import com.glassplayer.tv.hub.versions.rememberLabelLang
 import java.util.Locale
 
 /**
@@ -333,11 +336,15 @@ fun PosterGridScreen(
                             key = { _, it -> "${it.mediaType}_${it.tmdbId}" },
                             contentType = { _, _ -> "poster_grid_card" }
                         ) { idx, item ->
-                            val sub = remember(item.year, item.rating) {
-                                listOfNotNull(
-                                    item.year?.toString(),
-                                    if (item.rating > 0.1) String.format(Locale.US, "★ %.1f", item.rating) else null
-                                ).joinToString(" · ")
+                            val metaLang = rememberLabelLang()
+                            val sub = remember(item.year, item.rating, metaLang) {
+                                joinMeta(
+                                    listOfNotNull(
+                                        item.year?.toString(),
+                                        if (item.rating > 0.1) String.format(Locale.US, "★ %.1f", item.rating) else null
+                                    ),
+                                    metaLang
+                                )
                             }
                             val isInCloud = "${item.mediaType}:${item.tmdbId}" in inCloudKeys
                             HubPosterCard(
@@ -626,13 +633,17 @@ private fun PosterGridFocusedPreviewStrip(
     }
 
     val typeLabel = stringResource(if (meta.isTv) R.string.home_type_series else R.string.home_type_movie)
-    val previewText = remember(meta, typeLabel, palette.textPrimary, palette.textSecondary, palette.textMuted) {
-        val details = buildList {
-            meta.year?.let { add(it.toString()) }
-            if (meta.rating > 0.1) add(String.format(Locale.US, "★ %.1f", meta.rating))
-            val primaryGenre = meta.genres.firstOrNull() ?: typeLabel
-            add(primaryGenre)
-        }.joinToString(" · ")
+    val metaLang = rememberLabelLang()
+    val previewText = remember(meta, typeLabel, metaLang, palette.textPrimary, palette.textSecondary, palette.textMuted) {
+        val details = joinMeta(
+            buildList {
+                meta.year?.let { add(it.toString()) }
+                if (meta.rating > 0.1) add(String.format(Locale.US, "★ %.1f", meta.rating))
+                val primaryGenre = meta.genres.firstOrNull() ?: typeLabel
+                add(primaryGenre)
+            },
+            metaLang
+        )
 
         buildAnnotatedString {
             withStyle(SpanStyle(color = palette.textPrimary, fontWeight = FontWeight.SemiBold)) {
@@ -640,7 +651,7 @@ private fun PosterGridFocusedPreviewStrip(
             }
             if (details.isNotBlank()) {
                 withStyle(SpanStyle(color = palette.textMuted, fontWeight = FontWeight.Normal)) {
-                    append("  ·  ")
+                    append(listSeparator(metaLang, wide = true))
                 }
                 withStyle(SpanStyle(color = palette.textSecondary, fontWeight = FontWeight.Medium)) {
                     append(details)

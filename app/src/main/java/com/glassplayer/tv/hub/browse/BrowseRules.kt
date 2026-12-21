@@ -4,6 +4,8 @@ import com.glassplayer.tv.hub.data.BrowseQuery
 import com.glassplayer.tv.hub.data.MediaItemMeta
 import com.glassplayer.tv.hub.data.WatchProgressEntry
 import com.glassplayer.tv.hub.policy.ViewerGate
+import com.glassplayer.tv.hub.versions.LabelLang
+import com.glassplayer.tv.hub.versions.joinMeta
 import java.time.LocalDate
 import java.util.Locale
 
@@ -115,13 +117,21 @@ fun pickQuery(answers: PickAnswers, page: Int, today: LocalDate, kidsViewer: Boo
 }
 
 /** "Feel-Good · 1 h 42 m · ★ 7.8 · 2019", leaving out whatever the title does not have. */
-fun pickReason(item: MediaItemMeta, moodLabel: String?, runtimeLabel: (hours: Int, minutes: Int) -> String): String =
-    listOfNotNull(
-        moodLabel?.takeIf { it.isNotBlank() },
-        item.runtimeMin?.takeIf { it > 0 }?.let { runtimeLabel(it / 60, it % 60) },
-        item.rating.takeIf { it > 0.0 }?.let { String.format(Locale.US, "★ %.1f", it) },
-        item.year?.toString()
-    ).joinToString(" · ")
+fun pickReason(
+    item: MediaItemMeta,
+    moodLabel: String?,
+    runtimeLabel: (hours: Int, minutes: Int) -> String,
+    lang: LabelLang = LabelLang.EN
+): String =
+    joinMeta(
+        listOfNotNull(
+            moodLabel?.takeIf { it.isNotBlank() },
+            item.runtimeMin?.takeIf { it > 0 }?.let { runtimeLabel(it / 60, it % 60) },
+            item.rating.takeIf { it > 0.0 }?.let { String.format(Locale.US, "★ %.1f", it) },
+            item.year?.toString()
+        ),
+        lang
+    )
 
 /** Where focus lands on the Browse tab: [row] -1 is the quick-pick strip. */
 data class BrowseFocusTarget(val row: Int, val item: Int)

@@ -38,6 +38,8 @@ import com.glassplayer.tv.hub.ui.HubSafeArea
 import com.glassplayer.tv.hub.ui.HubShape
 import com.glassplayer.tv.hub.ui.HubStroke
 import com.glassplayer.tv.hub.ui.HubType
+import com.glassplayer.tv.hub.versions.joinMeta
+import com.glassplayer.tv.hub.versions.rememberLabelLang
 import kotlin.math.abs
 
 /** Player HUD chrome (title + year, quality facts, bottom scrim, control pill). Kept out of the 3k-line overlay file. */
@@ -107,9 +109,12 @@ internal fun BoxScope.PlayerHudTop(
                 .takeIf { it.isNotBlank() }?.let { add(it) }
         }
     }
-    val facts = (listOf(hudQualityFacts(state.resolutionBadge, state.hdrBadge, state.audioBadge, surround, stringResource(R.string.hud_fact_atmos))) + extras)
-        .filter { it.isNotBlank() }
-        .joinToString(" · ")
+    val metaLang = rememberLabelLang()
+    val facts = joinMeta(
+        (listOf(hudQualityFacts(state.resolutionBadge, state.hdrBadge, state.audioBadge, surround, stringResource(R.string.hud_fact_atmos), metaLang)) + extras)
+            .filter { it.isNotBlank() },
+        metaLang
+    )
     val start = if (isCompactWidth) 16.dp else HubSafeArea.Horizontal
     val top = if (isCompactWidth) 16.dp else HubSafeArea.Vertical + 8.dp
 

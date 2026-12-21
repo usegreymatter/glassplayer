@@ -7,6 +7,7 @@ import com.glassplayer.tv.hub.data.ParsedPersonQuery
 import com.glassplayer.tv.hub.data.PersonFilmographyResult
 import com.glassplayer.tv.hub.data.StreamingProvider
 import com.glassplayer.tv.hub.data.TmdbClient
+import com.glassplayer.tv.hub.versions.joinMeta
 import com.glassplayer.tv.hub.voice.VoiceSessionState
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -98,7 +99,7 @@ internal fun HubViewModel.personHeading(person: PersonSummary, type: String?): S
         "tv" -> str(R.string.home_label_shows)
         else -> str(R.string.home_filmography)
     }
-    return listOfNotNull(person.name, typeLabel, person.timeframeLabel).joinToString(" · ")
+    return joinMeta(listOfNotNull(person.name, typeLabel, person.timeframeLabel), metaLang())
 }
 
 internal suspend fun HubViewModel.searchCatalogWithPersonFilmography(

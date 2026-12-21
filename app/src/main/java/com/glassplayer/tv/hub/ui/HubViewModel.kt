@@ -17,6 +17,7 @@ import com.glassplayer.tv.hub.home.ROW_SOFT_CAP
 import com.glassplayer.tv.hub.home.mergeRowPage
 import com.glassplayer.tv.hub.home.rowPageInFlight
 import com.glassplayer.tv.hub.versions.VersionProfileScope
+import com.glassplayer.tv.hub.versions.joinMeta
 import com.glassplayer.tv.hub.voice.*
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -2018,9 +2019,15 @@ class HubViewModel(context: Context) {
             navigateTo(
                 HubRoute.PosterGrid(
                     title = person.name,
-                    subtitle = person.character?.takeIf { it.isNotBlank() }
-                        ?.let { "${str(R.string.home_known_for, it)} · ${plural(R.plurals.home_title_count, credits.size)}" }
-                        ?: "${str(R.string.home_filmography)} · ${plural(R.plurals.home_title_count, credits.size)}",
+                    subtitle = joinMeta(
+                        listOf(
+                            person.character?.takeIf { it.isNotBlank() }
+                                ?.let { str(R.string.home_known_for, it) }
+                                ?: str(R.string.home_filmography),
+                            plural(R.plurals.home_title_count, credits.size)
+                        ),
+                        metaLang()
+                    ),
                     items = credits,
                     routeKey = "person_${person.personId}",
                     page = 1,

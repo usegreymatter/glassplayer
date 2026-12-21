@@ -63,6 +63,9 @@ import androidx.compose.ui.unit.sp
 import coil3.compose.AsyncImage
 import com.glassplayer.tv.R
 import com.glassplayer.tv.hub.data.MediaItemMeta
+import com.glassplayer.tv.hub.versions.joinMeta
+import com.glassplayer.tv.hub.versions.listSeparator
+import com.glassplayer.tv.hub.versions.rememberLabelLang
 import java.util.Locale
 
 private enum class LibrarySort(val labelRes: Int) {
@@ -495,11 +498,15 @@ fun HubLibraryScreen(
                         ) { index, item ->
                             val key = item.libraryKey()
                             val isInCloud = key in inCloudKeys || "${item.mediaType}:${item.tmdbId}" in inCloudKeys
-                            val subtitle = remember(item.year, item.rating) {
-                                listOfNotNull(
-                                    item.year?.toString(),
-                                    if (item.rating > 0.1) String.format(Locale.US, "★ %.1f", item.rating) else null
-                                ).joinToString(" · ")
+                            val metaLang = rememberLabelLang()
+                            val subtitle = remember(item.year, item.rating, metaLang) {
+                                joinMeta(
+                                    listOfNotNull(
+                                        item.year?.toString(),
+                                        if (item.rating > 0.1) String.format(Locale.US, "★ %.1f", item.rating) else null
+                                    ),
+                                    metaLang
+                                )
                             }
 
                             HubPosterCard(
@@ -593,10 +600,13 @@ internal fun PosterQuickMenuModal(
     }
     BackHandler(onBack = onDismiss)
 
-    val subtitle = listOfNotNull(
-        meta.year?.toString(),
-        stringResource(if (meta.isTv) R.string.home_type_series else R.string.home_type_movie)
-    ).joinToString(" · ")
+    val subtitle = joinMeta(
+        listOfNotNull(
+            meta.year?.toString(),
+            stringResource(if (meta.isTv) R.string.home_type_series else R.string.home_type_movie)
+        ),
+        rememberLabelLang()
+    )
 
     Box(
         modifier = Modifier
@@ -961,20 +971,24 @@ private fun LibraryFocusedPreviewStrip(
     }
 
     val typeTag = stringResource(if (meta.isTv) R.string.home_type_series else R.string.home_type_movie)
-    val previewText = remember(meta, typeTag, palette.textPrimary, palette.textSecondary, palette.textMuted) {
-        val details = buildList {
-            meta.year?.let { add(it.toString()) }
-            if (meta.rating > 0.1) add(String.format(Locale.US, "★ %.1f", meta.rating))
-            val primaryGenre = meta.genres.firstOrNull() ?: typeTag
-            add(primaryGenre)
-        }.joinToString(" · ")
+    val metaLang = rememberLabelLang()
+    val previewText = remember(meta, typeTag, metaLang, palette.textPrimary, palette.textSecondary, palette.textMuted) {
+        val details = joinMeta(
+            buildList {
+                meta.year?.let { add(it.toString()) }
+                if (meta.rating > 0.1) add(String.format(Locale.US, "★ %.1f", meta.rating))
+                val primaryGenre = meta.genres.firstOrNull() ?: typeTag
+                add(primaryGenre)
+            },
+            metaLang
+        )
         buildAnnotatedString {
             withStyle(SpanStyle(color = palette.textPrimary, fontWeight = FontWeight.SemiBold)) {
                 append(meta.title)
             }
             if (details.isNotBlank()) {
                 withStyle(SpanStyle(color = palette.textMuted, fontWeight = FontWeight.Normal)) {
-                    append("  ·  ")
+                    append(listSeparator(metaLang, wide = true))
                 }
                 withStyle(SpanStyle(color = palette.textSecondary, fontWeight = FontWeight.Medium)) {
                     append(details)

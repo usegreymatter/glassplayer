@@ -2,8 +2,8 @@
 <resources>
     <!-- Arabic for existing player keys in values/strings.xml -->
     <string name="hud_title_unknown">يُعرض الآن</string>
-    <string name="hud_time_left_hm">متبقٍ %1$d س %2$d د · ينتهي %3$s</string>
-    <string name="hud_time_left_m">متبقٍ %1$d د · ينتهي %2$s</string>
+    <string name="hud_time_left_hm">متبقٍ %1$d س %2$d د ، ينتهي %3$s</string>
+    <string name="hud_time_left_m">متبقٍ %1$d د ، ينتهي %2$s</string>
     <string name="hud_time_left_unknown">--:--</string>
     <string name="hud_pill_play">تشغيل</string>
     <string name="hud_pill_pause">إيقاف مؤقت</string>
@@ -37,7 +37,7 @@
     <string name="sheet_value_off_passthrough_on">متوقف (الصوت المحيطي مفعّل)</string>
     <string name="sheet_value_speed">\u2066%1$sx\u2069</string>
     <string name="sheet_version_title">جرّب نسخة أخرى</string>
-    <string name="sheet_version_helper_some">نسخ أخرى جاهزة: %1$d · يبقى موضعك محفوظًا</string>
+    <string name="sheet_version_helper_some">نسخ أخرى جاهزة: %1$d ، يبقى موضعك محفوظًا</string>
     <string name="sheet_version_helper_none">لا توجد نسخ أخرى</string>
     <string name="sheet_night_title">صوت هادئ ليلًا</string>
     <string name="sheet_night_helper">يوضّح الأصوات ويخفّت الترجمة</string>
@@ -73,9 +73,9 @@
     <string name="player_sub_search">البحث عن ترجمة عبر الإنترنت…</string>
     <string name="player_sub_search_helper">تنزيل وعرض فوري بأي لغة</string>
     <string name="player_badge_online">إنترنت</string>
-    <string name="player_sub_timing">توقيت الترجمة · \u2066%1$s\u2069</string>
+    <string name="player_sub_timing">توقيت الترجمة ، \u2066%1$s\u2069</string>
     <string name="player_sub_timing_touch">المس لضبط مزامنة الترجمة</string>
-    <string name="player_sub_timing_reset_hint">"\u2066%1$s\u2069  ·  موافق لإعادة الضبط"</string>
+    <string name="player_sub_timing_reset_hint">"\u2066%1$s\u2069  ،  موافق لإعادة الضبط"</string>
     <string name="player_reset">إعادة الضبط</string>
     <string name="player_sub_timing_was_reset">أُعيد ضبط توقيت الترجمة \u2066(0.0s)\u2069</string>
     <string name="player_sub_tapsync_title">مزامنة الترجمة بضغطة</string>
@@ -176,9 +176,9 @@
     <string name="player_output_soundbar_hdmi">ساوند بار / \u2066HDMI\u2069</string>
     <string name="player_output_headphones">سماعات الرأس</string>
     <string name="player_output_usb">صوت \u2066USB\u2069</string>
-    <string name="player_badge_output_in_sync">%1$s · متزامن</string>
+    <string name="player_badge_output_in_sync">%1$s ، متزامن</string>
     <string name="player_badge_auto_saved">محفوظ تلقائيًا لـ %1$s (%2$s)</string>
-    <string name="player_badge_auto_sync">%1$s · مزامنة تلقائية: %2$s</string>
+    <string name="player_badge_auto_sync">%1$s ، مزامنة تلقائية: %2$s</string>
     <string name="player_ms_earlier">أبكر بـ \u2066%1$dms\u2069</string>
     <string name="player_ms_later">متأخر بـ \u2066%1$dms\u2069</string>
     <string name="player_route_line">المصدر: \u2068%1$s\u2069 ← الإخراج: %2$s</string>
@@ -192,7 +192,7 @@
     <string name="player_route_audio">صوت</string>
     <string name="player_channel_mono">أحادي</string>
     <string name="player_channel_stereo">ستيريو</string>
-    <string name="player_dual_stream">مزامنة الصوت البديل (هذا الفيلم) · %1$s</string>
+    <string name="player_dual_stream">مزامنة الصوت البديل (هذا الفيلم) ، %1$s</string>
     <string name="player_in_sync">متزامن</string>
 
     <!-- Player toasts -->
@@ -207,10 +207,10 @@
     <string name="player_toast_switched_to">تم التبديل إلى %1$s</string>
     <string name="player_toast_video_recovering">نستعيد الصورة. إذا بقيت سوداء، جرّب وضع التوافق من الإعدادات.</string>
     <string name="player_optimizing">جارٍ تحسين التشغيل…</string>
-    <string name="player_track_auto">تلقائي · \u2066%1$s\u2069</string>
+    <string name="player_track_auto">تلقائي ، \u2066%1$s\u2069</string>
     <string name="player_toast_subs_auto_loaded">تم تحميل ترجمة \u2066%1$s\u2069 تلقائيًا</string>
-    <string name="player_toast_family_skip">تخطٍّ عائلي · \u2068%1$s\u2069</string>
-    <string name="player_toast_advisory">تنبيه · \u2068%1$s\u2069</string>
+    <string name="player_toast_family_skip">تخطٍّ عائلي ، \u2068%1$s\u2069</string>
+    <string name="player_toast_advisory">تنبيه ، \u2068%1$s\u2069</string>
     <string name="player_category_profanity">ألفاظ نابية</string>
     <string name="player_category_nudity">عُري</string>
     <string name="player_category_sex">مشاهد جنسية</string>
@@ -221,7 +221,7 @@
     <string name="player_family_skip">تخطٍّ عائلي</string>
     <string name="player_next_episode_short">الحلقة التالية</string>
     <string name="player_lock">قفل</string>
-    <string name="player_watch_party">مشاهدة جماعية · \u2066%1$s\u2069</string>
+    <string name="player_watch_party">مشاهدة جماعية ، \u2066%1$s\u2069</string>
     <string name="player_up_next">التالي</string>
     <string name="player_starting_in">يبدأ خلال %1$d ث</string>
     <string name="player_play_now">شغّل الآن</string>
@@ -246,8 +246,8 @@
     <string name="player_auto_skipped">تم التخطي تلقائيًا: \u2068%1$s\u2069</string>
     <string name="player_chapter_number">الفصل %1$d</string>
     <string name="player_replay">إعادة \u2066−10s\u2069</string>
-    <string name="player_replay_subs">إعادة \u2066−10s\u2069 · ترجمة مؤقتة</string>
-    <string name="player_replay_subs_timed">إعادة \u2066−10s\u2069 · ترجمة مؤقتة \u2066(15s)\u2069</string>
+    <string name="player_replay_subs">إعادة \u2066−10s\u2069 ، ترجمة مؤقتة</string>
+    <string name="player_replay_subs_timed">إعادة \u2066−10s\u2069 ، ترجمة مؤقتة \u2066(15s)\u2069</string>
     <string name="player_family_skip_seconds">تخطٍّ عائلي \u2066+%1$ds\u2069</string>
     <string name="player_aspect">أبعاد الصورة: %1$s</string>
 
@@ -298,7 +298,7 @@
     <string name="player_rate_kept_steady_because">\u2066%1$s\u2069 (\u2068%2$s\u2069 — بقي ثابتًا)</string>
     <string name="player_rate_kept_steady">\u2066%1$s\u2069 (بقي ثابتًا)</string>
     <string name="player_rate_colour_unknown">الألوان غير معروفة</string>
-    <string name="player_left_ends">متبقٍ %1$s · ينتهي %2$s</string>
+    <string name="player_left_ends">متبقٍ %1$s ، ينتهي %2$s</string>
     <string name="player_hours_minutes">%1$d س %2$d د</string>
     <string name="player_runtime_minutes">%1$d د</string>
     <string name="player_season_tag">م%1$d</string>

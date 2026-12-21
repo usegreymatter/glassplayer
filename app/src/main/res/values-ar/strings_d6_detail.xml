@@ -31,7 +31,7 @@
     <string name="detail_retry_streams">أعد المحاولة</string>
     <string name="detail_open_settings">افتح الإعدادات</string>
     <string name="detail_paste_magnet">أرسل رابطًا (بالهاتف)</string>
-    <string name="detail_title_episode">\u2068%1$s\u2069 · م%2$d ح%3$d</string>
+    <string name="detail_title_episode">\u2068%1$s\u2069 ، م%2$d ح%3$d</string>
     <string name="detail_cd_back">رجوع</string>
 
     <!-- Detail sections -->
@@ -73,11 +73,11 @@
     <string name="detail_hide_discovery_sub">إزالته من الرئيسية والتوصيات</string>
 
     <!-- AI recap and ending modals -->
-    <string name="detail_recap_title">ذكّرني بالأحداث · \u2068%1$s\u2069</string>
+    <string name="detail_recap_title">ذكّرني بالأحداث ، \u2068%1$s\u2069</string>
     <string name="detail_recap_before_episode">تذكير دون حرق قبل م%1$d ح%2$d</string>
     <string name="detail_recap_overview">نظرة عامة وتمهيد دون حرق</string>
     <string name="detail_recap_loading">نكتب لك الملخص…</string>
-    <string name="detail_ending_title">اشرح النهاية · \u2068%1$s\u2069</string>
+    <string name="detail_ending_title">اشرح النهاية ، \u2068%1$s\u2069</string>
     <string name="detail_ending_for_episode">شرح نهاية م%1$d ح%2$d</string>
     <string name="detail_ending_generic">شرح النهاية والمفاجآت</string>
     <string name="detail_ending_warning">تنبيه حرق: نشرح كيف ينتهي \u2068%1$s\u2069 وماذا تعني النهاية.</string>

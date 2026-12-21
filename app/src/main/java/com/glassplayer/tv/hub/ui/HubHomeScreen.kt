@@ -65,6 +65,8 @@ import com.glassplayer.tv.hub.home.showsTvBadge
 import com.glassplayer.tv.hub.data.tmdbImageUrl
 import com.glassplayer.tv.hub.focus.FocusIntentOwner
 import com.glassplayer.tv.hub.focus.rememberFocusIntentOwner
+import com.glassplayer.tv.hub.versions.joinMeta
+import com.glassplayer.tv.hub.versions.rememberLabelLang
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.collectLatest
@@ -1320,14 +1322,19 @@ private fun HeroSpotlightSection(
     val palette = hubThemePalette(LocalHubThemeMode.current)
     val typeTag = stringResource(if (meta.isTv) R.string.home_type_series else R.string.home_type_movie)
     val rt = runtimeLabel(meta.runtimeMin)
-    val metaLine = remember(meta.year, meta.rating, typeTag, rt, meta.genres) {
-        buildList {
-            meta.year?.let { add(it.toString()) }
-            if (meta.rating > 0.1) add(String.format(Locale.US, "★ %.1f", meta.rating))
-            add(typeTag)
-            rt?.let { add(it) }
-            meta.genres.take(2).takeIf { it.isNotEmpty() }?.let { add(it.joinToString(", ")) }
-        }.joinToString("  ·  ")
+    val metaLang = rememberLabelLang()
+    val metaLine = remember(meta.year, meta.rating, typeTag, rt, meta.genres, metaLang) {
+        joinMeta(
+            buildList {
+                meta.year?.let { add(it.toString()) }
+                if (meta.rating > 0.1) add(String.format(Locale.US, "★ %.1f", meta.rating))
+                add(typeTag)
+                rt?.let { add(it) }
+                meta.genres.take(2).takeIf { it.isNotEmpty() }?.let { add(it.joinToString(", ")) }
+            },
+            metaLang,
+            wide = true
+        )
     }
     Column(
         modifier = Modifier
@@ -1587,11 +1594,15 @@ private fun MediaPosterRail(
             }
         } else null
     ) { item ->
-        val sub = remember(item.year, item.rating) {
-            listOfNotNull(
-                item.year?.toString(),
-                if (item.rating > 0.1) String.format(Locale.US, "★ %.1f", item.rating) else null
-            ).joinToString(" · ")
+        val metaLang = rememberLabelLang()
+        val sub = remember(item.year, item.rating, metaLang) {
+            joinMeta(
+                listOfNotNull(
+                    item.year?.toString(),
+                    if (item.rating > 0.1) String.format(Locale.US, "★ %.1f", item.rating) else null
+                ),
+                metaLang
+            )
         }
         HubPosterCard(
             title = item.title,

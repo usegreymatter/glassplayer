@@ -34,6 +34,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil3.compose.AsyncImage
 import com.glassplayer.tv.R
+import com.glassplayer.tv.hub.versions.listSeparator
+import com.glassplayer.tv.hub.versions.rememberLabelLang
 import com.glassplayer.tv.hub.voice.SceneCandidate
 import com.glassplayer.tv.hub.voice.SceneSource
 import com.glassplayer.tv.hub.voice.VoiceMediaCandidate
@@ -529,7 +531,7 @@ private fun SceneMatchPillCard(
                 fontWeight = FontWeight.Bold
             )
             HubBadge(
-                text = "$sourceLabel · $pct%",
+                text = "$sourceLabel${listSeparator(rememberLabelLang())}$pct%",
                 tint = if (candidate.source == SceneSource.ESTIMATE) Color(0x33FFCF7D) else Color(0x337CE8A8),
                 textColor = if (candidate.source == SceneSource.ESTIMATE) HubTokens.AccentWarn else HubTokens.AccentSuccess
             )

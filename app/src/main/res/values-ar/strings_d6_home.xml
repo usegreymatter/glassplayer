@@ -31,9 +31,9 @@
     <string name="home_ok_for_details">موافق للتفاصيل</string>
     <string name="home_offline_cached">لا يوجد اتصال · نعرض العناوين المحفوظة</string>
     <string name="home_more_like_title">أعمال مشابهة لـ \u2068%1$s\u2069</string>
-    <string name="home_provider_title">\u2066%1$s\u2069 · %2$s</string>
+    <string name="home_provider_title">\u2066%1$s\u2069 ، %2$s</string>
     <string name="home_provider_picks">مختارات \u2068%1$s\u2069</string>
-    <string name="home_region_press_ok">المنطقة \u2066%1$s\u2069 · اضغط موافق للتفاصيل</string>
+    <string name="home_region_press_ok">المنطقة \u2066%1$s\u2069 ، اضغط موافق للتفاصيل</string>
     <string name="home_similar_to">مشابه لـ \u2068%1$s\u2069</string>
     <string name="home_known_for">معروف بـ \u2068%1$s\u2069</string>
     <string name="home_filmography">الأعمال</string>
@@ -46,9 +46,9 @@
         <item quantity="other">%1$d عنوان</item>
     </plurals>
     <string name="home_list_saved">المحفوظ: %1$d</string>
-    <string name="home_list_saved_hint">المحفوظ: %1$d · اضغط مطوّلًا على موافق للإزالة</string>
+    <string name="home_list_saved_hint">المحفوظ: %1$d ، اضغط مطوّلًا على موافق للإزالة</string>
     <string name="home_dna_heading">لك الليلة</string>
-    <string name="home_dna_heading_named">لك الليلة · \u2068%1$s\u2069</string>
+    <string name="home_dna_heading_named">لك الليلة ، \u2068%1$s\u2069</string>
     <string name="home_dna_tag">على ذوقك</string>
     <string name="home_radar_ready_title">جودة أفضل · متوفرة الآن</string>
     <string name="home_radar_ready_badge">الجاهز: %1$d</string>
@@ -116,11 +116,11 @@
     <string name="home_search_loading_more">جارٍ تحميل المزيد…</string>
     <string name="home_search_prompt">اكتب اسم العمل أعلاه، أو تصفّح حسب التصنيف أو الخدمة أو الأجواء.</string>
     <string name="home_search_filters">تصفية</string>
-    <string name="home_search_filters_active">تصفية · \u2068%1$s\u2069</string>
+    <string name="home_search_filters_active">تصفية ، \u2068%1$s\u2069</string>
     <string name="home_search_tab_films">أفلام</string>
-    <string name="home_search_person_counts">أفلام %1$d · مسلسلات %2$d</string>
+    <string name="home_search_person_counts">أفلام %1$d ، مسلسلات %2$d</string>
     <string name="home_search_recent">الأخيرة</string>
-    <string name="home_trending_add_key">الرائج: %1$s · أضف مفتاح \u2066TMDB\u2069 في الإعدادات لعرض \u2068%2$s\u2069</string>
+    <string name="home_trending_add_key">الرائج: %1$s ، أضف مفتاح \u2066TMDB\u2069 في الإعدادات لعرض \u2068%2$s\u2069</string>
 
     <!-- Voice -->
     <string name="home_voice_prompt">قل اسم فيلم أو مسلسل أو أمرًا…</string>
@@ -133,13 +133,13 @@
     <string name="home_voice_select_hint">اختر بزر موافق، أو اضغط «تحسين» وقل \"\u2066the animated one\u2069\" أو \"\u2066the 2016 one\u2069\"</string>
     <string name="home_voice_refine">تحسين بالصوت</string>
     <string name="home_voice_animated">رسوم متحركة</string>
-    <string name="home_voice_scene_matches">المشاهد المطابقة · \"\u2068%1$s\u2069\"</string>
+    <string name="home_voice_scene_matches">المشاهد المطابقة ، \"\u2068%1$s\u2069\"</string>
     <string name="home_voice_scene_hint">اختر التوقيت للانتقال فورًا (يبدأ قبله بـ 5 ثوانٍ)</string>
     <string name="home_voice_no_scenes">لم نجد مشاهد تطابق \"\u2068%1$s\u2069\".</string>
     <string name="home_voice_source_chapter">فصل</string>
     <string name="home_voice_source_subtitle">ترجمة</string>
     <string name="home_voice_source_estimate">تقدير</string>
-    <string name="home_voice_before_episode">قبل م%1$d ح%2$d · دون حرق</string>
+    <string name="home_voice_before_episode">قبل م%1$d ح%2$d ، دون حرق</string>
     <string name="home_voice_catch_up">تذكير بالأحداث دون حرق</string>
     <string name="home_voice_zero_spoiler">دون حرق (حتى \u2066%1$s\u2069)</string>
     <string name="home_scene_start">بداية الفيلم</string>
@@ -165,7 +165,7 @@
         <item quantity="other">ينتهي \u2066Real-Debrid\u2069 بعد %1$d يوم · جدّده قريبًا.</item>
     </plurals>
     <string name="home_rd_cloud_title">مكتبة \u2066Real-Debrid\u2069</string>
-    <string name="home_rd_cloud_summary">المحفوظ: %1$d · اختر الحلقات أو أرسل روابط من هاتفك</string>
+    <string name="home_rd_cloud_summary">المحفوظ: %1$d ، اختر الحلقات أو أرسل روابط من هاتفك</string>
     <string name="home_rd_order_magnet">أرسل رابطًا (بالهاتف)</string>
     <string name="home_rd_empty">لا يوجد شيء بعد. اختر «أرسل رابطًا (بالهاتف)» للإضافة.</string>
     <string name="home_rd_ready">جاهز</string>
@@ -208,7 +208,7 @@
     <string name="home_trakt_code_expired">انتهت صلاحية رمز \u2066Trakt\u2069. ابدأ من جديد.</string>
     <string name="home_trakt_auth_failed">تعذّر تسجيل الدخول إلى \u2066Trakt\u2069. حاول مرة أخرى.</string>
     <string name="home_trakt_connect_first">اربط \u2066Trakt\u2069 أولًا ثم زامن</string>
-    <string name="home_trakt_synced">تمت مزامنة \u2066Trakt\u2069 (قائمة المشاهدة: %1$d · متابعة المشاهدة: %2$d)</string>
+    <string name="home_trakt_synced">تمت مزامنة \u2066Trakt\u2069 (قائمة المشاهدة: %1$d ، متابعة المشاهدة: %2$d)</string>
     <string name="home_trakt_sync_failed">تعذّرت مزامنة \u2066Trakt\u2069. حاول مرة أخرى.</string>
     <string name="home_openai_testing">نفحص مفتاح \u2066OpenAI\u2069…</string>
     <string name="home_openai_verify_failed">مفتاح \u2066OpenAI\u2069 لم يعمل. تأكد منه وحاول مرة أخرى.</string>
@@ -306,7 +306,7 @@
     <string name="home_toast_day_night_on">المظهر التلقائي نهارًا وليلًا: مفعّل</string>
     <string name="home_toast_day_night_off">المظهر التلقائي نهارًا وليلًا: متوقف</string>
     <string name="home_toast_clarity">وضوح السينما: \u2068%1$s\u2069</string>
-    <string name="home_toast_wifi_speed">\u2066Wi-Fi: %1$d Mbps\u2069 · %2$s</string>
+    <string name="home_toast_wifi_speed">\u2066Wi-Fi: %1$d Mbps\u2069 ، %2$s</string>
     <string name="home_toast_wifi_failed">تعذّر فحص \u2066Wi-Fi\u2069. تأكد من الإنترنت وحاول مرة أخرى.</string>
     <string name="home_toast_settings_from_phone">حفظنا الإعدادات من هاتفك</string>
 

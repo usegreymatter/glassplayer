@@ -14,6 +14,7 @@ import com.glassplayer.tv.hub.voice.ActiveMovieContext
 import com.glassplayer.tv.hub.voice.MediaKind
 import com.glassplayer.tv.hub.voice.SceneJumpResolver
 import com.glassplayer.tv.hub.versions.SwitchableMapping
+import com.glassplayer.tv.hub.versions.listSeparator
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
@@ -1732,7 +1733,7 @@ internal suspend fun HubViewModel.resolveAndLaunch(
     }
 
     val displayTitle = if (meta.isTv && season != null && episode != null) {
-        val epSuffix = episodeTitle?.takeIf { it.isNotBlank() }?.let { " · $it" }.orEmpty()
+        val epSuffix = episodeTitle?.takeIf { it.isNotBlank() }?.let { listSeparator(metaLang()) + it }.orEmpty()
         "${meta.title} S${season}E${episode}$epSuffix"
     } else {
         meta.title

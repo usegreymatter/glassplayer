@@ -9,7 +9,7 @@
     <string name="home_row_loading">جارٍ التحميل…</string>
     <string name="home_row_retry">إعادة المحاولة</string>
     <string name="home_cw_percent_watched">تمت مشاهدة %1$d%%</string>
-    <string name="home_cw_episode_progress">م%1$d ح%2$d · %3$d%%</string>
+    <string name="home_cw_episode_progress">م%1$d ح%2$d ، %3$d%%</string>
     <string name="detail_setup_sentence">هذا التلفزيون غير جاهز للتشغيل بعد. أكمل الإعداد من هاتفك وستظهر النسخ هنا.</string>
     <string name="detail_no_streams">لا يوجد ما يمكن تشغيله الآن. أعد المحاولة أو أرسل رابط تنزيل من هاتفك.</string>
     <string name="detail_setup_button">أكمل الإعداد من هاتفك</string>

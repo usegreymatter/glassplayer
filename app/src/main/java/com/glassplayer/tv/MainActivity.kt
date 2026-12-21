@@ -69,6 +69,9 @@ import com.glassplayer.tv.hub.ui.scrobbleLifecycle
 import com.glassplayer.tv.hub.ui.stageNextProgress
 import com.glassplayer.tv.hub.ui.upNextLabel
 import com.glassplayer.tv.hub.ui.shouldHandleVoiceShortcutKey
+import com.glassplayer.tv.hub.versions.episodeSubtitleLine
+import com.glassplayer.tv.hub.versions.labelLangOf
+import com.glassplayer.tv.hub.versions.rememberLabelLang
 import com.glassplayer.tv.hub.voice.ActiveMovieContext
 import com.glassplayer.tv.hub.voice.MediaKind
 import com.glassplayer.tv.hub.voice.VoiceSessionState
@@ -847,7 +850,7 @@ class MainActivity : ComponentActivity() {
                             switchEngine(
                                 ENGINE_MPV,
                                 h.copy(audioDelaySec = restoredMs / 1000.0),
-                                "${audioWords().outputName(nextType)} · ${formatPlainAudioSync(restoredMs / 1000.0, audioWords())}"
+                                "${audioWords().outputName(nextType)}${com.glassplayer.tv.hub.versions.listSeparator(labelLangOf(this@MainActivity))}${formatPlainAudioSync(restoredMs / 1000.0, audioWords())}"
                             )
                             return
                         }
@@ -1489,21 +1492,18 @@ class MainActivity : ComponentActivity() {
                     ?: request.title.takeIf { it.isNotBlank() }
                     ?: uiState.title
             }
-            val launchEpisodeSubtitle = remember(hubSession?.season, hubSession?.episode, hubSession?.episodeTitle) {
-                val season = hubSession?.season
-                val episode = hubSession?.episode
-                val epTitle = hubSession?.episodeTitle?.takeIf { it.isNotBlank() }
-                when {
-                    season != null && episode != null && epTitle != null -> "${getString(R.string.player_season_tag, season)} · ${getString(R.string.player_episode_tag, episode)} · $epTitle"
-                    season != null && episode != null -> "${getString(R.string.player_season_tag, season)} · ${getString(R.string.player_episode_tag, episode)}"
-                    epTitle != null -> epTitle
-                    else -> null
-                }
+            val metaLang = rememberLabelLang()
+            val launchEpisodeSubtitle = remember(hubSession?.season, hubSession?.episode, hubSession?.episodeTitle, metaLang) {
+                episodeSubtitleLine(
+                    hubSession?.season?.let { getString(R.string.player_season_tag, it) },
+                    hubSession?.episode?.let { getString(R.string.player_episode_tag, it) },
+                    hubSession?.episodeTitle?.takeIf { it.isNotBlank() }, metaLang
+                )
             }
             // Paused Frame caption (w500 logo, S/E or year/runtime, top-3 cast); logo is prefetched now so pausing never hits the network.
-            val pauseCaption = remember(hubSession) {
+            val pauseCaption = remember(hubSession, metaLang) {
                 hubSession?.let { s ->
-                    buildPauseCaption(s.meta?.logoUrl("w500"), s.season, s.episode, s.episodeTitle, s.meta?.year, s.meta?.runtimeMin, s.castMembers.map { it.name }, pauseWords())
+                    buildPauseCaption(s.meta?.logoUrl("w500"), s.season, s.episode, s.episodeTitle, s.meta?.year, s.meta?.runtimeMin, s.castMembers.map { it.name }, pauseWords(), metaLang)
                 }
             }
             LaunchedEffect(pauseCaption?.logoUrl) { prefetchPauseLogo(this@MainActivity, pauseCaption?.logoUrl) }

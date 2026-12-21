@@ -28,6 +28,8 @@ import androidx.compose.ui.unit.sp
 import coil3.compose.AsyncImage
 import com.glassplayer.tv.hub.data.MediaItemMeta
 import com.glassplayer.tv.hub.focus.SafeFocus
+import com.glassplayer.tv.hub.versions.joinMeta
+import com.glassplayer.tv.hub.versions.rememberLabelLang
 import kotlinx.coroutines.delay
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -168,11 +170,15 @@ fun AmbientScreensaverOverlay(
                         fallbackLineHeight = 40.sp
                     )
                     val openHint = androidx.compose.ui.res.stringResource(com.glassplayer.tv.R.string.home_screensaver_open)
-                    val metaLine = buildList {
-                        item.year?.let { add(it.toString()) }
-                        if (item.rating > 0.1) add(String.format(Locale.US, "★ %.1f", item.rating))
-                        add(openHint)
-                    }.joinToString("  ·  ")
+                    val metaLine = joinMeta(
+                        buildList {
+                            item.year?.let { add(it.toString()) }
+                            if (item.rating > 0.1) add(String.format(Locale.US, "★ %.1f", item.rating))
+                            add(openHint)
+                        },
+                        rememberLabelLang(),
+                        wide = true
+                    )
                     Text(
                         text = metaLine,
                         color = Color.White.copy(alpha = 0.72f),

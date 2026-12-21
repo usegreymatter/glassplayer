@@ -2,7 +2,7 @@
 <resources>
     <string name="home_toast_phone_link_reset">تم تغيير رابط الهاتف. امسح الرمز الجديد.</string>
     <string name="openai_key_verified">مفتاح \u2066OpenAI\u2069 يعمل ✓</string>
-    <string name="up_next_episode_label">التالي · \u2066S%1$dE%2$d\u2069 \u2068%3$s\u2069</string>
+    <string name="up_next_episode_label">التالي ، \u2066S%1$dE%2$d\u2069 \u2068%3$s\u2069</string>
 
     <string name="error_network">لا يوجد اتصال. تأكد من الإنترنت وحاول مرة أخرى.</string>
     <string name="error_debrid_key">مفتاح حسابك لم يعمل. تأكد منه في الإعدادات.</string>

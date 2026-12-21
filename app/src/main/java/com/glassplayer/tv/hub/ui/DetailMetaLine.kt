@@ -4,6 +4,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.res.stringResource
 import com.glassplayer.tv.R
 import com.glassplayer.tv.hub.data.MediaItemMeta
+import com.glassplayer.tv.hub.versions.joinMeta
+import com.glassplayer.tv.hub.versions.rememberLabelLang
 import java.util.Locale
 
 /** Hero meta line "2024  ·  ★ 7.5  ·  2h 8m  ·  genres". Numbers go in as strings so digits stay Western. */
@@ -26,5 +28,5 @@ internal fun detailMetaLine(meta: MediaItemMeta): String {
     }
     // Genres are TMDB data: shown as received, never translated here.
     if (meta.genres.isNotEmpty()) parts += meta.genres.take(3).joinToString(", ")
-    return parts.joinToString("  ·  ")
+    return joinMeta(parts, rememberLabelLang(), wide = true)
 }

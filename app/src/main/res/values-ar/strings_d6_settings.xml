@@ -16,21 +16,21 @@
     <string name="settings_more_picture">خيارات أكثر (\u2066HDR\u2069 والوضوح وشاشة التوقف)</string>
     <string name="settings_look_title">المظهر</string>
     <string name="settings_look_hide">إخفاء خيارات المظهر</string>
-    <string name="settings_row_theme">السمة · %1$s</string>
+    <string name="settings_row_theme">السمة ، %1$s</string>
     <string name="settings_row_theme_sub">أسود خالص، أو زجاجي بسيط، أو سينما دافئة، أو ورق نهاري للغرف المضيئة.</string>
-    <string name="settings_row_home_style">نمط الرئيسية · %1$s</string>
+    <string name="settings_row_home_style">نمط الرئيسية ، %1$s</string>
     <string name="settings_home_sub_spatial">صورة بملء الشاشة والعناوين في الأسفل.</string>
     <string name="settings_home_sub_left_rail">صفوف كلاسيكية مع قائمة جانبية · جرّب المسرح السينمائي لصورة بملء الشاشة.</string>
     <string name="settings_home_sub_top_bar">صفوف كلاسيكية مع قائمة علوية · جرّب المسرح السينمائي لصورة بملء الشاشة.</string>
-    <string name="settings_row_picture">الصورة · \u2068%1$s\u2069</string>
+    <string name="settings_row_picture">الصورة ، \u2068%1$s\u2069</string>
     <string name="settings_row_picture_sub">الوضع التلقائي يعطي أفضل صورة في معظم التلفزيونات.</string>
-    <string name="settings_row_sound">الصوت · %1$s</string>
+    <string name="settings_row_sound">الصوت ، %1$s</string>
     <string name="settings_row_sound_sub">يرسل الصوت المحيطي إلى التلفزيون أو مكبر الصوت عندما يمكنه تشغيله.</string>
-    <string name="settings_row_voices">أصوات أوضح · %1$s</string>
+    <string name="settings_row_voices">أصوات أوضح ، %1$s</string>
     <string name="settings_row_voices_sub">يجعل الحوار أسهل سماعًا من الموسيقى والمؤثرات.</string>
-    <string name="settings_row_night">هدوء الليل · %1$s</string>
+    <string name="settings_row_night">هدوء الليل ، %1$s</string>
     <string name="settings_row_night_sub">يرفع الأصوات ويخفت الترجمة حتى لا توقظ المشاهد الصاخبة أحدًا.</string>
-    <string name="settings_row_engine">إذا لم يبدأ الفيلم · %1$s</string>
+    <string name="settings_row_engine">إذا لم يبدأ الفيلم ، %1$s</string>
     <string name="settings_row_engine_sub">وضع التوافق يفتح أنواعًا أكثر من الملفات.</string>
     <string name="settings_value_compat">وضع التوافق</string>
     <string name="settings_value_automatic_detected">تلقائي (\u2066%1$s\u2069)</string>
@@ -39,15 +39,15 @@
     <string name="settings_everyday_turn_off">إيقاف</string>
     <string name="settings_more_subtitles">خيارات أكثر (المنطقة)</string>
     <string name="settings_more_hide">إخفاء الخيارات الإضافية</string>
-    <string name="settings_row_picture_motion">الصورة والحركة · %1$s</string>
-    <string name="settings_row_family_value">وضع العائلة الآمن · %1$s</string>
+    <string name="settings_row_picture_motion">الصورة والحركة ، %1$s</string>
+    <string name="settings_row_family_value">وضع العائلة الآمن ، %1$s</string>
     <string name="settings_value_automatic">تلقائي</string>
     <string name="settings_value_on">مفعّل</string>
     <string name="settings_value_off">متوقف</string>
 
     <!-- Settings header and footer -->
     <string name="settings_watch_party">مشاهدة جماعية</string>
-    <string name="settings_watch_party_room">مشاهدة جماعية · \u2066%1$s\u2069</string>
+    <string name="settings_watch_party_room">مشاهدة جماعية ، \u2066%1$s\u2069</string>
     <string name="settings_phone_movie_night">إعداد الهاتف وليلة الأفلام</string>
     <string name="settings_cd_back">رجوع</string>
     <string name="settings_version_short">الإصدار \u2066%1$s\u2069</string>
@@ -105,10 +105,10 @@
     <string name="settings_latency_ms">\u2066%1$d\u2069 م.ث</string>
     <string name="settings_flight_title">سجل النشاط (يبقى على التلفزيون)</string>
     <string name="settings_flight_events">الأحداث: \u2066%1$d / %2$d\u2069</string>
-    <string name="settings_flight_engine">المشغّل · \u2066%1$s\u2069</string>
-    <string name="settings_flight_start">البدء · %1$d م.ث</string>
-    <string name="settings_flight_warnings">التحذيرات · %1$d</string>
-    <string name="settings_flight_errors">الأخطاء · %1$d</string>
+    <string name="settings_flight_engine">المشغّل ، \u2066%1$s\u2069</string>
+    <string name="settings_flight_start">البدء ، %1$d م.ث</string>
+    <string name="settings_flight_warnings">التحذيرات ، %1$d</string>
+    <string name="settings_flight_errors">الأخطاء ، %1$d</string>
     <string name="settings_flight_last_error">آخر خطأ: \u2066%1$s\u2069</string>
     <string name="settings_flight_note" formatted="false">يبقى على التلفزيون والتفاصيل الخاصة مخفية. افتح السجلات من هاتفك لقراءته أو حفظه.</string>
     <string name="settings_refresh">تحديث</string>
@@ -148,7 +148,7 @@
     <string name="settings_lang_german">الألمانية</string>
     <string name="settings_lang_japanese">اليابانية</string>
     <string name="settings_lang_korean">الكورية</string>
-    <string name="settings_subs_title">الترجمة التلقائية · %1$s</string>
+    <string name="settings_subs_title">الترجمة التلقائية ، %1$s</string>
     <string name="settings_subs_sub">اختر لغة الترجمة مرة واحدة، وتُحمّل العربية والإنجليزية وغيرها تلقائيًا ويتم تذكرها.</string>
     <string name="settings_subs_download_on">تنزيل الترجمة المطابقة تلقائيًا: مفعّل</string>
     <string name="settings_subs_download_off">تنزيل الترجمة المطابقة تلقائيًا: متوقف</string>
@@ -182,10 +182,10 @@
     <string name="settings_rate_movies">الأفلام (افتراضي)</string>
     <string name="settings_rate_seamless">التبديل السلس فقط</string>
     <string name="settings_picture_motion_sub">مطابقة معدل الإطارات: خيار الأفلام يضبط التلفزيون على إيقاع الفيلم (20 دقيقة فأكثر)، والتبديل السلس لا يُظلم الشاشة أبدًا. كما يمنع قص الترجمة والقوائم عند حواف التلفزيون.</string>
-    <string name="settings_match_rate">مطابقة معدل الإطارات · %1$s</string>
-    <string name="settings_hdr_motion">حركة سلسة لأفلام \u2066HDR\u2069 على هذا التلفزيون · %1$s</string>
+    <string name="settings_match_rate">مطابقة معدل الإطارات ، %1$s</string>
+    <string name="settings_hdr_motion">حركة سلسة لأفلام \u2066HDR\u2069 على هذا التلفزيون ، %1$s</string>
     <string name="settings_hdr_learned">يتعلّم تلقائيًا</string>
-    <string name="settings_margin_title">هامش أمان حواف التلفزيون · %1$s</string>
+    <string name="settings_margin_title">هامش أمان حواف التلفزيون ، %1$s</string>
     <string name="settings_margin_medium">متوسط</string>
     <string name="settings_margin_wide">واسع</string>
     <string name="settings_wifi_result">شبكة \u2066Wi-Fi\u2069: \u2066%1$d Mbps\u2069</string>
@@ -199,9 +199,9 @@
     <string name="settings_auto">تلقائي</string>
     <string name="settings_manual">يدوي</string>
     <string name="settings_hdr_profile_auto">نوع صورة التلفزيون · تلقائي (\u2066%1$s\u2069)</string>
-    <string name="settings_hdr_profile">نوع صورة التلفزيون · \u2066%1$s\u2069</string>
+    <string name="settings_hdr_profile">نوع صورة التلفزيون ، \u2066%1$s\u2069</string>
     <string name="settings_hdr_profile_sub">نختار أفضل صورة تقدر شاشتك على عرضها.</string>
-    <string name="settings_clarity_title">وضوح سينمائي · %1$s</string>
+    <string name="settings_clarity_title">وضوح سينمائي ، %1$s</string>
     <string name="settings_clarity_sub">ينعّم المشاهد المظلمة ويزيد الوضوح قليلًا على شاشات \u2066HD\u2069 و\u20664K\u2069.</string>
     <string name="settings_clarity_subtle">خفيف</string>
     <string name="settings_clarity_crisp">حاد</string>

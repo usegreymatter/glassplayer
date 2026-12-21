@@ -6,6 +6,8 @@ import androidx.annotation.PluralsRes
 import androidx.annotation.StringRes
 import com.glassplayer.tv.R
 import com.glassplayer.tv.hub.data.StreamingProvider
+import com.glassplayer.tv.hub.versions.LabelLang
+import com.glassplayer.tv.hub.versions.labelLangOf
 import com.glassplayer.tv.hub.voice.SceneTimeLabels
 import java.util.Locale
 
@@ -22,6 +24,9 @@ internal fun phoneReplyContext(context: Context): Context =
 
 internal fun HubViewModel.phoneStr(@StringRes id: Int, vararg args: Any?): String =
     phoneReplyContext(appContext).let { if (args.isEmpty()) it.getString(id) else it.getString(id, *args) }
+
+/** Separator-aware label language of the UI locale, for meta lines built in view model code. */
+internal fun HubViewModel.metaLang(): LabelLang = labelLangOf(appContext)
 
 /** Plural whose only format argument is the count itself. */
 internal fun HubViewModel.plural(@PluralsRes id: Int, count: Int): String =

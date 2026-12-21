@@ -4,6 +4,9 @@ import android.speech.SpeechRecognizer
 import com.glassplayer.tv.MediaChapter
 import com.glassplayer.tv.R
 import com.glassplayer.tv.hub.data.*
+import com.glassplayer.tv.hub.versions.LabelLang
+import com.glassplayer.tv.hub.versions.joinMeta
+import com.glassplayer.tv.hub.versions.listSeparator
 import com.glassplayer.tv.hub.voice.*
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.update
@@ -23,7 +26,11 @@ internal fun HubViewModel.createVoiceHubDelegate(): VoiceHubDelegate = object : 
             MediaKind.ANY -> raw
         }
         return filtered.mapIndexed { idx, item ->
-            item.toVoiceCandidate(popularityRank = (filtered.size - idx).toDouble(), typeLabel = str(if (item.isTv) R.string.home_type_series else R.string.home_type_movie))
+            item.toVoiceCandidate(
+                popularityRank = (filtered.size - idx).toDouble(),
+                typeLabel = str(if (item.isTv) R.string.home_type_series else R.string.home_type_movie),
+                lang = metaLang()
+            )
         }
     }
 
@@ -1055,9 +1062,10 @@ private fun HubViewModel.handleVoiceResolution(state: VoiceSessionState) {
             voiceController.reset()
             val cloudCount = state.items.count { "${it.mediaType}:${it.tmdbId}" in inCloud }
             val sub = buildString {
+                val sep = listSeparator(metaLang())
                 append(plural(R.plurals.home_title_count, state.items.size))
-                if (cloudCount > 0) append(" · ${str(R.string.home_in_rd_cloud, cloudCount)}")
-                if (state.onlyInCloud && cloudCount == 0) append(" · ${str(R.string.home_none_in_rd_cloud)}")
+                if (cloudCount > 0) append("$sep${str(R.string.home_in_rd_cloud, cloudCount)}")
+                if (state.onlyInCloud && cloudCount == 0) append("$sep${str(R.string.home_none_in_rd_cloud)}")
             }
             navigateTo(
                 HubRoute.PosterGrid(
@@ -1075,13 +1083,16 @@ private fun HubViewModel.handleVoiceResolution(state: VoiceSessionState) {
             navigateTo(
                 HubRoute.PosterGrid(
                     title = str(R.string.home_provider_picks, provider?.let { providerName(it) } ?: state.providerName),
-                    subtitle = listOfNotNull(
-                        state.genre,
-                        state.minYear?.let { "$it+" },
-                        state.maxYear?.let { "≤$it" },
-                        state.originalLanguage?.uppercase(),
-                        state.maxRuntimeMin?.let { str(R.string.home_filter_under_min, it) }
-                    ).joinToString(" · ").ifBlank { str(R.string.home_press_ok_smart_play) },
+                    subtitle = joinMeta(
+                        listOfNotNull(
+                            state.genre,
+                            state.minYear?.let { "$it+" },
+                            state.maxYear?.let { "≤$it" },
+                            state.originalLanguage?.uppercase(),
+                            state.maxRuntimeMin?.let { str(R.string.home_filter_under_min, it) }
+                        ),
+                        metaLang()
+                    ).ifBlank { str(R.string.home_press_ok_smart_play) },
                     items = items,
                     providerFilter = provider
                 )
@@ -1106,16 +1117,23 @@ private fun HubViewModel.handleVoiceResolution(state: VoiceSessionState) {
 }
 
 private fun HubViewModel.buildFilterSummary(filters: RecommendationFilters): String =
-    listOfNotNull(
-        filters.genre,
-        filters.minYear?.let { "$it+" },
-        filters.maxYear?.let { "≤$it" },
-        filters.originalLanguage?.uppercase(),
-        filters.maxRuntimeMin?.let { str(R.string.home_filter_under_min, it) },
-        filters.providerName?.let { name -> StreamingProvider.fromName(name)?.let { providerName(it) } ?: name }
-    ).joinToString(" · ").ifBlank { str(R.string.home_follow_up_hint) }
+    joinMeta(
+        listOfNotNull(
+            filters.genre,
+            filters.minYear?.let { "$it+" },
+            filters.maxYear?.let { "≤$it" },
+            filters.originalLanguage?.uppercase(),
+            filters.maxRuntimeMin?.let { str(R.string.home_filter_under_min, it) },
+            filters.providerName?.let { name -> StreamingProvider.fromName(name)?.let { providerName(it) } ?: name }
+        ),
+        metaLang()
+    ).ifBlank { str(R.string.home_follow_up_hint) }
 
-internal fun MediaItemMeta.toVoiceCandidate(popularityRank: Double, typeLabel: String = if (isTv) "TV Series" else "Movie"): VoiceMediaCandidate =
+internal fun MediaItemMeta.toVoiceCandidate(
+    popularityRank: Double,
+    typeLabel: String = if (isTv) "TV Series" else "Movie",
+    lang: LabelLang = LabelLang.EN
+): VoiceMediaCandidate =
     VoiceMediaCandidate(
         tmdbId = tmdbId,
         title = title,
@@ -1126,7 +1144,7 @@ internal fun MediaItemMeta.toVoiceCandidate(popularityRank: Double, typeLabel: S
         overview = overview,
         popularity = (rating * 10.0) + popularityRank,
         voteCount = if (rating > 0.0) 100 else 10,
-        subtitle = listOfNotNull(year?.toString(), typeLabel).joinToString(" · ")
+        subtitle = joinMeta(listOfNotNull(year?.toString(), typeLabel), lang)
     )
 
 internal fun VoiceMediaCandidate.toMediaItemMeta(): MediaItemMeta =

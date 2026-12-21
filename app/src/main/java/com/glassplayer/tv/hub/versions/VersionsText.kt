@@ -74,33 +74,42 @@ object VersionsText {
 
     /** "4K · Dolby Vision · Cinema surround" (resolution, HDR, sound; the size sits at the row's end). */
     fun rowTitle(item: VersionItem, lang: LabelLang): String =
-        listOfNotNull(
-            VersionLabels.resolutionLabel(item.resolution, lang),
-            VersionLabels.hdrLabel(item.hdr, lang),
-            VersionLabels.audioLabel(item.audio, lang)
-        ).joinToString(" · ").ifEmpty { VersionLabels.sourceLabel(item.source, lang) }
+        joinMeta(
+            listOfNotNull(
+                VersionLabels.resolutionLabel(item.resolution, lang),
+                VersionLabels.hdrLabel(item.hdr, lang),
+                VersionLabels.audioLabel(item.audio, lang)
+            ),
+            lang
+        ).ifEmpty { VersionLabels.sourceLabel(item.source, lang) }
 
     fun sizeText(item: VersionItem, lang: LabelLang): String? =
         item.sizeBytes?.takeIf { it > 0L }?.let { VersionLabels.formatSize(it) }?.let { if (lang == LabelLang.AR) ltr(it) else it }
 
     /** Pick-card plain line: resolution · HDR · size · sound. */
     fun pickLine(item: VersionItem, lang: LabelLang): String =
-        listOfNotNull(
-            VersionLabels.resolutionLabel(item.resolution, lang),
-            VersionLabels.hdrLabel(item.hdr, lang),
-            sizeText(item, lang),
-            VersionLabels.audioLabel(item.audio, lang)
-        ).joinToString(" · ")
+        joinMeta(
+            listOfNotNull(
+                VersionLabels.resolutionLabel(item.resolution, lang),
+                VersionLabels.hdrLabel(item.hdr, lang),
+                sizeText(item, lang),
+                VersionLabels.audioLabel(item.audio, lang)
+            ),
+            lang
+        )
 
     /** Dim second line of a compact row: scores, availability, "+N similar", why it looks different on this TV. */
     fun rowMeta(item: VersionItem, env: VersionsEnv, playing: Boolean): String =
-        listOfNotNull(
-            if (playing) playingNowLabel(env.lang) else null,
-            VersionLabels.scoreLine(item, env.lang),
-            VersionLabels.availabilityLabel(item.availability, env.lang)?.takeIf { item.availability == Availability.READY },
-            item.similarCount.takeIf { it > 0 }?.let { VersionLabels.similarLabel(it, env.lang) },
-            VersionLabels.displayNote(item, env.caps, env.lang)
-        ).joinToString(" · ")
+        joinMeta(
+            listOfNotNull(
+                if (playing) playingNowLabel(env.lang) else null,
+                VersionLabels.scoreLine(item, env.lang),
+                VersionLabels.availabilityLabel(item.availability, env.lang)?.takeIf { item.availability == Availability.READY },
+                item.similarCount.takeIf { it > 0 }?.let { VersionLabels.similarLabel(it, env.lang) },
+                VersionLabels.displayNote(item, env.caps, env.lang)
+            ),
+            env.lang
+        )
 }
 
 /** One filter/sort chip. [key] is stable so focus survives a chip toggling. */

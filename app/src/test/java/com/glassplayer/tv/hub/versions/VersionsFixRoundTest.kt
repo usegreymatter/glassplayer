@@ -165,7 +165,7 @@ class VersionsFixRoundTest {
     @Test
     fun arabicVersionCountUsesTheRightPluralForm() {
         fun summary(n: Int) = VersionsText.headerSummary((1..n).map { vi("v$it") }, LabelLang.AR)
-        for (n in listOf(1, 2, 7, 12)) assertTrue(summary(n).startsWith(VersionLabels.copiesLabel(n, LabelLang.AR) + " · "))
+        for (n in listOf(1, 2, 7, 12)) assertTrue(summary(n).startsWith(VersionLabels.copiesLabel(n, LabelLang.AR) + listSeparator(LabelLang.AR)))
     }
 
     // ---- runtime scoring ----

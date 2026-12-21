@@ -29,6 +29,7 @@ import com.glassplayer.tv.hub.browse.pickMoodOptions
 import com.glassplayer.tv.hub.browse.pickReason
 import com.glassplayer.tv.hub.data.MediaItemMeta
 import com.glassplayer.tv.hub.focus.SafeFocus
+import com.glassplayer.tv.hub.versions.rememberLabelLang
 
 private data class PickOption(val label: String, val next: PickAnswers)
 
@@ -186,13 +187,18 @@ private fun PickResults(
                             onClick = { onOpen(item) }
                         )
                         Text(
-                            text = pickReason(item, moodLabel) { hours, minutes ->
-                                if (hours > 0) {
-                                    context.getString(R.string.browse_runtime_hm, hours.toString(), minutes.toString())
-                                } else {
-                                    context.getString(R.string.browse_runtime_m, minutes.toString())
-                                }
-                            },
+                            text = pickReason(
+                                item,
+                                moodLabel,
+                                runtimeLabel = { hours, minutes ->
+                                    if (hours > 0) {
+                                        context.getString(R.string.browse_runtime_hm, hours.toString(), minutes.toString())
+                                    } else {
+                                        context.getString(R.string.browse_runtime_m, minutes.toString())
+                                    }
+                                },
+                                lang = rememberLabelLang()
+                            ),
                             color = palette.textSecondary,
                             fontSize = HubType.Caption,
                             letterSpacing = 0.sp,

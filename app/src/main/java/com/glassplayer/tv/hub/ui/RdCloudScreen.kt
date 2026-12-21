@@ -37,14 +37,18 @@ import com.glassplayer.tv.hub.data.RdTorrent
 import com.glassplayer.tv.hub.data.RdTorrentDetails
 import com.glassplayer.tv.hub.data.RdTorrentFile
 import com.glassplayer.tv.hub.data.parseReleaseFilename
+import com.glassplayer.tv.hub.versions.labelLangOf
+import com.glassplayer.tv.hub.versions.listSeparator
+import com.glassplayer.tv.hub.versions.rememberLabelLang
 import java.util.Locale
 
 private fun formatCleanReleaseTitle(context: android.content.Context, parsed: ParsedReleaseFilename, fallback: String): String {
     val base = parsed.title.ifBlank { fallback }
+    val sep = listSeparator(labelLangOf(context))
     val epPart = if (parsed.season != null && parsed.episode != null) {
-        String.format(Locale.US, " · S%02dE%02d", parsed.season, parsed.episode)
+        sep + String.format(Locale.US, "S%02dE%02d", parsed.season, parsed.episode)
     } else if (parsed.season != null) {
-        " · " + context.getString(R.string.home_season_number, parsed.season)
+        sep + context.getString(R.string.home_season_number, parsed.season)
     } else ""
     val yearPart = if (epPart.isEmpty() && parsed.year != null) " (${parsed.year})" else ""
     return "$base$yearPart$epPart"
@@ -232,7 +236,7 @@ fun RdCloudScreen(
                                         val statusName = rdStatusRes(torrent.status)?.let { stringResource(it) } ?: torrent.status.uppercase()
                                         val statusLabel = when {
                                             ready -> stringResource(R.string.home_rd_ready)
-                                            inProgress -> "$statusName · $progressPct%"
+                                            inProgress -> "$statusName${listSeparator(rememberLabelLang())}$progressPct%"
                                             else -> statusName
                                         }
                                         HubBadge(

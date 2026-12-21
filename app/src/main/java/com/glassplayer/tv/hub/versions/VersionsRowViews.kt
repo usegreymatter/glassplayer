@@ -206,11 +206,14 @@ private fun PickCard(row: VersionsRow.Pick, panel: VersionsPanel) {
             }
             Text(VersionsText.pickLine(item, env.lang), color = if (focused) st.focusText else st.textSecondary, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Text(
-                listOfNotNull(
-                    VersionLabels.scoreLine(item, env.lang),
-                    if (item.id == panel.playingId) VersionsText.playingNowLabel(env.lang) else null,
-                    VersionLabels.availabilityLabel(item.availability, env.lang)?.takeIf { item.availability == Availability.READY }
-                ).joinToString(" · "),
+                joinMeta(
+                    listOfNotNull(
+                        VersionLabels.scoreLine(item, env.lang),
+                        if (item.id == panel.playingId) VersionsText.playingNowLabel(env.lang) else null,
+                        VersionLabels.availabilityLabel(item.availability, env.lang)?.takeIf { item.availability == Availability.READY }
+                    ),
+                    env.lang
+                ),
                 color = muted, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis
             )
         }

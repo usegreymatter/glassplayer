@@ -5,6 +5,8 @@ import com.glassplayer.tv.hub.data.WatchProgressEntry
 import com.glassplayer.tv.hub.data.tmdbImageUrl
 import com.glassplayer.tv.hub.home.HomeRow
 import com.glassplayer.tv.hub.home.showsTvBadge
+import com.glassplayer.tv.hub.versions.LabelLang
+import com.glassplayer.tv.hub.versions.joinMeta
 import java.util.Locale
 
 /** One poster / landscape card of a stacked row, already resolved from the D2 builder row. */
@@ -33,6 +35,7 @@ internal fun buildRowCards(
     trendingById: Map<Int, MediaItemMeta>,
     newEpisodeBadges: Map<Int, String>,
     tvBadge: String = "TV",
+    lang: LabelLang = LabelLang.EN,
     cwSubtitle: (WatchProgressEntry) -> String
 ): List<RowCardModel> {
     val cards = when (deck) {
@@ -62,10 +65,13 @@ internal fun buildRowCards(
         else -> (row?.metas ?: fallbackItems).map { m ->
             RowCardModel(
                 key = "spatial_${deck.deckKey}_${m.mediaType}_${m.tmdbId}", title = m.title,
-                subtitle = listOfNotNull(
-                    m.year?.toString(),
-                    if (m.rating > 0.1) String.format(Locale.US, "★ %.1f", m.rating) else null
-                ).joinToString(" · "),
+                subtitle = joinMeta(
+                    listOfNotNull(
+                        m.year?.toString(),
+                        if (m.rating > 0.1) String.format(Locale.US, "★ %.1f", m.rating) else null
+                    ),
+                    lang
+                ),
                 artUrl = m.posterUrl("w500"), badge = if (m.isTv) tvBadge else null, newEpisode = false,
                 progress = null, meta = m, resume = null
             )

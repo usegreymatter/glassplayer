@@ -1,5 +1,7 @@
 package com.glassplayer.tv
 
+import com.glassplayer.tv.hub.versions.LabelLang
+import com.glassplayer.tv.hub.versions.joinMeta
 import java.time.LocalDate
 import java.time.LocalTime
 import java.util.Locale
@@ -100,7 +102,8 @@ internal fun hudQualityFacts(
     hdrBadge: String,
     audioBadge: String,
     surroundLabel: String,
-    atmosLabel: String
+    atmosLabel: String,
+    lang: LabelLang = LabelLang.EN
 ): String {
     val res = resolutionBadge.trim()
     val digits = res.dropLast(1)
@@ -113,7 +116,7 @@ internal fun hudQualityFacts(
             audioBadge.equals("DTS", ignoreCase = true) -> surroundLabel
         else -> ""
     }
-    return listOf(resolution, hdrBadge.trim(), audio).filter { it.isNotBlank() }.joinToString(" · ")
+    return joinMeta(listOf(resolution, hdrBadge.trim(), audio).filter { it.isNotBlank() }, lang)
 }
 
 /**

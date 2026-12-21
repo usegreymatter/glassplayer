@@ -13,13 +13,25 @@ enum class LabelLang {
 
 /**
  * Separator between the parts of a one-line summary ("12 versions · 8 ready"). The one place every meta line gets
- * its separator, so a language can change it without touching call sites. Arabic-Indic digits sit next to it, and
- * a middle dot beside them reads as a zero.
+ * its separator, so a language can change it without touching call sites.
+ *
+ * English keeps " · " (U+00B7), byte for byte. Arabic uses the Arabic comma U+060C between two spaces (" ، "):
+ * Arabic-Indic digits sit next to the separator ("كوميديا · أفلام · ٢٤ عنوانًا") and a middle dot beside them reads
+ * as a zero ("٢٤٠"). The Arabic comma is a punctuation mark that cannot be mistaken for a digit (unlike a dot, a
+ * bullet or a vertical bar, which reads as the digit one), and is the ordinary list separator in Arabic. The spaces
+ * on both sides are kept so the parts never run together (the separator is a visual divider, not a sentence comma).
+ *
+ * [wide] is the double-spaced form ("  ·  " / "  ،  ") some hero strips use between a title and its details.
  */
-internal fun listSeparator(lang: LabelLang): String = " · "
+internal fun listSeparator(lang: LabelLang, wide: Boolean = false): String {
+    val pad = if (wide) "  " else " "
+    val mark = if (lang == LabelLang.AR) "\u060C" else "\u00B7"
+    return pad + mark + pad
+}
 
 /** [parts] joined with [listSeparator]. */
-internal fun joinMeta(parts: Iterable<String>, lang: LabelLang): String = parts.joinToString(listSeparator(lang))
+internal fun joinMeta(parts: Iterable<String>, lang: LabelLang, wide: Boolean = false): String =
+    parts.joinToString(listSeparator(lang, wide))
 
 enum class PickKind { BEST_PICTURE, QUICK_START, DATA_SAVER }
 
@@ -65,16 +77,20 @@ object VersionLabels {
     }
 
     /** "4K · Original disc quality · Dolby Vision · Cinema surround" */
-    fun plainSummary(item: VersionItem, lang: LabelLang): String = listOfNotNull(
-        resolutionLabel(item.resolution, lang),
-        sourceLabel(item.source, lang),
-        hdrLabel(item.hdr, lang),
-        audioLabel(item.audio, lang)
-    ).joinToString(" · ")
+    fun plainSummary(item: VersionItem, lang: LabelLang): String = joinMeta(
+        listOfNotNull(
+            resolutionLabel(item.resolution, lang),
+            sourceLabel(item.source, lang),
+            hdrLabel(item.hdr, lang),
+            audioLabel(item.audio, lang)
+        ),
+        lang
+    )
 
     fun scoreLine(item: VersionItem, lang: LabelLang): String = when (lang) {
-        LabelLang.EN -> "Picture ${item.pictureScore}/10 · Sound ${item.soundScore}/10"
-        LabelLang.AR -> "الصورة ${ltr("${item.pictureScore}/10")} · الصوت ${ltr("${item.soundScore}/10")}"
+        LabelLang.EN -> "Picture ${item.pictureScore}/10${listSeparator(lang)}Sound ${item.soundScore}/10"
+        LabelLang.AR ->
+            "الصورة ${ltr("${item.pictureScore}/10")}${listSeparator(lang)}الصوت ${ltr("${item.soundScore}/10")}"
     }
 
     /** null for UNKNOWN: we know nothing, so we claim nothing (and offer no Order action). */
@@ -88,11 +104,12 @@ object VersionLabels {
 
     fun groupTitle(key: GroupKey, lang: LabelLang): String {
         val ar = lang == LabelLang.AR
+        val sep = listSeparator(lang)
         return when (key) {
-            GroupKey.UHD_REMUX -> "${if (ar) ltr("4K") else "4K"} · ${sourceLabel(SourceType.REMUX, lang)}"
-            GroupKey.UHD_ENCODE -> "${if (ar) ltr("4K") else "4K"} · ${sourceLabel(SourceType.WEB, lang)}"
-            GroupKey.FHD_REMUX -> "${if (ar) ltr("Full HD") else "Full HD"} · ${sourceLabel(SourceType.REMUX, lang)}"
-            GroupKey.FHD_ENCODE -> "${if (ar) ltr("Full HD") else "Full HD"} · ${sourceLabel(SourceType.WEB, lang)}"
+            GroupKey.UHD_REMUX -> "${if (ar) ltr("4K") else "4K"}$sep${sourceLabel(SourceType.REMUX, lang)}"
+            GroupKey.UHD_ENCODE -> "${if (ar) ltr("4K") else "4K"}$sep${sourceLabel(SourceType.WEB, lang)}"
+            GroupKey.FHD_REMUX -> "${if (ar) ltr("Full HD") else "Full HD"}$sep${sourceLabel(SourceType.REMUX, lang)}"
+            GroupKey.FHD_ENCODE -> "${if (ar) ltr("Full HD") else "Full HD"}$sep${sourceLabel(SourceType.WEB, lang)}"
             GroupKey.HD_AND_LOWER -> if (ar) "${ltr("HD")} وما دونها" else "HD and lower"
             GroupKey.NOT_READY -> t(lang, "Not ready yet", "غير جاهزة بعد")
         }
@@ -123,11 +140,14 @@ object VersionLabels {
     }
 
     /** "4K · Original disc quality · 6 copies · 14–86 GB" */
-    fun groupHeader(group: VersionGroup, lang: LabelLang): String = listOfNotNull(
-        groupTitle(group.key, lang),
-        copiesLabel(group.copyCount, lang),
-        sizeRangeLabel(group.minSizeBytes, group.maxSizeBytes, lang)
-    ).joinToString(" · ")
+    fun groupHeader(group: VersionGroup, lang: LabelLang): String = joinMeta(
+        listOfNotNull(
+            groupTitle(group.key, lang),
+            copiesLabel(group.copyCount, lang),
+            sizeRangeLabel(group.minSizeBytes, group.maxSizeBytes, lang)
+        ),
+        lang
+    )
 
     fun showAllLabel(n: Int, lang: LabelLang): String =
         t(lang, "Show all $n", "عرض الكل (${ltr("$n")})")

@@ -10,6 +10,8 @@ import com.glassplayer.tv.R
 import com.glassplayer.tv.hub.data.HubCredentials
 import com.glassplayer.tv.hub.data.ServiceHealthResult
 import com.glassplayer.tv.hub.data.SetupReadiness
+import com.glassplayer.tv.hub.versions.joinMeta
+import com.glassplayer.tv.hub.versions.rememberLabelLang
 
 /** Pill label for the addon-link count in the setup status row. */
 @Composable
@@ -57,7 +59,7 @@ internal fun healthPillText(res: ServiceHealthResult): String {
         res.detail == "Unreachable" -> stringResource(R.string.settings_unreachable)
         else -> res.detail
     }
-    return "$name · $detail"
+    return joinMeta(listOf(name, detail), rememberLabelLang())
 }
 
 /** "Film sources: ready" line, shown only when every stored link was built automatically. */

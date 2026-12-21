@@ -55,6 +55,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.glassplayer.tv.R
 import com.glassplayer.tv.hub.data.MediaItemMeta
+import com.glassplayer.tv.hub.versions.rememberLabelLang
 import com.glassplayer.tv.hub.data.WatchProgressEntry
 import com.glassplayer.tv.hub.focus.FocusIntentOwner
 import com.glassplayer.tv.hub.focus.HomeEntryFocusPolicy
@@ -194,8 +195,9 @@ internal fun StackedHomeRows(
             val title = row?.let { homeRowTitle(it, kidsViewer) } ?: deck.label
             val fallback = state.spatialDeckItems[deck.deckKey].orEmpty()
             val tvBadge = stringResource(R.string.home_badge_tv)
-            val cards = remember(deck, row, fallback, trendingById, newEpisodeBadges, tvBadge) {
-                buildRowCards(deck, row, fallback, trendingById, newEpisodeBadges, tvBadge) { cwSubtitleFor(ctx, it) }
+            val metaLang = rememberLabelLang()
+            val cards = remember(deck, row, fallback, trendingById, newEpisodeBadges, tvBadge, metaLang) {
+                buildRowCards(deck, row, fallback, trendingById, newEpisodeBadges, tvBadge, metaLang) { cwSubtitleFor(ctx, it) }
             }
             val isLoading = state.spatialDeckLoadingKey == deck.deckKey
             // Remote decks ask to load only while their row is composed (scrolled near view), never all at once.

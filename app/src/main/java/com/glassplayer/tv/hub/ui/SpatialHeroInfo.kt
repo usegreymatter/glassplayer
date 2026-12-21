@@ -16,6 +16,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.glassplayer.tv.R
 import com.glassplayer.tv.hub.data.MediaItemMeta
+import com.glassplayer.tv.hub.versions.joinMeta
+import com.glassplayer.tv.hub.versions.rememberLabelLang
 import java.util.Locale
 
 /** Facts shown under the Home hero title. Built only from data already in [MediaItemMeta]. */
@@ -54,12 +56,15 @@ internal fun SpatialHeroInfo(meta: MediaItemMeta) {
     val facts = remember(meta.year, meta.runtimeMin, meta.genres, meta.rating, meta.isTv) { heroFacts(meta) }
     val runtime = runtimeLabel(facts.runtimeMin)
     val typeTag = stringResource(if (facts.isTv) R.string.home_type_series else R.string.home_type_movie)
-    val metaLine = listOfNotNull(
-        facts.year?.toString(),
-        runtime,
-        facts.genres.joinToString(", ").ifEmpty { typeTag },
-        facts.rating?.let { String.format(Locale.US, "★ %.1f", it) }
-    ).joinToString(" · ")
+    val metaLine = joinMeta(
+        listOfNotNull(
+            facts.year?.toString(),
+            runtime,
+            facts.genres.joinToString(", ").ifEmpty { typeTag },
+            facts.rating?.let { String.format(Locale.US, "★ %.1f", it) }
+        ),
+        rememberLabelLang()
+    )
 
     Column(modifier = Modifier.fillMaxWidth().widthIn(max = 620.dp)) {
         HubTitleLogoOrText(
