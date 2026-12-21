@@ -55,6 +55,12 @@ internal class SearchHeaderFocus(
     val mic: FocusRequester
 )
 
+/**
+ * IME options of the search field. The on-screen keyboard must open only on OK/Enter (the field's key handler calls
+ * `keyboard?.show()`), never on plain focus: otherwise D-pad Up/Down into the field pops the IME and traps the arrows.
+ */
+internal fun searchFieldKeyboardOptions(): KeyboardOptions = KeyboardOptions(imeAction = ImeAction.Search)
+
 /** The one header row: Back, search field, mic. Down from any of them lands on [below]. */
 @OptIn(ExperimentalComposeUiApi::class)
 @Composable
@@ -144,7 +150,7 @@ internal fun SearchTopRow(
                     singleLine = true,
                     textStyle = TextStyle(color = palette.textPrimary, fontSize = 15.sp, fontWeight = FontWeight.Medium),
                     cursorBrush = SolidColor(palette.textPrimary),
-                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                    keyboardOptions = searchFieldKeyboardOptions(),
                     keyboardActions = KeyboardActions(onSearch = { onSubmit() }),
                     modifier = Modifier
                         .fillMaxWidth()

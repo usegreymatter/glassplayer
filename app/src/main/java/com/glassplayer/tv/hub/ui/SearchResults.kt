@@ -31,6 +31,7 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
@@ -38,6 +39,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.glassplayer.tv.R
 import com.glassplayer.tv.hub.data.MediaItemMeta
+import com.glassplayer.tv.hub.versions.LabelLang
+import com.glassplayer.tv.hub.versions.joinMeta
 
 /** What the area under the Search header shows. */
 internal enum class SearchView { IDLE, LOADING, RESULTS, EMPTY, ERROR }
@@ -182,8 +185,9 @@ internal fun SearchErrorPane(message: String, retryFocus: FocusRequester, upTarg
 @Composable
 internal fun searchHeading(state: HubSearchUiState, browseHeading: String?, selectedType: String, count: Int): String {
     val titleCount = pluralStringResource(R.plurals.home_title_count, count, count)
+    val lang = LabelLang.of(LocalConfiguration.current.locales.get(0)?.toLanguageTag())
     return when {
-        !browseHeading.isNullOrBlank() -> "$browseHeading · $titleCount"
+        !browseHeading.isNullOrBlank() -> joinMeta(listOf(browseHeading, titleCount), lang)
         state.query.isNotBlank() -> {
             val resultsRes = when (selectedType) {
                 "movie" -> R.string.home_search_results_movies
@@ -192,7 +196,7 @@ internal fun searchHeading(state: HubSearchUiState, browseHeading: String?, sele
             }
             stringResource(resultsRes, count, state.query)
         }
-        !state.activeChip.isNullOrBlank() -> "${state.activeChip} · $titleCount"
+        !state.activeChip.isNullOrBlank() -> joinMeta(listOf(state.activeChip.orEmpty(), titleCount), lang)
         else -> titleCount
     }
 }

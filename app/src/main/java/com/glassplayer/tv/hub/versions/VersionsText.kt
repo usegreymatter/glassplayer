@@ -24,7 +24,7 @@ object VersionsText {
         // Arabic counted nouns change form (1, 2, 3-10, 11+): reuse the one plural rule.
         val total = t(lang, if (n == 1) "1 version" else "$n versions", VersionLabels.copiesLabel(n, LabelLang.AR))
         if (ready == 0) return total
-        return total + " · " + t(lang, "$ready ready to play", "${ltr("$ready")} جاهزة للتشغيل")
+        return joinMeta(listOf(total, t(lang, "$ready ready to play", "${ltr("$ready")} جاهزة للتشغيل")), lang)
     }
 
     fun seeAllLabel(n: Int, lang: LabelLang) = t(lang, "See all versions ($n)", "عرض كل النسخ (${ltr("$n")})")
@@ -38,6 +38,14 @@ object VersionsText {
     const val FORWARD_CHEVRON = "›"
 
     const val BACK_CHEVRON = "‹"
+
+    /**
+     * The glyph that prefixes the "Simple view" chip. EN keeps [BACK_CHEVRON]; Arabic must read as pointing right
+     * (same as the search header's mirrored Back arrow). NOTE: the bidi-mirroring note above applies when the glyph
+     * sits inside an RTL run; if the platform already mirrors it there, a hand-picked Arabic glyph would flip back,
+     * so the Arabic form has to be confirmed on a device before it ships.
+     */
+    fun backChevron(lang: LabelLang): String = BACK_CHEVRON
 
     /** Header of the in-player Switch Version sheet. */
     fun switchVersionTitle(lang: LabelLang) = t(lang, "Switch Version", "تبديل النسخة")

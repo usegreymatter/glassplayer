@@ -2,6 +2,7 @@ package com.glassplayer.tv.hub.ui
 
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
@@ -17,6 +18,13 @@ object HubType {
     val SheetTitle: TextUnit = 22.sp
     val Headline: TextUnit = 28.sp
 }
+
+/**
+ * [base] for text that comes from content (overview, titles, cast names, metadata) rather than from the app's own
+ * strings: its paragraph direction must follow its own first strong character, not the layout, or an English overview
+ * in the Arabic UI puts its full stop on the wrong side.
+ */
+internal fun contentTextStyle(base: TextStyle): TextStyle = base
 
 /** TV safe area (48dp sides, 27dp top/bottom); primary content stays inside it. */
 object HubSafeArea {

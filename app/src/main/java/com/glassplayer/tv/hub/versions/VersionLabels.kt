@@ -11,6 +11,16 @@ enum class LabelLang {
     }
 }
 
+/**
+ * Separator between the parts of a one-line summary ("12 versions · 8 ready"). The one place every meta line gets
+ * its separator, so a language can change it without touching call sites. Arabic-Indic digits sit next to it, and
+ * a middle dot beside them reads as a zero.
+ */
+internal fun listSeparator(lang: LabelLang): String = " · "
+
+/** [parts] joined with [listSeparator]. */
+internal fun joinMeta(parts: Iterable<String>, lang: LabelLang): String = parts.joinToString(listSeparator(lang))
+
 enum class PickKind { BEST_PICTURE, QUICK_START, DATA_SAVER }
 
 /** Second line of a card: technical jargon for people who want it, plus the dim raw filename. */
