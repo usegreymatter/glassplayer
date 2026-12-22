@@ -217,7 +217,6 @@ private fun ListeningBar(
                 )
             }
         }
-
         HubGlassPill(
             label = stringResource(R.string.phone_done),
             icon = Icons.Rounded.Stop,

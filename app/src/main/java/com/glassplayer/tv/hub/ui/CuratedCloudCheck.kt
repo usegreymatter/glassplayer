@@ -31,6 +31,27 @@ internal suspend fun curatedTitles(
     return if (keys.isEmpty()) resolved else resolved.filter { "${it.mediaType}:${it.tmdbId}" in keys }
 }
 
+/**
+ * Subtitle of a curated list grid: the title count, then how many are in the cloud. With no match the cloud part
+ * is left out, unless [onlyInCloud] asked for cloud titles, which says that none are.
+ */
+internal fun curatedSubtitleText(
+    items: List<MediaItemMeta>,
+    inCloud: Set<String>,
+    onlyInCloud: Boolean,
+    separator: String,
+    titleCount: (Int) -> String,
+    inCloudCount: (Int) -> String,
+    noneInCloud: () -> String
+): String {
+    val cloudCount = items.count { "${it.mediaType}:${it.tmdbId}" in inCloud }
+    return buildString {
+        append(titleCount(items.size))
+        if (cloudCount > 0) append("$separator${inCloudCount(cloudCount)}")
+        if (onlyInCloud && cloudCount == 0) append("$separator${noneInCloud()}")
+    }
+}
+
 /** A failed check counts as no keys; a cancelled one stays cancelled. */
 private suspend fun keysOrNone(
     items: List<MediaItemMeta>,

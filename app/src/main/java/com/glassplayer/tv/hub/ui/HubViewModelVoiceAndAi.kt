@@ -128,7 +128,8 @@ internal fun HubViewModel.createVoiceHubDelegate(): VoiceHubDelegate = object : 
             lastCuratedInCloudKeys = keys
             val shown = _currentRoute.value as? HubRoute.PosterGrid
             if (shown != null && shown.items == items) {
-                updateCurrentPosterGrid { it.copy(inCloudKeys = keys) }
+                val subtitle = curatedSubtitle(items, keys, onlyInCloud)
+                updateCurrentPosterGrid { it.copy(inCloudKeys = keys, subtitle = subtitle) }
             }
         }
         return curatedTitles(
@@ -1092,17 +1093,10 @@ private fun HubViewModel.handleVoiceResolution(state: VoiceSessionState) {
         is VoiceSessionState.ResolvedCuratedList -> {
             val inCloud = lastCuratedInCloudKeys
             voiceController.reset()
-            val cloudCount = state.items.count { "${it.mediaType}:${it.tmdbId}" in inCloud }
-            val sub = buildString {
-                val sep = listSeparator(metaLang())
-                append(plural(R.plurals.home_title_count, state.items.size))
-                if (cloudCount > 0) append("$sep${str(R.string.home_in_rd_cloud, cloudCount)}")
-                if (state.onlyInCloud && cloudCount == 0) append("$sep${str(R.string.home_none_in_rd_cloud)}")
-            }
             navigateTo(
                 HubRoute.PosterGrid(
                     title = state.heading,
-                    subtitle = sub,
+                    subtitle = curatedSubtitle(state.items, inCloud, state.onlyInCloud),
                     items = state.items,
                     inCloudKeys = inCloud
                 )
@@ -1147,6 +1141,14 @@ private fun HubViewModel.handleVoiceResolution(state: VoiceSessionState) {
         else -> Unit
     }
 }
+
+private fun HubViewModel.curatedSubtitle(items: List<MediaItemMeta>, inCloud: Set<String>, onlyInCloud: Boolean): String =
+    curatedSubtitleText(
+        items, inCloud, onlyInCloud, listSeparator(metaLang()),
+        titleCount = { plural(R.plurals.home_title_count, it) },
+        inCloudCount = { str(R.string.home_in_rd_cloud, it) },
+        noneInCloud = { str(R.string.home_none_in_rd_cloud) }
+    )
 
 private fun HubViewModel.buildFilterSummary(filters: RecommendationFilters): String =
     joinMeta(

@@ -314,7 +314,7 @@ class VoiceSessionController(
         intent: VoiceIntent.PlayTitle,
         nowMs: Long,
         myGen: Long,
-        mayPlay: Boolean = true
+        mayPlay: Boolean
     ): VoiceSessionState {
         // If we already have active disambiguation candidates and the LLM emitted a refined PlayTitle
         // for the same title (e.g. "No, the animated one" -> PlayTitle("Moana", animatedHint = true)),
@@ -363,71 +363,47 @@ class VoiceSessionController(
             sceneQuery = intent.sceneQuery
         )
 
-        return when (decision) {
-            is GateDecision.AutoPlay -> {
-                if (!mayPlay) {
-                    // Nobody asked to play: offer the likely winner first and wait for a choice
-                    val others = rawResults.filterNot { it.tmdbId == decision.winner.tmdbId }
-                    val strip = (listOf(decision.winner) + others).take(MAX_DISAMBIGUATION_CANDIDATES)
-                    val prompt = if (strip.size == 1) {
-                        words().playThis(strip.first().title)
-                    } else {
-                        buildDisambiguationPrompt(intent.query, strip, words())
-                    }
-                    synchronized(stateLock) {
-                        if (generation.get() == myGen) {
-                            pendingDisambiguation = PendingDisambiguation(
-                                originalQuery = intent.query,
-                                candidates = strip,
-                                sceneQuery = intent.sceneQuery,
-                                providerHint = intent.providerHint
-                            )
-                            appendTurn("assistant", prompt, nowMs)
-                        }
-                    }
-                    VoiceSessionState.Disambiguating(
-                        prompt = prompt,
-                        originalQuery = intent.query,
-                        candidates = strip,
-                        sceneQuery = intent.sceneQuery,
-                        providerHint = intent.providerHint,
-                        expiresAtMs = nowMs + sessionTtlMs
-                    )
-                } else {
-                    synchronized(stateLock) {
-                        if (generation.get() == myGen) pendingDisambiguation = null
-                    }
-                    VoiceSessionState.ResolvedPlay(
-                        candidate = decision.winner,
-                        sceneQuery = intent.sceneQuery,
-                        providerHint = intent.providerHint
-                    )
-                }
+        if (decision is GateDecision.AutoPlay && mayPlay) {
+            synchronized(stateLock) {
+                if (generation.get() == myGen) pendingDisambiguation = null
             }
-            is GateDecision.Disambiguate -> {
-                val strip = decision.candidates.take(MAX_DISAMBIGUATION_CANDIDATES)
-                val prompt = buildDisambiguationPrompt(intent.query, strip, words())
-                synchronized(stateLock) {
-                    if (generation.get() == myGen) {
-                        pendingDisambiguation = PendingDisambiguation(
-                            originalQuery = intent.query,
-                            candidates = strip,
-                            sceneQuery = intent.sceneQuery,
-                            providerHint = intent.providerHint
-                        )
-                        appendTurn("assistant", prompt, nowMs)
-                    }
-                }
-                VoiceSessionState.Disambiguating(
-                    prompt = prompt,
+            return VoiceSessionState.ResolvedPlay(
+                candidate = decision.winner,
+                sceneQuery = intent.sceneQuery,
+                providerHint = intent.providerHint
+            )
+        }
+
+        val strip = when (decision) {
+            // Nobody asked to play: offer the likely winner first and wait for a choice
+            is GateDecision.AutoPlay ->
+                listOf(decision.winner) + rawResults.filterNot { it.tmdbId == decision.winner.tmdbId }
+            is GateDecision.Disambiguate -> decision.candidates
+        }.take(MAX_DISAMBIGUATION_CANDIDATES)
+        val prompt = if (decision is GateDecision.AutoPlay && strip.size == 1) {
+            words().playThis(strip.first().title)
+        } else {
+            buildDisambiguationPrompt(intent.query, strip, words())
+        }
+        synchronized(stateLock) {
+            if (generation.get() == myGen) {
+                pendingDisambiguation = PendingDisambiguation(
                     originalQuery = intent.query,
                     candidates = strip,
                     sceneQuery = intent.sceneQuery,
-                    providerHint = intent.providerHint,
-                    expiresAtMs = nowMs + sessionTtlMs
+                    providerHint = intent.providerHint
                 )
+                appendTurn("assistant", prompt, nowMs)
             }
         }
+        return VoiceSessionState.Disambiguating(
+            prompt = prompt,
+            originalQuery = intent.query,
+            candidates = strip,
+            sceneQuery = intent.sceneQuery,
+            providerHint = intent.providerHint,
+            expiresAtMs = nowMs + sessionTtlMs
+        )
     }
 
     private fun handleDisambiguateChoice(
@@ -721,99 +697,6 @@ class VoiceSessionController(
             "play", "jump", "skip", "take", "goto", "goes", "going", "gets", "get", "got",
             "meets", "meet", "met", "does", "did", "have", "has", "had", "was", "were", "are",
             "his", "her", "him", "she", "you", "your", "our", "out", "off", "over", "down"
-        )
-
-        private data class FranchiseCueRule(
-            val cues: List<String>,
-            val titleSubstrings: List<String>
-        )
-
-        private val FRANCHISE_SCENE_CUES = listOf(
-            // Harry Potter
-            FranchiseCueRule(
-                cues = listOf("cup", "triwizard", "graveyard", "cedric", "goblet", "maze", "yule ball", "barty crouch", "moody"),
-                titleSubstrings = listOf("goblet of fire")
-            ),
-            FranchiseCueRule(
-                cues = listOf("chamber", "basilisk", "tom riddle", "fawkes", "aragog", "parseltongue", "flying car"),
-                titleSubstrings = listOf("chamber of secrets")
-            ),
-            FranchiseCueRule(
-                cues = listOf("azkaban", "dementor", "sirius", "buckbeak", "time turner", "lupin", "werewolf", "expecto patronum", "marauder", "knight bus"),
-                titleSubstrings = listOf("prisoner of azkaban")
-            ),
-            FranchiseCueRule(
-                cues = listOf("stone", "sorcerer", "philosopher", "fluffy", "mirror of erised", "sorting hat", "diagon alley", "chess", "platform 9"),
-                titleSubstrings = listOf("sorcerer s stone", "philosopher s stone")
-            ),
-            FranchiseCueRule(
-                cues = listOf("phoenix", "umbridge", "dumbledore s army", "department of mysteries", "prophecy"),
-                titleSubstrings = listOf("order of the phoenix")
-            ),
-            FranchiseCueRule(
-                cues = listOf("half blood", "slughorn", "felix felicis", "astronomy tower", "snape kills dumbledore"),
-                titleSubstrings = listOf("half blood prince")
-            ),
-            FranchiseCueRule(
-                cues = listOf("battle of hogwarts", "snape s memories", "king s cross", "nagini", "elder wand"),
-                titleSubstrings = listOf("deathly hallows part 2", "deathly hallows part ii")
-            ),
-            FranchiseCueRule(
-                cues = listOf("deathly hallows", "gringotts", "dobby dies"),
-                titleSubstrings = listOf("deathly hallows")
-            ),
-            // Lord of the Rings
-            FranchiseCueRule(
-                cues = listOf("you shall not pass", "balrog", "moria", "council of elrond", "boromir", "rivendell", "weathertop"),
-                titleSubstrings = listOf("fellowship of the ring")
-            ),
-            FranchiseCueRule(
-                cues = listOf("helm s deep", "helms deep", "isengard", "ents", "two towers"),
-                titleSubstrings = listOf("two towers")
-            ),
-            FranchiseCueRule(
-                cues = listOf("mount doom", "pelennor", "minas tirith", "shelob", "witch king", "for frodo", "black gate"),
-                titleSubstrings = listOf("return of the king")
-            ),
-            // Star Wars
-            FranchiseCueRule(
-                cues = listOf("i am your father", "hoth", "dagobah", "cloud city", "bespin", "carbonite"),
-                titleSubstrings = listOf("empire strikes back")
-            ),
-            FranchiseCueRule(
-                cues = listOf("trench run", "cantina", "alderaan", "use the force"),
-                titleSubstrings = listOf("a new hope")
-            ),
-            FranchiseCueRule(
-                cues = listOf("ewok", "endor", "jabba", "sarlacc", "speeder bike", "rancor"),
-                titleSubstrings = listOf("return of the jedi")
-            ),
-            FranchiseCueRule(
-                cues = listOf("high ground", "mustafar", "order 66", "general grievous"),
-                titleSubstrings = listOf("revenge of the sith")
-            ),
-            FranchiseCueRule(
-                cues = listOf("podrace", "podracing", "duel of the fates", "darth maul"),
-                titleSubstrings = listOf("phantom menace")
-            ),
-            // Dark Knight
-            FranchiseCueRule(
-                cues = listOf("why so serious", "joker", "pencil trick", "interrogation", "harvey dent", "two face", "ferry"),
-                titleSubstrings = listOf("the dark knight")
-            ),
-            FranchiseCueRule(
-                cues = listOf("bane", "pit", "catwoman", "stadium"),
-                titleSubstrings = listOf("dark knight rises")
-            ),
-            // Avengers
-            FranchiseCueRule(
-                cues = listOf("avengers assemble", "portals", "i am iron man", "time heist"),
-                titleSubstrings = listOf("endgame")
-            ),
-            FranchiseCueRule(
-                cues = listOf("snap", "thanos snaps", "wakanda", "titan", "i don t feel so good"),
-                titleSubstrings = listOf("infinity war")
-            )
         )
 
         private fun containsCuePhrase(normalizedScene: String, cue: String): Boolean {
