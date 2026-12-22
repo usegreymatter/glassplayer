@@ -614,6 +614,7 @@ class HubViewModel(context: Context) {
         _onlineSubtitles.value = emptyList()
         _isSearchingOnlineSubtitles.value = false
         onlineSubtitleCandidates = emptyList()
+        activePlayerSrtPath = null
     }
 
     /** One-shot "land on this category" request read by the Settings route (see openSettingsAtPhoneSetup). */

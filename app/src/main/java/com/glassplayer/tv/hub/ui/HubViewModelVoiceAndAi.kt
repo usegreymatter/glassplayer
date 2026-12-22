@@ -212,6 +212,7 @@ internal fun HubViewModel.createVoiceHubDelegate(): VoiceHubDelegate = object : 
         sceneQuery: String,
         activeMovie: ActiveMovieContext
     ): List<SceneCandidate> {
+        val boundTo = onScreenSession()?.playbackId
         val durationMs = ((activeMovie.durationSec ?: 0.0) * 1000.0).toLong()
         val srtPath = activePlayerSrtPath
         val preferredLang = com.glassplayer.tv.hub.data.providerSubtitleLang(keyStore.getPreferredSubtitleLang())
@@ -240,7 +241,7 @@ internal fun HubViewModel.createVoiceHubDelegate(): VoiceHubDelegate = object : 
                         )
                     }.getOrNull()
                     downloaded?.takeIf { it.exists() }?.let { file ->
-                        activePlayerSrtPath = file.absolutePath
+                        keepPlayerSubtitle(file.absolutePath, boundTo)
                         runCatching { file.readText(Charsets.UTF_8) }.getOrNull()
                     }
                 }
@@ -867,6 +868,13 @@ private fun <T : Any> HubViewModel.lookUpDuringPlayback(lookup: suspend () -> T?
 private fun HubViewModel.onScreenSession(): HubPlaybackSession? =
     (_currentRoute.value as? HubRoute.Player)?.session
 
+/** Stores a fetched subtitle path only while the playback it was fetched for is still on screen. */
+internal fun HubViewModel.keepPlayerSubtitle(path: String, playbackId: Long?) {
+    if (!playbackReplaced(playbackId, onScreenSession())) {
+        activePlayerSrtPath = path
+    }
+}
+
 /** Runs [open], which leaves the player, only once [lookup] has found something. */
 internal suspend fun <T : Any> openOnlyOnMatch(
     lookup: suspend () -> T?,
@@ -1009,37 +1017,41 @@ internal fun HubViewModel.triggerPendingSceneJumpIfNeededImpl(
     activePlayerSrtPath = session.subtitleSrtFilePath
     sceneJumpJob?.cancel()
     sceneJumpJob = scope.launch {
-        if (activePlayerSrtPath.isNullOrBlank() && SceneJumpResolver.filterNamedChapters(chapters).isEmpty()) {
-            val fetched = try {
-                withTimeoutOrNull(4_500L) {
-                    autoFetchPreferredSubtitle(session, "en")
+        jumpToPendingScene(
+            fetchSubtitle = {
+                if (activePlayerSrtPath.isNullOrBlank() && SceneJumpResolver.filterNamedChapters(chapters).isEmpty()) {
+                    try {
+                        withTimeoutOrNull(4_500L) {
+                            autoFetchPreferredSubtitle(session, "en")
+                        }
+                    } catch (ce: CancellationException) {
+                        throw ce
+                    } catch (_: Throwable) {
+                        null
+                    }
                 }
-            } catch (ce: CancellationException) {
-                throw ce
-            } catch (_: Throwable) {
-                null
+            },
+            findScene = {
+                val candidates = voiceDelegate.resolveSceneInActiveMovie(
+                    sceneQuery = query,
+                    activeMovie = ActiveMovieContext(
+                        title = meta.title,
+                        year = meta.year,
+                        tmdbId = meta.tmdbId,
+                        durationSec = durationSec,
+                        mediaType = if (meta.isTv) MediaKind.TV else MediaKind.MOVIE,
+                        season = session.season,
+                        episode = session.episode
+                    )
+                )
+                selectBestSceneCandidate(candidates)
+            },
+            stillPlaying = { !playbackReplaced(session.playbackId, onScreenSession()) },
+            land = { best ->
+                _pendingSceneSeekSec.value = best.timestampSec
+                showToast(str(R.string.home_toast_jumped, best.label))
             }
-            if (fetched != null && fetched.exists() && fetched.length() > 0L) {
-                activePlayerSrtPath = fetched.absolutePath
-            }
-        }
-        val candidates = voiceDelegate.resolveSceneInActiveMovie(
-            sceneQuery = query,
-            activeMovie = ActiveMovieContext(
-                title = meta.title,
-                year = meta.year,
-                tmdbId = meta.tmdbId,
-                durationSec = durationSec,
-                mediaType = if (meta.isTv) MediaKind.TV else MediaKind.MOVIE,
-                season = session.season,
-                episode = session.episode
-            )
         )
-        val best = selectBestSceneCandidate(candidates)
-        if (best != null) {
-            _pendingSceneSeekSec.value = best.timestampSec
-            showToast(str(R.string.home_toast_jumped, best.label))
-        }
     }
 }
 

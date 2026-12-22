@@ -799,7 +799,7 @@ internal suspend fun HubViewModel.autoFetchPreferredSubtitleImpl(
         }.getOrNull()
     }
     if (file != null && file.exists() && file.length() > 0L) {
-        activePlayerSrtPath = file.absolutePath
+        keepPlayerSubtitle(file.absolutePath, session.playbackId)
         FlightRecorder.subtitle("auto_fetch_ok", "lang=$cleanLang bytes=${file.length()} title=${title.take(36)}")
         return file
     }

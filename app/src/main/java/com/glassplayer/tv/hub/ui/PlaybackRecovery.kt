@@ -144,6 +144,20 @@ internal fun playbackReplaced(boundPlaybackId: Long?, onScreen: HubPlaybackSessi
 internal fun isSamePlayback(current: MediaRequest, failed: MediaRequest): Boolean =
     current.url == failed.url && current.retryAttempt == failed.retryAttempt
 
+/** Fetches, then finds and lands a scene, stopping as soon as the bound playback is gone. */
+internal suspend fun <T : Any> jumpToPendingScene(
+    fetchSubtitle: suspend () -> Unit,
+    findScene: suspend () -> T?,
+    stillPlaying: () -> Boolean,
+    land: (T) -> Unit
+) {
+    fetchSubtitle()
+    if (!stillPlaying()) return
+    val scene = findScene()
+    if (scene == null || !stillPlaying()) return
+    land(scene)
+}
+
 /**
  * Resolves a replacement for [failedUrl]. A provider can hand back an addon's own link unchanged, so
  * a result equal to the dead one is refused: that candidate is retried through its torrent hash, or
