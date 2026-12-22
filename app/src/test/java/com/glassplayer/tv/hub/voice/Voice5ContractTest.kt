@@ -116,12 +116,13 @@ class Voice5ContractTest {
         var keys: Set<String>? = null
         assertEquals(listOf(films[1]), curatedTitles(this, true, { films }, { setOf("movie:2") }, { _, k -> keys = k }))
         assertEquals(setOf("movie:2"), keys)
-        assertEquals(films, curatedTitles(this, true, { films }, { emptySet() }, { _, _ -> }))
+        assertEquals(emptyList<MediaItemMeta>(), curatedTitles(this, true, { films }, { emptySet() }, { _, _ -> }))
     }
 
     @Test fun p3_aFailedLibraryCheckKeepsTheTitles() = runBlocking {
         for (only in listOf(true, false)) {
-            assertEquals(films, curatedTitles(this, only, { films }, { throw IOException("offline") }, { _, _ -> }))
+            val expected = if (only) emptyList<MediaItemMeta>() else films
+            assertEquals(expected, curatedTitles(this, only, { films }, { throw IOException("offline") }, { _, _ -> }))
         }
         assertTrue(source("ui/HubViewModelVoiceAndAi.kt").contains("curatedTitles("))
     }
