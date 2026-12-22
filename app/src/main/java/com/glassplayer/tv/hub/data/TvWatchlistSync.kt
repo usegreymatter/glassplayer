@@ -54,6 +54,8 @@ class TvWatchlistSync(
             .mapTo(HashSet()) { key(it.mediaType, it.tmdbId) }
         synchronized(store) {
             if (!mainActive()) return false
+            // Asked again under the lock: another run may have finished the first sync during the pull.
+            if (backup.exists()) return true
             val saved = store.getWatchlist()
             saved.filter { key(it.mediaType, it.tmdbId) !in onTrakt }.forEach { record(library, it, true) }
             writeBackup(saved)
