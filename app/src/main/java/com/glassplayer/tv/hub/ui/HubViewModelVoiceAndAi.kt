@@ -79,33 +79,35 @@ internal fun HubViewModel.createVoiceHubDelegate(): VoiceHubDelegate = object : 
         onlyInCloud: Boolean
     ): List<MediaItemMeta> {
         val isKids = _activeProfile.value.isKids
-        val resolvedDeferreds = titles.take(16).map { query ->
-            async(Dispatchers.IO) {
-                val raw = runCatching {
-                    tmdbClient.searchMulti(query.title, kidsMode = isKids)
-                }.getOrDefault(emptyList())
-                if (raw.isEmpty()) return@async null
-                val byType = when (query.mediaType.lowercase()) {
-                    "tv" -> raw.filter { it.isTv }.ifEmpty { raw }
-                    "movie" -> raw.filter { it.isMovie }.ifEmpty { raw }
-                    else -> raw
-                }
-                val normTarget = normalizeTitleForCloudMatch(query.title)
-                byType.minByOrNull { candidate ->
-                    val exactTitlePenalty = if (normalizeTitleForCloudMatch(candidate.title) == normTarget) 0 else 100
-                    val yearPenalty = if (query.year != null && candidate.year != null) {
-                        kotlin.math.abs(candidate.year!! - query.year).coerceAtMost(50)
-                    } else if (query.year != null) {
-                        15
-                    } else {
-                        0
+        val matches = coroutineScope {
+            titles.take(16).map { query ->
+                async(Dispatchers.IO) {
+                    val raw = runCatching {
+                        tmdbClient.searchMulti(query.title, kidsMode = isKids)
+                    }.getOrDefault(emptyList())
+                    if (raw.isEmpty()) return@async null
+                    val byType = when (query.mediaType.lowercase()) {
+                        "tv" -> raw.filter { it.isTv }.ifEmpty { raw }
+                        "movie" -> raw.filter { it.isMovie }.ifEmpty { raw }
+                        else -> raw
                     }
-                    exactTitlePenalty + yearPenalty
-                } ?: byType.firstOrNull()
-            }
+                    val normTarget = normalizeTitleForCloudMatch(query.title)
+                    byType.minByOrNull { candidate ->
+                        val exactTitlePenalty = if (normalizeTitleForCloudMatch(candidate.title) == normTarget) 0 else 100
+                        val yearPenalty = if (query.year != null && candidate.year != null) {
+                            kotlin.math.abs(candidate.year!! - query.year).coerceAtMost(50)
+                        } else if (query.year != null) {
+                            15
+                        } else {
+                            0
+                        }
+                        exactTitlePenalty + yearPenalty
+                    } ?: byType.firstOrNull()
+                }
+            }.awaitAll()
         }
         val ordered = LinkedHashMap<String, MediaItemMeta>()
-        resolvedDeferreds.awaitAll().filterNotNull().forEach { meta ->
+        matches.filterNotNull().forEach { meta ->
             ordered.putIfAbsent("${meta.mediaType}:${meta.tmdbId}", meta)
         }
         val resolvedList = ordered.values.toList()
@@ -114,7 +116,9 @@ internal fun HubViewModel.createVoiceHubDelegate(): VoiceHubDelegate = object : 
         val shownTitles: suspend () -> List<MediaItemMeta> = { resolvedList }
         val cloudKeyLookup: suspend (List<MediaItemMeta>) -> Set<String> = { items ->
             val torrents = if (keyStore.getCredentials().hasAnyDebridAuth) {
-                runCatching { activeDebridProvider.getTorrents(limit = 200) }.getOrDefault(emptyList())
+                withContext(Dispatchers.IO) {
+                    runCatching { activeDebridProvider.getTorrents(limit = 200) }.getOrDefault(emptyList())
+                }
             } else {
                 emptyList()
             }

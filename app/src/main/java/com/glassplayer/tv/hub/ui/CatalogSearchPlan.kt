@@ -18,8 +18,10 @@ internal sealed interface CatalogSearchPlan {
 internal fun planCatalogSearch(cleanQuery: String, hasTmdbKey: Boolean): CatalogSearchPlan {
     val browse = if (hasTmdbKey) parseGenreBrowse(cleanQuery) else null
     if (browse != null) return CatalogSearchPlan.Genre(browse)
-    // A plain title is looked up as itself: a lead-in ("show me The Bear") is not part of the title
-    simpleTitleQuery(cleanQuery)?.let { return CatalogSearchPlan.Titles(it) }
+    // A lead-in ("show me The Bear") is not part of the title
+    if (simpleTitleLeadIn(matchWords(cleanQuery.trim().split(Regex("\\s+")))) != null) {
+        simpleTitleQuery(cleanQuery)?.let { return CatalogSearchPlan.Titles(it) }
+    }
     return CatalogSearchPlan.Titles(TmdbClient.parsePersonQuery(cleanQuery).titleSearchQuery ?: cleanQuery)
 }
 
@@ -39,6 +41,13 @@ private val SIMPLE_TITLE_TYPE_WORDS = listOf("movie", "movies", "film", "films",
 
 private val SIMPLE_TITLE_ARABIC = Regex("[\\u0600-\\u06FF]")
 
+/** Words as they are matched: lower case, without the punctuation stuck to them. */
+private fun matchWords(words: List<String>): List<String> =
+    words.map { it.lowercase().trim('.', ',', '?', '!', ':', ';', '"') }
+
+private fun simpleTitleLeadIn(matched: List<String>): List<String>? =
+    SIMPLE_TITLE_LEAD_INS.map { it.split(" ") }.firstOrNull { matched.take(it.size) == it }
+
 /**
  * The title a plain request is about, in the viewer's own capitals, or null when the request needs the AI:
  * a command, a description, a genre browse, a person query or anything longer than a title. Feeding a returned
@@ -46,8 +55,7 @@ private val SIMPLE_TITLE_ARABIC = Regex("[\\u0600-\\u06FF]")
  */
 internal fun simpleTitleQuery(transcript: String): String? {
     var words = transcript.trim()
-        .trimEnd('.', '?', '!', ',')
-        .trim()
+        .trimEnd { it in ".?!," || it.isWhitespace() }
         .split(Regex("\\s+"))
         .filter { it.isNotEmpty() }
     if (words.isEmpty()) return null
@@ -56,30 +64,25 @@ internal fun simpleTitleQuery(transcript: String): String? {
     if (TmdbClient.hasPersonIntentPhrasing(text)) return null
     if (LocalVoiceCommandParser.isPlayerControlPhrase(text)) return null
 
-    val lower = words.map { it.lowercase() }
-    if (SIMPLE_TITLE_COMMAND_STARTS.any { start -> lower.take(start.split(" ").size) == start.split(" ") }) return null
-    if (SIMPLE_TITLE_STOP_PHRASES.any { phrase -> lower.joinToString(" ").let { " $it " }.contains(" $phrase ") }) return null
+    val matched = matchWords(words)
+    if (SIMPLE_TITLE_COMMAND_STARTS.any { start -> matched.take(start.split(" ").size) == start.split(" ") }) return null
+    val padded = matched.joinToString(" ", prefix = " ", postfix = " ")
+    if (SIMPLE_TITLE_STOP_PHRASES.any { padded.contains(" $it ") }) return null
 
-    val leadIn = SIMPLE_TITLE_LEAD_INS.firstOrNull { lead -> lower.take(lead.split(" ").size) == lead.split(" ") }
-    if (leadIn != null) {
-        words = words.drop(leadIn.split(" ").size)
-    }
+    simpleTitleLeadIn(matched)?.let { words = words.drop(it.size) }
     if (words.isEmpty()) return null
 
-    val types = SIMPLE_TITLE_TYPE_WORDS.map { it.split(" ") }
-    val typeWords = words.map { it.lowercase() }
-    val trailingType = types.firstOrNull { type -> typeWords.takeLast(type.size) == type }
-    if (trailingType != null) {
-        words = words.dropLast(trailingType.size)
+    if (matchWords(words).last() in SIMPLE_TITLE_TYPE_WORDS) {
+        words = words.dropLast(1)
         if (words.firstOrNull()?.lowercase() == "the") words = words.drop(1)
         if (words.size <= 1) return null
     }
 
-    val rest = words.joinToString(" ").trim()
-    if (rest.isEmpty()) return null
-    val restWords = rest.split(" ")
-    if (restWords.any { it.lowercase() in SIMPLE_TITLE_TYPE_WORDS }) return null
-    if (restWords.size > 8) return null
+    val rest = words.joinToString(" ").trimEnd { it in ".?!," || it.isWhitespace() }
+    if (rest.isEmpty() || words.size > 8) return null
+    if (matchWords(words).any { it in SIMPLE_TITLE_TYPE_WORDS }) return null
+    // A title must survive being asked again ("search for Find Me Guilty" would lose "Find Me"): else the AI decides
+    if (rest != text && simpleTitleQuery(rest) != rest) return null
     return rest
 }
 

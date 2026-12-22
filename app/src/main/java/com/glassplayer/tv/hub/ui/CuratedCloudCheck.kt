@@ -1,6 +1,7 @@
 package com.glassplayer.tv.hub.ui
 
 import com.glassplayer.tv.hub.data.MediaItemMeta
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 
@@ -22,13 +23,22 @@ internal suspend fun curatedTitles(
 ): List<MediaItemMeta> {
     val resolved = titles()
     if (!onlyInCloud) {
-        scope.launch {
-            val keys = runCatching { cloudKeys(resolved) }.getOrDefault(emptySet())
-            onCloudKeys(resolved, keys)
-        }
+        scope.launch { onCloudKeys(resolved, keysOrNone(resolved, cloudKeys)) }
         return resolved
     }
-    val keys = runCatching { cloudKeys(resolved) }.getOrDefault(emptySet())
+    val keys = keysOrNone(resolved, cloudKeys)
     onCloudKeys(resolved, keys)
     return if (keys.isEmpty()) resolved else resolved.filter { "${it.mediaType}:${it.tmdbId}" in keys }
+}
+
+/** A failed check counts as no keys; a cancelled one stays cancelled. */
+private suspend fun keysOrNone(
+    items: List<MediaItemMeta>,
+    cloudKeys: suspend (List<MediaItemMeta>) -> Set<String>
+): Set<String> = try {
+    cloudKeys(items)
+} catch (ce: CancellationException) {
+    throw ce
+} catch (_: Exception) {
+    emptySet()
 }
