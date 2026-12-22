@@ -1906,9 +1906,11 @@ fun HubViewModel.recordPlaybackProgress(
         if (profileGeneration.get() != gen) return@launch
         val stored = watchProgressStore.getEntry(meta.tmdbId, meta.mediaType, session.season, session.episode)
         if (!com.glassplayer.tv.hub.data.shouldWriteProgress(stored, positionMs, durationMs, watchedMs, ended, meta.isMovie, meta.runtimeMin)) return@launch
+        // A paused TV re-saving the same place keeps the stored time so newer remote progress wins
+        val timed = com.glassplayer.tv.hub.data.keepTimeIfUnmoved(stored, entry)
         // Dropped inside the store's lock if the active profile changed since this call.
-        if (!watchProgressStore.upsertProgress(entry, expectedProfileId = watchNextProfileId)) return@launch
-        lastProgressEntry = entry
+        if (!watchProgressStore.upsertProgress(timed, expectedProfileId = watchNextProfileId)) return@launch
+        lastProgressEntry = timed
         if (entry.isCompleted || ended) {
             lastWatchNextPosMs = null
             WatchNextPublisher.removeWatchNext(appContext, watchNextProfileId, entry.tmdbId, entry.mediaType, stillCurrent)
@@ -1978,8 +1980,10 @@ internal fun HubViewModel.scrobbleLifecycle(
     val gen = profileGeneration.get()
     scrobbleQueue.submit {
         if (profileGeneration.get() == gen) {
-            traktSession.callOrNull {
-                watchProgressStore.scrobbleToTrakt(action = action.wire, entry = entry, creds = it)
+            scrobbleSender.send(action, pos, dur) {
+                traktSession.callOrNull {
+                    watchProgressStore.scrobbleToTrakt(action = action.wire, entry = entry, creds = it)
+                } == true
             }
         }
     }

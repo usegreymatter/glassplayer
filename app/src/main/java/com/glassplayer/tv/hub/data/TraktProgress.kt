@@ -68,6 +68,15 @@ internal fun resumePositionForFraction(fraction: Float, realDurationMs: Long): L
     if (realDurationMs <= 0L) 0L else (fraction.coerceIn(0f, 1f).toDouble() * realDurationMs).toLong()
 
 /**
+ * A TV left paused re-saves the same place with a fresh time; keep the stored `updatedAtMs` so a
+ * genuinely newer remote entry (e.g. from the phone) still wins. Any real change keeps the new time.
+ */
+internal fun keepTimeIfUnmoved(stored: WatchProgressEntry?, entry: WatchProgressEntry): WatchProgressEntry =
+    if (stored != null && !stored.isPercentOnly && stored.durationMs == entry.durationMs &&
+        kotlin.math.abs(entry.positionMs - stored.positionMs) < 1_000L && !entry.isCompleted
+    ) entry.copy(updatedAtMs = stored.updatedAtMs) else entry
+
+/**
  * Trakt may replace a local entry only when it is genuinely newer. Pulled entries without a real
  * `paused_at` carry `updatedAtMs = 0`, so a local entry always wins over them.
  */

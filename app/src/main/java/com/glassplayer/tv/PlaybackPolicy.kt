@@ -42,6 +42,30 @@ internal fun shouldSendScrobble(action: ScrobbleAction, positionMs: Long, durati
         (action == ScrobbleAction.STOP && durationMs > 0L &&
             positionMs * 100.0 / durationMs >= TRAKT_STOP_WATCHED_PERCENT)
 
+/**
+ * Sends pause/stop scrobbles, remembering the last position `post` sent successfully so a TV left
+ * paused never re-posts the same place and overwrites newer progress. Used only from the serial
+ * scrobble queue, so it needs no lock.
+ */
+internal class ScrobbleSender {
+    private var lastSentPositionMs: Long? = null
+
+    suspend fun send(action: ScrobbleAction, positionMs: Long, durationMs: Long, post: suspend () -> Boolean): Boolean {
+        if (action == ScrobbleAction.START) {
+            lastSentPositionMs = null
+            return post()
+        }
+        val last = lastSentPositionMs
+        val samePlace = last != null && kotlin.math.abs(positionMs - last) < 1_000L
+        val watchedStop = action == ScrobbleAction.STOP && durationMs > 0L &&
+            positionMs * 100.0 / durationMs >= TRAKT_STOP_WATCHED_PERCENT
+        if (samePlace && !watchedStop) return true
+        val ok = post()
+        lastSentPositionMs = if (ok) positionMs else null
+        return ok
+    }
+}
+
 /** How long "Press Back again to exit" stays armed. */
 internal const val EXIT_CONFIRM_WINDOW_MS = 3_500L
 

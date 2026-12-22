@@ -281,6 +281,7 @@ class HubViewModel(context: Context) {
     internal var lastProgressEntry: WatchProgressEntry? = null
     // Scrobble HTTP calls run strictly in event order (pause can't land after a later start)
     internal val scrobbleQueue = com.glassplayer.tv.SerialTaskQueue(scope, kotlinx.coroutines.Dispatchers.IO)
+    internal val scrobbleSender = com.glassplayer.tv.ScrobbleSender()
     // Manual-Next progress, committed only once the next episode resolves and launches
     internal var stagedNextProgress: com.glassplayer.tv.StagedNextProgress? = null
     private var continueWatchingRefreshJob: Job? = null
