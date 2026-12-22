@@ -6,8 +6,10 @@ import kotlin.coroutines.cancellation.CancellationException
 
 /**
  * Keeps the default profile's list on the TV in step with Trakt. Holds no state: the store and [dir]
- * are the only memory. A removal reaches Trakt only through [toggle]. Every check, read and change of
- * the store happens under the store's own lock, which is never held during a network call.
+ * are the only memory. One login, one folder: each sign-in gets a new one, and a run keeps the folder
+ * and the login it started with, so one account's sync state never reaches the next one. A removal
+ * reaches Trakt only through [toggle]. Every check, read and change of the store happens under the
+ * store's own lock, which is never held during a network call.
  */
 class TvWatchlistSync(
     private val store: WatchProgressStore,
@@ -18,7 +20,6 @@ class TvWatchlistSync(
     private val clientId: () -> String
 ) {
     private val main = ProfileStore.DEFAULT_PROFILE_ID
-    private val backup: File get() = File(dir, "watchlist_before_sync.json")
 
     /** New state of the title (true = saved), or null when [profileId] is no longer active. */
     fun toggle(item: WatchlistItem, profileId: String): Boolean? {
@@ -28,33 +29,31 @@ class TvWatchlistSync(
             val applied = if (saved) store.addToWatchlist(item, profileId)
             else store.removeFromWatchlist(item.tmdbId, item.mediaType, profileId)
             if (!applied) return null
-            if (profileId == main) record(library(), item, saved)
+            if (profileId == main) record(library(folder(latestLink())), item, saved)
             return saved
         }
     }
 
-    /** Runs [save], which stores a new login, after forgetting what the previous one left behind. */
-    fun <T> newSignIn(save: () -> T): T = synchronized(store) {
-        val folder = File(dir, "profile-$main")
-        for (file in listOf(File(folder, "taps.json"), File(folder, "watchlist.json"))) {
-            if (!file.delete() && file.exists()) throw IOException("Could not delete ${file.path}")
-        }
-        if (backup.exists()) {
-            val kept = generateSequence(System.currentTimeMillis()) { it + 1 } // a free name
-                .map { File(dir, "watchlist_before_sync.$it.json") }.first { !it.exists() }
-            if (!backup.renameTo(kept)) throw IOException("Could not rename ${backup.path}")
-        }
-        save()
+    /** Runs [save], which stores a new login, in a fresh folder. A refused or failed save leaves none. */
+    fun newSignIn(save: () -> Boolean): Boolean = synchronized(store) {
+        val next = folder(latestLink() + 1)
+        if (!next.mkdirs()) throw IOException("Could not create ${next.path}")
+        var saved = false
+        try { saved = save() } finally { if (!saved) next.delete() }
+        saved
     }
 
     /** Number of titles added to or removed from the TV's list, or null when it could not finish. */
     suspend fun run(): Int? {
-        if (!mainActive()) return null
-        val login = loginGeneration() // the TV's list is left alone once this moves
+        val (login, folder) = synchronized(store) {
+            if (!mainActive()) return null
+            loginGeneration() to folder(latestLink()) // the TV's list is left alone once the login moves
+        }
         return try {
             val pulled = HashMap<String, MediaItemMeta>()
-            val library = library { list -> list.forEach { pulled[key(it.mediaType, it.tmdbId)] = it } }
-            if (!backup.exists() && !firstRun(library, login)) return null
+            val caller = callerFor(login)
+            val library = library(folder, caller) { list -> list.forEach { pulled[key(it.mediaType, it.tmdbId)] = it } }
+            if (!backup(folder).exists() && !firstRun(library, caller, folder, login)) return null
             if (!library.sync()) return null
             follow(library, pulled, login)
         } catch (e: CancellationException) {
@@ -65,16 +64,16 @@ class TvWatchlistSync(
     }
 
     /** Queues the titles saved only on the TV. The backup is written last and marks this step as done. */
-    private suspend fun firstRun(library: LibrarySync, login: Long): Boolean {
-        val onTrakt = session.authedCall { trakt.pullWatchlist(clientId(), it, failOnError = true) }
+    private suspend fun firstRun(library: LibrarySync, caller: TraktCaller, folder: File, login: Long): Boolean {
+        val onTrakt = caller.authedCall { trakt.pullWatchlist(clientId(), it, failOnError = true) }
             .mapTo(HashSet()) { key(it.mediaType, it.tmdbId) }
         synchronized(store) {
             if (!mainActive() || loginGeneration() != login) return false
             // Asked again under the lock: another run may have finished the first sync during the pull.
-            if (backup.exists()) return true
+            if (backup(folder).exists()) return true
             val saved = store.getWatchlist()
             saved.filter { key(it.mediaType, it.tmdbId) !in onTrakt }.forEach { record(library, it, true) }
-            writeBackup(saved)
+            writeBackup(folder, saved)
         }
         return true
     }
@@ -88,37 +87,54 @@ class TvWatchlistSync(
             var changed = 0
             for (item in store.getWatchlist()) {
                 val key = key(item.mediaType, item.tmdbId)
-                if (key in wanted) kept += key
+                if (key in wanted || !traktHolds(item)) kept += key
                 else if (store.removeFromWatchlist(item.tmdbId, item.mediaType, main)) changed++
             }
             for (key in wanted - kept) {
                 val meta = pulled[key] ?: continue
-                val item = WatchlistItem(
-                    tmdbId = meta.tmdbId,
-                    mediaType = meta.mediaType,
-                    title = meta.title,
-                    posterPath = meta.posterPath,
-                    year = meta.year?.toString()
-                )
+                val item = WatchlistItem(tmdbId = meta.tmdbId, mediaType = meta.mediaType,
+                    title = meta.title, posterPath = meta.posterPath, year = meta.year?.toString())
                 if (store.addToWatchlist(item, main)) changed++
             }
             return changed
         }
     }
 
-    private fun library(onPulled: (List<MediaItemMeta>) -> Unit = {}) =
-        LibrarySync(main, main, dir, trakt, session, clientId(), onPulled)
+    /** [session], refusing to send anything once the login has moved on from [login]. */
+    private fun callerFor(login: Long): TraktCaller = object : TraktCaller {
+        override suspend fun <T> authedCall(block: suspend (String) -> T): T = session.authedCall {
+            // The lock waits out a sign-in being saved: its token is readable before the generation moves.
+            if (!synchronized(store) { loginGeneration() == login }) throw TraktSignedOutException()
+            block(it)
+        }
+    }
 
-    /** A title Trakt cannot hold (other type, or no id) stays out of the taps. */
+    private fun library(folder: File, caller: TraktCaller = session, onPulled: (List<MediaItemMeta>) -> Unit = {}) =
+        LibrarySync(main, main, folder, trakt, caller, clientId(), onPulled)
+
+    /** The number of the newest sign-in folder; 0 stands for [dir] itself. */
+    private fun latestLink(): Int =
+        dir.listFiles().orEmpty().filter { it.isDirectory && it.name.startsWith("link-") }
+            .mapNotNull { it.name.removePrefix("link-").toIntOrNull() }.maxOrNull() ?: 0
+
+    private fun folder(link: Int): File = if (link == 0) dir else File(dir, "link-$link")
+
+    private fun backup(folder: File): File = File(folder, "watchlist_before_sync.json")
+
+    /** A title of another type, or with no id, cannot be on Trakt: it stays on the TV, out of the taps. */
+    private fun traktHolds(item: WatchlistItem): Boolean =
+        item.tmdbId > 0 && item.mediaType.lowercase().let { it == "movie" || it == "tv" }
+
     private fun record(library: LibrarySync, item: WatchlistItem, saved: Boolean) {
+        if (!traktHolds(item)) return
         val type = item.mediaType.lowercase()
-        if (item.tmdbId <= 0 || (type != "movie" && type != "tv")) return
         if (saved) library.tapAdd(type, item.tmdbId) else library.tapRemove(type, item.tmdbId)
     }
 
-    private fun writeBackup(items: List<WatchlistItem>) {
-        dir.mkdirs()
-        val temp = File(dir, "${backup.name}.${System.nanoTime()}.tmp")
+    private fun writeBackup(folder: File, items: List<WatchlistItem>) {
+        folder.mkdirs()
+        val backup = backup(folder)
+        val temp = File(folder, "${backup.name}.${System.nanoTime()}.tmp")
         temp.writeText(WatchProgressStore.encodeWatchlistJson(items))
         if (!temp.renameTo(backup)) throw IOException("Could not write ${backup.path}")
     }
