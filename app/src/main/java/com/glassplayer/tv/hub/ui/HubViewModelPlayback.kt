@@ -716,7 +716,7 @@ internal suspend fun HubViewModel.ensureActiveSrtFile(
         )
     }.getOrNull()
     return downloaded?.takeIf { it.exists() }?.also { file ->
-        activePlayerSrtPath = file.absolutePath
+        keepPlayerSubtitle(file.absolutePath, session?.playbackId)
     }
 }
 
@@ -743,7 +743,7 @@ internal fun HubViewModel.translateSubtitlesForActiveSessionImpl(
                 openAiClient.translateSrtFile(sourceSrt, targetLang, outputFile).getOrThrow()
             }
             if (translated.exists()) {
-                activePlayerSrtPath = translated.absolutePath
+                if (!keepPlayerSubtitle(translated.absolutePath, session.playbackId)) return@launch
                 onLoaded(Uri.fromFile(translated).toString(), "AI${listSeparator(metaLang())}$targetLang", langCode)
                 showToast(str(R.string.home_toast_ai_subs_loaded, targetLang))
             } else {
@@ -832,7 +832,7 @@ internal fun HubViewModel.autoRescueMissingSubtitlesImpl(
             }.getOrNull()
         }
         if (file != null && file.exists()) {
-            activePlayerSrtPath = file.absolutePath
+            if (!keepPlayerSubtitle(file.absolutePath, session.playbackId)) return@launch
             FlightRecorder.subtitle("auto_rescue_ok", "lang=$cleanLang bytes=${file.length()} title=${title.take(36)}")
             onLoaded(Uri.fromFile(file).toString(), str(R.string.player_track_auto, spokenOrCode(preferredLang)), preferredLang)
             showToast(str(R.string.player_toast_subs_auto_loaded, spokenOrCode(preferredLang)))
@@ -941,7 +941,7 @@ internal fun HubViewModel.downloadOnlineSubtitleImpl(
             }.getOrNull()
         }
         if (file != null && file.exists()) {
-            activePlayerSrtPath = file.absolutePath
+            if (!keepPlayerSubtitle(file.absolutePath, session?.playbackId)) return@launch
             onLoaded(Uri.fromFile(file).toString(), option.label, option.language)
             showToast(str(R.string.home_toast_sub_loaded, spokenOrCode(option.language)))
         } else {
@@ -1749,7 +1749,6 @@ internal suspend fun HubViewModel.resolveAndLaunch(
     triedPlaceholderSourceIds.add(activeSourceId)
 
     val externalSubs = subFile?.takeIf { it.exists() }?.let { listOf(Uri.fromFile(it).toString()) }.orEmpty()
-    activePlayerSrtPath = subFile?.absolutePath
     onlineSubtitleCandidates = emptyList()
     _onlineSubtitles.value = emptyList()
     _isSearchingOnlineSubtitles.value = false
@@ -1797,6 +1796,7 @@ internal suspend fun HubViewModel.resolveAndLaunch(
         GPStartup.finish("aborted", "why" to "cancelled")
         return
     }
+    activePlayerSrtPath = subFile?.absolutePath
     GPStartup.mark("nav_player", "resumeMs" to resumeMs)
     navigateTo(HubRoute.Player(session))
 

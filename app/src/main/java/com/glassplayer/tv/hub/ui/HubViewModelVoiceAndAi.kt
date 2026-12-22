@@ -868,11 +868,15 @@ private fun <T : Any> HubViewModel.lookUpDuringPlayback(lookup: suspend () -> T?
 private fun HubViewModel.onScreenSession(): HubPlaybackSession? =
     (_currentRoute.value as? HubRoute.Player)?.session
 
-/** Stores a fetched subtitle path only while the playback it was fetched for is still on screen. */
-internal fun HubViewModel.keepPlayerSubtitle(path: String, playbackId: Long?) {
-    if (!playbackReplaced(playbackId, onScreenSession())) {
-        activePlayerSrtPath = path
-    }
+/**
+ * Stores a fetched subtitle path only while the playback it was fetched for is still on screen.
+ * Returns `true` when the path was stored, `false` when the playback was replaced and the
+ * subtitle arrived too late to keep.
+ */
+internal fun HubViewModel.keepPlayerSubtitle(path: String, playbackId: Long?): Boolean {
+    if (playbackReplaced(playbackId, onScreenSession())) return false
+    activePlayerSrtPath = path
+    return true
 }
 
 /** Runs [open], which leaves the player, only once [lookup] has found something. */
