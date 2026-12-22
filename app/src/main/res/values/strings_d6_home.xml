@@ -142,7 +142,7 @@
     <string name="home_scene_halfway">Halfway (%1$s)</string>
     <string name="home_scene_jump_to">Jump to %1$s</string>
     <string name="home_in_rd_cloud">%1$d in Real-Debrid</string>
-    <string name="home_none_in_rd_cloud">None in Real-Debrid (showing all)</string>
+    <string name="home_none_in_rd_cloud">Nothing found in Real-Debrid</string>
     <string name="home_filter_under_min">Under %1$dm</string>
     <string name="home_press_ok_smart_play">Press OK to play</string>
     <string name="home_follow_up_hint">Ask again to narrow it down · OK to play</string>

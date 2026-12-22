@@ -147,7 +147,7 @@
     <string name="home_scene_halfway">منتصف الفيلم (\u2066%1$s\u2069)</string>
     <string name="home_scene_jump_to">الانتقال إلى \u2066%1$s\u2069</string>
     <string name="home_in_rd_cloud">في \u2066Real-Debrid\u2069: %1$d</string>
-    <string name="home_none_in_rd_cloud">لا شيء في \u2066Real-Debrid\u2069 (نعرض الكل)</string>
+    <string name="home_none_in_rd_cloud">لم نجد شيئًا في \u2066Real-Debrid\u2069</string>
     <string name="home_filter_under_min">أقل من %1$d د</string>
     <string name="home_press_ok_smart_play">اضغط موافق للتشغيل</string>
     <string name="home_follow_up_hint">اسأل من جديد لتضييق النتائج ، موافق للتشغيل</string>

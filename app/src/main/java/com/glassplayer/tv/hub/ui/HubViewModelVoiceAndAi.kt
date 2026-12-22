@@ -116,9 +116,7 @@ internal fun HubViewModel.createVoiceHubDelegate(): VoiceHubDelegate = object : 
         val shownTitles: suspend () -> List<MediaItemMeta> = { resolvedList }
         val cloudKeyLookup: suspend (List<MediaItemMeta>) -> Set<String> = { items ->
             val torrents = if (keyStore.getCredentials().hasAnyDebridAuth) {
-                withContext(Dispatchers.IO) {
-                    runCatching { activeDebridProvider.getTorrents(limit = 200) }.getOrDefault(emptyList())
-                }
+                withContext(Dispatchers.IO) { activeDebridProvider.getTorrents(limit = 200) }
             } else {
                 emptyList()
             }

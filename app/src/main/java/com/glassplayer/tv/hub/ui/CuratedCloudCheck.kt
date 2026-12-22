@@ -11,7 +11,7 @@ import kotlinx.coroutines.launch
  *
  * With [onlyInCloud] false the titles come back at once and [cloudKeys] plus [onCloudKeys] run in [scope].
  * With [onlyInCloud] true the keys are awaited first, [onCloudKeys] runs, and only the titles whose key is in
- * them are returned (every title when the check found no keys). A key is `"${mediaType}:${tmdbId}"`; a failing
+ * them are returned (no titles when the check found no keys). A key is `"${mediaType}:${tmdbId}"`; a failing
  * check counts as no keys.
  */
 internal suspend fun curatedTitles(
@@ -28,7 +28,7 @@ internal suspend fun curatedTitles(
     }
     val keys = keysOrNone(resolved, cloudKeys)
     onCloudKeys(resolved, keys)
-    return if (keys.isEmpty()) resolved else resolved.filter { "${it.mediaType}:${it.tmdbId}" in keys }
+    return resolved.filter { "${it.mediaType}:${it.tmdbId}" in keys }
 }
 
 /**
@@ -45,6 +45,7 @@ internal fun curatedSubtitleText(
     noneInCloud: () -> String
 ): String {
     val cloudCount = items.count { "${it.mediaType}:${it.tmdbId}" in inCloud }
+    if (onlyInCloud && items.isEmpty()) return noneInCloud()
     return buildString {
         append(titleCount(items.size))
         if (cloudCount > 0) append("$separator${inCloudCount(cloudCount)}")
