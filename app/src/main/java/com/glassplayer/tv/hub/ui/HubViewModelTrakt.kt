@@ -35,6 +35,7 @@ internal fun HubViewModel.createWatchlistSync(): TvWatchlistSync = TvWatchlistSy
     dir = java.io.File(appContext.filesDir, "trakt_sync"),
     trakt = watchProgressStore.trakt,
     session = traktSession,
+    loginGeneration = { traktLogin.generation },
     clientId = { traktLogin.load().traktClientId?.trim().orEmpty() }
 )
 
@@ -85,7 +86,9 @@ internal fun HubViewModel.startTraktDeviceAuthImpl() {
                     val saved = withContext(Dispatchers.IO) {
                         traktSession.exclusive {
                             ensureActive()
-                            traktLogin.saveSignIn(generation, token.accessToken, token.refreshToken, token.expiresInSec)
+                            watchlistSync.newSignIn {
+                                traktLogin.saveSignIn(generation, token.accessToken, token.refreshToken, token.expiresInSec)
+                            }
                         }
                     }
                     if (!saved) return@launch

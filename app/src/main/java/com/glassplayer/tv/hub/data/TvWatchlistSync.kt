@@ -14,6 +14,7 @@ class TvWatchlistSync(
     private val dir: File,
     private val trakt: TraktClient,
     private val session: TraktCaller,
+    private val loginGeneration: () -> Long = { 0L },
     private val clientId: () -> String
 ) {
     private val main = ProfileStore.DEFAULT_PROFILE_ID
@@ -32,15 +33,30 @@ class TvWatchlistSync(
         }
     }
 
+    /** Runs [save], which stores a new login, after forgetting what the previous one left behind. */
+    fun <T> newSignIn(save: () -> T): T = synchronized(store) {
+        val folder = File(dir, "profile-$main")
+        for (file in listOf(File(folder, "taps.json"), File(folder, "watchlist.json"))) {
+            if (!file.delete() && file.exists()) throw IOException("Could not delete ${file.path}")
+        }
+        if (backup.exists()) {
+            val kept = generateSequence(System.currentTimeMillis()) { it + 1 } // a free name
+                .map { File(dir, "watchlist_before_sync.$it.json") }.first { !it.exists() }
+            if (!backup.renameTo(kept)) throw IOException("Could not rename ${backup.path}")
+        }
+        save()
+    }
+
     /** Number of titles added to or removed from the TV's list, or null when it could not finish. */
     suspend fun run(): Int? {
         if (!mainActive()) return null
+        val login = loginGeneration() // the TV's list is left alone once this moves
         return try {
             val pulled = HashMap<String, MediaItemMeta>()
             val library = library { list -> list.forEach { pulled[key(it.mediaType, it.tmdbId)] = it } }
-            if (!backup.exists() && !firstRun(library)) return null
+            if (!backup.exists() && !firstRun(library, login)) return null
             if (!library.sync()) return null
-            follow(library, pulled)
+            follow(library, pulled, login)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -49,11 +65,11 @@ class TvWatchlistSync(
     }
 
     /** Queues the titles saved only on the TV. The backup is written last and marks this step as done. */
-    private suspend fun firstRun(library: LibrarySync): Boolean {
+    private suspend fun firstRun(library: LibrarySync, login: Long): Boolean {
         val onTrakt = session.authedCall { trakt.pullWatchlist(clientId(), it, failOnError = true) }
             .mapTo(HashSet()) { key(it.mediaType, it.tmdbId) }
         synchronized(store) {
-            if (!mainActive()) return false
+            if (!mainActive() || loginGeneration() != login) return false
             // Asked again under the lock: another run may have finished the first sync during the pull.
             if (backup.exists()) return true
             val saved = store.getWatchlist()
@@ -64,9 +80,9 @@ class TvWatchlistSync(
     }
 
     /** Makes the TV's list match the synced one. Items that stay are left as they are. */
-    private fun follow(library: LibrarySync, pulled: Map<String, MediaItemMeta>): Int? {
+    private fun follow(library: LibrarySync, pulled: Map<String, MediaItemMeta>, login: Long): Int? {
         synchronized(store) {
-            if (!mainActive()) return null
+            if (!mainActive() || loginGeneration() != login) return null
             val wanted = library.watchlist()
             val kept = HashSet<String>()
             var changed = 0
