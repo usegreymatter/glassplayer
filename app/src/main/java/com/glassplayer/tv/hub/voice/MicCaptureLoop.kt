@@ -260,7 +260,6 @@ internal class MicCaptureLoop(
             paddingMs = TRIM_PADDING_MS,
             trimStart = false
         )
-// TRIM_PADDING_MS is declared in the companion object below.
         return CaptureResult.AudioWav(
             wavBytes = VoiceAudioCapture.encodeWav(trimmed),
             durationMs = durationMs(trimmed),

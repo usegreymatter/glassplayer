@@ -110,25 +110,29 @@ internal fun HubViewModel.createVoiceHubDelegate(): VoiceHubDelegate = object : 
         }
         val resolvedList = ordered.values.toList()
         lastCuratedInCloudKeys = emptySet()
-        return curatedTitles(
-            scope = scope,
-            onlyInCloud = onlyInCloud,
-            titles = { resolvedList },
-            cloudKeys = { items ->
-                val torrents = if (keyStore.getCredentials().hasAnyDebridAuth) {
-                    runCatching { activeDebridProvider.getTorrents(limit = 200) }.getOrDefault(emptyList())
-                } else {
-                    emptyList()
-                }
-                matchMediaItemsInCloud(items, torrents)
-            },
-            onCloudKeys = { items, keys ->
-                lastCuratedInCloudKeys = keys
-                val shown = _currentRoute.value as? HubRoute.PosterGrid
-                if (shown != null && shown.items == items) {
-                    updateCurrentPosterGrid { it.copy(inCloudKeys = keys) }
-                }
+        val lookupScope: CoroutineScope = scope
+        val shownTitles: suspend () -> List<MediaItemMeta> = { resolvedList }
+        val cloudKeyLookup: suspend (List<MediaItemMeta>) -> Set<String> = { items ->
+            val torrents = if (keyStore.getCredentials().hasAnyDebridAuth) {
+                runCatching { activeDebridProvider.getTorrents(limit = 200) }.getOrDefault(emptyList())
+            } else {
+                emptyList()
             }
+            matchMediaItemsInCloud(items, torrents)
+        }
+        val markCloudTiles: (List<MediaItemMeta>, Set<String>) -> Unit = { items, keys ->
+            lastCuratedInCloudKeys = keys
+            val shown = _currentRoute.value as? HubRoute.PosterGrid
+            if (shown != null && shown.items == items) {
+                updateCurrentPosterGrid { it.copy(inCloudKeys = keys) }
+            }
+        }
+        return curatedTitles(
+            lookupScope,
+            onlyInCloud,
+            shownTitles,
+            cloudKeyLookup,
+            markCloudTiles
         )
     }
 
