@@ -1,6 +1,7 @@
 package com.glassplayer.tv.hub.data
 
 import java.io.File
+import java.io.IOException
 import kotlinx.coroutines.runBlocking
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
@@ -9,6 +10,7 @@ import okhttp3.Response
 import okhttp3.ResponseBody.Companion.toResponseBody
 import okio.Buffer
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -16,29 +18,32 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
 
-/** The sync state belongs to one login: a new sign-in starts from a fresh first sync. */
+/** The sync state belongs to one login: a sync for the previous account can never touch the next one. */
 class TvWatchlistSyncAccountTest {
     @get:Rule val folder = TemporaryFolder()
 
-    private val onTrakt = sortedSetOf<String>() // the list of the account that is signed in
+    /** One list per login, chosen by the token of the request, as on the real service. */
+    private val lists = mutableMapOf<String, MutableSet<String>>()
     private val writes = mutableListOf<String>()
     private var generation = 0L
     private var online = true
-    private var during: () -> Unit = {}
+    private var during: (String) -> Unit = {}
 
     private val http = OkHttpClient.Builder().addInterceptor { chain ->
         val request = chain.request()
         val path = request.url.encodedPath
         val text = request.body?.let { b -> Buffer().also(b::writeTo).readUtf8() }.orEmpty()
-        during()
+        val login = request.header("Authorization")!!.removePrefix("Bearer ")
+        during(path)
+        val list = lists.getOrPut(login) { sortedSetOf() }
         var body = "{}"
         if (online && request.method == "POST") {
             val key = (if ("\"movies\"" in text) "movie:" else "tv:") + Regex("\"tmdb\":(\\d+)").find(text)!!.groupValues[1]
-            if (path.endsWith("/remove")) onTrakt -= key else onTrakt += key
-            writes += (if (path.endsWith("/remove")) "remove " else "add ") + key
+            if (path.endsWith("/remove")) list -= key else list += key
+            writes += login + (if (path.endsWith("/remove")) " remove " else " add ") + key
         } else if (online) {
             val (type, field) = if (path.endsWith("/movies")) "movie" to "movie" else "tv" to "show"
-            body = onTrakt.filter { it.startsWith("$type:") }.joinToString(",", "[", "]") {
+            body = list.filter { it.startsWith("$type:") }.joinToString(",", "[", "]") {
                 val id = it.substringAfter(':')
                 """{"$field":{"title":"Title $id","ids":{"tmdb":$id}}}"""
             }
@@ -49,7 +54,7 @@ class TvWatchlistSyncAccountTest {
 
     private val trakt = TraktClient(http, "http://trakt.test", "http://trakt.test")
     private val caller = object : TraktCaller {
-        override suspend fun <T> authedCall(block: suspend (String) -> T): T = block("at")
+        override suspend fun <T> authedCall(block: suspend (String) -> T): T = block("login$generation")
     }
     private val store by lazy { WatchProgressStore(File(folder.root, "p.json"), http, trakt) }
     private val dir by lazy { File(folder.root, "sync") }
@@ -57,34 +62,107 @@ class TvWatchlistSyncAccountTest {
 
     private fun sync() = TvWatchlistSync(store, dir, trakt, caller, { generation }) { "client" }
     private fun run() = runBlocking { sync().run() }
-    private fun item(id: Int) = WatchlistItem(tmdbId = id, mediaType = "movie", title = "TV $id")
+    private fun item(id: Int, type: String = "movie") = WatchlistItem(tmdbId = id, mediaType = type, title = "TV $id")
     private fun onTv() = store.getWatchlist().map { "${it.mediaType}:${it.tmdbId}" }.toSet()
     private fun ids(file: File) = WatchProgressStore.decodeWatchlistJson(file.readText()).map { it.tmdbId }.toSet()
 
-    /** A sign-in to the account whose list is [list]. */
+    /** A sign-in to an account whose list is [list]. */
     private fun signIn(vararg list: String) {
-        sync().newSignIn { generation++ }
-        onTrakt.clear()
-        onTrakt += list
+        lists["login${generation + 1}"] = list.toSortedSet()
+        assertTrue(sync().newSignIn { generation++; true })
+    }
+
+    /** Account A knows titles 1 to 3; the removals of [ids] are still waiting. */
+    private fun accountAWithUnsentRemovals(vararg ids: Int) {
+        (1..3).forEach { store.addToWatchlist(item(it)) }
+        assertNotNull(run())
+        online = false
+        ids.forEach { sync().toggle(item(it), main) }
+        assertNull(run())
+        online = true
+        writes.clear()
     }
 
     @Test fun anotherAccountStartsWithAFreshFirstSync() {
-        store.addToWatchlist(item(1))
-        store.addToWatchlist(item(2))
-        assertNotNull(run()) // account A
-        online = false
-        sync().toggle(item(1), main) // a removal that stays unsent
-        assertNull(run())
-        writes.clear()
-        signIn("movie:1") // account B: has the removed title, lacks movie:2
-        online = true
+        accountAWithUnsentRemovals(1)
+        signIn("movie:1")
         assertNotNull(run())
-        assertEquals(setOf("movie:1", "movie:2"), onTrakt.toSet())
-        assertEquals("nothing is removed from B", listOf("add movie:2"), writes)
-        assertEquals(setOf("movie:1", "movie:2"), onTv())
-        val old = dir.listFiles()!!.single { it.name.matches(Regex("watchlist_before_sync\\.\\d+\\.json")) }
-        assertEquals(setOf(1, 2), ids(old))
-        assertEquals(setOf(2), ids(File(dir, "watchlist_before_sync.json")))
+        assertEquals("nothing is removed from B", setOf("login1 add movie:2", "login1 add movie:3"), writes.toSet())
+        assertEquals(setOf("movie:1", "movie:2", "movie:3"), lists["login1"])
+        assertEquals(setOf("movie:1", "movie:2", "movie:3"), onTv())
+        assertEquals("A's backup is kept", setOf(1, 2, 3), ids(File(dir, "watchlist_before_sync.json")))
+        assertEquals(setOf(2, 3), ids(File(dir, "link-1/watchlist_before_sync.json")))
+    }
+
+    /** What is left when an old sync finishes writing its file just after the new sign-in. */
+    @Test fun aLateFileOfTheOldAccountIsNeverSentToTheNewOne() {
+        accountAWithUnsentRemovals(1, 2)
+        val late = dir.walk().single { it.name == "taps.json" }
+        val text = late.readText()
+        assertTrue(text, "movie:2" in text)
+        signIn("movie:1", "movie:2")
+        late.parentFile!!.mkdirs()
+        late.writeText(text)
+        assertNotNull(run())
+        assertEquals(setOf("movie:1", "movie:2", "movie:3"), lists["login1"])
+        assertFalse(writes.toString(), writes.any { "login1 remove" in it })
+    }
+
+    @Test fun aRunningSyncStopsAtASignIn() {
+        accountAWithUnsentRemovals(1, 2)
+        during = {
+            during = {}
+            signIn("movie:1", "movie:2")
+        }
+        assertNull(run())
+        assertEquals("only the request already under way, to A", listOf("login0 remove movie:1"), writes)
+        assertNotNull(run())
+        assertFalse(writes.toString(), writes.any { "login1 remove" in it })
+    }
+
+    @Test fun aRunningSyncNeverDropsATapMadeForTheNewAccount() {
+        accountAWithUnsentRemovals(1)
+        during = {
+            during = {}
+            signIn("movie:1", "movie:2", "movie:3")
+            assertEquals(true, sync().toggle(item(1), main))
+            assertEquals(false, sync().toggle(item(1), main)) // the same word as A's waiting tap
+        }
+        assertNull(run())
+        assertNotNull(run())
+        assertEquals(setOf("movie:2", "movie:3"), lists["login1"])
+        assertEquals(setOf("movie:2", "movie:3"), onTv())
+    }
+
+    @Test fun aRefusedOrFailedSignInChangesNothing() {
+        accountAWithUnsentRemovals(1)
+        val before = dir.walk().map { it.path }.toSet()
+        assertFalse(sync().newSignIn { false })
+        try {
+            sync().newSignIn { throw IOException("disk full") }
+        } catch (e: IOException) {
+            assertEquals("disk full", e.message)
+        }
+        assertEquals(before, dir.walk().map { it.path }.toSet())
+        assertNotNull(run())
+        assertEquals("the waiting tap still goes out", listOf("login0 remove movie:1"), writes)
+    }
+
+    @Test fun everySignInGetsItsOwnFolder() {
+        accountAWithUnsentRemovals(1)
+        repeat(11) { signIn("movie:1") } // past 9, so names are compared as numbers
+        assertNotNull(run())
+        assertTrue(File(dir, "link-11/watchlist_before_sync.json").isFile)
+        assertTrue("movie:1" in lists.getValue("login11"))
+    }
+
+    @Test fun aTitleTraktCannotHoldStaysOnTheTv() {
+        store.addToWatchlist(item(5, "collection"))
+        store.addToWatchlist(item(6))
+        assertNotNull(run())
+        assertNotNull(run())
+        assertEquals(setOf("collection:5", "movie:6"), onTv())
+        assertEquals(listOf("login0 add movie:6"), writes)
     }
 
     @Test fun aSignInDuringARunLeavesTheTvListAlone() {
