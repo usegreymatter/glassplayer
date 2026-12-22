@@ -5,7 +5,6 @@ import android.media.AudioFormat
 import android.media.AudioRecord
 import android.media.MediaRecorder
 import android.os.SystemClock
-import java.io.ByteArrayOutputStream
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.util.concurrent.atomic.AtomicBoolean
@@ -20,11 +19,15 @@ import kotlinx.coroutines.withContext
 /**
  * Captures 16 kHz 16-bit mono PCM directly from the TV remote or system microphone via
  * [AudioRecord] using [MediaRecorder.AudioSource.VOICE_RECOGNITION], applies a 600ms RMS silence
- * VAD + 12-second hard cap, and encodes clean RIFF/WAVE bytes in memory.
+ * VAD + 14-second hard cap, and encodes clean RIFF/WAVE bytes in memory.
  *
- * Includes a 400ms zero-frame watchdog: on Android 14 Google TV Streamer BLE remotes, `AudioRecord`
- * can occasionally open without error yet deliver all-zero frames; when detected, capture stops
- * immediately and returns [CaptureResult.FallbackToSpeechRecognizer].
+ * On a TV ([isTv]) capture first waits (at most 3 s) for the input to route away from the built-in
+ * mic, discarding that audio; speech timers and the cap start when the mic is live. With no switch
+ * it listens on the built-in mic and requires speech well above the level heard while waiting.
+ *
+ * A 1.8 s zero-frame watchdog, timed from live, covers BLE remotes whose `AudioRecord` opens without
+ * error yet delivers all-zero frames: capture returns [CaptureResult.FallbackToSpeechRecognizer].
+ * The loop itself is [MicCaptureLoop]; this class is its Android adapter.
  */
 class VoiceAudioCapture(
     private val rmsSpeechThreshold: Double = DEFAULT_RMS_THRESHOLD,
@@ -36,17 +39,28 @@ class VoiceAudioCapture(
         data class AudioWav(
             val wavBytes: ByteArray,
             val durationMs: Long,
-            val peakRms: Double
+            val peakRms: Double,
+            val stats: CaptureStats? = null
         ) : CaptureResult
 
         data class FallbackToSpeechRecognizer(val reason: String) : CaptureResult
-        data class Failed(val message: String) : CaptureResult
+        data class Failed(val message: String, val stats: CaptureStats? = null) : CaptureResult
 
         /** The user stopped this capture before any audio was recorded: not a capture failure, no fallback. */
         object StoppedBeforeAudio : CaptureResult
     }
 
     private val stopRequested = AtomicBoolean(false)
+
+    /** Set on leanback devices, where the recorder starts on the built-in mic before the remote's. */
+    var isTv: Boolean = false
+
+    /** Stats of the last capture that reached the read loop, whatever its result. */
+    var lastStats: CaptureStats? = null
+        private set
+
+    /** Called once per capture, when the microphone being recorded is the one the user speaks into. */
+    var onMicLive: (() -> Unit)? = null
 
     fun stop() {
         stopRequested.set(true)
@@ -61,7 +75,9 @@ class VoiceAudioCapture(
         }
 
     @SuppressLint("MissingPermission")
-    private suspend fun captureLocked(onAmplitude: ((Double) -> Unit)?): CaptureResult = withContext(Dispatchers.IO) {
+    private suspend fun captureLocked(
+        onAmplitude: ((Double) -> Unit)?
+    ): CaptureResult = withContext(Dispatchers.IO) {
 
         val minBuf = AudioRecord.getMinBufferSize(
             SAMPLE_RATE_HZ,
@@ -75,131 +91,57 @@ class VoiceAudioCapture(
         }
 
         // Read in ~40ms chunks (640 samples = 1280 bytes at 16 kHz mono 16-bit) for responsive VAD.
-        val chunkSamples = SAMPLE_RATE_HZ / 25
-        val bufferBytes = maxOf(minBuf * 2, chunkSamples * BYTES_PER_SAMPLE * 4)
-
-        var recorder = createRecorder(bufferBytes)
+        val bufferBytes = maxOf(minBuf * 2, (SAMPLE_RATE_HZ / 25) * BYTES_PER_SAMPLE * 4)
+        val first = createRecorder(bufferBytes)
             ?: return@withContext CaptureResult.FallbackToSpeechRecognizer("AudioRecord failed to initialize")
-
-        val pcmOut = ByteArrayOutputStream(SAMPLE_RATE_HZ * BYTES_PER_SAMPLE * 4)
-        val readBuf = ShortArray(chunkSamples)
-        val startMs = SystemClock.elapsedRealtime()
-        var nonZeroFrameSeen = false
-        var speechStarted = false
-        var lastSpeechMs = startMs
-        var peakRms = 0.0
-        var routeRetries = 0
+        val source = RecorderSource(first, bufferBytes)
 
         try {
-            recorder.startRecording()
-            if (recorder.recordingState != AudioRecord.RECORDSTATE_RECORDING) {
+            if (!source.start()) {
                 return@withContext CaptureResult.FallbackToSpeechRecognizer("AudioRecord failed to enter recording state")
             }
-
-            while (currentCoroutineContext().isActive && !stopRequested.get()) {
-                val elapsedMs = SystemClock.elapsedRealtime() - startMs
-                if (elapsedMs >= maxCaptureMs) break
-
-                val readCount = recorder.read(readBuf, 0, readBuf.size, AudioRecord.READ_NON_BLOCKING)
-                val nowMs = SystemClock.elapsedRealtime()
-                val sinceStartMs = nowMs - startMs
-
-                if (readCount < 0) {
-                    // On Google TV Streamer, waking the Bluetooth voice remote triggers
-                    // restoreRecord_l / ERROR_DEAD_OBJECT once as audio re-routes from AMIC -> BLE.
-                    // Recreate AudioRecord transparently so we stay on OpenAI Audio transcription!
-                    if (routeRetries < MAX_ROUTE_RETRIES && sinceStartMs < zeroFrameWatchdogMs) {
-                        routeRetries++
-                        runCatching { recorder.stop() }
-                        runCatching { recorder.release() }
-                        Thread.sleep(120)
-                        val next = createRecorder(bufferBytes)
-                        if (next != null) {
-                            recorder = next
-                            recorder.startRecording()
-                            if (recorder.recordingState == AudioRecord.RECORDSTATE_RECORDING) {
-                                continue
-                            }
-                        }
-                    }
-                    return@withContext CaptureResult.FallbackToSpeechRecognizer(
-                        "AudioRecord read error ($readCount)"
-                    )
-                }
-
-                if (readCount == 0) {
-                    if (!nonZeroFrameSeen && sinceStartMs >= zeroFrameWatchdogMs) {
-                        return@withContext CaptureResult.FallbackToSpeechRecognizer(
-                            "No audio frames delivered within ${zeroFrameWatchdogMs}ms"
-                        )
-                    }
-                    Thread.sleep(15)
-                    continue
-                }
-
-                if (!nonZeroFrameSeen) {
-                    if (!isAllZero(readBuf, readCount)) {
-                        nonZeroFrameSeen = true
-                    } else if (sinceStartMs >= zeroFrameWatchdogMs) {
-                        return@withContext CaptureResult.FallbackToSpeechRecognizer(
-                            "Only silent/zero frames delivered within ${zeroFrameWatchdogMs}ms (BLE remote watchdog)"
-                        )
-                    }
-                }
-
-                pcmOut.write(shortsToLittleEndianBytes(readBuf, readCount))
-
-                val rms = computeRms(readBuf, readCount)
-                if (rms > peakRms) peakRms = rms
-                onAmplitude?.invoke(rms)
-
-                if (rms >= rmsSpeechThreshold) {
-                    speechStarted = true
-                    lastSpeechMs = nowMs
-                } else if (speechStarted && (nowMs - lastSpeechMs) >= silenceVadMs) {
-                    break
-                }
-            }
-        } catch (e: InterruptedException) {
-            Thread.currentThread().interrupt()
-        } catch (e: Exception) {
-            return@withContext CaptureResult.FallbackToSpeechRecognizer(
-                "Capture error: ${e.message ?: e.javaClass.simpleName}"
+            val job = currentCoroutineContext()
+            val loop = MicCaptureLoop(
+                source, SystemCaptureClock, isTv,
+                rmsSpeechThreshold, silenceVadMs, maxCaptureMs, zeroFrameWatchdogMs
             )
+            loop.run({ job.isActive }, stopRequested::get, onAmplitude, onMicLive).also { lastStats = loop.stats }
+        } catch (e: Exception) {
+            CaptureResult.FallbackToSpeechRecognizer("Capture error: ${e.message ?: e.javaClass.simpleName}")
         } finally {
+            source.release()
+        }
+    }
+
+    private inner class RecorderSource(
+        private var recorder: AudioRecord,
+        private val bufferBytes: Int
+    ) : MicSource {
+        fun start(): Boolean {
+            recorder.startRecording()
+            return recorder.recordingState == AudioRecord.RECORDSTATE_RECORDING
+        }
+
+        override fun read(buf: ShortArray): Int = recorder.read(buf, 0, buf.size, AudioRecord.READ_NON_BLOCKING)
+
+        override fun routedDeviceType(): Int? = recorder.routedDevice?.type
+
+        override fun release() {
             runCatching {
-                if (recorder.recordingState == AudioRecord.RECORDSTATE_RECORDING) {
-                    recorder.stop()
-                }
+                if (recorder.recordingState == AudioRecord.RECORDSTATE_RECORDING) recorder.stop()
             }
             runCatching { recorder.release() }
         }
 
-        val pcmBytes = pcmOut.toByteArray()
-        val durationMs = ((pcmBytes.size.toLong() / BYTES_PER_SAMPLE) * 1000L) / SAMPLE_RATE_HZ
-        if (pcmBytes.isEmpty() && stopRequested.get()) {
-            return@withContext CaptureResult.StoppedBeforeAudio
+        override fun recreate(): Boolean {
+            recorder = createRecorder(bufferBytes) ?: return false
+            return start()
         }
-        if (pcmBytes.isEmpty() || !nonZeroFrameSeen) {
-            return@withContext CaptureResult.FallbackToSpeechRecognizer("Captured audio contained no speech frames")
-        }
-        if (durationMs < MIN_CAPTURE_MS || !speechStarted) {
-            return@withContext CaptureResult.Failed("Didn't catch any speech. Speak clearly and try again.")
-        }
+    }
 
-        val trimmedPcm = trimSilence(
-            pcmBytes = pcmBytes,
-            sampleRate = SAMPLE_RATE_HZ,
-            rmsThreshold = rmsSpeechThreshold,
-            paddingMs = SILENCE_TRIM_PADDING_MS
-        )
-        val trimmedDurationMs = ((trimmedPcm.size.toLong() / BYTES_PER_SAMPLE) * 1000L) / SAMPLE_RATE_HZ
-
-        CaptureResult.AudioWav(
-            wavBytes = encodeWav(trimmedPcm, SAMPLE_RATE_HZ, CHANNEL_COUNT, BITS_PER_SAMPLE),
-            durationMs = trimmedDurationMs,
-            peakRms = peakRms
-        )
+    private object SystemCaptureClock : CaptureClock {
+        override fun nowMs(): Long = SystemClock.elapsedRealtime()
+        override fun sleep(ms: Long) = Thread.sleep(ms)
     }
 
     @SuppressLint("MissingPermission")

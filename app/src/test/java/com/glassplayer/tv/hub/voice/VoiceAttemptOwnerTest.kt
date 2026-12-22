@@ -107,7 +107,7 @@ class VoiceAttemptOwnerTest {
             when (how) {
                 Interrupt.CANCEL -> {
                     owner.end("cancelled")
-                    cancelVoiceWork(listOf(session.searchJob), VoiceSessionState.Listening) {}
+                    cancelVoiceWork(listOf(session.searchJob), VoiceSessionState.Listening()) {}
                 }
                 Interrupt.NEW_ATTEMPT -> {
                     session.searchJob = supersede(session.searchJob)
@@ -244,6 +244,25 @@ class VoiceAttemptOwnerTest {
         rig.listen("headless")
         rig.owner.endForBackground("cancelled")
         assertEquals(0, rig.alive)
+    }
+
+    @Test
+    fun micOffReleasesTheMicAndLeavesTheOutcomeForLater() {
+        val rig = Rig()
+        val first = rig.listen("openai")
+        rig.owner.micOff(first.attempt)
+        assertEquals(0, rig.alive)
+        assertEquals(emptyList<Pair<Long, String?>>(), rig.log)
+
+        rig.owner.heard(first.attempt, "blank_transcript")
+        assertTrue(rig.owner.finish(first.attempt))
+        assertEquals(listOf<Pair<Long, String?>>(first.attempt.id to "blank_transcript"), rig.log)
+
+        rig.log.clear()
+        val second = rig.listen("failing")
+        rig.owner.micOff(second.attempt)
+        assertTrue(rig.owner.finish(second.attempt, "stt_failed"))
+        assertEquals(listOf<Pair<Long, String?>>(second.attempt.id to "stt_failed"), rig.log)
     }
 
     @Test

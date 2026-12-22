@@ -569,22 +569,26 @@ fun HubViewModel.startVoiceCapture(
     showListeningCue()
     val attempt = beginVoiceAttempt(VoicePath.OPENAI_CAPTURE)
     // Fresh instance per attempt: a superseded attempt still unwinding keeps its own stop flag.
-    val capture = VoiceAudioCapture()
+    val capture = VoiceAudioCapture().apply {
+        isTv = appContext.packageManager.hasSystemFeature(android.content.pm.PackageManager.FEATURE_LEANBACK)
+    }
     voiceAudioCapture = capture
     voiceAttempts.open(attempt) { CaptureMic(capture) }
 
     scope.launch(attempt.job) {
+        capture.onMicLive = { if (attempt.job.isActive) voiceController.onMicLive() }
         val captureResult = capture.capture { rms ->
             val normalized = ((rms / 4500.0).toFloat()).coerceIn(0.08f, 1f)
             if (attempt.job.isActive) _voiceAmplitude.value = normalized
         }
+        attempt.stats = capture.lastStats
         if (!voiceAttempts.owns(attempt)) return@launch
         _voiceAmplitude.value = 0f
 
         when (captureResult) {
             is VoiceAudioCapture.CaptureResult.AudioWav -> {
                 attempt.speech = true
-                voiceAttempts.heard(attempt)
+                voiceAttempts.micOff(attempt)
                 FlightRecorder.system(
                     "voice_stt_openai",
                     "wavBytes=${captureResult.wavBytes.size} durMs=${captureResult.durationMs} peakRms=${captureResult.peakRms.toInt()}"
@@ -600,6 +604,7 @@ fun HubViewModel.startVoiceCapture(
                         FlightRecorder.error(FlightRecorder.Category.NETWORK, "voice_stt_openai_failed", "fallback=system", outcome.cause)
                         showToast(str(R.string.home_toast_openai_voice_fallback))
                         openAiSttFailed = true
+                        voiceAttempts.heard(attempt, "stt_failed_fallback")
                         launchHeadlessSpeechFallback()
                         return@launch
                     }
@@ -607,10 +612,11 @@ fun HubViewModel.startVoiceCapture(
                         FlightRecorder.error(FlightRecorder.Category.NETWORK, "voice_stt_openai_failed", "", outcome.cause)
                         showToast(errorText(outcome.cause, R.string.home_toast_transcribe_failed))
                         voiceController.reset()
-                        voiceAttempts.finish(attempt)
+                        voiceAttempts.finish(attempt, "stt_failed")
                         return@launch
                     }
                 }
+                voiceAttempts.heard(attempt, if (transcript.isBlank()) "blank_transcript" else null)
                 dispatchVoiceTranscript(transcript, resolvedMovie, openAiUsable = true)
                 voiceAttempts.finish(attempt)
             }

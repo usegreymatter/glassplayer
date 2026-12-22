@@ -1,0 +1,217 @@
+package com.glassplayer.tv.hub.voice
+
+import android.media.AudioDeviceInfo
+import com.glassplayer.tv.hub.voice.VoiceAudioCapture.CaptureResult
+import java.io.ByteArrayOutputStream
+import kotlin.math.max
+
+/** What the capture loop needs from an open, recording microphone. */
+internal interface MicSource {
+    /** Non-blocking: samples read, 0 when nothing is buffered, negative on error. */
+    fun read(buf: ShortArray): Int
+
+    /** [AudioDeviceInfo] type of the routed input, or null while unknown. */
+    fun routedDeviceType(): Int?
+
+    fun release()
+
+    /** Opens and starts a replacement recorder; false if that failed. */
+    fun recreate(): Boolean
+}
+
+internal interface CaptureClock {
+    fun nowMs(): Long
+    fun sleep(ms: Long)
+}
+
+/** Diagnostics for one capture. */
+data class CaptureStats(val routedDeviceType: Int?, val connectWaitMs: Long, val peakRms: Double)
+
+/**
+ * The capture read loop: mic-ready gate, speech VAD, watchdogs and WAV encoding.
+ *
+ * On a TV the capture is "connecting" until the routed device is known and is not the built-in mic;
+ * audio read while connecting is discarded. After [connectTimeoutMs] without a switch it goes live
+ * on the built-in mic, where speech must exceed 1.5 x the peak heard while connecting.
+ */
+internal class MicCaptureLoop(
+    private val source: MicSource,
+    private val clock: CaptureClock,
+    private val isTv: Boolean,
+    private val rmsSpeechThreshold: Double,
+    private val silenceVadMs: Long,
+    private val maxCaptureMs: Long,
+    private val zeroFrameWatchdogMs: Long,
+    private val connectTimeoutMs: Long = CONNECT_TIMEOUT_MS
+) {
+    private val buf = ShortArray(VoiceAudioCapture.SAMPLE_RATE_HZ / 25)
+    private val pcm = ByteArrayOutputStream()
+    private var liveMs: Long? = null
+    private var fallbackLive = false
+    private var threshold = rmsSpeechThreshold
+    private var connectPeak = 0.0
+    private var connectWaitMs = 0L
+    private var peakRms = 0.0
+    private var routeType: Int? = null
+    private var routeRetries = 0
+    private var nonZeroFrameSeen = false
+    private var speechStarted = false
+    private var lastSpeechMs = 0L
+    private var offRemote = false
+
+    fun run(
+        isActive: () -> Boolean,
+        stopRequested: () -> Boolean,
+        onAmplitude: ((Double) -> Unit)?,
+        onMicLive: (() -> Unit)?
+    ): CaptureResult {
+        val startMs = clock.nowMs()
+        try {
+            while (isActive() && !stopRequested()) {
+                routeType = source.routedDeviceType()
+                val now = clock.nowMs()
+                val remote = routeType.isRemote()
+                val since = liveMs
+
+                if (since == null) {
+                    connectWaitMs = now - startMs
+                    val switched = isTv && remote
+                    val timedOut = isTv && !remote && connectWaitMs >= connectTimeoutMs
+                    if (!isTv || switched || timedOut) {
+                        if (switched) drain()
+                        if (timedOut) {
+                            fallbackLive = true
+                            threshold = max(rmsSpeechThreshold, Math.nextUp(connectPeak * FALLBACK_PEAK_FACTOR))
+                        }
+                        liveMs = clock.nowMs()
+                        onMicLive?.invoke()
+                        continue
+                    }
+                } else {
+                    if (fallbackLive && remote && !speechStarted) {
+                        // The remote arrived late: forget the built-in mic and start over.
+                        drain()
+                        pcm.reset()
+                        peakRms = 0.0
+                        nonZeroFrameSeen = false
+                        fallbackLive = false
+                        threshold = rmsSpeechThreshold
+                        liveMs = clock.nowMs()
+                        continue
+                    }
+                    if (now - since >= maxCaptureMs) break
+                    if (fallbackLive && !speechStarted && now - since >= FALLBACK_NO_SPEECH_MS) break
+                    if (offRemote && remote) {
+                        // Back on the remote: what is still buffered was heard on the other input.
+                        drain()
+                        offRemote = false
+                        continue
+                    }
+                }
+
+                val count = source.read(buf)
+                val readMs = clock.nowMs()
+                val live = liveMs
+
+                if (count < 0) {
+                    val canRetry = routeRetries < VoiceAudioCapture.MAX_ROUTE_RETRIES &&
+                        (live == null || readMs - live < zeroFrameWatchdogMs)
+                    if (canRetry) {
+                        routeRetries++
+                        source.release()
+                        clock.sleep(120)
+                        if (source.recreate()) continue
+                    }
+                    return CaptureResult.FallbackToSpeechRecognizer("AudioRecord read error ($count)")
+                }
+
+                if (live == null) {
+                    if (count == 0) clock.sleep(15)
+                    else connectPeak = max(connectPeak, VoiceAudioCapture.computeRms(buf, count))
+                    continue
+                }
+
+                val watchdogExpired = !nonZeroFrameSeen && readMs - live >= zeroFrameWatchdogMs
+                if (count == 0) {
+                    if (watchdogExpired) {
+                        return CaptureResult.FallbackToSpeechRecognizer(
+                            "No audio frames delivered within ${zeroFrameWatchdogMs}ms"
+                        )
+                    }
+                    clock.sleep(15)
+                    continue
+                }
+                if (!VoiceAudioCapture.isAllZero(buf, count)) {
+                    nonZeroFrameSeen = true
+                } else if (watchdogExpired) {
+                    return CaptureResult.FallbackToSpeechRecognizer(
+                        "Only silent/zero frames delivered within ${zeroFrameWatchdogMs}ms (BLE remote watchdog)"
+                    )
+                }
+
+                // On a TV a recreated recorder may be back on the built-in input: drop what is not the remote's.
+                if (isTv && !fallbackLive && !(remote && source.routedDeviceType().isRemote())) {
+                    offRemote = true
+                    if (speechStarted && readMs - lastSpeechMs >= silenceVadMs) break
+                    continue
+                }
+
+                pcm.write(VoiceAudioCapture.shortsToLittleEndianBytes(buf, count))
+                val rms = VoiceAudioCapture.computeRms(buf, count)
+                peakRms = max(peakRms, rms)
+                onAmplitude?.invoke(rms)
+
+                if (rms >= threshold) {
+                    speechStarted = true
+                    lastSpeechMs = readMs
+                } else if (speechStarted && readMs - lastSpeechMs >= silenceVadMs) {
+                    break
+                }
+            }
+        } catch (e: InterruptedException) {
+            Thread.currentThread().interrupt()
+        } catch (e: Exception) {
+            return CaptureResult.FallbackToSpeechRecognizer("Capture error: ${e.message ?: e.javaClass.simpleName}")
+        }
+        return result(stopRequested())
+    }
+
+    private fun Int?.isRemote() = this != null && this != AudioDeviceInfo.TYPE_BUILTIN_MIC
+
+    val stats: CaptureStats get() = CaptureStats(routeType, connectWaitMs, peakRms)
+
+    /** Discards everything already buffered: it may predate the route switch. */
+    private fun drain() {
+        var reads = 0
+        while (reads++ < MAX_DRAIN_READS && source.read(buf) == buf.size) Unit
+    }
+
+    private fun result(stopped: Boolean): CaptureResult {
+        val bytes = pcm.toByteArray()
+        val noSpeech = CaptureResult.Failed("Didn't catch any speech. Speak clearly and try again.", stats)
+        if (stopped && bytes.isEmpty()) return CaptureResult.StoppedBeforeAudio
+        if (fallbackLive && !speechStarted) return noSpeech
+        if (bytes.isEmpty() || !nonZeroFrameSeen) {
+            return CaptureResult.FallbackToSpeechRecognizer("Captured audio contained no speech frames")
+        }
+        if (durationMs(bytes) < VoiceAudioCapture.MIN_CAPTURE_MS || !speechStarted) return noSpeech
+
+        val trimmed = VoiceAudioCapture.trimSilence(pcmBytes = bytes, rmsThreshold = threshold)
+        return CaptureResult.AudioWav(
+            wavBytes = VoiceAudioCapture.encodeWav(trimmed),
+            durationMs = durationMs(trimmed),
+            peakRms = peakRms,
+            stats = stats
+        )
+    }
+
+    private fun durationMs(bytes: ByteArray): Long =
+        (bytes.size.toLong() / VoiceAudioCapture.BYTES_PER_SAMPLE) * 1000L / VoiceAudioCapture.SAMPLE_RATE_HZ
+
+    companion object {
+        const val CONNECT_TIMEOUT_MS = 3_000L
+        const val FALLBACK_NO_SPEECH_MS = 5_000L
+        const val FALLBACK_PEAK_FACTOR = 1.5
+        private const val MAX_DRAIN_READS = 64
+    }
+}

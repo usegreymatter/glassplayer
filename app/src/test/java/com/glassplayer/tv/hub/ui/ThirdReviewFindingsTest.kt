@@ -190,7 +190,7 @@ class ThirdReviewFindingsTest {
         jobs.forEach { it.join() }
         assertEquals(0, opened)
         assertEquals(1, abandoned)
-        cancelVoiceWork(listOf(null), VoiceSessionState.Listening) { abandoned++ }
+        cancelVoiceWork(listOf(null), VoiceSessionState.Listening()) { abandoned++ }
         cancelVoiceWork(listOf(null), VoiceSessionState.ResolvedRecap("Show", listOf("a"))) { abandoned++ }
         assertEquals(2, abandoned)
     }

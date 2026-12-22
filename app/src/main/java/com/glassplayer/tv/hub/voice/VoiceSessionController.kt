@@ -116,10 +116,11 @@ class VoiceSessionController(
     fun startListening() {
         synchronized(stateLock) {
             expireIfStale(clockMs())
-            _state.value = VoiceSessionState.Listening
+            _state.value = VoiceSessionState.Listening()
         }
     }
 
+    fun onMicLive() = synchronized(stateLock) { if (_state.value is VoiceSessionState.Listening) _state.value = VoiceSessionState.Listening(micLive = true) }
     fun fail(message: String) = synchronized(stateLock) { _state.value = VoiceSessionState.Error(message) }
 
     fun reset() {
@@ -132,9 +133,7 @@ class VoiceSessionController(
         }
     }
 
-    /**
-     * Directly surfaces pre-resolved scene candidates without re-running intent parsing.
-     */
+    /** Directly surfaces pre-resolved scene candidates without re-running intent parsing. */
     fun presentSceneCandidates(sceneQuery: String, candidates: List<SceneCandidate>) {
         generation.incrementAndGet()
         synchronized(stateLock) {

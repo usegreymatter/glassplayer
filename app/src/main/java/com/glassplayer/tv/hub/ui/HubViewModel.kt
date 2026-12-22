@@ -237,7 +237,9 @@ class HubViewModel(context: Context) {
         cacheDir = File(appContext.cacheDir, "scene_transcripts"), labels = sceneTimeLabels(appContext)
     )
     /** Replaced per OPENAI_CAPTURE attempt so a stale attempt keeps its own stop flag; stop() hits the current one. */
-    internal var voiceAudioCapture = VoiceAudioCapture()
+    internal var voiceAudioCapture = VoiceAudioCapture().apply {
+        isTv = appContext.packageManager.hasSystemFeature(android.content.pm.PackageManager.FEATURE_LEANBACK)
+    }
     internal val voiceAttempts = newVoiceAttemptOwner() // the only holder of the mic: HubViewModelVoiceListen.kt
 
     internal var lanConfigServer: LanConfigServer? = null

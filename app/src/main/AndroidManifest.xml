@@ -30,6 +30,10 @@
             <action android:name="android.intent.action.VIEW" />
             <data android:scheme="vnd.youtube" />
         </intent>
+        <!-- Speech recognizer used as the voice fallback; hidden on Android 11+ unless declared. -->
+        <intent>
+            <action android:name="android.speech.RecognitionService" />
+        </intent>
     </queries>
 
     <application

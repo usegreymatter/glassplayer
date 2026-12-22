@@ -33,7 +33,10 @@ internal class VoiceAttempt(
     var screenShown = false
     internal var reported = false
 
-    fun openForMs(nowMs: Long): Long = nowMs - (micOpenedMs ?: startMs)
+    var micClosedMs: Long? = null
+    var stats: CaptureStats? = null
+
+    fun openForMs(nowMs: Long): Long = (micClosedMs ?: nowMs) - (micOpenedMs ?: startMs)
 }
 
 /**
@@ -80,10 +83,17 @@ internal class VoiceAttemptOwner(
     }
 
     /** Listening is over but the answer is still being worked on: mic off, outcome logged, job kept. */
-    fun heard(attempt: VoiceAttempt) {
+    fun heard(attempt: VoiceAttempt, error: String? = null) {
         if (!owns(attempt)) return
         releaseMic()
-        reportOnce(attempt, null)
+        reportOnce(attempt, error)
+    }
+
+    /** Mic off now, outcome logged later (by [heard] or [finish]) once it is known. */
+    fun micOff(attempt: VoiceAttempt) {
+        if (!owns(attempt)) return
+        attempt.micClosedMs = clock()
+        releaseMic()
     }
 
     /** True once, for the attempt that still owns the listen; only then may its outcome be acted on. */

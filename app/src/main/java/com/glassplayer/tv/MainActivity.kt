@@ -75,6 +75,8 @@ import com.glassplayer.tv.hub.versions.rememberLabelLang
 import com.glassplayer.tv.hub.voice.ActiveMovieContext
 import com.glassplayer.tv.hub.voice.MediaKind
 import com.glassplayer.tv.hub.voice.VoiceSessionState
+import com.glassplayer.tv.hub.voice.VoicePressLog
+import com.glassplayer.tv.hub.voice.VoicePressSource
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -198,7 +200,7 @@ class MainActivity : ComponentActivity() {
     /** Cold-start path (NavHost): same RESUMED/picker/debounce guard; a not-yet-resumed launch is deferred. */
     private fun coldStartVoiceAliasAllowed(): Boolean {
         val nowMs = android.os.SystemClock.elapsedRealtime()
-        return when (decideVoiceAlias(nowMs)) {
+        return when (decideVoiceAlias(nowMs).also { VoicePressLog.default.log(VoicePressSource.ALIAS, VoicePressLog.aliasOutcome(it, isProfilePickerBlocking()) ?: "started") }) {
             VoiceAliasDecision.START -> {
                 lastStarVoiceIntentElapsedMs = nowMs
                 deferredVoiceAliasAtMs = null
@@ -214,7 +216,7 @@ class MainActivity : ComponentActivity() {
 
     private fun handleVoiceAliasLaunch(deferredSinceMs: Long?) {
         val nowMs = android.os.SystemClock.elapsedRealtime()
-        when (decideVoiceAlias(nowMs)) {
+        when (decideVoiceAlias(nowMs).also { d -> VoicePressLog.aliasOutcome(d, isProfilePickerBlocking())?.let { VoicePressLog.default.log(VoicePressSource.ALIAS, it) } }) {
             VoiceAliasDecision.DROP -> deferredVoiceAliasAtMs = null
             VoiceAliasDecision.DEFER_UNTIL_RESUMED -> deferredVoiceAliasAtMs = deferredSinceMs ?: nowMs
             VoiceAliasDecision.START -> {
@@ -232,9 +234,10 @@ class MainActivity : ComponentActivity() {
                             requestStampMs = nowMs,
                             currentStampMs = lastStarVoiceIntentElapsedMs
                         )
-                    ) return@post
+                    ) return@post VoicePressLog.default.log(VoicePressSource.ALIAS, VoicePressLog.boundaryDrop(isVoiceAliasForeground(), isProfilePickerBlocking(), requestEpoch == voiceAliasEpoch))
                     val launcher = activeHubVoiceLauncher
                     if (launcher != null) {
+                        VoicePressLog.default.log(VoicePressSource.ALIAS, "started")
                         launcher.invoke()
                     } else {
                         // Hub not composed yet: hand over to the cold-start path, which re-applies the guard.
@@ -283,7 +286,7 @@ class MainActivity : ComponentActivity() {
             if (hubStartupPending) {
                 // Hub view model is still being built off-thread: replay once it is ready instead of
                 // re-running setContent (which would cancel the build) and losing the voice request.
-                pendingStarVoiceIntent = intent
+                pendingStarVoiceIntent = intent.also { VoicePressLog.default.log(VoicePressSource.STAR, "deferred") }
                 return
             }
         }
@@ -301,12 +304,10 @@ class MainActivity : ComponentActivity() {
         val route = vm.currentRoute.value
         val nowMs = android.os.SystemClock.elapsedRealtime()
         val launchedFromHistory = (intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY) != 0
-        if (isActivityStarted &&
-            !launchedFromHistory &&
-            route != HubRoute.Profiles &&
-            vm.voiceState.value.let { it == VoiceSessionState.Idle || it is VoiceSessionState.Error } &&
-            (nowMs - lastStarVoiceIntentElapsedMs) >= 600L
-        ) {
+        val voiceFree = vm.voiceState.value.let { it == VoiceSessionState.Idle || it is VoiceSessionState.Error }
+        val outcome = VoicePressLog.starOutcome(isActivityStarted, launchedFromHistory, route == HubRoute.Profiles, voiceFree, nowMs - lastStarVoiceIntentElapsedMs)
+        VoicePressLog.default.log(VoicePressSource.STAR, outcome)
+        if (outcome == "started") {
             lastStarVoiceIntentElapsedMs = nowMs
             window.decorView.post {
                 val launcher = activeHubVoiceLauncher
@@ -1870,23 +1871,17 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
-        if (com.glassplayer.tv.hub.ui.screensaverKeys.intercept(event.keyCode, event.action != KeyEvent.ACTION_UP, event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0)) return true
-        if (transportSession.handleKey(event)) return true
+        val voiceDown = event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0 && isDedicatedVoiceHardwareKeyCode(event.keyCode)
+        val searchKey = event.keyCode == KeyEvent.KEYCODE_SEARCH
+        if (com.glassplayer.tv.hub.ui.screensaverKeys.intercept(event.keyCode, event.action != KeyEvent.ACTION_UP, event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0)) return true.also { if (voiceDown) VoicePressLog.default.key("screensaver", searchKey) }
+        if (transportSession.handleKey(event)) return true.also { if (voiceDown) VoicePressLog.default.key("transport", searchKey) }
         val vm = activeHubViewModel
-        if (vm != null &&
-            event.action == KeyEvent.ACTION_DOWN &&
-            event.repeatCount == 0 &&
-            isDedicatedVoiceHardwareKeyCode(event.keyCode)
-        ) {
-            val route = vm.currentRoute.value
-            val isVoiceIdle = vm.voiceState.value == VoiceSessionState.Idle
-            if (isVoiceIdle && route !is HubRoute.Player && route != HubRoute.Profiles) {
-                val launcher = activeHubVoiceLauncher
-                if (launcher != null) {
-                    launcher.invoke()
-                } else {
-                    vm.prepareAndLaunchSystemVoice()
-                }
+        if (voiceDown) {
+            val route = vm?.currentRoute?.value
+            val outcome = VoicePressLog.hubOutcome(vm != null, vm?.voiceState?.value == VoiceSessionState.Idle, route is HubRoute.Player, route == HubRoute.Profiles)
+            VoicePressLog.default.key(outcome, searchKey)
+            if (vm != null && outcome == "started") {
+                activeHubVoiceLauncher?.invoke() ?: vm.prepareAndLaunchSystemVoice()
                 return true
             }
         }
@@ -1895,20 +1890,12 @@ class MainActivity : ComponentActivity() {
 
     override fun onKeyDown(keyCode: Int, event: KeyEvent?): Boolean {
         val vm = activeHubViewModel
-        if (vm != null && event != null && event.repeatCount == 0) {
-            val route = vm.currentRoute.value
-            val isVoiceIdle = vm.voiceState.value == VoiceSessionState.Idle
-            val isTextInputRoute = route == HubRoute.Profiles
-            if (isVoiceIdle &&
-                route !is HubRoute.Player &&
-                shouldHandleVoiceShortcutKey(keyCode, isTextInputActive = isTextInputRoute)
-            ) {
-                val launcher = activeHubVoiceLauncher
-                if (launcher != null) {
-                    launcher.invoke()
-                } else {
-                    vm.prepareAndLaunchSystemVoice()
-                }
+        if (event != null && event.repeatCount == 0 && shouldHandleVoiceShortcutKey(keyCode, isTextInputActive = false)) {
+            val route = vm?.currentRoute?.value
+            val outcome = VoicePressLog.hubOutcome(vm != null, vm?.voiceState?.value == VoiceSessionState.Idle, route is HubRoute.Player, route == HubRoute.Profiles)
+            if (!isDedicatedVoiceHardwareKeyCode(keyCode)) VoicePressLog.default.key(outcome)
+            if (vm != null && outcome == "started" && shouldHandleVoiceShortcutKey(keyCode, isTextInputActive = route == HubRoute.Profiles)) {
+                activeHubVoiceLauncher?.invoke() ?: vm.prepareAndLaunchSystemVoice()
                 return true
             }
         }
@@ -1917,20 +1904,12 @@ class MainActivity : ComponentActivity() {
 
     override fun onSearchRequested(): Boolean {
         val vm = activeHubViewModel
-        if (vm != null) {
-            val route = vm.currentRoute.value
-            if (vm.voiceState.value == VoiceSessionState.Idle &&
-                route !is HubRoute.Player &&
-                route != HubRoute.Profiles
-            ) {
-                val launcher = activeHubVoiceLauncher
-                if (launcher != null) {
-                    launcher.invoke()
-                } else {
-                    vm.prepareAndLaunchSystemVoice()
-                }
-                return true
-            }
+        val route = vm?.currentRoute?.value
+        val outcome = VoicePressLog.hubOutcome(vm != null, vm?.voiceState?.value == VoiceSessionState.Idle, route is HubRoute.Player, route == HubRoute.Profiles)
+        VoicePressLog.default.search(outcome)
+        if (vm != null && outcome == "started") {
+            activeHubVoiceLauncher?.invoke() ?: vm.prepareAndLaunchSystemVoice()
+            return true
         }
         return super.onSearchRequested()
     }

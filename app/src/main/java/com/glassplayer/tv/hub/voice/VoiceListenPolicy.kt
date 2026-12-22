@@ -55,11 +55,20 @@ fun systemSpeechFailureUi(resultCode: Int): VoiceFailureUi = when (resultCode) {
 }
 
 /** The diagnostics line for one attempt. It takes no audio and no words, so it cannot leak them. */
-fun voiceAttemptLine(path: VoicePath, micOpenMs: Long, speechDetected: Boolean?, error: String?): String {
+fun voiceAttemptLine(
+    path: VoicePath,
+    micOpenMs: Long,
+    speechDetected: Boolean?,
+    error: String?,
+    stats: CaptureStats? = null
+): String {
     val speech = when (speechDetected) {
         true -> "y"
         false -> "n"
         null -> "unknown"
     }
-    return "path=${path.tag} micOpenMs=$micOpenMs speech=$speech err=${error ?: "none"}"
+    val capture = stats?.let {
+        " route=${it.routedDeviceType ?: "unknown"} connectMs=${it.connectWaitMs} peakRms=${it.peakRms.toInt()}"
+    }.orEmpty()
+    return "path=${path.tag} micOpenMs=$micOpenMs speech=$speech err=${error ?: "none"}$capture"
 }

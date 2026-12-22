@@ -78,7 +78,7 @@ fun VoiceOverlay(
             when (voiceState) {
                 is VoiceSessionState.Listening -> {
                     ListeningBar(
-                        amplitude = amplitude,
+                        amplitude = amplitude, micLive = voiceState.micLive,
                         onStop = onStopListening,
                         onCancel = onDismiss,
                         modifier = Modifier.align(Alignment.BottomCenter)
@@ -160,7 +160,7 @@ fun VoiceOverlay(
 
 @Composable
 private fun ListeningBar(
-    amplitude: Float,
+    amplitude: Float, micLive: Boolean,
     onStop: () -> Unit,
     onCancel: () -> Unit,
     modifier: Modifier = Modifier
@@ -204,7 +204,7 @@ private fun ListeningBar(
         }
         Column {
             Text(
-                text = stringResource(R.string.home_voice_listening),
+                text = stringResource(if (micLive) R.string.home_voice_speak_now else R.string.home_voice_connecting),
                 color = Color.White,
                 fontSize = 16.sp,
                 fontWeight = FontWeight.SemiBold

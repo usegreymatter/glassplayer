@@ -37,7 +37,7 @@ internal fun HubViewModel.newVoiceAttemptOwner(): VoiceAttemptOwner = VoiceAttem
 ) { attempt, openForMs, error ->
     FlightRecorder.system(
         "voice_attempt",
-        voiceAttemptLine(attempt.path, openForMs, attempt.speech, error),
+        voiceAttemptLine(attempt.path, openForMs, attempt.speech, error, attempt.stats),
         if (error == null) FlightRecorder.Level.INFO else FlightRecorder.Level.WARN
     )
 }
@@ -137,6 +137,7 @@ private fun HubViewModel.listenOnce(attempt: VoiceAttempt) {
             if (stale()) return
             if (attempt.micOpenedMs == null) attempt.micOpenedMs = SystemClock.elapsedRealtime()
             _voiceAmplitude.value = 0.25f
+            voiceController.onMicLive()
         }
         override fun onBeginningOfSpeech() {
             if (stale()) return
@@ -154,6 +155,7 @@ private fun HubViewModel.listenOnce(attempt: VoiceAttempt) {
             if (stale()) return
             val openForMs = attempt.openForMs(SystemClock.elapsedRealtime())
             if (shouldRelisten(error, openForMs, attempt.speech == true, attempt.stopRequested)) {
+                voiceController.startListening() // back to "connecting" until ready again
                 voiceAttempts.relisten(
                     scope,
                     attempt,
