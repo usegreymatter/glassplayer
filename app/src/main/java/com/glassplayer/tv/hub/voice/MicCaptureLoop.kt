@@ -24,8 +24,18 @@ internal interface CaptureClock {
     fun sleep(ms: Long)
 }
 
-/** Diagnostics for one capture. */
-data class CaptureStats(val routedDeviceType: Int?, val connectWaitMs: Long, val peakRms: Double)
+/**
+ * Diagnostics for one capture. [firstAudioMs] is the time from the start of the read loop to the first
+ * recorded frame that was not all zero, [firstSpeechMs] to the first such frame at or above the speech
+ * threshold; both restart when a late remote replaces the built-in mic.
+ */
+data class CaptureStats(
+    val routedDeviceType: Int?,
+    val connectWaitMs: Long,
+    val peakRms: Double,
+    val firstAudioMs: Long? = null,
+    val firstSpeechMs: Long? = null
+)
 
 /**
  * The capture read loop: mic-ready gate, speech VAD, watchdogs and WAV encoding.
@@ -106,6 +116,8 @@ internal class MicCaptureLoop(
                         drain()
                         pcm.reset()
                         peakRms = 0.0
+                        firstAudioMs = null
+                        firstSpeechMs = null
                         nonZeroFrameSeen = false
                         fallbackLive = false
                         threshold = rmsSpeechThreshold
@@ -248,6 +260,7 @@ internal class MicCaptureLoop(
             paddingMs = TRIM_PADDING_MS,
             trimStart = false
         )
+// TRIM_PADDING_MS is declared in the companion object below.
         return CaptureResult.AudioWav(
             wavBytes = VoiceAudioCapture.encodeWav(trimmed),
             durationMs = durationMs(trimmed),
@@ -265,5 +278,8 @@ internal class MicCaptureLoop(
         const val FALLBACK_PEAK_FACTOR = 1.5
         private const val FALLBACK_FLOOR_PERCENTILE = 20
         private const val MAX_DRAIN_READS = 64
+
+        /** Lead-in and lead-out padding kept around the heard speech when only the end is trimmed. */
+        private const val TRIM_PADDING_MS = 400
     }
 }

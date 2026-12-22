@@ -235,7 +235,8 @@ class VoiceSessionController(
                         val candidateState = handlePlayTitle(
                             VoiceIntent.PlayTitle(query = fallbackQuery),
                             now,
-                            myGen
+                            myGen,
+                            mayPlay = asksToPlay(cleanTranscript)
                         )
                         // A guess made without the intent model auto-plays only the title asked for
                         if (candidateState is VoiceSessionState.ResolvedPlay &&
