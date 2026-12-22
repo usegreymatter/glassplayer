@@ -566,8 +566,9 @@ fun HubViewModel.startVoiceCapture(
         return
     }
 
-    showListeningCue()
+    // Ends the old attempt first, so nothing of its can act on the new cue.
     val attempt = beginVoiceAttempt(VoicePath.OPENAI_CAPTURE)
+    showListeningCue()
     // Fresh instance per attempt: a superseded attempt still unwinding keeps its own stop flag.
     val capture = VoiceAudioCapture().apply {
         isTv = appContext.packageManager.hasSystemFeature(android.content.pm.PackageManager.FEATURE_LEANBACK)
@@ -576,10 +577,11 @@ fun HubViewModel.startVoiceCapture(
     voiceAttempts.open(attempt) { CaptureMic(capture) }
 
     scope.launch(attempt.job) {
-        capture.onMicLive = { if (attempt.job.isActive) voiceController.onMicLive() }
+        // Both arrive on the capture thread: hop to main inside the attempt's job, so a cancelled one never runs.
+        capture.onMicLive = { scope.launch(attempt.job) { voiceController.onMicLive() } }
         val captureResult = capture.capture { rms ->
             val normalized = ((rms / 4500.0).toFloat()).coerceIn(0.08f, 1f)
-            if (attempt.job.isActive) _voiceAmplitude.value = normalized
+            scope.launch(attempt.job) { _voiceAmplitude.value = normalized }
         }
         attempt.stats = capture.lastStats
         if (!voiceAttempts.owns(attempt)) return@launch

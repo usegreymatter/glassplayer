@@ -63,6 +63,7 @@ import com.glassplayer.tv.hub.ui.HubStroke
 import com.glassplayer.tv.hub.ui.HubViewModel
 import com.glassplayer.tv.hub.ui.VoiceAliasDecision
 import com.glassplayer.tv.hub.ui.VoiceAliasGuard
+import com.glassplayer.tv.hub.ui.dismissVoiceImpl
 import com.glassplayer.tv.hub.ui.isDedicatedVoiceHardwareKeyCode
 import com.glassplayer.tv.hub.ui.saveFrameRateOverride
 import com.glassplayer.tv.hub.ui.scrobbleLifecycle
@@ -310,6 +311,8 @@ class MainActivity : ComponentActivity() {
         if (outcome == "started") {
             lastStarVoiceIntentElapsedMs = nowMs
             window.decorView.post {
+                // Stopped since the press: the recorder must not open in the background.
+                if (!isActivityStarted) return@post VoicePressLog.default.log(VoicePressSource.STAR, "not_started")
                 val launcher = activeHubVoiceLauncher
                 if (launcher != null) {
                     launcher.invoke()
@@ -1868,6 +1871,8 @@ class MainActivity : ComponentActivity() {
         super.onStop(); com.glassplayer.tv.hub.ui.screensaverKeys.reset()
         activeEngine?.setPaused(true)
         activeHubProgressFlush?.invoke(); UiDisplayMode.onStop(uiModeWindow)
+        // onPause skips this in PiP, and a capture may have started since it ran. Idle voice: no effect.
+        activeHubViewModel?.dismissVoiceImpl(backgrounded = true)
     }
 
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {

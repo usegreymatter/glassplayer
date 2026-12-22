@@ -16,6 +16,26 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 
+/** Holds one resource at a time and releases each one exactly once. Not thread-safe. */
+internal class ReleaseOnce<T : Any>(first: T, private val releaser: (T) -> Unit) {
+    var current: T = first
+        private set
+    private var released = false
+
+    fun release() {
+        if (released) return
+        released = true
+        releaser(current)
+    }
+
+    /** Takes ownership of [next], releasing the previous resource if that has not happened yet. */
+    fun replace(next: T) {
+        release()
+        current = next
+        released = false
+    }
+}
+
 /**
  * Captures 16 kHz 16-bit mono PCM directly from the TV remote or system microphone via
  * [AudioRecord] using [MediaRecorder.AudioSource.VOICE_RECOGNITION], applies a 600ms RMS silence
@@ -114,9 +134,17 @@ class VoiceAudioCapture(
     }
 
     private inner class RecorderSource(
-        private var recorder: AudioRecord,
+        first: AudioRecord,
         private val bufferBytes: Int
     ) : MicSource {
+        private val owned = ReleaseOnce(first) { rec ->
+            runCatching {
+                if (rec.recordingState == AudioRecord.RECORDSTATE_RECORDING) rec.stop()
+            }
+            runCatching { rec.release() }
+        }
+        private val recorder: AudioRecord get() = owned.current
+
         fun start(): Boolean {
             recorder.startRecording()
             return recorder.recordingState == AudioRecord.RECORDSTATE_RECORDING
@@ -126,15 +154,10 @@ class VoiceAudioCapture(
 
         override fun routedDeviceType(): Int? = recorder.routedDevice?.type
 
-        override fun release() {
-            runCatching {
-                if (recorder.recordingState == AudioRecord.RECORDSTATE_RECORDING) recorder.stop()
-            }
-            runCatching { recorder.release() }
-        }
+        override fun release() = owned.release()
 
         override fun recreate(): Boolean {
-            recorder = createRecorder(bufferBytes) ?: return false
+            owned.replace(createRecorder(bufferBytes) ?: return false)
             return start()
         }
     }

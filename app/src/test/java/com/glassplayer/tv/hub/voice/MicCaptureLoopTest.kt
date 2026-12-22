@@ -83,6 +83,27 @@ class MicCaptureLoopTest {
         assertTrue(samples(result).contains(3000))
     }
 
+    @Test fun noSwitchOneLoudClickDoesNotHideSpeech() {
+        val result = run(Fake(null) { if (it in 1_000L until 1_040L) 30_000 else if (it in 3_500L..4_500L) 3000 else 100 })
+        assertTrue(samples(result).contains(3000))
+    }
+
+    @Test fun noSwitchEarlySpeechDoesNotHideLaterSpeech() {
+        val result = run(Fake(null) { if (it in 500L until 1_700L || it in 3_500L..4_500L) 3000 else 100 })
+        assertTrue(samples(result).contains(3000))
+    }
+
+    @Test fun remoteDroppingToBuiltInBeforeSpeechFallsBackEarly() {
+        val fake = Fake(0) { 100 }
+        val source = object : MicSource by fake {
+            override fun routedDeviceType() =
+                if (fake.now >= 1_000) AudioDeviceInfo.TYPE_BUILTIN_MIC else AudioDeviceInfo.TYPE_BLUETOOTH_SCO
+        }
+        val result = MicCaptureLoop(source, fake, true, 450.0, 1_350L, 14_000L, 1_800L).run({ true }, { false }, null, null)
+        assertTrue(result is CaptureResult.FallbackToSpeechRecognizer)
+        assertTrue(fake.now < 4_000)
+    }
+
     @Test fun lateRemoteBeforeSpeechDropsBuiltInAudio() {
         val result = run(Fake(3_500) { if (it < 3_500) 1028 else if (it in 4_000L..5_000L) 700 else 20 })
         assertFalse(samples(result).contains(1028))
@@ -109,6 +130,70 @@ class MicCaptureLoopTest {
         val result = run(Fake(null) { if (it < 1_000) 3000 else 20 }, isTv = false)
         assertEquals(0L, liveAtMs)
         assertTrue(samples(result).contains(3000))
+    }
+
+    @Test fun unknownRouteDoesNotGoLiveBeforeRemote() {
+        val fake = Fake(0) { if (it < 1_000) 1028 else if (it in 2_500L..3_500L) 3000 else 20 }
+        val source = object : MicSource by fake {
+            override fun routedDeviceType() =
+                if (fake.now >= 1_000) AudioDeviceInfo.TYPE_BLUETOOTH_SCO else AudioDeviceInfo.TYPE_UNKNOWN
+        }
+        val result = MicCaptureLoop(source, fake, true, 450.0, 1_350L, 14_000L, 1_800L)
+            .run({ true }, { false }, null, { liveCalls++; liveAtMs = fake.now })
+        assertEquals(1, liveCalls)
+        assertTrue(liveAtMs >= 1_000)
+        assertFalse(samples(result).contains(1028))
+    }
+
+    /** Fails a read while connecting, runs [onRetrySleep] in the retry sleep; returns result and recreate count. */
+    private fun endDuringRetrySleep(
+        isActive: () -> Boolean,
+        stopRequested: () -> Boolean,
+        onRetrySleep: () -> Unit
+    ): Pair<CaptureResult, Int> {
+        val fake = Fake(2_200, errorAtMs = 500) { 1028 }
+        var recreates = 0
+        val source = object : MicSource by fake {
+            override fun recreate(): Boolean {
+                recreates++
+                return fake.recreate()
+            }
+        }
+        val clock = object : CaptureClock by fake {
+            override fun sleep(ms: Long) {
+                fake.sleep(ms)
+                if (ms == 120L) onRetrySleep()
+            }
+        }
+        val result = MicCaptureLoop(source, clock, true, 450.0, 1_350L, 14_000L, 1_800L)
+            .run(isActive, stopRequested, null, null)
+        return result to recreates
+    }
+
+    @Test fun stopDuringRetrySleepDoesNotRecreate() {
+        var stopped = false
+        val (result, recreates) = endDuringRetrySleep({ true }, { stopped }) { stopped = true }
+        assertEquals(0, recreates)
+        assertEquals(CaptureResult.StoppedBeforeAudio, result)
+    }
+
+    @Test fun cancelDuringRetrySleepDoesNotRecreate() {
+        var active = true
+        val (_, recreates) = endDuringRetrySleep({ active }, { false }) { active = false }
+        assertEquals(0, recreates)
+    }
+
+    @Test fun repeatedReleaseReleasesOnceAndReplacementIsStillReleasedOnce() {
+        val releases = mutableListOf<String>()
+        val owned = ReleaseOnce("first") { releases.add(it) }
+        owned.release()
+        owned.release()
+        assertEquals(listOf("first"), releases)
+        owned.replace("second")
+        assertEquals("second", owned.current)
+        owned.release()
+        owned.release()
+        assertEquals(listOf("first", "second"), releases)
     }
 
     @Test fun stopWhileConnectingIsStoppedBeforeAudio() {

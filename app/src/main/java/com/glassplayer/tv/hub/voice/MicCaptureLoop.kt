@@ -32,7 +32,9 @@ data class CaptureStats(val routedDeviceType: Int?, val connectWaitMs: Long, val
  *
  * On a TV the capture is "connecting" until the routed device is known and is not the built-in mic;
  * audio read while connecting is discarded. After [connectTimeoutMs] without a switch it goes live
- * on the built-in mic, where speech must exceed 1.5 x the peak heard while connecting.
+ * on the built-in mic, where speech must exceed 1.5 x the noise floor (a low percentile of the frame
+ * levels) heard while connecting. A capture that leaves the remote drops what it reads, and gives up
+ * if it stays away for [zeroFrameWatchdogMs] before any speech.
  */
 internal class MicCaptureLoop(
     private val source: MicSource,
@@ -49,7 +51,7 @@ internal class MicCaptureLoop(
     private var liveMs: Long? = null
     private var fallbackLive = false
     private var threshold = rmsSpeechThreshold
-    private var connectPeak = 0.0
+    private val connectRms = mutableListOf<Double>()
     private var connectWaitMs = 0L
     private var peakRms = 0.0
     private var routeType: Int? = null
@@ -57,7 +59,8 @@ internal class MicCaptureLoop(
     private var nonZeroFrameSeen = false
     private var speechStarted = false
     private var lastSpeechMs = 0L
-    private var offRemote = false
+    private var offRemoteSinceMs: Long? = null
+    private var backOnRemoteMs = 0L
 
     fun run(
         isActive: () -> Boolean,
@@ -81,7 +84,7 @@ internal class MicCaptureLoop(
                         if (switched) drain()
                         if (timedOut) {
                             fallbackLive = true
-                            threshold = max(rmsSpeechThreshold, Math.nextUp(connectPeak * FALLBACK_PEAK_FACTOR))
+                            threshold = fallbackThreshold()
                         }
                         liveMs = clock.nowMs()
                         onMicLive?.invoke()
@@ -101,10 +104,11 @@ internal class MicCaptureLoop(
                     }
                     if (now - since >= maxCaptureMs) break
                     if (fallbackLive && !speechStarted && now - since >= FALLBACK_NO_SPEECH_MS) break
-                    if (offRemote && remote) {
+                    if (offRemoteSinceMs != null && remote) {
                         // Back on the remote: what is still buffered was heard on the other input.
                         drain()
-                        offRemote = false
+                        offRemoteSinceMs = null
+                        backOnRemoteMs = now
                         continue
                     }
                 }
@@ -120,6 +124,7 @@ internal class MicCaptureLoop(
                         routeRetries++
                         source.release()
                         clock.sleep(120)
+                        if (!isActive() || stopRequested()) break
                         if (source.recreate()) continue
                     }
                     return CaptureResult.FallbackToSpeechRecognizer("AudioRecord read error ($count)")
@@ -127,11 +132,27 @@ internal class MicCaptureLoop(
 
                 if (live == null) {
                     if (count == 0) clock.sleep(15)
-                    else connectPeak = max(connectPeak, VoiceAudioCapture.computeRms(buf, count))
+                    // Mic-open zeros say nothing about the room.
+                    else if (!VoiceAudioCapture.isAllZero(buf, count)) connectRms.add(VoiceAudioCapture.computeRms(buf, count))
                     continue
                 }
 
-                val watchdogExpired = !nonZeroFrameSeen && readMs - live >= zeroFrameWatchdogMs
+                // On a TV a recreated recorder may be back on the built-in input: drop what is not the remote's.
+                // This comes first: a dropped frame must not count as audio for the watchdog below.
+                if (isTv && !fallbackLive && !(remote && source.routedDeviceType().isRemote())) {
+                    val offSince = offRemoteSinceMs ?: readMs.also { offRemoteSinceMs = it }
+                    if (speechStarted) {
+                        if (count > 0 && readMs - lastSpeechMs >= silenceVadMs) break
+                    } else if (readMs - offSince >= zeroFrameWatchdogMs) {
+                        return CaptureResult.FallbackToSpeechRecognizer(
+                            "Input stayed off the remote mic for ${zeroFrameWatchdogMs}ms"
+                        )
+                    }
+                    if (count == 0) clock.sleep(15)
+                    continue
+                }
+
+                val watchdogExpired = !nonZeroFrameSeen && readMs - max(live, backOnRemoteMs) >= zeroFrameWatchdogMs
                 if (count == 0) {
                     if (watchdogExpired) {
                         return CaptureResult.FallbackToSpeechRecognizer(
@@ -147,13 +168,6 @@ internal class MicCaptureLoop(
                     return CaptureResult.FallbackToSpeechRecognizer(
                         "Only silent/zero frames delivered within ${zeroFrameWatchdogMs}ms (BLE remote watchdog)"
                     )
-                }
-
-                // On a TV a recreated recorder may be back on the built-in input: drop what is not the remote's.
-                if (isTv && !fallbackLive && !(remote && source.routedDeviceType().isRemote())) {
-                    offRemote = true
-                    if (speechStarted && readMs - lastSpeechMs >= silenceVadMs) break
-                    continue
                 }
 
                 pcm.write(VoiceAudioCapture.shortsToLittleEndianBytes(buf, count))
@@ -176,9 +190,18 @@ internal class MicCaptureLoop(
         return result(stopRequested())
     }
 
-    private fun Int?.isRemote() = this != null && this != AudioDeviceInfo.TYPE_BUILTIN_MIC
+    private fun Int?.isRemote() =
+        this != null && this != AudioDeviceInfo.TYPE_UNKNOWN && this != AudioDeviceInfo.TYPE_BUILTIN_MIC
 
     val stats: CaptureStats get() = CaptureStats(routeType, connectWaitMs, peakRms)
+
+    /** From the noise floor, not the peak: one click or early words must not put speech out of reach. */
+    private fun fallbackThreshold(): Double {
+        val sorted = connectRms.sorted()
+        if (sorted.isEmpty()) return rmsSpeechThreshold
+        val floor = sorted[sorted.size * FALLBACK_FLOOR_PERCENTILE / 100]
+        return max(rmsSpeechThreshold, Math.nextUp(floor * FALLBACK_PEAK_FACTOR))
+    }
 
     /** Discards everything already buffered: it may predate the route switch. */
     private fun drain() {
@@ -212,6 +235,7 @@ internal class MicCaptureLoop(
         const val CONNECT_TIMEOUT_MS = 3_000L
         const val FALLBACK_NO_SPEECH_MS = 5_000L
         const val FALLBACK_PEAK_FACTOR = 1.5
+        private const val FALLBACK_FLOOR_PERCENTILE = 20
         private const val MAX_DRAIN_READS = 64
     }
 }
