@@ -113,6 +113,12 @@ class VoiceSessionController(
         lastInteractionMs > 0L && (nowMs - lastInteractionMs) > sessionTtlMs
     }
 
+    /** True while the session is still open, so the next utterance is a follow-up and never a new title. */
+    val awaitingFollowUp: Boolean
+        get() = synchronized(stateLock) {
+            !isSessionExpired(clockMs()) && _history.isNotEmpty()
+        }
+
     fun startListening() {
         synchronized(stateLock) {
             expireIfStale(clockMs())
@@ -273,7 +279,7 @@ class VoiceSessionController(
 
         val nextState = try {
             when (intent) {
-                is VoiceIntent.PlayTitle -> handlePlayTitle(intent, now, myGen)
+                is VoiceIntent.PlayTitle -> handlePlayTitle(intent, now, myGen, mayPlay = asksToPlay(cleanTranscript))
                 is VoiceIntent.DisambiguateChoice -> handleDisambiguateChoice(intent, cleanTranscript, now)
                 is VoiceIntent.RecommendSimilar -> handleRecommendSimilar(intent)
                 is VoiceIntent.CuratedList -> handleCuratedList(intent)
@@ -306,7 +312,8 @@ class VoiceSessionController(
     private suspend fun handlePlayTitle(
         intent: VoiceIntent.PlayTitle,
         nowMs: Long,
-        myGen: Long
+        myGen: Long,
+        mayPlay: Boolean = true
     ): VoiceSessionState {
         // If we already have active disambiguation candidates and the LLM emitted a refined PlayTitle
         // for the same title (e.g. "No, the animated one" -> PlayTitle("Moana", animatedHint = true)),
@@ -357,14 +364,44 @@ class VoiceSessionController(
 
         return when (decision) {
             is GateDecision.AutoPlay -> {
-                synchronized(stateLock) {
-                    if (generation.get() == myGen) pendingDisambiguation = null
+                if (!mayPlay) {
+                    // Nobody asked to play: offer the likely winner first and wait for a choice
+                    val others = rawResults.filterNot { it.tmdbId == decision.winner.tmdbId }
+                    val strip = (listOf(decision.winner) + others).take(MAX_DISAMBIGUATION_CANDIDATES)
+                    val prompt = if (strip.size == 1) {
+                        words().playThis(strip.first().title)
+                    } else {
+                        buildDisambiguationPrompt(intent.query, strip, words())
+                    }
+                    synchronized(stateLock) {
+                        if (generation.get() == myGen) {
+                            pendingDisambiguation = PendingDisambiguation(
+                                originalQuery = intent.query,
+                                candidates = strip,
+                                sceneQuery = intent.sceneQuery,
+                                providerHint = intent.providerHint
+                            )
+                            appendTurn("assistant", prompt, nowMs)
+                        }
+                    }
+                    VoiceSessionState.Disambiguating(
+                        prompt = prompt,
+                        originalQuery = intent.query,
+                        candidates = strip,
+                        sceneQuery = intent.sceneQuery,
+                        providerHint = intent.providerHint,
+                        expiresAtMs = nowMs + sessionTtlMs
+                    )
+                } else {
+                    synchronized(stateLock) {
+                        if (generation.get() == myGen) pendingDisambiguation = null
+                    }
+                    VoiceSessionState.ResolvedPlay(
+                        candidate = decision.winner,
+                        sceneQuery = intent.sceneQuery,
+                        providerHint = intent.providerHint
+                    )
                 }
-                VoiceSessionState.ResolvedPlay(
-                    candidate = decision.winner,
-                    sceneQuery = intent.sceneQuery,
-                    providerHint = intent.providerHint
-                )
             }
             is GateDecision.Disambiguate -> {
                 val strip = decision.candidates.take(MAX_DISAMBIGUATION_CANDIDATES)

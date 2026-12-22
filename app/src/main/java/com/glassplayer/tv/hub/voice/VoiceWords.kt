@@ -22,5 +22,6 @@ data class VoiceWords(
     val animated: String = "Animated",
     val multipleMatches: (String, List<String>) -> String = { query, labels ->
         "Multiple matches for \"$query\": ${labels.joinToString(" or ")}?"
-    }
+    },
+    val playThis: (String) -> String = { "Play \"$it\"?" }
 )

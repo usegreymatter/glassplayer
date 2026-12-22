@@ -35,6 +35,11 @@ data class CaptureStats(val routedDeviceType: Int?, val connectWaitMs: Long, val
  * on the built-in mic, where speech must exceed 1.5 x the noise floor (a low percentile of the frame
  * levels) heard while connecting. A capture that leaves the remote drops what it reads, and gives up
  * if it stays away for [zeroFrameWatchdogMs] before any speech.
+ *
+ * [onMicLive] fires at most once per capture. Off a TV, and on the built-in-mic fallback, that is at
+ * the switch. On a TV that switched to the remote the loop is live at the switch (the watchdogs keep
+ * their timing) but the cue waits for the first frame that is not all zero, which a Bluetooth remote
+ * may delay by seconds; that frame is kept in the recording.
  */
 internal class MicCaptureLoop(
     private val source: MicSource,
@@ -57,7 +62,11 @@ internal class MicCaptureLoop(
     private var routeType: Int? = null
     private var routeRetries = 0
     private var nonZeroFrameSeen = false
+    private var cueSent = false
+    private var cuePending = false
     private var speechStarted = false
+    private var firstAudioMs: Long? = null
+    private var firstSpeechMs: Long? = null
     private var lastSpeechMs = 0L
     private var offRemoteSinceMs: Long? = null
     private var backOnRemoteMs = 0L
@@ -87,7 +96,8 @@ internal class MicCaptureLoop(
                             threshold = fallbackThreshold()
                         }
                         liveMs = clock.nowMs()
-                        onMicLive?.invoke()
+                        // A remote may deliver all-zero frames for a while: the cue waits for real sound.
+                        if (isTv && switched) cuePending = true else sendCue(onMicLive)
                         continue
                     }
                 } else {
@@ -162,8 +172,11 @@ internal class MicCaptureLoop(
                     clock.sleep(15)
                     continue
                 }
-                if (!VoiceAudioCapture.isAllZero(buf, count)) {
+                val audible = !VoiceAudioCapture.isAllZero(buf, count)
+                if (audible) {
                     nonZeroFrameSeen = true
+                    if (firstAudioMs == null) firstAudioMs = readMs - startMs
+                    if (cuePending) sendCue(onMicLive)
                 } else if (watchdogExpired) {
                     return CaptureResult.FallbackToSpeechRecognizer(
                         "Only silent/zero frames delivered within ${zeroFrameWatchdogMs}ms (BLE remote watchdog)"
@@ -178,6 +191,7 @@ internal class MicCaptureLoop(
                 if (rms >= threshold) {
                     speechStarted = true
                     lastSpeechMs = readMs
+                    if (firstSpeechMs == null) firstSpeechMs = readMs - startMs
                 } else if (speechStarted && readMs - lastSpeechMs >= silenceVadMs) {
                     break
                 }
@@ -193,7 +207,15 @@ internal class MicCaptureLoop(
     private fun Int?.isRemote() =
         this != null && this != AudioDeviceInfo.TYPE_UNKNOWN && this != AudioDeviceInfo.TYPE_BUILTIN_MIC
 
-    val stats: CaptureStats get() = CaptureStats(routeType, connectWaitMs, peakRms)
+    val stats: CaptureStats get() = CaptureStats(routeType, connectWaitMs, peakRms, firstAudioMs, firstSpeechMs)
+
+    /** The cue, once per capture: never twice, and never when the remote only ever delivered zeros. */
+    private fun sendCue(onMicLive: (() -> Unit)?) {
+        if (cueSent) return
+        cueSent = true
+        cuePending = false
+        onMicLive?.invoke()
+    }
 
     /** From the noise floor, not the peak: one click or early words must not put speech out of reach. */
     private fun fallbackThreshold(): Double {
@@ -219,7 +241,13 @@ internal class MicCaptureLoop(
         }
         if (durationMs(bytes) < VoiceAudioCapture.MIN_CAPTURE_MS || !speechStarted) return noSpeech
 
-        val trimmed = VoiceAudioCapture.trimSilence(pcmBytes = bytes, rmsThreshold = threshold)
+        // Every word counts: only the end is trimmed, with a wider lead-in/lead-out padding.
+        val trimmed = VoiceAudioCapture.trimSilence(
+            pcmBytes = bytes,
+            rmsThreshold = threshold,
+            paddingMs = TRIM_PADDING_MS,
+            trimStart = false
+        )
         return CaptureResult.AudioWav(
             wavBytes = VoiceAudioCapture.encodeWav(trimmed),
             durationMs = durationMs(trimmed),

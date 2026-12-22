@@ -41,6 +41,7 @@
     <string name="voice_answer_failed">I couldn\'t answer that about \"%1$s\". Try asking again.</string>
     <string name="voice_replay_needs_video">Play a video first so I can rewind and show what they just said.</string>
     <string name="voice_animated">Animated</string>
+    <string name="voice_play_this">Play \"%1$s\"?</string>
     <string name="voice_multiple_matches">Multiple matches for \"%1$s\": %2$s?</string>
     <string name="voice_or">" or "</string>
 </resources>

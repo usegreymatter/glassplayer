@@ -54,13 +54,18 @@ fun systemSpeechFailureUi(resultCode: Int): VoiceFailureUi = when (resultCode) {
     else -> VoiceFailureUi.MIC_ERROR
 }
 
-/** The diagnostics line for one attempt. It takes no audio and no words, so it cannot leak them. */
+/**
+ * The diagnostics line for one attempt. It takes no audio and no words, so it cannot leak them:
+ * [cueMs] is when the "Speak now" cue went out, [sttMs] how long the transcription took.
+ */
 fun voiceAttemptLine(
     path: VoicePath,
     micOpenMs: Long,
     speechDetected: Boolean?,
     error: String?,
-    stats: CaptureStats? = null
+    stats: CaptureStats? = null,
+    cueMs: Long? = null,
+    sttMs: Long? = null
 ): String {
     val speech = when (speechDetected) {
         true -> "y"
@@ -68,7 +73,11 @@ fun voiceAttemptLine(
         null -> "unknown"
     }
     val capture = stats?.let {
-        " route=${it.routedDeviceType ?: "unknown"} connectMs=${it.connectWaitMs} peakRms=${it.peakRms.toInt()}"
+        val audio = it.firstAudioMs?.let { ms -> " firstAudioMs=$ms" }.orEmpty()
+        val speechMs = it.firstSpeechMs?.let { ms -> " firstSpeechMs=$ms" }.orEmpty()
+        " route=${it.routedDeviceType ?: "unknown"} connectMs=${it.connectWaitMs} peakRms=${it.peakRms.toInt()}$audio$speechMs"
     }.orEmpty()
-    return "path=${path.tag} micOpenMs=$micOpenMs speech=$speech err=${error ?: "none"}$capture"
+    val cue = cueMs?.let { " cueMs=$it" }.orEmpty()
+    val stt = sttMs?.let { " sttMs=$it" }.orEmpty()
+    return "path=${path.tag} micOpenMs=$micOpenMs speech=$speech err=${error ?: "none"}$capture$cue$stt"
 }

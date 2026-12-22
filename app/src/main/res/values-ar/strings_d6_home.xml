@@ -124,7 +124,7 @@
 
     <!-- Voice -->
     <string name="home_voice_prompt">قل اسم فيلم أو مسلسل أو أمرًا…</string>
-    <string name="home_voice_connecting">جارٍ توصيل الميكروفون…</string>
+    <string name="home_voice_connecting">انتظر…</string>
     <string name="home_voice_speak_now">تحدّث الآن</string>
     <string name="home_voice_listening_cd">جارٍ الاستماع</string>
     <string name="home_voice_listening_hint">قل اسم عمل، أو \"\u2066movies like Interstellar\u2069\"، أو \"\u2066skip to the docking scene\u2069\"</string>

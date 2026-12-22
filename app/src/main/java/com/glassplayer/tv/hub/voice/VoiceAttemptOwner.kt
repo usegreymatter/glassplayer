@@ -36,6 +36,10 @@ internal class VoiceAttempt(
     var micClosedMs: Long? = null
     var stats: CaptureStats? = null
 
+    /** When the "Speak now" cue went out, and how long the transcription took. Both are timings only. */
+    var cueMs: Long? = null
+    var sttMs: Long? = null
+
     fun openForMs(nowMs: Long): Long = (micClosedMs ?: nowMs) - (micOpenedMs ?: startMs)
 }
 

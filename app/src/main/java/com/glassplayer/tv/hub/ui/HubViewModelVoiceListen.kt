@@ -37,7 +37,7 @@ internal fun HubViewModel.newVoiceAttemptOwner(): VoiceAttemptOwner = VoiceAttem
 ) { attempt, openForMs, error ->
     FlightRecorder.system(
         "voice_attempt",
-        voiceAttemptLine(attempt.path, openForMs, attempt.speech, error, attempt.stats),
+        voiceAttemptLine(attempt.path, openForMs, attempt.speech, error, attempt.stats, attempt.cueMs, attempt.sttMs),
         if (error == null) FlightRecorder.Level.INFO else FlightRecorder.Level.WARN
     )
 }

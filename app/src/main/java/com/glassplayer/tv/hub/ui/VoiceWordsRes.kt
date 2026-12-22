@@ -23,7 +23,8 @@ internal fun voiceWords(context: Context): VoiceWords = VoiceWords(
     animated = context.getString(R.string.voice_animated),
     multipleMatches = { query, labels ->
         context.getString(R.string.voice_multiple_matches, query, labels.joinToString(context.getString(R.string.voice_or)) { "\u2068$it\u2069" })
-    }
+    },
+    playThis = { context.getString(R.string.voice_play_this, "\u2068$it\u2069") }
 )
 
 /** Card label for the next episode, e.g. "Up Next · S1E2 Title". */

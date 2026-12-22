@@ -2001,7 +2001,7 @@ class HubViewModel(context: Context) {
         }
     }
 
-    private fun updateCurrentPosterGrid(transform: (HubRoute.PosterGrid) -> HubRoute.PosterGrid) {
+    internal fun updateCurrentPosterGrid(transform: (HubRoute.PosterGrid) -> HubRoute.PosterGrid) {
         val current = _currentRoute.value as? HubRoute.PosterGrid ?: return
         val updated = transform(current)
         if (backStack.lastOrNull() is HubRoute.PosterGrid) {

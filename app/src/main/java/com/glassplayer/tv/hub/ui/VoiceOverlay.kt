@@ -172,7 +172,7 @@ private fun ListeningBar(
         modifier = modifier
             .clip(HubShape.Pill)
             .background(Color(0xE810131A))
-            .border(HubStroke.Hairline, Color(0xCCFFFFFF), HubShape.Pill)
+            .border(HubStroke.Hairline, if (micLive) Color(0xCCFFFFFF) else HubTokens.GlassBorder, HubShape.Pill)
             .padding(horizontal = 24.dp, vertical = 16.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(18.dp)
@@ -180,7 +180,7 @@ private fun ListeningBar(
         Icon(
             imageVector = Icons.Rounded.Mic,
             contentDescription = stringResource(R.string.home_voice_listening_cd),
-            tint = Color.White,
+            tint = if (micLive) Color.White else Color.White.copy(alpha = 0.4f),
             modifier = Modifier.size(24.dp)
         )
         // PowerVR-safe amplitude bars
@@ -209,11 +209,13 @@ private fun ListeningBar(
                 fontSize = 16.sp,
                 fontWeight = FontWeight.SemiBold
             )
-            Text(
-                text = stringResource(R.string.home_voice_listening_hint),
-                color = HubTokens.TextSecondary,
-                fontSize = 12.sp
-            )
+            if (micLive) {
+                Text(
+                    text = stringResource(R.string.home_voice_listening_hint),
+                    color = HubTokens.TextSecondary,
+                    fontSize = 12.sp
+                )
+            }
         }
 
         HubGlassPill(

@@ -1,5 +1,6 @@
 package com.glassplayer.tv.hub.ui
 
+import android.os.SystemClock
 import android.speech.SpeechRecognizer
 import com.glassplayer.tv.MediaChapter
 import com.glassplayer.tv.R
@@ -76,15 +77,8 @@ internal fun HubViewModel.createVoiceHubDelegate(): VoiceHubDelegate = object : 
         heading: String,
         titles: List<CuratedTitleQuery>,
         onlyInCloud: Boolean
-    ): List<MediaItemMeta> = coroutineScope {
+    ): List<MediaItemMeta> {
         val isKids = _activeProfile.value.isKids
-        val torrentsDeferred = async(Dispatchers.IO) {
-            if (keyStore.getCredentials().hasAnyDebridAuth) {
-                runCatching { activeDebridProvider.getTorrents(limit = 200) }.getOrDefault(emptyList())
-            } else {
-                emptyList()
-            }
-        }
         val resolvedDeferreds = titles.take(16).map { query ->
             async(Dispatchers.IO) {
                 val raw = runCatching {
@@ -115,14 +109,27 @@ internal fun HubViewModel.createVoiceHubDelegate(): VoiceHubDelegate = object : 
             ordered.putIfAbsent("${meta.mediaType}:${meta.tmdbId}", meta)
         }
         val resolvedList = ordered.values.toList()
-        val torrents = torrentsDeferred.await()
-        val cloudKeys = matchMediaItemsInCloud(resolvedList, torrents)
-        lastCuratedInCloudKeys = cloudKeys
-        if (onlyInCloud && cloudKeys.isNotEmpty()) {
-            resolvedList.filter { "${it.mediaType}:${it.tmdbId}" in cloudKeys }
-        } else {
-            resolvedList
-        }
+        lastCuratedInCloudKeys = emptySet()
+        return curatedTitles(
+            scope = scope,
+            onlyInCloud = onlyInCloud,
+            titles = { resolvedList },
+            cloudKeys = { items ->
+                val torrents = if (keyStore.getCredentials().hasAnyDebridAuth) {
+                    runCatching { activeDebridProvider.getTorrents(limit = 200) }.getOrDefault(emptyList())
+                } else {
+                    emptyList()
+                }
+                matchMediaItemsInCloud(items, torrents)
+            },
+            onCloudKeys = { items, keys ->
+                lastCuratedInCloudKeys = keys
+                val shown = _currentRoute.value as? HubRoute.PosterGrid
+                if (shown != null && shown.items == items) {
+                    updateCurrentPosterGrid { it.copy(inCloudKeys = keys) }
+                }
+            }
+        )
     }
 
     override suspend fun discoverByProvider(
@@ -578,7 +585,12 @@ fun HubViewModel.startVoiceCapture(
 
     scope.launch(attempt.job) {
         // Both arrive on the capture thread: hop to main inside the attempt's job, so a cancelled one never runs.
-        capture.onMicLive = { scope.launch(attempt.job) { voiceController.onMicLive() } }
+        capture.onMicLive = {
+            scope.launch(attempt.job) {
+                attempt.cueMs = attempt.openForMs(SystemClock.elapsedRealtime())
+                voiceController.onMicLive()
+            }
+        }
         val captureResult = capture.capture { rms ->
             val normalized = ((rms / 4500.0).toFloat()).coerceIn(0.08f, 1f)
             scope.launch(attempt.job) { _voiceAmplitude.value = normalized }
@@ -596,9 +608,11 @@ fun HubViewModel.startVoiceCapture(
                     "wavBytes=${captureResult.wavBytes.size} durMs=${captureResult.durationMs} peakRms=${captureResult.peakRms.toInt()}"
                 )
                 val sttKey = keyStore.getCredentials().openAiApiKey.orEmpty()
+                val sttStartedMs = SystemClock.elapsedRealtime()
                 val outcome = transcribeWithKey(sttKey, openAiKeyRejection) { key ->
                     openAiClient.transcribeAudio(captureResult.wavBytes, apiKey = key)
                 }
+                attempt.sttMs = SystemClock.elapsedRealtime() - sttStartedMs
                 if (!voiceAttempts.owns(attempt)) return@launch
                 val transcript = when (outcome) {
                     is SttOutcome.Transcript -> outcome.text
@@ -703,7 +717,8 @@ private suspend fun HubViewModel.dispatchVoiceTranscript(
         isOnSearchScreen = currentRoute == HubRoute.Search,
         openAiUsable = openAiUsable,
         hasTmdbKey = keyStore.getCredentials().hasTmdbKey,
-        lang = metaLang()
+        lang = metaLang(),
+        followUp = voiceController.awaitingFollowUp
     )
     when (plan) {
         is TranscriptRoute.Command -> executeLocalVoiceCommand(plan.command, openAiUsable)
@@ -1216,17 +1231,25 @@ internal fun planTranscriptRoute(
     isOnSearchScreen: Boolean,
     openAiUsable: Boolean,
     hasTmdbKey: Boolean = false,
-    lang: com.glassplayer.tv.hub.versions.LabelLang = com.glassplayer.tv.hub.versions.LabelLang.EN
+    lang: com.glassplayer.tv.hub.versions.LabelLang = com.glassplayer.tv.hub.versions.LabelLang.EN,
+    followUp: Boolean = false
 ): TranscriptRoute {
     LocalVoiceCommandParser.parse(transcript, hasLivePlayer || isInPlayer, openAiUsable)?.let {
         return TranscriptRoute.Command(it)
+    }
+    // A plain title is a TMDB search, not an AI call. A follow-up ("the second one") is never a title.
+    val overPlayer = hasLivePlayer || isInPlayer
+    if (openAiUsable && hasTmdbKey && !followUp && !overPlayer) {
+        val clean = transcript.trim()
+        if (planCatalogSearch(clean, hasTmdbKey) !is CatalogSearchPlan.Genre) {
+            simpleTitleQuery(clean)?.let { title -> return TranscriptRoute.Search(title, title) }
+        }
     }
     resolveVoiceSearchRoute(transcript, isOnSearchScreen, isInPlayer, openAiUsable, lang)?.let { (query, label) ->
         return TranscriptRoute.Search(query, label)
     }
     // Discovery can filter this itself, so an OpenAI failure cannot lose it
     val clean = transcript.trim()
-    val overPlayer = hasLivePlayer || isInPlayer
     if ((openAiUsable || !overPlayer) && planCatalogSearch(clean, hasTmdbKey) is CatalogSearchPlan.Genre) {
         // Over a player, the search command leaves it only once discovery has found something
         return if (overPlayer) {

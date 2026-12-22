@@ -119,7 +119,7 @@
 
     <!-- Voice -->
     <string name="home_voice_prompt">Say a movie, show, or command...</string>
-    <string name="home_voice_connecting">Connecting mic…</string>
+    <string name="home_voice_connecting">Wait…</string>
     <string name="home_voice_speak_now">Speak now</string>
     <string name="home_voice_listening_cd">Listening</string>
     <string name="home_voice_listening_hint">Say a title, \"movies like Interstellar\", or \"skip to the docking scene\"</string>

@@ -38,7 +38,7 @@ internal class ReleaseOnce<T : Any>(first: T, private val releaser: (T) -> Unit)
 
 /**
  * Captures 16 kHz 16-bit mono PCM directly from the TV remote or system microphone via
- * [AudioRecord] using [MediaRecorder.AudioSource.VOICE_RECOGNITION], applies a 600ms RMS silence
+ * [AudioRecord] using [MediaRecorder.AudioSource.VOICE_RECOGNITION], applies a 2s RMS silence
  * VAD + 14-second hard cap, and encodes clean RIFF/WAVE bytes in memory.
  *
  * On a TV ([isTv]) capture first waits (at most 3 s) for the input to route away from the built-in
@@ -198,7 +198,7 @@ class VoiceAudioCapture(
         const val BITS_PER_SAMPLE = 16
         const val BYTES_PER_SAMPLE = BITS_PER_SAMPLE / 8
         const val MIN_CAPTURE_MS = 250L
-        const val SILENCE_VAD_MS = 1_350L
+        const val SILENCE_VAD_MS = 2_000L
         const val SILENCE_TRIM_PADDING_MS = 150
         const val MAX_CAPTURE_MS = 14_000L
         const val ZERO_FRAME_WATCHDOG_MS = 1_800L
@@ -209,13 +209,15 @@ class VoiceAudioCapture(
          * Trims leading and trailing silence frames from 16-bit little-endian mono PCM bytes,
          * keeping [paddingMs] (default 150ms) of natural lead-in/lead-out padding on each end.
          * Cuts average voice WAV upload size by 35-55% with zero transcription quality loss.
+         * With [trimStart] false nothing is removed from the start, so a quiet lead-in is kept.
          */
         fun trimSilence(
             pcmBytes: ByteArray,
             sampleRate: Int = SAMPLE_RATE_HZ,
             rmsThreshold: Double = DEFAULT_RMS_THRESHOLD,
             paddingMs: Int = SILENCE_TRIM_PADDING_MS,
-            frameMs: Int = 20
+            frameMs: Int = 20,
+            trimStart: Boolean = true
         ): ByteArray {
             val samplesPerFrame = (sampleRate * frameMs / 1000).coerceAtLeast(1)
             val bytesPerFrame = samplesPerFrame * BYTES_PER_SAMPLE
@@ -246,8 +248,11 @@ class VoiceAudioCapture(
 
             val padSamples = (sampleRate * paddingMs.coerceAtLeast(0)) / 1000
             val padBytes = padSamples * BYTES_PER_SAMPLE
-            val startByte = ((firstSpeechFrame * bytesPerFrame) - padBytes)
-                .coerceAtLeast(0) and 1.inv()
+            val startByte = if (trimStart) {
+                ((firstSpeechFrame * bytesPerFrame) - padBytes).coerceAtLeast(0) and 1.inv()
+            } else {
+                0
+            }
             val endByte = (((lastSpeechFrame + 1) * bytesPerFrame) + padBytes)
                 .coerceAtMost(pcmBytes.size) and 1.inv()
 
