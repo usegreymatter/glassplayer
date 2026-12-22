@@ -173,10 +173,16 @@ class TraktClient(
                 put("movie", JSONObject().put("ids", ids))
             }
         }
-        runCatching {
+        try {
             traktRequest("POST", "$baseUrl/scrobble/$safeAction", clientId, accessToken, body.toString())
             true
-        }.getOrDefault(false)
+        } catch (e: TraktException) {
+            if (e.httpCode == 401) throw e
+            false
+        } catch (e: Exception) {
+            if (e is kotlin.coroutines.cancellation.CancellationException) throw e
+            false
+        }
     }
 
     suspend fun addToWatchlist(clientId: String, accessToken: String, tmdbId: Int, mediaType: String) {

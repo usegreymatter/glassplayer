@@ -22,7 +22,7 @@ class ProgressWriteSingleRuleGuardTest {
         val allowed = setOf(
             "WatchProgressStore.kt",
             "HubViewModelPlayback.kt",       // recordPlaybackProgress, gated by shouldWriteProgress
-            "HubViewModelSocialAndOps.kt",   // Trakt remote merge, gated by shouldAcceptTraktEntry
+            "HubViewModelTrakt.kt",          // Trakt remote merge, gated by shouldAcceptTraktEntry
             "HubViewModel.kt"                // Trakt remote merge, gated by shouldAcceptTraktEntry
         )
         val unexpected = filesCalling("upsertProgress(") - allowed
@@ -35,7 +35,7 @@ class ProgressWriteSingleRuleGuardTest {
     }
 
     @Test fun traktMergeSites_stayGatedByShouldAcceptTraktEntry() {
-        listOf("HubViewModelSocialAndOps.kt", "HubViewModel.kt").forEach { name ->
+        listOf("HubViewModelTrakt.kt", "HubViewModel.kt").forEach { name ->
             val src = File(mainRoot(), ui + name).readText()
             val at = src.indexOf("upsertProgress(")
             assertTrue("$name: upsertProgress missing", at >= 0)

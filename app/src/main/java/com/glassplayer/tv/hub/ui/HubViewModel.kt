@@ -220,6 +220,8 @@ class HubViewModel(context: Context) {
     val scraperClient = StreamScraperClient(keyStore)
     val subtitleClient = SubtitleDownloadClient(appContext, keyStore)
     val watchProgressStore = WatchProgressStore(appContext)
+    internal val traktLogin: TraktLogin = createTraktLogin() // the only writer of Trakt tokens: HubViewModelTrakt.kt
+    internal val traktSession: TvTraktSession = createTraktSession()
     internal val lastGoodStreamStore = LastGoodStreamStore(dirProvider = { watchProgressStore.profileDirectory() })
     internal var lastGoodSavedPlaybackId: Long = -1L
     /** System.nanoTime() of the first placeholder detection of this playback; 0 = none yet. */
@@ -271,7 +273,7 @@ class HubViewModel(context: Context) {
     internal fun openAiUsable(): Boolean =
         openAiKeyRejection.isUsable(keyStore.getCredentials().openAiApiKey)
     @Volatile private var homeRefreshJob: Job? = null
-    private var traktSyncJob: Job? = null
+    internal var traktSyncJob: Job? = null
     // Trakt scrobble state machine + Watch Next change tracking (see PlaybackPolicy.kt)
     internal var lastScrobbleAction: com.glassplayer.tv.ScrobbleAction? = null
     internal var lastScrobbleKey: String? = null
@@ -1096,9 +1098,8 @@ class HubViewModel(context: Context) {
                         watchProgressStore, tmdbId, mediaType, profileId, isKids,
                         submitTrakt = scrobbleQueue::submit // after any pending pause/stop, which would recreate the item
                     ) {
-                        val creds = keyStore.getCredentials()
                         if (profileGeneration.get() == gen) {
-                            watchProgressStore.trakt.removePlayback(tmdbId, mediaType, creds)
+                            traktSession.callOrNull { watchProgressStore.trakt.removePlayback(tmdbId, mediaType, it) }
                         }
                     }
                 },
@@ -1173,8 +1174,8 @@ class HubViewModel(context: Context) {
                 _radarItems.value = radar
                 _hiddenKeys.value = hidden
                 _watchedKeys.value = watched
-                _homeState.update { it.copy(continueWatching = cw, credentials = creds) }
-                _settingsState.update { it.copy(credentials = creds) }
+                _homeState.update { it.copy(continueWatching = cw, credentials = traktLogin.overlay(creds)) }
+                _settingsState.update { it.copy(credentials = traktLogin.overlay(creds)) }
                 if (creds.hasRdAuth) refreshRdAccountStatus(forceRefresh = false)
             }
         }
@@ -1270,9 +1271,9 @@ class HubViewModel(context: Context) {
             _radarItems.value = radar
             _hiddenKeys.value = hidden
             _watchedKeys.value = watched
-            _settingsState.update { it.copy(credentials = creds) }
+            _settingsState.update { it.copy(credentials = traktLogin.overlay(creds)) }
             _homeState.update { state ->
-                val base = state.copy(continueWatching = cw, credentials = creds)
+                val base = state.copy(continueWatching = cw, credentials = traktLogin.overlay(creds))
                 if (cached != null && (cached.movies.isNotEmpty() || cached.shows.isNotEmpty())) {
                     // The disk cache is raw (may predate a Kids toggle / hold unrated data): strict admit for Kids.
                     val cMovies = admit(cached.movies.filter { !isMetaHidden(it, hidden) && TmdbClient.isReleasedYet(null, year = it.year) }, _activeProfile.value, AdmitSource.RAW)
@@ -1291,11 +1292,12 @@ class HubViewModel(context: Context) {
             }
 
             // Pull Trakt playback progress in background when Trakt is connected.
-            if (creds.hasTraktAuth) {
+            if (traktLogin.overlay(creds).hasTraktAuth) {
                 traktSyncJob?.cancel()
                 traktSyncJob = scope.launch(Dispatchers.IO) {
-                    val pulled = runCatching { watchProgressStore.pullTraktPlaybackProgress(creds) }
-                        .getOrDefault(emptyList())
+                    val pulled = traktSession.callOrNull { it ->
+                        watchProgressStore.pullTraktPlaybackProgress(it)
+                    } ?: return@launch
                     if (profileGeneration.get() != gen) return@launch
                     if (pulled.isNotEmpty()) {
                         pulled.forEach { entry ->
@@ -2608,8 +2610,8 @@ class HubViewModel(context: Context) {
         scope.launch(Dispatchers.IO) {
             val creds = keyStore.getCredentials()
             withContext(Dispatchers.Main.immediate) {
-                _settingsState.update { it.copy(credentials = creds) }
-                _homeState.update { it.copy(credentials = creds) }
+                _settingsState.update { it.copy(credentials = traktLogin.overlay(creds)) }
+                _homeState.update { it.copy(credentials = traktLogin.overlay(creds)) }
                 if (creds.hasRdAuth) {
                     refreshRdAccountStatus(forceRefresh = false)
                 } else {

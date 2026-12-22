@@ -40,8 +40,8 @@ internal fun HubViewModel.onPhoneSetupSaved(updated: HubCredentials) {
         val hadSource = FirstRunFlow.hasSource(_homeState.value.credentials) ||
             FirstRunFlow.hasSource(_settingsState.value.credentials)
         val url = lanConfigServer?.localUrl() // the submit rotated the link
-        _settingsState.update { it.copy(credentials = updated, lanServerUrl = url ?: it.lanServerUrl) }
-        _homeState.update { it.copy(credentials = updated) }
+        _settingsState.update { it.copy(credentials = traktLogin.overlay(updated), lanServerUrl = url ?: it.lanServerUrl) }
+        _homeState.update { it.copy(credentials = traktLogin.overlay(updated)) }
         if (firstRun.onPhoneSaved(hadSource, FirstRunFlow.hasSource(updated), currentRoute.value)) {
             navigateTo(HubRoute.Home)
         } else {

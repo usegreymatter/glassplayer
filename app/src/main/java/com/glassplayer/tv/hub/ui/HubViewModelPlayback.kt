@@ -1922,7 +1922,7 @@ fun HubViewModel.recordPlaybackProgress(
         withContext(Dispatchers.Main.immediate) {
             if (profileGeneration.get() != gen) return@withContext
             _watchedKeys.value = watched
-            _homeState.update { it.copy(continueWatching = cw, credentials = creds) }
+            _homeState.update { it.copy(continueWatching = cw, credentials = traktLogin.overlay(creds)) }
             refreshDetailWatchlistAndProgress() // Resume label follows the saved position, no remount needed
         }
     }
@@ -1977,9 +1977,10 @@ internal fun HubViewModel.scrobbleLifecycle(
     )
     val gen = profileGeneration.get()
     scrobbleQueue.submit {
-        val creds = keyStore.getCredentials()
-        if (creds.hasTraktAuth && profileGeneration.get() == gen) {
-            watchProgressStore.scrobbleToTrakt(action = action.wire, entry = entry, creds = creds)
+        if (profileGeneration.get() == gen) {
+            traktSession.callOrNull {
+                watchProgressStore.scrobbleToTrakt(action = action.wire, entry = entry, creds = it)
+            }
         }
     }
     return true

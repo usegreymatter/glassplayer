@@ -283,10 +283,11 @@ class SecureKeyStore(context: Context) : CredentialStore, SetupSessionStore {
 
     @Synchronized
     fun saveTraktTokens(accessToken: String, refreshToken: String, expiresInSec: Long) {
-        putEncrypted(KEY_TRAKT_ACCESS_TOKEN, accessToken.trim())
-        putEncrypted(KEY_TRAKT_REFRESH_TOKEN, refreshToken.trim())
         val expiresAt = System.currentTimeMillis() + (expiresInSec.coerceIn(60L, MAX_TOKEN_TTL_SEC) * 1000L)
-        prefs.edit().putLong(KEY_TRAKT_EXPIRES_AT, expiresAt).apply()
+        val editor = editEncrypted(KEY_TRAKT_ACCESS_TOKEN, accessToken.trim())
+        editEncrypted(KEY_TRAKT_REFRESH_TOKEN, refreshToken.trim(), editor)
+        editor.putLong(KEY_TRAKT_EXPIRES_AT, expiresAt)
+        editor.commit()
         cachedCredentials = null
     }
 
@@ -296,7 +297,7 @@ class SecureKeyStore(context: Context) : CredentialStore, SetupSessionStore {
             .remove(KEY_TRAKT_ACCESS_TOKEN)
             .remove(KEY_TRAKT_REFRESH_TOKEN)
             .remove(KEY_TRAKT_EXPIRES_AT)
-            .apply()
+            .commit() // durable: a disconnected login stays gone
         cachedCredentials = null
     }
 
@@ -610,8 +611,8 @@ class SecureKeyStore(context: Context) : CredentialStore, SetupSessionStore {
     /** Synchronous write (plaintext migration, setup session): false means it did not reach disk. */
     private fun commitEncrypted(key: String, value: String?): Boolean = editEncrypted(key, value).commit()
 
-    private fun editEncrypted(key: String, value: String?): SharedPreferences.Editor {
-        if (value.isNullOrBlank()) return prefs.edit().remove(key)
+    private fun editEncrypted(key: String, value: String?, editor: SharedPreferences.Editor = prefs.edit()): SharedPreferences.Editor {
+        if (value.isNullOrBlank()) return editor.remove(key)
         val secretKey = getOrCreateSecretKey()
         val cipher = Cipher.getInstance(TRANSFORMATION)
         cipher.init(Cipher.ENCRYPT_MODE, secretKey)
@@ -622,7 +623,7 @@ class SecureKeyStore(context: Context) : CredentialStore, SetupSessionStore {
         System.arraycopy(iv, 0, payload, 1, iv.size)
         System.arraycopy(ciphertext, 0, payload, 1 + iv.size, ciphertext.size)
         val encoded = Base64.encodeToString(payload, Base64.NO_WRAP)
-        return prefs.edit().putString(key, encoded)
+        return editor.putString(key, encoded)
     }
 
     private fun getEncrypted(key: String): String? {

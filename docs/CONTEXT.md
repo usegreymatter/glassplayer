@@ -43,7 +43,7 @@ app/src/main/java/com/glassplayer/tv/
 ├── hub/ui/                        # Unified VisionOS Compose TV/Mobile screens (Spatial Stage 3-tier D-pad focus + infinite decks, VisionOS Search/Grid/Library/Profile/Settings, Instant-first Versions, RAM-aware HubTheme), modular HubViewModel
 └── hub/voice/                     # Local + OpenAI voice commands, franchise-scene disambiguation, actor filmography routing, VAD, SceneJumpResolver + Auto-SRT pre-fetch
 app/src/test/java/com/glassplayer/tv/  # Pure-JVM JUnit 4 unit & red-team invariant tests
-shared/                                # Android library: TraktClient + its models (package hub.data); TV overloads stay in app hub/data/TraktClient.kt
+shared/                                # Android library: TraktClient, TraktSession (token renewal) + models (package hub.data); TV overloads stay in app hub/data/TraktClient.kt, and app hub/data/TraktLogin.kt is the only writer of TV Trakt tokens
 ```
 
 ## Parallel Swarm File-Ownership Zones
@@ -52,7 +52,7 @@ Assign **disjoint file sets** when running parallel builders. Never edit `MainAc
 | Zone | Exclusive Files | Deep Dive |
 |---|---|---|
 | **Playback Core** | `PlayerEngine.kt`, `Media3Engine.kt`, `MpvEngine.kt`, `AudioSyncHelper.kt`, `MkvProbe.kt` | [playback-and-hud.md](icm/playback-and-hud.md) |
-| **Activity & Wiring** | `AndroidManifest.xml`, `MainActivity.kt`, `PlayerRuntimeEffects.kt`, `hub/ui/HubViewModel.kt`, `HubViewModelPlayback.kt`, `HubViewModelVoiceAndAi.kt`, `HubViewModelSocialAndOps.kt` | [playback-and-hud.md](icm/playback-and-hud.md) |
+| **Activity & Wiring** | `AndroidManifest.xml`, `MainActivity.kt`, `PlayerRuntimeEffects.kt`, `hub/ui/HubViewModel.kt`, `HubViewModelPlayback.kt`, `HubViewModelVoiceAndAi.kt`, `HubViewModelSocialAndOps.kt`, `HubViewModelTrakt.kt` | [playback-and-hud.md](icm/playback-and-hud.md) |
 | **Player HUD & Gestures** | `MinimalGlassOverlay.kt`, `PlayerSheets.kt` | [playback-and-hud.md](icm/playback-and-hud.md) |
 | **Hub Data & Prefs** | `hub/data/*` (incl. `LanConfigServer.kt` + `LanConfigHtmlPages.kt`), `PlayerPrefs.kt` | [hub-and-data.md](icm/hub-and-data.md) |
 | **Hub UI & Theme** | `hub/ui/HubHomeScreen.kt`, `SpatialCinemaStageHome.kt`, `HubSearchScreen.kt`, `HubDetailScreen.kt`, `HubDetailSections.kt`, `HubSettingsScreen.kt`, `HubSettingsPlaybackPane.kt`, `HubTheme.kt`, `GlassHubNavHost.kt` | [ui-and-navigation.md](icm/ui-and-navigation.md) |

@@ -10,8 +10,8 @@ import kotlinx.coroutines.launch
 /** Pushes freshly stored credentials (e.g. auto-built film sources) into view-model state. */
 internal fun HubViewModel.publishStoredCredentials() {
     val updated = keyStore.getCredentials()
-    _settingsState.update { it.copy(credentials = updated) }
-    _homeState.update { it.copy(credentials = updated) }
+    _settingsState.update { it.copy(credentials = traktLogin.overlay(updated)) }
+    _homeState.update { it.copy(credentials = traktLogin.overlay(updated)) }
     checkAddonsHealth()
 }
 

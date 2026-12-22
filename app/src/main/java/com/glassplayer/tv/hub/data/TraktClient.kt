@@ -64,5 +64,5 @@ suspend fun TraktClient.removePlayback(tmdbId: Int, mediaType: String, creds: Hu
 suspend fun TraktClient.pullWatchlist(creds: HubCredentials): List<MediaItemMeta> {
     val clientId = creds.traktClientId.ifSet() ?: return emptyList()
     val accessToken = creds.traktAccessToken.ifSet() ?: return emptyList()
-    return pullWatchlist(clientId, accessToken)
+    return pullWatchlist(clientId, accessToken, failOnError = true)
 }
