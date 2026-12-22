@@ -77,19 +77,22 @@ class LibrarySync(
             val word = synchronized(lock) { readTaps()[key] } ?: continue
             val (type, idText) = key.split(':')
             val id = idText.toInt()
-            val accepted = try {
-                session.authedCall {
+            val accepted = session.authedCall {
+                // Caught around the request alone: a failed token refresh says nothing about this tap.
+                try {
                     if (word == "add") trakt.addToWatchlist(clientId, it, id, type)
                     else trakt.removeFromWatchlist(clientId, it, id, type)
+                    true
+                } catch (e: TraktException) {
+                    // Only 400, 404 and 422 are a refusal for good; a 401 goes on to be refreshed and retried.
+                    if (e.httpCode !in listOf(400, 404, 422)) throw e
+                    false
                 }
-                true
-            } catch (e: TraktException) {
-                // Only 400, 404 and 422 are a refusal for good; anything else is temporary.
-                if (e.httpCode !in listOf(400, 404, 422)) throw e
-                false
             }
             // Success: the copy follows first, then the tap is dropped. A refusal leaves the copy alone.
+            // A tap cancelled meanwhile by a newer unlinked one must not overwrite the copy.
             if (accepted) synchronized(lock) {
+                if (key !in readTaps()) return@synchronized
                 val keys = readCopy()
                 writeCopy(if (word == "add") keys + key else keys - key)
             }
@@ -114,7 +117,10 @@ class LibrarySync(
                 taps[key] = word // a newer tap replaces the older one
                 writeJson(tapsFile, JSONObject(taps))
             } else {
-                // Unlinked: only this profile's own copy changes, never a waiting tap.
+                // Unlinked: never saves a waiting tap, but cancels an older one for this title.
+                // Cancel first, so a crash between the two writes cannot leave the old tap behind.
+                val taps = readTaps()
+                if (key in taps) writeJson(tapsFile, JSONObject(taps - key))
                 val keys = readCopy().toMutableSet()
                 if (word == "add") keys += key else keys -= key
                 writeCopy(keys)
