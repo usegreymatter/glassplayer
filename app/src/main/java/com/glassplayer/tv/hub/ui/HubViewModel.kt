@@ -222,6 +222,7 @@ class HubViewModel(context: Context) {
     val watchProgressStore = WatchProgressStore(appContext)
     internal val traktLogin: TraktLogin = createTraktLogin() // the only writer of Trakt tokens: HubViewModelTrakt.kt
     internal val traktSession: TvTraktSession = createTraktSession()
+    internal val watchlistSync by lazy { createWatchlistSync() }
     internal val lastGoodStreamStore = LastGoodStreamStore(dirProvider = { watchProgressStore.profileDirectory() })
     internal var lastGoodSavedPlaybackId: Long = -1L
     /** System.nanoTime() of the first placeholder detection of this playback; 0 = none yet. */
@@ -1048,13 +1049,7 @@ class HubViewModel(context: Context) {
         val writeProfileId = _activeProfile.value.id // captured on the calling thread
         val gen = profileGeneration.get()
         scope.launch(Dispatchers.IO) {
-            val exists = watchProgressStore.isInWatchlist(item.tmdbId, item.mediaType)
-            val applied = if (exists) {
-                watchProgressStore.removeFromWatchlist(item.tmdbId, item.mediaType, writeProfileId)
-            } else {
-                watchProgressStore.addToWatchlist(item, writeProfileId)
-            }
-            if (!applied) return@launch // profile switched meanwhile: never publish a stale list
+            val saved = watchlistSync.toggle(item, writeProfileId) ?: return@launch
             val updated = watchProgressStore.getWatchlist()
             withContext(Dispatchers.Main.immediate) {
                 if (profileGeneration.get() != gen) return@withContext
@@ -1064,10 +1059,11 @@ class HubViewModel(context: Context) {
                     detailMeta.tmdbId == item.tmdbId &&
                     detailMeta.mediaType.equals(item.mediaType, ignoreCase = true)
                 ) {
-                    _detailState.update { it.copy(isInWatchlist = !exists) }
+                    _detailState.update { it.copy(isInWatchlist = saved) }
                 }
-                showToast(str(if (exists) R.string.home_toast_list_removed else R.string.home_toast_list_added))
+                showToast(str(if (saved) R.string.home_toast_list_added else R.string.home_toast_list_removed))
             }
+            if (mayUseTrakt(_activeProfile.value)) syncWatchlist()
         }
     }
 
@@ -1297,6 +1293,7 @@ class HubViewModel(context: Context) {
             if (traktLogin.overlay(creds).hasTraktAuth) {
                 traktSyncJob?.cancel()
                 traktSyncJob = scope.launch(Dispatchers.IO) {
+                    syncWatchlist()
                     val pulled = traktSession.callOrNull { it ->
                         watchProgressStore.pullTraktPlaybackProgress(it)
                     } ?: return@launch

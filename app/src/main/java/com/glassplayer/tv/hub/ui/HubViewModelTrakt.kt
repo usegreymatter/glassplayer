@@ -30,6 +30,27 @@ internal fun HubViewModel.createTraktSession(): TvTraktSession {
     )
 }
 
+internal fun HubViewModel.createWatchlistSync(): TvWatchlistSync = TvWatchlistSync(
+    store = watchProgressStore,
+    dir = java.io.File(appContext.filesDir, "trakt_sync"),
+    trakt = watchProgressStore.trakt,
+    session = traktSession,
+    clientId = { traktLogin.load().traktClientId?.trim().orEmpty() }
+)
+
+internal suspend fun HubViewModel.syncWatchlist(): Int? {
+    val gen = profileGeneration.get()
+    val count = withContext(Dispatchers.IO) { watchlistSync.run() } ?: return null
+    if (count > 0) {
+        val updated = withContext(Dispatchers.IO) { watchProgressStore.getWatchlist() }
+        withContext(Dispatchers.Main.immediate) {
+            if (profileGeneration.get() != gen) return@withContext
+            _watchlist.value = updated
+        }
+    }
+    return count
+}
+
 internal fun HubViewModel.startTraktDeviceAuthImpl() {
     val creds = keyStore.getCredentials()
     if (!creds.hasTraktClientCreds) {
@@ -97,25 +118,7 @@ internal suspend fun HubViewModel.syncTraktNowImpl() {
     val gen = profileGeneration.get()
     val syncProfileId = _activeProfile.value.id // captured at call time
     try {
-        val (watchlistCount, progressCount) = withContext(Dispatchers.IO) {
-            val remoteWatchlist = traktSession.call { watchProgressStore.pullTraktWatchlist(it) }
-            var addedWatchlist = 0
-            for (item in remoteWatchlist) {
-                if (!watchProgressStore.isInWatchlist(item.tmdbId, item.mediaType)) {
-                    val added = watchProgressStore.addToWatchlist(
-                        WatchlistItem(
-                            tmdbId = item.tmdbId,
-                            mediaType = item.mediaType,
-                            title = item.title,
-                            posterPath = item.posterPath,
-                            year = item.year?.toString()
-                        ),
-                        syncProfileId
-                    )
-                    if (!added) break // profile switched mid-sync: stop writing into the wrong list
-                    addedWatchlist++
-                }
-            }
+        val progressCount = withContext(Dispatchers.IO) {
             val remoteProgress = traktSession.call { watchProgressStore.pullTraktPlaybackProgress(it) }
             var mergedProgress = 0
             for (entry in remoteProgress) {
@@ -130,13 +133,12 @@ internal suspend fun HubViewModel.syncTraktNowImpl() {
                     mergedProgress++
                 }
             }
-            addedWatchlist to mergedProgress
+            mergedProgress
         }
         if (profileGeneration.get() != gen) return
         val updatedCw = withContext(Dispatchers.IO) { watchProgressStore.getContinueWatching() }
-        val updatedWl = withContext(Dispatchers.IO) { watchProgressStore.getWatchlist() }
-        _watchlist.value = updatedWl
         _homeState.update { it.copy(continueWatching = updatedCw) }
+        val watchlistCount = syncWatchlist() ?: throw java.io.IOException("Watchlist sync failed")
         showToast(str(R.string.home_trakt_synced, watchlistCount, progressCount))
     } catch (ce: CancellationException) {
         throw ce
