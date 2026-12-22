@@ -28,7 +28,11 @@ data class TraktTokenResponse(
     val expiresInSec: Long
 )
 
-/** A Trakt failure. [httpCode] is null when the client credentials are not set. The message is for logs. */
+/**
+ * A Trakt failure. [httpCode] is null when the client credentials are not set, and also null
+ * when the client refuses a request or a reply itself (blank watchlist half, unknown media type).
+ * The message is for logs.
+ */
 class TraktException(val httpCode: Int?, message: String) : IOException(message)
 
 /**
@@ -226,7 +230,11 @@ class TraktClient(
         mediaType: String,
         item: JSONObject
     ) {
-        val listKey = if (mediaType.equals("tv", ignoreCase = true)) "shows" else "movies"
+        val listKey = when {
+            mediaType.equals("tv", ignoreCase = true) -> "shows"
+            mediaType.equals("movie", ignoreCase = true) -> "movies"
+            else -> throw TraktException(null, "Trakt sync: unknown media type '$mediaType'")
+        }
         val payload = JSONObject().put(listKey, JSONArray().put(item)).toString()
         withContext(Dispatchers.IO) {
             traktRequest("POST", "$baseUrl$path", clientId, accessToken, payload)
@@ -311,8 +319,9 @@ class TraktClient(
     }
 
     /**
-     * By default a failed half is skipped. With [failOnError] the failure is thrown, so a caller
-     * can tell an expired token or no network apart from an empty watchlist.
+     * By default a failed or blank half is skipped. With [failOnError] the failure is thrown,
+     * including a blank movies or shows reply ([TraktException] with a null [TraktException.httpCode]),
+     * so a caller can tell an expired token, no network or a blank reply apart from an empty watchlist.
      */
     suspend fun pullWatchlist(
         clientId: String,
@@ -323,9 +332,15 @@ class TraktClient(
         val moviesRaw = runCatching {
             traktRequest("GET", "$baseUrl/sync/watchlist/movies", clientId, accessToken, null)
         }.orSkip()
+        if (failOnError && moviesRaw.isNullOrBlank()) {
+            throw TraktException(null, "Trakt watchlist movies reply was blank")
+        }
         val showsRaw = runCatching {
             traktRequest("GET", "$baseUrl/sync/watchlist/shows", clientId, accessToken, null)
         }.orSkip()
+        if (failOnError && showsRaw.isNullOrBlank()) {
+            throw TraktException(null, "Trakt watchlist shows reply was blank")
+        }
         val results = mutableListOf<MediaItemMeta>()
         if (!moviesRaw.isNullOrBlank()) {
             val arr = runCatching { JSONArray(moviesRaw) }.orSkip()
