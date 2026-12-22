@@ -25,7 +25,8 @@ internal fun HubViewModel.createTraktSession(): TvTraktSession {
             login.clearRefused()
             refreshCredentials()
         },
-        loginGeneration = { login.generation }
+        loginGeneration = { login.generation },
+        isAllowed = { mayUseTrakt(_activeProfile.value) }
     )
 }
 
@@ -139,6 +140,9 @@ internal suspend fun HubViewModel.syncTraktNowImpl() {
         showToast(str(R.string.home_trakt_synced, watchlistCount, progressCount))
     } catch (ce: CancellationException) {
         throw ce
+    } catch (_: TraktProfileException) {
+        // Another profile owns the Trakt account: do not sign the owner out.
+        showToast(str(R.string.home_trakt_other_profile))
     } catch (_: TraktSignedOutException) {
         // Never linked, disconnected meanwhile, or the renewal was refused.
         refreshCredentials()

@@ -196,6 +196,7 @@
     <string name="home_trakt_code_expired">Trakt code expired. Start again.</string>
     <string name="home_trakt_auth_failed">Couldn\'t sign in to Trakt. Try again.</string>
     <string name="home_trakt_connect_first">Connect Trakt first, then sync</string>
+    <string name="home_trakt_other_profile">Trakt is linked to another profile</string>
     <string name="home_trakt_synced">Trakt synced (%1$d watchlist · %2$d continue watching)</string>
     <string name="home_trakt_sync_failed">Couldn\'t sync Trakt. Try again.</string>
     <string name="home_openai_testing">Checking your OpenAI key…</string>

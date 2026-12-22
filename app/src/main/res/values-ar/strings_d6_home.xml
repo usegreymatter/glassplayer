@@ -209,6 +209,7 @@
     <string name="home_trakt_code_expired">انتهت صلاحية رمز \u2066Trakt\u2069. ابدأ من جديد.</string>
     <string name="home_trakt_auth_failed">تعذّر تسجيل الدخول إلى \u2066Trakt\u2069. حاول مرة أخرى.</string>
     <string name="home_trakt_connect_first">اربط \u2066Trakt\u2069 أولًا ثم زامن</string>
+    <string name="home_trakt_other_profile">\u2066Trakt\u2069 مرتبط بملف شخصي آخر</string>
     <string name="home_trakt_synced">تمت مزامنة \u2066Trakt\u2069 (قائمة المشاهدة: %1$d ، متابعة المشاهدة: %2$d)</string>
     <string name="home_trakt_sync_failed">تعذّرت مزامنة \u2066Trakt\u2069. حاول مرة أخرى.</string>
     <string name="home_openai_testing">نفحص مفتاح \u2066OpenAI\u2069…</string>
