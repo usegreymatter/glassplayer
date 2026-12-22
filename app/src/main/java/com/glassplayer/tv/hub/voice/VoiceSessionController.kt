@@ -377,7 +377,7 @@ class VoiceSessionController(
         val strip = when (decision) {
             // Nobody asked to play: offer the likely winner first and wait for a choice
             is GateDecision.AutoPlay ->
-                listOf(decision.winner) + rawResults.filterNot { it.tmdbId == decision.winner.tmdbId }
+                (listOf(decision.winner) + rawResults).distinctBy { it.mediaType to it.tmdbId }
             is GateDecision.Disambiguate -> decision.candidates
         }.take(MAX_DISAMBIGUATION_CANDIDATES)
         val prompt = if (decision is GateDecision.AutoPlay && strip.size == 1) {
