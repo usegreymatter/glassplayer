@@ -16,8 +16,9 @@ class LibrarySync(
     private val linkedProfileId: String?,
     private val dir: File,
     private val trakt: TraktClient,
-    private val session: TraktSession,
-    private val clientId: String
+    private val session: TraktCaller,
+    private val clientId: String,
+    private val onPulled: (List<MediaItemMeta>) -> Unit = {}
 ) {
     init {
         require(profileId.isNotBlank() && profileId != "." && profileId != ".." &&
@@ -105,6 +106,7 @@ class LibrarySync(
     private suspend fun pull(): Boolean {
         val pulled = session.authedCall { trakt.pullWatchlist(clientId, it, failOnError = true) }
         synchronized(lock) { writeCopy(pulled.mapTo(mutableSetOf()) { "${it.mediaType}:${it.tmdbId}" }) }
+        onPulled(pulled)
         return true
     }
 

@@ -17,7 +17,7 @@ class TvTraktSession(
     private val now: () -> Long = System::currentTimeMillis,
     private val isAllowed: () -> Boolean = { true },
     private val loginGeneration: () -> Long = { 0L }
-) {
+) : TraktCaller {
     private val store = object : TraktTokenStore {
         override fun load(): TraktTokens? {
             val creds = loadCredentials()
@@ -61,6 +61,9 @@ class TvTraktSession(
             block(creds.copy(traktAccessToken = accessToken))
         }
     }
+
+    override suspend fun <T> authedCall(block: suspend (String) -> T): T =
+        call { block(it.traktAccessToken.orEmpty()) }
 
     suspend fun <T> callOrNull(block: suspend (HubCredentials) -> T): T? {
         return try {

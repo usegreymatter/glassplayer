@@ -18,16 +18,19 @@ interface TraktTokenStore {
 
 class TraktSignedOutException : Exception("Signed out")
 
+/** Runs a Trakt request with a valid access token. */
+interface TraktCaller { suspend fun <T> authedCall(block: suspend (String) -> T): T }
+
 class TraktSession(
     private val trakt: TraktClient,
     private val store: TraktTokenStore,
     private val clientId: () -> String,
     private val clientSecret: () -> String? = { null },
     private val now: () -> Long = System::currentTimeMillis
-) {
+) : TraktCaller {
     private val mutex = Mutex()
 
-    suspend fun <T> authedCall(block: suspend (accessToken: String) -> T): T {
+    override suspend fun <T> authedCall(block: suspend (accessToken: String) -> T): T {
         val stored = store.load() ?: throw TraktSignedOutException()
         val token = if (stored.expiresAtMs - now() < REFRESH_AHEAD_MS) {
             renew(stored.accessToken)
