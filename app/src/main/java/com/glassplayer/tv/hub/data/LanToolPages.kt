@@ -49,20 +49,29 @@ internal fun LanConfigHtmlPages.renderMovieNightPickerHtml(): String = LanConnec
           }
 
           function loadCatalog() {
-            fetch('/api/pick-catalog').then(function(r){ return r.json(); }).then(function(d){
+            fetch('/api/pick-catalog').then(function(r){ return r.json().then(function(d){
+              if (!r.ok) { document.getElementById('stage').innerHTML = '<p class="meta">' + esc(d.message) + '</p>'; return; }
               deck = d.items || [];
               matchedId = d.matchedId || null;
               matchedTitle = d.matchedTitle || '';
               render();
-            });
+            }); });
+          }
+
+          // Success only when both the status and the TV's own flag say it was accepted.
+          function send(url, payload) {
+            return fetch(url, { method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(payload) })
+              .then(function(r){ return r.json().then(function(d){
+                if (!r.ok || !d.ok) { alert(d.message || 'That did not work. Try again.'); return null; }
+                return d;
+              }); })
+              .catch(function(){ alert('Could not reach the TV. Try again.'); return null; });
           }
 
           function vote(liked) {
             var m = deck[idx]; if (!m) return;
-            fetch('/api/pick-vote', {
-              method: 'POST', headers: {'Content-Type': 'application/json'},
-              body: JSON.stringify({ voterId: voterId, tmdbId: m.tmdbId, liked: liked })
-            }).then(function(r){ return r.json(); }).then(function(d){
+            send('/api/pick-vote', { voterId: voterId, tmdbId: m.tmdbId, liked: liked }).then(function(d){
+              if (!d) return;
               if (d.matched) { matchedId = d.matchedId; matchedTitle = d.matchedTitle; }
               else { idx++; }
               render();
@@ -70,13 +79,11 @@ internal fun LanConfigHtmlPages.renderMovieNightPickerHtml(): String = LanConnec
           }
 
           function playMatched() {
-            fetch('/api/pick-play', { method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({ tmdbId: matchedId }) })
-              .then(function(){ alert('Starting on your TV.'); });
+            send('/api/pick-play', { tmdbId: matchedId }).then(function(d){ if (d) alert('Starting on your TV.'); });
           }
 
           function resetDeck() {
-            fetch('/api/pick-vote', { method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({ reset: true }) })
-              .then(function(){ idx = 0; matchedId = null; matchedTitle = ''; loadCatalog(); });
+            send('/api/pick-vote', { reset: true }).then(function(d){ if (!d) return; idx = 0; matchedId = null; matchedTitle = ''; loadCatalog(); });
           }
 
           loadCatalog();

@@ -259,7 +259,7 @@ class HubViewModel(context: Context) {
     internal val lanKeyExportConfirmation = com.glassplayer.tv.hub.data.LanKeyExportConfirmation()
     val lanKeyExportState: kotlinx.coroutines.flow.StateFlow<com.glassplayer.tv.hub.data.LanKeyExportConfirmation.State>
         get() = lanKeyExportConfirmation.state
-    fun approveLanKeyExport(): String? = lanKeyExportConfirmation.approve()
+    fun approveLanKeyExport(): String? = if (viewerAllows(KidsFeature.PHONE_KEY_EXPORT)) lanKeyExportConfirmation.approve() else null
     fun denyLanKeyExport() = lanKeyExportConfirmation.deny()
     fun expireLanKeyExport() { lanKeyExportConfirmation.currentState() }
     internal var lanServerJob: Job? = null

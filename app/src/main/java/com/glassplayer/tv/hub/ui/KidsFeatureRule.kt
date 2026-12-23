@@ -20,6 +20,7 @@ internal enum class KidsFeature {
     DIAGNOSTICS, // details and logs
     HOME_CACHE, // auto-play and preload
     PHONE_SETUP_SAVE,
+    PHONE_KEY_EXPORT, // asking the TV to release keys to a phone
     TV_ORDER_ADMITTED // ordering an admitted title with the TV remote
 }
 
@@ -36,6 +37,7 @@ internal fun kidsAllows(feature: KidsFeature): Boolean = when (feature) {
     KidsFeature.CLOUD_VOICE_MATCH,
     KidsFeature.RADAR,
     KidsFeature.DIAGNOSTICS,
+    KidsFeature.PHONE_KEY_EXPORT,
     KidsFeature.HOME_CACHE -> false
     KidsFeature.PHONE_PLAYER_CONTROLS,
     KidsFeature.PHONE_SETUP_SAVE,

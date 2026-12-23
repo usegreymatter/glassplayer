@@ -1,0 +1,88 @@
+package com.glassplayer.tv.hub.ui
+
+import com.glassplayer.tv.LivePlayerBridge
+import com.glassplayer.tv.R
+import com.glassplayer.tv.hub.data.HubCredentials
+import com.glassplayer.tv.hub.data.LanAction
+import com.glassplayer.tv.hub.data.LanRefusal
+import com.glassplayer.tv.hub.data.LanRefusedException
+import com.glassplayer.tv.hub.data.LanRequestStamp
+import com.glassplayer.tv.hub.data.LanViewerGate
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withContext
+
+/* The TV's side of phone requests: one check, on Main, before every TV or player effect. */
+
+private fun LanAction.kidsFeature(): KidsFeature = when (this) {
+    LanAction.ORDER -> KidsFeature.PHONE_ORDER
+    LanAction.REMOTE_PLAY -> KidsFeature.PHONE_REMOTE_PLAY
+    LanAction.ASK_AI -> KidsFeature.PHONE_ASK_AI
+    LanAction.PLAYER_CONTROLS -> KidsFeature.PHONE_PLAYER_CONTROLS
+    LanAction.MOVIE_NIGHT -> KidsFeature.MOVIE_NIGHT
+    LanAction.WATCH_PARTY -> KidsFeature.WATCH_PARTY
+    LanAction.KEY_EXPORT -> KidsFeature.PHONE_KEY_EXPORT
+    LanAction.SETUP -> KidsFeature.PHONE_SETUP_SAVE
+}
+
+/** Main only: is [stamp] still the viewer, and may the profile active in this same turn do [action]? */
+internal fun HubViewModel.lanRefusal(stamp: Long, action: LanAction): LanRefusal? {
+    val current = profileGeneration.get() == stamp
+    return when {
+        !viewerAllows(action.kidsFeature()) -> LanRefusal.KIDS
+        !current -> LanRefusal.STALE
+        else -> null
+    }
+}
+
+/** Runs [effect] in one Main turn for the current phone request, after [lanRefusal]. Call again after a suspension. */
+internal suspend fun <T> HubViewModel.forPhone(action: LanAction, effect: () -> Result<T>): Result<T> {
+    val stamp = currentCoroutineContext()[LanRequestStamp]?.generation ?: profileGeneration.get()
+    return withContext(Dispatchers.Main.immediate) {
+        val refusal = lanRefusal(stamp, action)
+        if (refusal != null) Result.failure(LanRefusedException(refusal)) else effect()
+    }
+}
+
+/** A phone player button: [wake] the TV, then [effect] on the live player, both only once accepted. */
+internal suspend fun HubViewModel.phonePlayerButton(
+    wake: () -> Unit,
+    effect: (LivePlayerBridge) -> Unit,
+    reply: () -> String
+): Result<String> = forPhone(LanAction.PLAYER_CONTROLS) {
+    wake()
+    val bridge = livePlayerBridge
+    if (bridge == null) {
+        Result.failure(IllegalStateException(phoneStr(R.string.phone_nothing_playing)))
+    } else {
+        effect(bridge)
+        Result.success(reply())
+    }
+}
+
+internal fun HubViewModel.lanViewerGate(): LanViewerGate = object : LanViewerGate {
+    override fun generation(): Long = profileGeneration.get()
+
+    override fun act(stamp: Long, action: LanAction, effect: () -> Unit): LanRefusal? = runBlocking {
+        withContext(Dispatchers.Main.immediate) {
+            lanRefusal(stamp, action).also { if (it == null) effect() }
+        }
+    }
+
+    override fun setupSaved(stamp: Long, publish: (HubCredentials) -> Unit) {
+        scope.launch(Dispatchers.Main.immediate) {
+            // Read now, not when the request wrote: a later save must never be overwritten on screen.
+            if (lanRefusal(stamp, LanAction.SETUP) == null) publish(keyStore.getCredentials()) else refreshAfterStaleSetup()
+        }
+    }
+}
+
+/** A stale setup write: show the stored configuration with no navigation, toast or first-run change. */
+private fun HubViewModel.refreshAfterStaleSetup() {
+    publishStoredCredentials()
+    lanConfigServer?.localUrl()?.let { url -> _settingsState.value = _settingsState.value.copy(lanServerUrl = url) }
+    refreshRdAccountStatus(forceRefresh = true)
+    refreshHome()
+}

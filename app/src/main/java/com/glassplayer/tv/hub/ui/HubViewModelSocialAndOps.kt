@@ -756,10 +756,13 @@ internal fun HubViewModel.deleteRdTorrentImpl(torrent: RdTorrent) {
 
 internal suspend fun HubViewModel.handleRemotePlayFromPhone(rawQuery: String): Result<String> {
     val query = rawQuery.trim()
+    // Refused before any TV search (no query echo), and checked again after each suspension below.
+    forPhone(LanAction.REMOTE_PLAY) { Result.success(Unit) }.onFailure { return Result.failure(it) }
     if (query.isBlank()) {
         return Result.failure(IllegalArgumentException(phoneStr(R.string.phone_enter_query)))
     }
     val creds = withContext(Dispatchers.IO) { keyStore.getCredentials() }
+    forPhone(LanAction.REMOTE_PLAY) { Result.success(Unit) }.onFailure { return Result.failure(it) }
     val region = creds.watchRegion
     val isKids = _activeProfile.value.isKids
 
@@ -790,11 +793,10 @@ internal suspend fun HubViewModel.handleRemotePlayFromPhone(rawQuery: String): R
         }
     }
 
-    if (matchedMeta == null) {
-        return Result.failure(IllegalStateException(phoneStr(R.string.phone_no_match, query)))
-    }
-
-    withContext(Dispatchers.Main.immediate) {
+    return forPhone(LanAction.REMOTE_PLAY) {
+        if (matchedMeta == null) {
+            return@forPhone Result.failure(IllegalStateException(phoneStr(R.string.phone_no_match, query)))
+        }
         showToast(str(R.string.home_toast_sent_from_phone, matchedMeta.title), 4_000L)
         if (!matchedMeta.isTv && creds.hasAnyDebridAuth && creds.scraperBaseUrls.isNotEmpty()) {
             if (creds.alwaysChooseSource) {
@@ -806,8 +808,8 @@ internal suspend fun HubViewModel.handleRemotePlayFromPhone(rawQuery: String): R
         } else {
             navigateTo(HubRoute.Detail(matchedMeta))
         }
+        Result.success(phoneStr(R.string.phone_sent_to_tv, matchedMeta.title))
     }
-    return Result.success(phoneStr(R.string.phone_sent_to_tv, matchedMeta.title))
 }
 
 internal fun HubViewModel.startLanConfigServerImpl() {
@@ -828,26 +830,30 @@ internal fun HubViewModel.startLanConfigServerImpl() {
         val server = LanConfigServer(
             keyStore = keyStore,
             onOrderMagnet = { magnet, titleHint ->
-                if (!keyStore.getCredentials().hasAnyDebridAuth) {
+                val before = forPhone(LanAction.ORDER) { Result.success(cloudOwner) }
+                val owner = before.getOrNull()
+                if (owner == null) {
+                    Result.failure(before.exceptionOrNull()!!)
+                } else if (!keyStore.getCredentials().hasAnyDebridAuth) {
                     Result.failure(IllegalStateException(phoneStr(R.string.phone_connect_debrid)))
                 } else {
-                    val owner = cloudOwner
                     val ordered = activeDebridProvider.orderMagnet(magnet)
-                    ordered.map { torrent ->
-                        val label = torrent.filename.ifBlank { titleHint ?: torrent.hash }
-                        scope.launch {
-                            if (owner !== cloudOwner) return@launch
-                            if (torrent.status.equals("downloaded", ignoreCase = true)) {
-                                showToast(str(R.string.home_toast_ready_to_play, label), 5_000L)
-                            } else {
-                                trackedOrderingIds.add(torrent.id)
-                                showToast(str(R.string.home_toast_ordered, label))
-                                startCloudPollingIfNeeded()
+                    forPhone(LanAction.ORDER) {
+                        ordered.map { torrent ->
+                            val label = torrent.filename.ifBlank { titleHint ?: torrent.hash }
+                            if (owner === cloudOwner) {
+                                if (torrent.status.equals("downloaded", ignoreCase = true)) {
+                                    showToast(str(R.string.home_toast_ready_to_play, label), 5_000L)
+                                } else {
+                                    trackedOrderingIds.add(torrent.id)
+                                    showToast(str(R.string.home_toast_ordered, label))
+                                    startCloudPollingIfNeeded()
+                                }
+                                refreshCloudTorrents(silent = true)
                             }
-                            refreshCloudTorrents(silent = true)
-                        }
-                        phoneStr(R.string.phone_ordered, label, torrent.status)
-                    }.recoverCatching { throw IllegalStateException(phoneReplyContext(appContext).errorText(it, R.string.phone_order_failed)) }
+                            phoneStr(R.string.phone_ordered, label, torrent.status)
+                        }.recoverCatching { throw IllegalStateException(phoneReplyContext(appContext).errorText(it, R.string.phone_order_failed)) }
+                    }
                 }
             },
             onConfigSaved = { onPhoneSetupSaved(it) },
@@ -890,55 +896,35 @@ internal fun HubViewModel.startLanConfigServerImpl() {
                 } else null
             },
             onRemoteCommand = { cmd, value ->
-                bingeGuard.onUserInput().also { screensaverKeys.wake() } // phone remote = someone is there
+                // Phone remote = someone is there. Runs only inside an accepted turn.
+                val wake = { bingeGuard.onUserInput().also { screensaverKeys.wake() }; Unit }
                 when (cmd.lowercase()) {
-                    "play_pause" -> {
-                        val bridge = livePlayerBridge
-                        if (bridge == null) {
-                            Result.failure(IllegalStateException(phoneStr(R.string.phone_nothing_playing)))
-                        } else {
-                            withContext(Dispatchers.Main.immediate) { bridge.togglePause() }
-                            Result.success(phoneStr(R.string.phone_toggled_playback))
-                        }
+                    "play_pause" -> phonePlayerButton(wake, { bridge -> bridge.togglePause() }) {
+                        phoneStr(R.string.phone_toggled_playback)
                     }
                     "seek_rel" -> {
-                        val bridge = livePlayerBridge
                         val deltaSec = value?.toLongOrNull() ?: 0L
-                        if (bridge == null) {
-                            Result.failure(IllegalStateException(phoneStr(R.string.phone_nothing_playing)))
-                        } else {
-                            withContext(Dispatchers.Main.immediate) { bridge.seekRelativeMs(deltaSec * 1000L) }
+                        phonePlayerButton(wake, { bridge -> bridge.seekRelativeMs(deltaSec * 1000L) }) {
                             val sign = if (deltaSec >= 0) "+" else ""
-                            Result.success(phoneStr(R.string.phone_seeked, "${sign}${deltaSec}s"))
+                            phoneStr(R.string.phone_seeked, "${sign}${deltaSec}s")
                         }
                     }
-                    "what_said" -> {
-                        val bridge = livePlayerBridge
-                        if (bridge == null) {
-                            Result.failure(IllegalStateException(phoneStr(R.string.phone_nothing_playing)))
-                        } else {
-                            withContext(Dispatchers.Main.immediate) { bridge.triggerWhatDidTheySay() }
-                            Result.success(phoneStr(R.string.phone_rewound_temp_subs))
-                        }
+                    "what_said" -> phonePlayerButton(wake, { bridge -> bridge.triggerWhatDidTheySay() }) {
+                        phoneStr(R.string.phone_rewound_temp_subs)
                     }
-                    "night_mode" -> {
-                        val bridge = livePlayerBridge
-                        if (bridge == null) {
-                            Result.failure(IllegalStateException(phoneStr(R.string.phone_nothing_playing)))
-                        } else {
-                            withContext(Dispatchers.Main.immediate) { bridge.toggleNightMode() }
-                            Result.success(phoneStr(R.string.phone_toggled_night))
-                        }
+                    "night_mode" -> phonePlayerButton(wake, { bridge -> bridge.toggleNightMode() }) {
+                        phoneStr(R.string.phone_toggled_night)
                     }
                     "ask_ai" -> {
                         val q = value?.trim().orEmpty()
                         if (q.isBlank()) {
                             Result.failure(IllegalArgumentException(phoneStr(R.string.phone_enter_question)))
                         } else {
-                            withContext(Dispatchers.Main.immediate) {
+                            forPhone(LanAction.ASK_AI) {
+                                wake()
                                 handleFallbackSpeechTranscript(q)
+                                Result.success(phoneStr(R.string.phone_sent_to_ai, q))
                             }
-                            Result.success(phoneStr(R.string.phone_sent_to_ai, q))
                         }
                     }
                     else -> Result.failure(IllegalArgumentException(phoneStr(R.string.phone_unknown_command, cmd)))
@@ -988,7 +974,8 @@ internal fun HubViewModel.startLanConfigServerImpl() {
                 }
             },
             requireSessionToken = true,
-            keyExportConfirmation = lanKeyExportConfirmation
+            keyExportConfirmation = lanKeyExportConfirmation,
+            viewer = lanViewerGate()
         )
         try {
             val url = server.start()

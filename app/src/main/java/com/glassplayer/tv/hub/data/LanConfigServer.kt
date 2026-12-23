@@ -35,7 +35,7 @@ class LanConfigServer(
     internal val keyStore: CredentialStore,
     private val port: Int = DEFAULT_PORT,
     private val onOrderMagnet: (suspend (magnet: String, titleHint: String?) -> Result<String>)? = null,
-    internal val onConfigSaved: ((HubCredentials) -> Unit)? = null,
+    onConfigSaved: ((HubCredentials) -> Unit)? = null,
     /** Cached (already verified) source config; must not touch the network. */
     internal val sourceConfigProvider: (() -> SourceConfig?)? = null,
     /** Fired after a /save that stored a new RD key, outside the lock (e.g. to refresh the config once). */
@@ -57,8 +57,27 @@ class LanConfigServer(
     /** TV UI language tag; used when the phone's Accept-Language names no supported language. */
     private val tvLanguageProvider: () -> String = { ContentLanguage.tag() },
     /** Null binds every interface (the phone needs that); unit tests default to loopback, see [defaultLanBindAddress]. */
-    private val bindAddress: InetAddress? = defaultLanBindAddress()
+    private val bindAddress: InetAddress? = defaultLanBindAddress(),
+    /** The TV's viewer check; null (standalone external player) means nothing is gated. */
+    private val viewer: LanViewerGate? = null
 ) {
+    private val requestStamp = ThreadLocal<Long>()
+    /** Test seam: called once a request holds its stamp, before its body is read. */
+    @Volatile
+    internal var onStamped: (() -> Unit)? = null
+
+    internal val onConfigSaved: ((HubCredentials) -> Unit)? = onConfigSaved?.let { publish ->
+        { creds -> viewer?.setupSaved(requestStamp.get() ?: 0L, publish) ?: publish(creds) }
+    }
+
+    private fun gated(action: LanAction, effect: () -> Unit = {}): LanRefusal? {
+        val gate = viewer ?: run { effect(); return null }
+        return gate.act(requestStamp.get() ?: 0L, action, effect)
+    }
+
+    private fun writeRefusal(output: OutputStream, refusal: LanRefusal) =
+        writeResponse(output, refusal.status, refusal.statusText, "application/json; charset=utf-8", refusal.json())
+
     /** Persisted; rotates on [resetSessionToken], on expiry and after one successful setup submit. */
     private val session = SetupSession(keyStore, clock, sessionTtlMs)
     val sessionToken: String get() = session.token
@@ -98,9 +117,65 @@ class LanConfigServer(
     private val requestLang = ThreadLocal<PageLang>()
 
     /** Forgets the Movie Night votes and match: they belong to the viewer who was on the TV. */
-    fun clearMovieNight() {
+    fun clearMovieNight() = synchronized(pickVotes) {
         pickVotes.clear()
         pickMatchedId = null
+    }
+
+    private fun pickItems() = runCatching { pickCatalogProvider?.invoke().orEmpty() }.getOrDefault(emptyList())
+
+    private fun pickCatalogJson(): String {
+        val items = pickItems().take(16)
+        val arr = JSONArray()
+        items.forEach { m ->
+            arr.put(
+                JSONObject()
+                    .put("tmdbId", m.tmdbId)
+                    .put("title", m.title)
+                    .put("year", m.year ?: 0)
+                    .put("rating", m.rating)
+                    .put("overview", m.overview.take(180))
+                    .put("posterUrl", m.posterUrl("w342").orEmpty())
+                    .put("votes", pickVotes[m.tmdbId]?.size ?: 0)
+            )
+        }
+        val matched = pickMatchedId?.let { mid -> items.firstOrNull { it.tmdbId == mid } }
+        return JSONObject()
+            .put("items", arr)
+            .put("matchedId", matched?.tmdbId ?: JSONObject.NULL)
+            .put("matchedTitle", matched?.title ?: "")
+            .toString()
+    }
+
+    /** Reset, or vote and match selection, as one serialized step. Null for an unreadable vote. */
+    private fun applyPickVote(json: JSONObject?): String? {
+        synchronized(pickVotes) {
+        val voter = json?.optString("voterId").orEmpty().trim().take(32)
+        val tmdbId = json?.optInt("tmdbId", 0) ?: 0
+        if (json?.optBoolean("reset", false) == true) {
+            clearMovieNight()
+            return """{"ok":true,"reset":true}"""
+        }
+        if (voter.isEmpty() || tmdbId <= 0) return null
+        var votesCount = 0
+        if (json?.optBoolean("liked", false) == true) {
+            val voters = pickVotes[tmdbId]
+                ?: if (pickVotes.size < MAX_PICK_TITLES) pickVotes.computeIfAbsent(tmdbId) { ConcurrentHashMap.newKeySet() } else null
+            if (voters != null) {
+                if (voters.contains(voter) || voters.size < MAX_VOTERS_PER_TITLE) voters.add(voter)
+                votesCount = voters.size
+                if (votesCount >= 2 && pickMatchedId == null) pickMatchedId = tmdbId
+            }
+        }
+        val matched = pickMatchedId?.let { mid -> pickItems().firstOrNull { it.tmdbId == mid } }
+        return JSONObject()
+            .put("ok", true)
+            .put("votes", votesCount)
+            .put("matched", matched != null)
+            .put("matchedId", matched?.tmdbId ?: JSONObject.NULL)
+            .put("matchedTitle", matched?.title ?: "")
+            .toString()
+        }
     }
 
     val isRunning: Boolean get() = running.get()
@@ -299,6 +374,25 @@ class LanConfigServer(
                     return
                 }
 
+                // The one stamp of this request, taken before the body: a change while it arrives makes it stale.
+                requestStamp.set(viewer?.generation() ?: 0L)
+                onStamped?.invoke()
+                // Refused before any prefilled title or pick page is rendered.
+                val pageAction = if (method != "GET") null else when (path) {
+                    "/order" -> LanAction.ORDER
+                    "/play" -> LanAction.REMOTE_PLAY
+                    "/pick" -> LanAction.MOVIE_NIGHT
+                    else -> null
+                }
+                val blocked = pageAction?.let { gated(it) }
+                if (blocked != null) {
+                    writeResponse(
+                        output, blocked.status, blocked.statusText, "text/html; charset=utf-8", blocked.page(),
+                        setCookie = sessionCookie()
+                    )
+                    return
+                }
+
                 when {
                     method == "GET" && path == "/health" -> {
                         writeResponse(output, 200, "OK", "application/json; charset=utf-8", """{"status":"ok"}""")
@@ -406,11 +500,13 @@ class LanConfigServer(
                         val titleHint = params["title_hint"]?.trim()?.takeIf { it.isNotEmpty() }
 
                         val orderCallback = onOrderMagnet
+                        val refused = gated(LanAction.ORDER)
                         val (okMsg, errMsg) = when {
+                            refused != null -> null to refused.message
                             magnet.isEmpty() -> null to "Paste a download link first, then try again."
                             orderCallback == null -> null to "The TV is not ready. Open GlassPlayer on your TV and try again."
                             else -> {
-                                val res = runCatching { runBlocking { orderCallback.invoke(magnet, titleHint) } }
+                                val res = runCatching { runBlocking(LanRequestStamp(requestStamp.get() ?: 0L)) { orderCallback.invoke(magnet, titleHint) } }
                                     .getOrElse { Result.failure(it) }
                                 res.fold(
                                     onSuccess = { msg -> msg.ifBlank { "Added to Real-Debrid." } to null },
@@ -447,11 +543,13 @@ class LanConfigServer(
                         val query = params["query"]?.trim().orEmpty()
 
                         val playCallback = onRemotePlayRequest
+                        val refused = gated(LanAction.REMOTE_PLAY)
                         val (okMsg, errMsg) = when {
+                            refused != null -> null to refused.message
                             query.isEmpty() -> null to "Type a movie or show name, or paste an IMDb or TMDB link."
                             playCallback == null -> null to "The TV is not ready to play. Open GlassPlayer and try again."
                             else -> {
-                                val res = runCatching { runBlocking { playCallback.invoke(query) } }
+                                val res = runCatching { runBlocking(LanRequestStamp(requestStamp.get() ?: 0L)) { playCallback.invoke(query) } }
                                     .getOrElse { Result.failure(it) }
                                 res.fold(
                                     onSuccess = { msg -> msg.ifBlank { "Sent to GlassPlayer TV." } to null },
@@ -490,90 +588,51 @@ class LanConfigServer(
                         )
                     }
                     method == "GET" && path == "/api/pick-catalog" -> {
-                        val items = runCatching { pickCatalogProvider?.invoke().orEmpty() }.getOrDefault(emptyList()).take(16)
-                        val arr = JSONArray()
-                        items.forEach { m ->
-                            arr.put(
-                                JSONObject()
-                                    .put("tmdbId", m.tmdbId)
-                                    .put("title", m.title)
-                                    .put("year", m.year ?: 0)
-                                    .put("rating", m.rating)
-                                    .put("overview", m.overview.take(180))
-                                    .put("posterUrl", m.posterUrl("w342").orEmpty())
-                                    .put("votes", pickVotes[m.tmdbId]?.size ?: 0)
-                            )
-                        }
-                        val matchedItem = pickMatchedId?.let { mid -> items.firstOrNull { it.tmdbId == mid } }
-                        val resp = JSONObject()
-                            .put("items", arr)
-                            .put("matchedId", matchedItem?.tmdbId ?: JSONObject.NULL)
-                            .put("matchedTitle", matchedItem?.title ?: "")
-                        writeResponse(output, 200, "OK", "application/json; charset=utf-8", resp.toString())
+                        var reply = ""
+                        val refused = gated(LanAction.MOVIE_NIGHT) { reply = pickCatalogJson() }
+                        if (refused != null) writeRefusal(output, refused)
+                        else writeResponse(output, 200, "OK", "application/json; charset=utf-8", reply)
                     }
                     method == "POST" && path == "/api/pick-vote" -> {
                         val body = readBody(input, headers, deadlineNs)
                         val json = runCatching { JSONObject(body) }.getOrNull()
-                        val voter = json?.optString("voterId").orEmpty().trim().take(32)
-                        val tmdbId = json?.optInt("tmdbId", 0) ?: 0
-                        val liked = json?.optBoolean("liked", false) ?: false
-                        val reset = json?.optBoolean("reset", false) ?: false
-                        if (reset) {
-                            pickVotes.clear()
-                            pickMatchedId = null
-                            writeResponse(output, 200, "OK", "application/json; charset=utf-8", """{"ok":true,"reset":true}""")
-                        } else if (voter.isEmpty() || tmdbId <= 0) {
-                            writeResponse(output, 400, "Bad Request", "application/json; charset=utf-8", """{"ok":false}""")
-                        } else {
-                            var votesCount = 0
-                            if (liked) {
-                                val existingVoters = pickVotes[tmdbId]
-                                val voters = when {
-                                    existingVoters != null -> existingVoters
-                                    pickVotes.size < MAX_PICK_TITLES ->
-                                        pickVotes.computeIfAbsent(tmdbId) { ConcurrentHashMap.newKeySet() }
-                                    else -> null
-                                }
-                                if (voters != null) {
-                                    if (voters.contains(voter) || voters.size < MAX_VOTERS_PER_TITLE) {
-                                        voters.add(voter)
-                                    }
-                                    votesCount = voters.size
-                                    if (votesCount >= 2 && pickMatchedId == null) {
-                                        pickMatchedId = tmdbId
-                                    }
-                                }
-                            }
-                            val items = runCatching { pickCatalogProvider?.invoke().orEmpty() }.getOrDefault(emptyList())
-                            val matchedItem = pickMatchedId?.let { mid -> items.firstOrNull { it.tmdbId == mid } }
-                            val resp = JSONObject()
-                                .put("ok", true)
-                                .put("votes", votesCount)
-                                .put("matched", matchedItem != null)
-                                .put("matchedId", matchedItem?.tmdbId ?: JSONObject.NULL)
-                                .put("matchedTitle", matchedItem?.title ?: "")
-                            writeResponse(output, 200, "OK", "application/json; charset=utf-8", resp.toString())
+                        var reply: String? = null
+                        val refused = gated(LanAction.MOVIE_NIGHT) { reply = applyPickVote(json) }
+                        val done = reply
+                        when {
+                            refused != null -> writeRefusal(output, refused)
+                            done == null -> writeResponse(output, 400, "Bad Request", "application/json; charset=utf-8", """{"ok":false}""")
+                            else -> writeResponse(output, 200, "OK", "application/json; charset=utf-8", done)
                         }
                     }
                     method == "POST" && path == "/api/pick-play" -> {
                         val body = readBody(input, headers, deadlineNs)
                         val tmdbId = runCatching { JSONObject(body).optInt("tmdbId", 0) }.getOrDefault(0)
-                        val items = runCatching { pickCatalogProvider?.invoke().orEmpty() }.getOrDefault(emptyList())
-                        val target = items.firstOrNull { it.tmdbId == tmdbId }
-                        if (target != null && onPickPlayOnTv != null) {
-                            onPickPlayOnTv.invoke(target)
-                            writeResponse(output, 200, "OK", "application/json; charset=utf-8", """{"ok":true}""")
-                        } else {
-                            writeResponse(output, 404, "Not Found", "application/json; charset=utf-8", """{"ok":false}""")
+                        var played = false
+                        val refused = gated(LanAction.MOVIE_NIGHT) {
+                            val target = pickItems().firstOrNull { it.tmdbId == tmdbId }
+                            if (target != null && onPickPlayOnTv != null) {
+                                onPickPlayOnTv.invoke(target)
+                                played = true
+                            }
+                        }
+                        when {
+                            refused != null -> writeRefusal(output, refused)
+                            played -> writeResponse(output, 200, "OK", "application/json; charset=utf-8", """{"ok":true}""")
+                            else -> writeResponse(output, 404, "Not Found", "application/json; charset=utf-8", """{"ok":false}""")
                         }
                     }
                     method == "GET" && path == "/api/watch-party" -> {
-                        val wp = runCatching { watchPartyStatusProvider?.invoke() }.getOrNull() ?: WatchPartyState()
+                        var wp = WatchPartyState()
+                        val refused = gated(LanAction.WATCH_PARTY) {
+                            wp = runCatching { watchPartyStatusProvider?.invoke() }.getOrNull() ?: WatchPartyState()
+                        }
                         val resp = JSONObject()
                             .put("active", wp.isActive)
                             .put("roomCode", wp.roomCode ?: "")
                             .put("connected", wp.isConnected)
-                        writeResponse(output, 200, "OK", "application/json; charset=utf-8", resp.toString())
+                        if (refused != null) writeRefusal(output, refused)
+                        else writeResponse(output, 200, "OK", "application/json; charset=utf-8", resp.toString())
                     }
                     method == "POST" && path == "/api/watch-party" -> {
                         val body = readBody(input, headers, deadlineNs)
@@ -584,9 +643,13 @@ class LanConfigServer(
                         if (handler == null) {
                             writeResponse(output, 503, "Service Unavailable", "application/json; charset=utf-8", """{"ok":false,"message":"Watch Party is not ready. Try again."}""")
                         } else {
-                            val res = runCatching { handler.invoke(action, code) }.getOrElse { Result.failure(it) }
-                            val wp = runCatching { watchPartyStatusProvider?.invoke() }.getOrNull() ?: WatchPartyState()
-                            res.fold(
+                            var res: Result<String> = Result.success("")
+                            var wp = WatchPartyState()
+                            val refused = gated(LanAction.WATCH_PARTY) {
+                                res = runCatching { handler.invoke(action, code) }.getOrElse { Result.failure(it) }
+                                wp = runCatching { watchPartyStatusProvider?.invoke() }.getOrNull() ?: WatchPartyState()
+                            }
+                            if (refused != null) writeRefusal(output, refused) else res.fold(
                                 onSuccess = { msg ->
                                     val resp = JSONObject()
                                         .put("ok", true)
@@ -605,7 +668,9 @@ class LanConfigServer(
                         }
                     }
                     method == "GET" && path == "/api/now-playing" -> {
-                        val snapshot = runCatching { nowPlayingProvider?.invoke() }.getOrNull()
+                        var snapshot: NowPlayingSnapshot? = null
+                        val refused = gated(LanAction.REMOTE_PLAY) { snapshot = runCatching { nowPlayingProvider?.invoke() }.getOrNull() }
+                        if (refused != null) snapshot = runCatching { nowPlayingProvider?.invoke() }.getOrNull()?.withoutTitles()
                         val json = buildNowPlayingJson(snapshot)
                         writeResponse(
                             output,
@@ -621,8 +686,10 @@ class LanConfigServer(
                     }
                     method == "POST" && path == "/api/sync/request" -> {
                         readBody(input, headers, deadlineNs)
-                        val (approved, _) = evaluateKeyApproval(queryParamsForAuth, headers)
-                        writeResponse(output, 200, "OK", "application/json; charset=utf-8", syncJson(approved).toString())
+                        var approved = false
+                        val refused = gated(LanAction.KEY_EXPORT) { approved = evaluateKeyApproval(queryParamsForAuth, headers).first }
+                        if (refused != null) writeRefusal(output, refused)
+                        else writeResponse(output, 200, "OK", "application/json; charset=utf-8", syncJson(approved).toString())
                     }
                     method == "GET" && path == "/diagnostics" -> {
                         writeResponse(
@@ -670,9 +737,10 @@ class LanConfigServer(
                     }
                     method == "POST" && path == "/api/export-setup/request" -> {
                         readBody(input, headers, deadlineNs)
-                        val (keysApproved, keyExportStatus) = evaluateKeyApproval(queryParamsForAuth, headers)
-                        val backup = exportSetupJson(keysApproved, keyExportStatus)
-                        writeResponse(output, 200, "OK", "application/json; charset=utf-8", backup.toString(2))
+                        var approval: Pair<Boolean, String?> = false to null
+                        val refused = gated(LanAction.KEY_EXPORT) { approval = evaluateKeyApproval(queryParamsForAuth, headers) }
+                        if (refused != null) writeRefusal(output, refused)
+                        else writeResponse(output, 200, "OK", "application/json; charset=utf-8", exportSetupJson(approval.first, approval.second).toString(2))
                     }
                     method == "POST" && path == "/api/import-setup" -> {
                         val json = parseSetupBackup(readBody(input, headers, deadlineNs))
@@ -719,8 +787,11 @@ class LanConfigServer(
                                 writeResponse(output, 503, "Service Unavailable", "application/json; charset=utf-8", respJson.toString())
                             }
                             else -> {
-                                val res = runCatching { runBlocking { callback.invoke(cmd, value) } }
-                                    .getOrElse { Result.failure(it) }
+                                val refused = gated(if (cmd == "ask_ai") LanAction.ASK_AI else LanAction.PLAYER_CONTROLS)
+                                val res: Result<String> = if (refused != null) Result.failure(LanRefusedException(refused)) else {
+                                    runCatching { runBlocking(LanRequestStamp(requestStamp.get() ?: 0L)) { callback.invoke(cmd, value) } }
+                                        .getOrElse { Result.failure(it) }
+                                }
                                 res.fold(
                                     onSuccess = { msg ->
                                         val respJson = JSONObject()

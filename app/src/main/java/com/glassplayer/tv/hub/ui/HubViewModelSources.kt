@@ -6,6 +6,7 @@ import com.glassplayer.tv.hub.data.SourceConfigRuntime
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /** Pushes freshly stored credentials (e.g. auto-built film sources) into view-model state. */
 internal fun HubViewModel.publishStoredCredentials() {
@@ -19,7 +20,8 @@ internal fun HubViewModel.publishStoredCredentials() {
 internal fun HubViewModel.startSourceConfigSync() {
     scope.launch(Dispatchers.IO) {
         val outcome = runCatching { SourceConfigRuntime.onLaunch(appContext.filesDir, keyStore) }.getOrNull()
-        if (outcome != null && AutoSourceLinks.changed(outcome)) publishStoredCredentials()
+        // Storage is read in the Main turn that publishes it, so an older snapshot can never land last.
+        if (outcome != null && AutoSourceLinks.changed(outcome)) withContext(Dispatchers.Main.immediate) { publishStoredCredentials() }
     }
 }
 
@@ -31,6 +33,6 @@ internal fun HubViewModel.cachedSourceConfig(): SourceConfig? =
 internal fun HubViewModel.refreshSourcesAfterRdKeySaved() {
     scope.launch(Dispatchers.IO) {
         val outcome = runCatching { SourceConfigRuntime.onRdKeySaved(appContext.filesDir, keyStore) }.getOrNull()
-        if (outcome != null && AutoSourceLinks.changed(outcome)) publishStoredCredentials()
+        if (outcome != null && AutoSourceLinks.changed(outcome)) withContext(Dispatchers.Main.immediate) { publishStoredCredentials() }
     }
 }
