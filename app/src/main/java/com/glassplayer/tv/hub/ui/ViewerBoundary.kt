@@ -23,6 +23,11 @@ internal class ViewerStamp(private val generation: AtomicLong) {
 
 internal fun HubViewModel.viewerStamp(): ViewerStamp = ViewerStamp(profileGeneration)
 
+/** A toast for work the viewer of [stamp] asked for: silent once anyone else is watching. Main only. */
+internal fun HubViewModel.showToastFor(stamp: ViewerStamp, message: String, durationMs: Long = 3_200L) {
+    if (stamp.isCurrent()) showToast(message, durationMs)
+}
+
 /** Work that is cancelled when the viewer changes (but not by a content-language reload). */
 internal fun HubViewModel.launchForViewer(block: suspend CoroutineScope.() -> Unit): Job =
     scope.launch(viewerJobs, block = block)
@@ -120,6 +125,8 @@ internal fun HubViewModel.crossViewerBoundary(clearWatched: Boolean, keepPlayer:
 
     val shown = backStack.last()
     if (_currentRoute.value != shown) showRoute(shown)
+    // The old viewer's screen must not fade out over the new one. Settings stays mounted so it keeps its place.
+    if (top != HubRoute.Settings) viewerCuts.value += 1
 }
 
 /** Search and its heading, and the voice session, are already cleared by cancelProfileScopedJobs. */
@@ -133,6 +140,12 @@ private fun HubViewModel.clearViewerScreens() {
     _homeState.update { it.copy(continueWatching = emptyList(), isOfflineCache = false) }
     browse.state.value = BrowseUiState()
     _toastMessage.value = null
+    // Device jobs keep running; their codes, messages and progress were the previous viewer's.
+    _settingsState.update {
+        it.copy(rdDeviceCode = null, rdStatusMessage = null, traktDeviceCode = null, traktStatusMessage = null)
+    }
+    _openAiKeyTestStatus.value = null
+    _updateDownloadProgress.value = null
     lastVoiceRetry = null
     lastCuratedInCloudKeys = emptySet()
     synchronized(lanLock) { lanConfigServer?.clearMovieNight() }

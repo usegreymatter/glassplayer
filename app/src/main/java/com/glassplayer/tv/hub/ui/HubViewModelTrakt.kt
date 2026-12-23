@@ -60,17 +60,24 @@ internal fun HubViewModel.startTraktDeviceAuthImpl() {
         _settingsState.update { it.copy(isPollingTrakt = false, traktDeviceCode = null, traktStatusMessage = null) }
     }
     val generation = traktLogin.generation // a disconnect from here on refuses this sign-in
+    val stamp = viewerStamp()
+    // The sign-in itself is device work and finishes; what it says is only for the viewer who started it.
+    fun message(res: Int): String? = if (stamp.isCurrent()) str(res) else null
     traktPollJob = scope.launch {
         val creds = readWhileHere { keyStore.getCredentials() } ?: return@launch
         if (!creds.hasTraktClientCreds) {
             _settingsState.update {
-                it.copy(isPollingTrakt = false, traktDeviceCode = null, traktStatusMessage = str(R.string.home_trakt_set_creds))
+                it.copy(isPollingTrakt = false, traktDeviceCode = null, traktStatusMessage = message(R.string.home_trakt_set_creds))
             }
             return@launch
         }
         _settingsState.update { it.copy(isPollingTrakt = true, traktStatusMessage = str(R.string.home_trakt_requesting_code)) }
         try {
             val code = watchProgressStore.requestTraktDeviceCode(creds)
+            if (!stamp.isCurrent()) { // nobody saw this code, so nobody can enter it
+                _settingsState.update { it.copy(isPollingTrakt = false, traktStatusMessage = null) }
+                return@launch
+            }
             _settingsState.update {
                 it.copy(
                     traktDeviceCode = code,
@@ -99,7 +106,7 @@ internal fun HubViewModel.startTraktDeviceAuthImpl() {
                     if (!saved) { // a disconnect cancels this job before this line, so the save itself failed
                         refreshCredentials()
                         _settingsState.update {
-                            it.copy(traktDeviceCode = null, isPollingTrakt = false, traktStatusMessage = str(R.string.home_trakt_auth_failed))
+                            it.copy(traktDeviceCode = null, isPollingTrakt = false, traktStatusMessage = message(R.string.home_trakt_auth_failed))
                         }
                         return@launch
                     }
@@ -108,21 +115,21 @@ internal fun HubViewModel.startTraktDeviceAuthImpl() {
                         it.copy(
                             traktDeviceCode = null,
                             isPollingTrakt = false,
-                            traktStatusMessage = str(R.string.home_trakt_connected)
+                            traktStatusMessage = message(R.string.home_trakt_connected)
                         )
                     }
-                    showToast(str(R.string.home_trakt_connected))
+                    showToastFor(stamp, str(R.string.home_trakt_connected))
                     return@launch
                 }
             }
             _settingsState.update {
-                it.copy(isPollingTrakt = false, traktStatusMessage = str(R.string.home_trakt_code_expired))
+                it.copy(isPollingTrakt = false, traktStatusMessage = message(R.string.home_trakt_code_expired))
             }
         } catch (ce: CancellationException) {
             throw ce
         } catch (e: Exception) {
             _settingsState.update {
-                it.copy(isPollingTrakt = false, traktStatusMessage = errorText(e, R.string.home_trakt_auth_failed))
+                it.copy(isPollingTrakt = false, traktStatusMessage = errorText(e, R.string.home_trakt_auth_failed).takeIf { stamp.isCurrent() })
             }
         }
     }
@@ -144,6 +151,7 @@ internal suspend fun HubViewModel.trackTraktSync(block: suspend () -> Unit) {
 internal suspend fun HubViewModel.syncTraktNowImpl() {
     val login = traktLogin.generation // after a disconnect this sync writes nothing and says nothing
     val gen = profileGeneration.get()
+    val stamp = viewerStamp() // the sync may finish for the device; only its viewer hears about it
     val syncProfileId = _activeProfile.value.id // captured at call time
     try {
         val progressCount = withContext(Dispatchers.IO) {
@@ -177,21 +185,21 @@ internal suspend fun HubViewModel.syncTraktNowImpl() {
         if (profileGeneration.get() != gen) return
         val watchlistCount = syncWatchlist(login) ?: throw java.io.IOException("Watchlist sync failed")
         if (traktLogin.generation != login) return
-        showToast(str(R.string.home_trakt_synced, watchlistCount, progressCount))
+        showToastFor(stamp, str(R.string.home_trakt_synced, watchlistCount, progressCount))
     } catch (ce: CancellationException) {
         throw ce
     } catch (_: TraktProfileException) {
         // Another profile owns the Trakt account: do not sign the owner out.
-        if (traktLogin.generation == login) showToast(str(R.string.home_trakt_other_profile))
+        if (traktLogin.generation == login) showToastFor(stamp, str(R.string.home_trakt_other_profile))
     } catch (_: TraktSignedOutException) {
         // Never linked, disconnected meanwhile, or the renewal was refused.
         refreshCredentials()
         // A refused renewal moves the generation too. Disconnect cancels this job, so it never gets here.
         val signedOut = !traktLogin.overlay(_settingsState.value.credentials).hasTraktAuth
-        if (traktLogin.generation == login || signedOut) showToast(str(R.string.home_trakt_connect_first))
+        if (traktLogin.generation == login || signedOut) showToastFor(stamp, str(R.string.home_trakt_connect_first))
     } catch (e: Exception) {
         // Disconnected or another account meanwhile: a failure of the old login is not news.
-        if (traktLogin.generation == login) showToast(errorText(e, R.string.home_trakt_sync_failed))
+        if (traktLogin.generation == login) showToastFor(stamp, errorText(e, R.string.home_trakt_sync_failed))
     }
 }
 
@@ -199,6 +207,7 @@ internal fun HubViewModel.disconnectTraktImpl() {
     traktPollJob?.cancel()
     traktSyncJob?.cancel()
     traktSyncs.cancelChildren() // Sync now, and the sync after a Watchlist tap
+    val stamp = viewerStamp()
     traktLogin.disconnect(
         scope = scope,
         session = traktSession,
@@ -208,15 +217,15 @@ internal fun HubViewModel.disconnectTraktImpl() {
                     credentials = traktLogin.overlay(it.credentials),
                     traktDeviceCode = null,
                     isPollingTrakt = false,
-                    traktStatusMessage = str(R.string.home_disconnected)
+                    traktStatusMessage = if (stamp.isCurrent()) str(R.string.home_disconnected) else null
                 )
             }
             _homeState.update { it.copy(credentials = traktLogin.overlay(it.credentials)) }
         },
         refresh = { refreshCredentials() },
         eraseFailed = {
-            _settingsState.update { it.copy(traktStatusMessage = str(R.string.home_trakt_erase_failed)) }
-            showToast(str(R.string.home_trakt_erase_failed))
+            if (stamp.isCurrent()) _settingsState.update { it.copy(traktStatusMessage = str(R.string.home_trakt_erase_failed)) }
+            showToastFor(stamp, str(R.string.home_trakt_erase_failed))
         }
     )
 }

@@ -59,7 +59,9 @@ class LanConfigServer(
     /** Null binds every interface (the phone needs that); unit tests default to loopback, see [defaultLanBindAddress]. */
     private val bindAddress: InetAddress? = defaultLanBindAddress(),
     /** The TV's viewer check; null (standalone external player) means nothing is gated. */
-    private val viewer: LanViewerGate? = null
+    private val viewer: LanViewerGate? = null,
+    /** Only for a server without [viewer]: true while the device's active profile may not see the activity log. */
+    private val diagnosticsHidden: () -> Boolean = { false }
 ) {
     private val requestStamp = ThreadLocal<Long>()
     /** Test seam: called once a request holds its stamp, before its body is read. */
@@ -74,6 +76,14 @@ class LanConfigServer(
         val gate = viewer ?: run { effect(); return null }
         return gate.act(requestStamp.get() ?: 0L, action, effect)
     }
+
+    /** The gate of every route that reads or clears the activity log. */
+    private fun gatedLogs(effect: () -> Unit): LanRefusal? =
+        if (viewer == null && diagnosticsHidden()) LanRefusal.KIDS else gated(LanAction.DIAGNOSTICS, effect)
+
+    /** A page without its links to the activity log when this viewer may not open it. */
+    private fun withLogLinks(html: String): String =
+        if (viewer?.diagnosticsHidden() ?: diagnosticsHidden()) LanBackupPanels.withoutLogs(html) else html
 
     private fun writeRefusal(output: OutputStream, refusal: LanRefusal) =
         writeResponse(output, refusal.status, refusal.statusText, "application/json; charset=utf-8", refusal.json())
@@ -416,7 +426,7 @@ class LanConfigServer(
                         // Credentials + revision are read together under the writers' lock, rendered outside it.
                         val snap = synchronized(saveLock) { snapshotForForm() }
                         writeResponse(
-                            output, 200, "OK", "text/html; charset=utf-8", formHtml(snap),
+                            output, 200, "OK", "text/html; charset=utf-8", withLogLinks(formHtml(snap)),
                             setCookie = sessionCookie()
                         )
                     }
@@ -457,7 +467,7 @@ class LanConfigServer(
                                 onConfigSaved?.invoke(saved.creds)
                                 writeResponse(
                                     output, 200, "OK", "text/html; charset=utf-8",
-                                    formHtml(saved, true, result.invalidAddonCount, result.invalidSkipListUrl, linkSpent = linkSpent),
+                                    withLogLinks(formHtml(saved, true, result.invalidAddonCount, result.invalidSkipListUrl, linkSpent = linkSpent)),
                                     setCookie = sessionCookie()
                                 )
                             }
@@ -475,7 +485,7 @@ class LanConfigServer(
                             )
                         } else {
                             writeResponse(
-                                output, 200, "OK", "text/html; charset=utf-8", page,
+                                output, 200, "OK", "text/html; charset=utf-8", withLogLinks(page),
                                 setCookie = sessionCookie()
                             )
                         }
@@ -573,7 +583,7 @@ class LanConfigServer(
                             200,
                             "OK",
                             "text/html; charset=utf-8",
-                            LanConfigHtmlPages.renderRemoteHtml(),
+                            withLogLinks(LanConfigHtmlPages.renderRemoteHtml()),
                             setCookie = sessionCookie()
                         )
                     }
@@ -692,40 +702,29 @@ class LanConfigServer(
                         else writeResponse(output, 200, "OK", "application/json; charset=utf-8", syncJson(approved).toString())
                     }
                     method == "GET" && path == "/diagnostics" -> {
+                        var reply = ""
+                        val refused = gatedLogs { reply = LanConfigHtmlPages.renderDiagnosticsHtml() }
                         writeResponse(
-                            output,
-                            200,
-                            "OK",
-                            "text/html; charset=utf-8",
-                            LanConfigHtmlPages.renderDiagnosticsHtml(),
-                            setCookie = sessionCookie()
+                            output, refused?.status ?: 200, refused?.statusText ?: "OK", "text/html; charset=utf-8",
+                            refused?.page() ?: reply, setCookie = sessionCookie()
                         )
                     }
                     method == "GET" && path == "/api/diagnostics" -> {
-                        writeResponse(
-                            output,
-                            200,
-                            "OK",
-                            "application/json; charset=utf-8",
-                            FlightRecorder.exportJson().toString(2)
-                        )
+                        var reply = ""
+                        val refused = gatedLogs { reply = FlightRecorder.exportJson().toString(2) }
+                        if (refused != null) writeRefusal(output, refused)
+                        else writeResponse(output, 200, "OK", "application/json; charset=utf-8", reply)
                     }
                     method == "GET" && path == "/api/diagnostics.txt" -> {
-                        writeResponse(
-                            output,
-                            200,
-                            "OK",
-                            "text/plain; charset=utf-8",
-                            FlightRecorder.exportText()
-                        )
+                        var reply = ""
+                        val refused = gatedLogs { reply = FlightRecorder.exportText() }
+                        if (refused != null) writeRefusal(output, refused)
+                        else writeResponse(output, 200, "OK", "text/plain; charset=utf-8", reply)
                     }
                     method == "POST" && path == "/api/diagnostics/clear" -> {
-                        FlightRecorder.clear()
-                        writeResponse(
-                            output,
-                            200,
-                            "OK",
-                            "application/json; charset=utf-8",
+                        val refused = gatedLogs { FlightRecorder.clear() }
+                        if (refused != null) writeRefusal(output, refused) else writeResponse(
+                            output, 200, "OK", "application/json; charset=utf-8",
                             """{"ok":true,"message":"Flight log cleared."}"""
                         )
                     }

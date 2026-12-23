@@ -469,7 +469,7 @@ class MainActivity : ComponentActivity() {
                             startInBackground(start = { it.start() }, stop = { it.stop() }, create = {
                                 LanConfigServer(
                                     keyStore = SecureKeyStore(applicationContext),
-                                    requireSessionToken = true,
+                                    requireSessionToken = true, diagnosticsHidden = { com.glassplayer.tv.hub.data.ProfileStore(applicationContext, SecureKeyStore(applicationContext)).getActiveProfile().isKids },
                                     nowPlayingProvider = {
                                         val b = extBridgeRef.get() ?: return@LanConfigServer null
                                         NowPlayingSnapshot(

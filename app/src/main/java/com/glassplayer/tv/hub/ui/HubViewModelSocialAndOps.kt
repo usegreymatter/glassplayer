@@ -45,6 +45,7 @@ fun HubViewModel.refreshRdAccountStatus(forceRefresh: Boolean = false) {
 
 internal fun HubViewModel.checkAddonsHealthImpl() {
     addonHealthJob?.cancel()
+    val stamp = viewerStamp()
     addonHealthJob = scope.launch {
         val urls = withContext(Dispatchers.IO) { keyStore.getCredentials().scraperBaseUrls }
         if (urls.isEmpty()) {
@@ -54,13 +55,15 @@ internal fun HubViewModel.checkAddonsHealthImpl() {
         }
         _isCheckingAddons.value = true
         val statuses = runCatching { scraperClient.checkAddonsHealth(urls) }.getOrDefault(emptyList())
-        _addonHealth.value = statuses
+        ensureActive() // runCatching also caught a cancellation: a replaced check publishes nothing
+        if (stamp.isCurrent()) _addonHealth.value = statuses
         _isCheckingAddons.value = false
     }
 }
 
 internal fun HubViewModel.testOpenAiKeyImpl() {
     openAiKeyTestJob?.cancel()
+    val stamp = viewerStamp()
     openAiKeyTestJob = scope.launch {
         _isTestingOpenAiKey.value = true
         _openAiKeyTestStatus.value = KeyTestStatus(str(R.string.home_openai_testing))
@@ -68,6 +71,10 @@ internal fun HubViewModel.testOpenAiKeyImpl() {
             openAiClient.testApiKey()
         }
         _isTestingOpenAiKey.value = false
+        if (!stamp.isCurrent()) {
+            _openAiKeyTestStatus.value = null
+            return@launch
+        }
         result.onSuccess {
             val verified = str(R.string.openai_key_verified)
             _openAiKeyTestStatus.value = KeyTestStatus(verified, verified = true)
@@ -82,6 +89,7 @@ internal fun HubViewModel.testOpenAiKeyImpl() {
 
 internal fun HubViewModel.testWifiSpeedImpl() {
     if (_isTestingWifiSpeed.value || wifiSpeedTestJob?.isActive == true) return
+    val stamp = viewerStamp()
     wifiSpeedTestJob = scope.launch {
         _isTestingWifiSpeed.value = true
         val result = withContext(Dispatchers.IO) {
@@ -129,15 +137,16 @@ internal fun HubViewModel.testWifiSpeedImpl() {
                 mbps >= 20 -> str(R.string.home_speed_tier_balanced)
                 else -> str(R.string.home_speed_tier_hd)
             }
-            showToast(str(R.string.home_toast_wifi_speed, mbps, tier))
+            showToastFor(stamp, str(R.string.home_toast_wifi_speed, mbps, tier))
         }.onFailure {
-            showToast(str(R.string.home_toast_wifi_failed))
+            showToastFor(stamp, str(R.string.home_toast_wifi_failed))
         }
     }
 }
 
 fun HubViewModel.checkForAppUpdate(forceRefresh: Boolean = false) {
     updateCheckJob?.cancel()
+    val stamp = viewerStamp()
     updateCheckJob = scope.launch {
         _isCheckingUpdate.value = true
         val result = updateChecker.checkForUpdate(currentAppVersion, forceRefresh = forceRefresh)
@@ -146,13 +155,13 @@ fun HubViewModel.checkForAppUpdate(forceRefresh: Boolean = false) {
             _availableUpdate.value = info
             if (info != null) {
                 _updateDismissed.value = false
-                if (forceRefresh) showToast(str(R.string.home_update_available, info.versionName))
+                if (forceRefresh) showToastFor(stamp, str(R.string.home_update_available, info.versionName))
             } else if (forceRefresh) {
-                showToast(str(R.string.home_toast_up_to_date, currentAppVersion))
+                showToastFor(stamp, str(R.string.home_toast_up_to_date, currentAppVersion))
             }
         }.onFailure { err ->
             if (forceRefresh) {
-                showToast(errorText(err, R.string.home_toast_update_check_failed))
+                showToastFor(stamp, errorText(err, R.string.home_toast_update_check_failed))
             }
         }
     }
@@ -165,11 +174,13 @@ internal fun HubViewModel.dismissUpdateBannerImpl() {
 fun HubViewModel.downloadAndInstallUpdate(context: Context) {
     val info = _availableUpdate.value ?: return
     if (updateDownloadJob?.isActive == true) return
+    val stamp = viewerStamp() // only the viewer who tapped Install sees progress, messages and the installer
     updateDownloadJob = scope.launch {
         _updateDownloadProgress.value = 0
         val destFile = File(File(appContext.cacheDir, "updates"), "glassplayer-${info.versionName}.apk")
         val result = updateChecker.downloadApk(info.apkDownloadUrl, destFile) { progress ->
             _updateDownloadProgress.value = (progress * 100f).toInt().coerceIn(0, 100)
+            if (!stamp.isCurrent()) _updateDownloadProgress.value = null // asked after the write: no late bar
         }
         _updateDownloadProgress.value = null
         result.onSuccess { apkFile ->
@@ -178,9 +189,10 @@ fun HubViewModel.downloadAndInstallUpdate(context: Context) {
             }
             if (!signatureOk) {
                 withContext(Dispatchers.IO) { runCatching { apkFile.delete() } }
-                showToast(str(R.string.home_toast_update_signature), 5_000L)
+                showToastFor(stamp, str(R.string.home_toast_update_signature), 5_000L)
                 return@onSuccess
             }
+            if (!stamp.isCurrent()) return@onSuccess // the downloaded file waits; no installer for someone else
             runCatching {
                 val uri = FileProvider.getUriForFile(
                     context,
@@ -194,10 +206,10 @@ fun HubViewModel.downloadAndInstallUpdate(context: Context) {
                 }
                 context.startActivity(installIntent)
             }.onFailure { err ->
-                showToast(str(R.string.home_toast_installer_error, errorText(err, R.string.home_allow_unknown_apps)), 5_000L)
+                showToastFor(stamp, str(R.string.home_toast_installer_error, errorText(err, R.string.home_allow_unknown_apps)), 5_000L)
             }
         }.onFailure { err ->
-            showToast(errorText(err, R.string.home_toast_update_download_failed))
+            showToastFor(stamp, errorText(err, R.string.home_toast_update_download_failed))
         }
     }
 }
@@ -1013,10 +1025,17 @@ internal fun HubViewModel.stopLanConfigServerImpl() = synchronized(lanLock) {
 
 internal fun HubViewModel.startRdDeviceAuthImpl() {
     rdPollJob?.cancel()
+    val stamp = viewerStamp()
+    // The sign-in itself is device work and finishes; what it says is only for the viewer who started it.
+    fun message(res: Int): String? = if (stamp.isCurrent()) str(res) else null
     rdPollJob = scope.launch {
         _settingsState.update { it.copy(isPollingRd = true, rdStatusMessage = str(R.string.home_rd_requesting_code)) }
         try {
             val code = realDebridClient.requestDeviceCode()
+            if (!stamp.isCurrent()) { // nobody saw this code, so nobody can enter it
+                _settingsState.update { it.copy(isPollingRd = false, rdStatusMessage = null) }
+                return@launch
+            }
             _settingsState.update {
                 it.copy(
                     rdDeviceCode = code,
@@ -1034,21 +1053,21 @@ internal fun HubViewModel.startRdDeviceAuthImpl() {
                         it.copy(
                             rdDeviceCode = null,
                             isPollingRd = false,
-                            rdStatusMessage = str(R.string.home_rd_connected)
+                            rdStatusMessage = message(R.string.home_rd_connected)
                         )
                     }
-                    showToast(str(R.string.home_rd_connected))
+                    showToastFor(stamp, str(R.string.home_rd_connected))
                     return@launch
                 }
             }
             _settingsState.update {
-                it.copy(isPollingRd = false, rdStatusMessage = str(R.string.home_rd_code_expired))
+                it.copy(isPollingRd = false, rdStatusMessage = message(R.string.home_rd_code_expired))
             }
         } catch (ce: CancellationException) {
             throw ce
         } catch (e: Exception) {
             _settingsState.update {
-                it.copy(isPollingRd = false, rdStatusMessage = errorText(e, R.string.home_rd_auth_failed))
+                it.copy(isPollingRd = false, rdStatusMessage = errorText(e, R.string.home_rd_auth_failed).takeIf { stamp.isCurrent() })
             }
         }
     }

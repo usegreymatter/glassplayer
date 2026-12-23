@@ -370,7 +370,7 @@ class HubViewModel(context: Context) {
     internal var preferSystemSpeechRecognizer: Boolean = false
     @Volatile
     internal var lastCuratedInCloudKeys: Set<String> = emptySet()
-    internal val profileGeneration = AtomicLong(0L)
+    internal val profileGeneration = AtomicLong(0L); internal val viewerCuts = MutableStateFlow(0) // the nav host drops its outgoing screen
 
     internal val backStack = mutableListOf<HubRoute>(HubRoute.Home)
     internal val _currentRoute = MutableStateFlow<HubRoute>(HubRoute.Home)
@@ -429,7 +429,7 @@ class HubViewModel(context: Context) {
     val speechFallbackNonce: StateFlow<Long> = _speechFallbackNonce.asStateFlow()
 
     internal val _toastMessage = MutableStateFlow<String?>(null)
-    val toastMessage: StateFlow<String?> = _toastMessage.asStateFlow()
+    val toastMessage: StateFlow<String?> = _toastMessage.asStateFlow(); private var toastExpiry: Job? = null
 
     internal val _pendingSceneSeekSec = MutableStateFlow<Double?>(null)
     val pendingSceneSeekSec: StateFlow<Double?> = _pendingSceneSeekSec.asStateFlow()
@@ -611,7 +611,6 @@ class HubViewModel(context: Context) {
     }
 
     // --- Navigation ---
-
 
     internal fun cancelPlayerBackgroundJobs() {
         stagedNextProgress = null // leaving the player: a stale staged Next must never commit later
@@ -1029,10 +1028,8 @@ class HubViewModel(context: Context) {
 
     fun showToast(message: String, durationMs: Long = 3_200L) {
         _toastMessage.value = message
-        scope.launch {
-            delay(durationMs)
-            if (_toastMessage.value == message) _toastMessage.value = null
-        }
+        toastExpiry?.cancel() // an older timer must not clear a newer, identical message
+        toastExpiry = scope.launch { delay(durationMs); _toastMessage.value = null }
     }
 
     // --- Watchlist & Continue Watching ---
@@ -2613,9 +2610,11 @@ class HubViewModel(context: Context) {
     // --- Settings, QR Onboarding & LAN Config ---
 
     fun refreshCredentials() {
+        val stamp = viewerStamp()
         scope.launch(Dispatchers.IO) {
             val creds = keyStore.getCredentials()
             withContext(Dispatchers.Main.immediate) {
+                if (!stamp.isCurrent()) return@withContext refreshCredentials() // ask again for whoever is here now
                 _settingsState.update { it.copy(credentials = traktLogin.overlay(creds)) }
                 _homeState.update { it.copy(credentials = traktLogin.overlay(creds)) }
                 if (creds.hasRdAuth) {
@@ -2640,12 +2639,13 @@ class HubViewModel(context: Context) {
         if (clean.length == 2 && clean.all { it in 'A'..'Z' }) {
             updateCredentialsOptimistically { it.copy(watchRegion = clean) }
         }
+        val stamp = viewerStamp()
         scope.launch(Dispatchers.IO) {
             keyStore.setWatchRegion(region)
             val provider = _homeState.value.selectedProvider
             if (provider != StreamingProvider.ALL) {
                 withContext(Dispatchers.Main.immediate) {
-                    selectProvider(provider)
+                    if (stamp.isCurrent()) selectProvider(provider)
                 }
             }
         }
@@ -2758,7 +2758,6 @@ class HubViewModel(context: Context) {
             keyStore.setCinemaClarity(parsed.key)
         }
     }
-
 
     fun prepareAndLaunchSystemVoice(
         activeMovie: ActiveMovieContext? = null,

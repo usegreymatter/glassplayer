@@ -3,6 +3,7 @@ package com.glassplayer.tv.hub.ui
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.ReadOnlyComposable
 import androidx.compose.runtime.compositionLocalOf
+import com.glassplayer.tv.hub.data.FlightRecorder
 
 /** Every feature the Kids rule decides. */
 internal enum class KidsFeature {
@@ -54,6 +55,13 @@ internal fun HubViewModel.viewerAllows(feature: KidsFeature): Boolean =
 /** A Cloud request started for [owner] may still act: same viewer, who may use the Cloud. */
 internal fun HubViewModel.cloudStillOwned(owner: Any): Boolean =
     owner === cloudOwner && viewerAllows(KidsFeature.CLOUD)
+
+/**
+ * What Settings may show of the flight recorder. [hidden] (Kids) keeps the numeric health counters and drops the
+ * last-error text, which can name a title. The history itself is untouched.
+ */
+internal fun viewerFlightSummary(hidden: Boolean): FlightRecorder.Summary =
+    FlightRecorder.summary().let { if (hidden) it.copy(lastError = null) else it }
 
 /** Provided once by the hub nav host from the active profile. */
 internal val LocalKidsViewer = compositionLocalOf { false }

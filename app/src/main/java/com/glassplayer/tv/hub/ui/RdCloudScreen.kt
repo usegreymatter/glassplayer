@@ -75,7 +75,7 @@ fun RdCloudScreen(
     val initialFocus = remember { FocusRequester() }
     val orderQrPillFocus = remember { FocusRequester() }
     var restoreModalFocus by remember { mutableStateOf<FocusRequester?>(null) }
-    var showOrderQrModal by remember { mutableStateOf(false) }
+    var showOrderQrModal by remember(kidsHides(KidsFeature.PHONE_ORDER)) { mutableStateOf(false) }
     var pendingDeleteTorrent by remember { mutableStateOf<RdTorrent?>(null) }
 
     val showSeasonPicker = state.activeDetailsTorrent != null && (state.isLoadingDetails || state.activeTorrentDetails != null)
@@ -139,7 +139,7 @@ fun RdCloudScreen(
                 }
 
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    HubGlassPill(
+                    if (!kidsHides(KidsFeature.PHONE_ORDER)) HubGlassPill(
                         label = stringResource(R.string.home_rd_order_magnet),
                         icon = Icons.Rounded.QrCode2,
                         onClick = {
@@ -374,7 +374,7 @@ fun RdCloudScreen(
             )
         }
         // Order Magnet QR Modal
-        if (showOrderQrModal) {
+        if (showOrderQrModal && !kidsHides(KidsFeature.PHONE_ORDER)) {
             OrderMagnetQrModal(
                 lanServerUrl = lanServerUrl,
                 lanServerError = lanServerError,

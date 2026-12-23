@@ -18,13 +18,21 @@ internal object LanBackupPanels {
         </div>
         <input type="file" id="backup_file" accept=".json,application/json" style="display:none" onchange="restoreBackup(this)">
         <div id="backup_status" class="hint"></div>
+        <!--activity-log-->
         <p class="hint">See what happened recently on your TV. The log stays on the TV, with keys and private links hidden.</p>
         <div class="panel-buttons">
           <a href="/diagnostics">Open activity log</a>
           <button type="button" onclick="downloadDiagnostics()">Download log (.txt)</button>
         </div>
         <div id="diag_status" class="hint"></div>
+        <!--/activity-log-->
     """.trimIndent()
+
+    private val LOG_ENTRY_POINTS =
+        Regex("(?s)<!--activity-log-->.*?<!--/activity-log-->|<a href=\"/diagnostics\"[^>]*>Logs</a>")
+
+    /** The same page without the log section and the "Logs" navigation link. */
+    fun withoutLogs(html: String): String = html.replace(LOG_ENTRY_POINTS, "")
 
     val SCRIPT = """
         <script>

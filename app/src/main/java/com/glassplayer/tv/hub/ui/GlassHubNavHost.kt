@@ -455,8 +455,9 @@ fun GlassHubNavHost(
                 renderPlayer = renderPlayer
             )
         } else if (!firstRunShowing(viewModel, route, settingsState)) {
-            // Seamless "One Sheet of Glass" crossfade over shared activePalette.canvas
-            AnimatedContent(
+            // Seamless "One Sheet of Glass" crossfade over shared activePalette.canvas. A viewer change re-keys it, so
+            // no frame of the old viewer's screen fades out; the player above is outside and stays mounted.
+            ViewerCutHost(viewModel) { AnimatedContent(
                 targetState = route,
                 transitionSpec = {
                     (HubMotion.fadeIn() togetherWith HubMotion.fadeOut())
@@ -550,6 +551,7 @@ fun GlassHubNavHost(
                         BrowseRouteHost(viewModel = viewModel, route = current)
                     }
                 }
+            }
             }
         }
 
@@ -1052,6 +1054,16 @@ private fun VoiceOverlayHost(
         onSelectCandidate = viewModel::selectDisambiguationCandidate,
         onSelectScene = viewModel::selectSceneCandidate
     )
+}
+
+/**
+ * Leaf that observes the viewer cut so a viewer change re-keys the route content
+ * without making [GlassHubNavHost] collect the flow itself.
+ */
+@Composable
+private fun ViewerCutHost(viewModel: HubViewModel, content: @Composable () -> Unit) {
+    val viewerCut by viewModel.viewerCuts.collectAsState()
+    key(viewerCut) { content() }
 }
 
 /**

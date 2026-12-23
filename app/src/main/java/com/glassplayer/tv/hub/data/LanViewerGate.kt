@@ -11,7 +11,7 @@ import org.json.JSONObject
  */
 
 /** What a phone request wants from the TV. */
-enum class LanAction { ORDER, REMOTE_PLAY, ASK_AI, PLAYER_CONTROLS, MOVIE_NIGHT, WATCH_PARTY, KEY_EXPORT, SETUP }
+enum class LanAction { ORDER, REMOTE_PLAY, ASK_AI, PLAYER_CONTROLS, MOVIE_NIGHT, WATCH_PARTY, KEY_EXPORT, SETUP, DIAGNOSTICS }
 
 /** Why the TV refused. The wording carries no title or query; [LanPageArabic] holds the Arabic. */
 enum class LanRefusal(val status: Int, val statusText: String, val message: String) {
@@ -41,6 +41,9 @@ interface LanViewerGate {
      * credentials if [stamp] is still current; otherwise the TV only refreshes quietly. Does not block.
      */
     fun setupSaved(stamp: Long, publish: (HubCredentials) -> Unit)
+
+    /** For page decoration only (links to the activity log); any thread, never blocks. The log routes use [act]. */
+    fun diagnosticsHidden(): Boolean = false
 }
 
 internal fun LanRefusal.json(): String = JSONObject().put("ok", false).put("message", message).toString()

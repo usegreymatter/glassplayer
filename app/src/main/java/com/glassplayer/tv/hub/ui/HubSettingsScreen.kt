@@ -158,7 +158,7 @@ internal fun HubSettingsScreen(
     }
     val paneFocusScope = rememberCoroutineScope()
 
-    var showOrderQrModal by remember { mutableStateOf(false) }
+    var showOrderQrModal by remember(kidsHides(KidsFeature.MOVIE_NIGHT)) { mutableStateOf(false) }
     var hadOrderQrModal by remember { mutableStateOf(false) }
     var showCreateProfileModal by remember { mutableStateOf(false) }
     var hadCreateProfileModal by remember { mutableStateOf(false) }
@@ -1312,7 +1312,8 @@ private fun AccountsAddonsPane(
 
         // Local Flight Recorder Summary Card
         item(key = "flight_recorder_card") {
-            var flightSummary by remember { mutableStateOf(FlightRecorder.summary()) }
+            val noDetails = kidsHides(KidsFeature.DIAGNOSTICS)
+            var flightSummary by remember(noDetails) { mutableStateOf(viewerFlightSummary(noDetails)) }
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -1368,16 +1369,17 @@ private fun AccountsAddonsPane(
                     HubGlassPill(
                         label = stringResource(R.string.settings_refresh),
                         selected = false,
-                        onClick = { flightSummary = FlightRecorder.summary() },
+                        onClick = { flightSummary = viewerFlightSummary(noDetails) },
                         modifier = Modifier.reach("flight_refresh")
                     )
-                    HubGlassPill(
+                    // Clearing would erase the adults' history.
+                    if (!noDetails) HubGlassPill(
                         label = stringResource(R.string.settings_clear_log),
                         selected = false,
                         modifier = Modifier.reach("flight_clear"),
                         onClick = {
                             FlightRecorder.clear()
-                            flightSummary = FlightRecorder.summary()
+                            flightSummary = viewerFlightSummary(noDetails)
                         }
                     )
                 }

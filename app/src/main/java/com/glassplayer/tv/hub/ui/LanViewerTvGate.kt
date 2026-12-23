@@ -25,6 +25,7 @@ private fun LanAction.kidsFeature(): KidsFeature = when (this) {
     LanAction.WATCH_PARTY -> KidsFeature.WATCH_PARTY
     LanAction.KEY_EXPORT -> KidsFeature.PHONE_KEY_EXPORT
     LanAction.SETUP -> KidsFeature.PHONE_SETUP_SAVE
+    LanAction.DIAGNOSTICS -> KidsFeature.DIAGNOSTICS
 }
 
 /** Main only: is [stamp] still the viewer, and may the profile active in this same turn do [action]? */
@@ -64,6 +65,8 @@ internal suspend fun HubViewModel.phonePlayerButton(
 
 internal fun HubViewModel.lanViewerGate(): LanViewerGate = object : LanViewerGate {
     override fun generation(): Long = profileGeneration.get()
+
+    override fun diagnosticsHidden(): Boolean = !viewerAllows(KidsFeature.DIAGNOSTICS)
 
     override fun act(stamp: Long, action: LanAction, effect: () -> Unit): LanRefusal? = runBlocking {
         withContext(Dispatchers.Main.immediate) {
