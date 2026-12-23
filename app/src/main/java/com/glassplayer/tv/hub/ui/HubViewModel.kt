@@ -349,6 +349,8 @@ class HubViewModel(context: Context) {
     internal var activePlayerSrtPath: ForPlayback<String>? = null
     internal var lastVoiceRetry: ForPlayback<VoiceRetry>? = null
     internal val trackedOrderingIds = LinkedHashSet<String>()
+    // Append-only log of deleted cloud ids. A list request hides only the ids appended after it started (mark = size before the call). Main-thread only.
+    internal val deletedCloudIds = mutableListOf<String>()
     internal var placeholderAutoSkipCount: Int = 0
     internal val triedPlaceholderSourceIds = LinkedHashSet<String>()
     internal var onlineSubtitleCandidates: ForPlayback<List<OnlineSubtitleCandidate>>? = null

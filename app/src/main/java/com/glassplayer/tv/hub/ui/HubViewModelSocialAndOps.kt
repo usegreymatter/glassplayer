@@ -439,7 +439,9 @@ fun HubViewModel.refreshCloudTorrents(silent: Boolean = false) {
         }
         if (!silent) _cloudState.update { it.copy(isLoading = true, errorMessage = null) }
         try {
+            val mark = deletedCloudIds.size
             val list = activeDebridProvider.getTorrents(limit = 50, forceRefresh = !silent)
+                .filterNot { it.id in deletedCloudIds.subList(mark, deletedCloudIds.size) }
             _cloudState.update { it.copy(torrents = list, isLoading = false, errorMessage = null) }
             val hasActiveDownloads = list.any { isTorrentInProgress(it.status) }
             if (hasActiveDownloads || trackedOrderingIds.isNotEmpty()) {
@@ -485,7 +487,10 @@ internal fun HubViewModel.startCloudPollingIfNeeded() {
             // Only IDs tracked before a forced request may be retired: an older list cannot know a newer order
             val asked = trackedOrderingIds.toSet()
             val forced = onCloud || asked.isNotEmpty()
-            val list = runCatching { activeDebridProvider.getTorrents(limit = limit, forceRefresh = forced) }.getOrNull() ?: continue
+            // Hide only deletes recorded while this request was out; a request started later shows whatever the provider says
+            val mark = deletedCloudIds.size
+            val list = runCatching { activeDebridProvider.getTorrents(limit = limit, forceRefresh = forced) }
+                .getOrNull()?.filterNot { it.id in deletedCloudIds.subList(mark, deletedCloudIds.size) } ?: continue
             _cloudState.update { it.copy(torrents = list) }
 
             val completedNow = asked.filter { id ->
@@ -712,7 +717,8 @@ internal fun HubViewModel.playRdTorrentImpl(torrent: RdTorrent) {
 
 internal fun HubViewModel.deleteRdTorrentImpl(torrent: RdTorrent) {
     scope.launch {
-        activeDebridProvider.deleteTorrent(torrent.id)
+        activeDebridProvider.deleteTorrent(torrent.id) // returns Unit and swallows failures, so the id is logged regardless
+        deletedCloudIds.add(torrent.id)
         trackedOrderingIds.remove(torrent.id)
         _cloudState.update { state ->
             state.copy(torrents = state.torrents.filterNot { it.id == torrent.id })
