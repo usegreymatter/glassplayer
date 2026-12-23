@@ -32,9 +32,6 @@
 - Tests: the subtitle binding tests check source text, not runtime interleavings.
 
 ## Lifecycle, main-thread and memory audit follow-ups (2026-12-23)
-- HIGH trakt: a Trakt renewal refusal arriving late can cancel a fresh sign-in in progress (TraktSession renewal, TraktLogin clearRefused); fence on the renewal's own generation.
-- MEDIUM player: a freshly resolved same-title launch with cached English subtitle is treated as inherited and a downloaded Arabic one overrides it (PlaybackBound).
-- MEDIUM grid: recommendation grids for one heading share a screen identity, so a late key read can act on a different grid (OffMainReads).
 - Kids Mode (held): viewer content can survive a Kids toggle; Movie Night generation is captured too late; phone magnet orders show unrated titles to a Kids viewer; a deferred deep link survives a profile switch.
 - Needs a TV: MPV main-thread native calls lack the native gate lock; track list may lag quick track cycling.
 - Watch Party: hosting and clearing Real-Debrid auth still read the key store on the main thread.
