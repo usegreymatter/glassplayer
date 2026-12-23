@@ -304,7 +304,8 @@ class MpvEngine(
                 val backBufferSize = if (memoryBudget.isCompact) "16MiB" else "24MiB"
                 MPVLib.setOptionString("cache", "yes")
                 MPVLib.setOptionString("cache-pause-initial", "yes")
-                MPVLib.setOptionString("cache-pause-wait", "0.4")
+                // Pre-buffer ~1.5s before the first frame so Wi-Fi TCP slow-start does not cause choppy opening frames.
+                MPVLib.setOptionString("cache-pause-wait", "1.5")
                 MPVLib.setOptionString("demuxer-max-bytes", "${memoryBudget.mpvDemuxerMiB}MiB")
                 MPVLib.setOptionString("demuxer-max-back-bytes", backBufferSize)
                 MPVLib.setOptionString("demuxer-readahead-secs", "60")

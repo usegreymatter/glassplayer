@@ -145,8 +145,8 @@ class V74HyperSpeedStressTest {
     fun mpvEngine_configuresFastFrame1AndRamSafeBackBuffer() {
         val mpvSource = readAppFile("java/com/glassplayer/tv/MpvEngine.kt")
         assertTrue(
-            "MpvEngine must set cache-pause-wait to 0.4s for faster Frame 1",
-            mpvSource.contains(""""cache-pause-wait", "0.4"""")
+            "MpvEngine must set cache-pause-wait to 1.5s so the first frame is pre-buffered",
+            mpvSource.contains(""""cache-pause-wait", "1.5"""")
         )
         assertTrue(
             "MpvEngine must scale demuxer-max-back-bytes (16MiB compact / 24MiB standard)",

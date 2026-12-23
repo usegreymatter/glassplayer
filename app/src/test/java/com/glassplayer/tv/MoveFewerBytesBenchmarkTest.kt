@@ -281,7 +281,8 @@ class MoveFewerBytesBenchmarkTest {
         val readaheads = optionCalls.filter { it.first == "demuxer-readahead-secs" }.map { it.second }
         val cacheSets = optionCalls.filter { it.first == "cache" }.map { it.second }
         println("[MoveFewerBytes] MpvEngine options: cache-pause-wait=$pauseWaits (effective=${pauseWaits.lastOrNull()}) demuxer-readahead-secs=$readaheads (effective=${readaheads.lastOrNull()}) cache=$cacheSets")
-        assertEquals(listOf("0.4"), pauseWaits)
+        assertEquals("cache-pause-wait must be set exactly once, to the 1.5s start buffer", listOf("1.5"), pauseWaits)
+        assertEquals("effective cache-pause-wait must be 1.5", "1.5", pauseWaits.lastOrNull())
         assertEquals(listOf("60"), readaheads)
         assertEquals(listOf("yes"), cacheSets)
     }
