@@ -126,9 +126,17 @@ internal fun HubViewModel.startTraktDeviceAuthImpl() {
     }
 }
 
-/** Runs a sync the viewer asked for as a ViewModel job that Disconnect can cancel. */
+/**
+ * Runs a sync the viewer asked for as a ViewModel job that Disconnect can cancel.
+ * The job also ends with its caller (Settings left), so it cannot write progress back later.
+ */
 internal suspend fun HubViewModel.trackTraktSync(block: suspend () -> Unit) {
-    scope.launch(traktSyncs) { block() }.join()
+    val job = scope.launch(traktSyncs) { block() }
+    try {
+        job.join()
+    } finally {
+        job.cancel() // no effect on a finished job
+    }
 }
 
 internal suspend fun HubViewModel.syncTraktNowImpl() {
@@ -147,7 +155,11 @@ internal suspend fun HubViewModel.syncTraktNowImpl() {
                     entry.episode
                 )
                 if (shouldAcceptTraktEntry(existing, entry)) {
-                    if (!watchProgressStore.upsertProgress(entry, syncProfileId) { traktLogin.ifCurrent(login, it) }) break
+                    // Activity is asked at the write itself: the caller may leave while this waits for a lock.
+                    val written = watchProgressStore.upsertProgress(entry, syncProfileId) { put ->
+                        traktLogin.ifCurrent(login) { ensureActive(); put() }
+                    }
+                    if (!written) break
                     mergedProgress++
                 }
             }

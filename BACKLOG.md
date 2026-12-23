@@ -46,3 +46,6 @@
 - MEDIUM (finding 11) Watch Party: a command from a room already left can still pause, seek or navigate (WatchPartyClient.kt:98-158, HubViewModelSocialAndOps.kt:1053-1086).
 - LOW (finding 12) Playback: show-track preference is still read from disk on Main (HubViewModelPlayback.kt:41-47, WatchProgressStore.kt:427-435).
 - LOW AI chapters: chapters still being generated are dropped on a same-title source change (app/src/main/java/com/glassplayer/tv/hub/ui/PlaybackBound.kt:87).
+- LOW Diagnostics: clearing can block Main behind the startup log read (FlightRecorder.kt:291-295,382-405).
+- LOW Subtitles: temp file cleanup relies on wall-clock age (SubtitleDownloadClient.kt:420-423).
+- MEDIUM (base) Voice/AI: a published scene seek can reach a replacement playback (HubViewModelVoiceAndAi.kt:1012-1066, MainActivity.kt:1310-1315).
