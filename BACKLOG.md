@@ -50,3 +50,5 @@
 - LOW Trakt: Disconnect stays not durable if the process dies, or the disk accepts no write, before the signed-out marker lands; after a failed erase the hidden tokens stay on disk until the next sign-in or disconnect.
 - LOW Cloud: an unlisted tracked order stops being tracked after 30 consecutive failed lookups, network errors included; a failing list request still retries indefinitely in the foreground.
 - LOW Cloud: a cancelled cloud file resolve can clear its successor's spinner.
+- LOW Playback: an old player engine can finish a newer press's startup timing.
+- LOW (suspected) Playback: a late non-cancellation failure can clear the next press's spinner.
