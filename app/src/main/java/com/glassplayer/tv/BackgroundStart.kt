@@ -1,7 +1,9 @@
 package com.glassplayer.tv
 
+import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Executor
 import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 
 /**
@@ -36,6 +38,17 @@ internal class SerialBackgroundStarter(
             }
         }
     }
+
+    /** Waits, up to [timeoutMs], for everything queued before this call. Cancels nothing. */
+    fun awaitPending(timeoutMs: Long) {
+        val reached = CountDownLatch(1)
+        executor.execute { reached.countDown() }
+        try {
+            reached.await(timeoutMs, TimeUnit.MILLISECONDS)
+        } catch (_: InterruptedException) {
+            Thread.currentThread().interrupt()
+        }
+    }
 }
 
 private val defaultStarter = SerialBackgroundStarter()
@@ -49,3 +62,10 @@ internal fun <T : Any> startInBackground(
     start: (T) -> Unit,
     stop: (T) -> Unit
 ): AutoCloseable = defaultStarter.start(create, start, stop)
+
+/**
+ * Waits until the starts and stops already queued by [startInBackground] have run, so a port they
+ * release is free. Returns normally after [timeoutMs] even if they have not. An interrupt ends the
+ * wait and stays set. Blocks the caller: never call on Main.
+ */
+internal fun awaitPendingBackgroundStops(timeoutMs: Long = 3_000L) = defaultStarter.awaitPending(timeoutMs)

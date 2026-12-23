@@ -5,6 +5,7 @@ import android.content.Intent
 import androidx.core.content.FileProvider
 import com.glassplayer.tv.MediaRequest
 import com.glassplayer.tv.R
+import com.glassplayer.tv.awaitPendingBackgroundStops
 import com.glassplayer.tv.hub.data.*
 import com.glassplayer.tv.hub.versions.listSeparator
 import kotlinx.coroutines.*
@@ -798,6 +799,8 @@ internal fun HubViewModel.startLanConfigServerImpl() {
     }
     _settingsState.update { it.copy(lanServerError = null) }
     lanServerJob = scope.launch(Dispatchers.IO) {
+        awaitPendingBackgroundStops() // the external remote server may still hold the port
+        ensureActive()
         val server = LanConfigServer(
             keyStore = keyStore,
             onOrderMagnet = { magnet, titleHint ->

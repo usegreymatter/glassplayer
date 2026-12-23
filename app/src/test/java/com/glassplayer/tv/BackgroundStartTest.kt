@@ -110,6 +110,30 @@ class BackgroundStartTest {
         }
     }
 
+    @Test fun aHungStartDoesNotHoldTheWaitPastItsTimeout() {
+        val starting = CountDownLatch(1)
+        val release = CountDownLatch(1)
+        val startReturned = AtomicBoolean(false)
+        var handle: AutoCloseable? = null
+        try {
+            handle = startInBackground(
+                create = { Any() },
+                start = {
+                    starting.countDown()
+                    release.await(10, TimeUnit.SECONDS)
+                    startReturned.set(true)
+                },
+                stop = {}
+            )
+            assertTrue(starting.await(5, TimeUnit.SECONDS))
+            awaitPendingBackgroundStops(timeoutMs = 200)
+            assertTrue("the wait outlasted its timeout", !startReturned.get())
+        } finally {
+            release.countDown()
+            handle?.close()
+        }
+    }
+
     private fun ServerSocket.bindLoopback(port: Int) {
         reuseAddress = true
         bind(InetSocketAddress(InetAddress.getLoopbackAddress(), port))
