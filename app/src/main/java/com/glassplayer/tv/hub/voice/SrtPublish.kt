@@ -12,12 +12,23 @@ internal fun publishSrt(
     outputFile: File,
     move: (source: File, target: File, atomic: Boolean) -> Unit = ::moveSrt
 ) {
+    publishFile(outputFile, move) { tmpFile ->
+        tmpFile.writeText(text, StandardCharsets.UTF_8)
+    }
+}
+
+/** Writes to a unique sibling temp file via [write] and moves it onto [outputFile]. */
+internal fun publishFile(
+    outputFile: File,
+    move: (source: File, target: File, atomic: Boolean) -> Unit = ::moveSrt,
+    write: (tmpFile: File) -> Unit
+) {
     val parent = outputFile.absoluteFile.parentFile
     if (parent != null && !parent.exists()) parent.mkdirs()
     // Unique per call, so two publishes of one target never share a file.
     val tmpFile = File.createTempFile("srt-", ".tmp", parent)
     try {
-        tmpFile.writeText(text, StandardCharsets.UTF_8)
+        write(tmpFile)
         try {
             move(tmpFile, outputFile, true)
         } catch (_: AtomicMoveNotSupportedException) {

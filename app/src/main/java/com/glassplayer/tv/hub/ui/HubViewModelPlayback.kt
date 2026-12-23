@@ -924,7 +924,8 @@ internal fun HubViewModel.downloadOnlineSubtitleImpl(
     onLoaded: (uri: String, label: String, lang: String?) -> Unit
 ) {
     val session = (_currentRoute.value as? HubRoute.Player)?.session
-    val candidate = onlineSubtitleCandidates.valueFor(session?.playbackId)?.firstOrNull { it.id == option.id }
+    val candidate = onlineSubtitleCandidates.valueFor(session?.playbackId)
+        ?.firstOrNull { it.id == option.id && it.source == option.source }
     if (candidate == null) {
         showToast(str(R.string.home_toast_sub_expired))
         return
@@ -932,14 +933,17 @@ internal fun HubViewModel.downloadOnlineSubtitleImpl(
     scope.launch {
         showToast(str(R.string.home_toast_sub_downloading, spokenOrCode(option.language)))
         val file = withContext(Dispatchers.IO) {
-            val baseKey = session?.meta?.imdbId?.takeIf { it.isNotBlank() }
-                ?: session?.meta?.tmdbId?.toString()
-                ?: "live"
-            val epSuffix = if (session?.season != null && session.episode != null) {
-                "_s${session.season}e${session.episode}"
-            } else ""
+            val cacheKey = subtitleCacheKey(
+                imdbId = session?.meta?.imdbId,
+                tmdbId = session?.meta?.tmdbId,
+                title = session?.meta?.title?.takeIf { it.isNotBlank() } ?: session?.request?.title,
+                mediaType = session?.meta?.mediaType ?: if (session?.season != null) "tv" else "movie",
+                season = session?.season,
+                episode = session?.episode,
+                fallbackUrl = session?.request?.url
+            )
             runCatching {
-                subtitleClient.downloadCandidate(candidate, "$baseKey$epSuffix", session?.season, session?.episode)
+                subtitleClient.downloadCandidate(candidate, cacheKey, session?.season, session?.episode)
             }.getOrNull()
         }
         if (file != null && file.exists()) {

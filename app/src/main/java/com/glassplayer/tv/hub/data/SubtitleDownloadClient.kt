@@ -1,6 +1,7 @@
 package com.glassplayer.tv.hub.data
 
 import android.content.Context
+import com.glassplayer.tv.hub.voice.publishFile
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
@@ -38,6 +39,8 @@ class SubtitleDownloadClient(
         openSubtitlesApiKeyProvider = { keyStore.getOpenSubtitlesApiKey() },
         preferredLangProvider = { keyStore.getPreferredSubtitleLang().uppercase() }
     )
+
+    internal var filePublisher: (File, (File) -> Unit) -> Unit = { out, write -> publishFile(out, write = write) }
 
     private val client: OkHttpClient = (httpClient ?: HubHttpClient.shared)
         .newBuilder()
@@ -92,10 +95,12 @@ class SubtitleDownloadClient(
                 val obj = arr.optJSONObject(i) ?: continue
                 val relUrl = obj.optString("url").trim().takeIf { it.isNotBlank() } ?: continue
                 val fullUrl = resolveSubDlDownloadUrl(relUrl) ?: continue
+                val rawLang = obj.optString("lang").trim().takeIf { it.isNotEmpty() && !it.equals("null", ignoreCase = true) }
+                val normLang = normalizeSubtitleLang(rawLang ?: if (languages.size == 1) languages.first() else null)
                 add(
                     SubtitleCandidate(
                         id = obj.optString("sd_id", "subdl_$i"),
-                        language = obj.optString("lang", languages.firstOrNull() ?: "EN"),
+                        language = normLang,
                         releaseName = obj.optString("release_name").ifBlank { obj.optString("name", "subtitle") },
                         downloadUrl = fullUrl,
                         provider = "SubDL",
@@ -114,13 +119,14 @@ class SubtitleDownloadClient(
         episode: Int? = null,
         cacheLangOverride: String? = null
     ): File? = withContext(Dispatchers.IO) {
-        val safeKey = sanitizeFilename(cacheKey)
-        val safeLang = sanitizeFilename((cacheLangOverride ?: candidate.language).lowercase().ifBlank { "en" })
-        val outFile = resolveSafeCacheFile("${safeKey}_${safeLang}$CACHE_VERSION_SUFFIX.srt") ?: return@withContext null
+        val safeKey = hashedCachePrefix(cacheKey)
+        val safeLang = resolveDeliveredLang(candidate.language, cacheLangOverride)
+        val candSuffix = candidateCacheSuffix(candidate.provider, candidate.id, candidate.downloadUrl)
+        val outFile = resolveSafeCacheFile("${safeKey}_${safeLang}_${candSuffix}$CACHE_VERSION_SUFFIX.srt") ?: return@withContext null
         findCachedSubtitle(outFile)?.let { return@withContext it }
         if (!isAllowedSubDlUrl(candidate.downloadUrl)) return@withContext null
         val bytes = httpGetBytes(candidate.downloadUrl, ::isAllowedSubDlUrl) ?: return@withContext null
-        extractSubtitleFromZip(bytes, outFile, season, episode)
+        extractSubtitleFromZip(bytes, outFile, season, episode, filePublisher)
     }
 
     suspend fun searchOpenSubtitles(
@@ -181,10 +187,12 @@ class SubtitleDownloadClient(
                 val isExactHashMatch = attrs.optBoolean("moviehash_match", false)
                 val baseRating = attrs.optDouble("ratings", 0.0)
                 val rawRelease = attrs.optString("release").ifBlank { fileObj.optString("file_name", "subtitle.srt") }
+                val rawLang = attrs.optString("language").trim().takeIf { it.isNotEmpty() && !it.equals("null", ignoreCase = true) }
+                val normLang = normalizeSubtitleLang(rawLang ?: if (!language.contains(',')) language else null)
                 add(
                     SubtitleCandidate(
                         id = fileId.toString(),
-                        language = attrs.optString("language", language),
+                        language = normLang,
                         releaseName = if (isExactHashMatch) "Exact Sync · $rawRelease" else rawRelease,
                         downloadUrl = "$osApiBaseUrl/download",
                         provider = "OpenSubtitles",
@@ -202,14 +210,15 @@ class SubtitleDownloadClient(
         cacheLangOverride: String? = null
     ): File? = withContext(Dispatchers.IO) {
         val fileId = candidate.id.toIntOrNull() ?: return@withContext null
-        val safeKey = sanitizeFilename(cacheKey)
-        val safeLang = sanitizeFilename((cacheLangOverride ?: candidate.language).lowercase().ifBlank { "en" })
-        val outFile = resolveSafeCacheFile("${safeKey}_${safeLang}_os$CACHE_VERSION_SUFFIX.srt") ?: return@withContext null
-        if (outFile.exists() && outFile.length() > 64) return@withContext outFile
+        val safeKey = hashedCachePrefix(cacheKey)
+        val safeLang = resolveDeliveredLang(candidate.language, cacheLangOverride)
+        val candSuffix = candidateCacheSuffix(candidate.provider, candidate.id, candidate.downloadUrl)
+        val outFile = resolveSafeCacheFile("${safeKey}_${safeLang}_os_${candSuffix}$CACHE_VERSION_SUFFIX.srt") ?: return@withContext null
+        findCachedSubtitle(outFile)?.let { return@withContext it }
         val link = fetchOpenSubtitlesDownloadLink(fileId) ?: return@withContext null
         val res = httpGetBytesWithMeta(link) ?: return@withContext null
         if (isHtmlResponse(res.contentType, res.bytes)) return@withContext null
-        outFile.writeBytes(res.bytes)
+        filePublisher(outFile) { it.writeBytes(res.bytes) }
         outFile
     }
 
@@ -225,22 +234,21 @@ class SubtitleDownloadClient(
         preferredLang: String = preferredLangProvider()
     ): File? {
         val effectiveLang = providerLangParam(language ?: preferredLang)
-        val cacheKey = buildString {
-            append(imdbId ?: tmdbId?.toString() ?: title ?: "sub")
-            if (mediaType.equals("tv", ignoreCase = true) && season != null && episode != null) append("_s${season}e${episode}")
-        }
-        val cacheLang = sanitizeFilename(effectiveLang.substringBefore(',').lowercase().ifBlank { "en" })
-        val safeKey = sanitizeFilename(cacheKey)
+        val cacheKey = subtitleCacheKey(imdbId, tmdbId, title, mediaType, season, episode)
+        val filePrefix = hashedCachePrefix(cacheKey)
+        val requestedLangs = effectiveLang.split(',').map(::normalizeSubtitleLang).filter { it.isNotEmpty() }.toSet()
+        val primaryLang = requestedLangs.firstOrNull() ?: "en"
         withContext(Dispatchers.IO) {
-            resolveSafeCacheFile("${safeKey}_${cacheLang}$CACHE_VERSION_SUFFIX.srt")?.let(::findCachedSubtitle)
-                ?: resolveSafeCacheFile("${safeKey}_${cacheLang}_os$CACHE_VERSION_SUFFIX.srt")?.let(::findCachedSubtitle)
+            if (!cacheDir.exists()) cacheDir.mkdirs()
+            pruneLegacyCacheOnce()
+            findCachedSubtitleForRequest(cacheDir, filePrefix, primaryLang, CACHE_VERSION_SUFFIX, SUBTITLE_EXTENSIONS)
         }?.let { return it }
 
         val subdlCandidates = runCatching {
             searchSubDl(imdbId, tmdbId, title, mediaType, season, episode, listOf(effectiveLang))
         }.getOrDefault(emptyList())
-        for (candidate in rankSubtitleCandidates(subdlCandidates).take(3)) {
-            val file = runCatching { downloadSubDlZipAndExtract(candidate, cacheKey, season, episode, cacheLang) }.getOrNull()
+        for (candidate in rankSubtitleCandidates(subdlCandidates).filter { subtitleLangMatches(it.language, requestedLangs) }.take(3)) {
+            val file = runCatching { downloadSubDlZipAndExtract(candidate, cacheKey, season, episode) }.getOrNull()
             if (file != null && file.exists()) {
                 FlightRecorder.subtitle("download_ok", "provider=SubDL lang=$effectiveLang candidates=${subdlCandidates.size}")
                 return file
@@ -249,8 +257,8 @@ class SubtitleDownloadClient(
         val osCandidates = runCatching {
             searchOpenSubtitles(imdbId, tmdbId, title, mediaType, season, episode, effectiveLang.lowercase())
         }.getOrDefault(emptyList())
-        for (candidate in rankSubtitleCandidates(osCandidates).take(2)) {
-            val file = runCatching { downloadOpenSubtitle(candidate, cacheKey, cacheLang) }.getOrNull()
+        for (candidate in rankSubtitleCandidates(osCandidates).filter { subtitleLangMatches(it.language, requestedLangs) }.take(2)) {
+            val file = runCatching { downloadOpenSubtitle(candidate, cacheKey) }.getOrNull()
             if (file != null && file.exists()) {
                 FlightRecorder.subtitle("download_ok", "provider=OpenSubtitles lang=$effectiveLang candidates=${osCandidates.size}")
                 return file
@@ -358,9 +366,9 @@ class SubtitleDownloadClient(
         season: Int? = null,
         episode: Int? = null
     ): File? = withContext(Dispatchers.IO) {
-        val safeKey = sanitizeFilename(cacheKey)
-        val safeLang = sanitizeFilename(candidate.language.lowercase().ifBlank { "en" })
-        val safeId = sanitizeFilename(candidate.id.ifBlank { candidate.downloadUrl.hashCode().toString() })
+        val safeKey = hashedCachePrefix(cacheKey)
+        val safeLang = resolveDeliveredLang(candidate.language)
+        val safeId = candidateCacheSuffix(candidate.source, candidate.id, candidate.downloadUrl)
         val outFile = resolveSafeCacheFile("${safeKey}_${safeLang}_${safeId}$CACHE_VERSION_SUFFIX.srt") ?: return@withContext null
         findCachedSubtitle(outFile)?.let { return@withContext it }
 
@@ -370,7 +378,7 @@ class SubtitleDownloadClient(
             val link = fetchOpenSubtitlesDownloadLink(fileId, downloadEndpoint) ?: return@withContext null
             val res = httpGetBytesWithMeta(link) ?: return@withContext null
             if (isHtmlResponse(res.contentType, res.bytes)) return@withContext null
-            outFile.writeBytes(res.bytes)
+            filePublisher(outFile) { it.writeBytes(res.bytes) }
             return@withContext outFile
         }
 
@@ -378,19 +386,11 @@ class SubtitleDownloadClient(
         val res = httpGetBytesWithMeta(candidate.downloadUrl, ::isAllowedSubDlUrl) ?: return@withContext null
         val bytes = res.bytes
         val isZip = bytes.size >= 2 && bytes[0] == 'P'.code.toByte() && bytes[1] == 'K'.code.toByte()
-        if (isZip) return@withContext extractSubtitleFromZip(bytes, outFile, season, episode)
-        extractSubtitleFromZip(bytes, outFile, season, episode) ?: run {
-            // Fallback if server returned raw .srt/.vtt bytes instead of a zip archive;
-            // reject HTML error pages (e.g. Cloudflare 403/502) so they are never cached as .srt.
-            if (bytes.size >= 4 &&
-                !isHtmlResponse(res.contentType, bytes)
-            ) {
-                outFile.parentFile?.mkdirs()
-                outFile.writeBytes(bytes)
-                outFile
-            } else {
-                null
-            }
+        if (isZip) return@withContext extractSubtitleFromZip(bytes, outFile, season, episode, filePublisher)
+        extractSubtitleFromZip(bytes, outFile, season, episode, filePublisher) ?: run {
+            if (bytes.size >= 4 && !isHtmlResponse(res.contentType, bytes)) {
+                filePublisher(outFile) { it.writeBytes(bytes) }; outFile
+            } else null
         }
     }
 
@@ -410,7 +410,8 @@ class SubtitleDownloadClient(
     @Volatile
     private var legacyCachePruned = false
 
-    /** Best-effort, once per instance: drops pre-versioning cache files (old ZIP extractions picked wrong episodes). */
+    /** Best-effort, once per instance: drops pre-versioning cache files and leftover temp files. */
+    @Synchronized
     private fun pruneLegacyCacheOnce() {
         if (legacyCachePruned) return
         legacyCachePruned = true
@@ -608,10 +609,12 @@ class SubtitleDownloadClient(
         }
 
         /** Cache files written by this version end with this suffix; older (pre-fix) extractions are ignored/pruned. */
-        internal const val CACHE_VERSION_SUFFIX = "_v2"
+        internal const val CACHE_VERSION_SUFFIX = "_v3"
 
-        internal fun isVersionedCacheName(fileName: String): Boolean =
-            fileName.substringBeforeLast('.').endsWith(CACHE_VERSION_SUFFIX)
+        internal fun isVersionedCacheName(fileName: String): Boolean {
+            val ext = subtitleExtensionOf(fileName) ?: return false
+            return fileName.dropLast(ext.length + 1).endsWith(CACHE_VERSION_SUFFIX)
+        }
 
         /** Provider language param: blank or "off" fall back to EN; otherwise upper-cased (comma lists allowed). */
         internal fun providerLangParam(raw: String?): String {
@@ -669,11 +672,11 @@ class SubtitleDownloadClient(
          * the result is [destFile] with its extension replaced by the entry's (srt/ass/ssa/vtt) so Media3/MPV
          * detect the format. Same zip-slip / size / entry caps as before.
          */
-        fun extractSubtitleFromZip(
-            zipBytes: ByteArray,
-            destFile: File,
-            season: Int?,
-            episode: Int?
+        fun extractSubtitleFromZip(zipBytes: ByteArray, destFile: File, season: Int?, episode: Int?): File? =
+            extractSubtitleFromZip(zipBytes, destFile, season, episode) { out, write -> publishFile(out, write = write) }
+
+        internal fun extractSubtitleFromZip(
+            zipBytes: ByteArray, destFile: File, season: Int?, episode: Int?, publisher: (File, (File) -> Unit) -> Unit
         ): File? {
             val names = ArrayList<String>()
             val datas = ArrayList<ByteArray>()
@@ -713,8 +716,7 @@ class SubtitleDownloadClient(
             val idx = pickSubtitleEntryIndex(names, season, episode) ?: return null
             val ext = subtitleExtensionOf(names[idx]) ?: return null
             val target = File(destFile.parentFile, destFile.nameWithoutExtension + "." + ext)
-            target.parentFile?.mkdirs()
-            target.writeBytes(datas[idx])
+            publisher(target) { it.writeBytes(datas[idx]) }
             return target
         }
 
@@ -740,10 +742,5 @@ class SubtitleDownloadClient(
                     .thenBy { it.hearingImpaired }
                     .thenByDescending { it.rating }
             )
-
-        private fun sanitizeFilename(raw: String): String =
-            raw.replace(Regex("[^A-Za-z0-9._-]"), "_")
-                .replace("..", "_")
-                .take(64)
     }
 }
