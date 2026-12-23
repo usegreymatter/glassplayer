@@ -18,9 +18,12 @@ internal class ProfileSearchSession(
     var searchMoreJob: Job? = null
     var voiceTranscriptJob: Job? = null
     var pagination: SearchPaginationSource? = null
+    /** Asks the last search again (language reload); the argument says whether it was still in flight. */
+    var replay: ((Boolean) -> Unit)? = null
 
     /** Empties the Search screen, keeping the All / Movies / Shows tab. */
     fun clear() {
+        replay = null
         searchJob?.cancel()
         searchMoreJob?.cancel()
         pagination = null

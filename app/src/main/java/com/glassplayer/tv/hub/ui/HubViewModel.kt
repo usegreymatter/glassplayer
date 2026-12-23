@@ -306,8 +306,8 @@ class HubViewModel(context: Context) {
     private var providerMoreJob: Job? = null
     private var posterGridMoreJob: Job? = null
     private val pageFailureNotice = PageFailureNotice()
-    private var detailJob: Job? = null
-    private var seasonJob: Job? = null
+    internal var detailJob: Job? = null
+    internal var seasonJob: Job? = null; internal var seasonPreferredEpisode: Int? = null
     private val detailRefreshGate = DetailRefreshGate()
     internal var streamsJob: Job? = null
     internal var episodeStreamJob: Job? = null
@@ -315,7 +315,7 @@ class HubViewModel(context: Context) {
     internal var playerMetadataJob: Job? = null
     internal var onlineSubtitlesJob: Job? = null
     private var personCreditsJob: Job? = null
-    private var collectionJob: Job? = null
+    internal var collectionJob: Job? = null
     internal var radarCheckJob: Job? = null
     internal var newEpisodeCheckJob: Job? = null
     internal var recapJob: Job? = null
@@ -388,7 +388,7 @@ class HubViewModel(context: Context) {
     internal val _activeBrowseHeading = MutableStateFlow<String?>(null)
     val activeBrowseHeading: StateFlow<String?> = _activeBrowseHeading.asStateFlow()
 
-    private val searchSession = ProfileSearchSession(_searchState, _activeBrowseHeading)
+    internal val searchSession = ProfileSearchSession(_searchState, _activeBrowseHeading)
     internal var searchJob: Job? by searchSession::searchJob
     private var searchMoreJob: Job? by searchSession::searchMoreJob
     private var searchPaginationSource: SearchPaginationSource? by searchSession::pagination
@@ -1241,7 +1241,7 @@ class HubViewModel(context: Context) {
         val tag = ContentLanguage.tag()
         if (tag == lastContentLang) return
         lastContentLang = tag
-        resetViewerState(clearWatched = false)
+        reloadingScreens { resetViewerState(clearWatched = false) }
         refreshHome()
     }
 
@@ -1856,7 +1856,7 @@ class HubViewModel(context: Context) {
     }
 
     fun browseByVibeInSearch(mediaType: String, vibe: TmdbClient.DiscoveryVibe) {
-        searchJob?.cancel()
+        searchJob?.cancel(); searchSession.replay = { browseByVibeInSearch(mediaType, vibe) }
         searchMoreJob?.cancel()
         val safeType = if (mediaType == "tv") "tv" else "movie"
         searchPaginationSource = SearchPaginationSource.Vibe(safeType, vibe)
@@ -2075,7 +2075,7 @@ class HubViewModel(context: Context) {
 
     fun searchManual(query: String) {
         _activeBrowseHeading.value = null
-        searchJob?.cancel()
+        searchJob?.cancel(); searchSession.replay = { searchManual(query) }
         searchMoreJob?.cancel()
         val trimmed = query.trim()
         if (trimmed.isEmpty()) {
@@ -2124,7 +2124,7 @@ class HubViewModel(context: Context) {
         resetSearchPagination()
         _activeBrowseHeading.value = null
         _searchState.update { it.awaiting(query) }
-        searchJob?.cancel()
+        searchJob?.cancel(); searchSession.replay = { inFlight -> submitSearch(query, allowSmartBrain && inFlight, source) }
         val trimmed = query.trim()
         if (trimmed.isEmpty()) {
             _searchState.update {
@@ -2178,7 +2178,7 @@ class HubViewModel(context: Context) {
 
     fun searchQuickChip(label: String, genreName: String? = null, mediaType: String = "movie") {
         resetSearchPagination()
-        searchJob?.cancel()
+        searchJob?.cancel(); searchSession.replay = { searchQuickChip(label, genreName, mediaType) }
         _activeBrowseHeading.value = null
         _searchState.update {
             it.copy(
@@ -2214,7 +2214,7 @@ class HubViewModel(context: Context) {
     }
 
     fun browseByGenre(mediaType: String, genreId: Int, genreLabel: String) {
-        searchJob?.cancel()
+        searchJob?.cancel(); searchSession.replay = { browseByGenre(mediaType, genreId, genreLabel) }
         searchMoreJob?.cancel()
         searchPaginationSource = SearchPaginationSource.Genre(mediaType, genreId)
         _activeBrowseHeading.value = genreLabel
@@ -2270,7 +2270,7 @@ class HubViewModel(context: Context) {
     }
 
     fun browseByProviderInSearch(mediaType: String, provider: StreamingProvider) {
-        searchJob?.cancel()
+        searchJob?.cancel(); searchSession.replay = { browseByProviderInSearch(mediaType, provider) }
         searchMoreJob?.cancel()
         val safeType = if (mediaType == "tv") "tv" else "movie"
         searchPaginationSource = SearchPaginationSource.Provider(safeType, provider)
@@ -2537,7 +2537,7 @@ class HubViewModel(context: Context) {
         }
     }
 
-    private fun loadCollectionAsync(collectionId: Int, ownerTmdbId: Int) {
+    internal fun loadCollectionAsync(collectionId: Int, ownerTmdbId: Int) {
         collectionJob?.cancel()
         collectionJob = scope.launch(Dispatchers.IO) {
             val info = runCatching { tmdbClient.getCollection(collectionId) }.getOrNull()
@@ -2555,12 +2555,12 @@ class HubViewModel(context: Context) {
         loadSeasonEpisodes(meta, seasonNumber, preferredEpisodeNum = null)
     }
 
-    private fun loadSeasonEpisodes(
+    internal fun loadSeasonEpisodes(
         meta: MediaItemMeta,
         seasonNumber: Int,
         preferredEpisodeNum: Int? = null
     ) {
-        seasonJob?.cancel()
+        seasonJob?.cancel(); seasonPreferredEpisode = preferredEpisodeNum
         seasonJob = scope.launch {
             val episodes = runCatching { tmdbClient.seasonEpisodes(meta.tmdbId, seasonNumber) }
                 .getOrDefault(emptyList())

@@ -11,6 +11,7 @@ Covers `app/src/main/java/com/glassplayer/tv/hub/ui/*` and `app/src/main/java/co
   - `HubViewModelPlayback.kt` — Stream scraping/ranking, debrid resolution, `smartPlay`, `resolveAndLaunch`, Local Cache launch/preload, `switchPlaybackSource`, subtitle auto-fetch/search/translation, next-episode prefetch, and play-focus prewarm.
   - `HubViewModelVoiceAndAi.kt` — Voice session delegate & commands, scene-jump resolution, AI chapters, Taste DNA, spoiler-free recap, explain-ending, and natural-language voice query helpers.
   - `HubViewModelSocialAndOps.kt` — Watch Party, Smart Home Webhook, Trakt/RD OAuth, RD Cloud browser, LAN Config Server / Phone Remote, Quality Radar, App Updater, and Wi-Fi speed test.
+  - `LanguageReload.kt` — a content-language change keeps the route stack and asks again for (or settles) every load it cancels, under the current route too.
 
 | Screen | Role |
 |---|---|
