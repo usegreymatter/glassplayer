@@ -20,3 +20,13 @@
 - Watchlist: a crash between saving and recording a tap can undo an add (from reading, not tested).
 - Watchlist: an empty but successful Trakt reply empties the TV list (from reading, not tested).
 - Watchlist: titles pulled from Trakt have no poster (from reading, not tested).
+
+## Night-watch batch 3 follow-ups (2026-12-23)
+- MINOR grid: a load-more failure that lands after the viewer left that grid still toasts and uses up its one notice (HubViewModel.loadMorePosterGrid; guard failed/notify by routeKey).
+- MINOR grid: PageFailureNotice.reset() clears every grid's notice; reset only the key that succeeded.
+- MINOR voice (pre-existing): an explicit person search during playback swallows a network error and reads as "unsupported command" (searchCatalogWithPersonFilmography).
+- MINOR voice (pre-existing): find-similar calls searchMulti without kidsMode, for both the reference and curated titles. Check this against the Kids profile first.
+- MINOR subs (pre-existing): translateSrtFile uses a fixed `<name>.tmp`; two concurrent translations of one file race.
+- NIT voice: run the find-similar reference lookup on Dispatchers.IO like the curated ones (keyStore.getWatchRegion()).
+- NIT subs: moveSrt is only exercised on the host JVM; check on a TV device if subtitles can live on external storage.
+- FLAKY test (not touched by this batch): LanConfigWriteOnlyUrlsTest.staleRelayOverwrite_isRejected failed once with 401 instead of 409, then passed 3 full runs in a row.
