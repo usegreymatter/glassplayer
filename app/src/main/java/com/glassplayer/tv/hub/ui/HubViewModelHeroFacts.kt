@@ -35,7 +35,7 @@ internal fun HubViewModel.fetchHeroFactsIfNeeded(hero: MediaItemMeta) {
     val gen = profileGeneration.get()
     heroFactsJob = scope.launch {
         val details = try {
-            if (hero.isTv) tmdbClient.tvDetails(hero.tmdbId).meta else tmdbClient.movieDetails(hero.tmdbId).meta
+            if (hero.isTv) tmdbClient.tvSummary(hero.tmdbId).meta else tmdbClient.movieSummary(hero.tmdbId).meta
         } catch (ce: CancellationException) {
             throw ce
         } catch (_: Throwable) {

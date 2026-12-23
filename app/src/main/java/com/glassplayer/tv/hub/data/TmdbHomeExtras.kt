@@ -43,9 +43,9 @@ suspend fun TmdbClient.arabicDiscover(page: Int = 1): List<MediaItemMeta> {
 /** The finished part plus the next unwatched part of its collection (null when it has none / is no series). */
 data class NextInSeries(val finished: MediaItemMeta?, val next: MediaItemMeta)
 
-/** One details lookup + one collection lookup (both cached) for a newly finished movie. */
+/** One lightweight summary lookup + one collection lookup (both cached) for a newly finished movie. */
 suspend fun TmdbClient.nextInSeriesAfter(movieId: Int, watchedKeys: Set<String>): NextInSeries? {
-    val collectionId = runCatching { movieDetails(movieId).collectionId }.getOrNull() ?: return null
+    val collectionId = runCatching { movieSummary(movieId).collectionId }.getOrNull() ?: return null
     val info = getCollection(collectionId) ?: return null
     val next = nextInCollection(info.parts, watchedKeys, todayProvider().toString()) ?: return null
     return NextInSeries(info.parts.firstOrNull { it.tmdbId == movieId && it.isMovie }, next)

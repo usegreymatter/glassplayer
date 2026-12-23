@@ -63,15 +63,16 @@ class PerformanceAndByteBudgetTest {
 
     @Test
     fun fullBleed_decodeSizes_highAndCompact() {
-        assertEquals(ImageDecodeSize(1920, 1080), fullBleedDecodeSize(false))
+        assertEquals(ImageDecodeSize(1280, 720), fullBleedDecodeSize(false))
         assertEquals(ImageDecodeSize(960, 540), fullBleedDecodeSize(true))
-        assertEquals("https://image.tmdb.org/t/p/w1920/backdrop.jpg", backdropCandidates(w1280, false).first())
+        assertEquals(listOf(w1280), backdropCandidates(w1280, false))
         assertEquals(listOf(w1280), backdropCandidates(w1280, true))
     }
 
     @Test
-    fun fullBleed_w1920FallsBackToW1280() {
-        assertEquals(w1280, backdropCandidates(w1280, false).last())
+    fun fullBleed_normalizesAllSizesToCanonicalW1280() {
+        assertEquals(listOf(w1280), backdropCandidates("https://image.tmdb.org/t/p/w1920/backdrop.jpg", false))
+        assertEquals(listOf(w1280), backdropCandidates("https://image.tmdb.org/t/p/original/backdrop.jpg", false))
     }
 
     @Test

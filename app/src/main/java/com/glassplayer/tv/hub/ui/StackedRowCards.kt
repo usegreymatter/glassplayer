@@ -43,7 +43,7 @@ internal fun buildRowCards(
             val newEp = if (e.mediaType.equals("tv", true)) newEpisodeBadges[e.tmdbId] else null
             RowCardModel(
                 key = "spatial_cw_${e.storageKey}", title = e.title, subtitle = cwSubtitle(e),
-                artUrl = tmdbImageUrl(e.backdropPath, "w780") ?: tmdbImageUrl(e.posterPath, "w500"),
+                artUrl = tmdbImageUrl(e.backdropPath, "w780") ?: tmdbImageUrl(e.posterPath, "w342"),
                 badge = newEp ?: if (e.mediaType.equals("tv", true)) tvBadge else null, newEpisode = newEp != null,
                 progress = e.progressPercent / 100f, meta = e.toMeta(), resume = e
             )
@@ -52,7 +52,7 @@ internal fun buildRowCards(
             val newEp = if (w.mediaType.equals("tv", true)) newEpisodeBadges[w.tmdbId] else null
             RowCardModel(
                 key = "spatial_wl_${w.mediaType}_${w.tmdbId}", title = w.title, subtitle = w.year.orEmpty(),
-                artUrl = w.posterUrl("w500"),
+                artUrl = w.posterUrl("w342"),
                 badge = newEp ?: if (w.mediaType.equals("tv", true)) tvBadge else null, newEpisode = newEp != null,
                 progress = null,
                 meta = trendingById[w.tmdbId] ?: MediaItemMeta(
@@ -72,7 +72,7 @@ internal fun buildRowCards(
                     ),
                     lang
                 ),
-                artUrl = m.posterUrl("w500"), badge = if (m.isTv) tvBadge else null, newEpisode = false,
+                artUrl = m.posterUrl("w342"), badge = if (m.isTv) tvBadge else null, newEpisode = false,
                 progress = null, meta = m, resume = null
             )
         }

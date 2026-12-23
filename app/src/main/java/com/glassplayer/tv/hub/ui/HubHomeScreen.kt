@@ -574,7 +574,7 @@ fun HubHomeScreen(
                             HubPosterCard(
                                 title = item.title,
                                 subtitle = item.year?.toString().orEmpty(),
-                                posterUrl = item.posterUrl("w500"),
+                                posterUrl = item.posterUrl("w342"),
                                 badge = item.foundQualityBadge ?: item.targetQuality.label,
                                 badgeTint = Color(0xE00E2418),
                                 badgeBorderTint = HubTokens.AccentSuccess.copy(alpha = 0.85f),
@@ -602,7 +602,7 @@ fun HubHomeScreen(
                         sidePadding = horizontalInset
                     ) { entry ->
                             val cardArtworkUrl = remember(entry.backdropPath, entry.posterPath) {
-                                tmdbImageUrl(entry.backdropPath, "w780") ?: tmdbImageUrl(entry.posterPath, "w500")
+                                tmdbImageUrl(entry.backdropPath, "w780") ?: tmdbImageUrl(entry.posterPath, "w342")
                             }
                             val sub = remember(entry.season, entry.episode, entry.progressPercent) {
                                 if (entry.season != null && entry.episode != null) {
@@ -700,7 +700,7 @@ fun HubHomeScreen(
                         HubPosterCard(
                             title = item.title,
                             subtitle = item.year.orEmpty(),
-                            posterUrl = item.posterUrl("w500"),
+                            posterUrl = item.posterUrl("w342"),
                             badge = newEpBadge ?: if (item.mediaType.equals("tv", true) && showsTvBadge(filteredWatchlist.map { it.mediaType })) stringResource(R.string.home_badge_tv) else null,
                             badgeTint = if (newEpBadge != null) Color(0xE61F2A12) else Color(0xCC0D1017),
                             badgeBorderTint = if (newEpBadge != null) HubTokens.AccentWarn.copy(alpha = 0.9f) else Color(0x66FFFFFF),
@@ -1607,7 +1607,7 @@ private fun MediaPosterRail(
         HubPosterCard(
             title = item.title,
             subtitle = sub,
-            posterUrl = item.posterUrl("w500"),
+            posterUrl = item.posterUrl("w342"),
             badge = if (item.isTv && showsTvBadge(items.map { it.mediaType })) stringResource(R.string.home_badge_tv) else null,
             titleLines = 2,
             onClick = { onItemClick(item) },

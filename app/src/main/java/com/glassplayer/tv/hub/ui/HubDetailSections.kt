@@ -140,7 +140,7 @@ internal fun DetailCollectionSection(
             HubPosterCard(
                 title = part.title,
                 subtitle = part.year?.toString().orEmpty(),
-                posterUrl = part.posterUrl("w500"),
+                posterUrl = part.posterUrl("w342"),
                 badge = if (isCurrent) stringResource(R.string.detail_badge_current) else null,
                 badgeTint = if (isCurrent) Color(0xE00E2418) else Color(0xCC0D1017),
                 badgeBorderTint = if (isCurrent) HubTokens.AccentSuccess.copy(alpha = 0.85f) else Color(0x66FFFFFF),
@@ -178,7 +178,7 @@ internal fun DetailSimilarSection(
             HubPosterCard(
                 title = sim.title,
                 subtitle = sim.year?.toString().orEmpty(),
-                posterUrl = sim.posterUrl("w500"),
+                posterUrl = sim.posterUrl("w342"),
                 modifier = titlesRow.card("${sim.mediaType}_${sim.tmdbId}"),
                 onClick = { onOpenSimilar(sim) }
             )

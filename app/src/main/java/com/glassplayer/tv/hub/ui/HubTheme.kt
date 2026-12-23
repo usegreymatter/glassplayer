@@ -500,18 +500,15 @@ internal data class ImageDecodeSize(val width: Int, val height: Int)
 private val TmdbSizeSegment = Regex("/t/p/(?:w\\d+|h\\d+|original)/")
 
 /**
- * SINGLE OWNER of the full-bleed (Spatial hero / screensaver / launch overlay) URL decision.
- * Normalizes ANY TMDB size (w780/w1280/w1920/original) into an ordered candidate list:
- * Compact -> [w1280]; High -> [w1920, w1280] minus [knownBad] (never empty; w1280 is the floor).
- * Non-TMDB URLs -> [url]. Display, prefetch and the failure listener only walk this list.
+ * SINGLE OWNER of the canonical backdrop URL decision (Hero / Detail / Screensaver / Launch).
+ * Normalizes ANY TMDB size (w780/w1280/w1920/original) to the single documented `w1280` CDN tier
+ * (eliminating undocumented `w1920` 404 round-trips and dual-resolution RAM cache bloat).
+ * Non-TMDB URLs -> [url]. Blank/null -> emptyList().
  */
 internal fun backdropCandidates(inputUrl: String?, isCompact: Boolean, knownBad: BoundedUrlSet = FailedW1920Urls): List<String> {
     if (inputUrl.isNullOrBlank()) return emptyList()
     if (!inputUrl.contains("image.tmdb.org") || !TmdbSizeSegment.containsMatchIn(inputUrl)) return listOf(inputUrl)
-    fun at(size: String) = TmdbSizeSegment.replace(inputUrl, "/t/p/$size/")
-    val floor = at("w1280")
-    if (isCompact) return listOf(floor)
-    return listOf(at("w1920"), floor).filterNot { knownBad.contains(it) }.ifEmpty { listOf(floor) }
+    return listOf(TmdbSizeSegment.replace(inputUrl, "/t/p/w1280/"))
 }
 
 /** Small bounded, thread-safe URL set (evicts an arbitrary entry at [cap]). */
@@ -525,12 +522,12 @@ internal class BoundedUrlSet(private val cap: Int) {
     val size: Int get() = map.size
 }
 
-/** w1920 URLs that failed to load (undocumented TMDB size); shared by requests and prefetch. */
+/** Legacy bounded URL set kept for API compatibility with backdrop helpers. */
 internal val FailedW1920Urls = BoundedUrlSet(64)
 
-/** Decode size for a full-bleed backdrop: 1920x1080 on High tier, 960x540 on Compact. */
+/** Decode size for full-bleed backdrops: unified with [standardBackdropDecodeSize] (1280x720 High / 960x540 Compact). */
 internal fun fullBleedDecodeSize(isCompact: Boolean): ImageDecodeSize =
-    if (isCompact) ImageDecodeSize(960, 540) else ImageDecodeSize(1920, 1080)
+    standardBackdropDecodeSize(isCompact)
 
 /** Decode size for dimmed backdrops (Detail/Library/Search/Grid): 1280x720 / 960x540. */
 internal fun standardBackdropDecodeSize(isCompact: Boolean): ImageDecodeSize =
@@ -687,11 +684,11 @@ internal fun submitBackdropPrefetch(
     knownBad: BoundedUrlSet = FailedW1920Urls,
     enqueue: (url: String, onError: (() -> Unit)?) -> PrefetchHandle,
 ) {
-    val list = if (fullBleed) backdropCandidates(backdropUrl, isCompact, knownBad) else listOfNotNull(backdropUrl?.takeIf { it.isNotBlank() })
+    val list = backdropCandidates(backdropUrl, isCompact, knownBad)
     fun submitAt(i: Int) {
         val url = list.getOrNull(i) ?: return
-        // Key includes fullBleed so 1280x720 and 1920x1080 prefetches of one URL don't dedupe each other.
-        scheduler.submit(if (fullBleed) "$url|fb" else url) {
+        // Hero, Detail, and Launch share one canonical w1280 decode size so all callers dedupe on url.
+        scheduler.submit(url) {
             enqueue(url, if (i < list.lastIndex) ({ knownBad.add(url); submitAt(i + 1) }) else null)
         }
     }

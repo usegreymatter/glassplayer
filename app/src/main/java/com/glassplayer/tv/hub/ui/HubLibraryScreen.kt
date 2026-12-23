@@ -512,7 +512,7 @@ fun HubLibraryScreen(
                             HubPosterCard(
                                 title = item.title,
                                 subtitle = subtitle,
-                                posterUrl = item.posterUrl("w500"),
+                                posterUrl = item.posterUrl("w342"),
                                 badge = when {
                                     isInCloud -> stringResource(R.string.home_badge_in_cloud)
                                     item.isTv -> stringResource(R.string.home_badge_tv)

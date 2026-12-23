@@ -379,7 +379,7 @@ internal fun admitPick(time: PickTime, lookup: RuntimeLookup): Boolean = when (l
 internal fun shouldFailPicks(picksEmpty: Boolean, failures: Int): Boolean = picksEmpty && failures > 0
 
 private suspend fun HubViewModel.movieRuntime(tmdbId: Int, region: String): RuntimeLookup = try {
-    RuntimeLookup.Found(tmdbClient.movieDetails(tmdbId, region).meta.runtimeMin)
+    RuntimeLookup.Found(tmdbClient.movieSummary(tmdbId, region).meta.runtimeMin)
 } catch (ce: CancellationException) {
     throw ce
 } catch (_: Exception) {

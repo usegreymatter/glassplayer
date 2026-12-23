@@ -22,7 +22,7 @@ class BackdropFallbackSchedulerTest {
         val urls = mutableListOf<String>()
         val handles = mutableListOf<H>()
         val errors = mutableListOf<(() -> Unit)?>()
-        fun submit(u: String) = submitBackdropPrefetch(scheduler, u, true, false, bad) { url, onError ->
+        fun submit(u: String, fullBleed: Boolean = true) = submitBackdropPrefetch(scheduler, u, fullBleed, false, bad) { url, onError ->
             urls += url; errors += onError
             H().also { handles += it }
         }
@@ -32,51 +32,43 @@ class BackdropFallbackSchedulerTest {
     private fun w1920(n: Int) = "https://image.tmdb.org/t/p/w1920/$n.jpg"
 
     @Test
-    fun fallbackGoesThroughScheduler_andIsDeduped() {
+    fun canonicalW1280GoesThroughScheduler_andIsDedupedAcrossFullBleedAndStandard() {
         val r = Rig()
-        r.submit(w1280(1))
-        assertEquals(listOf(w1920(1)), r.urls)
-        r.handles[0].cancel()            // Coil disposes the failed primary
-        r.errors[0]!!.invoke()           // primary failed -> fallback
-        assertEquals(w1280(1), r.urls[1])
+        r.submit(w1280(1), fullBleed = false)
+        assertEquals(listOf(w1280(1)), r.urls)
         assertEquals(1, r.scheduler.activeCount())
-        r.errors[0]!!.invoke()           // duplicate error callback: deduped, no 2nd fallback
-        r.submit(w1280(1))               // same URL submitted again: deduped
-        assertEquals(2, r.urls.size)
-        assertTrue(r.bad.contains(w1920(1)))
+        // fullBleed and standard share the canonical w1280 key -> deduped to 1 request
+        r.submit(w1280(1), fullBleed = true)
+        r.submit(w1920(1), fullBleed = true)
+        assertEquals(listOf(w1280(1)), r.urls)
+        assertEquals(1, r.scheduler.activeCount())
     }
 
     @Test
-    fun fallbackRespectsInFlightCap() {
+    fun prefetchRespectsInFlightCap() {
         val r = Rig(max = 3)
-        (1..3).forEach { r.submit(w1280(it)) }
-        r.handles[0].cancel()
-        r.errors[0]!!.invoke()           // fallback for #1 is the 4th request
-        assertTrue(r.scheduler.activeCount() <= 3)
-        r.errors[1]!!.invoke()           // active fallbacks keep evicting oldest, never exceed cap
-        r.errors[2]!!.invoke()
-        assertTrue(r.scheduler.activeCount() <= 3)
+        (1..5).forEach { r.submit(w1280(it)) }
+        assertEquals(3, r.scheduler.activeCount())
+        assertTrue(r.handles[0].cancelled)
+        assertTrue(r.handles[1].cancelled)
+        assertFalse(r.handles[4].cancelled)
     }
 
     @Test
-    fun fallbackIsCancellable() {
+    fun prefetchIsCancellable() {
         val r = Rig()
         r.submit(w1280(1))
-        r.handles[0].cancel()
-        r.errors[0]!!.invoke()
-        val fb = r.handles[1]
-        assertFalse(fb.cancelled)
+        val h = r.handles[0]
+        assertFalse(h.cancelled)
         r.scheduler.cancelAll()
-        assertTrue(fb.cancelled)
+        assertTrue(h.cancelled)
         assertEquals(0, r.scheduler.activeCount())
     }
 
     @Test
-    fun fallbackHasNoFurtherFallback() {
+    fun canonicalW1280HasNoFallbackLoop() {
         val r = Rig()
         r.submit(w1280(1))
-        r.handles[0].cancel()
-        r.errors[0]!!.invoke()
-        assertEquals(null, r.errors[1])  // w1280 request: no listener -> no loop
+        assertEquals(null, r.errors[0])  // single canonical w1280 request: no listener -> no loop
     }
 }

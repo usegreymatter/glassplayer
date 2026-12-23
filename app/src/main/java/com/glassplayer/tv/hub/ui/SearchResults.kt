@@ -113,7 +113,7 @@ internal fun SearchResultsGrid(
                     HubPosterCard(
                         title = item.title,
                         subtitle = item.year?.toString().orEmpty(),
-                        posterUrl = item.posterUrl("w500"),
+                        posterUrl = item.posterUrl("w342"),
                         badge = if (showTypeBadge) {
                             stringResource(if (item.isTv) R.string.home_badge_tv else R.string.home_badge_movie)
                         } else {

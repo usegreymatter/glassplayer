@@ -12,14 +12,11 @@ class BackdropCandidatesTest {
     fun tierByKnownBadByInput_table() {
         for (input in listOf("w780", "w1280", "w1920", "original")) {
             val bad = BoundedUrlSet(8)
-            // High, no known-bad
-            assertEquals(input, listOf(u("w1920"), u("w1280")), backdropCandidates(u(input), false, bad))
-            // Compact: always [w1280]
+            // High & Compact both normalize to the single documented w1280 CDN tier (no undocumented w1920 404).
+            assertEquals(input, listOf(u("w1280")), backdropCandidates(u(input), false, bad))
             assertEquals(input, listOf(u("w1280")), backdropCandidates(u(input), true, bad))
             bad.add(u("w1920"))
-            // High, w1920 known-bad
             assertEquals(input, listOf(u("w1280")), backdropCandidates(u(input), false, bad))
-            // Compact, known-bad
             assertEquals(input, listOf(u("w1280")), backdropCandidates(u(input), true, bad))
         }
     }

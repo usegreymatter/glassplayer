@@ -641,10 +641,8 @@ private fun HomeRouteHost(
         onMarkWatched = viewModel::markAsWatched,
         onRefresh = viewModel::refreshHome,
         onWarmHomeItem = { meta ->
-            // Detail opens with its backdrop already in the image cache.
+            // Hero, Detail, and Theatrical Launch Overlay share one canonical w1280 backdrop cache key.
             prefetchBackdrop(context, meta.backdropUrl("w1280"))
-            // Theatrical launch overlay renders this exact full-bleed key, so Play starts with a warm hit.
-            prefetchBackdrop(context, meta.backdropUrl("w1280"), fullBleed = true)
             val cwEntry = viewModel.homeState.value.continueWatching.firstOrNull {
                 it.tmdbId == meta.tmdbId && it.mediaType.equals(meta.mediaType, ignoreCase = true)
             }

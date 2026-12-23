@@ -27,6 +27,13 @@ data class ParsedPersonQuery(
     val titleSearchQuery: String? = null
 )
 
+/** Lightweight result of bare `/movie/{id}` or `/tv/{id}` without heavy `append_to_response` sections. */
+data class MediaSummaryResult(
+    val meta: MediaItemMeta,
+    val collectionId: Int? = null,
+    val collectionName: String? = null
+)
+
 /**
  * TMDB v3 REST client backed by the shared [HubHttpClient] (HTTP/2 + transparent gzip + disk cache),
  * with 10-minute in-memory LRU caching and single-flight request deduplication.
@@ -162,6 +169,100 @@ class TmdbClient(
         )
     }
 
+    /** Lightweight bare `/movie/{id}` fetch (no `append_to_response`) for hero facts, runtime, and collection IDs. */
+    suspend fun movieSummary(
+        tmdbId: Int,
+        watchRegion: String = "US"
+    ): MediaSummaryResult = withContext(Dispatchers.IO) {
+        if (!hasApiKey() || tmdbId < 0) {
+            val fallback = cinemeta.details("movie", tmdbId)
+            return@withContext MediaSummaryResult(fallback.meta, fallback.collectionId, fallback.collectionName)
+        }
+        val json = getJson("/movie/$tmdbId")
+        val parsed = parseDetailsItem(json, mediaType = "movie", watchRegion = watchRegion)
+        val meta = if (parsed.logoPath == null) parsed.copy(logoPath = getCachedLogoPath("movie", tmdbId)) else parsed
+        val collObj = json.optJSONObject("belongs_to_collection")
+        MediaSummaryResult(
+            meta = meta,
+            collectionId = collObj?.optInt("id", -1)?.takeIf { it > 0 },
+            collectionName = collObj?.optString("name")?.trim()?.takeIf { it.isNotEmpty() && it != "null" }
+        )
+    }
+
+    /** Lightweight bare `/tv/{id}` fetch (no `append_to_response`) for hero facts and aired-episode metadata. */
+    suspend fun tvSummary(
+        tmdbId: Int,
+        watchRegion: String = "US"
+    ): MediaSummaryResult = withContext(Dispatchers.IO) {
+        if (!hasApiKey() || tmdbId < 0) {
+            return@withContext MediaSummaryResult(cinemeta.details("tv", tmdbId).meta)
+        }
+        val json = getJson("/tv/$tmdbId")
+        val parsed = parseDetailsItem(json, mediaType = "tv", watchRegion = watchRegion)
+        val meta = if (parsed.logoPath == null) parsed.copy(logoPath = getCachedLogoPath("tv", tmdbId)) else parsed
+        val lastEpObj = json.optJSONObject("last_episode_to_air")
+        val latestSeason = lastEpObj?.takeIf { it.has("season_number") && !it.isNull("season_number") }
+            ?.optInt("season_number", -1)?.takeIf { it >= 0 }
+        val latestEp = lastEpObj?.takeIf { it.has("episode_number") && !it.isNull("episode_number") }
+            ?.optInt("episode_number", -1)?.takeIf { it > 0 }
+        if (latestSeason != null && latestEp != null) {
+            synchronized(latestAiredCache) { latestAiredCache[tmdbId] = latestSeason to latestEp }
+        }
+        MediaSummaryResult(meta = meta)
+    }
+
+    private suspend fun rankRecommendationsWithLazySimilar(
+        mediaType: String,
+        tmdbId: Int,
+        meta: MediaItemMeta,
+        detailsJson: JSONObject,
+        today: LocalDate
+    ): List<MediaItemMeta> {
+        val recsObj = detailsJson.optJSONObject("recommendations")
+        val rawRecs = parseResultsArray(
+            recsObj?.optJSONArray("results"),
+            defaultMediaType = mediaType,
+            excludeUnreleased = true,
+            today = today
+        )
+        val inlineSimilar = parseResultsArray(
+            detailsJson.optJSONObject("similar")?.optJSONArray("results"),
+            defaultMediaType = mediaType,
+            excludeUnreleased = true,
+            today = today
+        )
+        val limit = maxOf(18, rawRecs.size)
+        val initialRanked = rankSimilarTitles(
+            source = meta,
+            recommendations = rawRecs,
+            fallbackPool = inlineSimilar,
+            limit = limit
+        )
+        if (initialRanked.size >= 18 || recsObj == null || inlineSimilar.isNotEmpty()) {
+            return initialRanked
+        }
+        val lazySimilar = try {
+            val simJson = getJson("/$mediaType/$tmdbId/similar")
+            parseResultsArray(
+                simJson.optJSONArray("results"),
+                defaultMediaType = mediaType,
+                excludeUnreleased = true,
+                today = today
+            )
+        } catch (ce: CancellationException) {
+            throw ce
+        } catch (_: Throwable) {
+            emptyList()
+        }
+        if (lazySimilar.isEmpty()) return initialRanked
+        return rankSimilarTitles(
+            source = meta,
+            recommendations = rawRecs,
+            fallbackPool = lazySimilar,
+            limit = limit
+        )
+    }
+
     suspend fun movieDetails(
         tmdbId: Int,
         watchRegion: String = "US"
@@ -172,7 +273,7 @@ class TmdbClient(
         val json = getJson(
             "/movie/$tmdbId",
             mapOf(
-                "append_to_response" to "external_ids,recommendations,similar,watch/providers,credits,videos,images,release_dates",
+                "append_to_response" to "external_ids,recommendations,watch/providers,credits,videos,images,release_dates",
                 "include_image_language" to "en,null"
             )
         )
@@ -181,24 +282,7 @@ class TmdbClient(
             logoCache["movie:$tmdbId"] = LogoCacheEntry(meta.logoPath)
         }
         val today = todayProvider()
-        val rawRecs = parseResultsArray(
-            json.optJSONObject("recommendations")?.optJSONArray("results"),
-            defaultMediaType = "movie",
-            excludeUnreleased = true,
-            today = today
-        )
-        val rawSimilar = parseResultsArray(
-            json.optJSONObject("similar")?.optJSONArray("results"),
-            defaultMediaType = "movie",
-            excludeUnreleased = true,
-            today = today
-        )
-        val rankedRecs = rankSimilarTitles(
-            source = meta,
-            recommendations = rawRecs,
-            fallbackPool = rawSimilar,
-            limit = maxOf(18, rawRecs.size)
-        )
+        val rankedRecs = rankRecommendationsWithLazySimilar("movie", tmdbId, meta, json, today)
         val creditsObj = json.optJSONObject("credits")
         val cast = parseCast(creditsObj?.optJSONArray("cast"))
         val director = parseDirector(json, creditsObj, mediaType = "movie")
@@ -231,7 +315,7 @@ class TmdbClient(
         val json = getJson(
             "/tv/$tmdbId",
             mapOf(
-                "append_to_response" to "external_ids,recommendations,similar,watch/providers,credits,videos,images",
+                "append_to_response" to "external_ids,recommendations,watch/providers,credits,videos,images",
                 "include_image_language" to "en,null"
             )
         )
@@ -240,24 +324,7 @@ class TmdbClient(
             logoCache["tv:$tmdbId"] = LogoCacheEntry(meta.logoPath)
         }
         val today = todayProvider()
-        val rawRecs = parseResultsArray(
-            json.optJSONObject("recommendations")?.optJSONArray("results"),
-            defaultMediaType = "tv",
-            excludeUnreleased = true,
-            today = today
-        )
-        val rawSimilar = parseResultsArray(
-            json.optJSONObject("similar")?.optJSONArray("results"),
-            defaultMediaType = "tv",
-            excludeUnreleased = true,
-            today = today
-        )
-        val rankedRecs = rankSimilarTitles(
-            source = meta,
-            recommendations = rawRecs,
-            fallbackPool = rawSimilar,
-            limit = maxOf(18, rawRecs.size)
-        )
+        val rankedRecs = rankRecommendationsWithLazySimilar("tv", tmdbId, meta, json, today)
         val seasons = parseSeasons(json.optJSONArray("seasons"))
         val creditsObj = json.optJSONObject("credits")
         val cast = parseCast(creditsObj?.optJSONArray("cast"))

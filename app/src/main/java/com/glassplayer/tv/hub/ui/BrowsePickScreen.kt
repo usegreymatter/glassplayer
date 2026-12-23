@@ -176,7 +176,7 @@ private fun PickResults(
                     Column(modifier = Modifier.width(cardWidth), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         HubPosterCard(
                             title = item.title,
-                            posterUrl = item.posterUrl("w500"),
+                            posterUrl = item.posterUrl("w342"),
                             // The cell stays six-across for the reason text; the poster is the shared row size.
                             width = cardWidth,
                             posterWidth = HubCard.PosterW,

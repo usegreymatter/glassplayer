@@ -334,11 +334,6 @@ class MpvEngine(
                 MPVLib.setOptionString("sub-margin-y", "42")
 
                 // Misc & network compatibility (export Android's system CA store so GnuTLS verifies HTTPS)
-                // Pre-buffer ~1.5s before Frame 1 so Wi-Fi TCP slow-start never causes choppy opening frames
-                MPVLib.setOptionString("cache", "yes")
-                MPVLib.setOptionString("cache-pause-initial", "yes")
-                MPVLib.setOptionString("cache-pause-wait", "1.5")
-                MPVLib.setOptionString("demuxer-readahead-secs", "30")
                 MPVLib.setOptionString("ytdl", "no")
                 if (caBundle != null) {
                     MPVLib.setOptionString("tls-ca-file", caBundle)
