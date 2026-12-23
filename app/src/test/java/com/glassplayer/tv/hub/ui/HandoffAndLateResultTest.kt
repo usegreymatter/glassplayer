@@ -10,6 +10,7 @@ import kotlin.coroutines.CoroutineContext
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Before
 import org.junit.Test
@@ -42,6 +43,9 @@ class HandoffAndLateResultTest {
     fun setUp() {
         vm = HubViewModel(RuntimeEnvironment.getApplication())
     }
+
+    @After
+    fun tearDown() = vm.close()
 
     private fun onScreen() = (vm.currentRoute.value as HubRoute.Player).session
 

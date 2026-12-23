@@ -58,6 +58,7 @@ class Repair4Test {
 
     @After
     fun tearDown() {
+        vm.close()
         TraktLoginState.PROCESS.snapshot = null // shared by every ViewModel of the process
     }
 

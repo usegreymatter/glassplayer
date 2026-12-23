@@ -9,6 +9,7 @@ import com.glassplayer.tv.hub.data.MediaItemMeta
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.launch
+import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -35,6 +36,9 @@ class PlaybackHandoffTest {
     fun setUp() {
         vm = HubViewModel(RuntimeEnvironment.getApplication())
     }
+
+    @After
+    fun tearDown() = vm.close()
 
     private fun play(url: String, tmdb: Int) = vm.navigateTo(
         HubRoute.Player(

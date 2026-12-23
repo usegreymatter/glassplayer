@@ -7,6 +7,7 @@ import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
+import org.junit.After
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -19,9 +20,14 @@ import org.robolectric.annotation.Config
 @Config(sdk = [34], application = Application::class)
 class TraktSyncCancelTest {
 
+    private val built = mutableListOf<HubViewModel>()
+
+    @After
+    fun tearDown() = built.forEach { it.close() }
+
     @Test
     fun disconnectCancelsARunningManualSync() = runBlocking {
-        val vm = HubViewModel(RuntimeEnvironment.getApplication())
+        val vm = HubViewModel(RuntimeEnvironment.getApplication()).also { built.add(it) }
         val cancelled = CompletableDeferred<Unit>()
         val tap = launch(start = CoroutineStart.UNDISPATCHED) {
             vm.trackTraktSync {

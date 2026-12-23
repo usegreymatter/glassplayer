@@ -57,8 +57,11 @@ class Repair13Test {
 
     @After
     fun tearDown() {
-        io.release()
-        vm.close()
+        try {
+            io.release()
+        } finally {
+            vm.close()
+        }
     }
 
     private fun resolving() = vm.detailState.value.isResolvingStream

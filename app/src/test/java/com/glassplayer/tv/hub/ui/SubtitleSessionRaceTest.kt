@@ -13,6 +13,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -44,6 +45,9 @@ class SubtitleSessionRaceTest {
     fun setUp() {
         vm = HubViewModel(RuntimeEnvironment.getApplication())
     }
+
+    @After
+    fun tearDown() = vm.close()
 
     private fun session(
         url: String,

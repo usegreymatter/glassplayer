@@ -5,6 +5,7 @@ import android.os.Looper
 import com.glassplayer.tv.hub.data.MediaItemMeta
 import kotlin.coroutines.CoroutineContext
 import kotlinx.coroutines.CoroutineDispatcher
+import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
@@ -41,6 +42,9 @@ class OffMainReadsTest {
         vm = HubViewModel(RuntimeEnvironment.getApplication())
         vm.offMain.io = io
     }
+
+    @After
+    fun tearDown() = vm.close()
 
     @Test
     fun traktConnectWaitsForTheKeyRead() {

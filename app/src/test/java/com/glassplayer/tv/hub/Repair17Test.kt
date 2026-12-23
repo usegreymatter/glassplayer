@@ -62,8 +62,11 @@ class Repair17Test {
 
     @After
     fun tearDown() {
-        io.release()
-        vm.close()
+        try {
+            io.release()
+        } finally {
+            vm.close()
+        }
     }
 
     private fun lines() = ShadowLog.getLogsForTag(GPStartup.TAG).map { it.msg }

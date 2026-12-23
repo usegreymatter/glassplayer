@@ -8,6 +8,7 @@ import com.glassplayer.tv.hub.ui.HubViewModel
 import com.glassplayer.tv.hub.ui.smartPlay
 import kotlin.coroutines.CoroutineContext
 import kotlinx.coroutines.CoroutineDispatcher
+import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -45,6 +46,9 @@ class Repair2Test {
         vm.offMain.io = io
         vm.navigateTo(HubRoute.Search)
     }
+
+    @After
+    fun tearDown() = vm.close()
 
     private fun play() {
         vm.smartPlay(movie)

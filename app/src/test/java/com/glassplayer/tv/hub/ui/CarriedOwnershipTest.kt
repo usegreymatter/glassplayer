@@ -13,6 +13,7 @@ import kotlin.coroutines.CoroutineContext
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -54,6 +55,9 @@ class CarriedOwnershipTest {
         vm = HubViewModel(RuntimeEnvironment.getApplication())
         vm.offMain.io = io
     }
+
+    @After
+    fun tearDown() = vm.close()
 
     private fun file(name: String): File = File(folder.root, name).apply { writeText("1\n00:00:01,000 --> 00:00:02,000\nx\n") }
 
