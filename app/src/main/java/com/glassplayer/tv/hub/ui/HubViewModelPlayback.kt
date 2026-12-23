@@ -2013,8 +2013,9 @@ private fun subtitleDelayMediaKey(meta: MediaItemMeta?, season: Int?, episode: I
 fun HubViewModel.saveSubtitleDelay(session: HubPlaybackSession, delaySec: Double) {
     if (!isViewerPlayback(session)) return
     val key = subtitleDelayMediaKey(session.meta, session.season, session.episode) ?: return
+    val profileId = watchProgressStore.getActiveProfileId() // captured now, checked inside the write
     scope.launch(Dispatchers.IO) {
-        watchProgressStore.saveSubtitleDelay(key, delaySec)
+        watchProgressStore.saveSubtitleDelay(key, delaySec, expectedProfileId = profileId)
     }
 }
 
@@ -2038,6 +2039,7 @@ fun HubViewModel.saveShowTrackPreference(
     subsOff: Boolean,
     mediaType: String = ""
 ) {
+    val profileId = watchProgressStore.getActiveProfileId() // captured now, checked inside the write
     scope.launch(Dispatchers.IO) {
         watchProgressStore.saveShowTrackPreference(
             ShowTrackPreference(
@@ -2046,7 +2048,7 @@ fun HubViewModel.saveShowTrackPreference(
                 audioLang = audioLang,
                 subtitleLang = subLang,
                 subtitlesOff = subsOff
-            )
+            ), expectedProfileId = profileId
         )
     }
 }

@@ -2012,7 +2012,7 @@ class HubViewModel(context: Context) {
         personCreditsJob = scope.launch {
             showToast(str(R.string.home_toast_filmography_loading, person.name))
             val credits = runCatching { tmdbClient.getPersonCredits(person.personId) }
-                .getOrDefault(emptyList())
+                .getOrDefault(emptyList()).let { admit(it, _activeProfile.value, AdmitSource.RAW) }
             if (!isActive || !viewer.isCurrent()) return@launch // runCatching also catches a cancellation
             if (credits.isEmpty()) {
                 showToast(str(R.string.home_toast_no_credits, person.name))
@@ -2521,6 +2521,7 @@ class HubViewModel(context: Context) {
         val viewer = viewerStamp()
         collectionJob = scope.launch(Dispatchers.IO) {
             val info = runCatching { tmdbClient.getCollection(collectionId) }.getOrNull()
+                ?.let { it.copy(parts = admit(it.parts, _activeProfile.value, AdmitSource.RAW)) }
             if (isActive && _detailState.value.meta?.tmdbId == ownerTmdbId) {
                 withContext(Dispatchers.Main.immediate) {
                     if (viewer.isCurrent()) _collectionInfo.value = info

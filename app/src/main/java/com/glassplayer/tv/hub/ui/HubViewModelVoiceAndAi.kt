@@ -182,7 +182,7 @@ internal fun HubViewModel.createVoiceHubDelegate(): VoiceHubDelegate = stampedFo
         season: Int?,
         episode: Int?
     ): List<String> {
-        val match = runCatching { tmdbClient.searchMulti(title, kidsMode = _activeProfile.value.isKids).firstOrNull() }.getOrNull(); if (match == null && _activeProfile.value.isKids) return emptyList()
+        val match = runCatching { tmdbClient.searchMulti(title, kidsMode = _activeProfile.value.isKids).firstOrNull() }.getOrNull(); if (match == null && _activeProfile.value.isKids) return emptyList(); if (match != null && !admitsTitle(match)) return emptyList() // empty = the neutral refusal
         val resolvedType = when (mediaType) {
             MediaKind.TV -> "tv"
             MediaKind.MOVIE -> "movie"
@@ -916,7 +916,7 @@ internal fun voiceTitleMatch(query: String, results: List<MediaItemMeta>): Media
 private fun HubViewModel.executeVoicePlayTitle(query: String) {
     val trimmed = query.trim()
     if (trimmed.isEmpty()) return
-    searchJob?.cancel()
+    searchJob?.cancel(); searchSession.replay = { searchManual(trimmed) } // a language reload shows this query, never an older one
     resetSearchPagination() // a late page-2 of the previous query must not append onto this one
     // awaiting() also resets page/hasMore/isLoadingMore: the cancelled page job never clears its own spinner
     _searchState.update { it.awaiting(trimmed) }

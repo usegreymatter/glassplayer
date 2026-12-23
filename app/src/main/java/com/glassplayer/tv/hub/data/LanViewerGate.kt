@@ -16,7 +16,9 @@ enum class LanAction { ORDER, REMOTE_PLAY, ASK_AI, PLAYER_CONTROLS, MOVIE_NIGHT,
 /** Why the TV refused. The wording carries no title or query; [LanPageArabic] holds the Arabic. */
 enum class LanRefusal(val status: Int, val statusText: String, val message: String) {
     KIDS(403, "Forbidden", "Kids Mode is on. Turn it off on the TV to do this."),
-    STALE(409, "Conflict", "Try again")
+    STALE(409, "Conflict", "Try again"),
+    /** The active profile has a PIN nobody has entered yet: the phone may not read it or act for it. */
+    LOCKED(403, "Forbidden", "Unlock the profile on the TV first.")
 }
 
 class LanRefusedException(val refusal: LanRefusal) : Exception(refusal.message)

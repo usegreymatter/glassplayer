@@ -218,6 +218,7 @@ internal object LanPageArabic {
         "Flight log cleared." to "تم مسح السجل.",
         LanRefusal.KIDS.message to "وضع الأطفال مفعّل. أوقفه من التلفزيون لتنفيذ ذلك.",
         LanRefusal.STALE.message to "حاول مرة أخرى",
+        LanRefusal.LOCKED.message to "افتح قفل الملف الشخصي من التلفزيون أولًا.",
 
         // Command replies built from strings_d7_phone.xml in the TV's language (English TV, Arabic phone).
         "Enter a movie/show title, IMDb ID, or TMDB link." to "أدخل اسم فيلم أو مسلسل، أو معرّف IMDb، أو رابط TMDB.",

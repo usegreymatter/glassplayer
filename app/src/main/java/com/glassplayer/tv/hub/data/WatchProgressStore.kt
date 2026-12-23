@@ -412,7 +412,8 @@ class WatchProgressStore(
     // --- Per-Show Track Preference Persistence ---
 
     @Synchronized
-    fun saveShowTrackPreference(pref: ShowTrackPreference) {
+    fun saveShowTrackPreference(pref: ShowTrackPreference, expectedProfileId: String? = null) {
+        if (!profileMatches(expectedProfileId)) return
         ensureShowTrackPrefsLoaded()
         val normalized = pref.copy(mediaType = normalizeTrackPrefMediaType(pref.mediaType))
         showTrackPrefs[showTrackPrefKey(normalized.tmdbId, normalized.mediaType)] = normalized
@@ -437,9 +438,10 @@ class WatchProgressStore(
     // --- Per-Movie / Episode Subtitle Sync Offset Memory ---
 
     @Synchronized
-    fun saveSubtitleDelay(mediaKey: String, delaySec: Double) {
+    fun saveSubtitleDelay(mediaKey: String, delaySec: Double, expectedProfileId: String? = null) {
         val cleanKey = mediaKey.trim()
         if (cleanKey.isEmpty()) return
+        if (!profileMatches(expectedProfileId)) return
         ensureSubtitleDelaysLoaded()
         if (kotlin.math.abs(delaySec) < 0.0001) {
             subtitleDelays.remove(cleanKey)

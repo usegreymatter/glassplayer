@@ -34,6 +34,7 @@ internal fun HubViewModel.lanRefusal(stamp: Long, action: LanAction): LanRefusal
     return when {
         !viewerAllows(action.kidsFeature()) -> LanRefusal.KIDS
         !current -> LanRefusal.STALE
+        continueRequiresPin() -> LanRefusal.LOCKED // the launch PIN lock covers the phone too
         else -> null
     }
 }
