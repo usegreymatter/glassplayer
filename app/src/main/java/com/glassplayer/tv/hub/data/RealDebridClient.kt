@@ -89,11 +89,10 @@ class RealDebridClient(
             size > MAX_UNRESTRICT_CACHE
     }
 
-    fun invalidateTorrentsCache() {
+    private val listGeneration = CacheGeneration()
+    fun invalidateTorrentsCache() = listGeneration.invalidate {
         existingTorrentsCache = null
-        synchronized(torrentsCache) {
-            torrentsCache.clear()
-        }
+        synchronized(torrentsCache) { torrentsCache.clear() }
     }
 
     override fun invalidateResolvedLink(downloadUrl: String) {
@@ -272,6 +271,7 @@ class RealDebridClient(
                 }
             }
         }
+        val generation = listGeneration.token()
         val body = authorizedRequest("GET", "$apiBaseUrl/torrents?limit=$safeLimit&page=$page")
         val arr = if (body.isBlank()) JSONArray() else JSONArray(body)
         val parsed = buildList(arr.length()) {
@@ -280,10 +280,8 @@ class RealDebridClient(
                 add(parseTorrent(obj))
             }
         }
-        if (torrentsCacheTtlMs > 0L) {
-            synchronized(torrentsCache) {
-                torrentsCache[cacheKey] = TorrentsCacheEntry(parsed, System.currentTimeMillis())
-            }
+        if (torrentsCacheTtlMs > 0L) listGeneration.writeIfCurrent(generation) {
+            synchronized(torrentsCache) { torrentsCache[cacheKey] = TorrentsCacheEntry(parsed, System.currentTimeMillis()) }
         }
         parsed
     }
@@ -302,6 +300,7 @@ class RealDebridClient(
             cached.torrents
         } else {
             try {
+                val generation = listGeneration.token()
                 val body = authorizedRequest("GET", "$apiBaseUrl/torrents?limit=50")
                 val arr = if (body.isBlank()) JSONArray() else JSONArray(body)
                 val parsed = buildList(arr.length()) {
@@ -310,7 +309,7 @@ class RealDebridClient(
                         add(parseTorrent(obj))
                     }
                 }
-                existingTorrentsCache = ExistingTorrentsCacheEntry(parsed, System.currentTimeMillis())
+                listGeneration.writeIfCurrent(generation) { existingTorrentsCache = ExistingTorrentsCacheEntry(parsed, System.currentTimeMillis()) }
                 parsed
             } catch (ce: CancellationException) {
                 throw ce
@@ -362,7 +361,7 @@ class RealDebridClient(
         } catch (_: Throwable) {
             // Best-effort cleanup
         }
-        Unit
+        invalidateTorrentsCache() // again: a list asked for while the DELETE was out may still hold the row
     }
 
     suspend fun unrestrictLink(hosterLink: String): RdUnrestrictedLink = withContext(Dispatchers.IO) {
