@@ -57,16 +57,16 @@ internal suspend fun HubViewModel.syncWatchlist(): Int? {
 }
 
 internal fun HubViewModel.startTraktDeviceAuthImpl() {
-    val creds = keyStore.getCredentials()
-    if (!creds.hasTraktClientCreds) {
-        _settingsState.update {
-            it.copy(traktStatusMessage = str(R.string.home_trakt_set_creds))
-        }
-        return
-    }
     traktPollJob?.cancel()
     val generation = traktLogin.generation // a disconnect from here on refuses this sign-in
     traktPollJob = scope.launch {
+        val creds = readWhileHere { keyStore.getCredentials() } ?: return@launch
+        if (!creds.hasTraktClientCreds) {
+            _settingsState.update {
+                it.copy(isPollingTrakt = false, traktDeviceCode = null, traktStatusMessage = str(R.string.home_trakt_set_creds))
+            }
+            return@launch
+        }
         _settingsState.update { it.copy(isPollingTrakt = true, traktStatusMessage = str(R.string.home_trakt_requesting_code)) }
         try {
             val code = watchProgressStore.requestTraktDeviceCode(creds)

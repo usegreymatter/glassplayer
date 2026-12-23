@@ -262,6 +262,7 @@ class HubViewModel(context: Context) {
     internal val networkRecovery = NetworkRecovery()
     internal val playbackGeneration = PlaybackGeneration()
     internal val startSession = com.glassplayer.tv.PlaybackStartSession(nowMs = { System.nanoTime() / 1_000_000L })
+    internal val offMain = OffMainReads()
     /** The viewer's current resolve. Replacing or clearing it drops any pending auto-reconnect. */
     internal var resolveJob: Job? = null
         set(value) {
@@ -661,10 +662,7 @@ class HubViewModel(context: Context) {
                 refreshCredentials()
                 checkAddonsHealth()
             }
-            HubRoute.Profiles -> {
-                _profiles.value = profileStore.getProfiles()
-                _activeProfile.value = profileStore.getActiveProfile()
-            }
+            HubRoute.Profiles -> loadProfilePicker(_profiles)
             HubRoute.Search -> Unit
             is HubRoute.Player -> {
                 if (lanConfigServer?.isRunning != true) {

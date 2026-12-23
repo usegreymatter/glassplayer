@@ -320,31 +320,24 @@ internal fun HubViewModel.smartPlay(
     startFromBeginning: Boolean = false // "Start over": 0:00 for this launch only, the store is never touched
 ) {
     GPStartup.beginIfIdle("play", meta.title, 0L)
-    val creds = keyStore.getCredentials()
-    val homeCacheBaseUrl = HomeCacheClient.normalizeServerUrl(creds.homeCacheServerUrl)
-    val checkLocalCache = homeCacheBaseUrl.isNotEmpty() && !meta.isTv && meta.tmdbId > 0
-    if (!creds.hasAnyDebridAuth && !checkLocalCache) {
-        showToast(str(R.string.home_toast_debrid_stream))
-        navigateTo(HubRoute.Settings)
-        return
-    }
-
-    if (!shouldAutoChooseBestStream(
-            alwaysChooseSource = creds.alwaysChooseSource,
-            forceInstant = forceInstant,
-            pendingSceneQuery = pendingSceneQuery
-        ) &&
-        _currentRoute.value !is HubRoute.Detail &&
-        _currentRoute.value !is HubRoute.Player
-    ) {
-        GPStartup.finish("aborted", "why" to "choose_source")
-        navigateTo(HubRoute.Detail(meta, focusSourcesOnOpen = true))
-        return
-    }
-
-    startSession.begin()
-    resolveJob?.cancel()
-    resolveJob = scope.launch {
+    supersedeResolve()
+    resolveJob = scope.launch { // the key read is part of the job, so Back and a second press cancel it
+        val creds = readWhileHere { keyStore.getCredentials() } ?: return@launch
+        val homeCacheBaseUrl = HomeCacheClient.normalizeServerUrl(creds.homeCacheServerUrl)
+        val checkLocalCache = homeCacheBaseUrl.isNotEmpty() && !meta.isTv && meta.tmdbId > 0
+        if (!creds.hasAnyDebridAuth && !checkLocalCache) {
+            showToast(str(R.string.home_toast_debrid_stream))
+            navigateTo(HubRoute.Settings)
+            return@launch
+        }
+        if (!shouldAutoChooseBestStream(creds.alwaysChooseSource, forceInstant, pendingSceneQuery) &&
+            _currentRoute.value !is HubRoute.Detail && _currentRoute.value !is HubRoute.Player
+        ) {
+            GPStartup.finish("aborted", "why" to "choose_source")
+            navigateTo(HubRoute.Detail(meta, focusSourcesOnOpen = true))
+            return@launch
+        }
+        startSession.begin()
         val hdrLabel = com.glassplayer.tv.ResolvedFormatLabel.planned(appContext, HdrMode.fromKey(creds.hdrMode)).loadingQuality
         _detailState.update {
             it.copy(
