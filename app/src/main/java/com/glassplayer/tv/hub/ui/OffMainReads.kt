@@ -39,9 +39,21 @@ internal suspend fun <T : Any> HubViewModel.readWhileHere(read: () -> T): T? {
  */
 internal fun HubViewModel.supersedeResolve() {
     startSession.begin()
+    dropResolve()
+}
+
+/** Cancels the resolve in flight and its spinner. Anything that replaces [HubViewModel.resolveJob] calls this. */
+internal fun HubViewModel.dropResolve() {
     val previous = resolveJob?.takeIf { it.isActive } ?: return
     previous.cancel()
     _detailState.update { it.copy(isResolvingStream = false, resolvingStatus = null) }
+}
+
+/** False once a newer resolve has taken over: [job] then leaves the spinner and startup timing alone. */
+internal fun HubViewModel.holdsResolve(job: Job?): Boolean = resolveJob == null || ownsSpinner(resolveJob, job)
+
+internal fun HubViewModel.clearResolving(job: Job?) {
+    if (holdsResolve(job)) _detailState.update { it.copy(isResolvingStream = false, resolvingStatus = null) }
 }
 
 /** Refreshes the profile picker. A read overtaken by a newer profile change is dropped. */

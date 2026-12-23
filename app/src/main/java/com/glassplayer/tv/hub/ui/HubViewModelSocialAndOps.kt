@@ -621,7 +621,7 @@ private suspend fun HubViewModel.buildCloudPlaybackSession(
 
 internal fun HubViewModel.playTorrentFileImpl(torrent: RdTorrent, file: RdTorrentFile, details: RdTorrentDetails) {
     val startToken = startSession.begin()
-    resolveJob?.cancel()
+    dropResolve()
     resolveJob = scope.launch {
         _cloudState.update { it.copy(resolvingTorrentId = torrent.id) }
         try {
@@ -661,7 +661,7 @@ internal fun HubViewModel.playRdTorrentImpl(torrent: RdTorrent) {
         return
     }
     val startToken = startSession.begin()
-    resolveJob?.cancel()
+    dropResolve()
     resolveJob = scope.launch {
         _cloudState.update { it.copy(resolvingTorrentId = torrent.id, errorMessage = null) }
         try {

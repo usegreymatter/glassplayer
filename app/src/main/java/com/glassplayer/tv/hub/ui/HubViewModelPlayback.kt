@@ -321,34 +321,39 @@ internal fun HubViewModel.smartPlay(
 ) {
     GPStartup.beginIfIdle("play", meta.title, 0L)
     supersedeResolve()
-    resolveJob = scope.launch { // the key read is part of the job, so Back and a second press cancel it
-        val creds = readWhileHere { keyStore.getCredentials() } ?: return@launch
-        val homeCacheBaseUrl = HomeCacheClient.normalizeServerUrl(creds.homeCacheServerUrl)
-        val checkLocalCache = homeCacheBaseUrl.isNotEmpty() && !meta.isTv && meta.tmdbId > 0
-        if (!creds.hasAnyDebridAuth && !checkLocalCache) {
-            showToast(str(R.string.home_toast_debrid_stream))
-            navigateTo(HubRoute.Settings)
-            return@launch
-        }
-        if (!shouldAutoChooseBestStream(creds.alwaysChooseSource, forceInstant, pendingSceneQuery) &&
-            _currentRoute.value !is HubRoute.Detail && _currentRoute.value !is HubRoute.Player
-        ) {
-            GPStartup.finish("aborted", "why" to "choose_source")
-            navigateTo(HubRoute.Detail(meta, focusSourcesOnOpen = true))
-            return@launch
-        }
-        val hdrLabel = com.glassplayer.tv.ResolvedFormatLabel.planned(appContext, HdrMode.fromKey(creds.hdrMode)).loadingQuality
-        _detailState.update {
-            it.copy(
-                isResolvingStream = true,
-                resolvingStatus = if (checkLocalCache) str(R.string.home_status_checking_cache) else str(R.string.home_status_finding, hdrLabel),
-                errorMessage = null
-            )
-        }
-        if (!checkLocalCache) {
-            showToast(str(R.string.home_toast_finding_for, hdrLabel, meta.title))
-        }
+    // Pending from the press, so Back cancels the key read too
+    _detailState.update { it.copy(isResolvingStream = true, resolvingStatus = null, errorMessage = null) }
+    resolveJob = scope.launch {
+        val job = currentCoroutineContext()[Job]
         try {
+            val creds = readWhileHere { keyStore.getCredentials() }
+                ?: return@launch GPStartup.finish("aborted", "why" to "left")
+            val homeCacheBaseUrl = HomeCacheClient.normalizeServerUrl(creds.homeCacheServerUrl)
+            val checkLocalCache = homeCacheBaseUrl.isNotEmpty() && !meta.isTv && meta.tmdbId > 0
+            if (!creds.hasAnyDebridAuth && !checkLocalCache) {
+                GPStartup.finish("aborted", "why" to "no_debrid")
+                showToast(str(R.string.home_toast_debrid_stream))
+                navigateTo(HubRoute.Settings)
+                return@launch
+            }
+            if (!shouldAutoChooseBestStream(creds.alwaysChooseSource, forceInstant, pendingSceneQuery) &&
+                _currentRoute.value !is HubRoute.Detail && _currentRoute.value !is HubRoute.Player
+            ) {
+                GPStartup.finish("aborted", "why" to "choose_source")
+                navigateTo(HubRoute.Detail(meta, focusSourcesOnOpen = true))
+                return@launch
+            }
+            val hdrLabel = com.glassplayer.tv.ResolvedFormatLabel.planned(appContext, HdrMode.fromKey(creds.hdrMode)).loadingQuality
+            _detailState.update {
+                it.copy(
+                    isResolvingStream = true,
+                    resolvingStatus = if (checkLocalCache) str(R.string.home_status_checking_cache) else str(R.string.home_status_finding, hdrLabel),
+                    errorMessage = null
+                )
+            }
+            if (!checkLocalCache) {
+                showToast(str(R.string.home_toast_finding_for, hdrLabel, meta.title))
+            }
             if (checkLocalCache) {
                 val cachedStreamUrl = try {
                     withTimeoutOrNull(HOME_CACHE_LOOKUP_TIMEOUT_MS) {
@@ -398,7 +403,7 @@ internal fun HubViewModel.smartPlay(
                     return@launch
                 }
                 if (!creds.hasAnyDebridAuth) {
-                    _detailState.update { it.copy(isResolvingStream = false, resolvingStatus = null) }
+                    GPStartup.finish("aborted", "why" to "no_debrid")
                     showToast(str(R.string.home_toast_debrid_stream))
                     navigateTo(HubRoute.Settings)
                     return@launch
@@ -507,8 +512,7 @@ internal fun HubViewModel.smartPlay(
                 startFromBeginning = startFromBeginning
             )
         } catch (ce: CancellationException) {
-            _detailState.update { it.copy(isResolvingStream = false, resolvingStatus = null) }
-            GPStartup.finish("cancelled")
+            if (holdsResolve(job)) GPStartup.finish("cancelled")
             throw ce
         } catch (e: Exception) {
             GPStartup.finish("failed", "err" to e.javaClass.simpleName)
@@ -527,6 +531,8 @@ internal fun HubViewModel.smartPlay(
             ) 7_500L else 3_200L
             showToast(msg, toastDuration)
             onFailure?.invoke()
+        } finally {
+            clearResolving(job)
         }
     }
 }
@@ -544,8 +550,9 @@ fun HubViewModel.playManualStream(
         return
     }
     startSession.begin()
-    resolveJob?.cancel()
+    dropResolve()
     resolveJob = scope.launch {
+        val job = currentCoroutineContext()[Job]
         _detailState.update {
             it.copy(isResolvingStream = true, resolvingStatus = str(R.string.home_status_unrestricting), errorMessage = null)
         }
@@ -561,7 +568,7 @@ fun HubViewModel.playManualStream(
                 pendingSceneQuery = null
             )
         } catch (ce: CancellationException) {
-            _detailState.update { it.copy(isResolvingStream = false, resolvingStatus = null) }
+            clearResolving(job)
             throw ce
         } catch (e: Exception) {
             val msg = errorText(e, R.string.home_error_resolve_failed)
@@ -993,7 +1000,7 @@ fun HubViewModel.switchPlaybackSource(
         return
     }
     val deadline = ResolveDeadline()
-    resolveJob?.cancel()
+    dropResolve()
     resolveJob = scope.launch {
         showToast(
             statusToastOverride ?: str(R.string.home_toast_switching, source.qualityBadge, source.label.take(28)),
@@ -1097,7 +1104,7 @@ internal fun HubViewModel.onSuspectedPlaceholderClipImpl(streamUrl: String, dura
     val candidatesToTry = untriedOrdered.take(remainingBudget)
     val tvSupportsDv = effectiveDolbyVisionSupport()
 
-    resolveJob?.cancel()
+    dropResolve()
     resolveJob = scope.launch {
         FlightRecorder.stream(
             "placeholder_skip",
@@ -1439,7 +1446,7 @@ fun HubViewModel.playNextEpisode(currentSession: HubPlaybackSession, exitOnFailu
         // One budget from the button press: waiting on the prefetch counts against it
         val deadline = ResolveDeadline()
         startSession.begin()
-        resolveJob?.cancel()
+        dropResolve()
         resolveJob = scope.launch {
             try {
                 val resolvedMeta = deadline.bound { ensureImdbId(meta) }
