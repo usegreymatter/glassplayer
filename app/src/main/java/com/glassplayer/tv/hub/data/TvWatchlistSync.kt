@@ -116,10 +116,15 @@ class TvWatchlistSync(
 
     /** [session], refusing to send anything once the login has moved on from [login]. */
     private fun callerFor(login: Long): TraktCaller = object : TraktCaller {
-        override suspend fun <T> authedCall(block: suspend (String) -> T): T = session.authedCall {
-            // The lock waits out a sign-in being saved: its token is readable before the generation moves.
-            if (!locked { loginGeneration() == login }) throw TraktSignedOutException()
-            block(it)
+        override suspend fun <T> authedCall(block: suspend (String) -> T): T {
+            val guarded: suspend (String) -> T = {
+                // The lock waits out a sign-in being saved: its token is readable before the generation moves.
+                if (!locked { loginGeneration() == login }) throw TraktSignedOutException()
+                block(it)
+            }
+            // Bound to [login], the TV's session refuses before it looks up or renews a token.
+            return if (session is TvTraktSession) session.call(login) { guarded(it.traktAccessToken.orEmpty()) }
+            else session.authedCall(guarded)
         }
     }
 
