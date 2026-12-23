@@ -65,9 +65,7 @@ class Repair4Test {
     private fun signIn() {
         WatchProgressStore::class.java.getDeclaredField("trakt").apply { isAccessible = true }
             .set(vm.watchProgressStore, trakt.client)
-        // Robolectric has no AndroidKeyStore, so nothing encrypted can be saved: seed the store's read cache.
-        vm.keyStore.javaClass.getDeclaredField("cachedCredentials").apply { isAccessible = true }
-            .set(vm.keyStore, HubCredentials(traktClientId = "cid"))
+        vm.keyStore.seedCredentials(HubCredentials(traktClientId = "cid"))
         assertEquals("cid", vm.keyStore.getCredentials().traktClientId)
         TraktLoginState.PROCESS.snapshot = LoginSnapshot("a1", "r1", System.currentTimeMillis() + 86_400_000L)
     }
