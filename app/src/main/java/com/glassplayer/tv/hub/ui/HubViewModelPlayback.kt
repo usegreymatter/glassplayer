@@ -259,38 +259,6 @@ internal suspend fun HubViewModel.loadStreamsForEpisodeInternal(imdbId: String, 
     }
 }
 
-
-internal fun HubViewModel.orderUncachedStreamImpl(stream: RankedStream) {
-    if (!keyStore.getCredentials().hasAnyDebridAuth) {
-        showToast(str(R.string.home_toast_debrid_first))
-        navigateTo(HubRoute.Settings)
-        return
-    }
-    val hashOrMagnet = stream.stream.infoHash.trim()
-    if (hashOrMagnet.isBlank()) {
-        showToast(str(R.string.home_toast_no_magnet))
-        return
-    }
-    scope.launch {
-        _detailState.update { it.copy(isOrderingStream = true) }
-        val result = activeDebridProvider.orderMagnet(hashOrMagnet)
-        _detailState.update { it.copy(isOrderingStream = false) }
-        result.onSuccess { torrent ->
-            val name = torrent.filename.ifBlank { stream.stream.filename ?: "Torrent" }
-            if (torrent.status.equals("downloaded", ignoreCase = true)) {
-                showToast(str(R.string.home_toast_ready_to_play, name), 4_500L)
-            } else {
-                trackedOrderingIds.add(torrent.id)
-                showToast(str(R.string.home_toast_ordered, name))
-                startCloudPollingIfNeeded()
-            }
-            refreshCloudTorrents(silent = true)
-        }.onFailure { err ->
-            showToast(errorText(err, R.string.home_toast_order_failed))
-        }
-    }
-}
-
 // --- Smart Play, Cancelable Resolve & In-Player Source Hot-Swap ---
 
 internal fun HubViewModel.cancelSmartPlayImpl() {
@@ -1309,6 +1277,7 @@ internal fun HubViewModel.clearNextEpisodePrefetchCaches() {
  * scrapes & ranks streams (and warms subtitles) once per episode key with ZERO Real-Debrid writes.
  */
 fun HubViewModel.onPlaybackProgressTick(session: HubPlaybackSession, posMs: Long, durMs: Long) {
+    if (!isViewerPlayback(session)) return
     maybeSaveLastGood(session, posMs, durMs)
     val meta = session.meta ?: return
     val next = session.nextEpisode ?: return
@@ -1401,6 +1370,7 @@ internal fun HubViewModel.stageNextProgress(
     durationMs: Long,
     markComplete: Boolean
 ) {
+    if (!isViewerPlayback(session)) return
     val meta = session.meta
     val next = session.nextEpisode
     stagedNextProgress = if (meta == null || next == null || durationMs <= 0L) null else
@@ -1893,6 +1863,7 @@ fun HubViewModel.recordPlaybackProgress(
     /** Real played time this session (PlaybackWatchClock), never the position; see [shouldWriteProgress]. */
     watchedMs: Long = 0L
 ) {
+    if (!isViewerPlayback(session)) return // a replaced viewer's player must not write into the new profile
     val meta = session.meta?.takeIf { durationMs > 0L } ?: return // invalid duration never writes: skip the store read/IO
     val effectivePos = if (ended) durationMs else positionMs
     val entry = WatchProgressEntry(
@@ -1953,6 +1924,7 @@ internal fun HubViewModel.scrobbleLifecycle(
     posMs: Long,
     durMs: Long
 ): Boolean {
+    if (!isViewerPlayback(session)) return true // handled: nothing to send, nothing to retry
     val meta = session.meta ?: return true
     val key = "${meta.mediaType}:${meta.tmdbId}:${session.season}:${session.episode}"
     if (lastScrobbleKey != key) {
@@ -2012,6 +1984,7 @@ private fun subtitleDelayMediaKey(meta: MediaItemMeta?, season: Int?, episode: I
 }
 
 fun HubViewModel.saveSubtitleDelay(session: HubPlaybackSession, delaySec: Double) {
+    if (!isViewerPlayback(session)) return
     val key = subtitleDelayMediaKey(session.meta, session.season, session.episode) ?: return
     scope.launch(Dispatchers.IO) {
         watchProgressStore.saveSubtitleDelay(key, delaySec)
@@ -2019,6 +1992,7 @@ fun HubViewModel.saveSubtitleDelay(session: HubPlaybackSession, delaySec: Double
 }
 
 fun HubViewModel.saveFrameRateOverride(session: HubPlaybackSession, choice: com.glassplayer.tv.TitleFrameRateOverride) {
+    if (!isViewerPlayback(session)) return
     val key = subtitleDelayMediaKey(session.meta, session.season, session.episode) ?: return
     val profileId = watchProgressStore.getActiveProfileId()
     // Single-lane dispatcher: launches start in call order, so rapid presses persist in press order (last wins).

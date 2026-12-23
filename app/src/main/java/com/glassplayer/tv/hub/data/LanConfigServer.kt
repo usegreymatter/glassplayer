@@ -97,6 +97,12 @@ class LanConfigServer(
     /** Language of the phone being answered; one request per worker thread. */
     private val requestLang = ThreadLocal<PageLang>()
 
+    /** Forgets the Movie Night votes and match: they belong to the viewer who was on the TV. */
+    fun clearMovieNight() {
+        pickVotes.clear()
+        pickMatchedId = null
+    }
+
     val isRunning: Boolean get() = running.get()
     val boundPort: Int get() = serverSocket?.localPort ?: port
 

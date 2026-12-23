@@ -872,9 +872,14 @@ private fun SettingsRouteHost(
         },
         onOpenProfilePicker = { viewModel.navigateTo(HubRoute.Profiles) },
         onCreateProfile = { name, colorHex, isKids ->
-            viewModel.createProfile(name, colorHex, isKids)
+            viewModel.createProfileFromSettings(name, colorHex, isKids)
         },
-        onToggleActiveKidsMode = { viewModel.toggleProfileKidsMode(activeProfile.id) },
+        adultPin = AdultPinGate(
+            holderFor = viewModel::profileCreationPinHolder,
+            createWithPin = { name, colorHex, isKids, pin -> viewModel.createProfileFromSettings(name, colorHex, isKids, pin) },
+            lockoutRemainingMs = viewModel::pinLockoutRemainingMs
+        ),
+        onToggleActiveKidsMode = { currentPin -> viewModel.toggleProfileKidsMode(activeProfile.id, currentPin) },
         onSetActiveProfilePin = { pin, currentPin ->
             viewModel.setProfilePin(activeProfile.id, pin, currentPin)
         },
@@ -898,9 +903,13 @@ private fun ProfilesRouteHost(viewModel: HubViewModel) {
         activeProfile = activeProfile,
         onSelectProfile = viewModel::switchProfile,
         onCreateProfile = { name, colorHex, isKids ->
-            val created = viewModel.createProfile(name, colorHex, isKids)
-            viewModel.switchProfile(created.id, null)
+            viewModel.createProfileFromPicker(name, colorHex, isKids)
         },
+        adultPin = AdultPinGate(
+            holderFor = viewModel::profileCreationPinHolder,
+            createWithPin = { name, colorHex, isKids, pin -> viewModel.createProfileFromPicker(name, colorHex, isKids, pin) },
+            lockoutRemainingMs = viewModel::pinLockoutRemainingMs
+        ),
         onClose = { viewModel.dismissProfilePickerOnLaunch() },
         continueRequiresPin = { viewModel.continueRequiresPin() },
         onUnlockActive = { pin -> viewModel.unlockActiveProfile(pin) },

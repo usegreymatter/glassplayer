@@ -84,7 +84,8 @@ fun HubProfileScreen(
     /** Verifies the active profile's PIN and, on success, closes the picker. */
     onUnlockActive: (pin: String) -> Boolean = { false },
     /** Remaining PIN lockout (ms) for a profile; 0 when not locked. */
-    pinLockoutRemainingMs: (profileId: String) -> Long = { 0L }
+    pinLockoutRemainingMs: (profileId: String) -> Long = { 0L },
+    adultPin: AdultPinGate = AdultPinGate()
 ) {
     var pinTargetProfile by remember { mutableStateOf<UserProfile?>(null) }
     var pinTargetIsContinue by remember { mutableStateOf(false) }
@@ -305,13 +306,7 @@ fun HubProfileScreen(
         }
 
         if (showCreateModal) {
-            CreateProfileModal(
-                onCreate = { name, colorHex, isKids ->
-                    onCreateProfile(name, colorHex, isKids)
-                    showCreateModal = false
-                },
-                onDismiss = { showCreateModal = false }
-            )
+            CreateProfileFlow(adultPin, onCreateProfile) { showCreateModal = false }
         }
     }
 }

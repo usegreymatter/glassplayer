@@ -428,8 +428,10 @@ internal fun HubViewModel.checkNewEpisodesAsync(
 
 
 fun HubViewModel.refreshCloudTorrents(silent: Boolean = false) {
+    val owner = cloudOwner // before the first suspension
     scope.launch {
         val hasDebrid = withContext(Dispatchers.IO) { keyStore.getCredentials().hasAnyDebridAuth }
+        if (owner !== cloudOwner) return@launch
         if (!hasDebrid) {
             if (!silent) {
                 _cloudState.value = RdCloudUiState(
@@ -443,6 +445,7 @@ fun HubViewModel.refreshCloudTorrents(silent: Boolean = false) {
             val mark = deletedCloudIds.size
             val list = activeDebridProvider.getTorrents(limit = 50, forceRefresh = !silent)
                 .filterNot { it.id in deletedCloudIds.subList(mark, deletedCloudIds.size) }
+            if (owner !== cloudOwner) return@launch
             _cloudState.update { it.copy(torrents = list, isLoading = false, errorMessage = null) }
             val hasActiveDownloads = list.any { isTorrentInProgress(it.status) }
             if (hasActiveDownloads || trackedOrderingIds.isNotEmpty()) {
@@ -451,7 +454,7 @@ fun HubViewModel.refreshCloudTorrents(silent: Boolean = false) {
         } catch (ce: CancellationException) {
             throw ce
         } catch (e: Exception) {
-            if (!silent) {
+            if (!silent && owner === cloudOwner) {
                 _cloudState.update {
                     it.copy(isLoading = false, errorMessage = errorText(e, R.string.home_error_cloud_load))
                 }
@@ -481,16 +484,23 @@ internal fun HubViewModel.startCloudPollingIfNeeded() {
                 else -> 20_000L
             }
             delay(pollIntervalMs)
+            // This job is the poller's ownership token (only the viewer boundary or a normal stop cancels it):
+            // checked on Main after every suspension.
+            ensureActive()
             val onCloud = _currentRoute.value == HubRoute.Cloud
             if (_currentRoute.value is HubRoute.Player && trackedOrderingIds.isEmpty()) continue
-            if (!withContext(offMain.io) { keyStore.getCredentials().hasAnyDebridAuth }) break
+            val hasDebrid = withContext(offMain.io) { keyStore.getCredentials().hasAnyDebridAuth }
+            ensureActive()
+            if (!hasDebrid) break
             val limit = if (onCloud) 50 else 20
             // Only IDs tracked before this request may be retired: the list it returns cannot know a newer order
             val asked = trackedOrderingIds.toSet()
             // Hide only deletes recorded while this request was out; a request started later shows whatever the provider says
             val mark = deletedCloudIds.size
-            val list = runCatching { activeDebridProvider.getTorrents(limit = limit, forceRefresh = true) }
-                .getOrNull()?.filterNot { it.id in deletedCloudIds.subList(mark, deletedCloudIds.size) } ?: continue
+            val answer = runCatching { activeDebridProvider.getTorrents(limit = limit, forceRefresh = true) }
+            ensureActive()
+            val list = answer.getOrNull()?.filterNot { it.id in deletedCloudIds.subList(mark, deletedCloudIds.size) }
+                ?: continue
             _cloudState.update { it.copy(torrents = list) }
 
             val completedNow = asked.filter { id ->
@@ -516,6 +526,7 @@ internal fun HubViewModel.startCloudPollingIfNeeded() {
 }
 
 internal fun HubViewModel.loadTorrentDetailsImpl(torrent: RdTorrent) {
+    val owner = cloudOwner
     scope.launch {
         _cloudState.update {
             it.copy(
@@ -525,6 +536,7 @@ internal fun HubViewModel.loadTorrentDetailsImpl(torrent: RdTorrent) {
             )
         }
         val result = activeDebridProvider.getTorrentDetails(torrent.id)
+        if (owner !== cloudOwner) return@launch
         result.onSuccess { details ->
             _cloudState.update {
                 it.copy(activeTorrentDetails = details, isLoadingDetails = false)
@@ -716,8 +728,10 @@ internal fun HubViewModel.playRdTorrentImpl(torrent: RdTorrent) {
 }
 
 internal fun HubViewModel.deleteRdTorrentImpl(torrent: RdTorrent) {
+    val owner = cloudOwner
     scope.launch {
         activeDebridProvider.deleteTorrent(torrent.id) // returns Unit and swallows failures, so the id is logged regardless
+        if (owner !== cloudOwner) return@launch
         deletedCloudIds.add(torrent.id)
         trackedOrderingIds.remove(torrent.id)
         _cloudState.update { state ->
@@ -807,10 +821,12 @@ internal fun HubViewModel.startLanConfigServerImpl() {
                 if (!keyStore.getCredentials().hasAnyDebridAuth) {
                     Result.failure(IllegalStateException(phoneStr(R.string.phone_connect_debrid)))
                 } else {
+                    val owner = cloudOwner
                     val ordered = activeDebridProvider.orderMagnet(magnet)
                     ordered.map { torrent ->
                         val label = torrent.filename.ifBlank { titleHint ?: torrent.hash }
                         scope.launch {
+                            if (owner !== cloudOwner) return@launch
                             if (torrent.status.equals("downloaded", ignoreCase = true)) {
                                 showToast(str(R.string.home_toast_ready_to_play, label), 5_000L)
                             } else {
@@ -1042,6 +1058,8 @@ internal fun HubViewModel.startRdDeviceAuthImpl() {
 internal fun HubViewModel.disconnectRdImpl() {
     rdPollJob?.cancel()
     cloudOrderPollJob?.cancel()
+    cloudOwner = Any()
+    _detailState.update { it.copy(isOrderingStream = false) }
     multiDebridRouter.clearAllCaches()
     if (activeDebridProvider !== multiDebridRouter) {
         activeDebridProvider.clearAllCaches()
@@ -1056,12 +1074,15 @@ internal fun HubViewModel.disconnectRdImpl() {
 
 fun HubViewModel.hostWatchParty(customRoomCode: String? = null): String {
     val relay = keyStore.getWatchPartyRelayUrl()
+    val room = Any()
+    watchPartyRoom = room
     val code = watchPartyClient.startRoom(
         scope = scope,
         roomCode = customRoomCode ?: WatchPartyClient.generateRoomCode(),
         relayBaseUrl = relay,
         onEvent = { ev ->
             scope.launch(Dispatchers.Main.immediate) {
+                if (watchPartyRoom !== room) return@launch
                 suppressWatchPartyBroadcastUntilMs = System.currentTimeMillis() + 1_500L
                 if (ev.action == "open" && ev.tmdbId > 0) {
                     showToast(str(R.string.home_party_opening, ev.title.ifBlank { str(R.string.home_party_movie) }))
@@ -1099,11 +1120,14 @@ fun HubViewModel.hostWatchParty(customRoomCode: String? = null): String {
             }
         },
         onConnectionChanged = { connected ->
-            _watchPartyState.update {
-                it.copy(
-                    isConnected = connected,
-                    lastStatus = str(if (connected) R.string.home_party_live else R.string.home_party_reconnecting)
-                )
+            scope.launch(Dispatchers.Main.immediate) {
+                if (watchPartyRoom !== room) return@launch
+                _watchPartyState.update {
+                    it.copy(
+                        isConnected = connected,
+                        lastStatus = str(if (connected) R.string.home_party_live else R.string.home_party_reconnecting)
+                    )
+                }
             }
         }
     )
@@ -1139,6 +1163,7 @@ fun HubViewModel.leaveWatchParty() {
     if (_watchPartyState.value.isActive) {
         watchPartyClient.sendEvent(scope, "leave")
     }
+    watchPartyRoom = null
     watchPartyClient.stop()
     _watchPartyState.value = WatchPartyState()
     showToast(str(R.string.home_party_left))

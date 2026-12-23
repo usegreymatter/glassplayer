@@ -61,6 +61,10 @@ class WatchPartyClient(
     @Volatile
     private var activeRelayBase: String = DEFAULT_RELAY_BASE
 
+    /** Replaced to discard sends that are still queued. */
+    @Volatile
+    private var sendOwner = Any()
+
     fun startRoom(
         scope: CoroutineScope,
         roomCode: String,
@@ -139,7 +143,9 @@ class WatchPartyClient(
             .put("ts", System.currentTimeMillis())
             .toString()
 
+        val owner = sendOwner
         scope.launch(Dispatchers.IO) {
+            if (owner !== sendOwner) return@launch
             runCatching {
                 val req = Request.Builder()
                     .url(buildPublishUrl(base, room))
@@ -151,7 +157,9 @@ class WatchPartyClient(
         }
     }
 
-    fun stop() {
+    /** [dropQueuedSends]: also discard unsent events. A normal leave keeps them, so its "leave" still goes out. */
+    fun stop(dropQueuedSends: Boolean = false) {
+        if (dropQueuedSends) sendOwner = Any()
         activeJob?.cancel()
         activeJob = null
         activeRoomCode = null

@@ -174,6 +174,15 @@ data class HubSettingsUiState(
 class HubViewModel(context: Context) {
     internal val appContext = context.applicationContext
     internal val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate + networkSafeExceptionHandler())
+    internal val viewerJobs = SupervisorJob(scope.coroutineContext[Job])
+    internal val viewerPlaybackIds = HashSet<Long>()
+    internal val revokedPlaybackIds = HashSet<Long>()
+    /** Replaced on a viewer change or debrid disconnect; a cloud request started before must not publish. */
+    @Volatile
+    internal var cloudOwner = Any()
+    /** The joined Watch Party room; callbacks of any other room are ignored. */
+    @Volatile
+    internal var watchPartyRoom: Any? = null
 
     /** Sleep timer mode + deadline; outlives player-session hand-offs (Next Episode / Change Source). */
     val sleepTimerClock = com.glassplayer.tv.SleepTimerClock()
@@ -419,7 +428,7 @@ class HubViewModel(context: Context) {
     internal val _speechFallbackNonce = MutableStateFlow(0L) // the attempt waiting for Google's screen
     val speechFallbackNonce: StateFlow<Long> = _speechFallbackNonce.asStateFlow()
 
-    private val _toastMessage = MutableStateFlow<String?>(null)
+    internal val _toastMessage = MutableStateFlow<String?>(null)
     val toastMessage: StateFlow<String?> = _toastMessage.asStateFlow()
 
     internal val _pendingSceneSeekSec = MutableStateFlow<Double?>(null)
@@ -437,13 +446,13 @@ class HubViewModel(context: Context) {
     internal val _radarItems = MutableStateFlow<List<QualityRadarItem>>(emptyList())
     val radarItems: StateFlow<List<QualityRadarItem>> = _radarItems.asStateFlow()
 
-    private val _collectionInfo = MutableStateFlow<CollectionInfo?>(null)
+    internal val _collectionInfo = MutableStateFlow<CollectionInfo?>(null)
     val collectionInfo: StateFlow<CollectionInfo?> = _collectionInfo.asStateFlow()
 
     internal val _newEpisodeBadges = MutableStateFlow<Map<Int, String>>(emptyMap())
     val newEpisodeBadges: StateFlow<Map<Int, String>> = _newEpisodeBadges.asStateFlow()
 
-    private val _surprisePick = MutableStateFlow<MediaItemMeta?>(null)
+    internal val _surprisePick = MutableStateFlow<MediaItemMeta?>(null)
     val surprisePick: StateFlow<MediaItemMeta?> = _surprisePick.asStateFlow()
 
     private val _profiles = MutableStateFlow<List<UserProfile>>(emptyList())
@@ -604,7 +613,7 @@ class HubViewModel(context: Context) {
     // --- Navigation ---
 
 
-    private fun cancelPlayerBackgroundJobs() {
+    internal fun cancelPlayerBackgroundJobs() {
         stagedNextProgress = null // leaving the player: a stale staged Next must never commit later
         bingeGuard.reset(); playbackWatchClock.reset() // exit save already read watchedMs by value
         // True exit only (both call sites are Player -> non-Player); Player -> Player hand-offs never reach here.
@@ -630,7 +639,12 @@ class HubViewModel(context: Context) {
             if (playbackGeneration.isAlreadyBound(previous, target.session)) return
             if (previous != null) cancelPendingVoiceLookups() // asked over the playback being replaced
             commitStagedNextProgress(previous, target.session)
-            HubRoute.Player(playbackGeneration.bind(previous, target.session).also { bindPlayerState(it) })
+            HubRoute.Player(
+                playbackGeneration.bind(previous, target.session).also {
+                    trackViewerPlayback(it.playbackId)
+                    bindPlayerState(it)
+                }
+            )
         } else {
             target
         }
@@ -702,7 +716,7 @@ class HubViewModel(context: Context) {
         )
     }
 
-    private var pendingDeepLink: Pair<String, Int>? = null
+    internal var pendingDeepLink: Pair<String, Int>? = null
 
     private fun applyPendingDeepLink(switchedViaPicker: Boolean) {
         val link = pendingDeepLink ?: return
@@ -735,18 +749,20 @@ class HubViewModel(context: Context) {
     fun unlockActiveProfile(pin: String): Boolean {
         val active = _activeProfile.value
         if (active.hasPin && !verifyProfilePin(active.id, pin)) return false
-        launchAuthenticated = true
-        _showProfilePickerOnLaunch.value = false
-        if (_currentRoute.value == HubRoute.Profiles) {
-            if (!navigateBack()) {
-                navigateTo(HubRoute.Home)
-            }
+        openUnlocked {
+            if (_currentRoute.value == HubRoute.Profiles && !navigateBack()) navigateTo(HubRoute.Home)
         }
-        applyPendingDeepLink(switchedViaPicker = true)
         return true
     }
 
-    private val pinAttemptLimiter = PinAttemptLimiter(
+    private fun openUnlocked(leavePicker: () -> Unit) {
+        launchAuthenticated = true
+        _showProfilePickerOnLaunch.value = false
+        leavePicker()
+        applyPendingDeepLink(switchedViaPicker = true)
+    }
+
+    internal val pinAttemptLimiter = PinAttemptLimiter(
         store = FilePinLockoutStore(File(appContext.filesDir, "pin_lockout.v1"))
     )
 
@@ -807,38 +823,30 @@ class HubViewModel(context: Context) {
                 return false
             }
         }
+        if (ProfilePinPolicy.isUnlockOfActive(target.id, _activeProfile.value.id)) {
+            openUnlocked { navigateTo(HubRoute.Home) }
+            return true
+        }
         val switched = profileStore.setActiveProfile(target.id) ?: return false
         launchAuthenticated = true // PIN (if any) was verified above
         if (switched.hasPin) profileStore.recordPinUnlock(switched.id) // it was not active yet at verify time
-        profileGeneration.incrementAndGet(); playbackWatchClock.reset()
-        cancelProfileScopedJobs()
+        playbackWatchClock.reset() // the previous viewer's watched time is never credited to this one
         watchProgressStore.setActiveProfileId(switched.id)
-        multiDebridRouter.clearAllCaches()
-        providerPicksCache.clear()
-        shownSurpriseIds.clear()
-        lastNewEpisodeCheckAtMs = 0L
-        lastNewEpisodeCheckKey = ""
-        lastTasteDnaProfileId = null
-        warmedSubtitleCache.clear()
-        clearNextEpisodePrefetchCaches()
-        _watchedKeys.value = emptySet()
-        _tasteDnaTitle.value = null
-        _tasteDnaItems.value = emptyList()
-        _rdAccountInfo.value = null
-        _newEpisodeBadges.value = emptyMap()
         _profiles.value = profileStore.getProfiles()
         _activeProfile.value = switched
+        crossViewerBoundary(clearWatched = true, keepPlayer = false)
+        shownSurpriseIds.clear()
+        _rdAccountInfo.value = null
         _showProfilePickerOnLaunch.value = false
-        _homeState.update { it.resetForViewer().copy(isOfflineCache = false) }
         navigateTo(HubRoute.Home)
         refreshHome()
         refreshCredentials()
         showToast(str(R.string.player_toast_switched_to, switched.name))
-        applyPendingDeepLink(switchedViaPicker = true)
         return true
     }
 
-    fun createProfile(name: String, avatarColorHex: Long, isKids: Boolean): UserProfile {
+    fun createProfile(name: String, avatarColorHex: Long, isKids: Boolean, adultPin: String? = null): UserProfile {
+        if (!authorizeProfileCreation(isKids, adultPin)) throw AdultPinRequiredException() // KidsPinRules.kt
         val created = profileStore.createProfile(name, avatarColorHex, isKids)
         _profiles.value = profileStore.getProfiles()
         showToast(str(R.string.home_toast_profile_created, created.name))
@@ -857,7 +865,7 @@ class HubViewModel(context: Context) {
         _profiles.value = profileStore.getProfiles()
         if (_activeProfile.value.id == updated.id) {
             _activeProfile.value = updated
-            resetViewerState(clearWatched = false) // gen bump + jobs + taste DNA + deck/hero reset, like a profile switch
+            crossViewerBoundary(clearWatched = false, keepPlayer = true)
             refreshHome()
         }
         showToast(str(if (updated.isKids) R.string.home_toast_kids_on else R.string.home_toast_kids_off, updated.name))
@@ -896,23 +904,25 @@ class HubViewModel(context: Context) {
             showToast(str(R.string.home_toast_pin_delete))
             return false
         }
+        val wasActive = _activeProfile.value.id == profileId
         val deleted = profileStore.deleteProfile(profileId)
         if (!deleted) {
             showToast(str(R.string.home_toast_main_profile))
             return false
         }
         pinAttemptLimiter.reset(profileId); recentSearchStore.clear(profileId)
-        profileGeneration.incrementAndGet(); playbackWatchClock.reset()
-        cancelProfileScopedJobs()
+        if (!wasActive) { // the viewer did not change: nothing running is touched
+            _profiles.value = profileStore.getProfiles()
+            showToast(str(R.string.home_toast_profile_deleted, _activeProfile.value.name))
+            return true
+        }
         val active = profileStore.getActiveProfile()
+        playbackWatchClock.reset() // the deleted viewer's watched time is never credited to the next one
         watchProgressStore.setActiveProfileId(active.id)
-        multiDebridRouter.clearAllCaches()
-        providerPicksCache.clear()
-        warmedSubtitleCache.clear()
-        clearNextEpisodePrefetchCaches()
         _profiles.value = profileStore.getProfiles()
-        adoptActiveProfile(active) // resets viewer-scoped state when the active profile changed
+        _activeProfile.value = active
         launchAuthenticated = ProfilePinPolicy.initialLaunchAuthenticated(active.hasPin)
+        crossViewerBoundary(clearWatched = true, keepPlayer = false)
         if (ProfilePinPolicy.mustRelockAfterActiveChange(active.hasPin, launchAuthenticated)) {
             // Deletion auto-activated a PIN-protected profile nobody unlocked: re-show the picker and
             // drop every earlier route so Back can never reach the locked profile's screens.
@@ -2590,7 +2600,6 @@ class HubViewModel(context: Context) {
             warmDetailReadOnly(meta, season = episode.seasonNumber, episode = episode.episodeNumber)
         }
     }
-
 
     fun setEngineHandoffProvider(provider: (() -> EngineHandoff)?) {
         engineHandoffProvider = provider

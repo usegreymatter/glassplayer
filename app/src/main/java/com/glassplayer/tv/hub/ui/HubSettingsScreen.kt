@@ -57,7 +57,7 @@ import com.glassplayer.tv.hub.data.ServiceHealthResult
 import com.glassplayer.tv.hub.data.UserProfile
 import kotlinx.coroutines.launch
 
-private enum class PinGate { CHANGE, REMOVE, DELETE }
+private enum class PinGate { CHANGE, REMOVE, DELETE, KIDS_OFF }
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -108,7 +108,9 @@ internal fun HubSettingsScreen(
     onToggleWatchParty: () -> Unit = {},
     onOpenProfilePicker: () -> Unit = {},
     onCreateProfile: (name: String, avatarColorHex: Long, isKids: Boolean) -> Unit = { _, _, _ -> },
-    onToggleActiveKidsMode: () -> Unit = {},
+    /** [currentPin] is the verified PIN when Kids mode is turned off on a protected profile. */
+    onToggleActiveKidsMode: (currentPin: String?) -> Unit = {},
+    adultPin: AdultPinGate = AdultPinGate(),
     onSetActiveProfilePin: (newPin: String?, currentPin: String?) -> Unit = { _, _ -> },
     onVerifyActiveProfilePin: (String) -> Boolean = { false },
     activeProfilePinLockoutMs: () -> Long = { 0L },
@@ -263,7 +265,9 @@ internal fun HubSettingsScreen(
                 onRemovePin = {
                     if (activeProfile?.hasPin == true) pinGate = PinGate.REMOVE else onSetActiveProfilePin(null, null)
                 },
-                onToggleActiveKidsMode = onToggleActiveKidsMode,
+                onToggleActiveKidsMode = {
+                    if (activeProfile?.let(ProfilePinPolicy::kidsOffNeedsPin) == true) pinGate = PinGate.KIDS_OFF else onToggleActiveKidsMode(null)
+                },
                 onDeleteActiveProfile = {
                     if (activeProfile?.hasPin == true) pinGate = PinGate.DELETE else onDeleteActiveProfile(null)
                 },
@@ -618,13 +622,7 @@ internal fun HubSettingsScreen(
         }
 
         if (showCreateProfileModal) {
-            CreateProfileModal(
-                onCreate = { name, colorHex, isKids ->
-                    onCreateProfile(name, colorHex, isKids)
-                    showCreateProfileModal = false
-                },
-                onDismiss = { showCreateProfileModal = false }
-            )
+            CreateProfileFlow(adultPin, onCreateProfile) { showCreateProfileModal = false }
         }
 
         if (showSetPinModal && activeProfile != null) {
@@ -651,6 +649,7 @@ internal fun HubSettingsScreen(
                     PinGate.CHANGE -> stringResource(R.string.settings_pin_current_change)
                     PinGate.REMOVE -> stringResource(R.string.settings_pin_current_remove)
                     PinGate.DELETE -> stringResource(R.string.settings_pin_delete, activeProfile.name)
+                    PinGate.KIDS_OFF -> stringResource(R.string.settings_pin_current_kids_off)
                 },
                 subtitle = stringResource(R.string.settings_pin_current_for, activeProfile.name),
                 errorMessage = pinGateError,
@@ -668,6 +667,7 @@ internal fun HubSettingsScreen(
                             }
                             PinGate.REMOVE -> onSetActiveProfilePin(null, entered)
                             PinGate.DELETE -> onDeleteActiveProfile(entered)
+                            PinGate.KIDS_OFF -> onToggleActiveKidsMode(entered)
                         }
                     }
                 },

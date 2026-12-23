@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="profile_pin_adult_create_subtitle">A grown-up PIN is needed to add a grown-up profile.</string>
+    <string name="settings_pin_current_kids_off">Enter PIN to turn off Kids Mode</string>
+</resources>

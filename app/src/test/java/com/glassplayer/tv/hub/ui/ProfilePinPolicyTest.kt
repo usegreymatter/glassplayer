@@ -74,7 +74,8 @@ class ProfilePinPolicyTest {
 
     @Test fun pendingLinkDroppedWhenPickerClosedWithoutUnlockingProtectedProfile() {
         assertFalse(ProfilePinPolicy.applyPendingAfterPickerClose(switchedViaPicker = false, activeProfileHasPin = true))
-        assertTrue(ProfilePinPolicy.applyPendingAfterPickerClose(switchedViaPicker = true, activeProfileHasPin = true))
+        assertTrue(ProfilePinPolicy.isUnlockOfActive(pickedProfileId = "a", activeProfileId = "a")) // same profile opens
+        assertFalse(ProfilePinPolicy.isUnlockOfActive(pickedProfileId = "b", activeProfileId = "a")) // different one drops
         assertTrue(ProfilePinPolicy.applyPendingAfterPickerClose(switchedViaPicker = false, activeProfileHasPin = false))
     }
 

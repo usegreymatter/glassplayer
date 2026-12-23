@@ -100,10 +100,13 @@ class ProfileSwitchSearchTest {
         val dismiss = source("HubViewModelVoiceAndAi.kt")
             .substringAfter("fun HubViewModel.dismissVoiceImpl(").substringBefore("\n}\n")
         assertTrue(dismiss.contains("voiceAttempts.end(")) // the listen itself, mic included
-        listOf("fun switchProfile(", "fun deleteProfile(").forEach {
+        listOf("fun switchProfile(", "fun toggleProfileKidsMode(", "fun deleteProfile(").forEach {
             val body = viewModel.substringAfter(it).substringBefore("\n    }\n")
-            assertTrue(it, body.contains("cancelProfileScopedJobs()"))
+            assertTrue(it, body.contains("crossViewerBoundary("))
         }
+        val boundary = source("ViewerBoundary.kt")
+            .substringAfter("fun HubViewModel.crossViewerBoundary(").substringBefore("\n}\n")
+        assertTrue(boundary.contains("resetViewerState(")) // which cancels the jobs, asserted below
         val reset = source("HubViewModelHomeRows.kt")
             .substringAfter("fun HubViewModel.resetViewerState(").substringBefore("\n}\n")
         assertTrue(reset.contains("cancelProfileScopedJobs()"))

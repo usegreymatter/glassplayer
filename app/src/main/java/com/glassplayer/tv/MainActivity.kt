@@ -89,6 +89,8 @@ import kotlinx.coroutines.withContext
 import kotlin.coroutines.resume
 import kotlin.math.roundToInt
 
+private const val KEY_CONSUMED_LINK = "consumed_deep_link"
+
 // Stand-ins so PlayerScreen can collect the same flows whether or not the Hub is alive.
 private val NoHubStreams: StateFlow<List<ScraperStream>> = MutableStateFlow(emptyList())
 private val NoHubWatchParty: StateFlow<WatchPartyState> = MutableStateFlow(WatchPartyState())
@@ -104,7 +106,7 @@ class MainActivity : ComponentActivity() {
     private var activeHubVoiceLauncher: (() -> Unit)? = null
     private var activeHubProgressFlush: (() -> Unit)? = null
     private var pendingSourceSwitchHandoff: Pair<String, EngineHandoff>? = null
-    private val pendingDeepLinkState = mutableStateOf<Pair<String, Int>?>(null)
+    private val deepLinks = DeepLinkInbox()
     private val pendingVoiceLaunchState = mutableStateOf(false)
     private var isInPipMode by mutableStateOf(false)
     private val prefs by lazy { PlayerPrefs(this) }
@@ -170,7 +172,13 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         hideSystemUi()
         lifecycle.addObserver(voiceAliasResumeObserver)
+        deepLinks.restore(savedInstanceState?.getString(KEY_CONSUMED_LINK), intent)
         renderIntent(intent)
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        outState.putString(KEY_CONSUMED_LINK, deepLinks.consumedUri)
     }
 
     // Voice is triggered only by the launcher alias, never by a URI: this Activity is exported, so
@@ -271,7 +279,7 @@ class MainActivity : ComponentActivity() {
         }
         val deepLink = parseGlassDeepLink(intent.dataString)
         if (deepLink != null && activeHubViewModel != null) {
-            pendingDeepLinkState.value = deepLink
+            deepLinks.receive(deepLink, intent)
             return
         }
         // Pressing Google TV's Customizable Star button (when mapped to "Open GlassPlayer")
@@ -365,8 +373,8 @@ class MainActivity : ComponentActivity() {
             pendingVoiceLaunchState.value = true
         }
         val deepLink = parseGlassDeepLink(intent?.dataString)
-        if (deepLink != null) {
-            pendingDeepLinkState.value = deepLink
+        if (deepLink != null && intent != null) {
+            deepLinks.receive(deepLink, intent)
         }
         val rawMediaUrl = if (deepLink == null && !isVoiceDeepLink) intent?.data?.toString().orEmpty() else ""
         val mediaUrl = if (rawMediaUrl.isBlank()) {
@@ -520,7 +528,8 @@ class MainActivity : ComponentActivity() {
                     )
                 } else {
                     // TV Launcher Mode — Minimal Glass TV Hub
-                    val initialDeepLink by remember { pendingDeepLinkState }
+                    val pendingLink = deepLinks.pending
+                    val initialDeepLink = pendingLink?.link
                     val initialVoiceLaunch by remember { pendingVoiceLaunchState }
                     LaunchedEffect(initialDeepLink) {
                         if (initialDeepLink != null) {
@@ -554,7 +563,7 @@ class MainActivity : ComponentActivity() {
                     GlassHubNavHost(
                         viewModel = hubViewModel,
                         initialDeepLink = initialDeepLink,
-                        onConsumeDeepLink = { pendingDeepLinkState.value = null },
+                        onConsumeDeepLink = { pendingLink?.let(deepLinks::consume) },
                         initialVoiceLaunch = initialVoiceLaunch,
                         onConsumeVoiceLaunch = { pendingVoiceLaunchState.value = false },
                         voiceAliasLaunchAllowed = { coldStartVoiceAliasAllowed() },

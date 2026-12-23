@@ -153,8 +153,8 @@ internal fun homeDeckPaginates(deckKey: String): Boolean =
         NEXT_IN_SERIES_PREFIX, NEXT_IN_SERIES_SEED_PREFIX).none { deckKey.startsWith(it) }
 
 /**
- * The viewer changed (Kids toggle, active profile deleted): same reset a profile switch does. Bumps the generation so
- * in-flight loads are dropped, cancels profile-scoped jobs (incl. the deck preload), and clears deck caches, hero,
+ * Reloads everything fetched for the viewer (language change; a viewer change calls it from [crossViewerBoundary]).
+ * Bumps the generation so in-flight loads are dropped, cancels profile-scoped jobs (incl. the deck preload), and clears deck caches, hero,
  * taste DNA and new-episode badges. [clearWatched]: also forget the previous viewer's finished-title keys.
  */
 internal fun HubViewModel.resetViewerState(clearWatched: Boolean) {
@@ -175,7 +175,7 @@ internal fun HubViewModel.resetViewerState(clearWatched: Boolean) {
 internal fun HubViewModel.adoptActiveProfile(active: UserProfile) {
     val changed = _activeProfile.value.id != active.id
     _activeProfile.value = active
-    if (changed) resetViewerState(clearWatched = true)
+    if (changed) crossViewerBoundary(clearWatched = true, keepPlayer = false)
 }
 
 /**

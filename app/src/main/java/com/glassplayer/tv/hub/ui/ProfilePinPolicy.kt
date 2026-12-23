@@ -74,10 +74,25 @@ internal object ProfilePinPolicy {
      * else any grown-up profile with a PIN, so a Kids profile cannot lengthen the window.
      * Null = no PIN exists anywhere.
      */
-    fun graceSettingPinHolder(profiles: List<UserProfile>, activeId: String): UserProfile? {
+    fun graceSettingPinHolder(profiles: List<UserProfile>, activeId: String): UserProfile? =
+        adultPinHolder(profiles, activeId) ?: profiles.firstOrNull { it.hasPin }
+
+    private fun adultPinHolder(profiles: List<UserProfile>, activeId: String): UserProfile? {
         val adults = profiles.filter { it.hasPin && !it.isKids }
-        return adults.firstOrNull { it.id == activeId } ?: adults.firstOrNull() ?: profiles.firstOrNull { it.hasPin }
+        return adults.firstOrNull { it.id == activeId } ?: adults.firstOrNull()
     }
+
+    /**
+     * Whose PIN a creation needs: only a non-Kids profile created while a Kids profile is active, and only when an
+     * adult profile has a PIN. A Kids profile's PIN never counts. Null = no PIN needed.
+     */
+    fun profileCreationPinHolder(profiles: List<UserProfile>, activeId: String, newIsKids: Boolean): UserProfile? {
+        if (newIsKids || profiles.firstOrNull { it.id == activeId }?.isKids != true) return null
+        return adultPinHolder(profiles, activeId)
+    }
+
+    /** Turning Kids mode off on a protected profile collects its current PIN first; turning it on does not. */
+    fun kidsOffNeedsPin(profile: UserProfile): Boolean = profile.isKids && profile.hasPin
 
     /** "Continue as <active>" must collect the PIN while a PIN-protected active profile is still locked. */
     fun continueRequiresPin(activeProfileHasPin: Boolean, launchAuthenticated: Boolean): Boolean =
@@ -130,9 +145,15 @@ internal object ProfilePinPolicy {
     fun shouldQueueDeferred(pickerShowing: Boolean): Boolean = pickerShowing
 
     /**
+     * Picking the already-active profile is an unlock, so a deferred link survives it. Picking a different profile is
+     * a viewer change, which drops the link.
+     */
+    fun isUnlockOfActive(pickedProfileId: String, activeProfileId: String): Boolean = pickedProfileId == activeProfileId
+
+    /**
      * Whether a deferred deep link may be applied once the picker closes. Closing the picker
      * without choosing keeps the (PIN-protected) active profile, which was never unlocked,
-     * so the link is dropped; a successful switch (PIN verified by switchProfile) applies it.
+     * so the link is dropped; unlocking that same profile applies it.
      */
     fun applyPendingAfterPickerClose(switchedViaPicker: Boolean, activeProfileHasPin: Boolean): Boolean =
         switchedViaPicker || !activeProfileHasPin
