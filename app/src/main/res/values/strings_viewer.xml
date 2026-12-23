@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="viewer_finding_similar">Finding similar titles…</string>
+    <string name="viewer_no_similar">No similar titles found</string>
+    <string name="viewer_more_like_this">More like this</string>
+</resources>

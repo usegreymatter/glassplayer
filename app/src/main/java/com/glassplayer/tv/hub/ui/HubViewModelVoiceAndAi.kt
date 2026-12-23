@@ -13,7 +13,7 @@ import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.update
 import java.io.File
 
-internal fun HubViewModel.createVoiceHubDelegate(): VoiceHubDelegate = object : VoiceHubDelegate {
+internal fun HubViewModel.createVoiceHubDelegate(): VoiceHubDelegate = stampedForViewer(object : VoiceHubDelegate {
     override suspend fun searchTitles(
         query: String,
         mediaType: MediaKind,
@@ -70,7 +70,7 @@ internal fun HubViewModel.createVoiceHubDelegate(): VoiceHubDelegate = object : 
         titles: List<CuratedTitleQuery>,
         onlyInCloud: Boolean
     ): List<MediaItemMeta> {
-        val isKids = _activeProfile.value.isKids
+        val isKids = _activeProfile.value.isKids; val viewer = viewerStamp()
         val matches = coroutineScope {
             titles.take(16).map { query ->
                 async(Dispatchers.IO) {
@@ -103,11 +103,11 @@ internal fun HubViewModel.createVoiceHubDelegate(): VoiceHubDelegate = object : 
             ordered.putIfAbsent("${meta.mediaType}:${meta.tmdbId}", meta)
         }
         val resolvedList = ordered.values.toList()
-        lastCuratedInCloudKeys = emptySet()
+        if (viewer.isCurrent()) lastCuratedInCloudKeys = emptySet()
         val lookupScope: CoroutineScope = scope
         val shownTitles: suspend () -> List<MediaItemMeta> = { resolvedList }
         val cloudKeyLookup: suspend (List<MediaItemMeta>) -> Set<String> = { items ->
-            val torrents = if (viewerAllows(KidsFeature.CLOUD_VOICE_MATCH) && keyStore.getCredentials().hasAnyDebridAuth) {
+            val torrents = if (viewer.isCurrent() && viewerAllows(KidsFeature.CLOUD_VOICE_MATCH) &&keyStore.getCredentials().hasAnyDebridAuth) {
                 withContext(Dispatchers.IO) { activeDebridProvider.getTorrents(limit = 200) }
             } else {
                 emptyList()
@@ -115,9 +115,9 @@ internal fun HubViewModel.createVoiceHubDelegate(): VoiceHubDelegate = object : 
             matchMediaItemsInCloud(items, torrents)
         }
         val markCloudTiles: (List<MediaItemMeta>, Set<String>) -> Unit = { items, keys ->
-            lastCuratedInCloudKeys = keys
+            if (viewer.isCurrent()) lastCuratedInCloudKeys = keys
             val shown = _currentRoute.value as? HubRoute.PosterGrid
-            if (shown != null && shown.items == items) {
+            if (viewer.isCurrent() && shown != null && shown.items == items) {
                 val subtitle = curatedSubtitle(items, keys, onlyInCloud)
                 updateCurrentPosterGrid { it.copy(inCloudKeys = keys, subtitle = subtitle) }
             }
@@ -289,7 +289,7 @@ internal fun HubViewModel.createVoiceHubDelegate(): VoiceHubDelegate = object : 
         }
         return false
     }
-}
+})
 
 internal fun HubViewModel.requestRecapImpl(
     title: String,
@@ -298,7 +298,7 @@ internal fun HubViewModel.requestRecapImpl(
     episode: Int? = null,
     overview: String? = null
 ) {
-    recapJob?.cancel()
+    recapJob?.cancel(); val viewer = viewerStamp()
     if (!keyStore.getCredentials().hasOpenAiKey) {
         showToast(str(R.string.home_toast_key_recap))
         return
@@ -313,7 +313,7 @@ internal fun HubViewModel.requestRecapImpl(
             season = season,
             episode = episode,
             overview = overview
-        )
+        ); if (!viewer.isCurrent()) return@launch
         result.onSuccess { bullets ->
             _detailState.update {
                 it.copy(isLoadingRecap = false, recapBullets = bullets, recapError = null)
@@ -343,7 +343,7 @@ internal fun HubViewModel.requestExplainEndingImpl(
     episode: Int? = null,
     overview: String? = null
 ) {
-    explainEndingJob?.cancel()
+    explainEndingJob?.cancel(); val viewer = viewerStamp()
     if (!keyStore.getCredentials().hasOpenAiKey) {
         val msg = str(R.string.home_toast_key_ending)
         _detailState.update {
@@ -362,7 +362,7 @@ internal fun HubViewModel.requestExplainEndingImpl(
             season = season,
             episode = episode,
             overview = overview
-        )
+        ); if (!viewer.isCurrent()) return@launch
         result.onSuccess { bullets ->
             _detailState.update {
                 it.copy(isLoadingEnding = false, endingBullets = bullets, endingError = null)
@@ -850,11 +850,11 @@ private fun HubViewModel.executeLocalVoiceCommand(cmd: LocalVoiceCommand, openAi
 
 private fun <T : Any> HubViewModel.lookUpDuringPlayback(lookup: suspend () -> T?, open: (T) -> Unit) {
     supersedeSearchRequest() // a text search still pending must not keep its spinner
-    val boundTo = onScreenSession()?.playbackId
+    val boundTo = onScreenSession()?.playbackId; val viewer = viewerStamp()
     searchJob = scope.launch {
         openOrExplain(
             lookup = lookup,
-            stillPlaying = { onScreenSession() != null && !playbackReplaced(boundTo, onScreenSession()) },
+            stillPlaying = { viewer.isCurrent() && onScreenSession() != null &&!playbackReplaced(boundTo, onScreenSession()) },
             open = open,
             toast = { showToast(str(it)) }
         )
@@ -921,10 +921,10 @@ private fun HubViewModel.executeVoicePlayTitle(query: String) {
     // awaiting() also resets page/hasMore/isLoadingMore: the cancelled page job never clears its own spinner
     _searchState.update { it.awaiting(trimmed) }
     showToast(str(R.string.home_toast_finding, trimmed))
-    val trace = newVoiceSearch(trimmed)
+    val trace = newVoiceSearch(trimmed); val viewer = viewerStamp()
     searchJob = scope.launch {
         try {
-            val results = tmdbClient.searchMulti(trimmed, kidsMode = _activeProfile.value.isKids)
+            val results = tmdbClient.searchMulti(trimmed, kidsMode = _activeProfile.value.isKids); if (!viewer.isCurrent()) return@launch
             _searchState.update { it.copy(results = results, resultsQuery = trimmed, isSearching = false) }
             logSearch(trace, results.size)
             val normQuery = normalizeTitleForCloudMatch(trimmed)
@@ -947,7 +947,7 @@ private fun HubViewModel.executeVoicePlayTitle(query: String) {
         } catch (ce: CancellationException) {
             throw ce
         } catch (e: Exception) {
-            _searchState.update {
+            _searchState.updateFor(viewer) {
                 it.copy(isSearching = false, errorMessage = errorText(e, R.string.home_error_search))
             }
         }
@@ -1072,12 +1072,12 @@ internal fun HubViewModel.triggerPendingSceneJumpIfNeededImpl(
 internal suspend fun HubViewModel.processVoiceTranscript(transcript: String, activeMovie: ActiveMovieContext?, submitted: SearchTrace? = null) {
     val boundTo = onScreenSession()?.playbackId
     val playerLive = livePlayerBridge != null || onScreenSession() != null
-    val startedNs = System.nanoTime()
+    val startedNs = System.nanoTime(); val viewer = viewerStamp()
     val nextState = answerForAsker({ _activeProfile.value.id }, { voiceController.handleTranscript(transcript, activeMovie, playerLive) }) { asker, answer ->
-        completeSmartBrainSearch(asker, submitted, transcript, startedNs, answer) }
+        if (viewer.isCurrent()) completeSmartBrainSearch(asker, submitted, transcript, startedNs, answer) }
     deliverVoiceAnswer(
         answer = nextState,
-        playbackGone = playbackReplaced(boundTo, onScreenSession()),
+        playbackGone = !viewer.isCurrent() || playbackReplaced(boundTo, onScreenSession()),
         controller = voiceController,
         handle = { handleVoiceResolution(it) }
     )

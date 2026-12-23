@@ -224,6 +224,7 @@ fun HubViewModel.searchRecent(query: String) = submitSearch(query, source = Sear
 
 /** Forgets the active profile's recent searches only. */
 fun HubViewModel.clearRecentSearches() {
+    if (!viewerAllows(KidsFeature.RECENT_SEARCHES)) return // hidden from Kids, so not theirs to delete
     recentSearchStore.clear(_activeProfile.value.id)
     showToast(str(R.string.home_toast_recent_cleared))
 }

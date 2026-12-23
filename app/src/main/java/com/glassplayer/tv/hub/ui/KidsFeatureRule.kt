@@ -22,7 +22,8 @@ internal enum class KidsFeature {
     HOME_CACHE, // auto-play and preload
     PHONE_SETUP_SAVE,
     PHONE_KEY_EXPORT, // asking the TV to release keys to a phone
-    TV_ORDER_ADMITTED // ordering an admitted title with the TV remote
+    TV_ORDER_ADMITTED, // ordering an admitted title with the TV remote
+    RECENT_SEARCHES // show and record them
 }
 
 /** The one Kids rule. No `else`: a new feature does not compile until it is decided here. */
@@ -39,6 +40,7 @@ internal fun kidsAllows(feature: KidsFeature): Boolean = when (feature) {
     KidsFeature.RADAR,
     KidsFeature.DIAGNOSTICS,
     KidsFeature.PHONE_KEY_EXPORT,
+    KidsFeature.RECENT_SEARCHES,
     KidsFeature.HOME_CACHE -> false
     KidsFeature.PHONE_PLAYER_CONTROLS,
     KidsFeature.PHONE_SETUP_SAVE,

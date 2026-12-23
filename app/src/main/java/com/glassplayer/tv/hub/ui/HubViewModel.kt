@@ -467,7 +467,7 @@ class HubViewModel(context: Context) {
     internal val recentSearchStore = com.glassplayer.tv.hub.data.RecentSearchStore.from(appContext)
     /** The active profile's recent searches, newest first, for the "Recent" chips on an empty Search screen. */
     val recentSearches: StateFlow<List<String>> = recentSearchStore.recents
-    init { scope.launch { _activeProfile.collect { recentSearchStore.show(it.id) } } }
+    init { scope.launch { _activeProfile.collect { recentSearchStore.show(it.id, hidden = it.isKids && !kidsAllows(KidsFeature.RECENT_SEARCHES)) } } }
 
     /** True only after a PIN-verified switch, or while the active profile has no PIN. Not tied to picker visibility. */
     @Volatile
@@ -1051,7 +1051,7 @@ class HubViewModel(context: Context) {
         val login = traktLogin.generation // captured at tap time too
         scope.launch(Dispatchers.IO) {
             val saved = watchlistSync.toggle(item, writeProfileId, login)
-                ?: return@launch withContext(Dispatchers.Main.immediate) { refreshDetailWatchlistAndProgress() } // undo the early flip
+                ?: return@launch withContext(Dispatchers.Main.immediate) { if (profileGeneration.get() == gen) refreshDetailWatchlistAndProgress() } // undo the early flip
             val updated = watchProgressStore.getWatchlist()
             withContext(Dispatchers.Main.immediate) {
                 if (profileGeneration.get() != gen) return@withContext
@@ -1137,7 +1137,7 @@ class HubViewModel(context: Context) {
             val cw = watchProgressStore.getContinueWatching()
             val watched = computeWatchedKeys()
             withContext(Dispatchers.Main.immediate) {
-                _watchedKeys.value = watched
+                if (profileGeneration.get() != gen) return@withContext; _watchedKeys.value = watched
                 _homeState.update { it.copy(continueWatching = cw) }
                 val detailMeta = _detailState.value.meta
                 if (detailMeta != null &&
@@ -1298,7 +1298,7 @@ class HubViewModel(context: Context) {
                 traktSyncJob?.cancel()
                 val login = traktLogin.generation
                 traktSyncJob = scope.launch(Dispatchers.IO) {
-                    syncWatchlist(login)
+                    syncWatchlist(login); if (profileGeneration.get() != gen) return@launch
                     val pulled = traktSession.callOrNull(login) {
                         watchProgressStore.pullTraktPlaybackProgress(it)
                     } ?: return@launch
@@ -1478,9 +1478,10 @@ class HubViewModel(context: Context) {
             _homeState.update { it.copy(providerPicks = emptyList(), isLoadingProvider = false) }
             return
         }
+        val viewer = viewerStamp()
         providerLoadJob = scope.launch {
             val creds = withContext(Dispatchers.IO) { keyStore.getCredentials() }
-            if (!creds.hasTmdbKey) return@launch
+            if (!creds.hasTmdbKey || !viewer.isCurrent()) return@launch
             val mediaType = _homeState.value.providerMediaType
             val region = creds.watchRegion
             val isKids = _activeProfile.value.isKids
@@ -1509,6 +1510,7 @@ class HubViewModel(context: Context) {
                     .filterNot { isMetaHidden(it, _hiddenKeys.value) },
                 _activeProfile.value, AdmitSource.RAW
             )
+            if (!viewer.isCurrent()) return@launch
             if (picks.isNotEmpty()) {
                 providerPicksCache[cacheKey] = picks
             }
@@ -1537,37 +1539,19 @@ class HubViewModel(context: Context) {
             return coroutineScope {
                 val moviesDeferred = async(Dispatchers.IO) {
                     providerPage(strict) {
-                        tmdbClient.discoverByProvider(
-                            provider = provider,
-                            mediaType = "movie",
-                            watchRegion = region,
-                            page = page,
-                            kidsMode = kidsMode
-                        )
+                        tmdbClient.discoverByProvider(provider = provider, mediaType = "movie", watchRegion = region, page = page, kidsMode = kidsMode)
                     }
                 }
                 val showsDeferred = async(Dispatchers.IO) {
                     providerPage(strict) {
-                        tmdbClient.discoverByProvider(
-                            provider = provider,
-                            mediaType = "tv",
-                            watchRegion = region,
-                            page = page,
-                            kidsMode = kidsMode
-                        )
+                        tmdbClient.discoverByProvider(provider = provider, mediaType = "tv", watchRegion = region, page = page, kidsMode = kidsMode)
                     }
                 }
                 interleaveMediaLists(moviesDeferred.await(), showsDeferred.await())
             }
         }
         return providerPage(strict) {
-            tmdbClient.discoverByProvider(
-                provider = provider,
-                mediaType = mediaType,
-                watchRegion = region,
-                page = page,
-                kidsMode = kidsMode
-            )
+            tmdbClient.discoverByProvider(provider = provider, mediaType = mediaType, watchRegion = region, page = page, kidsMode = kidsMode)
         }
     }
 
@@ -1585,6 +1569,7 @@ class HubViewModel(context: Context) {
         }
         val mediaType = state.providerMediaType
         val region = state.credentials.watchRegion
+        val viewer = viewerStamp()
         providerMoreJob = scope.launch {
             _homeState.update { it.copy(isLoadingMoreProvider = true) }
             val isKids = _activeProfile.value.isKids
@@ -1595,9 +1580,9 @@ class HubViewModel(context: Context) {
                 page = nextPage,
                 kidsMode = isKids
             ).filterNot { isMetaHidden(it, _hiddenKeys.value) }
-            _homeState.update { current ->
+            _homeState.updateFor(viewer) { current ->
                 if (current.selectedProvider != provider || current.providerMediaType != mediaType) {
-                    return@update current.copy(isLoadingMoreProvider = false)
+                    return@updateFor current.copy(isLoadingMoreProvider = false)
                 }
                 val merged = admit((current.providerPicks + more).distinctBy { "${it.mediaType}_${it.tmdbId}" }, _activeProfile.value, AdmitSource.RAW)
                 val cacheKey = "${provider.name}_${mediaType}_${region}_kids$isKids"
@@ -1702,7 +1687,7 @@ class HubViewModel(context: Context) {
             } catch (ce: CancellationException) {
                 throw ce
             } catch (_: Throwable) {
-                _homeState.update {
+                if (profileGeneration.get() == gen) _homeState.update {
                     if (isTv) it.copy(isLoadingMoreTrendingShows = false) else it.copy(isLoadingMoreTrendingMovies = false)
                 }
             }
@@ -1802,7 +1787,7 @@ class HubViewModel(context: Context) {
             } catch (ce: CancellationException) {
                 throw ce
             } catch (_: Throwable) {
-                _homeState.update {
+                if (profileGeneration.get() == gen) _homeState.update {
                     it.copy(
                         spatialDeckSettled = it.spatialDeckSettled.countSettled(deckKey),
                         spatialDeckLoadingKey = if (it.spatialDeckLoadingKey == deckKey) null else it.spatialDeckLoadingKey
@@ -1819,8 +1804,9 @@ class HubViewModel(context: Context) {
         if (meta.tmdbId <= 0) return
         val gen = profileGeneration.get()
         val isKids = _activeProfile.value.isKids
+        val named = admit(listOf(meta), _activeProfile.value, AdmitSource.RAW).isNotEmpty() // no title until admitted
         scope.launch {
-            showToast(str(R.string.home_toast_finding_similar, meta.title))
+            showToast(if (named) str(R.string.home_toast_finding_similar, meta.title) else str(R.string.viewer_finding_similar))
             val recs = try {
                 tmdbClient.recommendations(
                     mediaType = meta.mediaType,
@@ -1828,7 +1814,7 @@ class HubViewModel(context: Context) {
                     page = 1,
                     kidsMode = isKids,
                     sourceMeta = meta
-                ).filterNot { isMetaHidden(it, _hiddenKeys.value) || it.tmdbId == meta.tmdbId }
+                ).filterNot { isMetaHidden(it, _hiddenKeys.value) || it.tmdbId == meta.tmdbId }.let { admit(it, _activeProfile.value, AdmitSource.RAW) }
             } catch (ce: CancellationException) {
                 throw ce
             } catch (_: Throwable) {
@@ -1836,12 +1822,12 @@ class HubViewModel(context: Context) {
             }
             if (profileGeneration.get() != gen) return@launch
             if (recs.isEmpty()) {
-                showToast(str(R.string.home_toast_no_similar, meta.title))
+                showToast(if (named) str(R.string.home_toast_no_similar, meta.title) else str(R.string.viewer_no_similar))
                 return@launch
             }
             navigateTo(
                 HubRoute.PosterGrid(
-                    title = str(R.string.home_more_like_title, meta.title),
+                    title = if (named) str(R.string.home_more_like_title, meta.title) else str(R.string.viewer_more_like_this),
                     subtitle = str(R.string.home_press_ok_details),
                     items = recs,
                     routeKey = "more_like_${meta.mediaType}_${meta.tmdbId}",
@@ -1896,7 +1882,7 @@ class HubViewModel(context: Context) {
             } catch (ce: CancellationException) {
                 throw ce
             } catch (t: Throwable) {
-                _searchState.update {
+                if (profileGeneration.get() == gen) _searchState.update {
                     it.copy(
                         isSearching = false,
                         errorMessage = errorText(t, R.string.home_error_failed_load, str(vibe.labelRes))
@@ -1952,6 +1938,7 @@ class HubViewModel(context: Context) {
             return
         }
         val isKids = _activeProfile.value.isKids
+        val viewer = viewerStamp()
         posterGridMoreJob = scope.launch {
             updateCurrentPosterGrid { it.copy(isLoadingMore = true) }
             loadNextPage(current.routeKey, pageFailureNotice, fetch = {
@@ -1991,7 +1978,7 @@ class HubViewModel(context: Context) {
                 }.filterNot { isMetaHidden(it, _hiddenKeys.value) }.let { admit(it, _activeProfile.value, deckAdmitSource(deckKey, tmdbClient.hasApiKey())) }
             }, apply = { more ->
                 updateCurrentPosterGrid { grid ->
-                    if (grid.routeKey != current.routeKey) return@updateCurrentPosterGrid grid
+                    if (grid.routeKey != current.routeKey || !viewer.isCurrent()) return@updateCurrentPosterGrid grid
                     val merged = (grid.items + more).distinctBy { "${it.mediaType}_${it.tmdbId}" }
                     grid.copy(
                         items = merged,
@@ -2000,8 +1987,8 @@ class HubViewModel(context: Context) {
                         isLoadingMore = false
                     )
                 }
-            }, failed = { updateCurrentPosterGrid { it.copy(isLoadingMore = false) } },
-                notify = { showToast(str(R.string.home_toast_load_more_failed)) })
+            }, failed = { if (viewer.isCurrent()) updateCurrentPosterGrid { it.copy(isLoadingMore = false) } },
+                notify = { showToastFor(viewer, str(R.string.home_toast_load_more_failed)) })
         }
     }
 
@@ -2016,10 +2003,12 @@ class HubViewModel(context: Context) {
 
     fun openPersonCredits(person: CastMember) {
         personCreditsJob?.cancel()
+        val viewer = viewerStamp()
         personCreditsJob = scope.launch {
             showToast(str(R.string.home_toast_filmography_loading, person.name))
             val credits = runCatching { tmdbClient.getPersonCredits(person.personId) }
                 .getOrDefault(emptyList())
+            if (!isActive || !viewer.isCurrent()) return@launch // runCatching also catches a cancellation
             if (credits.isEmpty()) {
                 showToast(str(R.string.home_toast_no_credits, person.name))
                 return@launch
@@ -2091,11 +2080,13 @@ class HubViewModel(context: Context) {
             return
         }
         _searchState.update { it.awaiting(query) }
+        val viewer = viewerStamp()
         searchJob = scope.launch {
             delay(380)
             val trace = SearchTrace(trimmed, SearchSource.TYPED)
             try {
                 val found = searchCatalogWithPersonFilmography(trimmed, _activeProfile.value.isKids)
+                if (!viewer.isCurrent()) return@launch
                 _activeBrowseHeading.value = found.heading
                 searchMoreJob?.cancel()
                 searchPaginationSource = found.pagination
@@ -2104,7 +2095,7 @@ class HubViewModel(context: Context) {
             } catch (ce: CancellationException) {
                 throw ce
             } catch (e: Exception) {
-                _searchState.update {
+                _searchState.updateFor(viewer) {
                     it.copy(isSearching = false, errorMessage = errorText(e, R.string.home_error_search))
                 }
             }
@@ -2140,17 +2131,19 @@ class HubViewModel(context: Context) {
         val trace = SearchTrace(trimmed, source)
         val creds = keyStore.getCredentials()
         val smartBrain = allowSmartBrain && openAiUsable()
+        val viewer = viewerStamp()
         if (usesSmartBrainFirst(trimmed, smartBrain, creds.hasTmdbKey)) {
             searchJob = scope.launch {
                 processVoiceTranscript(trimmed, null, trace)
                 // The answer may have started a newer search, which owns the spinner now.
-                if (isActive) _searchState.update { it.copy(isSearching = false) }
+                if (isActive) _searchState.updateFor(viewer) { it.copy(isSearching = false) }
             }
             return
         }
         searchJob = scope.launch {
             try {
                 val found = searchCatalogWithPersonFilmography(trimmed, _activeProfile.value.isKids)
+                if (!viewer.isCurrent()) return@launch
                 _activeBrowseHeading.value = found.heading
                 searchMoreJob?.cancel()
                 searchPaginationSource = found.pagination
@@ -2166,7 +2159,7 @@ class HubViewModel(context: Context) {
             } catch (ce: CancellationException) {
                 throw ce
             } catch (e: Exception) {
-                _searchState.update {
+                _searchState.updateFor(viewer) {
                     it.copy(isSearching = false, errorMessage = errorText(e, R.string.home_error_search))
                 }
             }
@@ -2184,6 +2177,7 @@ class HubViewModel(context: Context) {
             )
         }
         val trace = SearchTrace(label, SearchSource.CHIP)
+        val viewer = viewerStamp()
         searchJob = scope.launch {
             try {
                 val isKids = _activeProfile.value.isKids
@@ -2198,12 +2192,13 @@ class HubViewModel(context: Context) {
                         kidsMode = isKids
                     )
                 }
+                if (!viewer.isCurrent()) return@launch
                 _searchState.update { it.copy(results = results, isSearching = false) }
                 logSearch(trace, results.size)
             } catch (ce: CancellationException) {
                 throw ce
             } catch (e: Exception) {
-                _searchState.update {
+                _searchState.updateFor(viewer) {
                     it.copy(isSearching = false, errorMessage = errorText(e, R.string.home_error_could_not_load, label))
                 }
             }
@@ -2227,26 +2222,16 @@ class HubViewModel(context: Context) {
             )
         }
         val trace = SearchTrace(genreLabel, SearchSource.CHIP)
+        val viewer = viewerStamp()
         searchJob = scope.launch {
             try {
                 val results = if (genreId <= 0) {
-                    tmdbClient.trending(
-                        mediaType = when (mediaType) {
-                            "tv" -> "tv"
-                            "movie" -> "movie"
-                            else -> "all"
-                        },
-                        timeWindow = "week",
-                        kidsMode = _activeProfile.value.isKids
-                    )
+                    val type = if (mediaType == "tv" || mediaType == "movie") mediaType else "all"
+                    tmdbClient.trending(mediaType = type, timeWindow = "week", kidsMode = _activeProfile.value.isKids)
                 } else {
-                    tmdbClient.discoverByGenre(
-                        mediaType = mediaType,
-                        genreId = genreId,
-                        kidsMode = _activeProfile.value.isKids
-                    )
+                    tmdbClient.discoverByGenre(mediaType = mediaType, genreId = genreId, kidsMode = _activeProfile.value.isKids)
                 }
-                _searchState.update {
+                _searchState.updateFor(viewer) {
                     it.copy(
                         results = results,
                         isSearching = false,
@@ -2255,11 +2240,11 @@ class HubViewModel(context: Context) {
                         isLoadingMore = false
                     )
                 }
-                logSearch(trace, results.size, hasMore = results.isNotEmpty())
+                if (viewer.isCurrent()) logSearch(trace, results.size, hasMore = results.isNotEmpty())
             } catch (ce: CancellationException) {
                 throw ce
             } catch (e: Exception) {
-                _searchState.update {
+                _searchState.updateFor(viewer) {
                     it.copy(isSearching = false, errorMessage = errorText(e, R.string.home_error_could_not_load, genreLabel))
                 }
             }
@@ -2287,6 +2272,7 @@ class HubViewModel(context: Context) {
             )
         }
         val trace = SearchTrace(heading, SearchSource.CHIP)
+        val viewer = viewerStamp()
         searchJob = scope.launch {
             try {
                 val creds = withContext(Dispatchers.IO) { keyStore.getCredentials() }
@@ -2305,8 +2291,9 @@ class HubViewModel(context: Context) {
                             kidsMode = isKids
                         )
                     }
-                    _activeBrowseHeading.value = str(R.string.home_trending_add_key, typeLabel, providerName(provider))
+                    if (viewer.isCurrent()) _activeBrowseHeading.value = str(R.string.home_trending_add_key, typeLabel, providerName(provider))
                 }
+                if (!viewer.isCurrent()) return@launch
                 _searchState.update {
                     it.copy(
                         results = results,
@@ -2320,7 +2307,7 @@ class HubViewModel(context: Context) {
             } catch (ce: CancellationException) {
                 throw ce
             } catch (e: Exception) {
-                _searchState.update {
+                _searchState.updateFor(viewer) {
                     it.copy(isSearching = false, errorMessage = errorText(e, R.string.home_error_could_not_load, heading))
                 }
             }
@@ -2349,23 +2336,10 @@ class HubViewModel(context: Context) {
                         kidsMode = isKids
                     )
                     is SearchPaginationSource.Genre -> if (source.genreId <= 0) {
-                        tmdbClient.trending(
-                            mediaType = when (source.mediaType) {
-                                "tv" -> "tv"
-                                "movie" -> "movie"
-                                else -> "all"
-                            },
-                            timeWindow = "week",
-                            page = nextPage,
-                            kidsMode = isKids
-                        )
+                        val type = if (source.mediaType == "tv" || source.mediaType == "movie") source.mediaType else "all"
+                        tmdbClient.trending(mediaType = type, timeWindow = "week", page = nextPage, kidsMode = isKids)
                     } else {
-                        tmdbClient.discoverByGenre(
-                            mediaType = source.mediaType,
-                            genreId = source.genreId,
-                            page = nextPage,
-                            kidsMode = isKids
-                        )
+                        tmdbClient.discoverByGenre(mediaType = source.mediaType, genreId = source.genreId, page = nextPage, kidsMode = isKids)
                     }
                     is SearchPaginationSource.Provider -> {
                         val region = withContext(Dispatchers.IO) { keyStore.getWatchRegion() }
@@ -2398,7 +2372,7 @@ class HubViewModel(context: Context) {
             } catch (ce: CancellationException) {
                 throw ce
             } catch (_: Throwable) {
-                _searchState.update { it.copy(isLoadingMore = false) }
+                if (profileGeneration.get() == gen) _searchState.update { it.copy(isLoadingMore = false) }
             }
         }
     }
@@ -2421,14 +2395,15 @@ class HubViewModel(context: Context) {
         val current = _detailState.value
         val meta = current.meta ?: return
         val ticket = detailRefreshGate.begin(current.refreshKey() ?: return)
+        val viewer = viewerStamp()
         scope.launch(Dispatchers.IO) {
             val inList = watchProgressStore.isInWatchlist(meta.tmdbId, meta.mediaType)
             val onRadar = watchProgressStore.isOnRadar(meta.tmdbId, meta.mediaType)
             val epMap = if (meta.isTv) watchProgressStore.getEpisodeProgressMap(meta.tmdbId, current.selectedSeason) else emptyMap()
             val titleEntry = if (meta.isTv) null else watchProgressStore.getEntry(meta.tmdbId, meta.mediaType)
             withContext(Dispatchers.Main.immediate) {
-                _detailState.update {
-                    if (!detailRefreshGate.admits(ticket, it.refreshKey())) return@update it
+                _detailState.updateFor(viewer) {
+                    if (!detailRefreshGate.admits(ticket, it.refreshKey())) return@updateFor it
                     it.copy(
                         isInWatchlist = inList, isOnRadar = onRadar && viewerAllows(KidsFeature.RADAR), episodeProgressMap = epMap,
                         resumeEntry = resumableForSelection(it.meta, it.selectedEpisode, epMap, titleEntry)
@@ -2468,6 +2443,7 @@ class HubViewModel(context: Context) {
             isOnRadar = onRadarHint,
             isLoadingDetails = true
         )
+        val viewer = viewerStamp()
         detailJob = scope.launch {
             try {
                 val (region, initialFlags) = withContext(Dispatchers.IO) {
@@ -2476,7 +2452,7 @@ class HubViewModel(context: Context) {
                             watchProgressStore.isOnRadar(meta.tmdbId, meta.mediaType)
                         )
                 }
-                _detailState.update {
+                _detailState.updateFor(viewer) {
                     it.copy(isInWatchlist = initialFlags.first, isOnRadar = initialFlags.second && viewerAllows(KidsFeature.RADAR))
                 }
                 if (!meta.isTv) refreshDetailWatchlistAndProgress() // movie resume label on open
@@ -2501,6 +2477,7 @@ class HubViewModel(context: Context) {
                 } else {
                     result.meta
                 }
+                if (!viewer.isCurrent()) return@launch
                 val hiddenKeys = _hiddenKeys.value
                 val resolvedResult = result.copy(
                     meta = resolvedMeta,
@@ -2527,7 +2504,7 @@ class HubViewModel(context: Context) {
             } catch (ce: CancellationException) {
                 throw ce
             } catch (e: Exception) {
-                _detailState.update {
+                _detailState.updateFor(viewer) {
                     it.copy(isLoadingDetails = false, errorMessage = errorText(e, R.string.home_error_details))
                 }
             }
@@ -2536,11 +2513,12 @@ class HubViewModel(context: Context) {
 
     internal fun loadCollectionAsync(collectionId: Int, ownerTmdbId: Int) {
         collectionJob?.cancel()
+        val viewer = viewerStamp()
         collectionJob = scope.launch(Dispatchers.IO) {
             val info = runCatching { tmdbClient.getCollection(collectionId) }.getOrNull()
             if (isActive && _detailState.value.meta?.tmdbId == ownerTmdbId) {
                 withContext(Dispatchers.Main.immediate) {
-                    _collectionInfo.value = info
+                    if (viewer.isCurrent()) _collectionInfo.value = info
                 }
             }
         }
@@ -2558,6 +2536,7 @@ class HubViewModel(context: Context) {
         preferredEpisodeNum: Int? = null
     ) {
         seasonJob?.cancel(); seasonPreferredEpisode = preferredEpisodeNum
+        val viewer = viewerStamp()
         seasonJob = scope.launch {
             val episodes = runCatching { tmdbClient.seasonEpisodes(meta.tmdbId, seasonNumber) }
                 .getOrDefault(emptyList())
@@ -2567,6 +2546,7 @@ class HubViewModel(context: Context) {
             val selectedEp = preferredEpisodeNum?.let { num ->
                 episodes.firstOrNull { it.episodeNumber == num }
             } ?: episodes.firstOrNull()
+            if (!isActive || !viewer.isCurrent()) return@launch
             _detailState.update {
                 it.copy(
                     seasonEpisodes = episodes,
@@ -2594,7 +2574,7 @@ class HubViewModel(context: Context) {
         episodeStreamJob = scope.launch {
             if (debounceMs > 0L) delay(debounceMs)
             loadStreamsForEpisodeInternal(imdbId, episode.seasonNumber, episode.episodeNumber)
-            warmDetailReadOnly(meta, season = episode.seasonNumber, episode = episode.episodeNumber)
+            if (isActive) warmDetailReadOnly(meta, season = episode.seasonNumber, episode = episode.episodeNumber)
         }
     }
 

@@ -33,19 +33,24 @@ class RecentSearchStore(
         List(stored.length()) { stored.getString(it) }
     }.getOrDefault(emptyList())
 
-    fun show(profileId: String) {
+    private var shownHidden = false
+
+    /** [hidden] (Kids): the list stays stored, is not shown, and takes no new words. */
+    fun show(profileId: String, hidden: Boolean = false) {
         shownProfileId = profileId
-        _recents.value = list(profileId)
+        shownHidden = hidden
+        _recents.value = if (hidden) emptyList() else list(profileId)
     }
 
     fun add(profileId: String, query: String) {
+        if (profileId == shownProfileId && shownHidden) return
         write(key(profileId), JSONArray(addRecentSearch(list(profileId), query)).toString())
         if (profileId == shownProfileId) show(profileId)
     }
 
     fun clear(profileId: String) {
         write(key(profileId), null)
-        if (profileId == shownProfileId) show(profileId)
+        if (profileId == shownProfileId) show(profileId, shownHidden)
     }
 
     private fun key(profileId: String) = "recent_$profileId"

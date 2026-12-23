@@ -184,7 +184,7 @@ internal suspend fun HubViewModel.syncTraktNowImpl() {
         }
         if (profileGeneration.get() != gen) return
         val watchlistCount = syncWatchlist(login) ?: throw java.io.IOException("Watchlist sync failed")
-        if (traktLogin.generation != login) return
+        if (traktLogin.generation != login || !stamp.isCurrent()) return
         showToastFor(stamp, str(R.string.home_trakt_synced, watchlistCount, progressCount))
     } catch (ce: CancellationException) {
         throw ce

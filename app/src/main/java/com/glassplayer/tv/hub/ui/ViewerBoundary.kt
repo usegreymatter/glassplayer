@@ -3,9 +3,16 @@ package com.glassplayer.tv.hub.ui
 import com.glassplayer.tv.R
 import com.glassplayer.tv.hub.data.RankedStream
 import com.glassplayer.tv.hub.data.WatchPartyState
+import com.glassplayer.tv.hub.voice.ActiveMovieContext
+import com.glassplayer.tv.hub.voice.CuratedTitleQuery
+import com.glassplayer.tv.hub.voice.MediaKind
+import com.glassplayer.tv.hub.voice.RecommendationFilters
+import com.glassplayer.tv.hub.voice.VoiceHubDelegate
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.cancelChildren
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import java.util.concurrent.atomic.AtomicLong
@@ -26,6 +33,50 @@ internal fun HubViewModel.viewerStamp(): ViewerStamp = ViewerStamp(profileGenera
 /** A toast for work the viewer of [stamp] asked for: silent once anyone else is watching. Main only. */
 internal fun HubViewModel.showToastFor(stamp: ViewerStamp, message: String, durationMs: Long = 3_200L) {
     if (stamp.isCurrent()) showToast(message, durationMs)
+}
+
+/** A producer's state write: dropped once its viewer is gone. Ask on Main, after the last suspension. */
+internal fun <T> MutableStateFlow<T>.updateFor(viewer: ViewerStamp, change: (T) -> T) {
+    if (viewer.isCurrent()) update(change)
+}
+
+/**
+ * Voice lookups whose answer is published later. A request that outlived its viewer ends as cancelled, so the voice
+ * controller records and shows nothing. Scene and replay calls belong to the playback and pass through.
+ */
+internal fun HubViewModel.stampedForViewer(raw: VoiceHubDelegate): VoiceHubDelegate = object : VoiceHubDelegate by raw {
+    private suspend fun <T> forAsker(ask: suspend () -> T): T {
+        val viewer = viewerStamp()
+        val answer = ask()
+        if (!viewer.isCurrent()) throw CancellationException("viewer changed")
+        return answer
+    }
+
+    override suspend fun searchTitles(query: String, mediaType: MediaKind, yearHint: Int?, animatedHint: Boolean?) =
+        forAsker { raw.searchTitles(query, mediaType, yearHint, animatedHint) }
+
+    override suspend fun findSimilar(referenceTitle: String, filters: RecommendationFilters, curatedTitles: List<String>) =
+        forAsker { raw.findSimilar(referenceTitle, filters, curatedTitles) }
+
+    override suspend fun discoverByProvider(
+        providerName: String, genre: String?, maxRuntimeMin: Int?, minYear: Int?, mediaType: MediaKind
+    ) = forAsker { raw.discoverByProvider(providerName, genre, maxRuntimeMin, minYear, mediaType) }
+
+    override suspend fun discoverWithConstraints(
+        providerName: String, genre: String?, maxRuntimeMin: Int?, minYear: Int?, maxYear: Int?,
+        originalLanguage: String?, mediaType: MediaKind
+    ) = forAsker {
+        raw.discoverWithConstraints(providerName, genre, maxRuntimeMin, minYear, maxYear, originalLanguage, mediaType)
+    }
+
+    override suspend fun generateRecap(title: String, mediaType: MediaKind, season: Int?, episode: Int?) =
+        forAsker { raw.generateRecap(title, mediaType, season, episode) }
+
+    override suspend fun resolveCuratedList(heading: String, titles: List<CuratedTitleQuery>, onlyInCloud: Boolean) =
+        forAsker { raw.resolveCuratedList(heading, titles, onlyInCloud) }
+
+    override suspend fun answerMovieQuestionSoFar(question: String, activeMovie: ActiveMovieContext?) =
+        forAsker { raw.answerMovieQuestionSoFar(question, activeMovie) }
 }
 
 /** Work that is cancelled when the viewer changes (but not by a content-language reload). */

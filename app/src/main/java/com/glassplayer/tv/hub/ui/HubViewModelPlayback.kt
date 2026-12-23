@@ -74,7 +74,7 @@ internal fun HubViewModel.cancelDetailWarmUp() {
  * Performs ZERO Real-Debrid writes.
  */
 internal fun HubViewModel.warmDetailReadOnly(meta: MediaItemMeta, season: Int?, episode: Int?) {
-    warmDetailReadOnlyJob?.cancel()
+    warmDetailReadOnlyJob?.cancel(); val viewer = viewerStamp()
     warmDetailReadOnlyJob = scope.launch(Dispatchers.IO) {
         val effectiveImdbId = if (!meta.imdbId.isNullOrBlank()) {
             meta.imdbId
@@ -82,7 +82,7 @@ internal fun HubViewModel.warmDetailReadOnly(meta: MediaItemMeta, season: Int?, 
             val fetched = runCatching { tmdbClient.getImdbId(meta.mediaType, meta.tmdbId) }.getOrNull()
             if (!fetched.isNullOrBlank()) {
                 withContext(Dispatchers.Main.immediate) {
-                    val current = _detailState.value
+                    if (!viewer.isCurrent()) return@withContext; val current = _detailState.value
                     val currentMeta = current.meta
                     if (currentMeta != null && currentMeta.tmdbId == meta.tmdbId && currentMeta.imdbId.isNullOrBlank()) {
                         val updatedMeta = currentMeta.copy(imdbId = fetched)
@@ -137,7 +137,7 @@ fun HubViewModel.onPlayButtonFocused(focused: Boolean, meta: MediaItemMeta, seas
         playFocusDwellJob = null
         return
     }
-    playFocusDwellJob?.cancel()
+    playFocusDwellJob?.cancel(); val viewer = viewerStamp()
     playFocusDwellJob = scope.launch {
         // If Play auto-focused on Detail open before addons returned streams, wait cleanly for
         // streams to arrive first; cancelled automatically if focus leaves Play.
@@ -148,7 +148,7 @@ fun HubViewModel.onPlayButtonFocused(focused: Boolean, meta: MediaItemMeta, seas
         } ?: return@launch
         delay(PLAY_FOCUS_DWELL_MS)
         val creds = withContext(Dispatchers.IO) { keyStore.getCredentials() }
-        if (!creds.hasAnyDebridAuth) return@launch
+        if (!creds.hasAnyDebridAuth || !viewer.isCurrent()) return@launch
         val detail = _detailState.value
         if (detail.rankedStreams.isEmpty() || detail.isResolvingStream) return@launch
         if (detail.meta?.tmdbId != readyDetail.meta?.tmdbId) return@launch
@@ -181,13 +181,13 @@ fun HubViewModel.onPlayButtonFocused(focused: Boolean, meta: MediaItemMeta, seas
 }
 
 internal fun HubViewModel.loadStreamsForMovie(meta: MediaItemMeta) {
-    streamsJob?.cancel()
+    streamsJob?.cancel(); val viewer = viewerStamp()
     streamsJob = scope.launch {
         _detailState.update { it.copy(isLoadingStreams = true, uncachedOrderAvailable = false) }
         val resolvedMeta = ensureImdbId(meta)
         val imdbId = resolvedMeta.imdbId
         if (imdbId.isNullOrBlank()) {
-            _detailState.update { it.copy(isLoadingStreams = false) }
+            _detailState.updateFor(viewer) { it.copy(isLoadingStreams = false) }
             return@launch
         }
         val (dvSupported, hideCam, audioLang) = withContext(Dispatchers.IO) {
@@ -207,7 +207,7 @@ internal fun HubViewModel.loadStreamsForMovie(meta: MediaItemMeta) {
                 hideCamStreams = hideCam,
                 preferredAudioLang = audioLang
             )
-        }.getOrDefault(emptyList())
+        }.getOrDefault(emptyList()); if (!isActive || !viewer.isCurrent()) return@launch
         _currentAvailableStreams.value = ranked.map { it.stream }
         _detailState.update {
             it.copy(
@@ -228,6 +228,7 @@ internal fun HubViewModel.loadStreamsForEpisode(imdbId: String, season: Int, epi
 }
 
 internal suspend fun HubViewModel.loadStreamsForEpisodeInternal(imdbId: String, season: Int, episode: Int) {
+    val viewer = viewerStamp()
     val (dvSupported, hideCam, audioLang) = withContext(Dispatchers.IO) {
         val creds = keyStore.getCredentials()
         Triple(
@@ -237,7 +238,7 @@ internal suspend fun HubViewModel.loadStreamsForEpisodeInternal(imdbId: String, 
         )
     }
     val hdr10PlusSupported = withContext(Dispatchers.IO) { effectiveHdr10PlusSupport() }
-    _detailState.update { it.copy(isLoadingStreams = true, uncachedOrderAvailable = false) }
+    _detailState.updateFor(viewer) { it.copy(isLoadingStreams = true, uncachedOrderAvailable = false) }
     val ranked = runCatching {
         scraperClient.fetchAndRankEpisodeStreams(
             imdbId,
@@ -248,7 +249,7 @@ internal suspend fun HubViewModel.loadStreamsForEpisodeInternal(imdbId: String, 
             hideCamStreams = hideCam,
             preferredAudioLang = audioLang
         )
-    }.getOrDefault(emptyList())
+    }.getOrDefault(emptyList()); if (!currentCoroutineContext().isActive || !viewer.isCurrent()) return
     _currentAvailableStreams.value = ranked.map { it.stream }
     _detailState.update {
         it.copy(
@@ -289,7 +290,7 @@ internal fun HubViewModel.smartPlay(
     pressId: Int? = null // a timing the caller already started for this press
 ) {
     val press = pressId ?: GPStartup.begin("play", meta.title, 0L)
-    supersedeResolve()
+    supersedeResolve(); val viewer = viewerStamp().takeIf { _currentRoute.value !is HubRoute.Player } // Next Episode stays bound to playback
     // Pending from the press, so Back cancels the key read too
     _detailState.update { it.copy(isResolvingStream = true, resolvingStatus = null, errorMessage = null) }
     resolveJob = scope.launch(start = CoroutineStart.LAZY) { // held before it can finish
@@ -368,7 +369,7 @@ internal fun HubViewModel.smartPlay(
                         pendingSceneQuery = pendingSceneQuery,
                         preResolvedStream = localResolved,
                         startFromBeginning = startFromBeginning,
-                        press = press
+                        press = press, viewer = viewer
                     )
                     return@launch
                 }
@@ -436,7 +437,7 @@ internal fun HubViewModel.smartPlay(
                         preResolvedStream = cloudFallback,
                         deadline = deadline,
                         startFromBeginning = startFromBeginning,
-                        press = press
+                        press = press, viewer = viewer
                     )
                     return@launch
                 }
@@ -481,13 +482,14 @@ internal fun HubViewModel.smartPlay(
                 pendingSceneQuery = pendingSceneQuery,
                 deadline = deadline,
                 startFromBeginning = startFromBeginning,
-                press = press
+                press = press, viewer = viewer
             )
         } catch (ce: CancellationException) {
             GPStartup.finishPress(press, "cancelled")
             throw ce
         } catch (e: Exception) {
             GPStartup.finishPress(press, "failed", "err" to e.javaClass.simpleName)
+            if (viewer?.isCurrent() == false) return@launch
             val msg = errorText(e, R.string.home_error_resolve)
             _detailState.update {
                 it.copy(
@@ -522,7 +524,7 @@ fun HubViewModel.playManualStream(
         navigateTo(HubRoute.Settings)
         return
     }
-    startSession.begin()
+    startSession.begin(); val viewer = viewerStamp()
     dropResolve()
     resolveJob = scope.launch {
         val job = currentCoroutineContext()[Job]
@@ -538,12 +540,14 @@ fun HubViewModel.playManualStream(
                 season = season,
                 episode = episode,
                 episodeTitle = episodeTitle,
-                pendingSceneQuery = null
+                pendingSceneQuery = null,
+                viewer = viewer
             )
         } catch (ce: CancellationException) {
             clearResolving(job)
             throw ce
         } catch (e: Exception) {
+            if (!viewer.isCurrent()) return@launch
             val msg = errorText(e, R.string.home_error_resolve_failed)
             _detailState.update { it.copy(isResolvingStream = false, resolvingStatus = null, errorMessage = msg) }
             val toastDuration = if (
@@ -563,7 +567,7 @@ fun HubViewModel.preloadBestToHomeServer(meta: MediaItemMeta) {
         showToast(str(R.string.home_toast_configure_cache))
         return
     }
-    preloadJob?.cancel()
+    preloadJob?.cancel(); val viewer = viewerStamp()
     preloadJob = scope.launch {
         showToast(str(R.string.home_toast_preloading, meta.title))
         try {
@@ -625,13 +629,13 @@ fun HubViewModel.preloadBestToHomeServer(meta: MediaItemMeta) {
                 resolvedMeta.title
             }
 
-            if (!viewerAllows(KidsFeature.HOME_CACHE)) return@launch
+            if (!viewer.isCurrent() || !viewerAllows(KidsFeature.HOME_CACHE)) return@launch
             val result = homeCacheClient.startPreload(
                 baseUrl = baseUrl,
                 streamUrl = streamUrl,
                 title = displayTitle,
                 tmdbId = resolvedMeta.tmdbId
-            )
+            ); if (!viewer.isCurrent()) return@launch
             result.onSuccess { job ->
                 val statusLower = job.status.lowercase()
                 if (statusLower in setOf("ready", "completed", "complete", "done") || job.progress >= 99.0) {
@@ -645,7 +649,7 @@ fun HubViewModel.preloadBestToHomeServer(meta: MediaItemMeta) {
         } catch (ce: CancellationException) {
             throw ce
         } catch (e: Exception) {
-            showToast(str(R.string.home_toast_preload_failed, errorText(e, R.string.home_error_resolve)))
+            showToastFor(viewer, str(R.string.home_toast_preload_failed, errorText(e, R.string.home_error_resolve)))
         }
     }
 }
@@ -1560,7 +1564,8 @@ internal suspend fun HubViewModel.resolveAndLaunch(
     preResolvedStream: ResolvedStreamResult? = null,
     deadline: ResolveDeadline? = null, // already running when the request had earlier steps
     startFromBeginning: Boolean = false,
-    press: Int? = null
+    press: Int? = null,
+    viewer: ViewerStamp? = null // null: the launch belongs to the playback
 ) {
     val startToken = startSession.current()
     playFocusDwellJob?.cancel()
@@ -1773,6 +1778,10 @@ internal suspend fun HubViewModel.resolveAndLaunch(
     )
 
     _detailState.update { it.copy(isResolvingStream = false, resolvingStatus = null) }
+    if (viewer?.isCurrent() == false) {
+        press?.let { GPStartup.finishPress(it, "aborted", "why" to "cancelled") }
+        return
+    }
     if (!startSession.isLive(startToken)) { // the viewer backed out while this was resolving
         press?.let { GPStartup.finishPress(it, "aborted", "why" to "cancelled") }
         return

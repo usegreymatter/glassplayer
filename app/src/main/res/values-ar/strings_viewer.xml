@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="viewer_finding_similar">جارٍ البحث عن عناوين مشابهة…</string>
+    <string name="viewer_no_similar">لم يتم العثور على عناوين مشابهة</string>
+    <string name="viewer_more_like_this">المزيد من هذا النوع</string>
+</resources>

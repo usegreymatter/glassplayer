@@ -48,6 +48,11 @@ internal fun HubHomeUiState.resetForViewer(): HubHomeUiState = copy(
     spatialDeckPages = emptyMap(),
     spatialDeckHasMore = emptyMap(),
     spatialDeckLoadingKey = null,
+    // Their loads are cancelled or stale after the reset and will not clear these.
+    isLoadingProvider = false,
+    isLoadingMoreProvider = false,
+    isLoadingMoreTrendingMovies = false,
+    isLoadingMoreTrendingShows = false,
     heroMeta = null,
     autoRetriesExhausted = false
 )
