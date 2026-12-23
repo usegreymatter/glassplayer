@@ -292,6 +292,7 @@ class HubViewModel(context: Context) {
     private var providerLoadJob: Job? = null
     private var providerMoreJob: Job? = null
     private var posterGridMoreJob: Job? = null
+    private val pageFailureNotice = PageFailureNotice()
     private var detailJob: Job? = null
     private var seasonJob: Job? = null
     private val detailRefreshGate = DetailRefreshGate()
@@ -1525,12 +1526,13 @@ class HubViewModel(context: Context) {
         mediaType: String,
         region: String,
         page: Int,
-        kidsMode: Boolean
+        kidsMode: Boolean,
+        strict: Boolean = false
     ): List<MediaItemMeta> {
         if (mediaType == "all") {
             return coroutineScope {
                 val moviesDeferred = async(Dispatchers.IO) {
-                    runCatching {
+                    providerPage(strict) {
                         tmdbClient.discoverByProvider(
                             provider = provider,
                             mediaType = "movie",
@@ -1538,10 +1540,10 @@ class HubViewModel(context: Context) {
                             page = page,
                             kidsMode = kidsMode
                         )
-                    }.getOrDefault(emptyList())
+                    }
                 }
                 val showsDeferred = async(Dispatchers.IO) {
-                    runCatching {
+                    providerPage(strict) {
                         tmdbClient.discoverByProvider(
                             provider = provider,
                             mediaType = "tv",
@@ -1549,12 +1551,12 @@ class HubViewModel(context: Context) {
                             page = page,
                             kidsMode = kidsMode
                         )
-                    }.getOrDefault(emptyList())
+                    }
                 }
                 interleaveMediaLists(moviesDeferred.await(), showsDeferred.await())
             }
         }
-        return runCatching {
+        return providerPage(strict) {
             tmdbClient.discoverByProvider(
                 provider = provider,
                 mediaType = mediaType,
@@ -1562,7 +1564,7 @@ class HubViewModel(context: Context) {
                 page = page,
                 kidsMode = kidsMode
             )
-        }.getOrDefault(emptyList())
+        }
     }
 
     fun loadMoreProviderPicks() {
@@ -1948,9 +1950,9 @@ class HubViewModel(context: Context) {
         val isKids = _activeProfile.value.isKids
         posterGridMoreJob = scope.launch {
             updateCurrentPosterGrid { it.copy(isLoadingMore = true) }
-            try {
+            loadNextPage(current.routeKey, pageFailureNotice, fetch = {
                 val region = withContext(Dispatchers.IO) { keyStore.getWatchRegion() }
-                val more = when {
+                when {
                     deckKey == "trending_movies" -> tmdbClient.trending(
                         mediaType = "movie",
                         timeWindow = "week",
@@ -1978,10 +1980,12 @@ class HubViewModel(context: Context) {
                         mediaType = current.providerMediaType,
                         region = region,
                         page = nextPage,
-                        kidsMode = isKids
+                        kidsMode = isKids,
+                        strict = true
                     )
                     else -> emptyList()
                 }.filterNot { isMetaHidden(it, _hiddenKeys.value) }.let { admit(it, _activeProfile.value, deckAdmitSource(deckKey, tmdbClient.hasApiKey())) }
+            }, apply = { more ->
                 updateCurrentPosterGrid { grid ->
                     if (grid.routeKey != current.routeKey) return@updateCurrentPosterGrid grid
                     val merged = (grid.items + more).distinctBy { "${it.mediaType}_${it.tmdbId}" }
@@ -1992,11 +1996,8 @@ class HubViewModel(context: Context) {
                         isLoadingMore = false
                     )
                 }
-            } catch (ce: CancellationException) {
-                throw ce
-            } catch (_: Throwable) {
-                updateCurrentPosterGrid { it.copy(isLoadingMore = false) }
-            }
+            }, failed = { updateCurrentPosterGrid { it.copy(isLoadingMore = false) } },
+                notify = { showToast(str(R.string.home_toast_load_more_failed)) })
         }
     }
 

@@ -379,6 +379,7 @@
     <string name="home_toast_rewinding_subs">ترجيع 10 ثوانٍ مع الترجمة</string>
     <string name="home_toast_command_unsupported">لا يمكن ذلك أثناء التشغيل. اضغط رجوع وحاول مرة أخرى.</string>
     <string name="home_toast_nothing_playing">لا شيء يعمل الآن</string>
+    <string name="home_toast_load_more_failed">تعذّر تحميل المزيد. حاول مرة أخرى.</string>
     <string name="home_toast_jumped">تم الانتقال إلى: \u2068%1$s\u2069</string>
     <string name="home_toast_jumping">جارٍ الانتقال إلى \u2068%1$s\u2069 (\u2066%2$s\u2069)</string>
 

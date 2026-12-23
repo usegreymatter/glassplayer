@@ -487,15 +487,7 @@ class OpenAiVoiceClient(
                     "${cue.index}\n${cue.timecodeLine}\n${cue.text}"
                 } + "\n"
 
-            outputFile.parentFile?.let { parent ->
-                if (!parent.exists()) parent.mkdirs()
-            }
-            val tmpFile = File(outputFile.parentFile, "${outputFile.name}.tmp")
-            tmpFile.writeText(translatedSrt, StandardCharsets.UTF_8)
-            if (!tmpFile.renameTo(outputFile)) {
-                outputFile.writeText(translatedSrt, StandardCharsets.UTF_8)
-                tmpFile.delete()
-            }
+            publishSrt(translatedSrt, outputFile)
             Result.success(outputFile)
         } catch (ce: CancellationException) {
             throw ce

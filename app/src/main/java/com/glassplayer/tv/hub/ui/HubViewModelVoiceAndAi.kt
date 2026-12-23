@@ -40,33 +40,25 @@ internal fun HubViewModel.createVoiceHubDelegate(): VoiceHubDelegate = object : 
         filters: RecommendationFilters,
         curatedTitles: List<String>
     ): List<VoiceMediaCandidate> {
-        val collected = LinkedHashMap<Int, MediaItemMeta>()
-        val refMatch = runCatching { tmdbClient.searchMulti(referenceTitle).firstOrNull() }.getOrNull()
-        if (refMatch != null) {
-            val details = runCatching {
-                if (refMatch.isTv) tmdbClient.tvDetails(refMatch.tmdbId, keyStore.getWatchRegion())
-                else tmdbClient.movieDetails(refMatch.tmdbId, keyStore.getWatchRegion())
-            }.getOrNull()
-            details?.recommendations?.forEach { collected[it.tmdbId] = it }
-            details?.similar?.forEach { collected.putIfAbsent(it.tmdbId, it) }
-        }
-        val curatedHits = coroutineScope {
-            curatedTitles.take(8).map { title ->
-                async(Dispatchers.IO) {
-                    runCatching { tmdbClient.searchMulti(title).firstOrNull() }.getOrNull()
+        val collected = gatherSimilar(
+            reference = {
+                tmdbClient.searchMulti(referenceTitle).firstOrNull()?.let { refMatch ->
+                    val details = if (refMatch.isTv) tmdbClient.tvDetails(refMatch.tmdbId, keyStore.getWatchRegion())
+                    else tmdbClient.movieDetails(refMatch.tmdbId, keyStore.getWatchRegion())
+                    details.recommendations to details.similar
                 }
-            }.awaitAll()
-        }
-        curatedHits.filterNotNull().forEach { hit ->
-            collected.putIfAbsent(hit.tmdbId, hit)
-        }
-        val filtered = collected.values.filter { item ->
+            },
+            curatedTitles = curatedTitles,
+            lookup = { tmdbClient.searchMulti(it).firstOrNull() },
+            id = { it.tmdbId }
+        )
+        val filtered = collected.filter { item ->
             (filters.minYear == null || (item.year ?: 9999) >= filters.minYear) &&
                 (filters.maxYear == null || (item.year ?: 0) <= filters.maxYear) &&
                 (filters.maxRuntimeMin == null || (item.runtimeMin ?: 0) <= filters.maxRuntimeMin) &&
                 (filters.animatedHint == null || item.genres.any { GenreNames.canonical(it).equals("Animation", true) } == filters.animatedHint) &&
                 (filters.genre.isNullOrBlank() || item.genres.any { it.contains(filters.genre, true) || GenreNames.canonical(it).contains(filters.genre, true) })
-        }.ifEmpty { collected.values.toList() }
+        }.ifEmpty { collected }
 
         return filtered.take(20).mapIndexed { idx, item ->
             item.toVoiceCandidate(popularityRank = (20 - idx).toDouble(), typeLabel = str(if (item.isTv) R.string.home_type_series else R.string.home_type_movie))
@@ -856,11 +848,11 @@ private fun <T : Any> HubViewModel.lookUpDuringPlayback(lookup: suspend () -> T?
     supersedeSearchRequest() // a text search still pending must not keep its spinner
     val boundTo = onScreenSession()?.playbackId
     searchJob = scope.launch {
-        openOnlyOnMatch(
+        openOrExplain(
             lookup = lookup,
             stillPlaying = { onScreenSession() != null && !playbackReplaced(boundTo, onScreenSession()) },
             open = open,
-            reject = { showToast(str(R.string.home_toast_command_unsupported)) }
+            toast = { showToast(str(it)) }
         )
     }
 }

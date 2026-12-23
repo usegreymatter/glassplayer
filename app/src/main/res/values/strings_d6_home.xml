@@ -368,6 +368,7 @@
     <string name="home_toast_nothing_playing">Nothing is playing yet</string>
     <string name="home_toast_jumped">Jumped to: %1$s</string>
     <string name="home_toast_jumping">Jumping to %1$s (%2$s)</string>
+    <string name="home_toast_load_more_failed">Couldn\'t load more. Try again.</string>
 
     <!-- Toasts: app updates -->
     <string name="home_toast_up_to_date">GlassPlayer v%1$s is up to date</string>
