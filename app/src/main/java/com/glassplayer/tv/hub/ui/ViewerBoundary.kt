@@ -164,6 +164,8 @@ internal fun HubViewModel.crossViewerBoundary(clearWatched: Boolean, keepPlayer:
         playbackWatchClock.reset()
         lastWatchNextPosMs = null
         lastProgressEntry = null
+        lastScrobbleKey = null
+        lastScrobbleAction = null
         multiDebridRouter.clearAllCaches()
         warmedSubtitleCache.clear()
         clearNextEpisodePrefetchCaches()
@@ -200,6 +202,7 @@ private fun HubViewModel.clearViewerScreens() {
     _updateDownloadProgress.value = null
     lastVoiceRetry = null
     lastCuratedInCloudKeys = emptySet()
+    kidsAdmittedKeys.clear()
     synchronized(lanLock) { lanConfigServer?.clearMovieNight() }
 }
 

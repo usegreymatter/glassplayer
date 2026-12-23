@@ -288,9 +288,11 @@ internal fun HubViewModel.smartPlay(
     deadline: ResolveDeadline? = null,
     preferLastGood: Boolean = false,
     startFromBeginning: Boolean = false, // "Start over": 0:00 for this launch only, the store is never touched
+    continuation: Boolean = false, // Next Episode: more of what the live playback shows
     pressId: Int? = null // a timing the caller already started for this press
 ) {
     val press = pressId ?: GPStartup.begin("play", meta.title, 0L)
+    if (refusedForViewer(meta, if (continuation) liveSession() else null, press)) { onFailure?.invoke(); return }
     supersedeResolve(); val viewer = viewerStamp().takeIf { _currentRoute.value !is HubRoute.Player } // Next Episode stays bound to playback
     // Pending from the press, so Back cancels the key read too
     _detailState.update { it.copy(isResolvingStream = true, resolvingStatus = null, errorMessage = null) }
@@ -301,6 +303,7 @@ internal fun HubViewModel.smartPlay(
                 ?: return@launch GPStartup.finishPress(press, "aborted", "why" to "left")
             val homeCacheBaseUrl = HomeCacheClient.normalizeServerUrl(creds.homeCacheServerUrl)
             val checkLocalCache = homeCacheBaseUrl.isNotEmpty() && !meta.isTv && meta.tmdbId > 0
+                && viewerAllows(KidsFeature.HOME_CACHE)
             if (!creds.hasAnyDebridAuth && !checkLocalCache) {
                 GPStartup.finishPress(press, "aborted", "why" to "no_debrid")
                 showToast(str(R.string.home_toast_debrid_stream))
@@ -525,6 +528,7 @@ fun HubViewModel.playManualStream(
         navigateTo(HubRoute.Settings)
         return
     }
+    if (refusedForViewer(meta, null, null)) return
     startSession.begin(); val viewer = viewerStamp()
     dropResolve()
     resolveJob = scope.launch {
@@ -635,6 +639,7 @@ fun HubViewModel.preloadBestToHomeServer(meta: MediaItemMeta) {
                 baseUrl = baseUrl,
                 streamUrl = streamUrl,
                 title = displayTitle,
+                mediaType = resolvedMeta.mediaType, season = targetSeason, episode = targetEpisode,
                 tmdbId = resolvedMeta.tmdbId
             ); if (!viewer.isCurrent()) return@launch
             result.onSuccess { job ->
@@ -654,7 +659,6 @@ fun HubViewModel.preloadBestToHomeServer(meta: MediaItemMeta) {
         }
     }
 }
-
 
 internal suspend fun HubViewModel.ensureActiveSrtFile(
     activeMovie: ActiveMovieContext?,
@@ -739,7 +743,6 @@ internal fun HubViewModel.translateSubtitlesForActiveSessionImpl(
         }
     }
 }
-
 
 internal fun HubViewModel.findNextSrtCueForActiveSessionImpl(positionSec: Double): Pair<Double, String>? {
     val session = (_currentRoute.value as? HubRoute.Player)?.session
@@ -1008,6 +1011,7 @@ fun HubViewModel.switchPlaybackSource(
                     )
                 }
             }
+            if (!mayContinue(currentSession)) return@launch
             // Read live playback state AFTER stream resolution completes so position/speed/subDelay never jump backward
             val liveHandoff = engineHandoffProvider?.invoke()
             val livePositionMs = if (statusToastOverride != null) {
@@ -1051,6 +1055,7 @@ fun HubViewModel.switchPlaybackSource(
 internal fun HubViewModel.onSuspectedPlaceholderClipImpl(streamUrl: String, durationSec: Double) {
     val currentSession = (_currentRoute.value as? HubRoute.Player)?.session ?: return
     if (streamUrl.isNotBlank() && currentSession.request.url != streamUrl) return
+    if (!mayContinue(currentSession)) return
     GPStartup.mark("placeholder_detect", "durSec" to "%.0f".format(durationSec))
     if (placeholderSkipStartNs == 0L) placeholderSkipStartNs = System.nanoTime()
     val skipStartNs = placeholderSkipStartNs
@@ -1129,6 +1134,7 @@ internal fun HubViewModel.onSuspectedPlaceholderClipImpl(streamUrl: String, dura
                 }
                 GPStartup.mark("skip_try", "n" to placeholderAutoSkipCount, "outcome" to "ok", "ms" to (skipElapsedMs() - skipStartedMs))
                 if (_currentRoute.value !is HubRoute.Player) return@launch
+                if (!mayContinue(currentSession)) return@launch
                 val liveHandoff = engineHandoffProvider?.invoke()
                 val updatedSession = currentSession.copy(
                     request = currentSession.request.copy(
@@ -1350,6 +1356,7 @@ fun HubViewModel.onPlaybackProgressTick(session: HubPlaybackSession, posMs: Long
  * in flight yet, pre-resolves the top cached stream (`maxAttempts = 2`) into [prefetchedNextResolved].
  */
 fun HubViewModel.warmUpNextEpisodeStream(session: HubPlaybackSession) {
+    if (!mayContinue(session)) return
     val meta = session.meta ?: return
     val next = session.nextEpisode ?: return
     val key = nextEpisodePrefetchKey(meta, next)
@@ -1414,6 +1421,7 @@ internal fun HubViewModel.commitStagedNextProgress(previous: HubPlaybackSession?
 fun HubViewModel.playNextEpisode(currentSession: HubPlaybackSession, exitOnFailure: Boolean = false) {
     val meta = currentSession.meta ?: return
     val next = currentSession.nextEpisode ?: return
+    if (!mayContinue(currentSession)) return
     // Newer than any voice request still being looked up, so that one must not start over it
     cancelPendingVoiceLookups()
     val key = nextEpisodePrefetchKey(meta, next)
@@ -1487,6 +1495,7 @@ fun HubViewModel.playNextEpisode(currentSession: HubPlaybackSession, exitOnFailu
                 season = next.seasonNumber,
                 episode = next.episodeNumber,
                 episodeTitle = next.title,
+                continuation = true,
                 forceInstant = true,
                 onFailure = { stagedNextProgress = null; if (exitOnFailure) navigateBack() },
                 deadline = deadline
@@ -1500,6 +1509,7 @@ fun HubViewModel.playNextEpisode(currentSession: HubPlaybackSession, exitOnFailu
         season = next.seasonNumber,
         episode = next.episodeNumber,
         episodeTitle = next.title,
+        continuation = true,
         forceInstant = true,
         onFailure = { stagedNextProgress = null; if (exitOnFailure) navigateBack() },
         deadline = ResolveDeadline()
@@ -1570,6 +1580,8 @@ internal suspend fun HubViewModel.resolveAndLaunch(
     viewer: ViewerStamp? = null // null: the launch belongs to the playback
 ) {
     val startToken = startSession.current()
+    val origin = liveSession()
+    if (refusedForViewer(meta, origin, press)) return
     playFocusDwellJob?.cancel()
     playFocusDwellJob = null
 
@@ -1788,6 +1800,7 @@ internal suspend fun HubViewModel.resolveAndLaunch(
         press?.let { GPStartup.finishPress(it, "aborted", "why" to "cancelled") }
         return
     }
+    if (origin != null && !mayContinue(origin)) return
     activePlayerSrtPath = null // navigateTo stores this session's own subtitle once it has a playback id
     GPStartup.mark("nav_player", "resumeMs" to resumeMs)
     navigateTo(HubRoute.Player(session))
@@ -1905,6 +1918,7 @@ fun HubViewModel.recordPlaybackProgress(
         val timed = com.glassplayer.tv.hub.data.keepTimeIfUnmoved(stored, entry)
         // Dropped inside the store's lock if the active profile changed since this call.
         if (!watchProgressStore.upsertProgress(timed, expectedProfileId = watchNextProfileId)) return@launch
+        if (profileGeneration.get() != gen) return@launch // the boundary already cleared the throttles below
         lastProgressEntry = timed
         if (entry.isCompleted || ended) {
             lastWatchNextPosMs = null
@@ -2132,20 +2146,4 @@ internal fun rankedSourceId(ranked: RankedStream): String {
 
 @Suppress("UNUSED_PARAMETER")
 internal fun RankedStream.toSwitchableSource(tvSupportsDv: Boolean): SwitchableSource = SwitchableMapping.fromRanked(this)
-
-
-/**
- * Returns `true` when [HubViewModel.smartPlay] should immediately auto-play the #1 Best stream
- * rather than opening the source picker. Any request with a non-blank [pendingSceneQuery] or
- * [forceInstant] always bypasses `alwaysChooseSource` for hands-free playback.
- */
-fun shouldAutoChooseBestStream(
-    alwaysChooseSource: Boolean,
-    forceInstant: Boolean,
-    pendingSceneQuery: String?
-): Boolean {
-    if (forceInstant) return true
-    if (!pendingSceneQuery.isNullOrBlank()) return true
-    return !alwaysChooseSource
-}
 

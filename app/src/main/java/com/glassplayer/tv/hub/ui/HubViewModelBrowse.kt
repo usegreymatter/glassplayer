@@ -265,6 +265,7 @@ internal fun HubViewModel.browseJustPlay() {
         FlightRecorder.system("just_play", "found=${pick != null} kids=$kids ms=${elapsedMs(started)}")
         // The viewer may have moved on while this was loading.
         if (owner != browseOwner() || currentRoute.value != BrowseRoute.Main) return@launch
+        pick?.let { rememberAdmitted(it) } // picked from an admitted pool that the screen state does not keep
         if (pick == null) showToast(str(R.string.browse_nothing_new)) else smartPlay(pick)
     }
 }

@@ -371,6 +371,7 @@ class HubViewModel(context: Context) {
     internal var preferSystemSpeechRecognizer: Boolean = false
     @Volatile
     internal var lastCuratedInCloudKeys: Set<String> = emptySet()
+    internal val kidsAdmittedKeys = HashSet<String>() // this viewer's admitted titles: KidsTitleGate.kt
     internal val profileGeneration = AtomicLong(0L); internal val viewerCuts = MutableStateFlow(0) // the nav host drops its outgoing screen
 
     internal val backStack = mutableListOf<HubRoute>(HubRoute.Home)
@@ -635,6 +636,7 @@ class HubViewModel(context: Context) {
             return
         }
         if (backStack.lastOrNull() == target || (target == HubRoute.Cloud && !viewerAllows(KidsFeature.CLOUD))) return
+        if (!mayOpen(target)) return
         val route = if (target is HubRoute.Player) {
             val previous = (backStack.lastOrNull() as? HubRoute.Player)?.session
             if (playbackGeneration.isAlreadyBound(previous, target.session)) return
@@ -1981,6 +1983,7 @@ class HubViewModel(context: Context) {
             }, apply = { more ->
                 updateCurrentPosterGrid { grid ->
                     if (grid.routeKey != current.routeKey || !viewer.isCurrent()) return@updateCurrentPosterGrid grid
+                    more.forEach { rememberAdmitted(it) }
                     val merged = (grid.items + more).distinctBy { "${it.mediaType}_${it.tmdbId}" }
                     grid.copy(
                         items = merged,

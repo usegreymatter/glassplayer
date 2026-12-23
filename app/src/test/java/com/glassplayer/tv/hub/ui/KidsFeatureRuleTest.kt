@@ -58,7 +58,8 @@ class KidsFeatureRuleTest {
     private val opened = mutableListOf<HubViewModel>()
     private val relays = mutableListOf<FakeRelay>()
     private lateinit var originalLocale: Locale
-    private val film = MediaItemMeta(tmdbId = 77, imdbId = "tt0000077", mediaType = "movie", title = "Film", year = 2000)
+    // Rated, so that the Kids tests below reach the feature they are about instead of the title gate.
+    private val film = MediaItemMeta(tmdbId = 77, imdbId = "tt0000077", mediaType = "movie", title = "Film", year = 2000, certification = "G")
     private val ranked = RankedStream(stream = ScraperStream(infoHash = "abc123", title = "Film"), score = 0)
     private val file = RdTorrentFile(id = 1, path = "/Film.mkv", bytes = 1L, linkIndex = 0)
     private val torrent = RdTorrent(

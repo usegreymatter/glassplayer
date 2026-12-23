@@ -77,7 +77,10 @@ class HomeCacheClient(
         baseUrl: String,
         streamUrl: String,
         title: String,
-        tmdbId: Int?
+        tmdbId: Int?,
+        mediaType: String? = null,
+        season: Int? = null,
+        episode: Int? = null
     ): Result<HomeCacheJob> = withContext(Dispatchers.IO) {
         val normalized = normalizeServerUrl(baseUrl)
         if (normalized.isEmpty()) {
@@ -93,6 +96,9 @@ class HomeCacheClient(
                 put("url", cleanStreamUrl)
                 put("title", title)
                 if (tmdbId != null) put("tmdb_id", tmdbId)
+                if (mediaType != null) put("media_type", mediaType)
+                if (season != null) put("season", season)
+                if (episode != null) put("episode", episode)
             }
             val request = Request.Builder()
                 .url("$normalized/api/preload")
@@ -132,7 +138,13 @@ class HomeCacheClient(
      * is ready or actively downloading with >= 3% progress.
      * Uses a cancellable async call with a fast 1.5s timeout so offline LAN servers never stall playback startup.
      */
-    suspend fun findReadyStreamUrl(baseUrl: String, tmdbId: Int): String? = withContext(Dispatchers.IO) {
+    suspend fun findReadyStreamUrl(
+        baseUrl: String,
+        tmdbId: Int,
+        mediaType: String = "movie", // a movie and a TV episode can share a numeric TMDB id
+        season: Int? = null,
+        episode: Int? = null
+    ): String? = withContext(Dispatchers.IO) {
         val normalized = normalizeServerUrl(baseUrl)
         if (normalized.isEmpty()) return@withContext null
         try {
@@ -174,6 +186,7 @@ class HomeCacheClient(
                 val obj = jobsArray.optJSONObject(i) ?: continue
                 val job = parseJob(obj, normalized)
                 if (job.tmdbId != tmdbId) continue
+                if (!isSameMedia(obj, job.title, mediaType, season, episode)) continue
                 if (job.streamUrl.isBlank()) continue
                 val statusLower = job.status.lowercase()
                 val isReady = statusLower in READY_STATUSES
@@ -213,6 +226,19 @@ class HomeCacheClient(
         }
     }
 
+    /**
+     * Media type, season and episode must all match. A server that does not echo them back is judged by the
+     * "S1E2" mark that [startPreload] callers put in an episode's title.
+     */
+    private fun isSameMedia(obj: JSONObject, title: String, mediaType: String, season: Int?, episode: Int?): Boolean {
+        val type = obj.optString("media_type").trim()
+        if (type.isNotEmpty() && !type.equals(mediaType, ignoreCase = true)) return false
+        val mark = EPISODE_MARK.find(title)
+        val jobSeason = obj.optInt("season", -1).takeIf { it >= 0 } ?: mark?.groupValues?.get(1)?.toIntOrNull()
+        val jobEpisode = obj.optInt("episode", -1).takeIf { it >= 0 } ?: mark?.groupValues?.get(2)?.toIntOrNull()
+        return jobSeason == season && jobEpisode == episode
+    }
+
     private fun parseJob(
         obj: JSONObject,
         baseUrl: String,
@@ -248,6 +274,7 @@ class HomeCacheClient(
 
     companion object {
         private const val CALL_TIMEOUT_SEC = 10L
+        private val EPISODE_MARK = Regex("""\bS(\d{1,3})E(\d{1,4})\b""", RegexOption.IGNORE_CASE)
         private const val LOOKUP_TIMEOUT_MS = 1_500L
         private const val MAX_RESPONSE_BYTES = 256L * 1024L // 256 KiB safety cap
         private const val MIN_READY_PROGRESS_PERCENT = 3.0

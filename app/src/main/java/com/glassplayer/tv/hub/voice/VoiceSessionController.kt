@@ -489,6 +489,9 @@ class VoiceSessionController(
 
     private suspend fun handleCuratedList(intent: VoiceIntent.CuratedList): VoiceSessionState {
         synchronized(stateLock) { pendingDisambiguation = null }
+        // A Cloud-only list for a refused viewer: no lookup, and no count or badge that describes the Cloud.
+        val refused = refusal().takeIf { intent.onlyInCloud }
+        if (refused != null) return VoiceSessionState.Clarifying(refused, clockMs() + sessionTtlMs)
         val items = delegate.resolveCuratedList(
             heading = intent.heading,
             titles = intent.titles,
