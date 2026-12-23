@@ -469,7 +469,7 @@ internal fun HubViewModel.resumeCloudPollingIfPending() {
 }
 
 internal fun HubViewModel.startCloudPollingIfNeeded() {
-    if (cloudOrderPollJob?.isActive == true) return
+    if (appInBackground || cloudOrderPollJob?.isActive == true) return
     cloudOrderPollJob = scope.launch {
         while (isActive) {
             val inPlayer = _currentRoute.value is HubRoute.Player

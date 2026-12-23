@@ -258,6 +258,7 @@ class HubViewModel(context: Context) {
     internal var rdPollJob: Job? = null
     internal var traktPollJob: Job? = null
     internal var cloudOrderPollJob: Job? = null
+    internal var appInBackground = false
     internal val lanLock = Any() // orders a late server start against stop
     internal val networkRecovery = NetworkRecovery()
     internal val playbackGeneration = PlaybackGeneration()
@@ -554,7 +555,7 @@ class HubViewModel(context: Context) {
         }
     }
 
-    fun onAppResumed() { homeSelfHeal.onForeground(); resumeCloudPollingIfPending() }
+    fun onAppResumed() { appInBackground = false; homeSelfHeal.onForeground(); resumeCloudPollingIfPending() }
 
     internal val voiceDelegate: VoiceHubDelegate = createVoiceHubDelegate()
 
@@ -2760,6 +2761,7 @@ class HubViewModel(context: Context) {
 
 
     fun onAppBackground() {
+        appInBackground = true
         homeSelfHeal.onBackground()
         dismissVoiceImpl(backgrounded = true)
         cloudOrderPollJob?.cancel()
