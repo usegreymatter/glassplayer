@@ -206,7 +206,7 @@ internal fun HubViewModel.createVoiceHubDelegate(): VoiceHubDelegate = object : 
     ): List<SceneCandidate> {
         val boundTo = onScreenSession()?.playbackId
         val durationMs = ((activeMovie.durationSec ?: 0.0) * 1000.0).toLong()
-        val srtPath = activePlayerSrtPath
+        val srtPath = playerSubtitlePath(boundTo)
         val preferredLang = com.glassplayer.tv.hub.data.providerSubtitleLang(keyStore.getPreferredSubtitleLang())
         return sceneJumpResolver.resolve(
             movieTitle = activeMovie.title,
@@ -420,7 +420,7 @@ internal fun HubViewModel.generateAiChaptersForActiveSessionImpl() {
         } catch (ce: CancellationException) {
             throw ce
         } catch (e: Exception) {
-            showToast(errorText(e, R.string.home_toast_chapters_failed))
+            if (!isPlaybackReplaced(session.playbackId)) showToast(errorText(e, R.string.home_toast_chapters_failed))
         } finally {
             _isGeneratingAiChapters.value = false
         }
@@ -545,7 +545,7 @@ private fun HubViewModel.resolveLiveVoiceContext(
         if (playerRoute != null) bridge?.getChapters().orEmpty() else emptyList()
     }
     val resolvedSrt = srtPath
-        ?: activePlayerSrtPath
+        ?: playerSubtitlePath(playerRoute?.session?.playbackId)
         ?: playerRoute?.session?.subtitleSrtFilePath
     return Triple(resolvedMovie, resolvedChapters, resolvedSrt)
 }
@@ -556,13 +556,13 @@ fun HubViewModel.startVoiceCapture(
     srtPath: String? = null
 ) {
     val (resolvedMovie, resolvedChapters, resolvedSrt) = resolveLiveVoiceContext(activeMovie, chapters, srtPath)
-    lastVoiceMovieContext = resolvedMovie
+    lastVoiceRetry = ForPlayback(onScreenSession()?.playbackId, VoiceRetry(resolvedMovie, resolvedChapters))
     if (resolvedMovie == null) {
         activePlayerChapters = emptyList()
     } else if (resolvedChapters.isNotEmpty()) {
         activePlayerChapters = resolvedChapters
     }
-    if (resolvedSrt != null) activePlayerSrtPath = resolvedSrt
+    if (resolvedSrt != null) keepPlayerSubtitle(resolvedSrt, onScreenSession()?.playbackId)
 
     supersedeSearchRequest()
     voiceTranscriptJob?.cancel()
@@ -658,11 +658,9 @@ fun HubViewModel.startVoiceCapture(
 
 fun HubViewModel.retryVoiceCapture() {
     supersedeSearchRequest()
-    startVoiceCapture(
-        activeMovie = lastVoiceMovieContext,
-        chapters = activePlayerChapters,
-        srtPath = activePlayerSrtPath
-    )
+    // A stale context is dropped; the capture then reads movie, chapters and subtitle from the screen.
+    val retry = lastVoiceRetry.valueFor(onScreenSession()?.playbackId)
+    startVoiceCapture(activeMovie = retry?.movie, chapters = retry?.chapters.orEmpty())
 }
 
 /** A new capture overtakes the pending search or Smart Brain request, so it cannot start playback later. */
@@ -689,12 +687,12 @@ fun HubViewModel.handleFallbackSpeechTranscript(
     chapters: List<MediaChapter> = emptyList()
 ) {
     val (resolvedMovie, resolvedChapters, resolvedSrt) = resolveLiveVoiceContext(
-        activeMovie ?: lastVoiceMovieContext,
+        activeMovie ?: lastVoiceRetry.valueFor(onScreenSession()?.playbackId)?.movie,
         chapters,
-        activePlayerSrtPath
+        null
     )
     if (resolvedChapters.isNotEmpty()) activePlayerChapters = resolvedChapters
-    if (resolvedSrt != null) activePlayerSrtPath = resolvedSrt
+    if (resolvedSrt != null) keepPlayerSubtitle(resolvedSrt, onScreenSession()?.playbackId)
     // The recognizer may be standing in for a failing OpenAI: don't send the command back there.
     val openAiUsable = openAiUsable() && !openAiSttFailed
     openAiSttFailed = false
@@ -866,8 +864,8 @@ private fun HubViewModel.onScreenSession(): HubPlaybackSession? =
  * subtitle arrived too late to keep.
  */
 internal fun HubViewModel.keepPlayerSubtitle(path: String, playbackId: Long?): Boolean {
-    if (playbackReplaced(playbackId, onScreenSession())) return false
-    activePlayerSrtPath = path
+    if (playbackId == null || playbackReplaced(playbackId, onScreenSession())) return false
+    activePlayerSrtPath = ForPlayback(playbackId, path)
     return true
 }
 
@@ -1020,12 +1018,13 @@ internal fun HubViewModel.triggerPendingSceneJumpIfNeededImpl(
     val query = session.pendingSceneQuery?.takeIf { it.isNotBlank() } ?: return
     val meta = session.meta ?: return
     activePlayerChapters = chapters
-    activePlayerSrtPath = session.subtitleSrtFilePath
+    val ownSrt = playerSubtitlePath(session.playbackId) ?: session.subtitleSrtFilePath
+    if (!isPlaybackReplaced(session.playbackId)) activePlayerSrtPath = ownSrt?.let { ForPlayback(session.playbackId, it) }
     sceneJumpJob?.cancel()
     sceneJumpJob = scope.launch {
         jumpToPendingScene(
             fetchSubtitle = {
-                if (activePlayerSrtPath.isNullOrBlank() && SceneJumpResolver.filterNamedChapters(chapters).isEmpty()) {
+                if (playerSubtitlePath(session.playbackId).isNullOrBlank() &&SceneJumpResolver.filterNamedChapters(chapters).isEmpty()) {
                     try {
                         withTimeoutOrNull(4_500L) {
                             autoFetchPreferredSubtitle(session, "en")

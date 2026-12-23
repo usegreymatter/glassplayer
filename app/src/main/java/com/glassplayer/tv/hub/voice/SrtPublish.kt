@@ -6,16 +6,16 @@ import java.nio.file.AtomicMoveNotSupportedException
 import java.nio.file.Files
 import java.nio.file.StandardCopyOption
 
-/** Publishes [text] to [outputFile] through a `<name>.tmp` sibling handed to [move]. */
+/** Publishes [text] to [outputFile] through its own temp sibling handed to [move]. */
 internal fun publishSrt(
     text: String,
     outputFile: File,
     move: (source: File, target: File, atomic: Boolean) -> Unit = ::moveSrt
 ) {
-    outputFile.parentFile?.let { parent ->
-        if (!parent.exists()) parent.mkdirs()
-    }
-    val tmpFile = File(outputFile.parentFile, "${outputFile.name}.tmp")
+    val parent = outputFile.absoluteFile.parentFile
+    if (parent != null && !parent.exists()) parent.mkdirs()
+    // Unique per call, so two publishes of one target never share a file.
+    val tmpFile = File.createTempFile("srt-", ".tmp", parent)
     try {
         tmpFile.writeText(text, StandardCharsets.UTF_8)
         try {

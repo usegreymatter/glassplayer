@@ -681,7 +681,8 @@ internal suspend fun HubViewModel.ensureActiveSrtFile(
     activeMovie: ActiveMovieContext?,
     session: HubPlaybackSession?
 ): File? {
-    val existing = (activePlayerSrtPath ?: session?.subtitleSrtFilePath)
+    if (isPlaybackReplaced(session?.playbackId)) return null
+    val existing = (playerSubtitlePath(session?.playbackId) ?: session?.subtitleSrtFilePath)
         ?.let { File(it) }
         ?.takeIf { it.exists() }
     if (existing != null) return existing
@@ -715,8 +716,9 @@ internal suspend fun HubViewModel.ensureActiveSrtFile(
             preferredLang = preferredLang
         )
     }.getOrNull()
-    return downloaded?.takeIf { it.exists() }?.also { file ->
-        keepPlayerSubtitle(file.absolutePath, session?.playbackId)
+    // Outside the player there is no playback to store it for; a late one for a replaced session is dropped.
+    return downloaded?.takeIf { it.exists() }?.takeIf {
+        session == null || keepPlayerSubtitle(it.absolutePath, session.playbackId)
     }
 }
 
@@ -752,7 +754,7 @@ internal fun HubViewModel.translateSubtitlesForActiveSessionImpl(
         } catch (ce: CancellationException) {
             throw ce
         } catch (e: Exception) {
-            showToast(errorText(e, R.string.home_toast_translate_failed))
+            if (!isPlaybackReplaced(session.playbackId)) showToast(errorText(e, R.string.home_toast_translate_failed))
         } finally {
             _isTranslatingSubtitles.value = false
         }
@@ -762,7 +764,7 @@ internal fun HubViewModel.translateSubtitlesForActiveSessionImpl(
 
 internal fun HubViewModel.findNextSrtCueForActiveSessionImpl(positionSec: Double): Pair<Double, String>? {
     val session = (_currentRoute.value as? HubRoute.Player)?.session
-    val srtFile = (activePlayerSrtPath ?: session?.subtitleSrtFilePath)
+    val srtFile = (playerSubtitlePath(session?.playbackId) ?: session?.subtitleSrtFilePath)
         ?.let { File(it) }
         ?.takeIf { it.exists() }
         ?: return null
@@ -799,7 +801,7 @@ internal suspend fun HubViewModel.autoFetchPreferredSubtitleImpl(
         }.getOrNull()
     }
     if (file != null && file.exists() && file.length() > 0L) {
-        keepPlayerSubtitle(file.absolutePath, session.playbackId)
+        if (!keepPlayerSubtitle(file.absolutePath, session.playbackId)) return null
         FlightRecorder.subtitle("auto_fetch_ok", "lang=$cleanLang bytes=${file.length()} title=${title.take(36)}")
         return file
     }
@@ -889,7 +891,7 @@ fun HubViewModel.searchOnlineSubtitlesForActiveSession(languageOverride: String?
                 )
                 Triple(labelLang, allLangs, found)
             }
-            onlineSubtitleCandidates = candidates
+            if (!keepOnlineSubtitles(session.playbackId, candidates)) return@launch
             _onlineSubtitles.value = candidates.map { c ->
                 OnlineSubtitleOption(
                     id = c.id,
@@ -910,7 +912,7 @@ fun HubViewModel.searchOnlineSubtitlesForActiveSession(languageOverride: String?
         } catch (ce: CancellationException) {
             throw ce
         } catch (e: Exception) {
-            showToast(errorText(e, R.string.home_toast_sub_search_failed))
+            if (!isPlaybackReplaced(session.playbackId)) showToast(errorText(e, R.string.home_toast_sub_search_failed))
         } finally {
             _isSearchingOnlineSubtitles.value = false
         }
@@ -921,12 +923,12 @@ internal fun HubViewModel.downloadOnlineSubtitleImpl(
     option: OnlineSubtitleOption,
     onLoaded: (uri: String, label: String, lang: String?) -> Unit
 ) {
-    val candidate = onlineSubtitleCandidates.firstOrNull { it.id == option.id }
+    val session = (_currentRoute.value as? HubRoute.Player)?.session
+    val candidate = onlineSubtitleCandidates.valueFor(session?.playbackId)?.firstOrNull { it.id == option.id }
     if (candidate == null) {
         showToast(str(R.string.home_toast_sub_expired))
         return
     }
-    val session = (_currentRoute.value as? HubRoute.Player)?.session
     scope.launch {
         showToast(str(R.string.home_toast_sub_downloading, spokenOrCode(option.language)))
         val file = withContext(Dispatchers.IO) {
@@ -1749,7 +1751,7 @@ internal suspend fun HubViewModel.resolveAndLaunch(
     triedPlaceholderSourceIds.add(activeSourceId)
 
     val externalSubs = subFile?.takeIf { it.exists() }?.let { listOf(Uri.fromFile(it).toString()) }.orEmpty()
-    onlineSubtitleCandidates = emptyList()
+    onlineSubtitleCandidates = null
     _onlineSubtitles.value = emptyList()
     _isSearchingOnlineSubtitles.value = false
     aiChaptersJob?.cancel()
@@ -1796,7 +1798,7 @@ internal suspend fun HubViewModel.resolveAndLaunch(
         GPStartup.finish("aborted", "why" to "cancelled")
         return
     }
-    activePlayerSrtPath = subFile?.absolutePath
+    activePlayerSrtPath = null // navigateTo stores this session's own subtitle once it has a playback id
     GPStartup.mark("nav_player", "resumeMs" to resumeMs)
     navigateTo(HubRoute.Player(session))
 

@@ -26,7 +26,12 @@
 - MINOR grid: PageFailureNotice.reset() clears every grid's notice; reset only the key that succeeded.
 - MINOR voice (pre-existing): an explicit person search during playback swallows a network error and reads as "unsupported command" (searchCatalogWithPersonFilmography).
 - MINOR voice (pre-existing): find-similar calls searchMulti without kidsMode, for both the reference and curated titles. Check this against the Kids profile first.
-- MINOR subs (pre-existing): translateSrtFile uses a fixed `<name>.tmp`; two concurrent translations of one file race.
 - NIT voice: run the find-similar reference lookup on Dispatchers.IO like the curated ones (keyStore.getWatchRegion()).
 - NIT subs: moveSrt is only exercised on the host JVM; check on a TV device if subtitles can live on external storage.
 - FLAKY test (not touched by this batch): LanConfigWriteOnlyUrlsTest.staleRelayOverwrite_isRejected failed once with 401 instead of 409, then passed 3 full runs in a row.
+- Kids Mode: the Taste DNA prompt's hiddenTitles is built from unfiltered entries and cached Home rows, so a blocked title can reach it.
+- Trakt: a delayed Watchlist removal can be recorded into a newer sign-in's sync folder.
+- Trakt: a token renewal started by an earlier screen instance can save again after a later instance disconnected.
+- Subs: online subtitle cache file names can collide for ID-less titles that differ only in punctuation (for example A:B and A?B).
+- Player: activePlayerChapters is not tied to a playback, and AI chapter generation is not cancelled on a Player-to-Player handoff (from reading, not tested).
+- Subs: a source switch or reconnect of the same title drops a downloaded or translated subtitle path and falls back to the session's own file.
