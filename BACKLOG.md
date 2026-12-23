@@ -52,3 +52,7 @@
 - LOW Cloud: a cancelled cloud file resolve can clear its successor's spinner.
 - LOW Playback: an old player engine can finish a newer press's startup timing.
 - LOW (suspected) Playback: a late non-cancellation failure can clear the next press's spinner.
+- MEDIUM (base) Cloud: a pending delete confirmation can go to a newly selected provider.
+- MEDIUM (base) Cloud: a Cloud refresh that suspends across a viewer change can publish to the new viewer.
+- MEDIUM (base) Cloud: saving a new debrid key clears no provider cache, so an unforced refresh can briefly show the old list.
+- LOW Cloud: a late delete can hide a row with the same id in the next account's list; delete history grows for the app's lifetime.
