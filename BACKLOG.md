@@ -39,3 +39,10 @@
 - Player: exit position can be about 250 ms stale because the old engine is released before it is captured.
 - Pairing: the QR bitmap is larger than needed.
 - Audit scope: phone/ and shared/ were not covered by the lifecycle, main-thread and memory audit.
+
+## Batch 5D Codex review follow-ups (2026-12-23)
+- HIGH (finding 7) Trakt: Disconnect is not durable if the erase never reaches disk (app/src/main/java/com/glassplayer/tv/hub/data/TraktLogin.kt:202).
+- MEDIUM (finding 10) Subtitles: unmatched cloud episodes lose season/episode and share one subtitle cache identity (HubViewModelSocialAndOps.kt:558-595).
+- MEDIUM (finding 11) Watch Party: a command from a room already left can still pause, seek or navigate (WatchPartyClient.kt:98-158, HubViewModelSocialAndOps.kt:1053-1086).
+- LOW (finding 12) Playback: show-track preference is still read from disk on Main (HubViewModelPlayback.kt:41-47, WatchProgressStore.kt:427-435).
+- LOW AI chapters: chapters still being generated are dropped on a same-title source change (app/src/main/java/com/glassplayer/tv/hub/ui/PlaybackBound.kt:87).
