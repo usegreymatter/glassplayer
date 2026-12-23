@@ -44,7 +44,7 @@ internal suspend fun HubViewModel.syncWatchlist(login: Long): Int? {
     if (count > 0) {
         val updated = withContext(Dispatchers.IO) { watchProgressStore.getWatchlist() }
         withContext(Dispatchers.Main.immediate) {
-            if (profileGeneration.get() != gen) return@withContext
+            if (profileGeneration.get() != gen || traktLogin.generation != login) return@withContext
             _watchlist.value = updated
         }
     }
@@ -155,7 +155,12 @@ internal suspend fun HubViewModel.syncTraktNowImpl() {
         }
         if (profileGeneration.get() != gen) return
         val updatedCw = withContext(Dispatchers.IO) { watchProgressStore.getContinueWatching() }
-        _homeState.update { it.copy(continueWatching = updatedCw) }
+        withContext(Dispatchers.Main.immediate) {
+            // Asked again here: the viewer or the login may have changed during the read.
+            if (profileGeneration.get() != gen || traktLogin.generation != login) return@withContext
+            _homeState.update { it.copy(continueWatching = updatedCw) }
+        }
+        if (profileGeneration.get() != gen) return
         val watchlistCount = syncWatchlist(login) ?: throw java.io.IOException("Watchlist sync failed")
         if (traktLogin.generation != login) return
         showToast(str(R.string.home_trakt_synced, watchlistCount, progressCount))

@@ -764,7 +764,7 @@ class HubViewModel(context: Context) {
     internal fun cancelProfileScopedJobs() {
         homeSelfHeal.reset() // every viewer change passes through here
         homeRefreshJob?.cancel()
-        traktSyncJob?.cancel()
+        traktSyncJob?.cancel(); traktSyncs.cancelChildren() // also Sync now and the after-tap sync
         continueWatchingRefreshJob?.cancel()
         heroLogoJob?.cancel()
         heroFactsJob?.cancel()
