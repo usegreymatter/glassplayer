@@ -401,7 +401,7 @@ class SubtitleCacheTest {
         val dir = folder.newFolder("repeat_prune")
         val oldV2 = File(dir, "old_en_v2.srt").apply { writeText(srtPayload("old-v2")) }
         val unversioned = File(dir, "legacy.srt").apply { writeText(srtPayload("legacy")) }
-        val crashTmp = File(dir, "srt-crash123.tmp").apply { writeText("partial crash bytes") }
+        val crashTmp = File(dir, "srt-crash123.tmp").apply { writeText("partial crash bytes"); setLastModified(0L) }
 
         assertTrue(SubtitleDownloadClient.isVersionedCacheName("movie_v3.srt"))
         assertFalse(SubtitleDownloadClient.isVersionedCacheName("movie_v2.srt"))

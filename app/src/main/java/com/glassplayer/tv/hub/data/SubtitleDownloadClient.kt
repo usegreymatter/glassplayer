@@ -411,14 +411,16 @@ class SubtitleDownloadClient(
     @Volatile
     private var legacyCachePruned = false
 
-    /** Best-effort, once per instance: drops pre-versioning cache files and leftover temp files. */
+    /** Best-effort, once per instance: drops pre-versioning cache files and abandoned temp files. */
     @Synchronized
     private fun pruneLegacyCacheOnce() {
         if (legacyCachePruned) return
         legacyCachePruned = true
         runCatching {
             cacheDir.listFiles()?.forEach { f ->
-                if (f.isFile && !isVersionedCacheName(f.name)) f.delete()
+                // A young temp file may be another client's publish in flight.
+                val inFlight = f.name.endsWith(".tmp") && System.currentTimeMillis() - f.lastModified() < ABANDONED_TEMP_MS
+                if (f.isFile && !inFlight && !isVersionedCacheName(f.name)) f.delete()
             }
         }
     }
@@ -542,6 +544,7 @@ class SubtitleDownloadClient(
         private const val MAX_SUBTITLE_BYTES = 5 * 1024 * 1024 // 5 MiB cap against zip-bombs / huge payloads
         private const val MAX_ZIP_ENTRIES = 64
         private const val MAX_REDIRECTS = 3
+        private const val ABANDONED_TEMP_MS = 60 * 60 * 1000L
         private val REDIRECT_CODES = setOf(301, 302, 303, 307, 308)
 
         private fun isHtmlResponse(contentType: String?, bytes: ByteArray): Boolean {
