@@ -1,12 +1,10 @@
 package com.glassplayer.tv.hub.ui
 
 import android.app.Application
-import android.net.Uri
 import android.os.Looper
 import com.glassplayer.tv.MediaRequest
 import com.glassplayer.tv.hub.data.LanConfigServer
 import com.glassplayer.tv.hub.data.MediaItemMeta
-import java.io.File
 import java.time.Duration
 import kotlin.coroutines.CoroutineContext
 import kotlinx.coroutines.CoroutineDispatcher
@@ -21,7 +19,7 @@ import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 
-/** A handoff keeps the viewer's subtitle, and late work only acts while it still owns the screen. */
+/** Late work only acts while it still owns the screen. */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34], application = Application::class)
 class HandoffAndLateResultTest {
@@ -46,26 +44,6 @@ class HandoffAndLateResultTest {
     }
 
     private fun onScreen() = (vm.currentRoute.value as HubRoute.Player).session
-
-    @Test
-    fun aSourceSwitchKeepsTheDownloadedSubtitleOverTheInheritedOne() {
-        val english = File.createTempFile("english", ".srt")
-        val arabic = File.createTempFile("arabic", ".srt")
-        val request = MediaRequest(
-            url = "https://cdn.example/a.mkv",
-            title = "Film",
-            externalSubtitles = listOf(Uri.fromFile(english).toString())
-        )
-        vm.navigateTo(HubRoute.Player(HubPlaybackSession(request, meta = movie, subtitleSrtFilePath = english.absolutePath)))
-        val first = onScreen()
-        vm.activePlayerSrtPath = ForPlayback(first.playbackId, PlayerSrt(arabic.absolutePath, first.titleIdentity()))
-
-        val switched = first.copy(request = first.request.copy(url = "https://cdn.example/b.mkv"), inheritsSubtitle = true)
-        vm.navigateTo(HubRoute.Player(switched))
-
-        assertEquals(arabic.absolutePath, onScreen().subtitleSrtFilePath)
-        assertEquals(listOf(Uri.fromFile(arabic).toString()), onScreen().request.externalSubtitles)
-    }
 
     @Test
     fun aReadSurvivesDataFillingInOnTheSameScreen() {

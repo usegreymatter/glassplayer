@@ -1,12 +1,9 @@
 package com.glassplayer.tv.hub.ui
 
-import android.net.Uri
 import com.glassplayer.tv.MediaChapter
 import com.glassplayer.tv.hub.data.OnlineSubtitleCandidate
 import com.glassplayer.tv.hub.voice.ActiveMovieContext
-import java.io.File
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.launch
 
 /** A player value and the playback it was produced for. Null id: made outside the player. */
 internal data class ForPlayback<T>(val playbackId: Long?, val value: T)
@@ -26,12 +23,6 @@ internal data class SubtitleTitle(
     val season: Int?,
     val episode: Int?
 )
-
-/**
- * A subtitle file on the player. [fetchedFor] is set only when the viewer downloaded or translated the
- * file, and names the title it was produced for. A file from the source (embedded or extracted) never has it.
- */
-internal data class PlayerSrt(val path: String, val fetchedFor: SubtitleTitle? = null)
 
 internal fun HubPlaybackSession.titleIdentity(): SubtitleTitle = SubtitleTitle(
     mediaType = meta?.mediaType ?: if (season != null) "tv" else "movie",
@@ -53,51 +44,13 @@ internal fun SubtitleTitle.isSameTitleAs(other: SubtitleTitle): Boolean {
         season == other.season && episode == other.episode && episodeKnown
 }
 
-/**
- * True when this session asks for a subtitle of its own. A source switch or reconnect marks its copy with
- * [HubPlaybackSession.inheritsSubtitle]; what that copy holds is not a new choice.
- */
-internal fun HubPlaybackSession.choosesOwnSubtitle(): Boolean =
-    !inheritsSubtitle && (subtitleSrtFilePath != null || request.externalSubtitles.isNotEmpty())
-
-/**
- * The file from [previous] that the next session keeps, or null. Only a viewer-fetched file of the same
- * title is kept, the file must still exist, and an explicit choice in the next session wins.
- */
-internal fun carryOverSubtitle(
-    previous: PlayerSrt?,
-    next: SubtitleTitle,
-    nextHasOwnSubtitle: Boolean,
-    fileExists: (String) -> Boolean = { File(it).exists() }
-): PlayerSrt? {
-    val file = previous ?: return null
-    val fetchedFor = file.fetchedFor ?: return null
-    if (nextHasOwnSubtitle || !fetchedFor.isSameTitleAs(next) || !fileExists(file.path)) return null
-    return file
-}
-
 /** Only the job that holds a spinner may clear it; a cancelled or superseded job must leave it alone. */
 internal fun ownsSpinner(current: Job?, finishing: Job?): Boolean = finishing != null && current === finishing
 
-internal fun HubViewModel.playerSubtitle(playbackId: Long?): PlayerSrt? = activePlayerSrtPath.valueFor(playbackId)
-
-internal fun HubViewModel.playerSubtitlePath(playbackId: Long?): String? = playerSubtitle(playbackId)?.path
+internal fun HubViewModel.playerSubtitlePath(playbackId: Long?): String? = activePlayerSrtPath.valueFor(playbackId)
 
 internal fun HubViewModel.isPlaybackReplaced(playbackId: Long?): Boolean =
     playbackReplaced(playbackId, (_currentRoute.value as? HubRoute.Player)?.session)
-
-/**
- * Keeps a subtitle a resolver just produced, for the playback on screen now. Null: nothing to keep.
- * The playback is captured here, before the launch, so a handoff in between makes the keep a no-op.
- * A playback that already tracks its subtitle keeps it: what voice captured from that same playback
- * and hands back is not a new choice.
- */
-internal fun HubViewModel.keepResolvedSubtitle(path: String?) {
-    if (path == null) return
-    val boundTo = (_currentRoute.value as? HubRoute.Player)?.session?.playbackId
-    if (playerSubtitle(boundTo) != null) return
-    scope.launch { keepPlayerSubtitle(path, boundTo) }
-}
 
 /** Stores search results only while the searched playback is still on screen. */
 internal fun HubViewModel.keepOnlineSubtitles(playbackId: Long, found: List<OnlineSubtitleCandidate>): Boolean {
@@ -106,33 +59,16 @@ internal fun HubViewModel.keepOnlineSubtitles(playbackId: Long, found: List<Onli
     return true
 }
 
-/** The subtitle of the playback on screen, which is the one a handoff leaves. */
-internal fun HubViewModel.playerSubtitleOnScreen(): PlayerSrt? =
-    playerSubtitle((_currentRoute.value as? HubRoute.Player)?.session?.playbackId)
-
 /**
- * Hands the player's subtitle state to the newly bound [session] and returns the session to play.
- * A Player-to-Player handoff skips the exit cleanup, so nothing of the replaced playback may be left
- * here. A viewer-fetched subtitle of the same title is carried over into the session's own subtitle and
- * external subtitle request, which is what the engine loads.
+ * Hands the player's subtitle state to the newly bound [session]. A Player-to-Player handoff skips
+ * the exit cleanup, so nothing of the replaced playback may be left here.
  */
-internal fun HubViewModel.bindPlayerState(session: HubPlaybackSession): HubPlaybackSession {
-    val carried = carryOverSubtitle(
-        previous = playerSubtitleOnScreen(),
-        next = session.titleIdentity(),
-        nextHasOwnSubtitle = session.choosesOwnSubtitle()
-    )
-    val consumed = session.copy(inheritsSubtitle = false) // the mark is for this handoff only
-    val bound = if (carried == null) consumed else consumed.copy(
-        subtitleSrtFilePath = carried.path,
-        request = session.request.copy(externalSubtitles = listOf(Uri.fromFile(File(carried.path)).toString()))
-    )
-    activePlayerSrtPath = (carried ?: bound.subtitleSrtFilePath?.let { PlayerSrt(it) })?.let { ForPlayback(session.playbackId, it) }
+internal fun HubViewModel.bindPlayerState(session: HubPlaybackSession) {
+    activePlayerSrtPath = session.subtitleSrtFilePath?.let { ForPlayback(session.playbackId, it) }
     val previous = (_currentRoute.value as? HubRoute.Player)?.session
     if (previous != null) {
         dropPlaybackState(keepTitleData = previous.titleIdentity().isSameTitleAs(session.titleIdentity()))
     }
-    return bound
 }
 
 /**

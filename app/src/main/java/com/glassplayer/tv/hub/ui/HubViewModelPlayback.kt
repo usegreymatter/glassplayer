@@ -1042,8 +1042,7 @@ fun HubViewModel.switchPlaybackSource(
                 resolvedProvider = resolved.providerName,
                 initialPlaybackSpeed = liveHandoff?.playbackSpeed ?: currentSession.initialPlaybackSpeed,
                 initialSubDelaySec = liveHandoff?.subDelaySec ?: currentSession.initialSubDelaySec,
-                initialFrameRateOverride = liveHandoff?.frameRateOverride ?: currentSession.initialFrameRateOverride,
-                inheritsSubtitle = true
+                initialFrameRateOverride = liveHandoff?.frameRateOverride ?: currentSession.initialFrameRateOverride
             )
             navigateTo(HubRoute.Player(updatedSession))
             showToast(str(R.string.home_toast_switched_source, source.qualityBadge))
@@ -1155,8 +1154,7 @@ internal fun HubViewModel.onSuspectedPlaceholderClipImpl(streamUrl: String, dura
                     resolvedProvider = resolved.providerName,
                     initialPlaybackSpeed = liveHandoff?.playbackSpeed ?: currentSession.initialPlaybackSpeed,
                     initialSubDelaySec = liveHandoff?.subDelaySec ?: currentSession.initialSubDelaySec,
-                    initialFrameRateOverride = liveHandoff?.frameRateOverride ?: currentSession.initialFrameRateOverride,
-                    inheritsSubtitle = true
+                    initialFrameRateOverride = liveHandoff?.frameRateOverride ?: currentSession.initialFrameRateOverride
                 )
                 navigateTo(HubRoute.Player(updatedSession))
                 showToast(str(R.string.home_toast_switched_source, candidateSwitchable.qualityBadge))
@@ -1226,8 +1224,7 @@ internal fun HubViewModel.onPlaybackNetworkErrorImpl(
                     request = live.request.copy(retryAttempt = live.request.retryAttempt + 1),
                     startPosMs = retryStartMs,
                     resumeFraction = com.glassplayer.tv.resumeFractionForReplacement(live.resumeFraction, retryStartMs),
-                    initialFrameRateOverride = engineHandoffProvider?.invoke()?.frameRateOverride ?: live.initialFrameRateOverride,
-                    inheritsSubtitle = true
+                    initialFrameRateOverride = engineHandoffProvider?.invoke()?.frameRateOverride ?: live.initialFrameRateOverride
                 )
                 val next = if (resolved == null) {
                     retried
@@ -1795,7 +1792,7 @@ internal suspend fun HubViewModel.resolveAndLaunch(
         GPStartup.finish("aborted", "why" to "cancelled")
         return
     }
-    if (activePlayerSrtPath?.value?.fetchedFor == null) activePlayerSrtPath = null // a viewer fetch may carry over; bindPlayerState decides
+    activePlayerSrtPath = null // navigateTo stores this session's own subtitle once it has a playback id
     GPStartup.mark("nav_player", "resumeMs" to resumeMs)
     navigateTo(HubRoute.Player(session))
     // After navigateTo: the handoff drops the replaced playback's fetch, never this one

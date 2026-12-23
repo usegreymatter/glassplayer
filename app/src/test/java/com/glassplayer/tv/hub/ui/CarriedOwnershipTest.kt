@@ -9,7 +9,6 @@ import com.glassplayer.tv.hub.data.RankedStream
 import com.glassplayer.tv.hub.data.ScraperStream
 import com.glassplayer.tv.hub.data.TraktDeviceCode
 import java.io.File
-import java.time.Duration
 import kotlin.coroutines.CoroutineContext
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.launch
@@ -27,7 +26,7 @@ import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 
-/** A subtitle choice and a late read belong to where the work began, not to a value that can repeat. */
+/** A fresh launch and a late read belong to where the work began, not to a value that can repeat. */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34], application = Application::class)
 class CarriedOwnershipTest {
@@ -99,31 +98,6 @@ class CarriedOwnershipTest {
     }
 
     @Test
-    fun aFreshLaunchWithIdenticalFieldsIsStillProcessed() {
-        val english = file("english.srt")
-        playEnglishThenDownloadArabic(english)
-        val before = onScreen()
-
-        vm.navigateTo(HubRoute.Player(launched("https://cdn.example/a.mkv", english)))
-
-        assertTrue("the launch was bound", onScreen().playbackId != before.playbackId)
-        assertPlays(english)
-    }
-
-    @Test
-    fun voiceHandingBackTheLaunchSubtitleLeavesTheDownloadedOne() {
-        val arabic = playEnglishThenDownloadArabic(file("english.srt"))
-
-        vm.startVoiceCapture(srtPath = onScreen().subtitleSrtFilePath) // what the nav host passes
-        idle()
-
-        assertEquals(arabic.absolutePath, vm.playerSubtitlePath(onScreen().playbackId))
-        vm.switchPlaybackSource(copy.toSwitchableSource(false), 5_000L)
-        idle()
-        assertPlays(arabic)
-    }
-
-    @Test
     fun leavingAfterPressingWaitingAgainDoesNotStrandTheOldTraktCode() {
         vm.navigateTo(HubRoute.Settings)
         vm._settingsState.value = vm._settingsState.value.copy(
@@ -138,33 +112,6 @@ class CarriedOwnershipTest {
 
         assertEquals(false, vm.settingsState.value.isPollingTrakt)
         assertNull(vm.settingsState.value.traktDeviceCode)
-    }
-
-    @Test
-    fun aReconnectKeepsTheDownloadedSubtitle() {
-        // No other candidate to resolve, so the reconnect replays the same URL without leaving Main.
-        val english = file("english.srt")
-        vm.navigateTo(HubRoute.Player(launched("https://cdn.example/a.mkv", english).copy(rankedCandidates = emptyList())))
-        val arabic = file("arabic.srt")
-        assertTrue(runBlocking { vm.keepPlayerSubtitle(arabic.absolutePath, onScreen().playbackId) })
-        val before = onScreen()
-
-        vm.onPlaybackNetworkErrorImpl(before.playbackId, before.request.url, 2001, 5_000L)
-        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(3))
-
-        assertTrue("the reconnect replayed", onScreen().playbackId != before.playbackId)
-        assertPlays(arabic)
-    }
-
-    @Test
-    fun aSourceSwitchKeepsTheDownloadedSubtitle() {
-        val arabic = playEnglishThenDownloadArabic(file("english.srt"))
-
-        vm.switchPlaybackSource(copy.toSwitchableSource(false), 5_000L)
-        idle()
-
-        assertEquals("http://lan/film.mkv", onScreen().request.url)
-        assertPlays(arabic)
     }
 
     private fun grid(item: String) = HubRoute.PosterGrid(

@@ -1,7 +1,6 @@
 package com.glassplayer.tv.hub.ui
 
 import android.app.Application
-import android.net.Uri
 import android.os.Looper
 import com.glassplayer.tv.MediaRequest
 import com.glassplayer.tv.hub.data.MediaItemMeta
@@ -83,7 +82,7 @@ class SubtitleSessionRaceTest {
         }.start()
         // The store is queued for Main, so the worker cannot finish until Main runs and nothing is stored yet.
         assertFalse("the store must not run on the caller's thread", finished.await(2, TimeUnit.SECONDS))
-        assertNull(vm.playerSubtitle(playbackId))
+        assertNull(vm.playerSubtitlePath(playbackId))
         shadowOf(Looper.getMainLooper()).idle()
         assertTrue(finished.await(2, TimeUnit.SECONDS))
         assertEquals(fetched.absolutePath, vm.playerSubtitlePath(playbackId))
@@ -109,21 +108,7 @@ class SubtitleSessionRaceTest {
         assertNull(vm.playerSubtitlePath(onScreen().playbackId))
     }
 
-    // ---- E3: a fetched subtitle of the same title is carried into the new session -----------------
-
-    @Test
-    fun aFetchedSubtitleOfTheSameTitleReachesTheNewSessionsPlayerRequest() {
-        vm.navigateTo(HubRoute.Player(session("https://example.test/a.mkv")))
-        val fetched = file("a.ar.srt")
-        assertTrue(keepOnMain(fetched.absolutePath, onScreen().playbackId))
-
-        vm.navigateTo(HubRoute.Player(session("https://example.test/a-reconnect.mkv")))
-
-        val next = onScreen()
-        assertEquals(fetched.absolutePath, next.subtitleSrtFilePath)
-        assertEquals(listOf(Uri.fromFile(fetched).toString()), next.request.externalSubtitles)
-        assertEquals(fetched.absolutePath, vm.playerSubtitlePath(next.playbackId))
-    }
+    // ---- E3: the new session gets its own subtitle, not the replaced one's ------------------------
 
     @Test
     fun aSubtitleFromTheOldSourceIsNeverCarriedIntoTheNewSession() {
@@ -197,30 +182,5 @@ class SubtitleSessionRaceTest {
 
         assertTrue("the older search has finished", older.isCompleted)
         assertTrue(vm.isSearchingOnlineSubtitles.value)
-    }
-
-    // ---- Pure decisions the production path calls -------------------------------------------------
-
-    private val tvEpisode = SubtitleTitle(mediaType = "tv", tmdbId = 200, imdbId = "tt0200", season = 1, episode = 1)
-    private val storedEpisodeFetch = PlayerSrt("/cache/s1e1.ar.srt", fetchedFor = tvEpisode)
-
-    @Test
-    fun everyTitleFieldMustMatchToCarryOver() {
-        val keep = { next: SubtitleTitle -> carryOverSubtitle(storedEpisodeFetch, next, nextHasOwnSubtitle = false) { true } }
-        assertEquals(storedEpisodeFetch, keep(tvEpisode))
-        assertNull(keep(tvEpisode.copy(episode = 2)))
-        assertNull(keep(tvEpisode.copy(season = 2)))
-        assertNull(keep(tvEpisode.copy(mediaType = "movie", season = null, episode = null)))
-    }
-
-    @Test
-    fun aTitleWithoutAnIdIsNeverCarried() {
-        val anonymous = SubtitleTitle(mediaType = "tv", tmdbId = null, imdbId = null, season = 1, episode = 1)
-        assertNull(carryOverSubtitle(PlayerSrt("/cache/x.srt", anonymous), anonymous, false) { true })
-    }
-
-    @Test
-    fun aMissingFileIsNotCarried() {
-        assertNull(carryOverSubtitle(storedEpisodeFetch, tvEpisode, nextHasOwnSubtitle = false) { false })
     }
 }

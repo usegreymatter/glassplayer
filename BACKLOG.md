@@ -30,6 +30,7 @@
 - Subs: a comma list of languages is cached under the first one, so an English fallback can be served as Arabic later (current callers pass one code).
 - Subs: voice capture is handed the session's subtitle file directly, outside the playback binding (not tested).
 - Tests: the subtitle binding tests check source text, not runtime interleavings.
+- Fetched subtitle is not kept across a source switch or relaunch (removed in Batch 5C: the carry-over could leave the old player engine running; redo with engine identity keyed on the playback).
 
 ## Lifecycle, main-thread and memory audit follow-ups (2026-12-23)
 - Kids Mode (held): viewer content can survive a Kids toggle; Movie Night generation is captured too late; phone magnet orders show unrated titles to a Kids viewer; a deferred deep link survives a profile switch.

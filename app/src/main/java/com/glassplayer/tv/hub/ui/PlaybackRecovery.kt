@@ -54,8 +54,7 @@ internal class PlaybackGeneration {
 
     /** True when [next] is what [previous] already plays, whatever id it was built with. */
     fun isAlreadyBound(previous: HubPlaybackSession?, next: HubPlaybackSession): Boolean =
-        previous != null &&
-            next.copy(playbackId = previous.playbackId, inheritsSubtitle = previous.inheritsSubtitle) == previous
+        previous != null && next.copy(playbackId = previous.playbackId) == previous
 
     /**
      * [next] as a new playback with a fresh reconnect. An unchanged request is re-keyed, because the

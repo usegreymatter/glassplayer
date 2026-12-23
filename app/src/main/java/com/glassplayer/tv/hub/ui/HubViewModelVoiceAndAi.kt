@@ -562,7 +562,10 @@ fun HubViewModel.startVoiceCapture(
     } else if (resolvedChapters.isNotEmpty()) {
         activePlayerChapters = resolvedChapters
     }
-    keepResolvedSubtitle(resolvedSrt)
+    if (resolvedSrt != null) {
+        val boundTo = onScreenSession()?.playbackId
+        scope.launch { keepPlayerSubtitle(resolvedSrt, boundTo) }
+    }
 
     supersedeSearchRequest()
     voiceTranscriptJob?.cancel()
@@ -692,7 +695,10 @@ fun HubViewModel.handleFallbackSpeechTranscript(
         null
     )
     if (resolvedChapters.isNotEmpty()) activePlayerChapters = resolvedChapters
-    keepResolvedSubtitle(resolvedSrt)
+    if (resolvedSrt != null) {
+        val boundTo = onScreenSession()?.playbackId
+        scope.launch { keepPlayerSubtitle(resolvedSrt, boundTo) }
+    }
     // The recognizer may be standing in for a failing OpenAI: don't send the command back there.
     val openAiUsable = openAiUsable() && !openAiSttFailed
     openAiSttFailed = false
@@ -862,15 +868,12 @@ private fun HubViewModel.onScreenSession(): HubPlaybackSession? =
  * Stores a fetched subtitle path only while the playback it was fetched for is still on screen.
  * Returns `true` when the path was stored, `false` when the playback was replaced and the
  * subtitle arrived too late to keep. The check and the store run in one step on Main, so a handoff
- * cannot land between them, whichever thread calls. A file other than the session's own subtitle is a
- * viewer fetch, and it records the title it was fetched for.
+ * cannot land between them, whichever thread calls.
  */
 internal suspend fun HubViewModel.keepPlayerSubtitle(path: String, playbackId: Long?): Boolean =
     withContext(Dispatchers.Main.immediate) {
-        val onScreen = onScreenSession()
         if (playbackId == null || playbackReplaced(playbackId, onScreenSession())) return@withContext false
-        val fetchedFor = onScreenSession()?.takeIf { path != it.subtitleSrtFilePath }?.titleIdentity()
-        activePlayerSrtPath = ForPlayback(playbackId, PlayerSrt(path, fetchedFor))
+        activePlayerSrtPath = ForPlayback(playbackId, path)
         true
     }
 
@@ -1024,7 +1027,7 @@ internal fun HubViewModel.triggerPendingSceneJumpIfNeededImpl(
     val meta = session.meta ?: return
     activePlayerChapters = chapters
     // Main-only and synchronous (composition calls it), so the check and the store cannot be split.
-    val ownSrt = playerSubtitle(session.playbackId) ?: session.subtitleSrtFilePath?.let { PlayerSrt(it) }
+    val ownSrt = playerSubtitlePath(session.playbackId) ?: session.subtitleSrtFilePath
     if (!isPlaybackReplaced(session.playbackId)) activePlayerSrtPath = ownSrt?.let { ForPlayback(session.playbackId, it) }
     sceneJumpJob?.cancel()
     sceneJumpJob = scope.launch {

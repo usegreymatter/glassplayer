@@ -53,9 +53,7 @@ data class HubPlaybackSession(
     val preferredShowSubLang: String? = null,
     val preferredShowSubsOff: Boolean = false,
     val resolvedProvider: String? = null,
-    val playbackId: Long = 0L, val launch: Any = Any(), // id: stamped by navigateTo; launch: new per launch, kept by copies
-    /** Set where a reconnect or source switch copies the replaced session; its subtitle is then not a new choice. */
-    val inheritsSubtitle: Boolean = false
+    val playbackId: Long = 0L // stamped by navigateTo
 )
 
 sealed interface HubRoute {
@@ -347,7 +345,7 @@ class HubViewModel(context: Context) {
     private val shownSurpriseIds = LinkedHashSet<Int>()
     internal val providerPicksCache = lruMap<String, List<MediaItemMeta>>(24)
     internal var activePlayerChapters: List<MediaChapter> = emptyList()
-    internal var activePlayerSrtPath: ForPlayback<PlayerSrt>? = null
+    internal var activePlayerSrtPath: ForPlayback<String>? = null
     internal var lastVoiceRetry: ForPlayback<VoiceRetry>? = null
     internal val trackedOrderingIds = LinkedHashSet<String>()
     internal var placeholderAutoSkipCount: Int = 0
@@ -629,7 +627,7 @@ class HubViewModel(context: Context) {
             if (playbackGeneration.isAlreadyBound(previous, target.session)) return
             if (previous != null) cancelPendingVoiceLookups() // asked over the playback being replaced
             commitStagedNextProgress(previous, target.session)
-            HubRoute.Player(playbackGeneration.bind(previous, target.session).let { bindPlayerState(it) })
+            HubRoute.Player(playbackGeneration.bind(previous, target.session).also { bindPlayerState(it) })
         } else {
             target
         }
