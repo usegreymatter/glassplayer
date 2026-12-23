@@ -2,6 +2,7 @@ package com.glassplayer.tv.hub.ui
 
 import com.glassplayer.tv.R
 import com.glassplayer.tv.hub.data.DebridException
+import com.glassplayer.tv.hub.data.isFailedTorrentStatus
 import kotlinx.coroutines.CancellationException
 
 /**
@@ -26,8 +27,8 @@ internal suspend fun HubViewModel.lookUpUnlistedOrders(ids: List<String>) {
         if (appInBackground) return
         if (id !in trackedOrderingIds || id in deletedCloudIds.subList(mark, deletedCloudIds.size)) continue
 
-        // An answer naming another torrent says nothing about this one
-        val details = result.getOrNull()?.takeIf { it.id.isBlank() || it.id == id }
+        // An answer naming another torrent, or with no status, says nothing about this one
+        val details = result.getOrNull()?.takeIf { (it.id.isBlank() || it.id == id) && it.status.isNotBlank() }
         when {
             details != null -> {
                 cloudLookupFailures.remove(id)
@@ -37,8 +38,8 @@ internal suspend fun HubViewModel.lookUpUnlistedOrders(ids: List<String>) {
                         val name = details.filename.takeIf { it.isNotBlank() } ?: str(R.string.home_your_torrent)
                         showToast(str(R.string.home_toast_ready_to_play, name), 5_500L)
                     }
-                    "error", "dead", "virus" -> trackedOrderingIds.remove(id)
                 }
+                if (isFailedTorrentStatus(details.status)) trackedOrderingIds.remove(id)
             }
             error is DebridException && error.httpCode == 404 -> trackedOrderingIds.remove(id)
             else -> {

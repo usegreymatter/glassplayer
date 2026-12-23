@@ -506,7 +506,7 @@ internal fun HubViewModel.startCloudPollingIfNeeded() {
             // Clean up IDs that errored out; one missing from this page is asked for by itself
             trackedOrderingIds.removeAll { id ->
                 val t = list.firstOrNull { it.id == id }
-                id in asked && t != null && (t.status.equals("error", true) || t.status.equals("dead", true) || t.status.equals("virus", true))
+                id in asked && t != null && com.glassplayer.tv.hub.data.isFailedTorrentStatus(t.status)
             }
             val listed = list.mapTo(HashSet()) { it.id }
             cloudLookupFailures.keys.removeAll { it in listed || it !in trackedOrderingIds }

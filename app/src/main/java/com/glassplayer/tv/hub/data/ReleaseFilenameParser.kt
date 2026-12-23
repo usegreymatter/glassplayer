@@ -267,6 +267,9 @@ private val NON_ALNUM_REGEX = Regex("""[^a-z0-9\s]""")
 private val LEADING_ARTICLE_REGEX = Regex("""^(the|a|an)\s+""")
 private val FAILED_TORRENT_STATUSES = setOf("error", "dead", "virus", "magnet_error")
 
+/** The one answer to "has this cloud order failed for good?". */
+internal fun isFailedTorrentStatus(status: String): Boolean = status.lowercase(Locale.US) in FAILED_TORRENT_STATUSES
+
 /**
  * Normalizes a movie/show title for resilient matching against Real-Debrid torrent filenames.
  */
