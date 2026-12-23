@@ -381,24 +381,23 @@ class HubE2eIntegrationTest {
     @Test
     fun lanConfigServerFallsBackToNextPortWhenOccupied() {
         // Find a pair of adjacent free ports (p, p + 1) so the test is deterministic
+        val loopback = java.net.InetAddress.getLoopbackAddress()
         var blocker: ServerSocket? = null
         var occupiedPort = -1
         for (attempt in 0 until 20) {
-            val s1 = ServerSocket(0)
+            val s1 = ServerSocket(0, 50, loopback)
             val candidate = s1.localPort
-            val probeNext = runCatching { ServerSocket(candidate + 1).use { true } }.getOrDefault(false)
+            val probeNext = runCatching { ServerSocket(candidate + 1, 50, loopback).use { true } }.getOrDefault(false)
             if (probeNext) {
                 blocker = s1
                 occupiedPort = candidate
                 break
-            } else {
-                s1.close()
-            }
+            } else s1.close()
         }
         assertTrue("Expected to find adjacent free ports", blocker != null && occupiedPort > 0)
 
         val store = InMemoryCredentialStore()
-        val server = LanConfigServer(bindAddress = java.net.InetAddress.getLoopbackAddress(),requireSessionToken = false, keyStore = store, port = occupiedPort)
+        val server = LanConfigServer(bindAddress = loopback, requireSessionToken = false, keyStore = store, port = occupiedPort)
         try {
             val startedUrl = server.start()
             val expectedPort = occupiedPort + 1

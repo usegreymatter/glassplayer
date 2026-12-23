@@ -388,9 +388,10 @@ class LanConfigWriteOnlyUrlsTest {
         val s = server(store, skip = { skip })
         try {
             s.start()
+            val freshPage = get(s, "/more") // must be fetched before the save bumps the revision
             val (saveCode, saveBody) = post(s, listForm(store, 0, 1, 2, 3))
             assertEquals(200, saveCode)
-            val pages = listOf(get(s, "/more"), saveBody)
+            val pages = listOf(freshPage, saveBody)
             for (page in pages) {
                 for (leak in listOf(
                     "path@one", "path@two", "TOKEN123", "manifest.json", "SECRETHOOK987", "HOOKSIG", "HOMETOKEN",
