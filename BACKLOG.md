@@ -35,3 +35,8 @@
 - Subs: online subtitle cache file names can collide for ID-less titles that differ only in punctuation (for example A:B and A?B).
 - Player: activePlayerChapters is not tied to a playback, and AI chapter generation is not cancelled on a Player-to-Player handoff (from reading, not tested).
 - Subs: a source switch or reconnect of the same title drops a downloaded or translated subtitle path and falls back to the session's own file.
+- Subs: a source switch or reconnect does not cancel an in-flight translation, and a late finish can clear a newer search or translate spinner or show a stale failure toast.
+- Subs: a comma list of languages is cached under the first one, so an English fallback can be served as Arabic later (current callers pass one code).
+- TMDB: the lazy similar fallback is skipped if a response has no recommendations object.
+- Tests: the subtitle binding tests check source text, not runtime interleavings.
+- Subs: voice capture is handed the session's subtitle file directly, outside the playback binding (not tested).
