@@ -850,8 +850,8 @@ private fun HubViewModel.fetchExternalSkipSegmentsAsync(imdbId: String?, season:
     introDbJob?.cancel()
     _externalSkipSegments.value = emptyList()
     if (imdbId.isNullOrBlank() || season == null || episode == null) return
-    introDbJob = scope.launch(Dispatchers.IO) {
-        val intro = runCatching { introDbClient.getIntroSegment(imdbId, season, episode) }.getOrNull()
+    introDbJob = scope.launch { // stores on Main, so a cancelled fetch cannot write after the handoff
+        val intro = withContext(Dispatchers.IO) { runCatching { introDbClient.getIntroSegment(imdbId, season, episode) }.getOrNull() }
         if (intro != null && isActive) {
             _externalSkipSegments.value = listOf(
                 SkippableSegment(
@@ -1794,9 +1794,6 @@ internal suspend fun HubViewModel.resolveAndLaunch(
         resolvedProvider = resolved.providerName
     )
 
-    // Non-blocking IntroDB fetch in background (0ms startup delay)
-    fetchExternalSkipSegmentsAsync(meta.imdbId, season, episode)
-
     _detailState.update { it.copy(isResolvingStream = false, resolvingStatus = null) }
     if (!startSession.isLive(startToken)) { // the viewer backed out while this was resolving
         GPStartup.finish("aborted", "why" to "cancelled")
@@ -1805,6 +1802,8 @@ internal suspend fun HubViewModel.resolveAndLaunch(
     if (activePlayerSrtPath?.value?.fetchedFor == null) activePlayerSrtPath = null // a viewer fetch may carry over; bindPlayerState decides
     GPStartup.mark("nav_player", "resumeMs" to resumeMs)
     navigateTo(HubRoute.Player(session))
+    // After navigateTo: the handoff drops the replaced playback's fetch, never this one
+    fetchExternalSkipSegmentsAsync(meta.imdbId, season, episode)
 
     // Non-blocking next-episode & X-Ray cast enrichment after launch (0ms startup delay)
     fetchPlayerMetadataAsync(

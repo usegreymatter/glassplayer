@@ -422,7 +422,7 @@ internal fun HubViewModel.generateAiChaptersForActiveSessionImpl() {
         } catch (e: Exception) {
             if (!isPlaybackReplaced(session.playbackId)) showToast(errorText(e, R.string.home_toast_chapters_failed))
         } finally {
-            _isGeneratingAiChapters.value = false
+            if (ownsSpinner(aiChaptersJob, coroutineContext[Job])) _isGeneratingAiChapters.value = false
         }
     }
 }

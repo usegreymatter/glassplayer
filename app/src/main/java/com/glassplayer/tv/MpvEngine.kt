@@ -516,7 +516,7 @@ class MpvEngine(
                 }
             }
             MPVLib.setPropertyInt("aid", trackId)
-            refreshTracksAndMetadata()
+            refreshCoalesced.request()
         }
     }
 
@@ -577,7 +577,7 @@ class MpvEngine(
                 for (extId in externalIds) {
                     runCatching { MPVLib.command(arrayOf("audio-remove", extId.toString())) }
                 }
-                refreshTracksAndMetadata()
+                refreshCoalesced.request()
             } catch (e: Exception) {
                 Log.w(TAG, "clearExternalAudio failed", e)
             }
@@ -591,7 +591,7 @@ class MpvEngine(
             if (released || !isInitialized) return
             trackChoiceEpoch.incrementAndGet()
             if (trackId == null) MPVLib.setPropertyString("sid", "no") else MPVLib.setPropertyInt("sid", trackId)
-            refreshTracksAndMetadata()
+            refreshCoalesced.request()
         }
     }
 
@@ -617,7 +617,7 @@ class MpvEngine(
                 }
                 addedSubtitles.removeAll { it.uri == uri }
                 addedSubtitles.add(spec)
-                refreshTracksAndMetadata()
+                refreshCoalesced.request()
             } catch (e: Exception) {
                 Log.w(TAG, "addAndSelectExternalSubtitle failed for ${redactedUrlHost(uri)}", e)
             }

@@ -108,12 +108,14 @@ object FlightRecorder {
         file: File,
         appVersion: String = "",
         deviceSummary: String = "",
-        installCrashHandler: Boolean = true
+        installCrashHandler: Boolean = true,
+        loadInBackground: Boolean = false
     ) {
+        synchronized(loadLock) { pendingLoad = file }
         storageFile = file
         if (appVersion.isNotBlank()) appVersionLabel = appVersion.trim()
         if (deviceSummary.isNotBlank()) deviceSummaryLabel = deviceSummary.trim()
-        loadFromDisk(file)
+        if (loadInBackground) diskWriter.execute { loadPending() } else loadPending()
         if (installCrashHandler && !crashHandlerInstalled) {
             installUncaughtCrashBreadcrumbHandler()
         }
@@ -287,6 +289,7 @@ object FlightRecorder {
     }
 
     fun clear() {
+        synchronized(loadLock) { pendingLoad = null } // a late load must not bring cleared lines back
         synchronized(lock) {
             ring.clear()
         }
@@ -335,6 +338,7 @@ object FlightRecorder {
      */
     fun flushBlocking() {
         val target = storageFile ?: return
+        loadPending() // never overwrite the old log before it has been read
         val entries = snapshot()
         runCatching {
             target.parentFile?.mkdirs()
@@ -384,12 +388,18 @@ object FlightRecorder {
         }.getOrDefault(emptyList())
         if (loaded.isEmpty()) return
         synchronized(lock) {
+            val live = ring.toList() // lines recorded while loading stay, after the older ones
             ring.clear()
-            for (e in loaded) {
-                if (ring.size >= MAX_ENTRIES) ring.removeFirst()
-                ring.addLast(e)
-            }
+            for (e in (loaded + live).takeLast(MAX_ENTRIES)) ring.addLast(e)
         }
+    }
+
+    private val loadLock = Any()
+    private var pendingLoad: File? = null
+
+    private fun loadPending() = synchronized(loadLock) {
+        pendingLoad?.let { loadFromDisk(it) }
+        pendingLoad = null
     }
 
     private fun parseLine(line: String): Entry? {
@@ -436,6 +446,7 @@ object FlightRecorder {
         }
 
     internal fun resetForTesting() {
+        synchronized(loadLock) { pendingLoad = null }
         synchronized(lock) { ring.clear() }
         storageFile = null
         appVersionLabel = "unknown"

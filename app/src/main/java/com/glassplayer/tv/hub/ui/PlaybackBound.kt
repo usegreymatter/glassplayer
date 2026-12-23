@@ -117,12 +117,37 @@ internal fun HubViewModel.bindPlayerState(session: HubPlaybackSession): HubPlayb
         request = session.request.copy(externalSubtitles = listOf(Uri.fromFile(File(carried.path)).toString()))
     )
     activePlayerSrtPath = (carried ?: bound.subtitleSrtFilePath?.let { PlayerSrt(it) })?.let { ForPlayback(session.playbackId, it) }
+    val previous = (_currentRoute.value as? HubRoute.Player)?.session
+    if (previous != null) {
+        dropPlaybackState(keepTitleData = previous.titleIdentity().isSameTitleAs(session.titleIdentity()))
+    }
+    return bound
+}
+
+/**
+ * Cancels the jobs and clears the state of the playback being replaced or left. Runs before the next
+ * playback starts any job of its own, so callers start those after navigateTo.
+ * [keepTitleData]: the next playback is the same title. Skip segments, next episode, cast and finished
+ * AI chapters stay, with the fetches still filling them, because a reconnect reloads none of them.
+ */
+internal fun HubViewModel.dropPlaybackState(keepTitleData: Boolean) {
+    sceneJumpJob?.cancel()
+    sceneJumpJob = null
     onlineSubtitlesJob?.cancel()
+    translateSubtitlesJob?.cancel()
+    translateSubtitlesJob = null
+    autoRescueSubJob?.cancel()
+    aiChaptersJob?.cancel()
+    aiChaptersJob = null
+    activePlayerChapters = emptyList()
     onlineSubtitleCandidates = null
     _onlineSubtitles.value = emptyList()
     _isSearchingOnlineSubtitles.value = false
-    translateSubtitlesJob?.cancel()
-    translateSubtitlesJob = null
     _isTranslatingSubtitles.value = false
-    return bound
+    _isGeneratingAiChapters.value = false
+    if (keepTitleData) return
+    introDbJob?.cancel()
+    playerMetadataJob?.cancel()
+    _externalSkipSegments.value = emptyList()
+    _aiChapters.value = emptyList()
 }

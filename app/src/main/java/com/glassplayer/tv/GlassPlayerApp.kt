@@ -34,7 +34,8 @@ class GlassPlayerApp : Application(), SingletonImageLoader.Factory {
         FlightRecorder.init(
             file = File(filesDir, "flight_recorder.log"),
             appVersion = versionName.ifBlank { "unknown" },
-            deviceSummary = deviceSummary
+            deviceSummary = deviceSummary,
+            loadInBackground = true
         )
         FlightRecorder.system("app_start", "version=$versionName tier=${memoryBudget.tierLabel}")
 

@@ -462,6 +462,12 @@ private fun isTorrentInProgress(status: String): Boolean {
     return s == "downloading" || s == "queued" || s == "magnet_conversion" || s == "compressing" || s == "uploading"
 }
 
+internal fun HubViewModel.resumeCloudPollingIfPending() {
+    if (trackedOrderingIds.isNotEmpty() || _cloudState.value.torrents.any { isTorrentInProgress(it.status) }) {
+        startCloudPollingIfNeeded()
+    }
+}
+
 internal fun HubViewModel.startCloudPollingIfNeeded() {
     if (cloudOrderPollJob?.isActive == true) return
     cloudOrderPollJob = scope.launch {
@@ -477,7 +483,7 @@ internal fun HubViewModel.startCloudPollingIfNeeded() {
             if (inPlayer && trackedOrderingIds.isEmpty()) continue
             if (!withContext(Dispatchers.IO) { keyStore.getCredentials().hasAnyDebridAuth }) break
             val limit = if (onCloud) 50 else 20
-            val list = runCatching { activeDebridProvider.getTorrents(limit = limit, forceRefresh = true) }.getOrNull() ?: continue
+            val list = runCatching { activeDebridProvider.getTorrents(limit = limit, forceRefresh = onCloud) }.getOrNull() ?: continue
             _cloudState.update { it.copy(torrents = list) }
 
             val completedNow = trackedOrderingIds.filter { id ->
@@ -774,8 +780,12 @@ internal suspend fun HubViewModel.handleRemotePlayFromPhone(rawQuery: String): R
 
 internal fun HubViewModel.startLanConfigServerImpl() {
     if (lanConfigServer?.isRunning == true || lanServerJob?.isActive == true) {
-        lanConfigServer?.localUrl()?.let { url ->
-            _settingsState.update { it.copy(lanServerUrl = url, lanServerError = null) }
+        val running = lanConfigServer ?: return
+        scope.launch(Dispatchers.IO) { // localUrl() enumerates network interfaces
+            val url = running.localUrl()
+            synchronized(lanLock) {
+                if (lanConfigServer === running) _settingsState.update { it.copy(lanServerUrl = url, lanServerError = null) }
+            }
         }
         return
     }
@@ -944,12 +954,18 @@ internal fun HubViewModel.startLanConfigServerImpl() {
         )
         try {
             val url = server.start()
-            if (!isActive) {
+            val published = synchronized(lanLock) {
+                isActive.also { live ->
+                    if (live) {
+                        lanConfigServer = server
+                        _settingsState.update { it.copy(lanServerUrl = url, lanServerError = null) }
+                    }
+                }
+            }
+            if (!published) {
                 server.stop()
                 return@launch
             }
-            lanConfigServer = server
-            _settingsState.update { it.copy(lanServerUrl = url, lanServerError = null) }
             keepPhoneLinkFresh(server)
         } catch (ce: CancellationException) {
             server.stop()
@@ -966,7 +982,7 @@ internal fun HubViewModel.startLanConfigServerImpl() {
     }
 }
 
-internal fun HubViewModel.stopLanConfigServerImpl() {
+internal fun HubViewModel.stopLanConfigServerImpl() = synchronized(lanLock) {
     lanServerJob?.cancel()
     lanServerJob = null
     lanConfigServer?.stop()

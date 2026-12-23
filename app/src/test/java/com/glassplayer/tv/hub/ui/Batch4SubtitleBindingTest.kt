@@ -68,10 +68,19 @@ class Batch4SubtitleBindingTest {
         assertTrue(search.indexOf("_onlineSubtitles.value =") > guard)
         val pick = body(playback, "fun HubViewModel.downloadOnlineSubtitleImpl(")
         assertTrue(pick, "onlineSubtitleCandidates.valueFor(session?.playbackId)" in pick)
-        val handoff = body("PlaybackBound.kt", "fun HubViewModel.bindPlayerState(")
+        val bound = body("PlaybackBound.kt", "fun HubViewModel.bindPlayerState(")
+        assertTrue(bound, "dropPlaybackState(" in bound)
+        val handoff = body("PlaybackBound.kt", "fun HubViewModel.dropPlaybackState(")
         for (reset in listOf("onlineSubtitlesJob?.cancel()", "onlineSubtitleCandidates = null", "_onlineSubtitles.value = emptyList()")) {
             assertTrue(reset, reset in handoff)
         }
+    }
+
+    /** The handoff cancels introDbJob, so the new playback's fetch has to start after it. */
+    @Test fun theIntroFetchStartsAfterTheHandoff() {
+        val launch = body(playback, "fun HubViewModel.resolveAndLaunch(")
+        val handoff = launch.indexOf("navigateTo(HubRoute.Player(session))")
+        assertTrue(handoff >= 0 && launch.indexOf("fetchExternalSkipSegmentsAsync(") > handoff)
     }
 
     @Test fun aRefusedAutoFetchReturnsNothing() {

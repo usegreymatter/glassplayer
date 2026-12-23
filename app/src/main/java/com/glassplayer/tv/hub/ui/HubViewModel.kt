@@ -258,6 +258,7 @@ class HubViewModel(context: Context) {
     internal var rdPollJob: Job? = null
     internal var traktPollJob: Job? = null
     internal var cloudOrderPollJob: Job? = null
+    internal val lanLock = Any() // orders a late server start against stop
     internal val networkRecovery = NetworkRecovery()
     internal val playbackGeneration = PlaybackGeneration()
     internal val startSession = com.glassplayer.tv.PlaybackStartSession(nowMs = { System.nanoTime() / 1_000_000L })
@@ -289,7 +290,7 @@ class HubViewModel(context: Context) {
     private var continueWatchingRefreshJob: Job? = null
     private var heroLogoJob: Job? = null
     internal var heroFactsJob: Job? = null
-    internal val heroDetails = HashMap<String, MediaItemMeta>() // HubViewModelHeroFacts.kt
+    internal val heroDetails = lruMap<String, MediaItemMeta>(64) // HubViewModelHeroFacts.kt
     private var providerLoadJob: Job? = null
     private var providerMoreJob: Job? = null
     private var posterGridMoreJob: Job? = null
@@ -334,14 +335,14 @@ class HubViewModel(context: Context) {
     internal var warmedStreamStartedAtMs: Long = 0L
     @Volatile
     internal var inFlightWarmResolve: Deferred<ResolvedStreamResult?>? = null
-    internal val prefetchedNextStreams = ConcurrentHashMap<String, List<RankedStream>>()
+    internal val prefetchedNextStreams = lruMap<String, List<RankedStream>>(8)
     internal val prefetchedNextStreamJobs = ConcurrentHashMap<String, Job>()
-    internal val prefetchedNextResolved = ConcurrentHashMap<String, Deferred<ResolvedStreamResult?>>()
+    internal val prefetchedNextResolved = lruMap<String, Deferred<ResolvedStreamResult?>>(4) { it.cancel() }
     internal var lastTasteDnaProfileId: String? = null
     internal var lastNewEpisodeCheckAtMs: Long = 0L
     internal var lastNewEpisodeCheckKey: String = ""
     private val shownSurpriseIds = LinkedHashSet<Int>()
-    internal val providerPicksCache = LinkedHashMap<String, List<MediaItemMeta>>()
+    internal val providerPicksCache = lruMap<String, List<MediaItemMeta>>(24)
     internal var activePlayerChapters: List<MediaChapter> = emptyList()
     internal var activePlayerSrtPath: ForPlayback<PlayerSrt>? = null
     internal var lastVoiceRetry: ForPlayback<VoiceRetry>? = null
@@ -552,7 +553,7 @@ class HubViewModel(context: Context) {
         }
     }
 
-    fun onAppResumed() = homeSelfHeal.onForeground()
+    fun onAppResumed() { homeSelfHeal.onForeground(); resumeCloudPollingIfPending() }
 
     internal val voiceDelegate: VoiceHubDelegate = createVoiceHubDelegate()
 
@@ -606,18 +607,7 @@ class HubViewModel(context: Context) {
         sleepTimerClock.cancel()
         resolveJob?.cancel()
         resolveJob = null
-        sceneJumpJob?.cancel()
-        sceneJumpJob = null
-        introDbJob?.cancel()
-        playerMetadataJob?.cancel()
-        onlineSubtitlesJob?.cancel()
-        translateSubtitlesJob?.cancel()
-        aiChaptersJob?.cancel()
-        autoRescueSubJob?.cancel()
-        _externalSkipSegments.value = emptyList()
-        _onlineSubtitles.value = emptyList()
-        _isSearchingOnlineSubtitles.value = false
-        onlineSubtitleCandidates = null
+        dropPlaybackState(keepTitleData = false)
         activePlayerSrtPath = null
     }
 
@@ -2774,6 +2764,7 @@ class HubViewModel(context: Context) {
     fun onAppBackground() {
         homeSelfHeal.onBackground()
         dismissVoiceImpl(backgrounded = true)
+        cloudOrderPollJob?.cancel()
         stopLanConfigServer()
     }
 

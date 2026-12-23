@@ -458,7 +458,7 @@ class MainActivity : ComponentActivity() {
                             hubHolder?.current?.stopLanConfigServer()
                         }
                         val server = if (existingHub == null) {
-                            runCatching {
+                            startInBackground(start = { it.start() }, stop = { it.stop() }, create = {
                                 LanConfigServer(
                                     keyStore = SecureKeyStore(applicationContext),
                                     requireSessionToken = true,
@@ -498,15 +498,15 @@ class MainActivity : ComponentActivity() {
                                             else -> Result.failure(IllegalArgumentException(com.glassplayer.tv.hub.ui.phoneReplyContext(applicationContext).getString(R.string.phone_unknown_command, cmd)))
                                         }
                                     }
-                                ).also { it.start() }
-                            }.getOrNull()
+                                )
+                            })
                         } else {
                             null
                         }
                         onDispose {
                             extBridgeRef.set(null)
                             existingHub?.setLivePlayerBridge(null)
-                            server?.stop()
+                            server?.close()
                         }
                     }
                     PlayerScreen(

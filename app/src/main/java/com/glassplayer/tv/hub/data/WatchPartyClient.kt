@@ -84,6 +84,7 @@ class WatchPartyClient(
                         .header("Accept", "application/x-ndjson")
                         .build()
                     httpClient.newCall(req).execute().use { resp ->
+                        if (!isActive) return@use // left while connecting
                         if (!resp.isSuccessful) {
                             onConnectionChanged(false)
                             delay(backoffMs)
@@ -102,14 +103,17 @@ class WatchPartyClient(
                             }
                         }
                     }
+                } catch (e: kotlinx.coroutines.CancellationException) {
+                    throw e
                 } catch (e: Exception) {
+                    if (!isActive) break // left the room: the failure is ours, not a dropped link
                     runCatching { Log.d(TAG, "WatchParty stream reconnect: ${e.message}") }
                     onConnectionChanged(false)
                     delay(backoffMs)
                     backoffMs = (backoffMs * 2).coerceAtMost(15_000L)
                 }
             }
-            onConnectionChanged(false)
+            if (isActive) onConnectionChanged(false)
         }
         return normalized
     }
