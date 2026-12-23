@@ -134,6 +134,21 @@ class TvWatchlistSyncAccountTest {
         assertEquals(setOf("movie:2", "movie:3"), onTv())
     }
 
+    @Test fun aTapFromBeforeTheSignInIsNeverRecordedForTheNewAccount() {
+        store.addToWatchlist(item(1))
+        assertNotNull(run())
+        val atTap = generation // A taps remove; the write runs only after B has signed in
+        signIn("movie:1")
+
+        assertEquals(false, sync().toggle(item(1), main, atTap))
+        assertEquals(emptySet<String>(), onTv())
+        assertNotNull(run())
+
+        assertEquals(setOf("movie:1"), lists["login1"])
+        assertEquals(setOf("movie:1"), onTv())
+        assertFalse(writes.toString(), writes.any { "login1 remove" in it })
+    }
+
     @Test fun aRefusedOrFailedSignInChangesNothing() {
         accountAWithUnsentRemovals(1)
         val before = dir.walk().map { it.path }.toSet()

@@ -85,8 +85,8 @@ internal class FakeLogin(expiresAtMs: Long = 10_000_000_000L) {
     @Volatile var creds = HubCredentials(
         traktAccessToken = "a1", traktRefreshToken = "r1", traktClientId = "cid", traktTokenExpiresAtMs = expiresAtMs
     )
-    fun save(access: String, refresh: String, seconds: Long) {
-        creds = creds.copy(traktAccessToken = access, traktRefreshToken = refresh, traktTokenExpiresAtMs = NOW + seconds * 1000)
+    fun save(access: String, refresh: String, expiresAtMs: Long) {
+        creds = creds.copy(traktAccessToken = access, traktRefreshToken = refresh, traktTokenExpiresAtMs = expiresAtMs)
     }
     fun clear() { creds = creds.copy(traktAccessToken = null, traktRefreshToken = null, traktTokenExpiresAtMs = 0L) }
     companion object { const val NOW = 1_000_000L }

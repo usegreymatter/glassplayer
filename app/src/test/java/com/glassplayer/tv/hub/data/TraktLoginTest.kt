@@ -34,8 +34,9 @@ class TraktLoginTest {
 
     private val login = TraktLogin(
         read = { disk.creds },
-        write = { access, refresh, seconds -> beforeWrite(); disk.save(access, refresh, seconds) },
-        erase = { disk.clear() }
+        write = { access, refresh, expiresAtMs -> beforeWrite(); disk.save(access, refresh, expiresAtMs); true },
+        erase = { disk.clear(); true },
+        now = { FakeLogin.NOW }
     )
     private val session = TvTraktSession(
         trakt = trakt.client,

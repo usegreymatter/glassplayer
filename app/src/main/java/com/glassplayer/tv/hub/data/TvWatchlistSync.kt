@@ -17,19 +17,26 @@ class TvWatchlistSync(
     private val trakt: TraktClient,
     private val session: TraktCaller,
     private val loginGeneration: () -> Long = { 0L },
+    /** Runs a memory change of the TV's list unless the login moved on; atomic with a disconnect in the hub. */
+    private val ifLogin: (Long, () -> Unit) -> Boolean = { login, change ->
+        (loginGeneration() == login).also { if (it) change() }
+    },
     private val clientId: () -> String
 ) {
     private val main = ProfileStore.DEFAULT_PROFILE_ID
 
-    /** New state of the title (true = saved), or null when [profileId] is no longer active. */
-    fun toggle(item: WatchlistItem, profileId: String): Boolean? {
+    /**
+     * New state of the title (true = saved), or null when [profileId] is no longer active. [login] is the
+     * login at the time of the tap: a tap that another sign-in overtook changes the TV and is not recorded.
+     */
+    fun toggle(item: WatchlistItem, profileId: String, login: Long = loginGeneration()): Boolean? {
         synchronized(store) {
             if (store.getActiveProfileId() != profileId) return null
             val saved = !store.isInWatchlist(item.tmdbId, item.mediaType)
             val applied = if (saved) store.addToWatchlist(item, profileId)
             else store.removeFromWatchlist(item.tmdbId, item.mediaType, profileId)
             if (!applied) return null
-            if (profileId == main) record(library(folder(latestLink())), item, saved)
+            if (profileId == main && loginGeneration() == login) record(library(folder(latestLink())), item, saved)
             return saved
         }
     }
@@ -88,13 +95,13 @@ class TvWatchlistSync(
             for (item in store.getWatchlist()) {
                 val key = key(item.mediaType, item.tmdbId)
                 if (key in wanted || !traktHolds(item)) kept += key
-                else if (store.removeFromWatchlist(item.tmdbId, item.mediaType, main)) changed++
+                else if (store.removeFromWatchlist(item.tmdbId, item.mediaType, main) { ifLogin(login, it) }) changed++
             }
             for (key in wanted - kept) {
                 val meta = pulled[key] ?: continue
                 val item = WatchlistItem(tmdbId = meta.tmdbId, mediaType = meta.mediaType,
                     title = meta.title, posterPath = meta.posterPath, year = meta.year?.toString())
-                if (store.addToWatchlist(item, main)) changed++
+                if (store.addToWatchlist(item, main) { ifLogin(login, it) }) changed++
             }
             return changed
         }

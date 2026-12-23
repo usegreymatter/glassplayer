@@ -291,6 +291,9 @@ data class HubCredentials(
     /** True when every stored addon link was built automatically from the signed source config. */
     val autoFilmSources: Boolean = false
 ) {
+    /** Keys, tokens and addon URLs (which carry keys) never reach a log or a crash report. */
+    override fun toString(): String = "HubCredentials(redacted)"
+
     /** User-entered TMDB key if present, otherwise the built-in one, otherwise null. */
     val effectiveTmdbKey: String?
         get() = tmdbApiKey?.trim()?.takeIf { it.isNotEmpty() }

@@ -281,24 +281,20 @@ class SecureKeyStore(context: Context) : CredentialStore, SetupSessionStore {
         cachedCredentials = null
     }
 
+    /** False when the write did not reach disk; this process's preferences hold it all the same. */
     @Synchronized
-    fun saveTraktTokens(accessToken: String, refreshToken: String, expiresInSec: Long) {
-        val expiresAt = System.currentTimeMillis() + (expiresInSec.coerceIn(60L, MAX_TOKEN_TTL_SEC) * 1000L)
+    fun saveTraktTokens(accessToken: String, refreshToken: String, expiresAtMs: Long): Boolean {
         val editor = editEncrypted(KEY_TRAKT_ACCESS_TOKEN, accessToken.trim())
         editEncrypted(KEY_TRAKT_REFRESH_TOKEN, refreshToken.trim(), editor)
-        editor.putLong(KEY_TRAKT_EXPIRES_AT, expiresAt)
-        editor.commit()
         cachedCredentials = null
+        return editor.putLong(KEY_TRAKT_EXPIRES_AT, expiresAtMs).commit()
     }
 
     @Synchronized
-    fun clearTraktAuth() {
-        prefs.edit()
-            .remove(KEY_TRAKT_ACCESS_TOKEN)
-            .remove(KEY_TRAKT_REFRESH_TOKEN)
-            .remove(KEY_TRAKT_EXPIRES_AT)
-            .commit() // durable: a disconnected login stays gone
+    fun clearTraktAuth(): Boolean {
         cachedCredentials = null
+        return prefs.edit().remove(KEY_TRAKT_ACCESS_TOKEN).remove(KEY_TRAKT_REFRESH_TOKEN)
+            .remove(KEY_TRAKT_EXPIRES_AT).commit() // durable: a disconnected login stays gone
     }
 
     fun getOpenAiApiKey(): String? = getCredentials().openAiApiKey

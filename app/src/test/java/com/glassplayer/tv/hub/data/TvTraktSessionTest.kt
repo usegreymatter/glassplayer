@@ -27,7 +27,7 @@ class TvTraktSessionTest {
         traktAccessToken = "a1", traktRefreshToken = "r1", traktClientId = "cid", traktClientSecret = "sss",
         traktTokenExpiresAtMs = 10_000_000_000L
     )
-    private var savedSeconds: Long? = null
+    private var savedExpiresAt: Long? = null
     private var cleared = false
     private val seen = mutableListOf<String>()
     private var refreshStatus = 200
@@ -58,9 +58,9 @@ class TvTraktSessionTest {
         TvTraktSession(
             trakt = trakt,
             loadCredentials = { creds },
-            saveTokens = { access, refresh, seconds ->
-                savedSeconds = seconds
-                creds = creds.copy(traktAccessToken = access, traktRefreshToken = refresh, traktTokenExpiresAtMs = now + seconds * 1000)
+            saveTokens = { access, refresh, expiresAtMs ->
+                savedExpiresAt = expiresAtMs
+                creds = creds.copy(traktAccessToken = access, traktRefreshToken = refresh, traktTokenExpiresAtMs = expiresAtMs)
             },
             clearTokens = { cleared = true; creds = creds.copy(traktAccessToken = null, traktRefreshToken = null, traktTokenExpiresAtMs = 0L) },
             now = { now }
@@ -73,7 +73,7 @@ class TvTraktSessionTest {
         assertEquals("a2", used)
         assertEquals(listOf("renew:secret"), seen)
         assertEquals("r2", creds.traktRefreshToken)
-        assertEquals(7_776_000L, savedSeconds)
+        assertEquals(now + 7_776_000_000L, savedExpiresAt)
     }
 
     @Test fun rejectedPullIsRenewedAndRetried() = runBlocking {

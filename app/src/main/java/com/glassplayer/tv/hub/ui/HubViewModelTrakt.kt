@@ -7,10 +7,11 @@ import kotlinx.coroutines.flow.update
 
 internal fun HubViewModel.createTraktLogin(): TraktLogin = TraktLogin(
     read = { keyStore.getCredentials() },
-    write = { accessToken, refreshToken, expiresInSec ->
-        keyStore.saveTraktTokens(accessToken, refreshToken, expiresInSec)
+    write = { accessToken, refreshToken, expiresAtMs ->
+        keyStore.saveTraktTokens(accessToken, refreshToken, expiresAtMs)
     },
-    erase = { keyStore.clearTraktAuth() }
+    erase = { keyStore.clearTraktAuth() },
+    state = TraktLoginState.PROCESS // one login owner for every HubViewModel of the process
 )
 
 internal fun HubViewModel.createTraktSession(): TvTraktSession {
@@ -18,14 +19,16 @@ internal fun HubViewModel.createTraktSession(): TvTraktSession {
     return TvTraktSession(
         trakt = watchProgressStore.trakt,
         loadCredentials = { login.load() },
-        saveTokens = { accessToken, refreshToken, expiresInSec ->
-            login.saveRenewed(accessToken, refreshToken, expiresInSec)
+        saveTokens = { accessToken, refreshToken, expiresAtMs ->
+            login.saveRenewed(accessToken, refreshToken, expiresAtMs)
         },
         clearTokens = {
             login.clearRefused()
             refreshCredentials()
         },
         loginGeneration = { login.generation },
+        renewal = login.renewal,
+        retryStore = { login.retryPending() },
         isAllowed = { mayUseTrakt(_activeProfile.value) }
     )
 }
@@ -36,6 +39,7 @@ internal fun HubViewModel.createWatchlistSync(): TvWatchlistSync = TvWatchlistSy
     trakt = watchProgressStore.trakt,
     session = traktSession,
     loginGeneration = { traktLogin.generation },
+    ifLogin = { login, change -> traktLogin.ifCurrent(login, change) },
     clientId = { traktLogin.load().traktClientId?.trim().orEmpty() }
 )
 
@@ -91,7 +95,13 @@ internal fun HubViewModel.startTraktDeviceAuthImpl() {
                             }
                         }
                     }
-                    if (!saved) return@launch
+                    if (!saved) { // a disconnect cancels this job before this line, so the save itself failed
+                        refreshCredentials()
+                        _settingsState.update {
+                            it.copy(traktDeviceCode = null, isPollingTrakt = false, traktStatusMessage = str(R.string.home_trakt_auth_failed))
+                        }
+                        return@launch
+                    }
                     refreshCredentials()
                     _settingsState.update {
                         it.copy(
@@ -117,7 +127,13 @@ internal fun HubViewModel.startTraktDeviceAuthImpl() {
     }
 }
 
+/** Runs a sync the viewer asked for as a ViewModel job that Disconnect can cancel. */
+internal suspend fun HubViewModel.trackTraktSync(block: suspend () -> Unit) {
+    scope.launch(traktSyncs) { block() }.join()
+}
+
 internal suspend fun HubViewModel.syncTraktNowImpl() {
+    val login = traktLogin.generation // after a disconnect this sync writes nothing and says nothing
     val gen = profileGeneration.get()
     val syncProfileId = _activeProfile.value.id // captured at call time
     try {
@@ -132,7 +148,7 @@ internal suspend fun HubViewModel.syncTraktNowImpl() {
                     entry.episode
                 )
                 if (shouldAcceptTraktEntry(existing, entry)) {
-                    if (!watchProgressStore.upsertProgress(entry, expectedProfileId = syncProfileId)) break
+                    if (!watchProgressStore.upsertProgress(entry, syncProfileId) { traktLogin.ifCurrent(login, it) }) break
                     mergedProgress++
                 }
             }
@@ -142,24 +158,27 @@ internal suspend fun HubViewModel.syncTraktNowImpl() {
         val updatedCw = withContext(Dispatchers.IO) { watchProgressStore.getContinueWatching() }
         _homeState.update { it.copy(continueWatching = updatedCw) }
         val watchlistCount = syncWatchlist() ?: throw java.io.IOException("Watchlist sync failed")
+        if (traktLogin.generation != login) return
         showToast(str(R.string.home_trakt_synced, watchlistCount, progressCount))
     } catch (ce: CancellationException) {
         throw ce
     } catch (_: TraktProfileException) {
         // Another profile owns the Trakt account: do not sign the owner out.
-        showToast(str(R.string.home_trakt_other_profile))
+        if (traktLogin.generation == login) showToast(str(R.string.home_trakt_other_profile))
     } catch (_: TraktSignedOutException) {
         // Never linked, disconnected meanwhile, or the renewal was refused.
         refreshCredentials()
-        showToast(str(R.string.home_trakt_connect_first))
+        if (traktLogin.generation == login) showToast(str(R.string.home_trakt_connect_first))
     } catch (e: Exception) {
-        showToast(errorText(e, R.string.home_trakt_sync_failed))
+        // Disconnected or another account meanwhile: a failure of the old login is not news.
+        if (traktLogin.generation == login) showToast(errorText(e, R.string.home_trakt_sync_failed))
     }
 }
 
 internal fun HubViewModel.disconnectTraktImpl() {
     traktPollJob?.cancel()
     traktSyncJob?.cancel()
+    traktSyncs.cancelChildren() // Sync now, and the sync after a Watchlist tap
     traktLogin.disconnect(
         scope = scope,
         session = traktSession,
@@ -174,6 +193,10 @@ internal fun HubViewModel.disconnectTraktImpl() {
             }
             _homeState.update { it.copy(credentials = traktLogin.overlay(it.credentials)) }
         },
-        refresh = { refreshCredentials() }
+        refresh = { refreshCredentials() },
+        eraseFailed = {
+            _settingsState.update { it.copy(traktStatusMessage = str(R.string.home_trakt_erase_failed)) }
+            showToast(str(R.string.home_trakt_erase_failed))
+        }
     )
 }

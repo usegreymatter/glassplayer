@@ -275,6 +275,7 @@ class HubViewModel(context: Context) {
         openAiKeyRejection.isUsable(keyStore.getCredentials().openAiApiKey)
     @Volatile private var homeRefreshJob: Job? = null
     internal var traktSyncJob: Job? = null
+    internal val traktSyncs = SupervisorJob(scope.coroutineContext[Job]) // manual and after-tap syncs
     // Trakt scrobble state machine + Watch Next change tracking (see PlaybackPolicy.kt)
     internal var lastScrobbleAction: com.glassplayer.tv.ScrobbleAction? = null
     internal var lastScrobbleKey: String? = null
@@ -1049,8 +1050,9 @@ class HubViewModel(context: Context) {
         }
         val writeProfileId = _activeProfile.value.id // captured on the calling thread
         val gen = profileGeneration.get()
+        val login = traktLogin.generation // captured at tap time too
         scope.launch(Dispatchers.IO) {
-            val saved = watchlistSync.toggle(item, writeProfileId) ?: return@launch
+            val saved = watchlistSync.toggle(item, writeProfileId, login) ?: return@launch
             val updated = watchProgressStore.getWatchlist()
             withContext(Dispatchers.Main.immediate) {
                 if (profileGeneration.get() != gen) return@withContext
@@ -1064,7 +1066,7 @@ class HubViewModel(context: Context) {
                 }
                 showToast(str(if (saved) R.string.home_toast_list_added else R.string.home_toast_list_removed))
             }
-            if (mayUseTrakt(_activeProfile.value)) syncWatchlist()
+            if (mayUseTrakt(_activeProfile.value)) scope.launch(traktSyncs + Dispatchers.IO) { syncWatchlist() }
         }
     }
 
@@ -1290,9 +1292,11 @@ class HubViewModel(context: Context) {
                 refreshRdAccountStatus(forceRefresh = false)
             }
 
+            scope.launch { traktLogin.retryPending() } // a sign-in or sign-out that did not reach disk
             // Pull Trakt playback progress in background when Trakt is connected.
             if (traktLogin.overlay(creds).hasTraktAuth) {
                 traktSyncJob?.cancel()
+                val login = traktLogin.generation
                 traktSyncJob = scope.launch(Dispatchers.IO) {
                     syncWatchlist()
                     val pulled = traktSession.callOrNull { it ->
@@ -1306,7 +1310,7 @@ class HubViewModel(context: Context) {
                                 entry.tmdbId, entry.mediaType, entry.season, entry.episode
                             )
                             if (shouldAcceptTraktEntry(local, entry)) {
-                                watchProgressStore.upsertProgress(entry, expectedProfileId = refreshProfileId)
+                                watchProgressStore.upsertProgress(entry, refreshProfileId) { traktLogin.ifCurrent(login, it) }
                             }
                         }
                         if (profileGeneration.get() != gen) return@launch
@@ -2880,7 +2884,7 @@ class HubViewModel(context: Context) {
     fun startTraktDeviceAuth() = startTraktDeviceAuthImpl()
     fun disconnectTrakt() = disconnectTraktImpl()
 
-    suspend fun syncTraktNow() = syncTraktNowImpl()
+    suspend fun syncTraktNow() = trackTraktSync { syncTraktNowImpl() }
     fun broadcastWatchPartyPlayback(action: String, positionSec: Double = 0.0, title: String = "", tmdbId: Int = 0, mediaType: String = "movie") =
         broadcastWatchPartyPlaybackImpl(action, positionSec, title, tmdbId, mediaType)
     fun triggerSmartLights(event: String, title: String = "") = triggerSmartLightsImpl(event, title)

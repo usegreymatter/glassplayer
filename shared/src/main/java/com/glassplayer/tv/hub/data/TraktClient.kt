@@ -20,13 +20,17 @@ data class TraktDeviceCode(
     val verificationUrl: String,
     val expiresInSec: Int,
     val intervalSec: Int
-)
+) {
+    override fun toString(): String = "TraktDeviceCode(redacted)"
+}
 
 data class TraktTokenResponse(
     val accessToken: String,
     val refreshToken: String,
     val expiresInSec: Long
-)
+) {
+    override fun toString(): String = "TraktTokenResponse(redacted)"
+}
 
 /**
  * A Trakt failure. [httpCode] is null when the client credentials are not set, and also null

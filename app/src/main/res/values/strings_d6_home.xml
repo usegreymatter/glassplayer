@@ -199,6 +199,7 @@
     <string name="home_trakt_other_profile">Trakt is linked to another profile</string>
     <string name="home_trakt_synced">Trakt synced (%1$d watchlist · %2$d continue watching)</string>
     <string name="home_trakt_sync_failed">Couldn\'t sync Trakt. Try again.</string>
+    <string name="home_trakt_erase_failed">Signed out for now, but the saved Trakt sign-in couldn\'t be erased.</string>
     <string name="home_openai_testing">Checking your OpenAI key…</string>
     <string name="home_openai_verify_failed">That OpenAI key didn\'t work. Check it and try again.</string>
 

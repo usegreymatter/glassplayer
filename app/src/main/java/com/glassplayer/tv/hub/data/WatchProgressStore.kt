@@ -92,13 +92,11 @@ class WatchProgressStore(
             expectedProfileId.trim().ifEmpty { CredentialStore.DEFAULT_PROFILE_ID } == activeProfileId
 
     /**
-     * Writes [entry] into the active profile. When [expectedProfileId] is given it is validated
-     * INSIDE the lock against the active profile, so a late write from a coroutine that outlived a
-     * profile switch is dropped instead of landing in the new profile.
-     * @return true when stored; false when dropped (profile mismatch or stale timestamp).
+     * Writes [entry] into the active profile. [expectedProfileId] is validated INSIDE the lock, so a late
+     * write after a profile switch is dropped. [gate] may refuse; it covers the memory put, never the disk.
      */
     @Synchronized
-    fun upsertProgress(entry: WatchProgressEntry, expectedProfileId: String? = null): Boolean {
+    fun upsertProgress(entry: WatchProgressEntry, expectedProfileId: String? = null, gate: (() -> Unit) -> Boolean = { it(); true }): Boolean {
         if (!profileMatches(expectedProfileId)) return false
         ensureLoaded()
         val sanitized = entry.copy(
@@ -110,7 +108,7 @@ class WatchProgressStore(
         if (existing != null && sanitized.updatedAtMs < existing.updatedAtMs) {
             return false
         }
-        entries[sanitized.storageKey] = sanitized
+        if (!gate { entries[sanitized.storageKey] = sanitized }) return false
         runCatching { persistLocked() }
         return true
     }
@@ -325,22 +323,22 @@ class WatchProgressStore(
     // --- Watchlist ("My List") Persistence ---
 
     @Synchronized
-    fun addToWatchlist(item: WatchlistItem, expectedProfileId: String? = null): Boolean {
+    fun addToWatchlist(item: WatchlistItem, expectedProfileId: String? = null, gate: (() -> Unit) -> Boolean = { it(); true }): Boolean {
         if (!profileMatches(expectedProfileId)) return false
         ensureWatchlistLoaded()
         val key = watchlistKey(item.tmdbId, item.mediaType)
-        watchlist[key] = item
+        if (!gate { watchlist[key] = item }) return false
         persistWatchlistLocked()
         return true
     }
 
     @Synchronized
-    fun removeFromWatchlist(tmdbId: Int, mediaType: String, expectedProfileId: String? = null): Boolean {
+    fun removeFromWatchlist(tmdbId: Int, mediaType: String, expectedProfileId: String? = null, gate: (() -> Unit) -> Boolean = { it(); true }): Boolean {
         if (!profileMatches(expectedProfileId)) return false
         ensureWatchlistLoaded()
-        if (watchlist.remove(watchlistKey(tmdbId, mediaType)) != null) {
-            persistWatchlistLocked()
-        }
+        var removed = false
+        if (!gate { removed = watchlist.remove(watchlistKey(tmdbId, mediaType)) != null }) return false
+        if (removed) persistWatchlistLocked()
         return true
     }
 

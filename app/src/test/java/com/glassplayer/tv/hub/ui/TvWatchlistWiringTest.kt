@@ -22,7 +22,7 @@ class TvWatchlistWiringTest {
 
     @Test fun everyTapGoesThroughTheSync() {
         val toggle = body(hub, "fun toggleWatchlist(item: WatchlistItem)", "\n    }\n")
-        assertTrue(toggle, "watchlistSync.toggle(item, writeProfileId)" in toggle)
+        assertTrue(toggle, "watchlistSync.toggle(item, writeProfileId, login)" in toggle)
         assertTrue(toggle, "syncWatchlist(" in toggle)
         for (old in listOf("watchProgressStore.addToWatchlist(", "watchProgressStore.removeFromWatchlist(")) {
             assertFalse(old, old in hub)
