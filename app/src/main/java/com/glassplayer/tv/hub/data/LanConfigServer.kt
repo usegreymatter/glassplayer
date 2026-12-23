@@ -12,7 +12,6 @@ import java.io.OutputStream
 import java.net.Inet4Address
 import java.net.Inet6Address
 import java.net.InetAddress
-import java.net.InetSocketAddress
 import java.net.NetworkInterface
 import java.net.ServerSocket
 import java.net.Socket
@@ -57,8 +56,8 @@ class LanConfigServer(
     private val sessionTtlMs: Long = SESSION_TTL_MS,
     /** TV UI language tag; used when the phone's Accept-Language names no supported language. */
     private val tvLanguageProvider: () -> String = { ContentLanguage.tag() },
-    /** Null binds every interface (the phone needs that); tests pass loopback so no foreign listener can answer. */
-    private val bindAddress: InetAddress? = null
+    /** Null binds every interface (the phone needs that); unit tests default to loopback, see [defaultLanBindAddress]. */
+    private val bindAddress: InetAddress? = defaultLanBindAddress()
 ) {
     /** Persisted; rotates on [resetSessionToken], on expiry and after one successful setup submit. */
     private val session = SetupSession(keyStore, clock, sessionTtlMs)
@@ -128,7 +127,7 @@ class LanConfigServer(
             val s = ServerSocket()
             try {
                 s.reuseAddress = true
-                s.bind(if (bindAddress != null) InetSocketAddress(bindAddress, candidate) else InetSocketAddress(candidate))
+                s.bind(lanBindEndpoint(bindAddress, candidate))
                 boundSocket = s
                 break
             } catch (e: java.net.BindException) {

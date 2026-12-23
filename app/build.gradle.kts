@@ -81,6 +81,8 @@ android {
     testOptions {
         unitTests {
             isIncludeAndroidResources = true
+            // LanConfigServer then binds loopback by default, including servers a ViewModel starts itself.
+            all { it.systemProperty("glassplayer.lan.loopback", "true") }
         }
     }
 }

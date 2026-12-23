@@ -2,7 +2,9 @@ package com.glassplayer.tv.hub
 
 import com.glassplayer.tv.hub.data.CredentialStore
 import com.glassplayer.tv.hub.data.HubCredentials
+import com.glassplayer.tv.hub.data.LAN_LOOPBACK_PROPERTY
 import com.glassplayer.tv.hub.data.LanConfigServer
+import com.glassplayer.tv.hub.data.lanBindEndpoint
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.net.ServerSocket
@@ -27,16 +29,20 @@ class LanDefaultBindTest {
             .get(server) as ServerSocket
 
     @Test
-    fun serverBuiltWithoutBindAddress_bindsTheWildcardAddress() {
-        val server = LanConfigServer(keyStore = Store(), port = 0)
+    fun serverBuiltWithoutBindAddress_defaultsToTheWildcardAddress() {
+        // The shipped app never has the test property; checked without opening a LAN listener.
+        val previous = System.clearProperty(LAN_LOOPBACK_PROPERTY)
         try {
-            server.start()
+            val server = LanConfigServer(keyStore = Store(), port = 0)
+            val address = LanConfigServer::class.java.getDeclaredField("bindAddress")
+                .apply { isAccessible = true }
+                .get(server) as java.net.InetAddress?
             assertTrue(
-                "default bind must be the wildcard address, got ${boundSocket(server).inetAddress}",
-                boundSocket(server).inetAddress.isAnyLocalAddress
+                "default bind must be the wildcard address, got $address",
+                lanBindEndpoint(address, 0).address.isAnyLocalAddress
             )
         } finally {
-            server.stop()
+            if (previous != null) System.setProperty(LAN_LOOPBACK_PROPERTY, previous)
         }
     }
 
