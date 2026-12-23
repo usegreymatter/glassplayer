@@ -56,3 +56,4 @@
 - MEDIUM (base) Cloud: a Cloud refresh that suspends across a viewer change can publish to the new viewer.
 - MEDIUM (base) Cloud: saving a new debrid key clears no provider cache, so an unforced refresh can briefly show the old list.
 - LOW Cloud: a late delete can hide a row with the same id in the next account's list; delete history grows for the app's lifetime.
+- MEDIUM, already in the base: when the Hub is first built while external playback is closing, its startup can bind the phone remote server before the external server's stop is queued, leaving the Hub on the fallback port (HubViewModel init; MainActivity starts the build before the external player is disposed). The stop barrier narrows this but does not close it.
