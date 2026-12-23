@@ -484,12 +484,11 @@ internal fun HubViewModel.startCloudPollingIfNeeded() {
             if (_currentRoute.value is HubRoute.Player && trackedOrderingIds.isEmpty()) continue
             if (!withContext(offMain.io) { keyStore.getCredentials().hasAnyDebridAuth }) break
             val limit = if (onCloud) 50 else 20
-            // Only IDs tracked before a forced request may be retired: an older list cannot know a newer order
+            // Only IDs tracked before this request may be retired: the list it returns cannot know a newer order
             val asked = trackedOrderingIds.toSet()
-            val forced = onCloud || asked.isNotEmpty()
             // Hide only deletes recorded while this request was out; a request started later shows whatever the provider says
             val mark = deletedCloudIds.size
-            val list = runCatching { activeDebridProvider.getTorrents(limit = limit, forceRefresh = forced) }
+            val list = runCatching { activeDebridProvider.getTorrents(limit = limit, forceRefresh = true) }
                 .getOrNull()?.filterNot { it.id in deletedCloudIds.subList(mark, deletedCloudIds.size) } ?: continue
             _cloudState.update { it.copy(torrents = list) }
 

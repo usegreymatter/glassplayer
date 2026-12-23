@@ -61,12 +61,12 @@ class Repair14Test {
     }
 
     @Test
-    fun anOrderPlacedWhileACachedRequestIsInFlightIsKept() {
+    fun anOrderPlacedWhileAnOlderRequestIsInFlightIsKept() {
         val answer = CompletableDeferred<List<RdTorrent>>()
         held = answer
         vm.startCloudPollingIfNeeded()
         pollOnce()
-        assertTrue(calls.toString(), 20 to false in calls)
+        assertTrue(calls.toString(), 20 to true in calls)
         vm.trackedOrderingIds.add(ordered.id)
         answer.complete(emptyList())
         shadowOf(Looper.getMainLooper()).idle()
