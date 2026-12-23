@@ -175,6 +175,7 @@ internal fun HubViewModel.resetViewerState(clearWatched: Boolean) {
 internal fun HubViewModel.adoptActiveProfile(active: UserProfile) {
     val changed = _activeProfile.value.id != active.id
     _activeProfile.value = active
+    if (changed) releaseCloudOwner()
     if (changed) resetViewerState(clearWatched = true)
 }
 

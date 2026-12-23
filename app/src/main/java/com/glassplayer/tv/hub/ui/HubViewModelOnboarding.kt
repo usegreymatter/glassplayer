@@ -62,6 +62,7 @@ internal suspend fun HubViewModel.publishLanServerFailure(error: Throwable) = wi
 /** A phone submit landed (save, restore or source build): show it on the TV without any remote press. */
 internal fun HubViewModel.onPhoneSetupSaved(updated: HubCredentials) {
     scope.launch {
+        syncCloudAccount()
         val hadSource = FirstRunFlow.hasSource(_homeState.value.credentials) ||
             FirstRunFlow.hasSource(_settingsState.value.credentials)
         val url = lanConfigServer?.localUrl() // the submit rotated the link

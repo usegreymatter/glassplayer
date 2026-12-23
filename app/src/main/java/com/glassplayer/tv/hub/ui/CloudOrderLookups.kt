@@ -15,16 +15,16 @@ internal const val MAX_FAILED_ORDER_LOOKUPS = 30
  * A list page only holds the newest rows, so a tracked id missing from it is not necessarily gone:
  * ask for each of [ids] alone. Only an answer about that id, or a 404, ends its tracking early.
  */
-internal suspend fun HubViewModel.lookUpUnlistedOrders(ids: List<String>) {
+internal suspend fun HubViewModel.lookUpUnlistedOrders(ids: List<String>, owner: Long) {
     for (id in ids) {
         // Re-checked for every id: the previous lookup suspended
-        if (appInBackground) return
+        if (appInBackground || !ownsCloud(owner)) return
         if (id !in trackedOrderingIds) continue
         val mark = deletedCloudIds.size
         val result = activeDebridProvider.getTorrentDetails(id)
         val error = result.exceptionOrNull()
         if (error is CancellationException) throw error
-        if (appInBackground) return
+        if (appInBackground || !ownsCloud(owner)) return
         if (id !in trackedOrderingIds || id in deletedCloudIds.subList(mark, deletedCloudIds.size)) continue
 
         // An answer naming another torrent, or with no status, says nothing about this one
