@@ -148,6 +148,7 @@ internal fun HubViewModel.crossViewerBoundary(clearWatched: Boolean, keepPlayer:
 
     resetViewerState(clearWatched) // the one generation bump, and the profile-scoped job cancels
     viewerJobs.cancelChildren()
+    invalidatePlayerActions() // also when the player is kept: its pending actions were the old viewer's
 
     val under: HubRoute? = kept ?: top?.takeIf { it == HubRoute.Settings || it == HubRoute.Profiles }
     backStack.clear()

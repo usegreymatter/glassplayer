@@ -99,6 +99,9 @@ class VoiceSessionController(
     private val _history = mutableListOf<ConversationTurn>()
     val history: List<ConversationTurn> get() = synchronized(stateLock) { _history.toList() }
 
+    /** Non-null: a refused request is answered with this wording instead of one naming the title. */
+    internal var refusal: () -> String? = { null }
+
     private var lastInteractionMs: Long = 0L
     private var pendingDisambiguation: PendingDisambiguation? = null
 
@@ -286,9 +289,9 @@ class VoiceSessionController(
                 is VoiceIntent.CuratedList -> handleCuratedList(intent)
                 is VoiceIntent.DiscoverProvider -> handleDiscoverProvider(intent)
                 is VoiceIntent.JumpToScene -> handleJumpToScene(intent, activeMovieContext, now)
-                is VoiceIntent.Recap -> handleRecap(intent, activeMovieContext, now)
-                is VoiceIntent.AskMovieSoFar -> handleAskMovieSoFar(intent, activeMovieContext, now)
-                is VoiceIntent.WhatDidTheySay -> handleWhatDidTheySay(now)
+                is VoiceIntent.Recap -> handleRecap(intent, activeMovieContext, now, myGen)
+                is VoiceIntent.AskMovieSoFar -> handleAskMovieSoFar(intent, activeMovieContext, now, myGen)
+                is VoiceIntent.WhatDidTheySay -> handleWhatDidTheySay(now, myGen)
                 is VoiceIntent.Clarify -> {
                     synchronized(stateLock) {
                         if (generation.get() == myGen) appendTurn("assistant", intent.message, now)
@@ -344,7 +347,7 @@ class VoiceSessionController(
         if (generation.get() != myGen) return VoiceSessionState.Superseded
 
         if (rawResults.isEmpty()) {
-            val msg = words().notFound(intent.query)
+            val msg = refusal() ?: words().notFound(intent.query)
             synchronized(stateLock) {
                 if (generation.get() == myGen) {
                     pendingDisambiguation = null
@@ -541,7 +544,8 @@ class VoiceSessionController(
     private suspend fun handleRecap(
         intent: VoiceIntent.Recap,
         activeMovieContext: ActiveMovieContext?,
-        nowMs: Long
+        nowMs: Long,
+        myGen: Long
     ): VoiceSessionState {
         synchronized(stateLock) { pendingDisambiguation = null }
         val targetTitle = intent.title?.trim()?.takeIf { it.isNotEmpty() }
@@ -559,8 +563,8 @@ class VoiceSessionController(
             episode = intent.episode
         )
         if (bullets.isEmpty()) {
-            val msg = words().recapFailed(targetTitle)
-            synchronized(stateLock) { appendTurn("assistant", msg, nowMs) }
+            val msg = refusal() ?: words().recapFailed(targetTitle)
+            appendIfCurrent(myGen, msg, nowMs)
             return VoiceSessionState.Clarifying(msg, nowMs + sessionTtlMs)
         }
         return VoiceSessionState.ResolvedRecap(
@@ -574,7 +578,8 @@ class VoiceSessionController(
     private suspend fun handleAskMovieSoFar(
         intent: VoiceIntent.AskMovieSoFar,
         activeMovieContext: ActiveMovieContext?,
-        nowMs: Long
+        nowMs: Long,
+        myGen: Long
     ): VoiceSessionState {
         synchronized(stateLock) { pendingDisambiguation = null }
         if (activeMovieContext == null) {
@@ -585,22 +590,27 @@ class VoiceSessionController(
         val resolved = delegate.answerMovieQuestionSoFar(intent.question, activeMovieContext)
         if (resolved == null) {
             val msg = words().answerFailed(activeMovieContext.title)
-            synchronized(stateLock) { appendTurn("assistant", msg, nowMs) }
+            appendIfCurrent(myGen, msg, nowMs)
             return VoiceSessionState.Clarifying(msg, nowMs + sessionTtlMs)
         }
-        synchronized(stateLock) { appendTurn("assistant", resolved.answer, nowMs) }
+        appendIfCurrent(myGen, resolved.answer, nowMs)
         return resolved
     }
 
-    private suspend fun handleWhatDidTheySay(nowMs: Long): VoiceSessionState {
+    private suspend fun handleWhatDidTheySay(nowMs: Long, myGen: Long): VoiceSessionState {
         synchronized(stateLock) { pendingDisambiguation = null }
         val triggered = delegate.triggerWhatDidTheySay()
         if (triggered) {
             return VoiceSessionState.Idle
         }
         val msg = words().replayNeedsVideo
-        synchronized(stateLock) { appendTurn("assistant", msg, nowMs) }
+        appendIfCurrent(myGen, msg, nowMs)
         return VoiceSessionState.Clarifying(msg, nowMs + sessionTtlMs)
+    }
+
+    /** An assistant turn produced after a suspension: dropped once a newer request or [reset] took over. */
+    private fun appendIfCurrent(myGen: Long, text: String, nowMs: Long) = synchronized(stateLock) {
+        if (generation.get() == myGen) appendTurn("assistant", text, nowMs)
     }
 
     private fun expireIfStale(nowMs: Long) {

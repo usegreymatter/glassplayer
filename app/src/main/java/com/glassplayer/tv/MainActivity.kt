@@ -688,6 +688,7 @@ class MainActivity : ComponentActivity() {
         var session by remember(request) {
             val carried = pendingSourceSwitchHandoff
                 ?.takeIf { (targetId, _) -> targetId == activeSourceId }
+                ?.takeIf { hubSession != null && activeHubViewModel?.playerActions?.takeSwitch(hubSession.playbackId) == true }
                 ?.second
                 ?.also { pendingSourceSwitchHandoff = null }
             val initialHandoff = if (carried != null) {
@@ -1154,6 +1155,7 @@ class MainActivity : ComponentActivity() {
 
         LaunchedEffect(whatDidTheySayNonce) {
             if (whatDidTheySayNonce > 0) {
+                if (hubSession != null && activeHubViewModel?.playerActions?.takeReplay(hubSession.playbackId) != true) return@LaunchedEffect
                 triggerWhatDidTheySay()
             }
         }
@@ -1318,6 +1320,7 @@ class MainActivity : ComponentActivity() {
         // Apply scene jump seeks natively on the active engine (Media3 or MPV) without forcing an engine switch
         LaunchedEffect(pendingSceneSeekSec) {
             val sec = pendingSceneSeekSec ?: return@LaunchedEffect
+            if (hubSession != null && activeHubViewModel?.playerActions?.takeSeek(hubSession.playbackId) != true) return@LaunchedEffect
             val targetEngine = activeEngine ?: engine
             targetEngine.seekAbsolute(sec)
             targetEngine.setPaused(false)
@@ -1755,6 +1758,7 @@ class MainActivity : ComponentActivity() {
                             externalAudioUrl = null,
                             externalAudioLabel = null
                         )
+                        activeHubViewModel?.playerActions?.requestSwitch(hubSession?.playbackId, source.id)
                         callback(source, exactPosMs)
                     }
                 },

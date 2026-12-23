@@ -285,7 +285,7 @@ fun GlassHubNavHost(
     val micPermissionLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestPermission()
     ) { granted ->
-        val pending = pendingVoiceContext
+        val pending = viewModel.takeMicRequest() ?: return@rememberLauncherForActivityResult // another viewer's dialog
         pendingVoiceContext = null
         if (granted) {
             val activeSession = (viewModel.currentRoute.value as? HubRoute.Player)?.session
@@ -317,7 +317,7 @@ fun GlassHubNavHost(
             when (step) {
                 VoiceStep.SHOW_LISTENING_CUE -> viewModel.showListeningCue()
                 VoiceStep.REQUEST_MIC_PERMISSION -> {
-                    pendingVoiceContext = activeMovie to chapters
+                    viewModel.stampMicRequest(activeMovie, chapters)
                     micPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
                 }
                 VoiceStep.IN_APP_CAPTURE -> viewModel.startVoiceCapture(

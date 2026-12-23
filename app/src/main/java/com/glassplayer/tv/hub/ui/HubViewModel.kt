@@ -321,6 +321,7 @@ class HubViewModel(context: Context) {
     internal var recapJob: Job? = null
     internal var explainEndingJob: Job? = null
     internal var sceneJumpJob: Job? = null
+    internal val playerActions = PlayerActionOwnership() // one-shot seek, replay, source switch, mic dialog
     internal var rdAccountJob: Job? = null
     internal var addonHealthJob: Job? = null
     internal var updateCheckJob: Job? = null
@@ -574,7 +575,7 @@ class HubViewModel(context: Context) {
         intentClient = openAiClient,
         delegate = voiceDelegate,
         words = { voiceWords(appContext) }
-    )
+    ).also { it.refusal = { neutralVoiceRefusal() } }
     val voiceState: StateFlow<VoiceSessionState> = voiceController.state
 
     init {
@@ -620,6 +621,7 @@ class HubViewModel(context: Context) {
         resolveJob?.cancel()
         resolveJob = null
         dropPlaybackState(keepTitleData = false)
+        invalidatePlayerActions()
         activePlayerSrtPath = null
     }
 

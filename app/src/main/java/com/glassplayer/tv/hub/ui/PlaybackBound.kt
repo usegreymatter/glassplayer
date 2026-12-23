@@ -66,6 +66,7 @@ internal fun HubViewModel.keepOnlineSubtitles(playbackId: Long, found: List<Onli
 internal fun HubViewModel.bindPlayerState(session: HubPlaybackSession) {
     activePlayerSrtPath = session.subtitleSrtFilePath?.let { ForPlayback(session.playbackId, it) }
     val previous = (_currentRoute.value as? HubRoute.Player)?.session
+    bindPlayerActions(previous, session)
     if (previous != null) {
         dropPlaybackState(keepTitleData = previous.titleIdentity().isSameTitleAs(session.titleIdentity()))
     }

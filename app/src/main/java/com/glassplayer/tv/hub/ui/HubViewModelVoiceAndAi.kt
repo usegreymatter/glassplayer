@@ -182,7 +182,7 @@ internal fun HubViewModel.createVoiceHubDelegate(): VoiceHubDelegate = stampedFo
         season: Int?,
         episode: Int?
     ): List<String> {
-        val match = runCatching { tmdbClient.searchMulti(title).firstOrNull() }.getOrNull()
+        val match = runCatching { tmdbClient.searchMulti(title, kidsMode = _activeProfile.value.isKids).firstOrNull() }.getOrNull(); if (match == null && _activeProfile.value.isKids) return emptyList()
         val resolvedType = when (mediaType) {
             MediaKind.TV -> "tv"
             MediaKind.MOVIE -> "movie"
@@ -284,7 +284,7 @@ internal fun HubViewModel.createVoiceHubDelegate(): VoiceHubDelegate = stampedFo
             return true
         }
         if (_currentRoute.value is HubRoute.Player) {
-            _whatDidTheySayNonce.update { it + 1 }
+            offerReplay()
             return true
         }
         return false
@@ -781,7 +781,7 @@ private fun HubViewModel.executeLocalVoiceCommand(cmd: LocalVoiceCommand, openAi
                 if (bridge.isPaused()) bridge.togglePause()
                 showToast(str(R.string.home_toast_rewinding_subs))
             } else if (_currentRoute.value is HubRoute.Player) {
-                _whatDidTheySayNonce.update { it + 1 }
+                offerReplay()
                 showToast(str(R.string.home_toast_rewinding_subs))
             }
         }
@@ -942,7 +942,7 @@ private fun HubViewModel.executeVoicePlayTitle(query: String) {
             } else if (results.isNotEmpty()) {
                 showToast(str(R.string.home_toast_showing_results, trimmed))
             } else {
-                showToast(str(R.string.home_toast_no_results, trimmed))
+                showToast(neutralVoiceRefusal() ?: str(R.string.home_toast_no_results, trimmed))
             }
         } catch (ce: CancellationException) {
             throw ce
@@ -1010,7 +1010,7 @@ internal fun HubViewModel.selectDisambiguationCandidateImpl(index: Int) {
 }
 
 internal fun HubViewModel.selectSceneCandidateImpl(candidate: SceneCandidate) {
-    _pendingSceneSeekSec.value = candidate.timestampSec
+    offerSceneSeek(candidate.timestampSec)
     voiceController.reset()
 }
 
@@ -1062,7 +1062,7 @@ internal fun HubViewModel.triggerPendingSceneJumpIfNeededImpl(
             },
             stillPlaying = { !playbackReplaced(session.playbackId, onScreenSession()) },
             land = { best ->
-                _pendingSceneSeekSec.value = best.timestampSec
+                offerSceneSeek(best.timestampSec)
                 showToast(str(R.string.home_toast_jumped, best.label))
             }
         )
@@ -1151,7 +1151,7 @@ private fun HubViewModel.handleVoiceResolution(state: VoiceSessionState) {
         is VoiceSessionState.ResolvedSceneJump -> {
             val top = state.candidates.firstOrNull()
             if (state.candidates.size == 1 && top != null && top.confidence >= 0.80) {
-                _pendingSceneSeekSec.value = top.timestampSec
+                offerSceneSeek(top.timestampSec)
                 showToast(str(R.string.home_toast_jumping, top.label, formatSecondsClock(top.timestampSec)))
                 voiceController.reset()
             }

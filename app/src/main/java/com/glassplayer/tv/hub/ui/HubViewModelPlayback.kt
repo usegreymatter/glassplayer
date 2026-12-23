@@ -266,6 +266,7 @@ internal fun HubViewModel.cancelSmartPlayImpl() {
     resolveJob?.cancel()
     resolveJob = null
     startSession.cancel()
+    playerActions.cancelSwitch()
     _detailState.update {
         it.copy(isResolvingStream = false, resolvingStatus = null)
     }
@@ -1034,6 +1035,7 @@ fun HubViewModel.switchPlaybackSource(
         } catch (ce: CancellationException) {
             throw ce
         } catch (e: Exception) {
+            playerActions.cancelSwitch()
             showToast(errorText(e, R.string.home_toast_switch_failed))
         }
     }
