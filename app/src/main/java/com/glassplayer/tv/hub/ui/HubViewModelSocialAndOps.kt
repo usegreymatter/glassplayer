@@ -472,21 +472,23 @@ internal fun HubViewModel.startCloudPollingIfNeeded() {
     if (appInBackground || cloudOrderPollJob?.isActive == true) return
     cloudOrderPollJob = scope.launch {
         while (isActive) {
-            val inPlayer = _currentRoute.value is HubRoute.Player
-            val onCloud = _currentRoute.value == HubRoute.Cloud
             val pollIntervalMs = when {
-                onCloud -> 5_000L
-                inPlayer && trackedOrderingIds.isEmpty() -> 30_000L
+                _currentRoute.value == HubRoute.Cloud -> 5_000L
+                _currentRoute.value is HubRoute.Player && trackedOrderingIds.isEmpty() -> 30_000L
                 else -> 20_000L
             }
             delay(pollIntervalMs)
-            if (inPlayer && trackedOrderingIds.isEmpty()) continue
-            if (!withContext(Dispatchers.IO) { keyStore.getCredentials().hasAnyDebridAuth }) break
+            val onCloud = _currentRoute.value == HubRoute.Cloud
+            if (_currentRoute.value is HubRoute.Player && trackedOrderingIds.isEmpty()) continue
+            if (!withContext(offMain.io) { keyStore.getCredentials().hasAnyDebridAuth }) break
             val limit = if (onCloud) 50 else 20
-            val list = runCatching { activeDebridProvider.getTorrents(limit = limit, forceRefresh = onCloud) }.getOrNull() ?: continue
+            // Only IDs tracked before a forced request may be retired: an older list cannot know a newer order
+            val asked = trackedOrderingIds.toSet()
+            val forced = onCloud || asked.isNotEmpty()
+            val list = runCatching { activeDebridProvider.getTorrents(limit = limit, forceRefresh = forced) }.getOrNull() ?: continue
             _cloudState.update { it.copy(torrents = list) }
 
-            val completedNow = trackedOrderingIds.filter { id ->
+            val completedNow = asked.filter { id ->
                 list.any { it.id == id && it.status.equals("downloaded", ignoreCase = true) }
             }
             completedNow.forEach { id ->
@@ -499,7 +501,7 @@ internal fun HubViewModel.startCloudPollingIfNeeded() {
             // Clean up IDs that disappeared or errored out
             trackedOrderingIds.removeAll { id ->
                 val t = list.firstOrNull { it.id == id }
-                t == null || t.status.equals("error", true) || t.status.equals("dead", true) || t.status.equals("virus", true)
+                id in asked && (t == null || t.status.equals("error", true) || t.status.equals("dead", true) || t.status.equals("virus", true))
             }
 
             val anyStillActive = list.any { isTorrentInProgress(it.status) } || trackedOrderingIds.isNotEmpty()
