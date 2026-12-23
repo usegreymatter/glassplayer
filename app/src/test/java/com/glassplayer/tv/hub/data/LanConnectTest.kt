@@ -57,7 +57,7 @@ class LanConnectTest {
         tvLanguage: String = "en-US",
         block: (LanConfigServer) -> Unit
     ) {
-        val server = LanConfigServer(
+        val server = LanConfigServer(bindAddress = java.net.InetAddress.getLoopbackAddress(),
             keyStore = store, port = 0,
             onConfigSaved = { saved.incrementAndGet() },
             onRdKeySaved = { rdSaved.incrementAndGet() },

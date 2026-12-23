@@ -60,7 +60,7 @@ class BuildSourcesSingleUseTest {
     private val http = OkHttpClient()
 
     private fun withServer(cfg: SourceConfig? = config, block: (LanConfigServer) -> Unit) {
-        val s = LanConfigServer(keyStore = store, port = 0, sourceConfigProvider = { cfg })
+        val s = LanConfigServer(bindAddress = java.net.InetAddress.getLoopbackAddress(),keyStore = store, port = 0, sourceConfigProvider = { cfg })
         try {
             s.start()
             block(s)

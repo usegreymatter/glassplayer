@@ -53,8 +53,8 @@ class SetupSessionPersistenceTest {
     @Test
     fun server_exposesSameToken_afterRestart() {
         val store = FakeStore()
-        val first = LanConfigServer(keyStore = store, port = 0).sessionToken
-        val second = LanConfigServer(keyStore = store, port = 0).sessionToken
+        val first = LanConfigServer(bindAddress = java.net.InetAddress.getLoopbackAddress(),keyStore = store, port = 0).sessionToken
+        val second = LanConfigServer(bindAddress = java.net.InetAddress.getLoopbackAddress(),keyStore = store, port = 0).sessionToken
         assertEquals(first, second)
     }
 
@@ -72,11 +72,11 @@ class SetupSessionPersistenceTest {
     @Test
     fun server_resetSessionToken_rotates() {
         val store = FakeStore()
-        val server = LanConfigServer(keyStore = store, port = 0)
+        val server = LanConfigServer(bindAddress = java.net.InetAddress.getLoopbackAddress(),keyStore = store, port = 0)
         val old = server.sessionToken
         server.resetSessionToken()
         assertNotEquals(old, server.sessionToken)
-        assertEquals(server.sessionToken, LanConfigServer(keyStore = store, port = 0).sessionToken)
+        assertEquals(server.sessionToken, LanConfigServer(bindAddress = java.net.InetAddress.getLoopbackAddress(),keyStore = store, port = 0).sessionToken)
     }
 
     @Test

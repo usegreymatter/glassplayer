@@ -283,7 +283,7 @@ class HubV31BackendTest {
         val store = FakeCredentialStore()
         var receivedMagnet: String? = null
         var receivedTitle: String? = null
-        val server = LanConfigServer(
+        val server = LanConfigServer(bindAddress = java.net.InetAddress.getLoopbackAddress(),
             requireSessionToken = false,
             keyStore = store,
             port = 0,

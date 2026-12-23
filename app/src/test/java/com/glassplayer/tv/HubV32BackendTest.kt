@@ -507,7 +507,7 @@ class HubV32BackendTest {
         assertEquals("100%25+Ready%2", parsed["title_hint"])
 
         val receivedMagnet = CopyOnWriteArrayList<String>()
-        val server = LanConfigServer(
+        val server = LanConfigServer(bindAddress = java.net.InetAddress.getLoopbackAddress(),
             requireSessionToken = false,
             keyStore = FakeCredentialStore(),
             port = 0,

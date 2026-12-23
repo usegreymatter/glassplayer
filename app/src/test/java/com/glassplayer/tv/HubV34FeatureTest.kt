@@ -427,7 +427,7 @@ class HubV34FeatureTest {
     fun lanConfigServer_remotePlay_backupRdKey_andThreeTabNav() {
         val creds = InMemoryCredentialStore()
         var receivedPlayQuery: String? = null
-        val server = LanConfigServer(
+        val server = LanConfigServer(bindAddress = java.net.InetAddress.getLoopbackAddress(),
             requireSessionToken = false,
             keyStore = creds,
             port = 0,

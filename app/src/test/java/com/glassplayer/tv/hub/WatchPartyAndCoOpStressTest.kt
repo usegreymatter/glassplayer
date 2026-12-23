@@ -123,7 +123,7 @@ class WatchPartyAndCoOpStressTest {
             MediaItemMeta(tmdbId = 693134, mediaType = "movie", title = "Dune: Part Two", year = 2024, rating = 8.6)
         )
 
-        val server = LanConfigServer(
+        val server = LanConfigServer(bindAddress = java.net.InetAddress.getLoopbackAddress(),
             requireSessionToken = false,
             keyStore = InMemoryStore(),
             port = 0,

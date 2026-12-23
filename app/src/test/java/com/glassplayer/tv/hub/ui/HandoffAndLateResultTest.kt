@@ -62,7 +62,7 @@ class HandoffAndLateResultTest {
 
     @Test
     fun aReplacedLanServerDoesNotOverwriteTheNewLink() {
-        val old = LanConfigServer(keyStore = vm.keyStore, port = 0)
+        val old = LanConfigServer(bindAddress = java.net.InetAddress.getLoopbackAddress(),keyStore = vm.keyStore, port = 0)
         old.start()
         try {
             // The ViewModel's own server publishes from another thread; stopped, it can no longer touch the link.

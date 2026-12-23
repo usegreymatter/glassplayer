@@ -494,7 +494,7 @@ class HubV33FeatureTest {
 
     @Test
     fun lanConfigServer_orderPagePrefillsTitleAndQuickCopySearchQuery() {
-        val server = LanConfigServer(
+        val server = LanConfigServer(bindAddress = java.net.InetAddress.getLoopbackAddress(),
             requireSessionToken = false,
             keyStore = FakeCredentialStore(),
             port = 0

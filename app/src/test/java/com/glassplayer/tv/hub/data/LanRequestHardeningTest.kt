@@ -19,7 +19,7 @@ class LanRequestHardeningTest {
     }
 
     private fun withServer(block: (LanConfigServer) -> Unit) {
-        val server = LanConfigServer(keyStore = Store(), port = 0)
+        val server = LanConfigServer(bindAddress = java.net.InetAddress.getLoopbackAddress(),keyStore = Store(), port = 0)
         try {
             server.start()
             block(server)

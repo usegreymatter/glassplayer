@@ -457,7 +457,7 @@ class HubV35SuperpowersTest {
             )
         )
 
-        val server = LanConfigServer(
+        val server = LanConfigServer(bindAddress = java.net.InetAddress.getLoopbackAddress(),
             requireSessionToken = false,
             keyStore = fakeStore,
             port = 0,

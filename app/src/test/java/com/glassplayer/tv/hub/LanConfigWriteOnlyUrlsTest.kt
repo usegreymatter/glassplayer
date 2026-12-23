@@ -56,7 +56,7 @@ class LanConfigWriteOnlyUrlsTest {
     private val http = OkHttpClient()
 
     private fun server(store: Store, skip: () -> String = { "" }, onSkip: (String) -> Unit = {}): LanConfigServer =
-        LanConfigServer(
+        LanConfigServer(bindAddress = java.net.InetAddress.getLoopbackAddress(),
             keyStore = store, port = 0, familySkipListUrlProvider = skip, onSaveFamilySkipListUrl = onSkip,
             // Assertions read English; the default follows the process locale, which other tests change.
             tvLanguageProvider = { "en-US" }
@@ -164,7 +164,9 @@ class LanConfigWriteOnlyUrlsTest {
             // The stale form (keep both) must not resurrect or overwrite anything.
             assertRejectedAndUnchanged(store, s, staleForm, expectedCode = 409)
             assertEquals(listOf(two), store.creds.scraperBaseUrls)
-            assertTrue(post(s, "revision=${store.rev - 1}").second.contains("Reload"))
+            val (staleCode, staleBody) = post(s, "revision=${store.rev - 1}")
+            assertEquals(409, staleCode)
+            assertTrue(staleBody.contains("Reload"))
         }
     }
 
@@ -293,7 +295,7 @@ class LanConfigWriteOnlyUrlsTest {
         val store = Store(HubCredentials())
         // No session token: this test is about the lock. With single-use links the waiting import would
         // rightly get 403 (see SetupLinkSingleUseTest).
-        val s = LanConfigServer(keyStore = store, port = 0, requireSessionToken = false)
+        val s = LanConfigServer(bindAddress = java.net.InetAddress.getLoopbackAddress(),keyStore = store, port = 0, requireSessionToken = false)
         try {
             s.start()
             val entered = java.util.concurrent.CountDownLatch(1)
@@ -386,7 +388,9 @@ class LanConfigWriteOnlyUrlsTest {
         val s = server(store, skip = { skip })
         try {
             s.start()
-            val pages = listOf(get(s, "/more"), post(s, listForm(store, 0, 1, 2, 3)).second)
+            val (saveCode, saveBody) = post(s, listForm(store, 0, 1, 2, 3))
+            assertEquals(200, saveCode)
+            val pages = listOf(get(s, "/more"), saveBody)
             for (page in pages) {
                 for (leak in listOf(
                     "path@one", "path@two", "TOKEN123", "manifest.json", "SECRETHOOK987", "HOOKSIG", "HOMETOKEN",

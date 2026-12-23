@@ -131,7 +131,7 @@ class FlightRecorderTest {
             ) {}
         }
 
-        val server = LanConfigServer(keyStore = fakeStore, port = 0, requireSessionToken = true)
+        val server = LanConfigServer(bindAddress = java.net.InetAddress.getLoopbackAddress(),keyStore = fakeStore, port = 0, requireSessionToken = true)
         server.start()
         try {
             val base = "http://127.0.0.1:${server.boundPort}"

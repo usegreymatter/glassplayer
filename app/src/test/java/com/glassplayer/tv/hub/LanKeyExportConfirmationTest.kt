@@ -130,7 +130,7 @@ class LanKeyExportConfirmationTest {
         override fun setPreferredAudioLang(lang: String) {}
     }
 
-    private fun newServer(): LanConfigServer = LanConfigServer(
+    private fun newServer(): LanConfigServer = LanConfigServer(bindAddress = java.net.InetAddress.getLoopbackAddress(),
         keyStore = Store(
             HubCredentials(
                 rdAccessToken = "RD_SECRET",
@@ -216,14 +216,16 @@ class LanKeyExportConfirmationTest {
         val http = OkHttpClient()
         try {
             server.start()
-            requestKeys(http, server)
+            assertEquals(200, requestKeys(http, server).first)
             val code = server.keyExportConfirmation.approve()!!
 
             val (c, body) = get(http, server, "?includeKeys=1&confirm=$code")
             assertEquals(200, c)
             assertNoSecrets(body)
             assertTrue(server.keyExportConfirmation.currentState() is LanKeyExportConfirmation.State.Approved)
-            assertTrue(requestKeys(http, server, code).second.contains("RD_SECRET"))
+            val (replayCode, replayBody) = requestKeys(http, server, code)
+            assertEquals(200, replayCode)
+            assertTrue(replayBody.contains("RD_SECRET"))
         } finally {
             server.stop()
         }
@@ -269,7 +271,7 @@ class LanKeyExportConfirmationTest {
         val http = OkHttpClient()
         try {
             server.start()
-            requestKeys(http, server)
+            assertEquals(200, requestKeys(http, server).first)
             val code = server.keyExportConfirmation.approve()!!
 
             val (c, body) = requestKeys(http, server, code)
@@ -279,7 +281,8 @@ class LanKeyExportConfirmationTest {
             assertEquals("RD_SECRET", j.getString("rdApiKey"))
             assertEquals("OPENAI_SECRET", j.getString("openAiKey"))
 
-            val (_, replay) = requestKeys(http, server, code)
+            val (replayCode, replay) = requestKeys(http, server, code)
+            assertEquals(200, replayCode)
             assertNoSecrets(replay)
         } finally {
             server.stop()
@@ -292,7 +295,7 @@ class LanKeyExportConfirmationTest {
         val http = OkHttpClient()
         try {
             server.start()
-            requestKeys(http, server)
+            assertEquals(200, requestKeys(http, server).first)
             val code = server.keyExportConfirmation.approve()!!
             now.addAndGet(LanKeyExportConfirmation.MAX_TTL_MS + 1)
             // still inside the setup link TTL, so only the code TTL is under test
@@ -331,7 +334,7 @@ class LanKeyExportConfirmationTest {
     private val plainAddon = "https://plain.example.com"
     private val secretHook = "http://ha.local:8123/api/webhook/SECRETHOOK987"
 
-    private fun serverWithUrls(): LanConfigServer = LanConfigServer(
+    private fun serverWithUrls(): LanConfigServer = LanConfigServer(bindAddress = java.net.InetAddress.getLoopbackAddress(),
         keyStore = Store(
             HubCredentials(
                 rdAccessToken = "RD_SECRET",
@@ -364,7 +367,8 @@ class LanKeyExportConfirmationTest {
             }
             server.keyExportConfirmation.requestApproval()
             val code = server.keyExportConfirmation.approve()!!
-            val (_, approved) = requestKeys(http, server, code)
+            val (approvedCode, approved) = requestKeys(http, server, code)
+            assertEquals(200, approvedCode)
             assertTrue(approved.contains("TOKEN123abcSECRET"))
             assertTrue(approved.contains("SECRETHOOK987"))
         } finally {

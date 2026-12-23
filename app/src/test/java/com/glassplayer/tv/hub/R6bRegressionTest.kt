@@ -123,7 +123,7 @@ class R6bRegressionTest {
 
     @Test fun phoneLinkReset_runningServer_rotatesTokenAndReturnsNewUrl() {
         val store = Store()
-        val srv = LanConfigServer(keyStore = store, port = 0)
+        val srv = LanConfigServer(bindAddress = java.net.InetAddress.getLoopbackAddress(),keyStore = store, port = 0)
         srv.start()
         try {
             val oldToken = srv.sessionToken

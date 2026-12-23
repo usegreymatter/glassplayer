@@ -263,7 +263,7 @@ class LanPageI18nTest {
 
     @Test
     fun serverAnswersInThePhonesLanguage() {
-        val server = LanConfigServer(keyStore = Store(), port = 0, requireSessionToken = false)
+        val server = LanConfigServer(bindAddress = java.net.InetAddress.getLoopbackAddress(),keyStore = Store(), port = 0, requireSessionToken = false)
         val http = OkHttpClient()
         fun call(path: String, language: String?, post: String? = null): String {
             val request = Request.Builder().url("http://127.0.0.1:${server.boundPort}$path")

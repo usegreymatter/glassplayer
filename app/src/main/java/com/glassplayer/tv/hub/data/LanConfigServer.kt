@@ -56,7 +56,9 @@ class LanConfigServer(
     private val clock: () -> Long = MonotonicClock::nowMs,
     private val sessionTtlMs: Long = SESSION_TTL_MS,
     /** TV UI language tag; used when the phone's Accept-Language names no supported language. */
-    private val tvLanguageProvider: () -> String = { ContentLanguage.tag() }
+    private val tvLanguageProvider: () -> String = { ContentLanguage.tag() },
+    /** Null binds every interface (the phone needs that); tests pass loopback so no foreign listener can answer. */
+    private val bindAddress: InetAddress? = null
 ) {
     /** Persisted; rotates on [resetSessionToken], on expiry and after one successful setup submit. */
     private val session = SetupSession(keyStore, clock, sessionTtlMs)
@@ -126,7 +128,7 @@ class LanConfigServer(
             val s = ServerSocket()
             try {
                 s.reuseAddress = true
-                s.bind(InetSocketAddress(candidate))
+                s.bind(if (bindAddress != null) InetSocketAddress(bindAddress, candidate) else InetSocketAddress(candidate))
                 boundSocket = s
                 break
             } catch (e: java.net.BindException) {

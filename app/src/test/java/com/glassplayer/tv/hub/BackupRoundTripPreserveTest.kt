@@ -44,7 +44,7 @@ class BackupRoundTripPreserveTest {
         HubCredentials(scraperBaseUrls = listOf(addon), smartLightsWebhookUrl = hook)
     )
 
-    private fun server(store: Store, skip: String = ""): LanConfigServer = LanConfigServer(
+    private fun server(store: Store, skip: String = ""): LanConfigServer = LanConfigServer(bindAddress = java.net.InetAddress.getLoopbackAddress(),
         keyStore = store,
         port = 0,
         keyExportConfirmation = LanKeyExportConfirmation(clock = { now.get() }),
@@ -162,7 +162,7 @@ class BackupRoundTripPreserveTest {
 
         val store = Store(HubCredentials(scraperBaseUrls = listOf(quotedAddon, "https://plain.example.test")))
         val saved = StringBuilder()
-        val s = LanConfigServer(
+        val s = LanConfigServer(bindAddress = java.net.InetAddress.getLoopbackAddress(),
             keyStore = store,
             port = 0,
             keyExportConfirmation = LanKeyExportConfirmation(clock = { now.get() }),
@@ -196,7 +196,7 @@ class BackupRoundTripPreserveTest {
     fun setupForm_withoutApproval_hidesSignedFamilySkipUrl_andBlankKeepsIt() {
         val store = configured()
         val saved = StringBuilder()
-        val s = LanConfigServer(
+        val s = LanConfigServer(bindAddress = java.net.InetAddress.getLoopbackAddress(),
             keyStore = store,
             port = 0,
             keyExportConfirmation = LanKeyExportConfirmation(clock = { now.get() }),

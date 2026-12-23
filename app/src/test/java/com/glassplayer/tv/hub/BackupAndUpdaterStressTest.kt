@@ -105,8 +105,8 @@ class BackupAndUpdaterStressTest {
             )
         )
         val tv2Store = InMemoryStore()
-        val tv1Server = LanConfigServer(keyStore = tv1Store, port = 0)
-        val tv2Server = LanConfigServer(keyStore = tv2Store, port = 0)
+        val tv1Server = LanConfigServer(bindAddress = java.net.InetAddress.getLoopbackAddress(),keyStore = tv1Store, port = 0)
+        val tv2Server = LanConfigServer(bindAddress = java.net.InetAddress.getLoopbackAddress(),keyStore = tv2Store, port = 0)
         val http = OkHttpClient()
         val jsonType = "application/json; charset=utf-8".toMediaType()
 

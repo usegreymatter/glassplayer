@@ -452,7 +452,7 @@ class StressTestSuite {
             )
         )
         val orderedMagnets = AtomicInteger(0)
-        val server = LanConfigServer(
+        val server = LanConfigServer(bindAddress = java.net.InetAddress.getLoopbackAddress(),
             requireSessionToken = false,
             keyStore = store,
             port = 0,

@@ -44,7 +44,7 @@ class SecurityAndHardeningStressTest {
     @Test
     fun lanServer_blocksCrossOriginCsrfAndUnauthorizedPosts_allowsQrSessionCookie() {
         val store = InMemoryStore()
-        val server = LanConfigServer(
+        val server = LanConfigServer(bindAddress = java.net.InetAddress.getLoopbackAddress(),
             keyStore = store,
             port = 0,
             requireSessionToken = true
@@ -173,7 +173,7 @@ class SecurityAndHardeningStressTest {
                 watchRegion = null
             )
         }
-        val server = LanConfigServer(
+        val server = LanConfigServer(bindAddress = java.net.InetAddress.getLoopbackAddress(),
             keyStore = store,
             port = 0,
             requireSessionToken = true
@@ -239,7 +239,7 @@ class SecurityAndHardeningStressTest {
     fun lanServer_defaultConfigIsSecureByDefault() {
         val store = InMemoryStore()
         // Intentionally omit requireSessionToken to verify secure-by-default constructor
-        val server = LanConfigServer(keyStore = store, port = 0)
+        val server = LanConfigServer(bindAddress = java.net.InetAddress.getLoopbackAddress(),keyStore = store, port = 0)
         val http = OkHttpClient()
         val formType = "application/x-www-form-urlencoded".toMediaType()
         try {

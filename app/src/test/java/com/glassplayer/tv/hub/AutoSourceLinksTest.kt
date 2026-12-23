@@ -165,7 +165,7 @@ class AutoSourceLinksTest {
         ).execute().use { it.body!!.string() }
 
     private fun <T> withServer(store: Store, cfg: SourceConfig?, block: (LanConfigServer) -> T): T {
-        val s = LanConfigServer(keyStore = store, port = 0, sourceConfigProvider = { cfg })
+        val s = LanConfigServer(bindAddress = java.net.InetAddress.getLoopbackAddress(),keyStore = store, port = 0, sourceConfigProvider = { cfg })
         try {
             s.start()
             return block(s)
@@ -221,7 +221,7 @@ class AutoSourceLinksTest {
     @Test fun savingRdKeyOnPhonePageAutoBuildsWhenNoUserLink() {
         val s = Store(HubCredentials())
         var fired = false
-        val srv = LanConfigServer(
+        val srv = LanConfigServer(bindAddress = java.net.InetAddress.getLoopbackAddress(),
             keyStore = s, port = 0, sourceConfigProvider = { config }, onRdKeySaved = { fired = true }
         )
         try {

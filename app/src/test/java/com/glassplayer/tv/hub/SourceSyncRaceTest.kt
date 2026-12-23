@@ -69,7 +69,7 @@ class SourceSyncRaceTest {
 
     @Test fun userSaveDuringBackgroundSync_userLinkSurvives() {
         val store = GatedStore()
-        val srv = LanConfigServer(keyStore = store, port = 0)
+        val srv = LanConfigServer(bindAddress = java.net.InetAddress.getLoopbackAddress(),keyStore = store, port = 0)
         val syncResult = AtomicReference<AutoSourceOutcome>()
         val sync = Thread { syncResult.set(AutoSourceLinks.ensure(store, config)) }
         sync.start()
@@ -89,7 +89,7 @@ class SourceSyncRaceTest {
 
     @Test fun userSaveBeforeSyncDecides_syncSeesUserLinkAndWritesNothing() {
         val store = GatedStore().also { it.gate = false }
-        val srv = LanConfigServer(keyStore = store, port = 0)
+        val srv = LanConfigServer(bindAddress = java.net.InetAddress.getLoopbackAddress(),keyStore = store, port = 0)
         val saveHolds = CountDownLatch(1)
         val saveMayFinish = CountDownLatch(1)
         val save = Thread {

@@ -49,7 +49,7 @@ class SetupLinkSingleUseTest {
     private val http = OkHttpClient()
 
     private fun withServer(block: (LanConfigServer) -> Unit) {
-        val s = LanConfigServer(keyStore = store, port = 0, clock = { now.get() })
+        val s = LanConfigServer(bindAddress = java.net.InetAddress.getLoopbackAddress(),keyStore = store, port = 0, clock = { now.get() })
         try {
             s.start()
             block(s)
