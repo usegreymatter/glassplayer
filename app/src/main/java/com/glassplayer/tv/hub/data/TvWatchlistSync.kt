@@ -36,7 +36,10 @@ class TvWatchlistSync(
             if (store.getActiveProfileId() != profileId) return null
             val saved = !store.isInWatchlist(item.tmdbId, item.mediaType)
             if (saved && profileId == main && loginGeneration() != login) return null
-            val applied = if (saved) store.addToWatchlist(item, profileId)
+            // The default profile's add goes through the gate: a disconnect does not wait for this lock.
+            val applied = if (saved) store.addToWatchlist(item, profileId) { change ->
+                if (profileId == main) ifLogin(login, change) else { change(); true }
+            }
             else store.removeFromWatchlist(item.tmdbId, item.mediaType, profileId)
             if (!applied) return null
             if (profileId == main && loginGeneration() == login) record(library(folder(latestLink())), item, saved)
