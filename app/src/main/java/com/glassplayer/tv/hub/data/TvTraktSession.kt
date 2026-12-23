@@ -85,6 +85,7 @@ class TvTraktSession(
         return session.fencedCall(fence) { accessToken ->
             fence()
             val creds = loadCredentials()
+            fence() // the read may have outlived the login, or the profile
             if (creds.traktAccessToken.isNullOrBlank()) throw TraktSignedOutException()
             block(creds.copy(traktAccessToken = accessToken))
         }
