@@ -1,5 +1,6 @@
 package com.glassplayer.tv.hub.data
 
+import android.content.SharedPreferences
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
@@ -40,6 +41,23 @@ class TraktLoginState {
 }
 
 /**
+ * A non-secret "Trakt signed out" flag in plain preferences of its own, so a login whose erase never
+ * reached disk stays signed out after a restart. [set] and [clear] commit: call them off the main thread.
+ */
+internal class TraktSignedOutMarker(private val prefs: SharedPreferences) {
+    fun set(): Boolean = prefs.edit().putBoolean(KEY, true).commit()
+    fun clear(): Boolean = prefs.edit().remove(KEY).commit()
+
+    /** [creds] without the Trakt tokens and expiry while the flag is set; the client id and secret stay. */
+    fun hide(creds: HubCredentials): HubCredentials = if (!prefs.contains(KEY)) creds else
+        creds.copy(traktAccessToken = null, traktRefreshToken = null, traktTokenExpiresAtMs = 0L)
+
+    private companion object {
+        const val KEY = "trakt_signed_out"
+    }
+}
+
+/**
  * The only writer of the stored Trakt tokens. Each instance brings its own disk access and shares
  * [state] with every other instance of the process.
  *
@@ -57,7 +75,9 @@ class TraktLogin(
     private val write: (accessToken: String, refreshToken: String, expiresAtMs: Long) -> Boolean,
     private val erase: () -> Boolean,
     private val state: TraktLoginState = TraktLoginState(),
-    private val now: () -> Long = System::currentTimeMillis
+    private val now: () -> Long = System::currentTimeMillis,
+    private val markSignedOut: () -> Boolean = { true },
+    private val clearSignedOut: () -> Boolean = { true }
 ) {
     /** Moves on every disconnect and every change of account, never on a renewal. */
     val generation: Long get() = state.generation
@@ -113,7 +133,9 @@ class TraktLogin(
         // Pin what readers see now: preference memory shows the new token before the commit has succeeded.
         val before = read().let { LoginSnapshot(it.traktAccessToken, it.traktRefreshToken, it.traktTokenExpiresAtMs) }
         synchronized(state.stateLock) { if (state.snapshot == null) state.snapshot = before }
-        val written = writeNow(next)
+        // Only a sign-in lifts the signed-out flag, after its tokens committed; both must reach disk.
+        val written = writeNow(next) && generation == generationAtStart &&
+            runCatching { clearSignedOut() }.getOrDefault(false)
         val kept = synchronized(state.stateLock) {
             if (state.generation != generationAtStart) {
                 false
@@ -238,6 +260,7 @@ class TraktLogin(
     }.getOrDefault(false)
 
     private fun eraseNow(): Boolean {
+        runCatching { markSignedOut() } // first: the login stays hidden if the erase fails or the process dies
         val erased = runCatching { erase() }.getOrDefault(false)
         state.dirty = !erased
         return erased

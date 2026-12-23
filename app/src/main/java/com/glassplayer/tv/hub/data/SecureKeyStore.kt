@@ -122,6 +122,7 @@ class SecureKeyStore(context: Context) : CredentialStore, SetupSessionStore {
 
     internal fun secretUrlsOver(plaintext: SharedPreferences) = SecretUrlStore.over(plaintext, ::getEncrypted, ::commitEncrypted)
     private val secretUrls = secretUrlsOver(prefs)
+    internal val traktSignedOut = TraktSignedOutMarker(context.applicationContext.getSharedPreferences("glassplayer_trakt_state", Context.MODE_PRIVATE))
 
     @Volatile
     private var cachedSecretKey: SecretKey? = null
@@ -131,7 +132,7 @@ class SecureKeyStore(context: Context) : CredentialStore, SetupSessionStore {
 
     @Synchronized
     override fun getCredentials(): HubCredentials {
-        cachedCredentials?.let { return it }
+        cachedCredentials?.let { return traktSignedOut.hide(it) }
         val scraperUrlsRaw = getEncrypted(KEY_SCRAPER_URLS)
         val parsedUrls = scraperUrlsRaw
             ?.split('\n', ',')
@@ -229,7 +230,7 @@ class SecureKeyStore(context: Context) : CredentialStore, SetupSessionStore {
             autoFilmSources = AutoSourceLinks.allAuto(parsedUrls, readAutoSourceHashes(prefs))
         )
         cachedCredentials = creds
-        return creds
+        return traktSignedOut.hide(creds)
     }
 
     @Synchronized

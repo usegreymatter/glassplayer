@@ -11,7 +11,9 @@ internal fun HubViewModel.createTraktLogin(): TraktLogin = TraktLogin(
         keyStore.saveTraktTokens(accessToken, refreshToken, expiresAtMs)
     },
     erase = { keyStore.clearTraktAuth() },
-    state = TraktLoginState.PROCESS // one login owner for every HubViewModel of the process
+    state = TraktLoginState.PROCESS, // one login owner for every HubViewModel of the process
+    markSignedOut = { keyStore.traktSignedOut.set() },
+    clearSignedOut = { keyStore.traktSignedOut.clear() }
 )
 
 internal fun HubViewModel.createTraktSession(): TvTraktSession {
