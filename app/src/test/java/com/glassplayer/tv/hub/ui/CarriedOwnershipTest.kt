@@ -7,6 +7,7 @@ import com.glassplayer.tv.MediaRequest
 import com.glassplayer.tv.hub.data.MediaItemMeta
 import com.glassplayer.tv.hub.data.RankedStream
 import com.glassplayer.tv.hub.data.ScraperStream
+import com.glassplayer.tv.hub.data.TraktDeviceCode
 import java.io.File
 import java.time.Duration
 import kotlin.coroutines.CoroutineContext
@@ -95,6 +96,48 @@ class CarriedOwnershipTest {
         vm.navigateTo(HubRoute.Player(launched("https://cdn.example/again.mkv", english)))
 
         assertPlays(english)
+    }
+
+    @Test
+    fun aFreshLaunchWithIdenticalFieldsIsStillProcessed() {
+        val english = file("english.srt")
+        playEnglishThenDownloadArabic(english)
+        val before = onScreen()
+
+        vm.navigateTo(HubRoute.Player(launched("https://cdn.example/a.mkv", english)))
+
+        assertTrue("the launch was bound", onScreen().playbackId != before.playbackId)
+        assertPlays(english)
+    }
+
+    @Test
+    fun voiceHandingBackTheLaunchSubtitleLeavesTheDownloadedOne() {
+        val arabic = playEnglishThenDownloadArabic(file("english.srt"))
+
+        vm.startVoiceCapture(srtPath = onScreen().subtitleSrtFilePath) // what the nav host passes
+        idle()
+
+        assertEquals(arabic.absolutePath, vm.playerSubtitlePath(onScreen().playbackId))
+        vm.switchPlaybackSource(copy.toSwitchableSource(false), 5_000L)
+        idle()
+        assertPlays(arabic)
+    }
+
+    @Test
+    fun leavingAfterPressingWaitingAgainDoesNotStrandTheOldTraktCode() {
+        vm.navigateTo(HubRoute.Settings)
+        vm._settingsState.value = vm._settingsState.value.copy(
+            isPollingTrakt = true,
+            traktDeviceCode = TraktDeviceCode("device", "USER", "https://trakt.tv/activate", 600, 5)
+        )
+
+        vm.startTraktDeviceAuth() // the Waiting button: cancels the poll, then reads the keys
+        idle()
+        vm.navigateTo(HubRoute.Search)
+        io.release()
+
+        assertEquals(false, vm.settingsState.value.isPollingTrakt)
+        assertNull(vm.settingsState.value.traktDeviceCode)
     }
 
     @Test

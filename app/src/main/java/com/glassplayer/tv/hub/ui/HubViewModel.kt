@@ -53,7 +53,7 @@ data class HubPlaybackSession(
     val preferredShowSubLang: String? = null,
     val preferredShowSubsOff: Boolean = false,
     val resolvedProvider: String? = null,
-    val playbackId: Long = 0L, // stamped by navigateTo
+    val playbackId: Long = 0L, val launch: Any = Any(), // id: stamped by navigateTo; launch: new per launch, kept by copies
     /** Set where a reconnect or source switch copies the replaced session; its subtitle is then not a new choice. */
     val inheritsSubtitle: Boolean = false
 )

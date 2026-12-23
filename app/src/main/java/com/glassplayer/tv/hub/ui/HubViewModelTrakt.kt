@@ -53,6 +53,10 @@ internal suspend fun HubViewModel.syncWatchlist(login: Long): Int? {
 
 internal fun HubViewModel.startTraktDeviceAuthImpl() {
     traktPollJob?.cancel()
+    // The cancelled attempt's code goes with it: the new attempt may be dropped before it writes anything.
+    if (_settingsState.value.isPollingTrakt) {
+        _settingsState.update { it.copy(isPollingTrakt = false, traktDeviceCode = null, traktStatusMessage = null) }
+    }
     val generation = traktLogin.generation // a disconnect from here on refuses this sign-in
     traktPollJob = scope.launch {
         val creds = readWhileHere { keyStore.getCredentials() } ?: return@launch

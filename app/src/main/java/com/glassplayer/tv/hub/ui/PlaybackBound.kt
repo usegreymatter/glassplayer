@@ -89,10 +89,13 @@ internal fun HubViewModel.isPlaybackReplaced(playbackId: Long?): Boolean =
 /**
  * Keeps a subtitle a resolver just produced, for the playback on screen now. Null: nothing to keep.
  * The playback is captured here, before the launch, so a handoff in between makes the keep a no-op.
+ * A playback that already tracks its subtitle keeps it: what voice captured from that same playback
+ * and hands back is not a new choice.
  */
 internal fun HubViewModel.keepResolvedSubtitle(path: String?) {
     if (path == null) return
     val boundTo = (_currentRoute.value as? HubRoute.Player)?.session?.playbackId
+    if (playerSubtitle(boundTo) != null) return
     scope.launch { keepPlayerSubtitle(path, boundTo) }
 }
 
