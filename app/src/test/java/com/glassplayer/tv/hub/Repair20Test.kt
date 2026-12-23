@@ -43,7 +43,7 @@ class Repair20Test {
             state = TraktLoginState(),
             now = { FakeLogin.NOW },
             markSignedOut = marker::set,
-            clearSignedOut = { marker.clear() && clearCommits }
+            clearSignedOut = { clearCommits && marker.clear() }
         )
     }
 
