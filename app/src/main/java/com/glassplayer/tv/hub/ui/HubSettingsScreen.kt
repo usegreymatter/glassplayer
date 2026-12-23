@@ -375,7 +375,7 @@ internal fun HubSettingsScreen(
                         verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         val activeWp = watchPartyRoomCode?.takeIf { it.isNotBlank() }
-                        HubGlassPill(
+                        if (!kidsHides(KidsFeature.WATCH_PARTY)) HubGlassPill(
                             label = if (activeWp != null) stringResource(R.string.settings_watch_party_room, activeWp) else stringResource(R.string.settings_watch_party),
                             icon = if (activeWp != null) Icons.Rounded.Close else Icons.Rounded.Groups,
                             selected = activeWp != null,
@@ -385,7 +385,7 @@ internal fun HubSettingsScreen(
                             onClick = onToggleWatchParty,
                             modifier = Modifier.reach("watch_party")
                         )
-                        HubGlassPill(
+                        if (!kidsHides(KidsFeature.MOVIE_NIGHT)) HubGlassPill(
                             label = stringResource(R.string.settings_phone_movie_night),
                             icon = Icons.Rounded.QrCode2,
                             borderless = true,
@@ -425,7 +425,7 @@ internal fun HubSettingsScreen(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         val activeWp = watchPartyRoomCode?.takeIf { it.isNotBlank() }
-                        HubGlassPill(
+                        if (!kidsHides(KidsFeature.WATCH_PARTY)) HubGlassPill(
                             label = if (activeWp != null) stringResource(R.string.settings_watch_party_room, activeWp) else stringResource(R.string.settings_watch_party),
                             icon = if (activeWp != null) Icons.Rounded.Close else Icons.Rounded.Groups,
                             selected = activeWp != null,
@@ -433,7 +433,7 @@ internal fun HubSettingsScreen(
                             onClick = onToggleWatchParty,
                             modifier = Modifier.reach("watch_party")
                         )
-                        HubGlassPill(
+                        if (!kidsHides(KidsFeature.MOVIE_NIGHT)) HubGlassPill(
                             label = stringResource(R.string.settings_phone_movie_night),
                             icon = Icons.Rounded.QrCode2,
                             borderless = true,
@@ -613,7 +613,7 @@ internal fun HubSettingsScreen(
             }
         }
 
-        if (showOrderQrModal) {
+        if (showOrderQrModal && !kidsHides(KidsFeature.MOVIE_NIGHT)) {
             OrderMagnetQrModal(
                 lanServerUrl = state.lanServerUrl,
                 lanServerError = state.lanServerError,
@@ -1179,7 +1179,7 @@ private fun AccountsAddonsPane(
                     verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     if (creds.hasRdAuth) {
-                        HubGlassPill(
+                        if (!kidsHides(KidsFeature.CLOUD)) HubGlassPill(
                             label = stringResource(R.string.settings_rd_cloud_open),
                             icon = Icons.Rounded.CloudQueue,
                             selected = true,
@@ -1192,8 +1192,8 @@ private fun AccountsAddonsPane(
                             label = stringResource(R.string.settings_disconnect),
                             icon = Icons.Rounded.LinkOff,
                             accentBorder = dangerColor.copy(alpha = 0.55f),
-                            onClick = onDisconnectRd,
-                            modifier = Modifier.reach("rd_disconnect")
+                            onClick = onDisconnectRd, // takes the pane's first focus when the Cloud pill is hidden
+                            modifier = (if (kidsHides(KidsFeature.CLOUD)) Modifier.focusRequester(firstFocusRequester) else Modifier).reach("rd_disconnect")
                         )
                     } else {
                         HubGlassPill(
@@ -1205,7 +1205,7 @@ private fun AccountsAddonsPane(
                                 .focusRequester(firstFocusRequester)
                                 .reach("rd_connect")
                         )
-                        HubGlassPill(
+                        if (!kidsHides(KidsFeature.CLOUD)) HubGlassPill(
                             label = stringResource(R.string.settings_rd_cloud_open),
                             icon = Icons.Rounded.CloudQueue,
                             onClick = onOpenCloud,

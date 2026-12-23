@@ -413,7 +413,7 @@ class HubViewModel(context: Context) {
     fun effectiveHdr10PlusSupport(creds: HubCredentials = keyStore.getCredentials()): Boolean =
         TvProfile.resolveHdr10PlusSupport(HdrMode.fromKey(creds.hdrMode), TvProfile.current(appContext))
 
-    internal val watchPartyClient = WatchPartyClient()
+    internal var watchPartyClient = WatchPartyClient() // var: tests put a fake transport behind it
     @Volatile
     internal var suppressWatchPartyBroadcastUntilMs: Long = 0L
     internal val _watchPartyState = MutableStateFlow(WatchPartyState())
@@ -633,7 +633,7 @@ class HubViewModel(context: Context) {
             _showProfilePickerOnLaunch.value = true
             return
         }
-        if (backStack.lastOrNull() == target) return
+        if (backStack.lastOrNull() == target || (target == HubRoute.Cloud && !viewerAllows(KidsFeature.CLOUD))) return
         val route = if (target is HubRoute.Player) {
             val previous = (backStack.lastOrNull() as? HubRoute.Player)?.session
             if (playbackGeneration.isAlreadyBound(previous, target.session)) return
@@ -1175,7 +1175,7 @@ class HubViewModel(context: Context) {
             withContext(Dispatchers.Main.immediate) {
                 if (profileGeneration.get() != gen) return@withContext
                 _watchlist.value = wl
-                _radarItems.value = radar
+                _radarItems.value = radar.takeIf { viewerAllows(KidsFeature.RADAR) }.orEmpty()
                 _hiddenKeys.value = hidden
                 _watchedKeys.value = watched
                 _homeState.update { it.copy(continueWatching = cw, credentials = traktLogin.overlay(creds)) }
@@ -1272,7 +1272,7 @@ class HubViewModel(context: Context) {
             val isKids = _activeProfile.value.isKids
 
             _watchlist.value = wl
-            _radarItems.value = radar
+            _radarItems.value = radar.takeIf { viewerAllows(KidsFeature.RADAR) }.orEmpty()
             _hiddenKeys.value = hidden
             _watchedKeys.value = watched
             _settingsState.update { it.copy(credentials = traktLogin.overlay(creds)) }
@@ -2433,7 +2433,7 @@ class HubViewModel(context: Context) {
                 _detailState.update {
                     if (!detailRefreshGate.admits(ticket, it.refreshKey())) return@update it
                     it.copy(
-                        isInWatchlist = inList, isOnRadar = onRadar, episodeProgressMap = epMap,
+                        isInWatchlist = inList, isOnRadar = onRadar && viewerAllows(KidsFeature.RADAR), episodeProgressMap = epMap,
                         resumeEntry = resumableForSelection(it.meta, it.selectedEpisode, epMap, titleEntry)
                     )
                 }
@@ -2480,7 +2480,7 @@ class HubViewModel(context: Context) {
                         )
                 }
                 _detailState.update {
-                    it.copy(isInWatchlist = initialFlags.first, isOnRadar = initialFlags.second)
+                    it.copy(isInWatchlist = initialFlags.first, isOnRadar = initialFlags.second && viewerAllows(KidsFeature.RADAR))
                 }
                 if (!meta.isTv) refreshDetailWatchlistAndProgress() // movie resume label on open
                 val result = if (meta.isTv) {

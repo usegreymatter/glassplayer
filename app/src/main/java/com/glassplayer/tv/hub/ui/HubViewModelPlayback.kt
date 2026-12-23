@@ -556,6 +556,7 @@ fun HubViewModel.playManualStream(
 }
 
 fun HubViewModel.preloadBestToHomeServer(meta: MediaItemMeta) {
+    if (!viewerAllows(KidsFeature.HOME_CACHE)) return
     val creds = keyStore.getCredentials()
     val baseUrl = HomeCacheClient.normalizeServerUrl(creds.homeCacheServerUrl)
     if (baseUrl.isEmpty()) {
@@ -624,6 +625,7 @@ fun HubViewModel.preloadBestToHomeServer(meta: MediaItemMeta) {
                 resolvedMeta.title
             }
 
+            if (!viewerAllows(KidsFeature.HOME_CACHE)) return@launch
             val result = homeCacheClient.startPreload(
                 baseUrl = baseUrl,
                 streamUrl = streamUrl,
@@ -2024,15 +2026,29 @@ fun HubViewModel.saveShowTrackPreference(
     }
 }
 
+/** Null without listing anything for a viewer with no Cloud; callers go on to the normal no-source result. */
 private suspend fun HubViewModel.tryResolveFromDebridCloudFallback(
     meta: MediaItemMeta,
     season: Int?,
     episode: Int?
+): ResolvedStreamResult? {
+    if (!viewerAllows(KidsFeature.CLOUD_PLAYBACK_FALLBACK)) return null
+    val viewer = viewerStamp()
+    return findCloudCopy(meta, season, episode, viewer)
+        ?.takeIf { viewer.isCurrent() && viewerAllows(KidsFeature.CLOUD_PLAYBACK_FALLBACK) }
+}
+
+private suspend fun HubViewModel.findCloudCopy(
+    meta: MediaItemMeta,
+    season: Int?,
+    episode: Int?,
+    viewer: ViewerStamp
 ): ResolvedStreamResult? = withContext(Dispatchers.IO) {
     val torrents = runCatching { activeDebridProvider.getTorrents(limit = 50) }
         .onFailure { if (it is CancellationException) throw it }
         .getOrNull()
         .orEmpty()
+    if (!viewer.isCurrent()) return@withContext null
     var match: RdTorrent? = null
     var hosterLink: String? = null
     for (candidate in findReadyCloudTorrentCandidates(meta, torrents, season, episode)) {
@@ -2055,7 +2071,7 @@ private suspend fun HubViewModel.tryResolveFromDebridCloudFallback(
             break
         }
     }
-    if (match == null || hosterLink == null) return@withContext null
+    if (match == null || hosterLink == null || !viewer.isCurrent()) return@withContext null
     val directUrl = runCatching { activeDebridProvider.unrestrictDirectLink(hosterLink).getOrNull() }
         .onFailure { if (it is CancellationException) throw it }
         .getOrNull()

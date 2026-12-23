@@ -107,7 +107,7 @@ internal fun HubViewModel.createVoiceHubDelegate(): VoiceHubDelegate = object : 
         val lookupScope: CoroutineScope = scope
         val shownTitles: suspend () -> List<MediaItemMeta> = { resolvedList }
         val cloudKeyLookup: suspend (List<MediaItemMeta>) -> Set<String> = { items ->
-            val torrents = if (keyStore.getCredentials().hasAnyDebridAuth) {
+            val torrents = if (viewerAllows(KidsFeature.CLOUD_VOICE_MATCH) && keyStore.getCredentials().hasAnyDebridAuth) {
                 withContext(Dispatchers.IO) { activeDebridProvider.getTorrents(limit = 200) }
             } else {
                 emptyList()
@@ -429,7 +429,7 @@ internal fun HubViewModel.generateAiChaptersForActiveSessionImpl() {
 
 
 internal fun HubViewModel.refreshTasteDnaAsync(creds: HubCredentials) {
-    if (!creds.hasOpenAiKey || !creds.hasTmdbKey) return
+    if (!viewerAllows(KidsFeature.TASTE_DNA) || !creds.hasOpenAiKey || !creds.hasTmdbKey) return
     val profileId = _activeProfile.value.id
     if (lastTasteDnaProfileId == profileId && _tasteDnaItems.value.isNotEmpty()) return
     val isKids = _activeProfile.value.isKids
@@ -469,7 +469,7 @@ internal fun HubViewModel.refreshTasteDnaAsync(creds: HubCredentials) {
                     cachedHome?.trending.orEmpty() + cachedHome?.movies.orEmpty() + cachedHome?.shows.orEmpty())
                     .map { Triple(it.mediaType, it.tmdbId, it.title) }
         )
-
+        if (profileGeneration.get() != gen) return@launch // the viewer changed: send nothing
         val dna = openAiClient.generateTasteDnaRecommendations(
             finishedTitles = finishedTitles,
             abandonedTitles = abandonedTitles,

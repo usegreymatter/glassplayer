@@ -38,6 +38,7 @@ internal fun HubViewModel.trackViewerPlayback(playbackId: Long) {
 
 /** Orders an uncached stream. The order belongs to the [HubViewModel.cloudOwner] that asked for it. */
 internal fun HubViewModel.orderUncachedStreamImpl(stream: RankedStream) {
+    if (!viewerAllows(KidsFeature.TV_ORDER_ADMITTED)) return
     if (!keyStore.getCredentials().hasAnyDebridAuth) {
         showToast(str(R.string.home_toast_debrid_first))
         navigateTo(HubRoute.Settings)
@@ -54,18 +55,24 @@ internal fun HubViewModel.orderUncachedStreamImpl(stream: RankedStream) {
         val result = activeDebridProvider.orderMagnet(hashOrMagnet)
         if (owner !== cloudOwner) return@launch
         _detailState.update { it.copy(isOrderingStream = false) }
+        // A viewer without the Cloud sees no file or release name, and nothing is tracked or polled for them.
+        val cloud = viewerAllows(KidsFeature.CLOUD)
         result.onSuccess { torrent ->
-            val name = torrent.filename.ifBlank { stream.stream.filename ?: "Torrent" }
+            val name = if (cloud) {
+                torrent.filename.ifBlank { stream.stream.filename ?: "Torrent" }
+            } else {
+                str(R.string.home_your_torrent)
+            }
             if (torrent.status.equals("downloaded", ignoreCase = true)) {
                 showToast(str(R.string.home_toast_ready_to_play, name), 4_500L)
             } else {
-                trackedOrderingIds.add(torrent.id)
+                if (cloud) trackedOrderingIds.add(torrent.id)
                 showToast(str(R.string.home_toast_ordered, name))
-                startCloudPollingIfNeeded()
+                if (cloud) startCloudPollingIfNeeded()
             }
             refreshCloudTorrents(silent = true)
         }.onFailure { err ->
-            showToast(errorText(err, R.string.home_toast_order_failed))
+            showToast(if (cloud) errorText(err, R.string.home_toast_order_failed) else str(R.string.home_toast_order_failed))
         }
     }
 }

@@ -401,7 +401,10 @@ fun GlassHubNavHost(
     }
 
     val activePalette = hubThemePalette(themeMode)
+    val kidsViewer by remember(viewModel) { viewModel.activeProfile.map { it.isKids }.distinctUntilChanged() }
+        .collectAsState(initial = viewModel.activeProfile.value.isKids)
     CompositionLocalProvider(
+        LocalKidsViewer provides kidsViewer,
         LocalHubThemeMode provides themeMode,
         LocalHubHomeLayout provides homeLayout
     ) {
@@ -602,7 +605,7 @@ private fun HomeRouteHost(
     HubHomeScreen(
         state = homeState,
         watchlist = watchlist,
-        radarItems = radarItems,
+        radarItems = if (kidsHides(KidsFeature.RADAR)) emptyList() else radarItems,
         newEpisodeBadges = newEpisodeBadges,
         surprisePick = surprisePick,
         activeProfile = activeProfile,
@@ -610,8 +613,8 @@ private fun HomeRouteHost(
         availableUpdate = availableUpdate,
         updateDismissed = updateDismissed,
         updateDownloadProgressFlow = viewModel.updateDownloadProgress,
-        tasteDnaTitle = tasteDnaTitle,
-        tasteDnaItems = tasteDnaItems,
+        tasteDnaTitle = tasteDnaTitle.takeUnless { kidsHides(KidsFeature.TASTE_DNA) },
+        tasteDnaItems = if (kidsHides(KidsFeature.TASTE_DNA)) emptyList() else tasteDnaItems,
         listState = homeListState,
         onNavigateSearch = { viewModel.navigateTo(HubRoute.Search) },
         onNavigateBrowse = { viewModel.openBrowse() },
@@ -693,8 +696,9 @@ private fun LibraryRouteHost(
             )
         }
     }
-    val libraryInCloudKeys = remember(libraryWatchlist, libraryContinueWatching, cloudState.torrents) {
-        matchMediaItemsInCloud(libraryWatchlist + libraryContinueWatching, cloudState.torrents)
+    val noCloud = kidsHides(KidsFeature.CLOUD)
+    val libraryInCloudKeys = remember(libraryWatchlist, libraryContinueWatching, cloudState.torrents, noCloud) {
+        if (noCloud) emptySet() else matchMediaItemsInCloud(libraryWatchlist + libraryContinueWatching, cloudState.torrents)
     }
 
     HubLibraryScreen(
@@ -785,6 +789,7 @@ private fun CloudRouteHost(
     settingsState: HubSettingsUiState
 ) {
     val cloudState by viewModel.cloudState.collectAsState()
+    if (kidsHides(KidsFeature.CLOUD)) return // the screen, its open dialogs and the order QR
 
     RdCloudScreen(
         state = cloudState,

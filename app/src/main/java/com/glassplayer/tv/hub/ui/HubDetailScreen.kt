@@ -116,7 +116,7 @@ fun HubDetailScreen(
 ) {
     val meta = state.meta ?: return
     var showMoreModal by remember { mutableStateOf(false) }
-    var showOrderQrModal by remember { mutableStateOf(false) }
+    var showOrderQrModal by remember(kidsHides(KidsFeature.PHONE_ORDER)) { mutableStateOf(false) }
     var showEndingModal by remember { mutableStateOf(false) }
     var endingSpoilerConfirmed by remember { mutableStateOf(false) }
     val playFocus = remember { FocusRequester() }
@@ -789,8 +789,8 @@ fun HubDetailScreen(
             MoreActionsModal(
                 title = meta.title,
                 hasOpenAiKey = hasOpenAiKey,
-                hasHomeCacheServer = hasHomeCacheServer,
-                showRadarPill = showRadarPill,
+                hasHomeCacheServer = hasHomeCacheServer && !kidsHides(KidsFeature.HOME_CACHE),
+                showRadarPill = showRadarPill && !kidsHides(KidsFeature.RADAR),
                 isOnRadar = state.isOnRadar,
                 showQueueBestToRd = firstOrderableStream != null && (state.uncachedOrderAvailable || !state.errorMessage.isNullOrBlank()),
                 isOrderingStream = state.isOrderingStream,
@@ -881,7 +881,7 @@ fun HubDetailScreen(
         }
 
         // Order Now (Magnet QR) Modal
-        if (showOrderQrModal) {
+        if (showOrderQrModal && !kidsHides(KidsFeature.PHONE_ORDER)) {
             OrderMagnetQrModal(
                 lanServerUrl = lanServerUrl,
                 lanServerError = lanServerError,
@@ -926,7 +926,7 @@ internal fun DetailStreamRecoveryPills(
                 onClick = onOpenSettings
             )
         }
-        HubGlassPill(
+        if (!kidsHides(KidsFeature.PHONE_ORDER)) HubGlassPill(
             label = stringResource(R.string.detail_paste_magnet),
             icon = Icons.Rounded.QrCode2,
             horizontalPadding = 14.dp,

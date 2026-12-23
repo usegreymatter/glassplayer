@@ -278,7 +278,8 @@ internal fun MoreActionsModal(
                 )
             }
 
-            MoreActionRow(
+            val noPhoneOrder = kidsHides(KidsFeature.PHONE_ORDER)
+            if (!noPhoneOrder) MoreActionRow(
                 label = stringResource(R.string.detail_paste_magnet),
                 subtitle = stringResource(R.string.detail_paste_magnet_sub),
                 icon = Icons.Rounded.QrCode2,
@@ -321,7 +322,8 @@ internal fun MoreActionsModal(
                 subtitle = stringResource(R.string.detail_hide_discovery_sub),
                 icon = Icons.Rounded.VisibilityOff,
                 iconTint = palette.textSecondary,
-                onClick = onHideFromDiscovery
+                onClick = onHideFromDiscovery,
+                modifier = if (!hasOpenAiKey && noPhoneOrder) Modifier.focusRequester(firstItemFocus) else Modifier
             )
 
             Spacer(modifier = Modifier.height(4.dp))

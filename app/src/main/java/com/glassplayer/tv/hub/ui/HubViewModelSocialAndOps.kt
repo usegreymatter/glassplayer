@@ -207,6 +207,7 @@ internal fun HubViewModel.toggleQualityRadarImpl(
     detail: MediaDetailsResult,
     target: RadarTargetQuality = RadarTargetQuality.FOUR_K
 ) {
+    if (!viewerAllows(KidsFeature.RADAR)) return
     val meta = detail.meta
     val writeProfileId = _activeProfile.value.id // captured on the calling thread
     val gen = profileGeneration.get()
@@ -231,7 +232,7 @@ internal fun HubViewModel.toggleQualityRadarImpl(
         if (!applied) return@launch // profile switched meanwhile: never publish a stale list
         val updated = watchProgressStore.getRadarItems()
         withContext(Dispatchers.Main.immediate) {
-            if (profileGeneration.get() != gen) return@withContext
+            if (profileGeneration.get() != gen || !viewerAllows(KidsFeature.RADAR)) return@withContext
             _radarItems.value = updated
             val detailMeta = _detailState.value.meta
             if (detailMeta != null &&
@@ -249,13 +250,14 @@ internal fun HubViewModel.toggleQualityRadarImpl(
 }
 
 internal fun HubViewModel.removeRadarItemImpl(tmdbId: Int, mediaType: String) {
+    if (!viewerAllows(KidsFeature.RADAR)) return
     val writeProfileId = _activeProfile.value.id // captured on the calling thread
     val gen = profileGeneration.get()
     scope.launch(Dispatchers.IO) {
         if (!watchProgressStore.removeRadarItem(tmdbId, mediaType, writeProfileId)) return@launch
         val updated = watchProgressStore.getRadarItems()
         withContext(Dispatchers.Main.immediate) {
-            if (profileGeneration.get() != gen) return@withContext
+            if (profileGeneration.get() != gen || !viewerAllows(KidsFeature.RADAR)) return@withContext
             _radarItems.value = updated
             val detailMeta = _detailState.value.meta
             if (detailMeta != null &&
@@ -270,7 +272,7 @@ internal fun HubViewModel.removeRadarItemImpl(tmdbId: Int, mediaType: String) {
 }
 
 fun HubViewModel.checkQualityRadar() {
-    if (radarCheckJob?.isActive == true) return
+    if (!viewerAllows(KidsFeature.RADAR) || radarCheckJob?.isActive == true) return
     val gen = profileGeneration.get()
     radarCheckJob = scope.launch(Dispatchers.IO) {
         val creds = keyStore.getCredentials()
@@ -336,7 +338,7 @@ fun HubViewModel.checkQualityRadar() {
             if (ready) {
                 val refreshed = watchProgressStore.getRadarItems()
                 withContext(Dispatchers.Main.immediate) {
-                    if (profileGeneration.get() != gen) return@withContext
+                    if (profileGeneration.get() != gen || !viewerAllows(KidsFeature.RADAR)) return@withContext
                     _radarItems.value = refreshed
                     showToast(str(R.string.home_toast_now_available, item.title, foundBadge.orEmpty()), 5_000L)
                 }
@@ -345,7 +347,7 @@ fun HubViewModel.checkQualityRadar() {
         if (anyChanged && profileGeneration.get() == gen) {
             val refreshed = watchProgressStore.getRadarItems()
             withContext(Dispatchers.Main.immediate) {
-                if (profileGeneration.get() != gen) return@withContext
+                if (profileGeneration.get() != gen || !viewerAllows(KidsFeature.RADAR)) return@withContext
                 _radarItems.value = refreshed
             }
         }
@@ -428,10 +430,11 @@ internal fun HubViewModel.checkNewEpisodesAsync(
 
 
 fun HubViewModel.refreshCloudTorrents(silent: Boolean = false) {
+    if (!viewerAllows(KidsFeature.CLOUD)) return
     val owner = cloudOwner // before the first suspension
     scope.launch {
         val hasDebrid = withContext(Dispatchers.IO) { keyStore.getCredentials().hasAnyDebridAuth }
-        if (owner !== cloudOwner) return@launch
+        if (!cloudStillOwned(owner)) return@launch
         if (!hasDebrid) {
             if (!silent) {
                 _cloudState.value = RdCloudUiState(
@@ -445,7 +448,7 @@ fun HubViewModel.refreshCloudTorrents(silent: Boolean = false) {
             val mark = deletedCloudIds.size
             val list = activeDebridProvider.getTorrents(limit = 50, forceRefresh = !silent)
                 .filterNot { it.id in deletedCloudIds.subList(mark, deletedCloudIds.size) }
-            if (owner !== cloudOwner) return@launch
+            if (!cloudStillOwned(owner)) return@launch
             _cloudState.update { it.copy(torrents = list, isLoading = false, errorMessage = null) }
             val hasActiveDownloads = list.any { isTorrentInProgress(it.status) }
             if (hasActiveDownloads || trackedOrderingIds.isNotEmpty()) {
@@ -454,7 +457,7 @@ fun HubViewModel.refreshCloudTorrents(silent: Boolean = false) {
         } catch (ce: CancellationException) {
             throw ce
         } catch (e: Exception) {
-            if (!silent && owner === cloudOwner) {
+            if (!silent && cloudStillOwned(owner)) {
                 _cloudState.update {
                     it.copy(isLoading = false, errorMessage = errorText(e, R.string.home_error_cloud_load))
                 }
@@ -475,7 +478,7 @@ internal fun HubViewModel.resumeCloudPollingIfPending() {
 }
 
 internal fun HubViewModel.startCloudPollingIfNeeded() {
-    if (appInBackground || cloudOrderPollJob?.isActive == true) return
+    if (!viewerAllows(KidsFeature.CLOUD) || appInBackground || cloudOrderPollJob?.isActive == true) return
     cloudOrderPollJob = scope.launch {
         while (isActive) {
             val pollIntervalMs = when {
@@ -487,11 +490,12 @@ internal fun HubViewModel.startCloudPollingIfNeeded() {
             // This job is the poller's ownership token (only the viewer boundary or a normal stop cancels it):
             // checked on Main after every suspension.
             ensureActive()
+            if (!viewerAllows(KidsFeature.CLOUD)) break
             val onCloud = _currentRoute.value == HubRoute.Cloud
             if (_currentRoute.value is HubRoute.Player && trackedOrderingIds.isEmpty()) continue
             val hasDebrid = withContext(offMain.io) { keyStore.getCredentials().hasAnyDebridAuth }
             ensureActive()
-            if (!hasDebrid) break
+            if (!hasDebrid || !viewerAllows(KidsFeature.CLOUD)) break
             val limit = if (onCloud) 50 else 20
             // Only IDs tracked before this request may be retired: the list it returns cannot know a newer order
             val asked = trackedOrderingIds.toSet()
@@ -499,6 +503,7 @@ internal fun HubViewModel.startCloudPollingIfNeeded() {
             val mark = deletedCloudIds.size
             val answer = runCatching { activeDebridProvider.getTorrents(limit = limit, forceRefresh = true) }
             ensureActive()
+            if (!viewerAllows(KidsFeature.CLOUD)) break
             val list = answer.getOrNull()?.filterNot { it.id in deletedCloudIds.subList(mark, deletedCloudIds.size) }
                 ?: continue
             _cloudState.update { it.copy(torrents = list) }
@@ -526,6 +531,7 @@ internal fun HubViewModel.startCloudPollingIfNeeded() {
 }
 
 internal fun HubViewModel.loadTorrentDetailsImpl(torrent: RdTorrent) {
+    if (!viewerAllows(KidsFeature.CLOUD)) return
     val owner = cloudOwner
     scope.launch {
         _cloudState.update {
@@ -536,7 +542,7 @@ internal fun HubViewModel.loadTorrentDetailsImpl(torrent: RdTorrent) {
             )
         }
         val result = activeDebridProvider.getTorrentDetails(torrent.id)
-        if (owner !== cloudOwner) return@launch
+        if (!cloudStillOwned(owner)) return@launch
         result.onSuccess { details ->
             _cloudState.update {
                 it.copy(activeTorrentDetails = details, isLoadingDetails = false)
@@ -639,6 +645,7 @@ private suspend fun HubViewModel.buildCloudPlaybackSession(
 }
 
 internal fun HubViewModel.playTorrentFileImpl(torrent: RdTorrent, file: RdTorrentFile, details: RdTorrentDetails) {
+    if (!viewerAllows(KidsFeature.CLOUD)) return
     val startToken = startSession.begin()
     dropResolve()
     resolveJob = scope.launch {
@@ -658,7 +665,7 @@ internal fun HubViewModel.playTorrentFileImpl(torrent: RdTorrent, file: RdTorren
                 fallbackFilename = torrent.filename
             )
             _cloudState.update { it.copy(resolvingTorrentId = null, activeDetailsTorrent = null, activeTorrentDetails = null) }
-            if (!startSession.isLive(startToken)) return@launch
+            if (!startSession.isLive(startToken) || !viewerAllows(KidsFeature.CLOUD)) return@launch
             navigateTo(HubRoute.Player(session))
         } catch (ce: CancellationException) {
             _cloudState.update { state ->
@@ -674,6 +681,7 @@ internal fun HubViewModel.playTorrentFileImpl(torrent: RdTorrent, file: RdTorren
 }
 
 internal fun HubViewModel.playRdTorrentImpl(torrent: RdTorrent) {
+    if (!viewerAllows(KidsFeature.CLOUD)) return
     // Multi-file downloaded torrents open the Season-Pack File Picker so the user can pick any episode.
     if (torrent.links.size > 1) {
         loadTorrentDetails(torrent)
@@ -689,6 +697,7 @@ internal fun HubViewModel.playRdTorrentImpl(torrent: RdTorrent) {
                 torrent.links.first()
             } else {
                 val details = activeDebridProvider.getTorrentDetails(torrent.id).getOrThrow()
+                if (!viewerAllows(KidsFeature.CLOUD)) return@launch
                 if (details.links.size > 1) {
                     _cloudState.update {
                         it.copy(
@@ -712,7 +721,7 @@ internal fun HubViewModel.playRdTorrentImpl(torrent: RdTorrent) {
                 fallbackFilename = torrent.filename
             )
             _cloudState.update { it.copy(resolvingTorrentId = null) }
-            if (!startSession.isLive(startToken)) return@launch
+            if (!startSession.isLive(startToken) || !viewerAllows(KidsFeature.CLOUD)) return@launch
             navigateTo(HubRoute.Player(session))
         } catch (ce: CancellationException) {
             _cloudState.update { state ->
@@ -728,10 +737,11 @@ internal fun HubViewModel.playRdTorrentImpl(torrent: RdTorrent) {
 }
 
 internal fun HubViewModel.deleteRdTorrentImpl(torrent: RdTorrent) {
+    if (!viewerAllows(KidsFeature.CLOUD)) return
     val owner = cloudOwner
     scope.launch {
         activeDebridProvider.deleteTorrent(torrent.id) // returns Unit and swallows failures, so the id is logged regardless
-        if (owner !== cloudOwner) return@launch
+        if (!cloudStillOwned(owner)) return@launch
         deletedCloudIds.add(torrent.id)
         trackedOrderingIds.remove(torrent.id)
         _cloudState.update { state ->
@@ -957,7 +967,8 @@ internal fun HubViewModel.startLanConfigServerImpl() {
                 when (action) {
                     "host" -> {
                         val hosted = hostWatchParty(null)
-                        Result.success(phoneStr(R.string.phone_party_hosted, hosted))
+                        if (hosted.isEmpty()) Result.failure(IllegalStateException(phoneStr(R.string.phone_party_unsupported)))
+                        else Result.success(phoneStr(R.string.phone_party_hosted, hosted))
                     }
                     "join" -> {
                         val clean = WatchPartyClient.normalizeRoomCode(code)
@@ -965,7 +976,8 @@ internal fun HubViewModel.startLanConfigServerImpl() {
                             Result.failure(IllegalArgumentException(phoneStr(R.string.phone_party_bad_code)))
                         } else {
                             val joined = hostWatchParty(clean)
-                            Result.success(phoneStr(R.string.phone_party_joined, joined))
+                            if (joined.isEmpty()) Result.failure(IllegalStateException(phoneStr(R.string.phone_party_unsupported)))
+                            else Result.success(phoneStr(R.string.phone_party_joined, joined))
                         }
                     }
                     "leave" -> {
@@ -1072,7 +1084,9 @@ internal fun HubViewModel.disconnectRdImpl() {
     }
 }
 
+/** Hosts or joins a room and returns its code; "" when this viewer may not use Watch Party. */
 fun HubViewModel.hostWatchParty(customRoomCode: String? = null): String {
+    if (!viewerAllows(KidsFeature.WATCH_PARTY)) return ""
     val relay = keyStore.getWatchPartyRelayUrl()
     val room = Any()
     watchPartyRoom = room
@@ -1082,7 +1096,7 @@ fun HubViewModel.hostWatchParty(customRoomCode: String? = null): String {
         relayBaseUrl = relay,
         onEvent = { ev ->
             scope.launch(Dispatchers.Main.immediate) {
-                if (watchPartyRoom !== room) return@launch
+                if (watchPartyRoom !== room || !viewerAllows(KidsFeature.WATCH_PARTY)) return@launch
                 suppressWatchPartyBroadcastUntilMs = System.currentTimeMillis() + 1_500L
                 if (ev.action == "open" && ev.tmdbId > 0) {
                     showToast(str(R.string.home_party_opening, ev.title.ifBlank { str(R.string.home_party_movie) }))
@@ -1121,7 +1135,7 @@ fun HubViewModel.hostWatchParty(customRoomCode: String? = null): String {
         },
         onConnectionChanged = { connected ->
             scope.launch(Dispatchers.Main.immediate) {
-                if (watchPartyRoom !== room) return@launch
+                if (watchPartyRoom !== room || !viewerAllows(KidsFeature.WATCH_PARTY)) return@launch
                 _watchPartyState.update {
                     it.copy(
                         isConnected = connected,
@@ -1147,7 +1161,8 @@ internal fun HubViewModel.broadcastWatchPartyPlaybackImpl(
     if (action == "play" || action == "pause" || action == "stop") {
         triggerSmartLights(action, title)
     }
-    if (!_watchPartyState.value.isActive) return
+    // Smart lights above are not a party feature; only the room send is gated.
+    if (!viewerAllows(KidsFeature.WATCH_PARTY) || !_watchPartyState.value.isActive) return
     if (System.currentTimeMillis() < suppressWatchPartyBroadcastUntilMs) return
     watchPartyClient.sendEvent(
         scope = scope,
@@ -1160,6 +1175,7 @@ internal fun HubViewModel.broadcastWatchPartyPlaybackImpl(
 }
 
 fun HubViewModel.leaveWatchParty() {
+    if (!viewerAllows(KidsFeature.WATCH_PARTY)) return // the viewer boundary already stopped any room
     if (_watchPartyState.value.isActive) {
         watchPartyClient.sendEvent(scope, "leave")
     }
