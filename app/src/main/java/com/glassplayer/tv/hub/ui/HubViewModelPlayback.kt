@@ -865,7 +865,7 @@ fun HubViewModel.searchOnlineSubtitlesForActiveSession(languageOverride: String?
     onlineSubtitlesJob = scope.launch {
         _isSearchingOnlineSubtitles.value = true
         try {
-            val (displayLang, isAllLanguages, candidates) = withContext(Dispatchers.IO) {
+            val (displayLang, isAllLanguages, candidates) = withContext(offMain.io) {
                 val requested = (languageOverride ?: keyStore.getPreferredSubtitleLang()).trim().lowercase()
                     .let { if (it == SUBTITLE_PREF_OFF) providerSubtitleLang(it) else it }
                 val allLangs = requested.isBlank() || requested == "all"
@@ -1042,7 +1042,8 @@ fun HubViewModel.switchPlaybackSource(
                 resolvedProvider = resolved.providerName,
                 initialPlaybackSpeed = liveHandoff?.playbackSpeed ?: currentSession.initialPlaybackSpeed,
                 initialSubDelaySec = liveHandoff?.subDelaySec ?: currentSession.initialSubDelaySec,
-                initialFrameRateOverride = liveHandoff?.frameRateOverride ?: currentSession.initialFrameRateOverride
+                initialFrameRateOverride = liveHandoff?.frameRateOverride ?: currentSession.initialFrameRateOverride,
+                inheritsSubtitle = true
             )
             navigateTo(HubRoute.Player(updatedSession))
             showToast(str(R.string.home_toast_switched_source, source.qualityBadge))
@@ -1154,7 +1155,8 @@ internal fun HubViewModel.onSuspectedPlaceholderClipImpl(streamUrl: String, dura
                     resolvedProvider = resolved.providerName,
                     initialPlaybackSpeed = liveHandoff?.playbackSpeed ?: currentSession.initialPlaybackSpeed,
                     initialSubDelaySec = liveHandoff?.subDelaySec ?: currentSession.initialSubDelaySec,
-                    initialFrameRateOverride = liveHandoff?.frameRateOverride ?: currentSession.initialFrameRateOverride
+                    initialFrameRateOverride = liveHandoff?.frameRateOverride ?: currentSession.initialFrameRateOverride,
+                    inheritsSubtitle = true
                 )
                 navigateTo(HubRoute.Player(updatedSession))
                 showToast(str(R.string.home_toast_switched_source, candidateSwitchable.qualityBadge))
@@ -1224,7 +1226,8 @@ internal fun HubViewModel.onPlaybackNetworkErrorImpl(
                     request = live.request.copy(retryAttempt = live.request.retryAttempt + 1),
                     startPosMs = retryStartMs,
                     resumeFraction = com.glassplayer.tv.resumeFractionForReplacement(live.resumeFraction, retryStartMs),
-                    initialFrameRateOverride = engineHandoffProvider?.invoke()?.frameRateOverride ?: live.initialFrameRateOverride
+                    initialFrameRateOverride = engineHandoffProvider?.invoke()?.frameRateOverride ?: live.initialFrameRateOverride,
+                    inheritsSubtitle = true
                 )
                 val next = if (resolved == null) {
                     retried

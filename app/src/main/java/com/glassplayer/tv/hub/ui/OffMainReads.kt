@@ -13,21 +13,24 @@ import kotlinx.coroutines.withContext
 internal class OffMainReads {
     var io: CoroutineDispatcher = Dispatchers.IO
     var profileJob: Job? = null
+    /** Number of the navigation on screen. Only [showRoute] moves it. */
+    var navigation = 0L
 }
 
-/** Reads off Main. Null when the viewer changed screen or title meanwhile: the caller must not act. */
+/**
+ * Changes screens. Data that fills in later (cast, more posters) writes the route directly instead, so it
+ * stays the same navigation.
+ */
+internal fun HubViewModel.showRoute(route: HubRoute) {
+    offMain.navigation++
+    _currentRoute.value = route
+}
+
+/** Reads off Main. Null when the viewer navigated meanwhile: the caller must not act. */
 internal suspend fun <T : Any> HubViewModel.readWhileHere(read: () -> T): T? {
-    val screen = _currentRoute.value.screenIdentity()
+    val startedOn = offMain.navigation
     val value = withContext(offMain.io) { read() }
-    return value.takeIf { _currentRoute.value.screenIdentity() == screen }
-}
-
-/** Which screen and title a route shows. Data that fills in later (cast, more posters) is not part of it. */
-private fun HubRoute.screenIdentity(): Any = when (this) {
-    is HubRoute.Player -> "player" to session.playbackId
-    is HubRoute.Detail -> Triple("detail", meta.mediaType, meta.tmdbId.takeIf { it > 0 } ?: meta.title)
-    is HubRoute.PosterGrid -> "grid" to routeKey
-    else -> this
+    return value.takeIf { offMain.navigation == startedOn }
 }
 
 /** A newer play request replaces the one still resolving, including its spinner. */

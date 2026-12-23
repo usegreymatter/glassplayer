@@ -8,6 +8,8 @@ import com.glassplayer.tv.hub.data.MediaItemMeta
 import java.io.File
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
+import kotlin.coroutines.CoroutineContext
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.launch
@@ -173,16 +175,31 @@ class SubtitleSessionRaceTest {
         assertNull(vm.translateSubtitlesJob)
     }
 
-    // ---- Pure decisions the production path calls -------------------------------------------------
+    // ---- A superseded fetch leaves the newer fetch's spinner alone ---------------------------------
 
     @Test
-    fun onlyTheJobThatHoldsASpinnerClearsIt() {
-        val superseded = Job()
-        val current = Job()
-        assertTrue(ownsSpinner(current = current, finishing = current))
-        assertFalse("a superseded job must not clear the newer spinner", ownsSpinner(current = current, finishing = superseded))
-        assertFalse(ownsSpinner(current = null, finishing = superseded))
+    fun aSupersededSubtitleSearchLeavesTheNewerSpinnerOn() {
+        val held = ArrayDeque<Runnable>()
+        vm.offMain.io = object : CoroutineDispatcher() {
+            override fun dispatch(context: CoroutineContext, block: Runnable) {
+                held.add(block)
+            }
+        }
+        vm.navigateTo(HubRoute.Player(session("https://example.test/a.mkv")))
+        vm.searchOnlineSubtitlesForActiveSession("en")
+        shadowOf(Looper.getMainLooper()).idle()
+        val older = vm.onlineSubtitlesJob!!
+        vm.searchOnlineSubtitlesForActiveSession("ar")
+        shadowOf(Looper.getMainLooper()).idle()
+
+        held.removeFirst().run() // only the cancelled search; the newer one stays in flight
+        shadowOf(Looper.getMainLooper()).idle()
+
+        assertTrue("the older search has finished", older.isCompleted)
+        assertTrue(vm.isSearchingOnlineSubtitles.value)
     }
+
+    // ---- Pure decisions the production path calls -------------------------------------------------
 
     private val tvEpisode = SubtitleTitle(mediaType = "tv", tmdbId = 200, imdbId = "tt0200", season = 1, episode = 1)
     private val storedEpisodeFetch = PlayerSrt("/cache/s1e1.ar.srt", fetchedFor = tvEpisode)

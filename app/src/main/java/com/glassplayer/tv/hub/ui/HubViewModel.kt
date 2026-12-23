@@ -53,7 +53,9 @@ data class HubPlaybackSession(
     val preferredShowSubLang: String? = null,
     val preferredShowSubsOff: Boolean = false,
     val resolvedProvider: String? = null,
-    val playbackId: Long = 0L // stamped by navigateTo
+    val playbackId: Long = 0L, // stamped by navigateTo
+    /** Set where a reconnect or source switch copies the replaced session; its subtitle is then not a new choice. */
+    val inheritsSubtitle: Boolean = false
 )
 
 sealed interface HubRoute {
@@ -653,7 +655,7 @@ class HubViewModel(context: Context) {
             }
             else -> backStack.add(route)
         }
-        _currentRoute.value = route
+        showRoute(route)
         when (route) {
             HubRoute.Home, HubRoute.Library -> refreshContinueWatchingAndCreds()
             is HubRoute.Detail -> loadDetails(route.meta)
@@ -916,7 +918,7 @@ class HubViewModel(context: Context) {
             _showProfilePickerOnLaunch.value = true
             backStack.clear()
             backStack.add(HubRoute.Profiles)
-            _currentRoute.value = HubRoute.Profiles
+            showRoute(HubRoute.Profiles)
         }
         refreshHome()
         refreshCredentials()
@@ -999,7 +1001,7 @@ class HubViewModel(context: Context) {
             cancelDetailWarmUp()
         }
         val top = backStack.last()
-        _currentRoute.value = top
+        showRoute(top)
         when (top) {
             HubRoute.Home, HubRoute.Library -> refreshContinueWatchingAndCreds()
             is HubRoute.Detail -> {

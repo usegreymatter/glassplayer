@@ -60,7 +60,8 @@ class HandoffAndLateResultTest {
         val first = onScreen()
         vm.activePlayerSrtPath = ForPlayback(first.playbackId, PlayerSrt(arabic.absolutePath, first.titleIdentity()))
 
-        vm.navigateTo(HubRoute.Player(first.copy(request = first.request.copy(url = "https://cdn.example/b.mkv"))))
+        val switched = first.copy(request = first.request.copy(url = "https://cdn.example/b.mkv"), inheritsSubtitle = true)
+        vm.navigateTo(HubRoute.Player(switched))
 
         assertEquals(arabic.absolutePath, onScreen().subtitleSrtFilePath)
         assertEquals(listOf(Uri.fromFile(arabic).toString()), onScreen().request.externalSubtitles)
@@ -86,6 +87,8 @@ class HandoffAndLateResultTest {
         val old = LanConfigServer(keyStore = vm.keyStore, port = 0)
         old.start()
         try {
+            // The ViewModel's own server publishes from another thread; stopped, it can no longer touch the link.
+            vm.stopLanConfigServer()
             vm._settingsState.update { it.copy(lanServerUrl = "http://new-server") }
             val job = vm.scope.launch { vm.keepPhoneLinkFresh(old) } // vm.lanConfigServer is not `old`
             shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(6))
