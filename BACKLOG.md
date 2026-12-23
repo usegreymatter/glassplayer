@@ -23,7 +23,6 @@
 - MINOR voice (pre-existing): find-similar calls searchMulti without kidsMode, for both the reference and curated titles. Check this against the Kids profile first.
 - NIT voice: run the find-similar reference lookup on Dispatchers.IO like the curated ones (keyStore.getWatchRegion()).
 - NIT subs: moveSrt is only exercised on the host JVM; check on a TV device if subtitles can live on external storage.
-- FLAKY test (not touched by this batch): LanConfigWriteOnlyUrlsTest.staleRelayOverwrite_isRejected failed once with 401 instead of 409, then passed 3 full runs in a row.
 - Kids Mode: the Taste DNA prompt's hiddenTitles is built from unfiltered entries and cached Home rows, so a blocked title can reach it.
 - Subs: a source switch or reconnect of the same title drops a downloaded or translated subtitle path and falls back to the session's own file.
 - Subs: a source switch or reconnect does not cancel an in-flight translation, and a late finish can clear a newer search or translate spinner or show a stale failure toast.
@@ -41,7 +40,6 @@
 - Audit scope: phone/ and shared/ were not covered by the lifecycle, main-thread and memory audit.
 
 ## Batch 5D Codex review follow-ups (2026-12-23)
-- HIGH (finding 7) Trakt: Disconnect is not durable if the erase never reaches disk (app/src/main/java/com/glassplayer/tv/hub/data/TraktLogin.kt:202).
 - MEDIUM (finding 10) Subtitles: unmatched cloud episodes lose season/episode and share one subtitle cache identity (HubViewModelSocialAndOps.kt:558-595).
 - MEDIUM (finding 11) Watch Party: a command from a room already left can still pause, seek or navigate (WatchPartyClient.kt:98-158, HubViewModelSocialAndOps.kt:1053-1086).
 - LOW (finding 12) Playback: show-track preference is still read from disk on Main (HubViewModelPlayback.kt:41-47, WatchProgressStore.kt:427-435).
@@ -49,3 +47,6 @@
 - LOW Diagnostics: clearing can block Main behind the startup log read (FlightRecorder.kt:291-295,382-405).
 - LOW Subtitles: temp file cleanup relies on wall-clock age (SubtitleDownloadClient.kt:420-423).
 - MEDIUM (base) Voice/AI: a published scene seek can reach a replacement playback (HubViewModelVoiceAndAi.kt:1012-1066, MainActivity.kt:1310-1315).
+- LOW Trakt: Disconnect stays not durable if the process dies, or the disk accepts no write, before the signed-out marker lands; after a failed erase the hidden tokens stay on disk until the next sign-in or disconnect.
+- LOW Cloud: an unlisted tracked order stops being tracked after 30 consecutive failed lookups, network errors included; a failing list request still retries indefinitely in the foreground.
+- LOW Cloud: a cancelled cloud file resolve can clear its successor's spinner.
