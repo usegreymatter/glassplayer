@@ -357,7 +357,7 @@ class SubtitleDownloadClient(
 
     /**
      * Downloads an [OnlineSubtitleCandidate] into a unique per-candidate cache file
-     * (`${safeKey}_${lang}_${safeId}.srt`) so swapping candidates of the same language
+     * (`${safeKey}_pick_${lang}_${safeId}.srt`) so swapping candidates of the same language
      * never returns a stale cached file from a previous selection.
      */
     suspend fun downloadCandidate(
@@ -369,7 +369,8 @@ class SubtitleDownloadClient(
         val safeKey = hashedCachePrefix(cacheKey)
         val safeLang = resolveDeliveredLang(candidate.language)
         val safeId = candidateCacheSuffix(candidate.source, candidate.id, candidate.downloadUrl)
-        val outFile = resolveSafeCacheFile("${safeKey}_${safeLang}_${safeId}$CACHE_VERSION_SUFFIX.srt") ?: return@withContext null
+        // "pick" sits before the language so the automatic lookup never matches a hand-picked file
+        val outFile = resolveSafeCacheFile("${safeKey}_pick_${safeLang}_${safeId}$CACHE_VERSION_SUFFIX.srt") ?: return@withContext null
         findCachedSubtitle(outFile)?.let { return@withContext it }
 
         if (candidate.source.equals("OpenSubtitles", ignoreCase = true)) {
