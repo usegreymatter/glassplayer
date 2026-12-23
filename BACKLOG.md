@@ -48,7 +48,7 @@
 - LOW Subtitles: temp file cleanup relies on wall-clock age (SubtitleDownloadClient.kt:420-423).
 - MEDIUM (base) Voice/AI: a published scene seek can reach a replacement playback (HubViewModelVoiceAndAi.kt:1012-1066, MainActivity.kt:1310-1315).
 - LOW Trakt: Disconnect stays not durable if the process dies, or the disk accepts no write, before the signed-out marker lands; after a failed erase the hidden tokens stay on disk until the next sign-in or disconnect.
-- LOW Cloud: an unlisted tracked order stops being tracked after 30 consecutive failed lookups, network errors included; a failing list request still retries indefinitely in the foreground.
+- MEDIUM Cloud: a tracked download pushed past the first 20 cloud results stops being tracked, so no ready notice (a lookup-based fix was reverted: it needs orders owned by their profile and provider account).
 - LOW Cloud: a cancelled cloud file resolve can clear its successor's spinner.
 - LOW Playback: an old player engine can finish a newer press's startup timing.
 - LOW (suspected) Playback: a late non-cancellation failure can clear the next press's spinner.

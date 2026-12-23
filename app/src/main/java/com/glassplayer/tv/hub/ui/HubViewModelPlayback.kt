@@ -271,12 +271,10 @@ internal fun HubViewModel.orderUncachedStreamImpl(stream: RankedStream) {
         showToast(str(R.string.home_toast_no_magnet))
         return
     }
-    val owner = cloudOwnerToken()
     scope.launch {
         _detailState.update { it.copy(isOrderingStream = true) }
         val result = activeDebridProvider.orderMagnet(hashOrMagnet)
         _detailState.update { it.copy(isOrderingStream = false) }
-        if (!ownsCloud(owner)) return@launch
         result.onSuccess { torrent ->
             val name = torrent.filename.ifBlank { stream.stream.filename ?: "Torrent" }
             if (torrent.status.equals("downloaded", ignoreCase = true)) {

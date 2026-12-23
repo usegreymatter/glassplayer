@@ -349,9 +349,6 @@ class HubViewModel(context: Context) {
     internal var activePlayerSrtPath: ForPlayback<String>? = null
     internal var lastVoiceRetry: ForPlayback<VoiceRetry>? = null
     internal val trackedOrderingIds = LinkedHashSet<String>()
-    internal val cloudLookupFailures = HashMap<String, Int>() // consecutive inconclusive lookups per tracked id
-    internal var cloudOwner = 0L // both written only by CloudOwner.kt
-    internal var cloudAccount: String? = null
     // Append-only log of deleted cloud ids. A list request hides only the ids appended after it started (mark = size before the call). Main-thread only.
     internal val deletedCloudIds = mutableListOf<String>()
     internal var placeholderAutoSkipCount: Int = 0
@@ -815,7 +812,6 @@ class HubViewModel(context: Context) {
         if (switched.hasPin) profileStore.recordPinUnlock(switched.id) // it was not active yet at verify time
         profileGeneration.incrementAndGet(); playbackWatchClock.reset()
         cancelProfileScopedJobs()
-        if (_activeProfile.value.id != switched.id) releaseCloudOwner()
         watchProgressStore.setActiveProfileId(switched.id)
         multiDebridRouter.clearAllCaches()
         providerPicksCache.clear()
@@ -861,7 +857,6 @@ class HubViewModel(context: Context) {
         _profiles.value = profileStore.getProfiles()
         if (_activeProfile.value.id == updated.id) {
             _activeProfile.value = updated
-            releaseCloudOwner()
             resetViewerState(clearWatched = false) // gen bump + jobs + taste DNA + deck/hero reset, like a profile switch
             refreshHome()
         }
@@ -2612,7 +2607,6 @@ class HubViewModel(context: Context) {
         scope.launch(Dispatchers.IO) {
             val creds = keyStore.getCredentials()
             withContext(Dispatchers.Main.immediate) {
-                syncCloudAccount()
                 _settingsState.update { it.copy(credentials = traktLogin.overlay(creds)) }
                 _homeState.update { it.copy(credentials = traktLogin.overlay(creds)) }
                 if (creds.hasRdAuth) {

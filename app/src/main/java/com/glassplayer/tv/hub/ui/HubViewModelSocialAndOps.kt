@@ -437,13 +437,11 @@ fun HubViewModel.refreshCloudTorrents(silent: Boolean = false) {
             }
             return@launch
         }
-        val owner = cloudOwnerToken() // before the list request suspends
         if (!silent) _cloudState.update { it.copy(isLoading = true, errorMessage = null) }
         try {
             val mark = deletedCloudIds.size
             val list = activeDebridProvider.getTorrents(limit = 50, forceRefresh = !silent)
                 .filterNot { it.id in deletedCloudIds.subList(mark, deletedCloudIds.size) }
-            if (!ownsCloud(owner)) return@launch
             _cloudState.update { it.copy(torrents = list, isLoading = false, errorMessage = null) }
             val hasActiveDownloads = list.any { isTorrentInProgress(it.status) }
             if (hasActiveDownloads || trackedOrderingIds.isNotEmpty()) {
@@ -452,7 +450,7 @@ fun HubViewModel.refreshCloudTorrents(silent: Boolean = false) {
         } catch (ce: CancellationException) {
             throw ce
         } catch (e: Exception) {
-            if (!silent && ownsCloud(owner)) {
+            if (!silent) {
                 _cloudState.update {
                     it.copy(isLoading = false, errorMessage = errorText(e, R.string.home_error_cloud_load))
                 }
@@ -485,8 +483,6 @@ internal fun HubViewModel.startCloudPollingIfNeeded() {
             val onCloud = _currentRoute.value == HubRoute.Cloud
             if (_currentRoute.value is HubRoute.Player && trackedOrderingIds.isEmpty()) continue
             if (!withContext(offMain.io) { keyStore.getCredentials().hasAnyDebridAuth }) break
-            val owner = cloudOwnerToken() // a changed account releases here, cancelling this poller
-            if (!isActive) break
             val limit = if (onCloud) 50 else 20
             // Only IDs tracked before a forced request may be retired: an older list cannot know a newer order
             val asked = trackedOrderingIds.toSet()
@@ -495,7 +491,6 @@ internal fun HubViewModel.startCloudPollingIfNeeded() {
             val mark = deletedCloudIds.size
             val list = runCatching { activeDebridProvider.getTorrents(limit = limit, forceRefresh = forced) }
                 .getOrNull()?.filterNot { it.id in deletedCloudIds.subList(mark, deletedCloudIds.size) } ?: continue
-            if (!ownsCloud(owner)) break
             _cloudState.update { it.copy(torrents = list) }
 
             val completedNow = asked.filter { id ->
@@ -508,15 +503,11 @@ internal fun HubViewModel.startCloudPollingIfNeeded() {
                 showToast(str(R.string.home_toast_ready_to_play, name), 5_500L)
             }
 
-            // Clean up IDs that errored out; one missing from this page is asked for by itself
+            // Clean up IDs that disappeared or errored out
             trackedOrderingIds.removeAll { id ->
                 val t = list.firstOrNull { it.id == id }
-                id in asked && t != null && com.glassplayer.tv.hub.data.isFailedTorrentStatus(t.status)
+                id in asked && (t == null || com.glassplayer.tv.hub.data.isFailedTorrentStatus(t.status))
             }
-            val listed = list.mapTo(HashSet()) { it.id }
-            cloudLookupFailures.keys.removeAll { it in listed || it !in trackedOrderingIds }
-            lookUpUnlistedOrders(asked.filterNot { it in listed }, owner)
-            if (!ownsCloud(owner)) break
 
             val anyStillActive = list.any { isTorrentInProgress(it.status) } || trackedOrderingIds.isNotEmpty()
             if (!anyStillActive) break
@@ -525,7 +516,6 @@ internal fun HubViewModel.startCloudPollingIfNeeded() {
 }
 
 internal fun HubViewModel.loadTorrentDetailsImpl(torrent: RdTorrent) {
-    val owner = cloudOwnerToken()
     scope.launch {
         _cloudState.update {
             it.copy(
@@ -535,7 +525,6 @@ internal fun HubViewModel.loadTorrentDetailsImpl(torrent: RdTorrent) {
             )
         }
         val result = activeDebridProvider.getTorrentDetails(torrent.id)
-        if (!ownsCloud(owner)) return@launch // the release already reset the state; a successor may own the spinner
         result.onSuccess { details ->
             _cloudState.update {
                 it.copy(activeTorrentDetails = details, isLoadingDetails = false)
@@ -640,7 +629,6 @@ private suspend fun HubViewModel.buildCloudPlaybackSession(
 internal fun HubViewModel.playTorrentFileImpl(torrent: RdTorrent, file: RdTorrentFile, details: RdTorrentDetails) {
     val startToken = startSession.begin()
     dropResolve()
-    val owner = cloudOwnerToken()
     resolveJob = scope.launch {
         _cloudState.update { it.copy(resolvingTorrentId = torrent.id) }
         try {
@@ -657,19 +645,15 @@ internal fun HubViewModel.playTorrentFileImpl(torrent: RdTorrent, file: RdTorren
                 primaryFilename = displayName,
                 fallbackFilename = torrent.filename
             )
-            if (!ownsCloud(owner)) return@launch
             _cloudState.update { it.copy(resolvingTorrentId = null, activeDetailsTorrent = null, activeTorrentDetails = null) }
             if (!startSession.isLive(startToken)) return@launch
             navigateTo(HubRoute.Player(session))
         } catch (ce: CancellationException) {
-            if (ownsCloud(owner)) {
-                _cloudState.update { state ->
-                    if (state.resolvingTorrentId == torrent.id) state.copy(resolvingTorrentId = null) else state
-                }
+            _cloudState.update { state ->
+                if (state.resolvingTorrentId == torrent.id) state.copy(resolvingTorrentId = null) else state
             }
             throw ce
         } catch (e: Exception) {
-            if (!ownsCloud(owner)) return@launch
             val msg = errorText(e, R.string.home_error_play_file)
             _cloudState.update { it.copy(resolvingTorrentId = null) }
             showToast(msg)
@@ -685,7 +669,6 @@ internal fun HubViewModel.playRdTorrentImpl(torrent: RdTorrent) {
     }
     val startToken = startSession.begin()
     dropResolve()
-    val owner = cloudOwnerToken()
     resolveJob = scope.launch {
         _cloudState.update { it.copy(resolvingTorrentId = torrent.id, errorMessage = null) }
         try {
@@ -694,7 +677,6 @@ internal fun HubViewModel.playRdTorrentImpl(torrent: RdTorrent) {
                 torrent.links.first()
             } else {
                 val details = activeDebridProvider.getTorrentDetails(torrent.id).getOrThrow()
-                if (!ownsCloud(owner)) return@launch // also keeps the old account's link from the new provider
                 if (details.links.size > 1) {
                     _cloudState.update {
                         it.copy(
@@ -717,19 +699,15 @@ internal fun HubViewModel.playRdTorrentImpl(torrent: RdTorrent) {
                 primaryFilename = title,
                 fallbackFilename = torrent.filename
             )
-            if (!ownsCloud(owner)) return@launch
             _cloudState.update { it.copy(resolvingTorrentId = null) }
             if (!startSession.isLive(startToken)) return@launch
             navigateTo(HubRoute.Player(session))
         } catch (ce: CancellationException) {
-            if (ownsCloud(owner)) {
-                _cloudState.update { state ->
-                    if (state.resolvingTorrentId == torrent.id) state.copy(resolvingTorrentId = null) else state
-                }
+            _cloudState.update { state ->
+                if (state.resolvingTorrentId == torrent.id) state.copy(resolvingTorrentId = null) else state
             }
             throw ce
         } catch (e: Exception) {
-            if (!ownsCloud(owner)) return@launch
             val msg = errorText(e, R.string.home_error_play_cloud)
             _cloudState.update { it.copy(resolvingTorrentId = null, errorMessage = msg) }
             showToast(msg)
@@ -738,11 +716,9 @@ internal fun HubViewModel.playRdTorrentImpl(torrent: RdTorrent) {
 }
 
 internal fun HubViewModel.deleteRdTorrentImpl(torrent: RdTorrent) {
-    val owner = cloudOwnerToken()
     scope.launch {
         activeDebridProvider.deleteTorrent(torrent.id) // returns Unit and swallows failures, so the id is logged regardless
         deletedCloudIds.add(torrent.id)
-        if (!ownsCloud(owner)) return@launch
         trackedOrderingIds.remove(torrent.id)
         _cloudState.update { state ->
             state.copy(torrents = state.torrents.filterNot { it.id == torrent.id })
@@ -829,12 +805,10 @@ internal fun HubViewModel.startLanConfigServerImpl() {
                 if (!keyStore.getCredentials().hasAnyDebridAuth) {
                     Result.failure(IllegalStateException(phoneStr(R.string.phone_connect_debrid)))
                 } else {
-                    val owner = withContext(Dispatchers.Main.immediate) { cloudOwnerToken() }
                     val ordered = activeDebridProvider.orderMagnet(magnet)
                     ordered.map { torrent ->
                         val label = torrent.filename.ifBlank { titleHint ?: torrent.hash }
                         scope.launch {
-                            if (!ownsCloud(owner)) return@launch // the phone still gets its reply
                             if (torrent.status.equals("downloaded", ignoreCase = true)) {
                                 showToast(str(R.string.home_toast_ready_to_play, label), 5_000L)
                             } else {
@@ -1065,13 +1039,14 @@ internal fun HubViewModel.startRdDeviceAuthImpl() {
 
 internal fun HubViewModel.disconnectRdImpl() {
     rdPollJob?.cancel()
-    releaseCloudOwner()
+    cloudOrderPollJob?.cancel()
     multiDebridRouter.clearAllCaches()
     if (activeDebridProvider !== multiDebridRouter) {
         activeDebridProvider.clearAllCaches()
     }
     keyStore.clearRdAuth()
     refreshCredentials()
+    _cloudState.value = RdCloudUiState()
     _settingsState.update {
         it.copy(rdDeviceCode = null, isPollingRd = false, rdStatusMessage = str(R.string.home_disconnected))
     }
