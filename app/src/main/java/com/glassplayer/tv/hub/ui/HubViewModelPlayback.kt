@@ -337,7 +337,6 @@ internal fun HubViewModel.smartPlay(
             navigateTo(HubRoute.Detail(meta, focusSourcesOnOpen = true))
             return@launch
         }
-        startSession.begin()
         val hdrLabel = com.glassplayer.tv.ResolvedFormatLabel.planned(appContext, HdrMode.fromKey(creds.hdrMode)).loadingQuality
         _detailState.update {
             it.copy(

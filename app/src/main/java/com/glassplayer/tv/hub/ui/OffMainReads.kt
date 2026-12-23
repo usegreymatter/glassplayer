@@ -33,11 +33,14 @@ internal suspend fun <T : Any> HubViewModel.readWhileHere(read: () -> T): T? {
     return value.takeIf { offMain.navigation == startedOn }
 }
 
-/** A newer play request replaces the one still resolving, including its spinner. */
+/**
+ * Takes the start session for a newer play request, then drops the one still resolving, including its
+ * spinner. A replacement is not an exit: the viewer's next Back must work.
+ */
 internal fun HubViewModel.supersedeResolve() {
+    startSession.begin()
     val previous = resolveJob?.takeIf { it.isActive } ?: return
     previous.cancel()
-    startSession.cancel()
     _detailState.update { it.copy(isResolvingStream = false, resolvingStatus = null) }
 }
 
