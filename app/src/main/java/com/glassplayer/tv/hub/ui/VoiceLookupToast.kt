@@ -13,6 +13,7 @@ internal suspend fun <T : Any> openOrExplain(
         lookup = lookup,
         stillPlaying = stillPlaying,
         open = open,
-        reject = { toast(R.string.home_toast_command_unsupported) }
+        reject = { toast(R.string.home_toast_command_unsupported) },
+        onError = { toast(R.string.home_error_search) }
     )
 }

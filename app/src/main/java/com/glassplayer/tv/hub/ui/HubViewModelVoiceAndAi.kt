@@ -876,17 +876,27 @@ internal suspend fun <T : Any> openOnlyOnMatch(
     lookup: suspend () -> T?,
     stillPlaying: () -> Boolean,
     open: (T) -> Unit,
-    reject: () -> Unit
+    reject: () -> Unit,
+    onError: () -> Unit = reject
 ) {
+    var failed = false
     val match = try {
         lookup()
+    } catch (te: TimeoutCancellationException) {
+        failed = true
+        null
     } catch (ce: CancellationException) {
         throw ce
     } catch (_: Exception) {
+        failed = true
         null
     }
     if (!stillPlaying()) return
-    if (match != null) open(match) else reject()
+    when {
+        failed -> onError()
+        match != null -> open(match)
+        else -> reject()
+    }
 }
 
 /** The result whose title is, or starts with, what was asked for. */
