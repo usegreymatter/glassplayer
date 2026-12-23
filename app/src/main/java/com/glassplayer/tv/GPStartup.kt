@@ -16,9 +16,10 @@ class StartupTimeline(
     private var t0 = -1L
     private var active = false
 
-    /** Starts a new press (stale or not). Returns its id. */
+    /** Starts a new press (stale or not), ending one still in flight. Returns its id. */
     @Synchronized
     fun begin(src: String, title: String, resumeMs: Long): Int {
+        finish("replaced")
         pressId += 1
         t0 = clock()
         active = true
@@ -46,6 +47,11 @@ class StartupTimeline(
         active = false
         return logged
     }
+
+    /** [finish], only while press [id] is still the current one: a late end never touches a newer press. */
+    @Synchronized
+    fun finishPress(id: Int, stage: String, vararg fields: Pair<String, Any?>): Boolean =
+        id == pressId && finish(stage, *fields)
 
     @Synchronized
     fun isActive(): Boolean = active
@@ -118,12 +124,10 @@ object GPStartup {
 
     private val timeline = StartupTimeline(SystemClock::elapsedRealtime) { line -> Log.i(TAG, line) }
 
-    fun begin(src: String, title: String, resumeMs: Long) {
-        timeline.begin(src, title, resumeMs)
-    }
+    fun begin(src: String, title: String, resumeMs: Long): Int = timeline.begin(src, title, resumeMs)
 
-    fun beginIfIdle(src: String, title: String, resumeMs: Long) {
-        timeline.beginIfIdle(src, title, resumeMs)
+    fun finishPress(id: Int, stage: String, vararg fields: Pair<String, Any?>) {
+        timeline.finishPress(id, stage, *fields)
     }
 
     fun mark(stage: String, vararg fields: Pair<String, Any?>) {

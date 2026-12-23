@@ -317,21 +317,22 @@ internal fun HubViewModel.smartPlay(
     onFailure: (() -> Unit)? = null,
     deadline: ResolveDeadline? = null,
     preferLastGood: Boolean = false,
-    startFromBeginning: Boolean = false // "Start over": 0:00 for this launch only, the store is never touched
+    startFromBeginning: Boolean = false, // "Start over": 0:00 for this launch only, the store is never touched
+    pressId: Int? = null // a timing the caller already started for this press
 ) {
-    GPStartup.beginIfIdle("play", meta.title, 0L)
+    val press = pressId ?: GPStartup.begin("play", meta.title, 0L)
     supersedeResolve()
     // Pending from the press, so Back cancels the key read too
     _detailState.update { it.copy(isResolvingStream = true, resolvingStatus = null, errorMessage = null) }
-    resolveJob = scope.launch {
+    resolveJob = scope.launch(start = CoroutineStart.LAZY) { // held before it can finish
         val job = currentCoroutineContext()[Job]
         try {
             val creds = readWhileHere { keyStore.getCredentials() }
-                ?: return@launch GPStartup.finish("aborted", "why" to "left")
+                ?: return@launch GPStartup.finishPress(press, "aborted", "why" to "left")
             val homeCacheBaseUrl = HomeCacheClient.normalizeServerUrl(creds.homeCacheServerUrl)
             val checkLocalCache = homeCacheBaseUrl.isNotEmpty() && !meta.isTv && meta.tmdbId > 0
             if (!creds.hasAnyDebridAuth && !checkLocalCache) {
-                GPStartup.finish("aborted", "why" to "no_debrid")
+                GPStartup.finishPress(press, "aborted", "why" to "no_debrid")
                 showToast(str(R.string.home_toast_debrid_stream))
                 navigateTo(HubRoute.Settings)
                 return@launch
@@ -339,7 +340,7 @@ internal fun HubViewModel.smartPlay(
             if (!shouldAutoChooseBestStream(creds.alwaysChooseSource, forceInstant, pendingSceneQuery) &&
                 _currentRoute.value !is HubRoute.Detail && _currentRoute.value !is HubRoute.Player
             ) {
-                GPStartup.finish("aborted", "why" to "choose_source")
+                GPStartup.finishPress(press, "aborted", "why" to "choose_source")
                 navigateTo(HubRoute.Detail(meta, focusSourcesOnOpen = true))
                 return@launch
             }
@@ -398,12 +399,13 @@ internal fun HubViewModel.smartPlay(
                         episodeTitle = null,
                         pendingSceneQuery = pendingSceneQuery,
                         preResolvedStream = localResolved,
-                        startFromBeginning = startFromBeginning
+                        startFromBeginning = startFromBeginning,
+                        press = press
                     )
                     return@launch
                 }
                 if (!creds.hasAnyDebridAuth) {
-                    GPStartup.finish("aborted", "why" to "no_debrid")
+                    GPStartup.finishPress(press, "aborted", "why" to "no_debrid")
                     showToast(str(R.string.home_toast_debrid_stream))
                     navigateTo(HubRoute.Settings)
                     return@launch
@@ -465,7 +467,8 @@ internal fun HubViewModel.smartPlay(
                         pendingSceneQuery = pendingSceneQuery,
                         preResolvedStream = cloudFallback,
                         deadline = deadline,
-                        startFromBeginning = startFromBeginning
+                        startFromBeginning = startFromBeginning,
+                        press = press
                     )
                     return@launch
                 }
@@ -509,13 +512,14 @@ internal fun HubViewModel.smartPlay(
                 episodeTitle = episodeTitle,
                 pendingSceneQuery = pendingSceneQuery,
                 deadline = deadline,
-                startFromBeginning = startFromBeginning
+                startFromBeginning = startFromBeginning,
+                press = press
             )
         } catch (ce: CancellationException) {
-            if (holdsResolve(job)) GPStartup.finish("cancelled")
+            GPStartup.finishPress(press, "cancelled")
             throw ce
         } catch (e: Exception) {
-            GPStartup.finish("failed", "err" to e.javaClass.simpleName)
+            GPStartup.finishPress(press, "failed", "err" to e.javaClass.simpleName)
             val msg = errorText(e, R.string.home_error_resolve)
             _detailState.update {
                 it.copy(
@@ -535,6 +539,7 @@ internal fun HubViewModel.smartPlay(
             clearResolving(job)
         }
     }
+    resolveJob?.start()
 }
 
 fun HubViewModel.playManualStream(
@@ -1276,13 +1281,14 @@ internal fun HubViewModel.resumeContinueWatchingImpl(entry: WatchProgressEntry) 
         posterPath = entry.posterPath,
         backdropPath = entry.backdropPath
     )
-    GPStartup.begin("cw", entry.title, entry.positionMs)
+    val press = GPStartup.begin("cw", entry.title, entry.positionMs)
     smartPlay(
         meta = meta,
         season = entry.season,
         episode = entry.episode,
         episodeTitle = entry.episodeTitle,
-        preferLastGood = true
+        preferLastGood = true,
+        pressId = press
     )
 }
 
@@ -1581,7 +1587,8 @@ internal suspend fun HubViewModel.resolveAndLaunch(
     pendingSceneQuery: String?,
     preResolvedStream: ResolvedStreamResult? = null,
     deadline: ResolveDeadline? = null, // already running when the request had earlier steps
-    startFromBeginning: Boolean = false
+    startFromBeginning: Boolean = false,
+    press: Int? = null
 ) {
     val startToken = startSession.current()
     playFocusDwellJob?.cancel()
@@ -1795,7 +1802,7 @@ internal suspend fun HubViewModel.resolveAndLaunch(
 
     _detailState.update { it.copy(isResolvingStream = false, resolvingStatus = null) }
     if (!startSession.isLive(startToken)) { // the viewer backed out while this was resolving
-        GPStartup.finish("aborted", "why" to "cancelled")
+        press?.let { GPStartup.finishPress(it, "aborted", "why" to "cancelled") }
         return
     }
     activePlayerSrtPath = null // navigateTo stores this session's own subtitle once it has a playback id
