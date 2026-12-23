@@ -349,6 +349,7 @@ class HubViewModel(context: Context) {
     internal var activePlayerSrtPath: ForPlayback<String>? = null
     internal var lastVoiceRetry: ForPlayback<VoiceRetry>? = null
     internal val trackedOrderingIds = LinkedHashSet<String>()
+    internal val cloudLookupFailures = HashMap<String, Int>() // consecutive inconclusive lookups per tracked id
     // Append-only log of deleted cloud ids. A list request hides only the ids appended after it started (mark = size before the call). Main-thread only.
     internal val deletedCloudIds = mutableListOf<String>()
     internal var placeholderAutoSkipCount: Int = 0

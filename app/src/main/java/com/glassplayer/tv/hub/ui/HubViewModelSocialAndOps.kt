@@ -503,11 +503,14 @@ internal fun HubViewModel.startCloudPollingIfNeeded() {
                 showToast(str(R.string.home_toast_ready_to_play, name), 5_500L)
             }
 
-            // Clean up IDs that disappeared or errored out
+            // Clean up IDs that errored out; one missing from this page is asked for by itself
             trackedOrderingIds.removeAll { id ->
                 val t = list.firstOrNull { it.id == id }
-                id in asked && (t == null || t.status.equals("error", true) || t.status.equals("dead", true) || t.status.equals("virus", true))
+                id in asked && t != null && (t.status.equals("error", true) || t.status.equals("dead", true) || t.status.equals("virus", true))
             }
+            val listed = list.mapTo(HashSet()) { it.id }
+            cloudLookupFailures.keys.removeAll { it in listed || it !in trackedOrderingIds }
+            lookUpUnlistedOrders(asked.filterNot { it in listed })
 
             val anyStillActive = list.any { isTorrentInProgress(it.status) } || trackedOrderingIds.isNotEmpty()
             if (!anyStillActive) break
