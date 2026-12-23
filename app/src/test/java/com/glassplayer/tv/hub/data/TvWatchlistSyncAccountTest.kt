@@ -2,6 +2,9 @@ package com.glassplayer.tv.hub.data
 
 import java.io.File
 import java.io.IOException
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+import kotlin.concurrent.thread
 import kotlinx.coroutines.runBlocking
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
@@ -25,7 +28,7 @@ class TvWatchlistSyncAccountTest {
     /** One list per login, chosen by the token of the request, as on the real service. */
     private val lists = mutableMapOf<String, MutableSet<String>>()
     private val writes = mutableListOf<String>()
-    private var generation = 0L
+    @Volatile private var generation = 0L
     private var online = true
     private var during: (String) -> Unit = {}
 
@@ -159,6 +162,49 @@ class TvWatchlistSyncAccountTest {
         assertEquals(setOf("movie:1"), lists["login1"])
         assertEquals(setOf("movie:1"), onTv())
         assertEquals(emptyList<String>(), writes)
+    }
+
+    @Test fun aTapOnOneStoreNeverLandsInTheFolderAnotherIsSigningIn() {
+        store.addToWatchlist(item(1))
+        assertNotNull(run())
+        // A second ViewModel: its own store over the same files.
+        val other = WatchProgressStore(File(folder.root, "p.json"), http, trakt)
+        val otherSync = TvWatchlistSync(other, dir, trakt, caller, { generation }) { "client" }
+        lists["login1"] = sortedSetOf("movie:1")
+        val atTap = generation
+        val saving = CountDownLatch(1)
+        val release = CountDownLatch(1)
+        val signIn = thread {
+            otherSync.newSignIn {
+                saving.countDown() // the new folder exists, the generation has not moved yet
+                release.await(10, TimeUnit.SECONDS)
+                generation++
+                true
+            }
+        }
+        assertTrue(saving.await(10, TimeUnit.SECONDS))
+        val tap = thread { sync().toggle(item(1), main, atTap) }
+        tap.join(500) // it has to wait for the sign-in
+        release.countDown()
+        signIn.join(10_000)
+        tap.join(10_000)
+
+        assertNotNull(run())
+        assertEquals(setOf("movie:1"), lists["login1"])
+        assertFalse(writes.toString(), writes.any { "login1 remove" in it })
+    }
+
+    @Test fun aSyncAskedForByADeadLoginSendsNothing() {
+        store.addToWatchlist(item(1))
+        val atTap = generation // the follow-up of A's tap starts only after B signed in
+        signIn("movie:9")
+        var requests = 0
+        during = { requests++ }
+
+        assertNull(runBlocking { sync().run(atTap) })
+
+        assertEquals(0, requests)
+        assertEquals(setOf("movie:1"), onTv())
     }
 
     @Test fun aRefusedOrFailedSignInChangesNothing() {

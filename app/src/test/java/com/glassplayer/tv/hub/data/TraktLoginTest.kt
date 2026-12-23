@@ -281,6 +281,19 @@ class TraktLoginTest {
         assertEquals("b1", disk.creds.traktAccessToken)
     }
 
+    @Test fun aRefusedRenewalLeavesEarlierWorkBehind() {
+        expireSoon()
+        trakt.renewStatus = 400
+        val before = login.generation
+        var wrote = false
+
+        join(startCall())
+
+        assertBlank(login.load())
+        assertFalse("work of the refused login must be dropped", login.ifCurrent(before) { wrote = true })
+        assertFalse(wrote)
+    }
+
     @Test fun lateEraseKeepsANewerSignIn() {
         login.markDisconnected()
         assertTrue(signIn(login.generation))

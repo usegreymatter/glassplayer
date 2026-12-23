@@ -972,12 +972,7 @@ internal fun HubViewModel.startLanConfigServerImpl() {
             throw ce
         } catch (e: Throwable) {
             server.stop()
-            _settingsState.update {
-                it.copy(
-                    lanServerUrl = null,
-                    lanServerError = str(R.string.home_error_lan_server, LanConfigServer.DEFAULT_PORT, e.message ?: e.javaClass.simpleName)
-                )
-            }
+            publishLanServerFailure(e)
         }
     }
 }

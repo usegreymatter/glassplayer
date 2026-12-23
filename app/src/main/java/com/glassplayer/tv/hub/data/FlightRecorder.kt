@@ -390,7 +390,11 @@ object FlightRecorder {
         synchronized(lock) {
             val live = ring.toList() // lines recorded while loading stay, after the older ones
             ring.clear()
-            for (e in (loaded + live).takeLast(MAX_ENTRIES)) ring.addLast(e)
+            val merged = loaded + live
+            // Same cap as record(): the oldest smoothness lines go first, not crash history
+            var excess = merged.count { it.event in PERF_EVENTS } - MAX_PERF_ENTRIES
+            val capped = merged.filterNot { it.event in PERF_EVENTS && excess-- > 0 }
+            for (e in capped.takeLast(MAX_ENTRIES)) ring.addLast(e)
         }
     }
 

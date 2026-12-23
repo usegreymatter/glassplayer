@@ -4,9 +4,12 @@ import android.content.Context
 import com.glassplayer.tv.R
 import com.glassplayer.tv.hub.data.HubCredentials
 import com.glassplayer.tv.hub.data.LanConfigServer
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 private const val ONBOARDING_PREFS = "glassplayer_onboarding"
 private const val KEY_FIRST_RUN_SEEN = "first_run_seen"
@@ -30,7 +33,29 @@ internal suspend fun HubViewModel.keepPhoneLinkFresh(server: LanConfigServer) {
         delay(LINK_REFRESH_MS)
         if (!server.isRunning) return
         val url = server.localUrl()
-        _settingsState.update { if (it.lanServerUrl == null) it else it.copy(lanServerUrl = url) }
+        withContext(Dispatchers.Main) {
+            synchronized(lanLock) {
+                // A stop and restart during localUrl() leaves this server without the right to publish
+                if (lanConfigServer === server) {
+                    _settingsState.update { if (it.lanServerUrl == null) it else it.copy(lanServerUrl = url) }
+                }
+            }
+        }
+    }
+}
+
+/** A start that failed reports it only while its job was not stopped or replaced; checked on Main. */
+internal suspend fun HubViewModel.publishLanServerFailure(error: Throwable) = withContext(Dispatchers.Main) {
+    synchronized(lanLock) {
+        if (isActive) {
+            val reason = error.message ?: error.javaClass.simpleName
+            _settingsState.update {
+                it.copy(
+                    lanServerUrl = null,
+                    lanServerError = str(R.string.home_error_lan_server, LanConfigServer.DEFAULT_PORT, reason)
+                )
+            }
+        }
     }
 }
 

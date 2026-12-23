@@ -8,8 +8,8 @@ import kotlin.coroutines.cancellation.CancellationException
  * Keeps the default profile's list on the TV in step with Trakt. Holds no state: the store and [dir]
  * are the only memory. One login, one folder: each sign-in gets a new one, and a run keeps the folder
  * and the login it started with, so one account's sync state never reaches the next one. A removal
- * reaches Trakt only through [toggle]. Every check, read and change of the store happens under the
- * store's own lock, which is never held during a network call.
+ * reaches Trakt only through [toggle]. Every check, read and change of the store or the folders
+ * happens under one lock of the process, then the store's own; neither is held during a network call.
  */
 class TvWatchlistSync(
     private val store: WatchProgressStore,
@@ -32,7 +32,7 @@ class TvWatchlistSync(
      * first sync would send it from the TV's list.
      */
     fun toggle(item: WatchlistItem, profileId: String, login: Long = loginGeneration()): Boolean? {
-        synchronized(store) {
+        locked {
             if (store.getActiveProfileId() != profileId) return null
             val saved = !store.isInWatchlist(item.tmdbId, item.mediaType)
             if (saved && profileId == main && loginGeneration() != login) return null
@@ -45,7 +45,7 @@ class TvWatchlistSync(
     }
 
     /** Runs [save], which stores a new login, in a fresh folder. A refused or failed save leaves none. */
-    fun newSignIn(save: () -> Boolean): Boolean = synchronized(store) {
+    fun newSignIn(save: () -> Boolean): Boolean = locked {
         val next = folder(latestLink() + 1)
         if (!next.mkdirs()) throw IOException("Could not create ${next.path}")
         var saved = false
@@ -54,10 +54,11 @@ class TvWatchlistSync(
     }
 
     /** Number of titles added to or removed from the TV's list, or null when it could not finish. */
-    suspend fun run(): Int? {
-        val (login, folder) = synchronized(store) {
-            if (!mainActive()) return null
-            loginGeneration() to folder(latestLink()) // the TV's list is left alone once the login moves
+    suspend fun run(login: Long = loginGeneration()): Int? {
+        // [login] is the one the work was asked under: a dead one stops here, before any request.
+        val folder = locked {
+            if (!mainActive() || loginGeneration() != login) return null
+            folder(latestLink())
         }
         return try {
             val pulled = HashMap<String, MediaItemMeta>()
@@ -77,7 +78,7 @@ class TvWatchlistSync(
     private suspend fun firstRun(library: LibrarySync, caller: TraktCaller, folder: File, login: Long): Boolean {
         val onTrakt = caller.authedCall { trakt.pullWatchlist(clientId(), it, failOnError = true) }
             .mapTo(HashSet()) { key(it.mediaType, it.tmdbId) }
-        synchronized(store) {
+        locked {
             if (!mainActive() || loginGeneration() != login) return false
             // Asked again under the lock: another run may have finished the first sync during the pull.
             if (backup(folder).exists()) return true
@@ -90,7 +91,7 @@ class TvWatchlistSync(
 
     /** Makes the TV's list match the synced one. Items that stay are left as they are. */
     private fun follow(library: LibrarySync, pulled: Map<String, MediaItemMeta>, login: Long): Int? {
-        synchronized(store) {
+        locked {
             if (!mainActive() || loginGeneration() != login) return null
             val wanted = library.watchlist()
             val kept = HashSet<String>()
@@ -114,10 +115,13 @@ class TvWatchlistSync(
     private fun callerFor(login: Long): TraktCaller = object : TraktCaller {
         override suspend fun <T> authedCall(block: suspend (String) -> T): T = session.authedCall {
             // The lock waits out a sign-in being saved: its token is readable before the generation moves.
-            if (!synchronized(store) { loginGeneration() == login }) throw TraktSignedOutException()
+            if (!locked { loginGeneration() == login }) throw TraktSignedOutException()
             block(it)
         }
     }
+
+    /** The process lock first: every ViewModel has its own store, and all of them share [dir]. */
+    private inline fun <T> locked(block: () -> T): T = synchronized(OWNER) { synchronized(store) { block() } }
 
     private fun library(folder: File, caller: TraktCaller = session, onPulled: (List<MediaItemMeta>) -> Unit = {}) =
         LibrarySync(main, main, folder, trakt, caller, clientId(), onPulled)
@@ -152,4 +156,9 @@ class TvWatchlistSync(
     private fun mainActive(): Boolean = store.getActiveProfileId() == main
 
     private fun key(mediaType: String, tmdbId: Int): String = "${mediaType.lowercase()}:$tmdbId"
+
+    private companion object {
+        /** A plain monitor: holds no store and no Context. */
+        val OWNER = Any()
+    }
 }

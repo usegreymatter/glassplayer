@@ -43,9 +43,10 @@ internal fun HubViewModel.createWatchlistSync(): TvWatchlistSync = TvWatchlistSy
     clientId = { traktLogin.load().traktClientId?.trim().orEmpty() }
 )
 
-internal suspend fun HubViewModel.syncWatchlist(): Int? {
+/** [login] is the login generation at the time the sync was asked for. */
+internal suspend fun HubViewModel.syncWatchlist(login: Long): Int? {
     val gen = profileGeneration.get()
-    val count = withContext(Dispatchers.IO) { watchlistSync.run() } ?: return null
+    val count = withContext(Dispatchers.IO) { watchlistSync.run(login) } ?: return null
     if (count > 0) {
         val updated = withContext(Dispatchers.IO) { watchProgressStore.getWatchlist() }
         withContext(Dispatchers.Main.immediate) {
@@ -138,7 +139,7 @@ internal suspend fun HubViewModel.syncTraktNowImpl() {
     val syncProfileId = _activeProfile.value.id // captured at call time
     try {
         val progressCount = withContext(Dispatchers.IO) {
-            val remoteProgress = traktSession.call { watchProgressStore.pullTraktPlaybackProgress(it) }
+            val remoteProgress = traktSession.call(login) { watchProgressStore.pullTraktPlaybackProgress(it) }
             var mergedProgress = 0
             for (entry in remoteProgress) {
                 val existing = watchProgressStore.getEntry(
@@ -157,7 +158,7 @@ internal suspend fun HubViewModel.syncTraktNowImpl() {
         if (profileGeneration.get() != gen) return
         val updatedCw = withContext(Dispatchers.IO) { watchProgressStore.getContinueWatching() }
         _homeState.update { it.copy(continueWatching = updatedCw) }
-        val watchlistCount = syncWatchlist() ?: throw java.io.IOException("Watchlist sync failed")
+        val watchlistCount = syncWatchlist(login) ?: throw java.io.IOException("Watchlist sync failed")
         if (traktLogin.generation != login) return
         showToast(str(R.string.home_trakt_synced, watchlistCount, progressCount))
     } catch (ce: CancellationException) {
@@ -168,7 +169,9 @@ internal suspend fun HubViewModel.syncTraktNowImpl() {
     } catch (_: TraktSignedOutException) {
         // Never linked, disconnected meanwhile, or the renewal was refused.
         refreshCredentials()
-        if (traktLogin.generation == login) showToast(str(R.string.home_trakt_connect_first))
+        // A refused renewal moves the generation too. Disconnect cancels this job, so it never gets here.
+        val signedOut = !traktLogin.overlay(_settingsState.value.credentials).hasTraktAuth
+        if (traktLogin.generation == login || signedOut) showToast(str(R.string.home_trakt_connect_first))
     } catch (e: Exception) {
         // Disconnected or another account meanwhile: a failure of the old login is not news.
         if (traktLogin.generation == login) showToast(errorText(e, R.string.home_trakt_sync_failed))

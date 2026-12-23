@@ -146,7 +146,7 @@ class TraktLogin(
     /** Trakt refused the renewal. Runs inside the session mutex, so it must never take it again. */
     fun clearRefused() {
         synchronized(state.diskLock) {
-            synchronized(state.stateLock) { state.snapshot = BLANK }
+            markDisconnected() // work of the refused login must not reach the next one
             eraseNow()
         }
     }

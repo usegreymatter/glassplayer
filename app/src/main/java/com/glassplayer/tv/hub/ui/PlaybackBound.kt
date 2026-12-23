@@ -54,6 +54,17 @@ internal fun SubtitleTitle.isSameTitleAs(other: SubtitleTitle): Boolean {
 }
 
 /**
+ * True when this session asks for a subtitle of its own. A source switch or reconnect copies the replaced
+ * session, so a subtitle equal to the one [replaced] was launched with is inherited, not a new choice.
+ */
+internal fun HubPlaybackSession.choosesOwnSubtitle(replaced: HubPlaybackSession?): Boolean {
+    val path = subtitleSrtFilePath
+    val external = request.externalSubtitles
+    if (path == null && external.isEmpty()) return false
+    return path != replaced?.subtitleSrtFilePath || external != replaced?.request?.externalSubtitles
+}
+
+/**
  * The file from [previous] that the next session keeps, or null. Only a viewer-fetched file of the same
  * title is kept, the file must still exist, and an explicit choice in the next session wins.
  */
@@ -110,7 +121,7 @@ internal fun HubViewModel.bindPlayerState(session: HubPlaybackSession): HubPlayb
     val carried = carryOverSubtitle(
         previous = playerSubtitleOnScreen(),
         next = session.titleIdentity(),
-        nextHasOwnSubtitle = session.subtitleSrtFilePath != null || session.request.externalSubtitles.isNotEmpty()
+        nextHasOwnSubtitle = session.choosesOwnSubtitle((_currentRoute.value as? HubRoute.Player)?.session)
     )
     val bound = if (carried == null) session else session.copy(
         subtitleSrtFilePath = carried.path,

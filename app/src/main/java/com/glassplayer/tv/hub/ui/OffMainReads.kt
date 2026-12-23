@@ -17,9 +17,17 @@ internal class OffMainReads {
 
 /** Reads off Main. Null when the viewer changed screen or title meanwhile: the caller must not act. */
 internal suspend fun <T : Any> HubViewModel.readWhileHere(read: () -> T): T? {
-    val route = _currentRoute.value
+    val screen = _currentRoute.value.screenIdentity()
     val value = withContext(offMain.io) { read() }
-    return value.takeIf { _currentRoute.value == route }
+    return value.takeIf { _currentRoute.value.screenIdentity() == screen }
+}
+
+/** Which screen and title a route shows. Data that fills in later (cast, more posters) is not part of it. */
+private fun HubRoute.screenIdentity(): Any = when (this) {
+    is HubRoute.Player -> "player" to session.playbackId
+    is HubRoute.Detail -> Triple("detail", meta.mediaType, meta.tmdbId.takeIf { it > 0 } ?: meta.title)
+    is HubRoute.PosterGrid -> "grid" to routeKey
+    else -> this
 }
 
 /** A newer play request replaces the one still resolving, including its spinner. */

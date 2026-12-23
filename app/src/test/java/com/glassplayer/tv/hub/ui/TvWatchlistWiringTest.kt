@@ -32,9 +32,15 @@ class TvWatchlistWiringTest {
 
     @Test fun oneFunctionRunsTheSyncAndShowsTheResult() {
         val sync = body(trakt, "suspend fun HubViewModel.syncWatchlist(", "\n}\n")
-        assertTrue(sync, "watchlistSync.run()" in sync)
+        assertTrue(sync, "watchlistSync.run(login)" in sync)
         assertTrue(sync, "profileGeneration.get() != gen" in sync)
         assertTrue(sync, "_watchlist.value =" in sync)
+    }
+
+    @Test fun everyFollowUpSyncCarriesTheLoginItWasAskedUnder() {
+        for (src in listOf(hub, trakt)) assertFalse("syncWatchlist()" in src)
+        assertTrue("syncWatchlist(login)" in body(hub, "fun toggleWatchlist(item: WatchlistItem)", "\n    }\n"))
+        assertTrue("callOrNull(login)" in body(hub, "traktSyncJob = scope.launch(Dispatchers.IO)", "isLoadingHome = true"))
     }
 
     @Test fun syncNowReportsAFailedWatchlist() {

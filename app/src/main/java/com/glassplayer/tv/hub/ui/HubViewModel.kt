@@ -1055,7 +1055,7 @@ class HubViewModel(context: Context) {
                 }
                 showToast(str(if (saved) R.string.home_toast_list_added else R.string.home_toast_list_removed))
             }
-            if (mayUseTrakt(_activeProfile.value)) scope.launch(traktSyncs + Dispatchers.IO) { syncWatchlist() }
+            if (mayUseTrakt(_activeProfile.value)) scope.launch(traktSyncs + Dispatchers.IO) { syncWatchlist(login) }
         }
     }
 
@@ -1288,8 +1288,8 @@ class HubViewModel(context: Context) {
                 traktSyncJob?.cancel()
                 val login = traktLogin.generation
                 traktSyncJob = scope.launch(Dispatchers.IO) {
-                    syncWatchlist()
-                    val pulled = traktSession.callOrNull { it ->
+                    syncWatchlist(login)
+                    val pulled = traktSession.callOrNull(login) {
                         watchProgressStore.pullTraktPlaybackProgress(it)
                     } ?: return@launch
                     if (profileGeneration.get() != gen) return@launch
