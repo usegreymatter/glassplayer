@@ -342,7 +342,7 @@ class HubViewModel(context: Context) {
     private val shownSurpriseIds = LinkedHashSet<Int>()
     internal val providerPicksCache = LinkedHashMap<String, List<MediaItemMeta>>()
     internal var activePlayerChapters: List<MediaChapter> = emptyList()
-    internal var activePlayerSrtPath: ForPlayback<String>? = null
+    internal var activePlayerSrtPath: ForPlayback<PlayerSrt>? = null
     internal var lastVoiceRetry: ForPlayback<VoiceRetry>? = null
     internal val trackedOrderingIds = LinkedHashSet<String>()
     internal var placeholderAutoSkipCount: Int = 0
@@ -635,7 +635,7 @@ class HubViewModel(context: Context) {
             if (playbackGeneration.isAlreadyBound(previous, target.session)) return
             if (previous != null) cancelPendingVoiceLookups() // asked over the playback being replaced
             commitStagedNextProgress(previous, target.session)
-            HubRoute.Player(playbackGeneration.bind(previous, target.session).also { bindPlayerState(it) })
+            HubRoute.Player(playbackGeneration.bind(previous, target.session).let { bindPlayerState(it) })
         } else {
             target
         }

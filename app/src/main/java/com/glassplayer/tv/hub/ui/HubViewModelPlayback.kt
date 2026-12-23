@@ -754,9 +754,9 @@ internal fun HubViewModel.translateSubtitlesForActiveSessionImpl(
         } catch (ce: CancellationException) {
             throw ce
         } catch (e: Exception) {
-            if (!isPlaybackReplaced(session.playbackId)) showToast(errorText(e, R.string.home_toast_translate_failed))
+            if (isActive && !isPlaybackReplaced(session.playbackId)) showToast(errorText(e, R.string.home_toast_translate_failed))
         } finally {
-            _isTranslatingSubtitles.value = false
+            if (ownsSpinner(translateSubtitlesJob, currentCoroutineContext()[Job])) _isTranslatingSubtitles.value = false
         }
     }
 }
@@ -912,9 +912,9 @@ fun HubViewModel.searchOnlineSubtitlesForActiveSession(languageOverride: String?
         } catch (ce: CancellationException) {
             throw ce
         } catch (e: Exception) {
-            if (!isPlaybackReplaced(session.playbackId)) showToast(errorText(e, R.string.home_toast_sub_search_failed))
+            if (isActive && !isPlaybackReplaced(session.playbackId)) showToast(errorText(e, R.string.home_toast_sub_search_failed))
         } finally {
-            _isSearchingOnlineSubtitles.value = false
+            if (ownsSpinner(onlineSubtitlesJob, currentCoroutineContext()[Job])) _isSearchingOnlineSubtitles.value = false
         }
     }
 }
@@ -1802,7 +1802,7 @@ internal suspend fun HubViewModel.resolveAndLaunch(
         GPStartup.finish("aborted", "why" to "cancelled")
         return
     }
-    activePlayerSrtPath = null // navigateTo stores this session's own subtitle once it has a playback id
+    if (activePlayerSrtPath?.value?.fetchedFor == null) activePlayerSrtPath = null // a viewer fetch may carry over; bindPlayerState decides
     GPStartup.mark("nav_player", "resumeMs" to resumeMs)
     navigateTo(HubRoute.Player(session))
 

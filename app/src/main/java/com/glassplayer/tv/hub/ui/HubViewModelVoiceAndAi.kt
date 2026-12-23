@@ -562,7 +562,7 @@ fun HubViewModel.startVoiceCapture(
     } else if (resolvedChapters.isNotEmpty()) {
         activePlayerChapters = resolvedChapters
     }
-    if (resolvedSrt != null) keepPlayerSubtitle(resolvedSrt, onScreenSession()?.playbackId)
+    keepResolvedSubtitle(resolvedSrt)
 
     supersedeSearchRequest()
     voiceTranscriptJob?.cancel()
@@ -692,7 +692,7 @@ fun HubViewModel.handleFallbackSpeechTranscript(
         null
     )
     if (resolvedChapters.isNotEmpty()) activePlayerChapters = resolvedChapters
-    if (resolvedSrt != null) keepPlayerSubtitle(resolvedSrt, onScreenSession()?.playbackId)
+    keepResolvedSubtitle(resolvedSrt)
     // The recognizer may be standing in for a failing OpenAI: don't send the command back there.
     val openAiUsable = openAiUsable() && !openAiSttFailed
     openAiSttFailed = false
@@ -861,13 +861,18 @@ private fun HubViewModel.onScreenSession(): HubPlaybackSession? =
 /**
  * Stores a fetched subtitle path only while the playback it was fetched for is still on screen.
  * Returns `true` when the path was stored, `false` when the playback was replaced and the
- * subtitle arrived too late to keep.
+ * subtitle arrived too late to keep. The check and the store run in one step on Main, so a handoff
+ * cannot land between them, whichever thread calls. A file other than the session's own subtitle is a
+ * viewer fetch, and it records the title it was fetched for.
  */
-internal fun HubViewModel.keepPlayerSubtitle(path: String, playbackId: Long?): Boolean {
-    if (playbackId == null || playbackReplaced(playbackId, onScreenSession())) return false
-    activePlayerSrtPath = ForPlayback(playbackId, path)
-    return true
-}
+internal suspend fun HubViewModel.keepPlayerSubtitle(path: String, playbackId: Long?): Boolean =
+    withContext(Dispatchers.Main.immediate) {
+        val onScreen = onScreenSession()
+        if (playbackId == null || playbackReplaced(playbackId, onScreenSession())) return@withContext false
+        val fetchedFor = onScreenSession()?.takeIf { path != it.subtitleSrtFilePath }?.titleIdentity()
+        activePlayerSrtPath = ForPlayback(playbackId, PlayerSrt(path, fetchedFor))
+        true
+    }
 
 /** Runs [open], which leaves the player, only once [lookup] has found something. */
 internal suspend fun <T : Any> openOnlyOnMatch(
@@ -1018,7 +1023,8 @@ internal fun HubViewModel.triggerPendingSceneJumpIfNeededImpl(
     val query = session.pendingSceneQuery?.takeIf { it.isNotBlank() } ?: return
     val meta = session.meta ?: return
     activePlayerChapters = chapters
-    val ownSrt = playerSubtitlePath(session.playbackId) ?: session.subtitleSrtFilePath
+    // Main-only and synchronous (composition calls it), so the check and the store cannot be split.
+    val ownSrt = playerSubtitle(session.playbackId) ?: session.subtitleSrtFilePath?.let { PlayerSrt(it) }
     if (!isPlaybackReplaced(session.playbackId)) activePlayerSrtPath = ownSrt?.let { ForPlayback(session.playbackId, it) }
     sceneJumpJob?.cancel()
     sceneJumpJob = scope.launch {

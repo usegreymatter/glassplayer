@@ -414,7 +414,7 @@ class HubV33FeatureTest {
                     """
                     {
                       "id": 693134,
-                      "title": "Dune: Part Two",
+                      "title": "Dune: Part Two", "similar": {"results": [{"id": 438631, "title": "Dune", "release_date": "2021-09-15"}]},
                       "release_date": "2024-02-27",
                       "belongs_to_collection": {
                         "id": 726871,
@@ -443,7 +443,7 @@ class HubV33FeatureTest {
                     {
                       "id": 95396,
                       "name": "Severance",
-                      "first_air_date": "2022-02-18",
+                      "first_air_date": "2022-02-18", "similar": {"results": [{"id": 438631, "name": "Dune", "first_air_date": "2021-09-15"}]},
                       "number_of_seasons": 2,
                       "last_episode_to_air": {
                         "season_number": 2,

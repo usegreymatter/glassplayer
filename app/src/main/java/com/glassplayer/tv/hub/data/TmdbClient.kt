@@ -238,7 +238,7 @@ class TmdbClient(
             fallbackPool = inlineSimilar,
             limit = limit
         )
-        if (initialRanked.size >= 18 || recsObj == null || inlineSimilar.isNotEmpty()) {
+        if (initialRanked.size >= 18 || inlineSimilar.isNotEmpty()) {
             return initialRanked
         }
         val lazySimilar = try {

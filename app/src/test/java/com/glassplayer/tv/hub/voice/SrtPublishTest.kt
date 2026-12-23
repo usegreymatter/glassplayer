@@ -8,7 +8,6 @@ import java.nio.file.StandardCopyOption
 import kotlinx.coroutines.CancellationException
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
 import org.junit.Assert.assertSame
 import org.junit.Rule
 import org.junit.Test
@@ -24,7 +23,9 @@ class SrtPublishTest {
 
     private fun target(): File = File(folder.root, "movie.ar.srt")
     private fun existingTarget(): File = target().apply { writeBytes(oldBytes) }
-    private fun tmpOf(target: File) = File(target.parentFile, "${target.name}.tmp")
+
+    /** Names of everything in [dir], sorted: a leftover temp file of any name shows up here. */
+    private fun contentsOf(dir: File): List<String> = dir.listFiles().orEmpty().map { it.name }.sorted()
 
     private fun replace(source: File, target: File) {
         Files.move(source.toPath(), target.toPath(), StandardCopyOption.REPLACE_EXISTING)
@@ -37,7 +38,7 @@ class SrtPublishTest {
         val out = File(folder.root, "new/dir/movie.ar.srt")
         publishSrt(newText, out)
         assertEquals(newText, out.readText())
-        assertFalse(tmpOf(out).exists())
+        assertEquals(listOf("movie.ar.srt"), contentsOf(out.parentFile))
     }
 
     @Test
@@ -45,7 +46,7 @@ class SrtPublishTest {
         val out = existingTarget()
         publishSrt(newText, out)
         assertEquals(newText, out.readText())
-        assertFalse(tmpOf(out).exists())
+        assertEquals(listOf("movie.ar.srt"), contentsOf(folder.root))
     }
 
     @Test
@@ -59,7 +60,7 @@ class SrtPublishTest {
         }
         assertEquals(listOf(true, false), attempts)
         assertEquals(newText, out.readText())
-        assertFalse(tmpOf(out).exists())
+        assertEquals(listOf("movie.ar.srt"), contentsOf(folder.root))
     }
 
     @Test
@@ -71,7 +72,7 @@ class SrtPublishTest {
         assertSame(failure, thrown)
         assertEquals("only an unsupported atomic move is retried", 1, attempts)
         assertArrayEquals(oldBytes, out.readBytes())
-        assertFalse(tmpOf(out).exists())
+        assertEquals(listOf("movie.ar.srt"), contentsOf(folder.root))
     }
 
     @Test
@@ -80,8 +81,7 @@ class SrtPublishTest {
         val failure = IOException("disk error")
         val thrown = thrownBy { publishSrt(newText, out) { _, _, _ -> throw failure } }
         assertSame(failure, thrown)
-        assertFalse(out.exists())
-        assertFalse(tmpOf(out).exists())
+        assertEquals(emptyList<String>(), contentsOf(folder.root))
     }
 
     @Test
@@ -96,7 +96,7 @@ class SrtPublishTest {
         }
         assertSame(failure, thrown)
         assertArrayEquals(oldBytes, out.readBytes())
-        assertFalse(tmpOf(out).exists())
+        assertEquals(listOf("movie.ar.srt"), contentsOf(folder.root))
     }
 
     @Test
@@ -106,7 +106,7 @@ class SrtPublishTest {
         val thrown = thrownBy { publishSrt(newText, out) { _, _, _ -> throw failure } }
         assertSame(failure, thrown)
         assertArrayEquals(oldBytes, out.readBytes())
-        assertFalse(tmpOf(out).exists())
+        assertEquals(listOf("movie.ar.srt"), contentsOf(folder.root))
     }
 
     @Test
@@ -116,6 +116,6 @@ class SrtPublishTest {
         val thrown = thrownBy { publishSrt(newText, out) { _, _, _ -> throw cancel } }
         assertSame(cancel, thrown)
         assertArrayEquals(oldBytes, out.readBytes())
-        assertFalse(tmpOf(out).exists())
+        assertEquals(listOf("movie.ar.srt"), contentsOf(folder.root))
     }
 }
