@@ -10,10 +10,24 @@ class TraktTokens(val accessToken: String, val refreshToken: String, val expires
     override fun toString(): String = "TraktTokens(redacted)"
 }
 
+/** Tokens and the login they belong to, read together. A renewal of them is applied to that [owner] only. */
+class OwnedTokens(val tokens: TraktTokens, val owner: Long) {
+    override fun toString(): String = "OwnedTokens(redacted)"
+}
+
 interface TraktTokenStore {
     fun load(): TraktTokens?
     fun save(tokens: TraktTokens)
     fun clear()
+
+    /** A store whose login can change under a renewal overrides these three, each in one locked step. */
+    fun loadOwned(): OwnedTokens? = load()?.let { OwnedTokens(it, 0L) }
+
+    /** Writes nothing when [owner] is no longer the login. */
+    fun save(tokens: TraktTokens, owner: Long) = save(tokens)
+
+    /** Does nothing when [owner] is no longer the login. */
+    fun clear(owner: Long) = clear()
 }
 
 class TraktSignedOutException : Exception("Signed out")
@@ -53,20 +67,21 @@ class TraktSession(
 
     private suspend fun renew(staleToken: String, fence: () -> Unit): String = mutex.withLock {
         fence() // the wait for the mutex may have outlived the login this call started under
-        val current = store.load() ?: throw TraktSignedOutException()
-        if (current.accessToken != staleToken) return@withLock current.accessToken
         withContext(NonCancellable + Dispatchers.IO) {
+            val login = store.loadOwned() ?: throw TraktSignedOutException()
+            val current = login.tokens
+            if (current.accessToken != staleToken) return@withContext current.accessToken
             val response = try {
                 trakt.refreshToken(clientId(), clientSecret(), current.refreshToken)
             } catch (e: TraktException) {
                 if (e.httpCode == 400 || e.httpCode == 401) {
-                    store.clear()
+                    store.clear(login.owner)
                     throw TraktSignedOutException()
                 }
                 throw e
             }
             val expiresAtMs = now() + response.expiresInSec * 1000L
-            store.save(TraktTokens(response.accessToken, response.refreshToken, expiresAtMs))
+            store.save(TraktTokens(response.accessToken, response.refreshToken, expiresAtMs), login.owner)
             response.accessToken
         }
     }

@@ -10,37 +10,57 @@ class TraktProfileException : Exception("Trakt belongs to another profile")
 internal fun mayUseTrakt(profile: UserProfile, linkedProfileId: String = ProfileStore.DEFAULT_PROFILE_ID): Boolean =
     !profile.isKids && profile.id.isNotBlank() && profile.id == linkedProfileId
 
+internal fun HubCredentials.toTraktTokens(): TraktTokens? {
+    val access = traktAccessToken?.trim().orEmpty()
+    if (access.isBlank()) return null
+    return TraktTokens(
+        accessToken = access,
+        refreshToken = traktRefreshToken?.trim().orEmpty(),
+        expiresAtMs = traktTokenExpiresAtMs
+    )
+}
+
+/** For a login that nothing else can change while it is renewed. The app uses [TraktLogin.tokenStore]. */
+private fun plainTokenStore(
+    loadCredentials: () -> HubCredentials,
+    saveTokens: (accessToken: String, refreshToken: String, expiresAtMs: Long) -> Unit,
+    clearTokens: () -> Unit
+): TraktTokenStore = object : TraktTokenStore {
+    override fun load(): TraktTokens? = loadCredentials().toTraktTokens()
+
+    override fun save(tokens: TraktTokens) {
+        saveTokens(tokens.accessToken, tokens.refreshToken, tokens.expiresAtMs)
+    }
+
+    override fun clear() {
+        clearTokens()
+    }
+}
+
 class TvTraktSession(
     private val trakt: TraktClient,
     private val loadCredentials: () -> HubCredentials,
-    private val saveTokens: (accessToken: String, refreshToken: String, expiresAtMs: Long) -> Unit,
-    private val clearTokens: () -> Unit,
+    store: TraktTokenStore,
     private val now: () -> Long = System::currentTimeMillis,
     private val isAllowed: () -> Boolean = { true },
     private val loginGeneration: () -> Long = { 0L },
     renewal: Mutex = Mutex(),
     private val retryStore: suspend () -> Unit = {}
 ) : TraktCaller {
-    private val store = object : TraktTokenStore {
-        override fun load(): TraktTokens? {
-            val creds = loadCredentials()
-            val access = creds.traktAccessToken?.trim().orEmpty()
-            if (access.isBlank()) return null
-            return TraktTokens(
-                accessToken = access,
-                refreshToken = creds.traktRefreshToken?.trim().orEmpty(),
-                expiresAtMs = creds.traktTokenExpiresAtMs
-            )
-        }
-
-        override fun save(tokens: TraktTokens) {
-            saveTokens(tokens.accessToken, tokens.refreshToken, tokens.expiresAtMs)
-        }
-
-        override fun clear() {
-            clearTokens()
-        }
-    }
+    constructor(
+        trakt: TraktClient,
+        loadCredentials: () -> HubCredentials,
+        saveTokens: (accessToken: String, refreshToken: String, expiresAtMs: Long) -> Unit,
+        clearTokens: () -> Unit,
+        now: () -> Long = System::currentTimeMillis,
+        isAllowed: () -> Boolean = { true },
+        loginGeneration: () -> Long = { 0L },
+        renewal: Mutex = Mutex(),
+        retryStore: suspend () -> Unit = {}
+    ) : this(
+        trakt, loadCredentials, plainTokenStore(loadCredentials, saveTokens, clearTokens),
+        now, isAllowed, loginGeneration, renewal, retryStore
+    )
 
     private val session = TraktSession(
         trakt = trakt,

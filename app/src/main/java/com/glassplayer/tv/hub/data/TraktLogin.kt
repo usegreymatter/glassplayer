@@ -128,27 +128,56 @@ class TraktLogin(
         kept
     }
 
+    /** The store for a session on this login. [afterRefused] runs when a refusal signed this login out. */
+    fun tokenStore(afterRefused: () -> Unit = {}): TraktTokenStore = object : TraktTokenStore {
+        override fun load(): TraktTokens? = this@TraktLogin.load().toTraktTokens()
+
+        // A save or a sign-out needs the owner the renewal started under.
+        override fun save(tokens: TraktTokens): Unit = error("A renewed login needs its owner")
+
+        override fun clear(): Unit = error("A refused login needs its owner")
+
+        override fun loadOwned(): OwnedTokens? = this@TraktLogin.loadOwned()
+
+        override fun save(tokens: TraktTokens, owner: Long) {
+            saveRenewed(owner, tokens.accessToken, tokens.refreshToken, tokens.expiresAtMs)
+        }
+
+        override fun clear(owner: Long) {
+            if (clearRefused(owner)) afterRefused()
+        }
+    }
+
+    /** Tokens and generation of one login. The disk lock keeps a sign-in out, the state lock a disconnect. */
+    private fun loadOwned(): OwnedTokens? = synchronized(state.diskLock) {
+        val disk = read()
+        synchronized(state.stateLock) {
+            overlay(disk).toTraktTokens()?.let { OwnedTokens(it, state.generation) }
+        }
+    }
+
     /**
-     * Stores a renewed token pair, unless the login was disconnected before or during the write. A failed
-     * write keeps the pair in memory, because the old refresh token is spent; [retryPending] writes it again.
+     * Stores a renewed token pair of the login [owner], unless that login was disconnected or replaced
+     * before or during the write. A failed write keeps the pair in memory, because the old refresh token
+     * is spent; [retryPending] writes it again.
      */
-    fun saveRenewed(accessToken: String, refreshToken: String, expiresAtMs: Long) {
+    private fun saveRenewed(owner: Long, accessToken: String, refreshToken: String, expiresAtMs: Long) {
         synchronized(state.diskLock) {
-            val generationAtStart = synchronized(state.stateLock) {
-                state.generation.takeUnless { state.snapshot?.isSignedIn == false }
-            }
-            if (generationAtStart != null) {
-                publishRenewed(LoginSnapshot(accessToken.trim(), refreshToken.trim(), expiresAtMs), generationAtStart)
+            if (generation == owner) {
+                publishRenewed(LoginSnapshot(accessToken.trim(), refreshToken.trim(), expiresAtMs), owner)
             }
         }
     }
 
-    /** Trakt refused the renewal. Runs inside the session mutex, so it must never take it again. */
-    fun clearRefused() {
-        synchronized(state.diskLock) {
-            markDisconnected() // work of the refused login must not reach the next one
-            eraseNow()
-        }
+    /**
+     * Trakt refused the renewal of the login [owner]. False, and nothing changes, when that login is gone
+     * already. Runs inside the session mutex, so it must never take it again.
+     */
+    fun clearRefused(owner: Long): Boolean = synchronized(state.diskLock) {
+        // Work of the refused login must not reach the next one.
+        val current = ifCurrent(owner) { markDisconnected() }
+        if (current) eraseNow()
+        current
     }
 
     /** Tries a save or an erase that did not reach disk again. */

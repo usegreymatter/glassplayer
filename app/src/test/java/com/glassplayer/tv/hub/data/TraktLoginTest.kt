@@ -41,8 +41,7 @@ class TraktLoginTest {
     private val session = TvTraktSession(
         trakt = trakt.client,
         loadCredentials = login::load,
-        saveTokens = login::saveRenewed,
-        clearTokens = login::clearRefused,
+        store = login.tokenStore(),
         now = { FakeLogin.NOW },
         loginGeneration = { login.generation }
     )
@@ -268,7 +267,7 @@ class TraktLoginTest {
                     used += creds.traktAccessToken
                     if (used.size == 1) {
                         session.exclusive {
-                            login.clearRefused()
+                            login.clearRefused(login.generation)
                             login.saveSignIn(login.generation, "b1", "rb", 7_776_000L)
                         }
                         throw TraktException(401, "rejected")

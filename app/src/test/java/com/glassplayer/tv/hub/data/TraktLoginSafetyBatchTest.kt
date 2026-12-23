@@ -52,8 +52,7 @@ class TraktLoginSafetyBatchTest {
     private fun session(login: TraktLogin) = TvTraktSession(
         trakt = trakt.client,
         loadCredentials = login::load,
-        saveTokens = login::saveRenewed,
-        clearTokens = login::clearRefused,
+        store = login.tokenStore(),
         now = { FakeLogin.NOW },
         loginGeneration = { login.generation },
         renewal = login.renewal,

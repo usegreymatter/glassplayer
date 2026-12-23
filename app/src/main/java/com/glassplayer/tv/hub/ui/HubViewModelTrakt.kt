@@ -19,13 +19,7 @@ internal fun HubViewModel.createTraktSession(): TvTraktSession {
     return TvTraktSession(
         trakt = watchProgressStore.trakt,
         loadCredentials = { login.load() },
-        saveTokens = { accessToken, refreshToken, expiresAtMs ->
-            login.saveRenewed(accessToken, refreshToken, expiresAtMs)
-        },
-        clearTokens = {
-            login.clearRefused()
-            refreshCredentials()
-        },
+        store = login.tokenStore { refreshCredentials() },
         loginGeneration = { login.generation },
         renewal = login.renewal,
         retryStore = { login.retryPending() },
