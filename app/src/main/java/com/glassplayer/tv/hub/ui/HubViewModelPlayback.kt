@@ -1984,10 +1984,11 @@ internal fun HubViewModel.scrobbleLifecycle(
         percentOnly = false
     )
     val gen = profileGeneration.get()
+    val login = traktLogin.generation // a scrobble queued under one login is never sent to the next
     scrobbleQueue.submit {
         if (profileGeneration.get() == gen) {
             scrobbleSender.send(action, pos, dur) {
-                traktSession.callOrNull {
+                traktSession.callOrNull(login) {
                     watchProgressStore.scrobbleToTrakt(action = action.wire, entry = entry, creds = it)
                 } == true
             }

@@ -26,13 +26,16 @@ class TvWatchlistSync(
     private val main = ProfileStore.DEFAULT_PROFILE_ID
 
     /**
-     * New state of the title (true = saved), or null when [profileId] is no longer active. [login] is the
-     * login at the time of the tap: a tap that another sign-in overtook changes the TV and is not recorded.
+     * New state of the title (true = saved), or null when nothing changed: [profileId] is no longer active,
+     * or an add was overtaken by another login. [login] is the login at the time of the tap. An overtaken
+     * removal changes the TV and is not recorded; an overtaken add is dropped, because the next account's
+     * first sync would send it from the TV's list.
      */
     fun toggle(item: WatchlistItem, profileId: String, login: Long = loginGeneration()): Boolean? {
         synchronized(store) {
             if (store.getActiveProfileId() != profileId) return null
             val saved = !store.isInWatchlist(item.tmdbId, item.mediaType)
+            if (saved && profileId == main && loginGeneration() != login) return null
             val applied = if (saved) store.addToWatchlist(item, profileId)
             else store.removeFromWatchlist(item.tmdbId, item.mediaType, profileId)
             if (!applied) return null

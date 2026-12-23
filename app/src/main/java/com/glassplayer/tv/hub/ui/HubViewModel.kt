@@ -1052,7 +1052,8 @@ class HubViewModel(context: Context) {
         val gen = profileGeneration.get()
         val login = traktLogin.generation // captured at tap time too
         scope.launch(Dispatchers.IO) {
-            val saved = watchlistSync.toggle(item, writeProfileId, login) ?: return@launch
+            val saved = watchlistSync.toggle(item, writeProfileId, login)
+                ?: return@launch withContext(Dispatchers.Main.immediate) { refreshDetailWatchlistAndProgress() } // undo the early flip
             val updated = watchProgressStore.getWatchlist()
             withContext(Dispatchers.Main.immediate) {
                 if (profileGeneration.get() != gen) return@withContext
@@ -1092,6 +1093,7 @@ class HubViewModel(context: Context) {
         val gen = profileGeneration.get()
         val profileId = _activeProfile.value.id
         val isKids = _activeProfile.value.isKids
+        val login = traktLogin.generation // the queued delete belongs to this login, not to a later one
         scope.launch(Dispatchers.IO) {
             com.glassplayer.tv.hub.data.publishContinueWatchingRemoval(
                 remove = {
@@ -1100,7 +1102,7 @@ class HubViewModel(context: Context) {
                         submitTrakt = scrobbleQueue::submit // after any pending pause/stop, which would recreate the item
                     ) {
                         if (profileGeneration.get() == gen) {
-                            traktSession.callOrNull { watchProgressStore.trakt.removePlayback(tmdbId, mediaType, it) }
+                            traktSession.callOrNull(login) { watchProgressStore.trakt.removePlayback(tmdbId, mediaType, it) }
                         }
                     }
                 },

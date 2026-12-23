@@ -53,9 +53,9 @@ class TvTraktSession(
 
     suspend fun <T> exclusive(block: suspend () -> T): T = session.exclusive(block)
 
-    suspend fun <T> call(block: suspend (HubCredentials) -> T): T {
+    /** [generation] is the login the work belongs to: queued work passes the one it was submitted under. */
+    suspend fun <T> call(generation: Long = loginGeneration(), block: suspend (HubCredentials) -> T): T {
         retryStore()
-        val generation = loginGeneration()
         // Asked before a renewal and again for the retry after a 401: by then the viewer may have switched
         // profile, or the login may be gone or belong to another account.
         val fence: () -> Unit = {
@@ -73,9 +73,9 @@ class TvTraktSession(
     override suspend fun <T> authedCall(block: suspend (String) -> T): T =
         call { block(it.traktAccessToken.orEmpty()) }
 
-    suspend fun <T> callOrNull(block: suspend (HubCredentials) -> T): T? {
+    suspend fun <T> callOrNull(generation: Long = loginGeneration(), block: suspend (HubCredentials) -> T): T? {
         return try {
-            call(block)
+            call(generation, block)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
