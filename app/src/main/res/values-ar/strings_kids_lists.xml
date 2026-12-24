@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="kids_list_searching">جارٍ البحث…</string>
+    <string name="kids_list_finding">جارٍ البحث عن شيء للتشغيل…</string>
+    <string name="kids_list_results">هذا ما وجدناه</string>
+    <string name="kids_list_picks">اختيارات لك</string>
+</resources>

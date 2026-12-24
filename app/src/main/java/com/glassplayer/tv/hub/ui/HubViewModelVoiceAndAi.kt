@@ -20,7 +20,7 @@ internal fun HubViewModel.createVoiceHubDelegate(): VoiceHubDelegate = stampedFo
         yearHint: Int?,
         animatedHint: Boolean?
     ): List<VoiceMediaCandidate> {
-        val raw = runCatching { tmdbClient.searchMulti(query, kidsMode = _activeProfile.value.isKids) }.getOrDefault(emptyList())
+        val raw = listable(runCatching { tmdbClient.searchMulti(query, kidsMode = _activeProfile.value.isKids) }.getOrDefault(emptyList()))
         val filtered = when (mediaType) {
             MediaKind.MOVIE -> raw.filter { it.isMovie }.ifEmpty { raw }
             MediaKind.TV -> raw.filter { it.isTv }.ifEmpty { raw }
@@ -45,11 +45,11 @@ internal fun HubViewModel.createVoiceHubDelegate(): VoiceHubDelegate = stampedFo
                 tmdbClient.searchMulti(referenceTitle).firstOrNull()?.let { refMatch ->
                     val details = if (refMatch.isTv) tmdbClient.tvDetails(refMatch.tmdbId, keyStore.getWatchRegion())
                     else tmdbClient.movieDetails(refMatch.tmdbId, keyStore.getWatchRegion())
-                    details.recommendations to details.similar
+                    listable(details.recommendations) to listable(details.similar)
                 }
             },
             curatedTitles = curatedTitles,
-            lookup = { tmdbClient.searchMulti(it).firstOrNull() },
+            lookup = { listable(tmdbClient.searchMulti(it)).firstOrNull() },
             id = { it.tmdbId }
         )
         val filtered = collected.filter { item ->
@@ -74,9 +74,9 @@ internal fun HubViewModel.createVoiceHubDelegate(): VoiceHubDelegate = stampedFo
         val matches = coroutineScope {
             titles.take(16).map { query ->
                 async(Dispatchers.IO) {
-                    val raw = runCatching {
+                    val raw = listable(runCatching {
                         tmdbClient.searchMulti(query.title, kidsMode = isKids)
-                    }.getOrDefault(emptyList())
+                    }.getOrDefault(emptyList()))
                     if (raw.isEmpty()) return@async null
                     val byType = when (query.mediaType.lowercase()) {
                         "tv" -> raw.filter { it.isTv }.ifEmpty { raw }
@@ -158,7 +158,7 @@ internal fun HubViewModel.createVoiceHubDelegate(): VoiceHubDelegate = stampedFo
     ): List<VoiceMediaCandidate> {
         val provider = StreamingProvider.fromName(providerName) ?: StreamingProvider.ALL
         val typeStr = if (mediaType == MediaKind.TV) "tv" else "movie"
-        val items = runCatching {
+        val items = listable(runCatching {
             tmdbClient.discoverByProvider(
                 provider = provider,
                 mediaType = typeStr,
@@ -170,7 +170,7 @@ internal fun HubViewModel.createVoiceHubDelegate(): VoiceHubDelegate = stampedFo
                 withOriginalLanguage = originalLanguage,
                 kidsMode = _activeProfile.value.isKids
             )
-        }.getOrDefault(emptyList())
+        }.getOrDefault(emptyList()))
         return items.take(20).mapIndexed { idx, item ->
             item.toVoiceCandidate(popularityRank = (20 - idx).toDouble(), typeLabel = str(if (item.isTv) R.string.home_type_series else R.string.home_type_movie))
         }
@@ -733,7 +733,7 @@ private suspend fun HubViewModel.dispatchVoiceTranscript(
                 navigateTo(HubRoute.Search)
             }
             submitSearch(plan.query, allowSmartBrain = openAiUsable, source = SearchSource.VOICE)
-            showToast(str(R.string.home_toast_searching, plan.toastLabel))
+            showToast(quoting(R.string.home_toast_searching, R.string.kids_list_searching, plan.toastLabel))
         }
         TranscriptRoute.SmartBrain -> processVoiceTranscript(transcript, activeMovie)
         TranscriptRoute.Drop -> voiceController.reset()
@@ -816,7 +816,7 @@ private fun HubViewModel.executeLocalVoiceCommand(cmd: LocalVoiceCommand, openAi
                 _activeBrowseHeading.value = null
                 navigateTo(HubRoute.Search)
                 submitSearch(cmd.query, allowSmartBrain = openAiUsable, source = SearchSource.VOICE)
-                showToast(str(R.string.home_toast_searching, cmd.query))
+                showToast(quoting(R.string.home_toast_searching, R.string.kids_list_searching, cmd.query))
             }
             if (_currentRoute.value is HubRoute.Player) {
                 lookUpDuringPlayback(
@@ -832,7 +832,7 @@ private fun HubViewModel.executeLocalVoiceCommand(cmd: LocalVoiceCommand, openAi
                 lookUpDuringPlayback(
                     lookup = {
                         val results = tmdbClient.searchMulti(cmd.query, kidsMode = _activeProfile.value.isKids)
-                        voiceTitleMatch(cmd.query, results)
+                        voiceTitleMatch(cmd.query, listable(results))
                     },
                     open = { match ->
                         showToast(str(R.string.home_toast_playing, match.title))
@@ -920,11 +920,11 @@ private fun HubViewModel.executeVoicePlayTitle(query: String) {
     resetSearchPagination() // a late page-2 of the previous query must not append onto this one
     // awaiting() also resets page/hasMore/isLoadingMore: the cancelled page job never clears its own spinner
     _searchState.update { it.awaiting(trimmed) }
-    showToast(str(R.string.home_toast_finding, trimmed))
+    showToast(quoting(R.string.home_toast_finding, R.string.kids_list_finding, trimmed))
     val trace = newVoiceSearch(trimmed); val viewer = viewerStamp()
     searchJob = scope.launch {
         try {
-            val results = tmdbClient.searchMulti(trimmed, kidsMode = _activeProfile.value.isKids); if (!viewer.isCurrent()) return@launch
+            val results = listable(tmdbClient.searchMulti(trimmed, kidsMode = _activeProfile.value.isKids)); if (!viewer.isCurrent()) return@launch
             _searchState.update { it.copy(results = results, resultsQuery = trimmed, isSearching = false) }
             logSearch(trace, results.size)
             val normQuery = normalizeTitleForCloudMatch(trimmed)
@@ -940,7 +940,7 @@ private fun HubViewModel.executeVoicePlayTitle(query: String) {
                 showToast(str(R.string.home_toast_playing, clearTopMatch.title))
                 smartPlay(clearTopMatch)
             } else if (results.isNotEmpty()) {
-                showToast(str(R.string.home_toast_showing_results, trimmed))
+                showToast(quoting(R.string.home_toast_showing_results, R.string.kids_list_results, trimmed))
             } else {
                 showToast(neutralVoiceRefusal() ?: str(R.string.home_toast_no_results, trimmed))
             }
@@ -1107,10 +1107,10 @@ private fun HubViewModel.handleVoiceResolution(state: VoiceSessionState) {
             voiceController.reset()
             navigateTo(
                 HubRoute.PosterGrid(
-                    title = str(R.string.home_similar_to, state.referenceTitle),
+                    title = quoting(R.string.home_similar_to, R.string.viewer_more_like_this, state.referenceTitle),
                     subtitle = buildFilterSummary(state.filters),
                     items = items,
-                    referenceTitle = state.referenceTitle
+                    referenceTitle = state.referenceTitle.takeUnless { _activeProfile.value.isKids }
                 )
             )
         }
@@ -1119,7 +1119,7 @@ private fun HubViewModel.handleVoiceResolution(state: VoiceSessionState) {
             voiceController.reset()
             navigateTo(
                 HubRoute.PosterGrid(
-                    title = state.heading,
+                    title = curatedHeading(state.heading),
                     subtitle = curatedSubtitle(state.items, inCloud, state.onlyInCloud),
                     items = state.items,
                     inCloudKeys = inCloud

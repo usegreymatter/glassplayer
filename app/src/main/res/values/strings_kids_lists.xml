@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="kids_list_searching">Searching…</string>
+    <string name="kids_list_finding">Looking for something to play…</string>
+    <string name="kids_list_results">Here is what was found</string>
+    <string name="kids_list_picks">Picks for you</string>
+</resources>

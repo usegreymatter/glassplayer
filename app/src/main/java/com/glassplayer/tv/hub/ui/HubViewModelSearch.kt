@@ -110,7 +110,7 @@ internal suspend fun HubViewModel.searchCatalogWithPersonFilmography(
     if (plan is CatalogSearchPlan.Genre) {
         val found = discoverGenreBrowse(plan.browse, page = 1, isKids = isKids)
         return CatalogResults(
-            results = found.filterNot { isMetaHidden(it, _hiddenKeys.value) },
+            results = listable(found.filterNot { isMetaHidden(it, _hiddenKeys.value) }),
             heading = plan.browse.heading,
             pagination = SearchPaginationSource.Discovery(plan.browse)
         )
@@ -140,8 +140,12 @@ internal suspend fun HubViewModel.searchCatalogWithPersonFilmography(
     }
 
     val hidden = _hiddenKeys.value
-    val directVisible = directRaw.filterNot { isMetaHidden(it, hidden) }
-    val credits = personResult?.credits?.filterNot { isMetaHidden(it, hidden) }.orEmpty()
+    // Admitted first: the person header, its counts and the "few direct hits" fallback only see what may be shown.
+    val directVisible = listable(directRaw.filterNot { isMetaHidden(it, hidden) })
+    val credits = listable(personResult?.credits?.filterNot { isMetaHidden(it, hidden) }.orEmpty())
+    val kidsViewer = activeProfile.value.isKids
+    val films = if (kidsViewer) credits.count { !it.isTv } else personResult?.filmCount ?: 0
+    val shows = if (kidsViewer) credits.count { it.isTv } else personResult?.showCount ?: 0
     val isExactPersonName = personResult != null && (
         personResult.personName.equals(cleanQuery, ignoreCase = true) ||
             personResult.personName.equals(parsedPerson.personName, ignoreCase = true)
@@ -150,7 +154,7 @@ internal suspend fun HubViewModel.searchCatalogWithPersonFilmography(
     val emptyTimeframe = parsedPerson.isExplicitPersonIntent &&
         (parsedPerson.minYear != null || parsedPerson.maxYear != null)
     val shouldShowPersonFilmography = personResult != null &&
-        (personResult.filmCount + personResult.showCount > 0 || emptyTimeframe) && (
+        (films + shows > 0 || emptyTimeframe) && (
         parsedPerson.isExplicitPersonIntent ||
             isExactPersonName ||
             directVisible.size < 3
@@ -179,7 +183,7 @@ internal suspend fun HubViewModel.searchCatalogWithPersonFilmography(
             merged.putIfAbsent("${direct.mediaType.lowercase()}:${direct.tmdbId}", direct)
         }
     }
-    val summary = personSummaryOf(personResult!!, parsedPerson)
+    val summary = personSummaryOf(personResult!!, parsedPerson).copy(films = films, shows = shows)
     return CatalogResults(merged.values.toList(), personHeading(summary, summary.requestedType), null, summary)
 }
 

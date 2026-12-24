@@ -1623,6 +1623,7 @@ class HubViewModel(context: Context) {
             else -> null
         }
         val home = _homeState.value
+        val shown = listable(items) // home rows may hold unrated titles; a grid does not
         val currentPage = when (deckKey) {
             "trending_movies" -> home.trendingMoviesPage
             "trending_shows" -> home.trendingShowsPage
@@ -1630,13 +1631,13 @@ class HubViewModel(context: Context) {
         }
         val canPaginate = deckKey != "continue_watching" &&
             deckKey != "my_library" &&
-            items.isNotEmpty() &&
+            shown.isNotEmpty() &&
             currentPage < 500
         navigateTo(
             HubRoute.PosterGrid(
                 title = title,
                 subtitle = str(R.string.home_press_ok_details),
-                items = items,
+                items = shown,
                 providerFilter = provider,
                 providerMediaType = "all",
                 deckKey = deckKey,
@@ -1871,7 +1872,7 @@ class HubViewModel(context: Context) {
                     mediaType = safeType,
                     page = 1,
                     kidsMode = isKids
-                ).filterNot { isMetaHidden(it, _hiddenKeys.value) }
+                ).filterNot { isMetaHidden(it, _hiddenKeys.value) }.let { listable(it) }
                 if (profileGeneration.get() != gen) return@launch
                 logSearch(trace, results.size, hasMore = results.isNotEmpty())
                 _searchState.update {
@@ -1904,7 +1905,7 @@ class HubViewModel(context: Context) {
             "movie" -> str(R.string.home_nav_movies)
             else -> str(R.string.home_top_picks)
         }
-        val items = if (provider == StreamingProvider.ALL) {
+        val items = listable(if (provider == StreamingProvider.ALL) {
             when (mediaType) {
                 "tv" -> home.trendingShows
                 "movie" -> home.trendingMovies
@@ -1912,7 +1913,7 @@ class HubViewModel(context: Context) {
             }
         } else {
             home.providerPicks
-        }
+        })
         val region = home.credentials.watchRegion
         navigateTo(
             HubRoute.PosterGrid(
@@ -1979,7 +1980,7 @@ class HubViewModel(context: Context) {
                         strict = true
                     )
                     else -> emptyList()
-                }.filterNot { isMetaHidden(it, _hiddenKeys.value) }.let { admit(it, _activeProfile.value, deckAdmitSource(deckKey, tmdbClient.hasApiKey())) }
+                }.filterNot { isMetaHidden(it, _hiddenKeys.value) }.let { listable(it) } // a grid is strict, unlike its row
             }, apply = { more ->
                 updateCurrentPosterGrid { grid ->
                     if (grid.routeKey != current.routeKey || !viewer.isCurrent()) return@updateCurrentPosterGrid grid
@@ -2186,7 +2187,7 @@ class HubViewModel(context: Context) {
         searchJob = scope.launch {
             try {
                 val isKids = _activeProfile.value.isKids
-                val results = if (genreName == null || !keyStore.getCredentials().hasTmdbKey) {
+                val results = listable(if (genreName == null || !keyStore.getCredentials().hasTmdbKey) {
                     tmdbClient.trending(mediaType, "week", kidsMode = isKids)
                 } else {
                     tmdbClient.discoverByProvider(
@@ -2196,7 +2197,7 @@ class HubViewModel(context: Context) {
                         genreName = genreName,
                         kidsMode = isKids
                     )
-                }
+                })
                 if (!viewer.isCurrent()) return@launch
                 _searchState.update { it.copy(results = results, isSearching = false) }
                 logSearch(trace, results.size)
@@ -2230,12 +2231,12 @@ class HubViewModel(context: Context) {
         val viewer = viewerStamp()
         searchJob = scope.launch {
             try {
-                val results = if (genreId <= 0) {
+                val results = listable(if (genreId <= 0) {
                     val type = if (mediaType == "tv" || mediaType == "movie") mediaType else "all"
                     tmdbClient.trending(mediaType = type, timeWindow = "week", kidsMode = _activeProfile.value.isKids)
                 } else {
                     tmdbClient.discoverByGenre(mediaType = mediaType, genreId = genreId, kidsMode = _activeProfile.value.isKids)
-                }
+                })
                 _searchState.updateFor(viewer) {
                     it.copy(
                         results = results,
@@ -2282,19 +2283,19 @@ class HubViewModel(context: Context) {
             try {
                 val creds = withContext(Dispatchers.IO) { keyStore.getCredentials() }
                 val isKids = _activeProfile.value.isKids
-                var results = tmdbClient.discoverByProvider(
+                var results = listable(tmdbClient.discoverByProvider(
                     provider = provider,
                     mediaType = safeType,
                     watchRegion = creds.watchRegion,
                     kidsMode = isKids
-                )
+                ))
                 if (!creds.hasTmdbKey) {
                     if (results.isEmpty()) {
-                        results = tmdbClient.trending(
+                        results = listable(tmdbClient.trending(
                             mediaType = safeType,
                             timeWindow = "week",
                             kidsMode = isKids
-                        )
+                        ))
                     }
                     if (viewer.isCurrent()) _activeBrowseHeading.value = str(R.string.home_trending_add_key, typeLabel, providerName(provider))
                 }
@@ -2363,7 +2364,7 @@ class HubViewModel(context: Context) {
                         page = nextPage,
                         kidsMode = isKids
                     )
-                }.filterNot { isMetaHidden(it, _hiddenKeys.value) }
+                }.filterNot { isMetaHidden(it, _hiddenKeys.value) }.let { listable(it) }
                 if (profileGeneration.get() != gen || searchPaginationSource != source) return@launch
                 _searchState.update { state ->
                     val merged = (state.results + more).distinctBy { "${it.mediaType}_${it.tmdbId}" }
