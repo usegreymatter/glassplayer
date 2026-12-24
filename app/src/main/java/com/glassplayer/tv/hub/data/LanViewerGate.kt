@@ -46,6 +46,9 @@ interface LanViewerGate {
 
     /** For page decoration only (links to the activity log); any thread, never blocks. The log routes use [act]. */
     fun diagnosticsHidden(): Boolean = false
+
+    /** True while the launch PIN lock holds: setup, backup and restore answer nothing. Any thread, never blocks. */
+    fun locked(): Boolean = false
 }
 
 internal fun LanRefusal.json(): String = JSONObject().put("ok", false).put("message", message).toString()

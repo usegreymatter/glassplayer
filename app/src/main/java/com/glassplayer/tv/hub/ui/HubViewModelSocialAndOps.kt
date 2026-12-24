@@ -373,13 +373,16 @@ internal fun HubViewModel.checkNewEpisodesAsync(
 ) {
     if (!hasTmdbKey) return
     val gen = profileGeneration.get()
+    val viewer = viewerStamp()
+    val kids = _activeProfile.value.isKids
     newEpisodeCheckJob?.cancel()
     newEpisodeCheckJob = scope.launch(Dispatchers.IO) {
         val tvProgressByShow = LinkedHashMap<Int, Pair<Int, Int>>()
         // Include completed episodes from full watch history so finishing S2E5 still detects newly aired S2E6
         val allHistory = watchProgressStore.getAllEntries()
         if (profileGeneration.get() != gen) return@launch
-        (continueWatching + allHistory)
+        // Kids: a show they are not admitted to is neither looked up nor badged.
+        shownToViewerOnMain(viewer, kids, continueWatching + allHistory) { it.mediaType to it.tmdbId }
             .filter { it.mediaType.equals("tv", ignoreCase = true) && it.season != null && it.episode != null }
             .forEach { entry ->
                 val current = tvProgressByShow[entry.tmdbId]

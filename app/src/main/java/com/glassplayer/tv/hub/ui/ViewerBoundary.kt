@@ -176,6 +176,7 @@ internal fun HubViewModel.crossViewerBoundary(clearWatched: Boolean, keepPlayer:
     forgetViewerCloud()
     lanKeyExportConfirmation.deny() // the phone's pending key request and its banner
     pendingDeepLink = null
+    reconcileWatchNext() // a Kids toggle navigates nowhere, so the launcher rows are reconciled here
 
     val shown = backStack.last()
     if (_currentRoute.value != shown) showRoute(shown)

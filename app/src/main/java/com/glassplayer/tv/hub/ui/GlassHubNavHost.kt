@@ -675,8 +675,10 @@ private fun LibraryRouteHost(
     val watchedKeys by viewModel.watchedKeys.collectAsState()
     val cloudState by viewModel.cloudState.collectAsState()
 
-    val libraryWatchlist = remember(watchlist) {
-        watchlist.map { item ->
+    val shownWatchlist = viewModel.rememberShownToViewer(watchlist, homeState) { it.mediaType to it.tmdbId }
+    val shownContinue = viewModel.rememberShownToViewer(homeState.continueWatching, homeState) { it.mediaType to it.tmdbId }
+    val libraryWatchlist = remember(shownWatchlist) {
+        shownWatchlist.map { item ->
             MediaItemMeta(
                 tmdbId = item.tmdbId,
                 mediaType = item.mediaType,
@@ -686,8 +688,8 @@ private fun LibraryRouteHost(
             )
         }
     }
-    val libraryContinueWatching = remember(homeState.continueWatching) {
-        homeState.continueWatching.map { entry ->
+    val libraryContinueWatching = remember(shownContinue) {
+        shownContinue.map { entry ->
             MediaItemMeta(
                 tmdbId = entry.tmdbId,
                 imdbId = entry.imdbId,

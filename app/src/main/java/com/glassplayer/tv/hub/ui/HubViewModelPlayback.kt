@@ -1910,6 +1910,7 @@ fun HubViewModel.recordPlaybackProgress(
     val gen = profileGeneration.get()
     val watchNextProfileId = _activeProfile.value.id // captured at call time, never re-read later
     val stillCurrent = { profileGeneration.get() == gen && _activeProfile.value.id == watchNextProfileId }
+    val launcher = admitsTitle(meta) // asked on Main: Kids get a launcher row only for an admitted title
     scope.launch(Dispatchers.IO) {
         if (profileGeneration.get() != gen) return@launch
         val stored = watchProgressStore.getEntry(meta.tmdbId, meta.mediaType, session.season, session.episode)
@@ -1923,7 +1924,7 @@ fun HubViewModel.recordPlaybackProgress(
         if (entry.isCompleted || ended) {
             lastWatchNextPosMs = null
             WatchNextPublisher.removeWatchNext(appContext, watchNextProfileId, entry.tmdbId, entry.mediaType, stillCurrent)
-        } else if (com.glassplayer.tv.shouldPublishWatchNext(lastWatchNextPosMs, entry.positionMs)) {
+        } else if (launcher && com.glassplayer.tv.shouldPublishWatchNext(lastWatchNextPosMs, entry.positionMs)) {
             lastWatchNextPosMs = entry.positionMs
             WatchNextPublisher.publishWatchNext(appContext, watchNextProfileId, entry, stillCurrent)
         }

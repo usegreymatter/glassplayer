@@ -69,6 +69,8 @@ internal fun HubViewModel.lanViewerGate(): LanViewerGate = object : LanViewerGat
 
     override fun diagnosticsHidden(): Boolean = !viewerAllows(KidsFeature.DIAGNOSTICS)
 
+    override fun locked(): Boolean = continueRequiresPin()
+
     override fun act(stamp: Long, action: LanAction, effect: () -> Unit): LanRefusal? = runBlocking {
         withContext(Dispatchers.Main.immediate) {
             lanRefusal(stamp, action).also { if (it == null) effect() }

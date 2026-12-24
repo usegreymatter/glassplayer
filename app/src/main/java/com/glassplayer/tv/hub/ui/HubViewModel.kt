@@ -299,6 +299,7 @@ class HubViewModel(context: Context) {
     // Manual-Next progress, committed only once the next episode resolves and launches
     internal var stagedNextProgress: com.glassplayer.tv.StagedNextProgress? = null
     private var continueWatchingRefreshJob: Job? = null
+    internal var watchNextJob: Job? = null // the boundary reconcile: KidsStoredTitles.kt
     private var heroLogoJob: Job? = null
     internal var heroFactsJob: Job? = null
     internal val heroDetails = lruMap<String, MediaItemMeta>(64) // HubViewModelHeroFacts.kt
@@ -592,6 +593,7 @@ class HubViewModel(context: Context) {
             navigateTo(HubRoute.Profiles)
         }
         refreshHome()
+        if (active.isKids) reconcileWatchNext() // launcher rows left by an earlier run or an older build
         connectivityRetry = ConnectivityRetry(
             appContext,
             shouldRetry = { true }, // HomeSelfHeal owns the "is it needed" gate
@@ -1162,6 +1164,7 @@ class HubViewModel(context: Context) {
 
     fun refreshContinueWatchingAndCreds() {
         val gen = profileGeneration.get()
+        val viewer = viewerStamp(); val kids = _activeProfile.value.isKids
         val watchNextProfileId = _activeProfile.value.id
         continueWatchingRefreshJob?.cancel()
         continueWatchingRefreshJob = scope.launch(Dispatchers.IO) {
@@ -1173,9 +1176,7 @@ class HubViewModel(context: Context) {
             val watched = computeWatchedKeys()
             if (profileGeneration.get() != gen) return@launch
             // Full reconcile (also when empty) so another profile's rows never linger.
-            WatchNextPublisher.syncAllContinueWatching(appContext, watchNextProfileId, cw) {
-                profileGeneration.get() == gen && _activeProfile.value.id == watchNextProfileId
-            }
+            syncWatchNext(watchNextProfileId, viewer, kids, cw)
             withContext(Dispatchers.Main.immediate) {
                 if (profileGeneration.get() != gen) return@withContext
                 _watchlist.value = wl

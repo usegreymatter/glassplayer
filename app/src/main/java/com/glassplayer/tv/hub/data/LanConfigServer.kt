@@ -384,6 +384,15 @@ class LanConfigServer(
                     return
                 }
 
+                // The launch PIN lock covers setup, backup and restore too, before anything is read or written.
+                if (path in PIN_LOCKED_PATHS && viewer?.locked() == true) {
+                    if (method == "POST") readBody(input, headers, deadlineNs) // unread bytes would reset the connection
+                    val locked = LanRefusal.LOCKED
+                    if (path.startsWith("/api/")) writeRefusal(output, locked)
+                    else writeResponse(output, locked.status, locked.statusText, "text/html; charset=utf-8", locked.page())
+                    return
+                }
+
                 // The one stamp of this request, taken before the body: a change while it arrives makes it stale.
                 requestStamp.set(viewer?.generation() ?: 0L)
                 onStamped?.invoke()
@@ -1245,6 +1254,8 @@ class LanConfigServer(
         }
 
         private const val HIDDEN_LABEL = "hidden"
+        private val PIN_LOCKED_PATHS = setOf("/connect", "/more", "/save", "/build-sources", "/api/sync", "/api/sync/request",
+            "/api/export-setup", "/api/export-setup/request", "/api/import-setup")
         private const val REPLACE_PREFIX = "scraper_replace_"
         private val SINGLE_URL_FIELDS = listOf("home_cache_url", "smart_lights_webhook", "watch_party_relay", "family_skip_list_url")
         private const val PLACEHOLDER_MESSAGE =

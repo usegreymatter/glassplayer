@@ -15,6 +15,7 @@ import com.glassplayer.tv.hub.home.BYW_DECK_PREFIX
 import com.glassplayer.tv.hub.home.NEXT_IN_SERIES_PREFIX
 import com.glassplayer.tv.hub.home.NEXT_IN_SERIES_SEED_PREFIX
 import com.glassplayer.tv.hub.policy.AdmitSource
+import com.glassplayer.tv.hub.policy.ViewerGate
 import com.glassplayer.tv.hub.policy.admit
 import kotlinx.coroutines.flow.update
 import com.glassplayer.tv.hub.home.newEpisodeMetas
@@ -75,8 +76,9 @@ internal fun buildHomeInputs(
             decks.values.flatten() + admit(home.providerPicks, profile, AdmitSource.RAW)
     val known = HashMap<String, MediaItemMeta>(catalog.size * 2)
     catalog.forEach { known.putIfAbsent(titleKey(it.mediaType, it.tmdbId), it) }
-    fun seedTitle(seed: String): String? = known[seed]?.title
-        ?: parseTitleKey(seed)?.let { (type, id) ->
+    // A heading names its seed. Kids get that name only from the admitted catalog, never from stored history.
+    fun seedTitle(seed: String): String? = known[seed]?.takeIf { !profile.isKids || ViewerGate.isAllowedForKids(it) }?.title
+        ?: parseTitleKey(seed)?.takeUnless { profile.isKids }?.let { (type, id) ->
             home.continueWatching.firstOrNull { it.tmdbId == id && it.mediaType.equals(type, true) }?.title
                 ?: watchlist.firstOrNull { it.tmdbId == id && it.mediaType.equals(type, true) }?.title
         }
