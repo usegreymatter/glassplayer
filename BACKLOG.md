@@ -34,7 +34,9 @@
 ## Batch 5G Kids Mode (2026-12-24)
 - MEDIUM (adult, pre-existing) Home Cache: the cache can serve the wrong file because a numeric TMDB id can collide across media types (movie vs TV). This is a potential risk, not a confirmed incident. The server protocol was not changed.
 - Player (adult): resolveHudTitle mishandles titles such as "1917" (PlayerEngine).
-- Open owner question, device settings in Kids Mode, not decided: a Kids viewer can still install an app update, connect or disconnect Real-Debrid, and disconnect Trakt.
+- Trakt: Sync now can clear a saved login after a refused renewal (TraktSession renewal path); in Kids Mode this can sign Trakt out.
+- Update: a download cancelled by switching to Kids keeps running; a second Install before it ends writes the same temporary file (signature check is the guard).
+- Kids Mode: the Real-Debrid card still shows its "connect" text, without a button, on a Kids profile with no account.
 - Open: an adult profile's launch lock is not part of the decision to open a video from another app while Kids is active.
 - Kids Mode: when a rating lookup fails, Retry does not reload Home deck grids or voice result grids (hides too much, not too little).
 - Kids Mode: if every rating lookup fails, a "More like this" or person grid never opens; Retry reloads the current screen (hides too much, not too little).
