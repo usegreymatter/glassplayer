@@ -84,7 +84,7 @@ internal fun HubViewModel.warmDetailReadOnly(meta: MediaItemMeta, season: Int?, 
                 withContext(Dispatchers.Main.immediate) {
                     if (!viewer.isCurrent()) return@withContext; val current = _detailState.value
                     val currentMeta = current.meta
-                    if (currentMeta != null && currentMeta.tmdbId == meta.tmdbId && currentMeta.imdbId.isNullOrBlank()) {
+                    if (currentMeta != null && current.isTitle(meta) && currentMeta.imdbId.isNullOrBlank()) {
                         val updatedMeta = currentMeta.copy(imdbId = fetched)
                         _detailState.update {
                             it.copy(
@@ -211,7 +211,7 @@ internal fun HubViewModel.loadStreamsForMovie(meta: MediaItemMeta) {
         _currentAvailableStreams.value = ranked.map { it.stream }
         _detailState.update {
             it.copy(
-                meta = if (it.meta?.tmdbId == resolvedMeta.tmdbId && it.meta.imdbId.isNullOrBlank()) resolvedMeta else it.meta,
+                meta = if (it.isTitle(resolvedMeta) && it.meta?.imdbId.isNullOrBlank()) resolvedMeta else it.meta,
                 rankedStreams = ranked,
                 isLoadingStreams = false,
                 uncachedOrderAvailable = ranked.any { r -> r.stream.infoHash.isNotBlank() }
@@ -924,7 +924,7 @@ internal fun HubViewModel.downloadOnlineSubtitleImpl(
         if (file != null && file.exists()) {
             if (!keepPlayerSubtitle(file.absolutePath, session?.playbackId)) return@launch
             onLoaded(Uri.fromFile(file).toString(), option.label, option.language)
-            showToast(str(R.string.home_toast_sub_loaded, spokenOrCode(option.language)))
+            showToastFor(viewer, str(R.string.home_toast_sub_loaded, spokenOrCode(option.language)))
         } else if (!isPlaybackReplaced(session?.playbackId)) {
             showToastFor(viewer, str(R.string.home_toast_sub_download_failed))
         }
@@ -1522,7 +1522,7 @@ private suspend fun HubViewModel.computeNextEpisode(
 ): TvEpisodeMeta? {
     val detail = _detailState.value
     val cachedEps = detail.seasonEpisodes.takeIf {
-        it.isNotEmpty() && detail.meta?.tmdbId == meta.tmdbId && detail.selectedSeason == season
+        it.isNotEmpty() && detail.isTitle(meta) && detail.selectedSeason == season
     }
     val eps = cachedEps
         ?: runCatching { tmdbClient.seasonEpisodes(meta.tmdbId, season) }.getOrDefault(emptyList())
@@ -1530,7 +1530,7 @@ private suspend fun HubViewModel.computeNextEpisode(
     if (sameSeasonNext != null) return sameSeasonNext
 
     // Cross-season advance: check if season + 1 exists via TmdbDetail.seasons
-    val seasons = detail.details?.takeIf { detail.meta?.tmdbId == meta.tmdbId }?.seasons
+    val seasons = detail.details?.takeIf { detail.isTitle(meta) }?.seasons
         ?: runCatching { tmdbClient.tvDetails(meta.tmdbId, keyStore.getWatchRegion()).seasons }
             .getOrDefault(emptyList())
     val nextSeasonSummary = seasons
@@ -1712,12 +1712,12 @@ internal suspend fun HubViewModel.resolveAndLaunch(
     val detailSnapshot = _detailState.value
     val cachedNextEp = if (meta.isTv && season != null && episode != null) {
         detailSnapshot.seasonEpisodes
-            .takeIf { it.isNotEmpty() && detailSnapshot.meta?.tmdbId == meta.tmdbId && detailSnapshot.selectedSeason == season }
+            .takeIf { it.isNotEmpty() && detailSnapshot.isTitle(meta) && detailSnapshot.selectedSeason == season }
             ?.firstOrNull { it.episodeNumber == episode + 1 }
     } else null
 
     val cachedCast = detailSnapshot
-        .takeIf { it.meta?.tmdbId == meta.tmdbId }
+        .takeIf { it.isTitle(meta) }
         ?.details?.cast
         ?.takeIf { it.isNotEmpty() }
         .orEmpty()

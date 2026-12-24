@@ -892,7 +892,7 @@ internal fun HubViewModel.startLanConfigServerImpl() {
                         meta?.year?.toString().orEmpty()
                     }
                     val detailCast = _detailState.value
-                        .takeIf { it.meta?.tmdbId == meta?.tmdbId }
+                        .takeIf { meta != null && it.isTitle(meta) }
                         ?.details?.cast
                         ?.takeIf { it.isNotEmpty() }
                         ?: s.castMembers.mapIndexed { idx, x ->
