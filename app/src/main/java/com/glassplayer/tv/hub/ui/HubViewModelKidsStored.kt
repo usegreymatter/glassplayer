@@ -7,7 +7,8 @@ import kotlinx.coroutines.launch
 
 /**
  * Full Watch Next reconcile of [profileId] with what [viewer] may see. It runs even when that is nothing, which removes
- * every launcher row. A viewer replaced while this waited writes nothing.
+ * every launcher row. A viewer replaced while this waited writes nothing. A locked launch reconciles to nothing; a
+ * result computed under the other lock state is dropped, so every lock change must start its own reconcile.
  */
 internal suspend fun HubViewModel.syncWatchNext(
     profileId: String,
@@ -15,9 +16,10 @@ internal suspend fun HubViewModel.syncWatchNext(
     kids: Boolean,
     entries: List<WatchProgressEntry>
 ) {
-    val shown = shownToViewerOnMain(viewer, kids, entries) { it.mediaType to it.tmdbId }
+    val locked = continueRequiresPin()
+    val shown = if (locked) emptyList() else shownToViewerOnMain(viewer, kids, entries) { it.mediaType to it.tmdbId }
     WatchNextPublisher.syncAllContinueWatching(appContext, profileId, shown) {
-        viewer.isCurrent() && activeProfile.value.id == profileId
+        viewer.isCurrent() && activeProfile.value.id == profileId && continueRequiresPin() == locked
     }
 }
 

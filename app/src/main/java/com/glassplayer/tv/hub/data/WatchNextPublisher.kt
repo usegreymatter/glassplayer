@@ -124,6 +124,8 @@ object WatchNextPublisher {
         val matching = existingRows(appContext).filter { it.first == providerId }.map { it.second }.sorted()
         val existingId = matching.firstOrNull()
         matching.drop(1).forEach { resolver.delete(TvContractCompat.buildWatchNextProgramUri(it), null, null) }
+        // Asked again here: the provider lookup above can block long enough for a lock or viewer change.
+        if (!isStillCurrent()) return@runCatching false
         if (existingId != null) {
             val uri = TvContractCompat.buildWatchNextProgramUri(existingId)
             resolver.update(uri, values, null, null) > 0

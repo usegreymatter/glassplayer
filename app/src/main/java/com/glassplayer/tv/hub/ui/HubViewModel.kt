@@ -593,7 +593,7 @@ class HubViewModel(context: Context) {
             navigateTo(HubRoute.Profiles)
         }
         refreshHome()
-        if (active.isKids) reconcileWatchNext() // launcher rows left by an earlier run or an older build
+        if (active.isKids || active.hasPin) reconcileWatchNext() // earlier run's rows: emptied if locked, else restored
         connectivityRetry = ConnectivityRetry(
             appContext,
             shouldRetry = { true }, // HomeSelfHeal owns the "is it needed" gate
@@ -761,7 +761,7 @@ class HubViewModel(context: Context) {
     }
 
     private fun openUnlocked(leavePicker: () -> Unit) {
-        launchAuthenticated = true
+        launchAuthenticated = true; reconcileWatchNext() // the locked launch emptied the launcher rows
         _showProfilePickerOnLaunch.value = false
         leavePicker()
         applyPendingDeepLink(switchedViaPicker = true)
@@ -897,7 +897,7 @@ class HubViewModel(context: Context) {
         _profiles.value = profileStore.getProfiles()
         _activeProfile.value = profileStore.getActiveProfile()
         // The caller was authorized above; keep the launch authenticated if this is the active profile.
-        if (_activeProfile.value.id == profileId) launchAuthenticated = true
+        if (_activeProfile.value.id == profileId) { launchAuthenticated = true; reconcileWatchNext() }
         return true
     }
 
@@ -925,8 +925,8 @@ class HubViewModel(context: Context) {
         playbackWatchClock.reset() // the deleted viewer's watched time is never credited to the next one
         watchProgressStore.setActiveProfileId(active.id)
         _profiles.value = profileStore.getProfiles()
+        launchAuthenticated = ProfilePinPolicy.initialLaunchAuthenticated(active.hasPin) // locked before published
         _activeProfile.value = active
-        launchAuthenticated = ProfilePinPolicy.initialLaunchAuthenticated(active.hasPin)
         crossViewerBoundary(clearWatched = true, keepPlayer = false)
         if (ProfilePinPolicy.mustRelockAfterActiveChange(active.hasPin, launchAuthenticated)) {
             // Deletion auto-activated a PIN-protected profile nobody unlocked: re-show the picker and

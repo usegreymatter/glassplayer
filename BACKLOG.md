@@ -37,6 +37,7 @@
 - Player (adult): resolveHudTitle mishandles titles such as "1917" (PlayerEngine).
 
 ## Lifecycle, main-thread and memory audit follow-ups (2026-12-23)
+- MEDIUM (pre-existing) Grid: poster-grid pagination can stay stuck with isLoadingMore=true when Detail opens while a page loads (settle the originating back-stack entry by route identity).
 - Kids Mode (held): viewer content can survive a Kids toggle; Movie Night generation is captured too late; phone magnet orders show unrated titles to a Kids viewer; a deferred deep link survives a profile switch.
 - Needs a TV: MPV main-thread native calls lack the native gate lock; track list may lag quick track cycling.
 - Watch Party: hosting and clearing Real-Debrid auth still read the key store on the main thread.

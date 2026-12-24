@@ -1924,9 +1924,9 @@ fun HubViewModel.recordPlaybackProgress(
         if (entry.isCompleted || ended) {
             lastWatchNextPosMs = null
             WatchNextPublisher.removeWatchNext(appContext, watchNextProfileId, entry.tmdbId, entry.mediaType, stillCurrent)
-        } else if (launcher && com.glassplayer.tv.shouldPublishWatchNext(lastWatchNextPosMs, entry.positionMs)) {
+        } else if (launcher && !continueRequiresPin() && com.glassplayer.tv.shouldPublishWatchNext(lastWatchNextPosMs, entry.positionMs)) {
             lastWatchNextPosMs = entry.positionMs
-            WatchNextPublisher.publishWatchNext(appContext, watchNextProfileId, entry, stillCurrent)
+            WatchNextPublisher.publishWatchNext(appContext, watchNextProfileId, entry) { stillCurrent() && !continueRequiresPin() }
         }
         val cw = watchProgressStore.getContinueWatching()
         val watched = computeWatchedKeys()
