@@ -403,7 +403,7 @@ fun GlassHubNavHost(
     val activePalette = hubThemePalette(themeMode)
     val kidsViewer by remember(viewModel) { viewModel.activeProfile.map { it.isKids }.distinctUntilChanged() }
         .collectAsState(initial = viewModel.activeProfile.value.isKids)
-    CompositionLocalProvider(
+    ProvideKidsExpiries(viewModel) { CompositionLocalProvider(
         LocalKidsViewer provides kidsViewer,
         LocalHubThemeMode provides themeMode,
         LocalHubHomeLayout provides homeLayout
@@ -581,7 +581,7 @@ fun GlassHubNavHost(
                 .padding(top = 26.dp)
         )
     }
-    }
+    } }
 }
 
 @Composable

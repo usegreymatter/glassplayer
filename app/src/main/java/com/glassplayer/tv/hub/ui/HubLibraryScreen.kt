@@ -108,6 +108,7 @@ fun HubLibraryScreen(
     var selectedSort by remember { mutableStateOf(LibrarySort.RECENT) }
     var hideWatched by remember { mutableStateOf(false) }
     var quickMenuItem by remember { mutableStateOf<MediaItemMeta?>(null) }
+    CloseOnKidsExpiry { quickMenuItem = null }
     var hadQuickMenu by remember { mutableStateOf(false) }
     var focusedLibraryMeta by remember { mutableStateOf<MediaItemMeta?>(null) }
 

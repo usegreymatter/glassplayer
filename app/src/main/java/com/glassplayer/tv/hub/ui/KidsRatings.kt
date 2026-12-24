@@ -39,6 +39,9 @@ internal class KidsRatings(dir: File, private val tmdb: () -> TmdbClient) {
     /** Moves to make stored entries be looked up again. */
     val retries = MutableStateFlow(0)
 
+    /** Moves when expired evidence is applied, for menus a screen holds itself (KidsExpiry.kt). */
+    val expiries = MutableStateFlow(0)
+
     /** By route key: fetches a "More like this", person or provider grid again, already age-gated. Main only. */
     val gridReloads = HashMap<String, suspend (HubRoute.PosterGrid?) -> List<MediaItemMeta>>()
 
@@ -146,6 +149,7 @@ internal fun HubViewModel.dropUnadmitted() {
     }
     updateCurrentPosterGrid { it.copy(items = kept(it.items)) }
     voiceController.closeChoicesUnless { kept(listOf(it.toMediaItemMeta())).isNotEmpty() }
+    closeExpiredTitleSurfaces()
 }
 
 /**

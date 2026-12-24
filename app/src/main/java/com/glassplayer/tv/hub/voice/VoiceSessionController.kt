@@ -598,7 +598,7 @@ class VoiceSessionController(
         }
         val resolved = delegate.answerMovieQuestionSoFar(intent.question, activeMovieContext)
         if (resolved == null) {
-            val msg = words().answerFailed(activeMovieContext.title)
+            val msg = refusal() ?: words().answerFailed(activeMovieContext.title)
             appendIfCurrent(myGen, msg, nowMs)
             return VoiceSessionState.Clarifying(msg, nowMs + sessionTtlMs)
         }

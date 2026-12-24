@@ -182,7 +182,7 @@ internal fun HubViewModel.createVoiceHubDelegate(): VoiceHubDelegate = stampedFo
         season: Int?,
         episode: Int?
     ): List<String> {
-        val match = runCatching { tmdbClient.searchMulti(title, kidsMode = _activeProfile.value.isKids).firstOrNull() }.getOrNull(); if (match == null && _activeProfile.value.isKids) return emptyList(); if (match != null && rated(listOf(match)).none { admitsTitle(it) }) return emptyList() // empty = the neutral refusal
+        val match = runCatching { tmdbClient.searchMulti(title, kidsMode = _activeProfile.value.isKids).firstOrNull() }.getOrNull(); if (match == null && _activeProfile.value.isKids) return emptyList(); if (match != null && rated(listOf(match)).none { admitsTitle(it) }) return emptyList(); if (namesRefusedPlayback(title)) return emptyList() // empty = the neutral refusal
         val resolvedType = when (mediaType) {
             MediaKind.TV -> "tv"
             MediaKind.MOVIE -> "movie"
@@ -245,7 +245,7 @@ internal fun HubViewModel.createVoiceHubDelegate(): VoiceHubDelegate = stampedFo
         question: String,
         activeMovie: ActiveMovieContext?
     ): VoiceSessionState.ResolvedMovieAnswer? {
-        val movie = activeMovie ?: return null
+        val movie = activeMovie?.takeIf { admitsTitle(liveSession()?.meta) } ?: return null // Kids: never name an unadmitted playback
         val cutoffSec = movie.currentPositionSec
             ?: livePlayerBridge?.getPositionMs()?.takeIf { it > 0L }?.let { it / 1000.0 }
             ?: 0.0

@@ -141,6 +141,7 @@ fun HubHomeScreen(
     var focusedContinueWatchingMeta by remember { mutableStateOf<MediaItemMeta?>(null) }
     val latestOnWarmHomeItem by rememberUpdatedState(onWarmHomeItem)
     var quickMenuItem by remember { mutableStateOf<MediaItemMeta?>(null) }
+    CloseOnKidsExpiry { quickMenuItem = null }
     val openQuickMenu: (MediaItemMeta) -> Unit = { meta ->
         if (!hasUsedLongPress) {
             hasUsedLongPress = true
