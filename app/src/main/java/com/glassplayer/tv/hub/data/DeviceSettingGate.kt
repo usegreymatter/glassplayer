@@ -4,12 +4,12 @@ package com.glassplayer.tv.hub.data
 class DeviceSettingRefusedException : Exception("Device settings are off for this viewer")
 
 /**
- * Orders every device-setting change (sign-in, installer) against every change of the active profile.
- * An attempt takes the epoch when it starts; entering Kids moves it on for good, so work begun by an
- * adult stays dead after Kids, even once an adult is back.
+ * Orders every device-setting change (sign-in, installer) and phone setup write against every change of the
+ * active profile. An attempt takes the epoch when it starts; entering Kids moves it on for good, so work begun
+ * by an adult stays dead after Kids, even once an adult is back.
  *
- * Lock order: Trakt session mutex, then this gate, then any store or login lock. Never take the session
- * mutex, suspend or dispatch to Main while holding it.
+ * Lock order: Trakt session mutex or [SettingsWriteLock], then this gate, then any store or login lock. Never
+ * take the session mutex or [SettingsWriteLock] anew, suspend or dispatch to Main while holding it.
  */
 internal class DeviceSettingGate {
     val lock = Any()

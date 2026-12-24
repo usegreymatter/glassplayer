@@ -78,6 +78,8 @@ internal class StandaloneViewerGate(
     override fun setupSaved(stamp: Long, publish: (HubCredentials) -> Unit) = Unit
 
     override fun diagnosticsHidden(): Boolean = storedKids() != false
+
+    override fun adultViewer(): Boolean = storedKids() == false
 }
 
 /**

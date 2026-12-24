@@ -44,6 +44,12 @@ interface LanViewerGate {
      */
     fun setupSaved(stamp: Long, publish: (HubCredentials) -> Unit)
 
+    /**
+     * False while the viewer is Kids or unknown. Asked when a request is accepted and when a setup page is rendered;
+     * any thread, never dispatches to Main. It admits nothing by itself: writes still go through [commitSetup].
+     */
+    fun adultViewer(): Boolean = true
+
     /** For page decoration only (links to the activity log); any thread, never blocks. The log routes use [act]. */
     fun diagnosticsHidden(): Boolean = false
 

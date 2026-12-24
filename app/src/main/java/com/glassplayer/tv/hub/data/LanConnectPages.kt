@@ -8,6 +8,8 @@ internal object LanConnectPages {
 
     const val SPENT_HEADING = "Scan the code on your TV again"
     const val SPENT_BODY = "This link has already been used or has expired."
+    const val GROWN_UP_HEADING = "A grown-up is needed"
+    const val GROWN_UP_BODY = "Ask a grown-up to set up the TV."
 
     /** Logical properties so RTL mirrors; long tokens wrap and nothing has a fixed width (320px phones). */
     const val PAGE_CSS = """
@@ -131,6 +133,15 @@ internal object LanConnectPages {
         }
         return page("Connect your TV", body)
     }
+
+    /** Stands in for every setup and connect page while the viewer is not an adult: no controls at all. */
+    fun renderGrownUpHtml(): String = page(
+        "Connect your TV",
+        """
+        <h1>$GROWN_UP_HEADING</h1>
+        <p class="sub">$GROWN_UP_BODY</p>
+        """
+    )
 
     /** Used and expired links look the same on purpose. */
     fun renderSpentHtml(): String = page(

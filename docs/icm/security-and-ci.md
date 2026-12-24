@@ -18,6 +18,7 @@ Covers `LanConfigServer.kt`, `AppUpdateChecker.kt`, `SubtitleDownloadClient.kt`,
 ### A. LAN Config Server (`LanConfigServer.kt` on `:8765`)
 - **QR Session Auth:** Scanning the TV's QR `?token=...` sets `gp_session=<token>; Path=/; HttpOnly; SameSite=Strict`. Bare `http://<tv-ip>:8765` is read-only; all mutations and `/api/*` endpoints require valid session authentication.
 - **CSRF & DNS-Rebinding Protection:** Rejects non-local `Host` headers (`isAllowedHostHeader` -> `403 Forbidden`) and cross-origin `POST` requests (`isSameOriginAllowed`).
+- **Kids and Phone Setup:** A setup write commits only if the viewer is not Kids then and Kids was not entered since the request was accepted (`commitSetupWrite`, `DeviceSettingGate`). While the viewer is Kids or unknown, setup and connect pages render no controls.
 - **Slowloris & Resource Bounds:** Fixed thread pool (`MAX_CLIENT_THREADS`), per-socket read deadline (`client.soTimeout = REQUEST_DEADLINE_MS`), header count cap (`MAX_HEADERS = 64`), line length cap (`MAX_LINE_BYTES = 8 KiB`), and body size cap (`MAX_BODY_BYTES = 64 KiB`).
 
 ### B. Auto-Updater (`AppUpdateChecker.kt`)

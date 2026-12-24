@@ -7,6 +7,7 @@ import android.content.pm.Signature
 import android.os.Build
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.OkHttpClient
@@ -130,7 +131,7 @@ class AppUpdateChecker(
     ): Result<File> = withContext(Dispatchers.IO) {
         val parentDir = destFile.parentFile
             ?: return@withContext Result.failure(IOException("APK destination must have a parent directory"))
-        val tmpFile = File(parentDir, "${destFile.name}.tmp")
+        var ownTmpFile: File? = null // never shared: a cancelled attempt can outlive the start of the next
         try {
             parentDir.mkdirs()
             val canonicalParent = parentDir.canonicalPath
@@ -177,10 +178,13 @@ class AppUpdateChecker(
                     }
                     var downloaded = 0L
                     val buf = ByteArray(16 * 1024)
+                    val tmpFile = File.createTempFile("${destFile.name}.", ".tmp", parentDir)
+                    ownTmpFile = tmpFile
                     body.byteStream().use { input ->
                         FileOutputStream(tmpFile).use { output ->
                             while (true) {
                                 val read = input.read(buf)
+                                ensureActive() // the read blocks, so cancellation is only seen here
                                 if (read < 0) break
                                 downloaded += read
                                 if (downloaded > MAX_APK_BYTES) {
@@ -203,6 +207,8 @@ class AppUpdateChecker(
                 }
             }
 
+            val tmpFile = ownTmpFile ?: throw IOException("Empty APK response body")
+            ensureActive()
             if (destFile.exists()) destFile.delete()
             if (!tmpFile.renameTo(destFile)) {
                 tmpFile.copyTo(destFile, overwrite = true)
@@ -211,10 +217,10 @@ class AppUpdateChecker(
             onProgress?.invoke(1f)
             Result.success(destFile)
         } catch (ce: CancellationException) {
-            runCatching { tmpFile.delete() }
+            runCatching { ownTmpFile?.delete() }
             throw ce
         } catch (t: Throwable) {
-            runCatching { tmpFile.delete() }
+            runCatching { ownTmpFile?.delete() }
             Result.failure(t)
         }
     }

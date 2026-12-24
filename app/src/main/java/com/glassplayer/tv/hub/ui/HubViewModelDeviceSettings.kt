@@ -14,12 +14,17 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 
 /*
  * Device settings (app update and install, Real-Debrid and Trakt connections) are off for Kids. Every operation is
  * admitted first; what it saves or launches later goes through the same attempt.
  */
+
+/** All attempts share one APK file, so a later one waits until a cancelled one has let go of it. */
+private val updateFileLock = Mutex()
 
 /** One admitted device-setting change. */
 internal class DeviceAttempt(private val epoch: Long, private val profiles: ProfileStore) {
@@ -53,39 +58,41 @@ fun HubViewModel.downloadAndInstallUpdate(context: Context) {
     val stamp = viewerStamp() // only the viewer who tapped Install sees progress, messages and the installer
     updateDownloadJob = scope.launch {
         _updateDownloadProgress.value = 0
-        val destFile = File(File(appContext.cacheDir, "updates"), "glassplayer-${info.versionName}.apk")
-        val result = updateChecker.downloadApk(info.apkDownloadUrl, destFile) { progress ->
-            _updateDownloadProgress.value = (progress * 100f).toInt().coerceIn(0, 100)
-            if (!stamp.isCurrent()) _updateDownloadProgress.value = null // asked after the write: no late bar
-        }
-        _updateDownloadProgress.value = null
-        result.onSuccess { apkFile ->
-            val signatureOk = withContext(Dispatchers.IO) {
-                updateChecker.verifyApkSignatureMatchesInstalled(appContext, apkFile)
+        updateFileLock.withLock {
+            val destFile = File(File(appContext.cacheDir, "updates"), "glassplayer-${info.versionName}.apk")
+            val result = updateChecker.downloadApk(info.apkDownloadUrl, destFile) { progress ->
+                _updateDownloadProgress.value = (progress * 100f).toInt().coerceIn(0, 100)
+                if (!stamp.isCurrent()) _updateDownloadProgress.value = null // asked after the write: no late bar
             }
-            if (!signatureOk) {
-                withContext(Dispatchers.IO) { runCatching { apkFile.delete() } }
-                showToastFor(stamp, str(R.string.home_toast_update_signature), 5_000L)
-                return@onSuccess
-            }
-            if (!stamp.isCurrent()) return@onSuccess // the downloaded file waits; no installer for someone else
-            runCatching {
-                val uri = FileProvider.getUriForFile(
-                    context,
-                    "${context.packageName}.fileprovider",
-                    apkFile
-                )
-                val installIntent = Intent(Intent.ACTION_VIEW).apply {
-                    setDataAndType(uri, "application/vnd.android.package-archive")
-                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            _updateDownloadProgress.value = null
+            result.onSuccess { apkFile ->
+                val signatureOk = withContext(Dispatchers.IO) {
+                    updateChecker.verifyApkSignatureMatchesInstalled(appContext, apkFile)
                 }
-                attempt.commit { context.startActivity(installIntent) }
+                if (!signatureOk) {
+                    withContext(Dispatchers.IO) { runCatching { apkFile.delete() } }
+                    showToastFor(stamp, str(R.string.home_toast_update_signature), 5_000L)
+                    return@onSuccess
+                }
+                if (!stamp.isCurrent()) return@onSuccess // the downloaded file waits; no installer for someone else
+                runCatching {
+                    val uri = FileProvider.getUriForFile(
+                        context,
+                        "${context.packageName}.fileprovider",
+                        apkFile
+                    )
+                    val installIntent = Intent(Intent.ACTION_VIEW).apply {
+                        setDataAndType(uri, "application/vnd.android.package-archive")
+                        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                    }
+                    attempt.commit { context.startActivity(installIntent) }
+                }.onFailure { err ->
+                    showToastFor(stamp, str(R.string.home_toast_installer_error, errorText(err, R.string.home_allow_unknown_apps)), 5_000L)
+                }
             }.onFailure { err ->
-                showToastFor(stamp, str(R.string.home_toast_installer_error, errorText(err, R.string.home_allow_unknown_apps)), 5_000L)
+                showToastFor(stamp, errorText(err, R.string.home_toast_update_download_failed))
             }
-        }.onFailure { err ->
-            showToastFor(stamp, errorText(err, R.string.home_toast_update_download_failed))
         }
     }
 }

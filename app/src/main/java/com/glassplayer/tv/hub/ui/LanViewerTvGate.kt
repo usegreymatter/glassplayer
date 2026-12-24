@@ -76,6 +76,9 @@ internal fun HubViewModel.lanViewerGate(): LanViewerGate = object : LanViewerGat
 
     override fun diagnosticsHidden(): Boolean = !viewerAllows(KidsFeature.DIAGNOSTICS)
 
+    override fun adultViewer(): Boolean =
+        viewerAllows(KidsFeature.PHONE_SETUP_SAVE) && profileStore.isStoredActiveAdult()
+
     override fun locked(): Boolean = continueRequiresPin()
 
     override fun act(stamp: Long, action: LanAction, effect: () -> Unit): LanRefusal? = runBlocking {

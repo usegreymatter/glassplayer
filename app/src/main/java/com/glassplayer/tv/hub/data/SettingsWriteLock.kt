@@ -5,8 +5,8 @@ package com.glassplayer.tv.hub.data
  *
  * Every writer that does read -> decide -> write on those settings holds it for the whole sequence:
  * the phone page's /save, /api/import-setup and /build-sources ([LanConfigServer.saveLock] IS this
- * lock) and the background source sync ([AutoSourceLinks.ensure]). Never hold it across network I/O,
- * and never take another lock while holding it (so no lock-order inversion is possible).
+ * lock) and the background source sync ([AutoSourceLinks.ensure]). Never hold it across network I/O.
+ * Under it only [DeviceSettingGate] and then store locks may be taken, never the other way round.
  */
 internal object SettingsWriteLock {
     val lock = Any()

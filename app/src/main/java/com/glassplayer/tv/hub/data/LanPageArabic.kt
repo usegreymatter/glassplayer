@@ -35,6 +35,8 @@ internal object LanPageArabic {
         "Connected ✓, look at your TV" to "تم الربط ✓، انظر إلى تلفزيونك",
         LanConnectPages.SPENT_HEADING to "امسح الرمز على تلفزيونك مرة أخرى",
         LanConnectPages.SPENT_BODY to "هذا الرابط استُخدم من قبل أو انتهت صلاحيته.",
+        LanConnectPages.GROWN_UP_HEADING to "نحتاج إلى شخص بالغ",
+        LanConnectPages.GROWN_UP_BODY to "اطلب من شخص بالغ إعداد التلفزيون.",
         PHONE_EMPTY_MESSAGE to "الصق شيئًا أولًا.",
         PHONE_UNKNOWN_MESSAGE to "لم نتعرّف على ذلك. الصق مفتاح Real-Debrid أو رابط مصدر الأفلام أو نسخة إعداد احتياطية.",
         PHONE_BAD_LINK_MESSAGE to "هذا الرابط لا يعمل. انسخ الرابط كاملًا والصقه مرة أخرى.",

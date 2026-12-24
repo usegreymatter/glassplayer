@@ -75,12 +75,35 @@ internal fun LanConfigServer.commitUnlocked(effect: () -> Unit): LanRefusal? {
     return null
 }
 
-/** [commitUnlocked] for every write of the setup: the TV also refuses a viewer who may not save it. */
+/** The Kids epoch a request was accepted in; null when its viewer was not an adult then. */
+internal class SetupAdmission(val epoch: Long?)
+
+/** True while the viewer may neither see setup controls nor start a setup write. */
+internal fun LanConfigServer.setupHidden(): Boolean = viewer?.adultViewer() == false
+
+internal fun LanConfigServer.admitSetup() = SetupAdmission(DeviceSettingGate.PROCESS.admit { !setupHidden() })
+
+/** A page with setup or connect controls, or the neutral one in its place. */
+internal fun LanConfigServer.setupPage(render: () -> String): String =
+    if (setupHidden()) LanConnectPages.renderGrownUpHtml() else render()
+
+/**
+ * [commitUnlocked] for every write of the setup: the TV also refuses a viewer who may not save it. The write
+ * runs under [DeviceSettingGate], so no profile change interleaves with it, and is refused for good once Kids
+ * came in after the request was accepted.
+ */
 internal fun LanConfigServer.commitSetupWrite(effect: () -> Unit): LanRefusal? {
     val gate = viewer
-    if (gate != null) return gate.commitSetup(effect)
-    effect()
-    return null
+    if (gate == null) {
+        effect()
+        return null
+    }
+    val admittedAt = (setupAdmission.get() ?: admitSetup()).epoch
+    var stale = false
+    val refused = gate.commitSetup {
+        stale = admittedAt == null || DeviceSettingGate.PROCESS.commit(admittedAt, { true }, effect) == null
+    }
+    return refused ?: LanRefusal.STALE.takeIf { stale }
 }
 
 /** Applies one pasted value. A success uses up the setup link, exactly like /save. */
@@ -88,7 +111,7 @@ internal fun LanConfigServer.connectPhone(raw: String, presented: String?): Phon
     val input = detectPhoneInput(raw)
     val creds = when (input) {
         is PhoneInput.Invalid ->
-            return PhoneReply(400, "Bad Request", LanConnectPages.renderConnectHtml(input.message))
+            return PhoneReply(400, "Bad Request", setupPage { LanConnectPages.renderConnectHtml(input.message) })
         is PhoneInput.Backup -> try {
             restoreSetupBackup(input.json, presented)?.first
         } catch (e: LanRefusedException) {

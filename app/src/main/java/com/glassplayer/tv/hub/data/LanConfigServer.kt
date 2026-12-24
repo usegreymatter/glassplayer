@@ -22,7 +22,6 @@ import java.nio.charset.StandardCharsets
 import java.util.concurrent.ArrayBlockingQueue
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.ExecutorService
-import java.util.concurrent.RejectedExecutionException
 import java.util.concurrent.ThreadPoolExecutor
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
@@ -64,6 +63,7 @@ class LanConfigServer(
     private val diagnosticsHidden: () -> Boolean = { false }
 ) {
     private val requestStamp = ThreadLocal<Long>()
+    internal val setupAdmission = ThreadLocal<SetupAdmission>()
     /** Test seam: called once a request holds its stamp, before its body is read. */
     @Volatile
     internal var onStamped: (() -> Unit)? = null
@@ -255,8 +255,6 @@ class LanConfigServer(
                 }
                 try {
                     executor.execute { handleClient(client) }
-                } catch (_: RejectedExecutionException) {
-                    runCatching { client.close() }
                 } catch (_: Throwable) {
                     runCatching { client.close() }
                 }
@@ -283,6 +281,7 @@ class LanConfigServer(
             // One language per reply, refusals included: the TV's until the phone's header is read.
             val tvTag = runCatching { tvLanguageProvider() }.getOrDefault("")
             requestLang.set(PageLang.select(null, tvTag))
+            setupAdmission.set(admitSetup()) // at acceptance: before any byte of the request is waited for
             val deadlineNs = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(REQUEST_DEADLINE_MS)
             client.soTimeout = REQUEST_DEADLINE_MS.toInt()
             val output = try {
@@ -418,7 +417,7 @@ class LanConfigServer(
                     }
                     method == "GET" && (path == "/" || path == "/index.html") -> {
                         writeResponse(
-                            output, 200, "OK", "text/html; charset=utf-8", LanConnectPages.renderConnectHtml(),
+                            output, 200, "OK", "text/html; charset=utf-8", setupPage { LanConnectPages.renderConnectHtml() },
                             setCookie = sessionCookie()
                         )
                     }
@@ -437,7 +436,7 @@ class LanConfigServer(
                         val locked = synchronized(saveLock) { commitUnlocked { read = snapshotForForm() } }
                         val snap = read
                         if (snap == null) writeRefusal(output, locked ?: LanRefusal.LOCKED) else writeResponse(
-                            output, 200, "OK", "text/html; charset=utf-8", withLogLinks(formHtml(snap)),
+                            output, 200, "OK", "text/html; charset=utf-8", setupPage { withLogLinks(formHtml(snap)) },
                             setCookie = sessionCookie()
                         )
                     }
@@ -478,7 +477,7 @@ class LanConfigServer(
                                 onConfigSaved?.invoke(saved.creds)
                                 writeResponse(
                                     output, 200, "OK", "text/html; charset=utf-8",
-                                    withLogLinks(formHtml(saved, true, result.invalidAddonCount, result.invalidSkipListUrl, linkSpent = linkSpent)),
+                                    setupPage { withLogLinks(formHtml(saved, true, result.invalidAddonCount, result.invalidSkipListUrl, linkSpent = linkSpent)) },
                                     setCookie = sessionCookie()
                                 )
                             }
@@ -496,7 +495,7 @@ class LanConfigServer(
                             )
                         } else {
                             writeResponse(
-                                output, 200, "OK", "text/html; charset=utf-8", withLogLinks(page),
+                                output, 200, "OK", "text/html; charset=utf-8", setupPage { withLogLinks(page) },
                                 setCookie = sessionCookie()
                             )
                         }
