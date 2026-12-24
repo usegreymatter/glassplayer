@@ -32,13 +32,12 @@
 - Fetched subtitle is not kept across a source switch or relaunch (removed in Batch 5C: the carry-over could leave the old player engine running; redo with engine identity keyed on the playback).
 
 ## Batch 5G Kids Mode (2026-12-24)
-- CRITICAL (owner pending) Kids Mode: a Kids profile with no PIN can be left without any PIN.
-- CRITICAL (owner pending) Kids Mode: turning Kids Mode off on a Kids profile that has no PIN lets a child leave Kids Mode even though another adult profile has a PIN. At base commit 1624800 this is unchanged.
-- (owner pending) Kids Mode: switching from a Kids profile to an adult profile that has no PIN lets a child leave Kids Mode even though another adult profile has a PIN. At base commit 1624800 this is unchanged.
-- HIGH (owner pending) Kids Mode: external video intents still open while a Kids profile is active.
-- HIGH (owner pending) Kids Mode: unrated TV titles bypass strict Kids admission. TV discovery has no certification cap, and no code reads TV content ratings.
 - MEDIUM (adult, pre-existing) Home Cache: the cache can serve the wrong file because a numeric TMDB id can collide across media types (movie vs TV). This is a potential risk, not a confirmed incident. The server protocol was not changed.
 - Player (adult): resolveHudTitle mishandles titles such as "1917" (PlayerEngine).
+- Open owner question, device settings in Kids Mode, not decided: a Kids viewer can still install an app update, connect or disconnect Real-Debrid, and disconnect Trakt.
+- Open: an adult profile's launch lock is not part of the decision to open a video from another app while Kids is active.
+- Kids Mode: when a rating lookup fails, Retry does not reload Home deck grids or voice result grids (hides too much, not too little).
+- Kids Mode: if every rating lookup fails, a "More like this" or person grid never opens; Retry reloads the current screen (hides too much, not too little).
 
 ## Lifecycle, main-thread and memory audit follow-ups (2026-12-23)
 - MEDIUM (pre-existing) Grid: poster-grid pagination can stay stuck with isLoadingMore=true when Detail opens while a page loads (settle the originating back-stack entry by route identity).
