@@ -322,24 +322,25 @@ class WatchProgressStore(
 
     // --- Watchlist ("My List") Persistence ---
 
+    /** False when refused or when the save failed; then neither memory nor the file changed. */
     @Synchronized
     fun addToWatchlist(item: WatchlistItem, expectedProfileId: String? = null, gate: (() -> Unit) -> Boolean = { it(); true }): Boolean {
         if (!profileMatches(expectedProfileId)) return false
         ensureWatchlistLoaded()
+        val before = LinkedHashMap(watchlist)
         val key = watchlistKey(item.tmdbId, item.mediaType)
         if (!gate { watchlist[key] = item }) return false
-        persistWatchlistLocked()
-        return true
+        return persistWatchlistLocked(before)
     }
 
     @Synchronized
     fun removeFromWatchlist(tmdbId: Int, mediaType: String, expectedProfileId: String? = null, gate: (() -> Unit) -> Boolean = { it(); true }): Boolean {
         if (!profileMatches(expectedProfileId)) return false
         ensureWatchlistLoaded()
+        val before = LinkedHashMap(watchlist)
         var removed = false
         if (!gate { removed = watchlist.remove(watchlistKey(tmdbId, mediaType)) != null }) return false
-        if (removed) persistWatchlistLocked()
-        return true
+        return !removed || persistWatchlistLocked(before)
     }
 
     @Synchronized
@@ -641,8 +642,12 @@ class WatchProgressStore(
         atomicWriteText(activeProgressFile(), encodeEntriesJson(entries.values.toList()))
     }
 
-    private fun persistWatchlistLocked() {
-        atomicWriteText(watchlistFile, encodeWatchlistJson(watchlist.values.toList()))
+    /** Never [atomicWriteText]: see [WatchlistJson.write]. A failed save puts memory back to [before]. */
+    private fun persistWatchlistLocked(before: Map<String, WatchlistItem>): Boolean {
+        if (WatchlistJson.write(watchlistFile, encodeWatchlistJson(watchlist.values.toList()))) return true
+        watchlist.clear()
+        watchlist.putAll(before)
+        return false
     }
 
     private fun persistRadarLocked() {
@@ -903,42 +908,10 @@ class WatchProgressStore(
             }
         }
 
-        internal fun encodeWatchlistJson(items: List<WatchlistItem>): String {
-            val sb = StringBuilder()
-            sb.append('[')
-            items.forEachIndexed { idx, w ->
-                if (idx > 0) sb.append(',')
-                sb.append('{')
-                sb.append("\"tmdbId\":").append(w.tmdbId)
-                sb.append(",\"mediaType\":").append(jsonStr(w.mediaType))
-                sb.append(",\"title\":").append(jsonStr(w.title))
-                sb.append(",\"posterPath\":").append(jsonStr(w.posterPath))
-                sb.append(",\"year\":").append(jsonStr(w.year))
-                sb.append(",\"addedAt\":").append(w.addedAt)
-                sb.append('}')
-            }
-            sb.append(']')
-            return sb.toString()
-        }
+        internal fun encodeWatchlistJson(items: List<WatchlistItem>): String = WatchlistJson.encode(items, this::jsonStr)
 
-        internal fun decodeWatchlistJson(raw: String): List<WatchlistItem> {
-            val parser = SimpleJsonReader(raw)
-            val root = runCatching { parser.readValue() }.getOrNull() as? List<*> ?: return emptyList()
-            return root.mapNotNull { elem ->
-                val map = elem as? Map<*, *> ?: return@mapNotNull null
-                val tmdbId = (map["tmdbId"] as? Number)?.toInt() ?: return@mapNotNull null
-                val mediaType = map["mediaType"] as? String ?: "movie"
-                val title = map["title"] as? String ?: return@mapNotNull null
-                WatchlistItem(
-                    tmdbId = tmdbId,
-                    mediaType = mediaType,
-                    title = title,
-                    posterPath = map["posterPath"] as? String,
-                    year = map["year"] as? String,
-                    addedAt = (map["addedAt"] as? Number)?.toLong() ?: 0L
-                )
-            }
-        }
+        internal fun decodeWatchlistJson(raw: String): List<WatchlistItem> =
+            WatchlistJson.decode(runCatching { SimpleJsonReader(raw).readValue() }.getOrNull())
 
         // --- Self-contained pure-Kotlin JSON serializer/parser for WatchProgressEntry ---
 

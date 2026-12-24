@@ -162,7 +162,9 @@ data class WatchlistItem(
     val title: String,
     val posterPath: String? = null,
     val year: String? = null,
-    val addedAt: Long = System.currentTimeMillis()
+    val addedAt: Long = System.currentTimeMillis(),
+    /** Added by a Kids viewer: stays on this TV and is never sent to Trakt. */
+    val localOnly: Boolean = false
 ) {
     fun posterUrl(size: String = "w342"): String? = tmdbImageUrl(posterPath, size)
 }

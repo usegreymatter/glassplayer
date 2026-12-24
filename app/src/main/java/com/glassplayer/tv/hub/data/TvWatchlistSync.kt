@@ -27,22 +27,36 @@ class TvWatchlistSync(
 
     /**
      * New state of the title (true = saved), or null when nothing changed: [profileId] is no longer active,
-     * or an add was overtaken by another login. [login] is the login at the time of the tap. An overtaken
-     * removal changes the TV and is not recorded; an overtaken add is dropped, because the next account's
-     * first sync would send it from the TV's list.
+     * an add was overtaken by another login, [mayWrite] refused, or the save failed. [login] is the login at
+     * the time of the tap. An overtaken removal changes the TV and is not recorded; an overtaken add is
+     * dropped, because the next account's first sync would send it from the TV's list.
+     *
+     * A Kids tap carries [WatchlistItem.localOnly] and is never recorded, so it never reaches Trakt.
+     * [mayWrite] is asked at the write itself, under the store's lock: it must only compare values that
+     * were captured at tap time.
      */
-    fun toggle(item: WatchlistItem, profileId: String, login: Long = loginGeneration()): Boolean? {
+    fun toggle(
+        item: WatchlistItem,
+        profileId: String,
+        login: Long = loginGeneration(),
+        mayWrite: (adding: Boolean) -> Boolean = { true }
+    ): Boolean? {
         locked {
             if (store.getActiveProfileId() != profileId) return null
             val saved = !store.isInWatchlist(item.tmdbId, item.mediaType)
             if (saved && profileId == main && loginGeneration() != login) return null
-            // The default profile's add goes through the gate: a disconnect does not wait for this lock.
-            val applied = if (saved) store.addToWatchlist(item, profileId) { change ->
-                if (profileId == main) ifLogin(login, change) else { change(); true }
+            // The default profile's add also passes the login gate: a disconnect does not wait for this lock.
+            val gate: (() -> Unit) -> Boolean = { change ->
+                if (!mayWrite(saved)) false
+                else if (saved && profileId == main) ifLogin(login, change)
+                else { change(); true }
             }
-            else store.removeFromWatchlist(item.tmdbId, item.mediaType, profileId)
+            val applied = if (saved) store.addToWatchlist(item, profileId, gate)
+            else store.removeFromWatchlist(item.tmdbId, item.mediaType, profileId, gate)
             if (!applied) return null
-            if (profileId == main && loginGeneration() == login) record(library(folder(latestLink())), item, saved)
+            if (!item.localOnly && profileId == main && loginGeneration() == login) {
+                record(library(folder(latestLink())), item, saved)
+            }
             return saved
         }
     }
@@ -86,7 +100,7 @@ class TvWatchlistSync(
             // Asked again under the lock: another run may have finished the first sync during the pull.
             if (backup(folder).exists()) return true
             val saved = store.getWatchlist()
-            saved.filter { key(it.mediaType, it.tmdbId) !in onTrakt }.forEach { record(library, it, true) }
+            saved.filter { !it.localOnly && key(it.mediaType, it.tmdbId) !in onTrakt }.forEach { record(library, it, true) }
             writeBackup(folder, saved)
         }
         return true
@@ -101,7 +115,7 @@ class TvWatchlistSync(
             var changed = 0
             for (item in store.getWatchlist()) {
                 val key = key(item.mediaType, item.tmdbId)
-                if (key in wanted || !traktHolds(item)) kept += key
+                if (key in wanted || item.localOnly || !traktHolds(item)) kept += key
                 else if (store.removeFromWatchlist(item.tmdbId, item.mediaType, main) { ifLogin(login, it) }) changed++
             }
             for (key in wanted - kept) {

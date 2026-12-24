@@ -1039,6 +1039,9 @@ class HubViewModel(context: Context) {
     // --- Watchlist & Continue Watching ---
 
     fun toggleWatchlist(item: WatchlistItem) {
+        val admitted = admitsWatchlistAdd(item) // tap time, like the viewer, profile and login below
+        val item = item.copy(localOnly = _activeProfile.value.isKids) // a Kids tap never reaches Trakt
+        val viewer = viewerStamp()
         _detailState.update { state ->
             val detailMeta = state.meta
             if (detailMeta != null &&
@@ -1054,8 +1057,8 @@ class HubViewModel(context: Context) {
         val gen = profileGeneration.get()
         val login = traktLogin.generation // captured at tap time too
         scope.launch(Dispatchers.IO) {
-            val saved = watchlistSync.toggle(item, writeProfileId, login)
-                ?: return@launch withContext(Dispatchers.Main.immediate) { if (profileGeneration.get() == gen) refreshDetailWatchlistAndProgress() } // undo the early flip
+            val saved = watchlistSync.toggle(item, writeProfileId, login) { adding -> viewer.isCurrent() && (admitted || !adding) }
+                ?: return@launch withContext(Dispatchers.Main.immediate) { if (profileGeneration.get() == gen) watchlistTapUnchanged(admitted) }
             val updated = watchProgressStore.getWatchlist()
             withContext(Dispatchers.Main.immediate) {
                 if (profileGeneration.get() != gen) return@withContext
