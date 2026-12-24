@@ -33,12 +33,16 @@
 
 ## Batch 5G Kids Mode (2026-12-24)
 - CRITICAL (owner pending) Kids Mode: a Kids profile with no PIN can be left without any PIN.
+- CRITICAL (owner pending) Kids Mode: turning Kids Mode off on a Kids profile that has no PIN lets a child leave Kids Mode even though another adult profile has a PIN. At base commit 1624800 this is unchanged.
+- (owner pending) Kids Mode: switching from a Kids profile to an adult profile that has no PIN lets a child leave Kids Mode even though another adult profile has a PIN. At base commit 1624800 this is unchanged.
 - HIGH (owner pending) Kids Mode: external video intents still open while a Kids profile is active.
+- HIGH (owner pending) Kids Mode: unrated TV titles bypass strict Kids admission. TV discovery has no certification cap, and no code reads TV content ratings.
+- MEDIUM (adult, pre-existing) Home Cache: the cache can serve the wrong file because a numeric TMDB id can collide across media types (movie vs TV). This is a potential risk, not a confirmed incident. The server protocol was not changed.
 - Player (adult): resolveHudTitle mishandles titles such as "1917" (PlayerEngine).
 
 ## Lifecycle, main-thread and memory audit follow-ups (2026-12-23)
 - MEDIUM (pre-existing) Grid: poster-grid pagination can stay stuck with isLoadingMore=true when Detail opens while a page loads (settle the originating back-stack entry by route identity).
-- Kids Mode (held): viewer content can survive a Kids toggle; Movie Night generation is captured too late; phone magnet orders show unrated titles to a Kids viewer; a deferred deep link survives a profile switch.
+- Kids Mode (held): addressed by Batch 5G, which covers viewer content surviving a Kids toggle, Movie Night generation captured too late, phone magnet orders showing unrated titles to a Kids viewer, and a deferred deep link surviving a profile switch. This does not make Kids Mode secure or release-ready.
 - Needs a TV: MPV main-thread native calls lack the native gate lock; track list may lag quick track cycling.
 - Watch Party: hosting and clearing Real-Debrid auth still read the key store on the main thread.
 - Player: exit position can be about 250 ms stale because the old engine is released before it is captured.
