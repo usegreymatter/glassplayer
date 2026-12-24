@@ -469,11 +469,11 @@ class MainActivity : ComponentActivity() {
                             startInBackground(start = { it.start() }, stop = { it.stop() }, create = {
                                 LanConfigServer(
                                     keyStore = SecureKeyStore(applicationContext),
-                                    requireSessionToken = true, diagnosticsHidden = { com.glassplayer.tv.hub.data.ProfileStore(applicationContext, SecureKeyStore(applicationContext)).getActiveProfile().isKids },
+                                    requireSessionToken = true, viewer = StandaloneViewerGate { storedKidsViewer(applicationContext) },
                                     nowPlayingProvider = {
                                         val b = extBridgeRef.get() ?: return@LanConfigServer null
                                         NowPlayingSnapshot(
-                                            title = b.getTitle().ifBlank { title.takeUnless { com.glassplayer.tv.hub.data.ProfileStore(applicationContext, SecureKeyStore(applicationContext)).getActiveProfile().isKids }.orEmpty() }, // blank: the page words it itself
+                                            title = b.getTitle().ifBlank { title.takeIf { storedKidsViewer(applicationContext) == false }.orEmpty() }, // blank: the page words it itself
                                             subtitle = com.glassplayer.tv.hub.ui.phoneReplyContext(applicationContext).getString(R.string.phone_external_stream),
                                             positionMs = b.getPositionMs().coerceAtLeast(0L),
                                             durationMs = b.getDurationMs().coerceAtLeast(0L),
@@ -517,7 +517,7 @@ class MainActivity : ComponentActivity() {
                             server?.close()
                         }
                     }
-                    PlayerScreen(
+                    StandaloneViewer(launchKey) { PlayerScreen(
                         request = request,
                         startPosMs = startPosMs,
                         onLivePlayerBridgeChanged = { bridge ->
@@ -525,7 +525,7 @@ class MainActivity : ComponentActivity() {
                             activeHubViewModel?.setLivePlayerBridge(bridge)
                         },
                         onExitEngine = { engine -> finishWithProgress(engine) }
-                    )
+                    ) }
                 } else {
                     // TV Launcher Mode — Minimal Glass TV Hub
                     val pendingLink = deepLinks.pending
@@ -717,7 +717,7 @@ class MainActivity : ComponentActivity() {
             val startEngineKind = if (needsMpv) ENGINE_MPV else prefs.engine
             mutableStateOf(EngineSession(0, startEngineKind, initialHandoff))
         }
-        var engineToast by remember { mutableStateOf<String?>(null) }
+        var engineToast by rememberViewerToast(com.glassplayer.tv.hub.ui.LocalKidsViewer.current)
         var engineToastNonce by remember { mutableIntStateOf(0) }
         var isEngineSwitching by remember(request) { mutableStateOf(false) }
         // Mode + deadline live in the VM-owned clock so Next Episode / Change Source don't reset them.

@@ -31,6 +31,11 @@
 - Tests: the subtitle binding tests check source text, not runtime interleavings.
 - Fetched subtitle is not kept across a source switch or relaunch (removed in Batch 5C: the carry-over could leave the old player engine running; redo with engine identity keyed on the playback).
 
+## Batch 5G Kids Mode (2026-12-24)
+- CRITICAL (owner pending) Kids Mode: a Kids profile with no PIN can be left without any PIN.
+- HIGH (owner pending) Kids Mode: external video intents still open while a Kids profile is active.
+- Player (adult): resolveHudTitle mishandles titles such as "1917" (PlayerEngine).
+
 ## Lifecycle, main-thread and memory audit follow-ups (2026-12-23)
 - Kids Mode (held): viewer content can survive a Kids toggle; Movie Night generation is captured too late; phone magnet orders show unrated titles to a Kids viewer; a deferred deep link survives a profile switch.
 - Needs a TV: MPV main-thread native calls lack the native gate lock; track list may lag quick track cycling.

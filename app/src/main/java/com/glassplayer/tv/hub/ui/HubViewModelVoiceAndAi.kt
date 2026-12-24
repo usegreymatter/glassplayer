@@ -222,7 +222,7 @@ internal fun HubViewModel.createVoiceHubDelegate(): VoiceHubDelegate = stampedFo
                 if (existing != null) {
                     runCatching { existing.readText(Charsets.UTF_8) }.getOrNull()
                 } else {
-                    val downloaded = runCatching {
+                    val downloaded = if (activeMovie.tmdbId == null && _activeProfile.value.isKids) null else runCatching { // no real title to search
                         subtitleClient.searchAndDownloadBestSubtitle(
                             tmdbId = activeMovie.tmdbId,
                             title = activeMovie.title,
@@ -401,7 +401,7 @@ internal fun HubViewModel.generateAiChaptersForActiveSessionImpl() {
                 val durationSec = livePlayerBridge?.getDurationMs()?.takeIf { it > 0L }?.let { it / 1000.0 }
                     ?: 7200.0
                 val compactTranscript = SceneJumpResolver.extractDialogueUpTo(srtFile, durationSec, 18_000)
-                val title = session.meta?.title?.takeIf { it.isNotBlank() } ?: session.request.title
+                val title = com.glassplayer.tv.outgoingSessionTitle(session, _activeProfile.value.isKids, str(R.string.player_neutral_video))
                 val generated = openAiClient.generateAiChapters(title, compactTranscript, durationSec).getOrThrow()
                 generated.mapIndexed { idx, ch ->
                     MediaChapter(
@@ -527,7 +527,7 @@ private fun HubViewModel.resolveLiveVoiceContext(
         playerRoute != null && bridge != null -> {
             val session = playerRoute.session
             val meta = session.meta
-            val title = meta?.title?.takeIf { it.isNotBlank() } ?: session.request.title
+            val title = com.glassplayer.tv.outgoingSessionTitle(session, _activeProfile.value.isKids, str(R.string.player_neutral_video))
             ActiveMovieContext(
                 title = title,
                 year = meta?.year,

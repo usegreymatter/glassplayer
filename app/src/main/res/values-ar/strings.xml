@@ -4,7 +4,6 @@
     <string name="player_neutral_video">فيديو</string>
     <string name="player_neutral_subtitle">ترجمة %1$d</string>
     <string name="player_neutral_audio">صوت %1$d</string>
-    <string name="player_skip_neutral">تخطي</string>
     <string name="player_neutral_error">تعذّر تشغيل هذا الفيديو.</string>
     <string name="home_neutral_version">نسخة أخرى</string>
     <string name="kids_home_setup_title">اطلب من أحد البالغين إكمال الإعداد</string>

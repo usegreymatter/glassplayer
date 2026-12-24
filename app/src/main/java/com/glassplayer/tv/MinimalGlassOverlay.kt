@@ -206,7 +206,7 @@ fun MinimalGlassOverlay(
     var sheetFocusIndex by remember { mutableIntStateOf(0) }
     var exitArmedAtMs by remember { mutableStateOf<Long?>(null) }
     var dismissedSkipSegmentId by remember { mutableStateOf<String?>(null) }
-    var seekToast by remember { mutableStateOf<String?>(null) }
+    var seekToast by rememberViewerToast(com.glassplayer.tv.hub.ui.LocalKidsViewer.current)
     var seekToastNonce by remember { mutableIntStateOf(0) }
     var scrubPreviewSec by remember { mutableStateOf<Double?>(null) }
     var scrubBaseSec by remember { mutableDoubleStateOf(0.0) }

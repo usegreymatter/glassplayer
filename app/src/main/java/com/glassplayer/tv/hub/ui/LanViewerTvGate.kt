@@ -16,7 +16,7 @@ import kotlinx.coroutines.withContext
 
 /* The TV's side of phone requests: one check, on Main, before every TV or player effect. */
 
-private fun LanAction.kidsFeature(): KidsFeature = when (this) {
+internal fun LanAction.kidsFeature(): KidsFeature = when (this) {
     LanAction.ORDER -> KidsFeature.PHONE_ORDER
     LanAction.REMOTE_PLAY -> KidsFeature.PHONE_REMOTE_PLAY
     LanAction.ASK_AI -> KidsFeature.PHONE_ASK_AI

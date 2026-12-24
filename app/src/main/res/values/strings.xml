@@ -8,7 +8,6 @@
     <string name="player_neutral_video">Video</string>
     <string name="player_neutral_subtitle">Subtitle %1$d</string>
     <string name="player_neutral_audio">Audio %1$d</string>
-    <string name="player_skip_neutral">Skip</string>
     <string name="player_neutral_error">This video can\'t be played.</string>
     <string name="home_neutral_version">another version</string>
     <string name="hud_time_left_hm">%1$d h %2$d m left · ends %3$s</string>
