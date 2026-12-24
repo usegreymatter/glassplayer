@@ -194,7 +194,6 @@ class RealDebridClient(
             val clientId = json.optString("client_id")
             val clientSecret = json.optString("client_secret")
             if (clientId.isBlank() || clientSecret.isBlank()) return@withContext null
-            keyStore.saveRdClientCreds(clientId, clientSecret)
             clientId to clientSecret
         }
     }
@@ -202,7 +201,8 @@ class RealDebridClient(
     suspend fun exchangeToken(
         clientId: String,
         clientSecret: String,
-        deviceCode: String
+        deviceCode: String,
+        commit: (() -> Unit) -> Boolean = { save -> save().let { true } } // false saves nothing and throws
     ): RdTokenResponse = withContext(Dispatchers.IO) {
         val form = mapOf(
             "client_id" to clientId,
@@ -218,8 +218,8 @@ class RealDebridClient(
             expiresInSec = json.optLong("expires_in", 3600L),
             tokenType = json.optString("token_type", "Bearer")
         )
-        keyStore.saveRdClientCreds(clientId, clientSecret)
-        keyStore.saveRdTokens(token.accessToken, token.refreshToken, token.expiresInSec)
+        val saved = commit { keyStore.saveRdLogin(clientId, clientSecret, token) }
+        if (!saved) throw DeviceSettingRefusedException()
         token
     }
 

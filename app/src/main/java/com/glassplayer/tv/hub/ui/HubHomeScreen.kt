@@ -371,6 +371,7 @@ fun HubHomeScreen(
                 .fillMaxSize()
                 .padding(start = if (isLeftRail) 68.dp else 0.dp)
         ) {
+            val noDeviceSettings = kidsHides(KidsFeature.DEVICE_SETTINGS) // the list below is not composable
             FocusPivotScroll(listState) { LazyColumn(
                 state = listState,
                 modifier = Modifier.fillMaxSize(),
@@ -382,7 +383,7 @@ fun HubHomeScreen(
             }
 
             // 1b. Subtle Dismissible Update Available Pill + RD Expiry Amber Banner
-            val showUpdateBanner = availableUpdate != null && !updateDismissed
+            val showUpdateBanner = availableUpdate != null && !updateDismissed && !noDeviceSettings
             val showRdExpiryBanner = rdAccountInfo != null && (!rdAccountInfo.isPremium || rdAccountInfo.daysRemaining <= 5)
             if (showUpdateBanner) {
                 item(key = "update_available_banner") {

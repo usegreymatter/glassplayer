@@ -232,7 +232,7 @@ internal fun BoxScope.SpatialCinemaStageHome(
 
     // 2. Quiet Top-Start Status Pill (Setup / Update / Offline Retry — only shown when actionable)
     val needsSetup = !SetupReadiness.isReady(state.credentials)
-    val showUpdateBanner = availableUpdate != null && !updateDismissed
+    val showUpdateBanner = availableUpdate != null && !updateDismissed && !kidsHides(KidsFeature.DEVICE_SETTINGS)
     val isEmptyCatalog = state.trendingMovies.isEmpty() && state.trendingShows.isEmpty()
     val successColor = if (palette.isLight) Color(0xFF15803D) else HubTokens.AccentSuccess
     val warnColor = if (palette.isLight) Color(0xFFB45309) else HubTokens.AccentWarn

@@ -77,9 +77,23 @@ class ProfileStore(
         ProfileChanges.join(indexFile, this)
     }
 
-    /** Announced outside the lock, so a follower never runs while this store is held. */
+    /**
+     * Every change is made under the device-setting gate, which learns of Kids before anyone else can act.
+     * Announced outside both locks, so a follower never runs while they are held.
+     */
     private inline fun <T> announcing(change: () -> T): T =
-        synchronized(this, change).also { ProfileChanges.announce(indexFile, this) }
+        DeviceSettingGate.PROCESS.locked {
+            synchronized(this, change).also {
+                if (activeEntry().isKids || !isStoredActiveAdult()) DeviceSettingGate.PROCESS.enteredKids()
+            }
+        }.also { ProfileChanges.announce(indexFile, this) }
+
+    /** Read from disk now, never from what this instance holds: false unless the active profile is there and adult. */
+    internal fun isStoredActiveAdult(): Boolean = runCatching {
+        val activeId = credentialStore.getActiveProfileId()
+        val stored = decodeProfilesJson(indexFile.readText(Charsets.UTF_8))
+        stored.lastOrNull { it.id == activeId }?.isKids == false
+    }.getOrDefault(false)
 
     /** Re-reads an index another store may have rewritten. False, keeping what is held, when it cannot be read. */
     @Synchronized

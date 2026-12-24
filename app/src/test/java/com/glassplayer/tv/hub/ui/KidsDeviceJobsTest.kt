@@ -72,7 +72,7 @@ class KidsDeviceJobsTest {
         }
         approved = true
         pumpKidsSlice { job.isCompleted }
-        assertTrue(vm.keyStore.getCredentials().hasRdAuth)
+        if (kidsMidway) assertTrue(!vm.keyStore.getCredentials().hasRdAuth) else assertTrue(vm.keyStore.getCredentials().hasRdAuth)
         return vm
     }
 
@@ -106,7 +106,7 @@ class KidsDeviceJobsTest {
         }
         approved = true
         pumpKidsSlice { job.isCompleted }
-        assertEquals("a", vm.keyStore.getCredentials().traktAccessToken)
+        if (kidsMidway) assertNull(vm.keyStore.getCredentials().traktAccessToken) else assertEquals("a", vm.keyStore.getCredentials().traktAccessToken)
         return vm
     }
 

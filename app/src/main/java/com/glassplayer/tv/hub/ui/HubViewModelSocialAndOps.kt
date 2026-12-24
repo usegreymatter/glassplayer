@@ -1,8 +1,5 @@
 package com.glassplayer.tv.hub.ui
 
-import android.content.Context
-import android.content.Intent
-import androidx.core.content.FileProvider
 import com.glassplayer.tv.MediaRequest
 import com.glassplayer.tv.R
 import com.glassplayer.tv.awaitPendingBackgroundStops
@@ -145,6 +142,7 @@ internal fun HubViewModel.testWifiSpeedImpl() {
 }
 
 fun HubViewModel.checkForAppUpdate(forceRefresh: Boolean = false) {
+    if (forceRefresh && admitDeviceSetting() == null) return // the background check stays for everyone
     updateCheckJob?.cancel()
     val stamp = viewerStamp()
     updateCheckJob = scope.launch {
@@ -170,50 +168,6 @@ fun HubViewModel.checkForAppUpdate(forceRefresh: Boolean = false) {
 internal fun HubViewModel.dismissUpdateBannerImpl() {
     _updateDismissed.value = true
 }
-
-fun HubViewModel.downloadAndInstallUpdate(context: Context) {
-    val info = _availableUpdate.value ?: return
-    if (updateDownloadJob?.isActive == true) return
-    val stamp = viewerStamp() // only the viewer who tapped Install sees progress, messages and the installer
-    updateDownloadJob = scope.launch {
-        _updateDownloadProgress.value = 0
-        val destFile = File(File(appContext.cacheDir, "updates"), "glassplayer-${info.versionName}.apk")
-        val result = updateChecker.downloadApk(info.apkDownloadUrl, destFile) { progress ->
-            _updateDownloadProgress.value = (progress * 100f).toInt().coerceIn(0, 100)
-            if (!stamp.isCurrent()) _updateDownloadProgress.value = null // asked after the write: no late bar
-        }
-        _updateDownloadProgress.value = null
-        result.onSuccess { apkFile ->
-            val signatureOk = withContext(Dispatchers.IO) {
-                updateChecker.verifyApkSignatureMatchesInstalled(appContext, apkFile)
-            }
-            if (!signatureOk) {
-                withContext(Dispatchers.IO) { runCatching { apkFile.delete() } }
-                showToastFor(stamp, str(R.string.home_toast_update_signature), 5_000L)
-                return@onSuccess
-            }
-            if (!stamp.isCurrent()) return@onSuccess // the downloaded file waits; no installer for someone else
-            runCatching {
-                val uri = FileProvider.getUriForFile(
-                    context,
-                    "${context.packageName}.fileprovider",
-                    apkFile
-                )
-                val installIntent = Intent(Intent.ACTION_VIEW).apply {
-                    setDataAndType(uri, "application/vnd.android.package-archive")
-                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                }
-                context.startActivity(installIntent)
-            }.onFailure { err ->
-                showToastFor(stamp, str(R.string.home_toast_installer_error, errorText(err, R.string.home_allow_unknown_apps)), 5_000L)
-            }
-        }.onFailure { err ->
-            showToastFor(stamp, errorText(err, R.string.home_toast_update_download_failed))
-        }
-    }
-}
-
 
 internal fun HubViewModel.toggleQualityRadarImpl(
     detail: MediaDetailsResult,
@@ -1029,73 +983,6 @@ internal fun HubViewModel.stopLanConfigServerImpl() = synchronized(lanLock) {
     _settingsState.update { it.copy(lanServerUrl = null, lanServerError = null) }
 }
 
-
-internal fun HubViewModel.startRdDeviceAuthImpl() {
-    rdPollJob?.cancel()
-    val stamp = viewerStamp()
-    // The sign-in itself is device work and finishes; what it says is only for the viewer who started it.
-    fun message(res: Int): String? = if (stamp.isCurrent()) str(res) else null
-    rdPollJob = scope.launch {
-        _settingsState.update { it.copy(isPollingRd = true, rdStatusMessage = str(R.string.home_rd_requesting_code)) }
-        try {
-            val code = realDebridClient.requestDeviceCode()
-            if (!stamp.isCurrent()) { // nobody saw this code, so nobody can enter it
-                _settingsState.update { it.copy(isPollingRd = false, rdStatusMessage = null) }
-                return@launch
-            }
-            _settingsState.update {
-                it.copy(
-                    rdDeviceCode = code,
-                    rdStatusMessage = str(R.string.home_auth_scan_qr, code.verificationUrl, code.userCode)
-                )
-            }
-            val deadline = System.currentTimeMillis() + (code.expiresInSec * 1000L)
-            while (isActive && System.currentTimeMillis() < deadline) {
-                delay(code.intervalSec * 1000L)
-                val credsPair = runCatching { realDebridClient.pollCredentials(code.deviceCode) }.getOrNull()
-                if (credsPair != null) {
-                    realDebridClient.exchangeToken(credsPair.first, credsPair.second, code.deviceCode)
-                    refreshCredentials()
-                    _settingsState.update {
-                        it.copy(
-                            rdDeviceCode = null,
-                            isPollingRd = false,
-                            rdStatusMessage = message(R.string.home_rd_connected)
-                        )
-                    }
-                    showToastFor(stamp, str(R.string.home_rd_connected))
-                    return@launch
-                }
-            }
-            _settingsState.update {
-                it.copy(isPollingRd = false, rdStatusMessage = message(R.string.home_rd_code_expired))
-            }
-        } catch (ce: CancellationException) {
-            throw ce
-        } catch (e: Exception) {
-            _settingsState.update {
-                it.copy(isPollingRd = false, rdStatusMessage = errorText(e, R.string.home_rd_auth_failed).takeIf { stamp.isCurrent() })
-            }
-        }
-    }
-}
-
-internal fun HubViewModel.disconnectRdImpl() {
-    rdPollJob?.cancel()
-    cloudOrderPollJob?.cancel()
-    cloudOwner = Any()
-    _detailState.update { it.copy(isOrderingStream = false) }
-    multiDebridRouter.clearAllCaches()
-    if (activeDebridProvider !== multiDebridRouter) {
-        activeDebridProvider.clearAllCaches()
-    }
-    keyStore.clearRdAuth()
-    refreshCredentials()
-    _cloudState.value = RdCloudUiState()
-    _settingsState.update {
-        it.copy(rdDeviceCode = null, isPollingRd = false, rdStatusMessage = str(R.string.home_disconnected))
-    }
-}
 
 /** Hosts or joins a room and returns its code; "" when this viewer may not use Watch Party. */
 fun HubViewModel.hostWatchParty(customRoomCode: String? = null): String {

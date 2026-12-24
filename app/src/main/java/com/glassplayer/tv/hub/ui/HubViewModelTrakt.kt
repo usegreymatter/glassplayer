@@ -54,6 +54,7 @@ internal suspend fun HubViewModel.syncWatchlist(login: Long): Int? {
 }
 
 internal fun HubViewModel.startTraktDeviceAuthImpl() {
+    val attempt = admitDeviceSetting() ?: return
     traktPollJob?.cancel()
     // The cancelled attempt's code goes with it: the new attempt may be dropped before it writes anything.
     if (_settingsState.value.isPollingTrakt) {
@@ -98,10 +99,19 @@ internal fun HubViewModel.startTraktDeviceAuthImpl() {
                     val saved = withContext(Dispatchers.IO) {
                         traktSession.exclusive {
                             ensureActive()
-                            watchlistSync.newSignIn {
-                                traktLogin.saveSignIn(generation, token.accessToken, token.refreshToken, token.expiresInSec)
+                            // Asked here, after the wait for the session: Kids may have come in during a renewal.
+                            attempt.commit {
+                                watchlistSync.newSignIn {
+                                    traktLogin.saveSignIn(generation, token.accessToken, token.refreshToken, token.expiresInSec)
+                                }
                             }
                         }
+                    }
+                    if (saved == null) { // refused: nothing was saved and the sync state was not reset
+                        _settingsState.update {
+                            it.copy(traktDeviceCode = null, isPollingTrakt = false, traktStatusMessage = null)
+                        }
+                        return@launch
                     }
                     if (!saved) { // a disconnect cancels this job before this line, so the save itself failed
                         refreshCredentials()
@@ -204,6 +214,7 @@ internal suspend fun HubViewModel.syncTraktNowImpl() {
 }
 
 internal fun HubViewModel.disconnectTraktImpl() {
+    admitDeviceSetting() ?: return
     traktPollJob?.cancel()
     traktSyncJob?.cancel()
     traktSyncs.cancelChildren() // Sync now, and the sync after a Watchlist tap

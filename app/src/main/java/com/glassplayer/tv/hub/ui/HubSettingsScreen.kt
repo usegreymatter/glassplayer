@@ -1195,15 +1195,15 @@ private fun AccountsAddonsPane(
                                 .focusRequester(firstFocusRequester)
                                 .reach("rd_cloud")
                         )
-                        HubGlassPill(
+                        if (!kidsHides(KidsFeature.DEVICE_SETTINGS)) HubGlassPill(
                             label = stringResource(R.string.settings_disconnect),
                             icon = Icons.Rounded.LinkOff,
                             accentBorder = dangerColor.copy(alpha = 0.55f),
-                            onClick = onDisconnectRd, // takes the pane's first focus when the Cloud pill is hidden
-                            modifier = (if (kidsHides(KidsFeature.CLOUD)) Modifier.focusRequester(firstFocusRequester) else Modifier).reach("rd_disconnect")
+                            onClick = onDisconnectRd,
+                            modifier = Modifier.reach("rd_disconnect")
                         )
                     } else {
-                        HubGlassPill(
+                        if (!kidsHides(KidsFeature.DEVICE_SETTINGS)) HubGlassPill(
                             label = stringResource(if (state.isPollingRd) R.string.settings_rd_waiting else R.string.setup_card_rd_title),
                             icon = Icons.Rounded.QrCode2,
                             selected = true,
@@ -1281,7 +1281,8 @@ private fun AccountsAddonsPane(
                         label = stringResource(if (isCheckingHealth) R.string.settings_testing else R.string.settings_health_test),
                         icon = Icons.Rounded.Speed,
                         selected = isCheckingHealth,
-                        modifier = Modifier.reach("health_test"),
+                        // Takes the pane's first focus when the Real-Debrid controls above are hidden.
+                        modifier = (if (kidsHides(KidsFeature.DEVICE_SETTINGS)) Modifier.focusRequester(firstFocusRequester) else Modifier).reach("health_test"),
                         onClick = {
                             if (!isCheckingHealth) {
                                 isCheckingHealth = true
@@ -1479,14 +1480,14 @@ private fun AccountsAddonsPane(
                                 modifier = Modifier.reach("trakt_sync")
                             )
                         }
-                        HubGlassPill(
+                        if (!kidsHides(KidsFeature.DEVICE_SETTINGS)) HubGlassPill(
                             label = stringResource(R.string.settings_disconnect),
                             icon = Icons.Rounded.LinkOff,
                             accentBorder = dangerColor.copy(alpha = 0.55f),
                             onClick = onDisconnectTrakt,
                             modifier = Modifier.reach("trakt_disconnect")
                         )
-                    } else {
+                    } else if (!kidsHides(KidsFeature.DEVICE_SETTINGS)) {
                         HubGlassPill(
                             label = stringResource(if (state.isPollingTrakt) R.string.settings_waiting else R.string.settings_trakt_connect),
                             icon = Icons.Rounded.Sync,

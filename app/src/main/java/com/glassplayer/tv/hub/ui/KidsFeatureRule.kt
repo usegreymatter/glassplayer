@@ -23,7 +23,8 @@ internal enum class KidsFeature {
     PHONE_SETUP_SAVE,
     PHONE_KEY_EXPORT, // asking the TV to release keys to a phone
     TV_ORDER_ADMITTED, // ordering an admitted title with the TV remote
-    RECENT_SEARCHES // show and record them
+    RECENT_SEARCHES, // show and record them
+    DEVICE_SETTINGS // app update and install, connecting or disconnecting Real-Debrid and Trakt
 }
 
 /** The one Kids rule. No `else`: a new feature does not compile until it is decided here. */
@@ -43,7 +44,8 @@ internal fun kidsAllows(feature: KidsFeature): Boolean = when (feature) {
     KidsFeature.RECENT_SEARCHES,
     KidsFeature.HOME_CACHE,
     KidsFeature.PHONE_SETUP_SAVE,
-    KidsFeature.TV_ORDER_ADMITTED -> false
+    KidsFeature.TV_ORDER_ADMITTED,
+    KidsFeature.DEVICE_SETTINGS -> false
     KidsFeature.PHONE_PLAYER_CONTROLS -> true
 }
 

@@ -176,6 +176,7 @@ internal fun HubViewModel.crossViewerBoundary(clearWatched: Boolean, keepPlayer:
     clearNextEpisodePrefetchCaches()
 
     clearViewerScreens()
+    if (activeProfile.value.isKids) stopDeviceSettingWork()
     stopViewerWatchParty()
     forgetViewerCloud()
     lanKeyExportConfirmation.deny() // the phone's pending key request and its banner

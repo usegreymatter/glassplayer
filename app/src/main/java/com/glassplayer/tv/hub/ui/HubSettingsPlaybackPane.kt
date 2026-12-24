@@ -631,7 +631,7 @@ internal fun PlaybackAppPane(
 
         // App Updates
         partItem(part, "app_updates") {
-            Column(
+            if (!kidsHides(KidsFeature.DEVICE_SETTINGS)) Column(
                 modifier = Modifier
                     .fillMaxWidth()
                     .clip(HubShape.Card)
