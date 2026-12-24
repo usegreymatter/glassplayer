@@ -818,21 +818,19 @@ class HubViewModel(context: Context) {
         cancelDetailWarmUp()
     }
 
-    fun switchProfile(profileId: String, pinAttempt: String? = null): Boolean {
-        val target = profileStore.getProfiles().firstOrNull { it.id == profileId } ?: return false
-        if (target.hasPin) {
-            val attempt = pinAttempt?.trim().orEmpty()
-            if (attempt.length != 4 || !verifyPinLimited(target.id, attempt)) {
-                return false
-            }
-        }
+    fun switchProfile(profileId: String, pinAttempt: String? = null): Boolean =
+        switchTarget(profileId, pinAttempt)?.let { enterProfile(it) } ?: false // KidsPinRules.kt
+
+    /** The one switch, for an already authorized target: from [switchProfile] or [selectCreated]. */
+    private fun enterProfile(target: UserProfile): Boolean {
         if (ProfilePinPolicy.isUnlockOfActive(target.id, _activeProfile.value.id)) {
             openUnlocked { navigateTo(HubRoute.Home) }
             return true
         }
+        val leavingKids = _activeProfile.value.isKids && !target.isKids
         val switched = profileStore.setActiveProfile(target.id) ?: return false
-        launchAuthenticated = true // PIN (if any) was verified above
-        if (switched.hasPin) profileStore.recordPinUnlock(switched.id) // it was not active yet at verify time
+        launchAuthenticated = true // PIN (if any) was verified by the caller
+        if (switched.hasPin && !leavingKids) profileStore.recordPinUnlock(switched.id) // leaving Kids: no grace window
         playbackWatchClock.reset() // the previous viewer's watched time is never credited to this one
         watchProgressStore.setActiveProfileId(switched.id)
         _profiles.value = profileStore.getProfiles()
@@ -848,6 +846,17 @@ class HubViewModel(context: Context) {
         return true
     }
 
+    /** Picker "Add profile": [createProfile] authorizes, then the new profile is entered without a second PIN. */
+    internal fun createAndSelectProfile(name: String, avatarColorHex: Long, isKids: Boolean, adultPin: String?): Boolean {
+        val viewerId = _activeProfile.value.id
+        return selectCreated(viewerId, createProfile(name, avatarColorHex, isKids, adultPin).id)
+    }
+
+    private fun selectCreated(viewerId: String, createdId: String): Boolean {
+        val created = profileStore.getProfiles().firstOrNull { it.id == createdId } ?: return false
+        return _activeProfile.value.id == viewerId && enterProfile(created)
+    }
+
     fun createProfile(name: String, avatarColorHex: Long, isKids: Boolean, adultPin: String? = null): UserProfile {
         if (!authorizeProfileCreation(isKids, adultPin)) throw AdultPinRequiredException() // KidsPinRules.kt
         val created = profileStore.createProfile(name, avatarColorHex, isKids)
@@ -856,15 +865,9 @@ class HubViewModel(context: Context) {
         return created
     }
 
-    fun toggleProfileKidsMode(profileId: String, currentPin: String? = null): Boolean {
-        val current = profileStore.getProfiles().firstOrNull { it.id == profileId } ?: return false
-        if (current.hasPin && (current.isKids || currentPin != null)) {
-            if (currentPin == null || !verifyProfilePin(current.id, currentPin)) {
-                showToast(str(R.string.home_toast_pin_for_kids))
-                return false
-            }
-        }
-        val updated = profileStore.updateProfile(profileId, isKids = !current.isKids) ?: return false
+    fun toggleProfileKidsMode(profileId: String, currentPin: String? = null, adultPin: String? = null): Boolean {
+        val current = kidsToggleTarget(profileId, currentPin, adultPin) ?: return false // KidsPinRules.kt
+        val updated = profileStore.updateProfile(current.id, isKids = !current.isKids) ?: return false
         _profiles.value = profileStore.getProfiles()
         if (_activeProfile.value.id == updated.id) {
             _activeProfile.value = updated
@@ -875,19 +878,13 @@ class HubViewModel(context: Context) {
         return true
     }
 
-    fun setProfilePin(profileId: String, pin4Digits: String?, currentPin: String? = null): Boolean {
-        val target = profileStore.getProfiles().firstOrNull { it.id == profileId }
-        if (target != null &&
-            !ProfilePinPolicy.authorize(target.hasPin, currentPin) { verifyProfilePin(target.id, it) }
-        ) {
-            showToast(str(R.string.home_toast_pin_current_first))
-            return false
-        }
+    fun setProfilePin(profileId: String, pin4Digits: String?, currentPin: String? = null, adultPin: String? = null): Boolean {
+        val id = pinChangeTarget(profileId, currentPin, adultPin)?.id ?: return false // KidsPinRules.kt
         if (pin4Digits.isNullOrBlank()) {
-            profileStore.clearPin(profileId)
+            profileStore.clearPin(id)
             showToast(str(R.string.home_toast_pin_cleared))
         } else {
-            val saved = runCatching { profileStore.setPin(profileId, pin4Digits) }
+            val saved = runCatching { profileStore.setPin(id, pin4Digits) }
                 .onSuccess { showToast(str(R.string.home_toast_pin_saved)) }
                 .onFailure { showToast(str(R.string.home_toast_pin_format)) }
             if (saved.isFailure) return false
@@ -895,25 +892,19 @@ class HubViewModel(context: Context) {
         _profiles.value = profileStore.getProfiles()
         _activeProfile.value = profileStore.getActiveProfile()
         // The caller was authorized above; keep the launch authenticated if this is the active profile.
-        if (_activeProfile.value.id == profileId) { launchAuthenticated = true; reconcileWatchNext() }
+        if (_activeProfile.value.id == id) { launchAuthenticated = true; reconcileWatchNext() }
         return true
     }
 
-    fun deleteProfile(profileId: String, currentPin: String? = null): Boolean {
-        val target = profileStore.getProfiles().firstOrNull { it.id == profileId }
-        if (target != null &&
-            !ProfilePinPolicy.authorize(target.hasPin, currentPin) { verifyProfilePin(target.id, it) }
-        ) {
-            showToast(str(R.string.home_toast_pin_delete))
-            return false
-        }
-        val wasActive = _activeProfile.value.id == profileId
-        val deleted = profileStore.deleteProfile(profileId)
+    fun deleteProfile(profileId: String, currentPin: String? = null, adultPin: String? = null): Boolean {
+        val id = deletionTarget(profileId, currentPin, adultPin)?.id ?: return false // KidsPinRules.kt
+        val wasActive = _activeProfile.value.id == id
+        val deleted = profileStore.deleteProfile(id)
         if (!deleted) {
             showToast(str(R.string.home_toast_main_profile))
             return false
         }
-        pinAttemptLimiter.reset(profileId); recentSearchStore.clear(profileId)
+        pinAttemptLimiter.reset(id); recentSearchStore.clear(id)
         if (!wasActive) { // the viewer did not change: nothing running is touched
             _profiles.value = profileStore.getProfiles()
             showToast(str(R.string.home_toast_profile_deleted, _activeProfile.value.name))

@@ -168,6 +168,7 @@ internal fun HubSettingsScreen(
     var verifiedCurrentPin by remember { mutableStateOf<String?>(null) }
     var hadSetPinModal by remember { mutableStateOf(false) }
     val pinGraceState = remember(pinGrace) { PinGraceState(pinGrace) }
+    val kidsExit = remember(activeProfile?.id) { KidsExitState(adultPin.kidsExit) }
 
     LaunchedEffect(Unit) {
         focusSettingsCategory(sidebarRequesters.getValue(landingCategory), compactRowState.takeIf { isCompact }, landingCategory)
@@ -266,10 +267,15 @@ internal fun HubSettingsScreen(
                     if (activeProfile?.hasPin == true) pinGate = PinGate.REMOVE else onSetActiveProfilePin(null, null)
                 },
                 onToggleActiveKidsMode = {
-                    if (activeProfile?.let(ProfilePinPolicy::kidsOffNeedsPin) == true) pinGate = PinGate.KIDS_OFF else onToggleActiveKidsMode(null)
+                    // An adult's PIN, when one guards this, comes instead of the Kids profile's own.
+                    if (!kidsExit.ask(activeProfile, delete = false)) {
+                        if (activeProfile?.let(ProfilePinPolicy::kidsOffNeedsPin) == true) pinGate = PinGate.KIDS_OFF else onToggleActiveKidsMode(null)
+                    }
                 },
                 onDeleteActiveProfile = {
-                    if (activeProfile?.hasPin == true) pinGate = PinGate.DELETE else onDeleteActiveProfile(null)
+                    if (!kidsExit.ask(activeProfile, delete = true)) {
+                        if (activeProfile?.hasPin == true) pinGate = PinGate.DELETE else onDeleteActiveProfile(null)
+                    }
                 },
                 onClearRecentSearches = onClearRecentSearches,
                 pinGraceRow = { PinGraceRow(pinGraceState) }
@@ -679,6 +685,7 @@ internal fun HubSettingsScreen(
         }
 
         PinGracePinGate(pinGraceState)
+        KidsExitPinPad(kidsExit, pinPillFocus, adultPin.lockoutRemainingMs)
     }
 }
 

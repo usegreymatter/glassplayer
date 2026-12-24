@@ -91,6 +91,15 @@ internal object ProfilePinPolicy {
         return adultPinHolder(profiles, activeId)
     }
 
+    /**
+     * Whose PIN a way out of Kids mode needs: an adult profile's, while the active profile is Kids (as published, or
+     * as stored). Null = the viewer is not Kids, or no adult profile has a PIN.
+     */
+    fun kidsExitPinHolder(profiles: List<UserProfile>, activeId: String, viewerIsKids: Boolean = false): UserProfile? {
+        val kids = viewerIsKids || profiles.firstOrNull { it.id == activeId }?.isKids == true
+        return if (kids) adultPinHolder(profiles, activeId) else null
+    }
+
     /** Turning Kids mode off on a protected profile collects its current PIN first; turning it on does not. */
     fun kidsOffNeedsPin(profile: UserProfile): Boolean = profile.isKids && profile.hasPin
 

@@ -239,7 +239,7 @@ fun HubProfileScreen(
                         }.reach("profile_$index"),
                         onFocused = { focusedGlowTarget = Color(profile.avatarColorHex) },
                         onClick = {
-                            if (profile.hasPin) {
+                            if (profile.hasPin || adultPin.switchHolder(profile.id) != null) {
                                 openedFrom = profile.id
                                 pinError = null
                                 pinTargetIsContinue = false
@@ -283,9 +283,10 @@ fun HubProfileScreen(
         }
 
         pinTargetProfile?.let { target ->
+            val holder = if (target.hasPin) null else adultPin.switchHolder(target.id) // leaving Kids: an adult's PIN
             PinEntryModal(
-                title = stringResource(R.string.profile_pin_enter_title, target.name),
-                subtitle = stringResource(R.string.profile_pin_enter_subtitle),
+                title = stringResource(R.string.profile_pin_enter_title, (holder ?: target).name),
+                subtitle = stringResource(if (holder == null) R.string.profile_pin_enter_subtitle else R.string.profile_pin_kids_exit_subtitle),
                 errorMessage = pinError,
                 onSubmitPin = { entered ->
                     val ok = if (pinTargetIsContinue) onUnlockActive(entered) else onSelectProfile(target.id, entered)
@@ -294,7 +295,7 @@ fun HubProfileScreen(
                         pinTargetIsContinue = false
                         pinError = null
                     } else {
-                        val lockMs = pinLockoutRemainingMs(target.id)
+                        val lockMs = pinLockoutRemainingMs((holder ?: target).id)
                         pinError = if (lockMs > 0L) pinLockoutText(context, lockMs) else context.getString(R.string.profile_pin_incorrect)
                     }
                 },

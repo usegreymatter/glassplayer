@@ -180,6 +180,7 @@ internal fun HubViewModel.resetViewerState(clearWatched: Boolean) {
 
 /** Makes [active] the active profile; when that is a different profile than before, resets everything viewer-scoped. */
 internal fun HubViewModel.adoptActiveProfile(active: UserProfile) {
+    if (!mayPublishViewer(active, profileStore.getProfiles())) return // KidsPinRules.kt
     val changed = _activeProfile.value.id != active.id
     _activeProfile.value = active
     if (changed) crossViewerBoundary(clearWatched = true, keepPlayer = false)

@@ -26,6 +26,7 @@ import okhttp3.Interceptor
 import okhttp3.OkHttpClient
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -162,7 +163,10 @@ class LockedWatchNextTest {
         vm.kidsAdmittedKeys.add("movie:3")
         vm.publishes(3)
 
-        assertTrue(vm.deleteProfile(kid.id))
+        assertFalse(vm.deleteProfile(kid.id))
+        assertFalse(vm.deleteProfile(kid.id, adultPin = "0000"))
+        assertEquals(kid.id, vm.activeProfile.value.id)
+        assertTrue(vm.deleteProfile(kid.id, adultPin = "1234"))
         vm.reconciled()
         assertTrue(vm.continueRequiresPin())
         pumpUntil { launcher.titles().isEmpty() }

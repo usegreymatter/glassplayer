@@ -67,6 +67,6 @@ internal fun HubViewModel.loadProfilePicker(profiles: MutableStateFlow<List<User
         } ?: return@launch
         if (profiles.value !== listBefore || _activeProfile.value !== activeBefore) return@launch
         profiles.value = list
-        _activeProfile.value = active
+        if (mayPublishViewer(active, list)) _activeProfile.value = active
     }
 }

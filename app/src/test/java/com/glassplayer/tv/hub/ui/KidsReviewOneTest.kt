@@ -121,7 +121,11 @@ class KidsReviewOneTest {
         val kids = vm.createProfile("Kid", 0xFF4A90E2L, true)
         assertTrue(vm.setProfilePin(adult, "1234"))
         assertTrue(vm.switchProfile(kids.id))
-        assertTrue(vm.deleteProfile(kids.id))
+        assertFalse(vm.deleteProfile(kids.id))
+        assertFalse(vm.deleteProfile(kids.id, adultPin = "0000"))
+        assertEquals(kids.id, vm.activeProfile.value.id)
+        assertTrue(vm.profileStore.getProfiles().any { it.id == kids.id })
+        assertTrue(vm.deleteProfile(kids.id, adultPin = "1234"))
         assertEquals(adult, vm.activeProfile.value.id)
         val stamp = vm.profileGeneration.get()
 

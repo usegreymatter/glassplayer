@@ -174,10 +174,20 @@ class KidsPinRulesTest {
     @Test fun protectedKidsToggleSucceedsWithTheRightPin() {
         val home = kidsHome(kidPin = "5678")
         val generation = home.vm.profileGeneration.get()
-        // The Settings dialog verifies first, then hands the same PIN to the toggle.
-        assertTrue(home.vm.verifyProfilePin(home.kidId, "5678"))
-        assertTrue(home.vm.toggleProfileKidsMode(home.kidId, "5678"))
+        // An adult has a PIN: the Kids profile's own no longer leaves Kids mode.
+        val before = home.vm.snapshot()
+        assertFalse(home.vm.toggleProfileKidsMode(home.kidId, null))
+        assertFalse(home.vm.toggleProfileKidsMode(home.kidId, "5678"))
+        assertFalse(home.vm.toggleProfileKidsMode(home.kidId, adultPin = "0000"))
+        assertEquals(before, home.vm.snapshot())
+        assertTrue(home.vm.toggleProfileKidsMode(home.kidId, adultPin = "1234"))
         assertFalse(home.vm.activeProfile.value.isKids)
         assertNotEquals(generation, home.vm.profileGeneration.get())
+    }
+
+    @Test fun protectedKidsToggleUsesItsOwnPinWhenNoAdultHasOne() {
+        val home = kidsHome(adultPin = null, kidPin = "5678")
+        assertTrue(home.vm.toggleProfileKidsMode(home.kidId, "5678"))
+        assertFalse(home.vm.activeProfile.value.isKids)
     }
 }
