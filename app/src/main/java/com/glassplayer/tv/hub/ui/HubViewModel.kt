@@ -767,9 +767,7 @@ class HubViewModel(context: Context) {
         applyPendingDeepLink(switchedViaPicker = true)
     }
 
-    internal val pinAttemptLimiter = PinAttemptLimiter(
-        store = FilePinLockoutStore(File(appContext.filesDir, "pin_lockout.v1"))
-    )
+    internal val pinAttemptLimiter = PinAttemptLimiter.forFilesDir(appContext.filesDir) // shared with the external gate
 
     /** Remaining PIN lockout for a profile in ms (0 = not locked). */
     fun pinLockoutRemainingMs(profileId: String): Long = pinAttemptLimiter.remainingLockMs(profileId)

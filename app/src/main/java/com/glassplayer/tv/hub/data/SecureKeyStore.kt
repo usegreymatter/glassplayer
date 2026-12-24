@@ -556,10 +556,6 @@ class SecureKeyStore(context: Context) : CredentialStore, SetupSessionStore {
     private fun profilePinKey(profileId: String): String =
         "${KEY_PROFILE_PIN_PREFIX}${sanitizeProfileKey(profileId)}"
 
-    private fun sanitizeProfileKey(profileId: String): String =
-        profileId.trim().ifEmpty { CredentialStore.DEFAULT_PROFILE_ID }
-            .replace(Regex("[^A-Za-z0-9_-]"), "_")
-
     /**
      * Updates only non-blank fields submitted from the LAN configuration page.
      */
@@ -664,11 +660,15 @@ class SecureKeyStore(context: Context) : CredentialStore, SetupSessionStore {
     }
 
     companion object {
-        private const val ANDROID_KEYSTORE = "AndroidKeyStore"
-        private const val KEY_ALIAS = "glassplayer_hub_aes_gcm_v1"
-        private const val TRANSFORMATION = "AES/GCM/NoPadding"
-        private const val GCM_TAG_BITS = 128
-        private const val PREFS_NAME = "glassplayer_hub_secure_prefs"
+        internal fun sanitizeProfileKey(profileId: String): String =
+            profileId.trim().ifEmpty { CredentialStore.DEFAULT_PROFILE_ID }
+                .replace(Regex("[^A-Za-z0-9_-]"), "_")
+
+        internal const val ANDROID_KEYSTORE = "AndroidKeyStore"
+        internal const val KEY_ALIAS = "glassplayer_hub_aes_gcm_v1"
+        internal const val TRANSFORMATION = "AES/GCM/NoPadding"
+        internal const val GCM_TAG_BITS = 128
+        internal const val PREFS_NAME = "glassplayer_hub_secure_prefs"
         private const val DEFAULT_THEME_MODE = "oled"
         private const val DEFAULT_HOME_LAYOUT = "spatial_stage"
         private const val DEFAULT_HDR_MODE = "auto"
@@ -713,8 +713,8 @@ class SecureKeyStore(context: Context) : CredentialStore, SetupSessionStore {
         private const val KEY_TORBOX_API_KEY = "torbox_api_key"
         private const val KEY_ALLDEBRID_API_KEY = "alldebrid_api_key"
         private const val KEY_PREMIUMIZE_API_KEY = "premiumize_api_key"
-        private const val KEY_ACTIVE_PROFILE_ID = "active_profile_id"
-        private const val KEY_PROFILE_RD_PREFIX = "profile_rd_key_"
-        private const val KEY_PROFILE_PIN_PREFIX = "profile_pin_hash_"
+        internal const val KEY_ACTIVE_PROFILE_ID = "active_profile_id"
+        internal const val KEY_PROFILE_RD_PREFIX = "profile_rd_key_"
+        internal const val KEY_PROFILE_PIN_PREFIX = "profile_pin_hash_"
     }
 }

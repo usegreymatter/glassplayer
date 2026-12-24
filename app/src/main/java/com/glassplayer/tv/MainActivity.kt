@@ -107,6 +107,7 @@ class MainActivity : ComponentActivity() {
     private var activeHubProgressFlush: (() -> Unit)? = null
     private var pendingSourceSwitchHandoff: Pair<String, EngineHandoff>? = null
     private val deepLinks = DeepLinkInbox()
+    private val externalVideo by lazy { externalVideoGates(this) }
     private val pendingVoiceLaunchState = mutableStateOf(false)
     private var isInPipMode by mutableStateOf(false)
     private val prefs by lazy { PlayerPrefs(this) }
@@ -173,12 +174,14 @@ class MainActivity : ComponentActivity() {
         hideSystemUi()
         lifecycle.addObserver(voiceAliasResumeObserver)
         deepLinks.restore(savedInstanceState?.getString(KEY_CONSUMED_LINK), intent)
+        externalVideo.restore(savedInstanceState)
         renderIntent(intent)
     }
 
     override fun onSaveInstanceState(outState: Bundle) {
         super.onSaveInstanceState(outState)
         outState.putString(KEY_CONSUMED_LINK, deepLinks.consumedUri)
+        externalVideo.save(outState)
     }
 
     // Voice is triggered only by the launcher alias, never by a URI: this Activity is exported, so
@@ -272,6 +275,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
+        externalVideo.onNewIntent() // before every early return: a PIN grant is for one intent
         setIntent(intent)
         if (isVoiceLauncherIntent(intent)) {
             handleVoiceAliasLaunch(deferredSinceMs = null)
@@ -387,40 +391,11 @@ class MainActivity : ComponentActivity() {
         }
         UiDisplayMode.attach(uiModeWindow, playerOnly = mediaUrl.isNotBlank())
 
-        // External VIEW playback is timed too: title is the last path segment only (never host, query or full URI).
-        // A new VIEW intent always gets a fresh t0 (begin, not beginIfIdle) so a superseded clip is never attributed to this one.
-        if (mediaUrl.isNotBlank()) {
-            @Suppress("DEPRECATION")
-            val viewStartPosMs = (intent?.extras?.get("position") as? Number)?.toLong()?.coerceAtLeast(0L) ?: 0L
-            GPStartup.begin("intent", startupTitleFromUri(mediaUrl), viewStartPosMs)
-        }
+        // Another app's video: the gate decides before any title, extra, server or engine work happens.
+        val external = externalVideo.open(mediaUrl, intent?.type)
 
-        android.util.Log.i("GlassPlayerIntent", "Extra keys: ${intent?.extras?.keySet().orEmpty()}")
-
-        val rawTitles = listOf(
-            intent?.getStringExtra("title"),
-            intent?.getStringExtra(Intent.EXTRA_TITLE),
-            intent?.getStringExtra("name"),
-            intent?.getStringExtra("filename"),
-            intent?.getStringExtra("video_title"),
-            intent?.getStringExtra("org.videolan.vlc.title")
-        )
-        val title = rawTitles.map { cleanTitle(it) }.firstOrNull { it.isNotBlank() }.orEmpty()
-
-        @Suppress("DEPRECATION")
-        val startPosMs = (intent?.extras?.get("position") as? Number)?.toLong()?.coerceAtLeast(0L) ?: 0L
-
-        val subs = mutableListOf<String>()
-        intent?.getStringExtra("subtitles_location")?.let { subs.add(it) }
-        intent?.getStringArrayExtra("subs")?.let { subs.addAll(it) }
-        @Suppress("DEPRECATION")
-        intent?.getParcelableArrayExtra("subs")?.forEach { item ->
-            if (item is Uri) subs.add(item.toString())
-        }
-        val safeSubs = subs.distinct().filter { isAllowedExternalMediaUri(it) }
-        val mimeType = intent?.type
-
-        if (mediaUrl.isBlank()) {
+        if (external == null) {
+            android.util.Log.i("GlassPlayerIntent", "Extra keys: ${intent?.extras?.keySet().orEmpty()}")
             // Hub mode: the holder is activity-scoped and survives re-renders; start() is once-only.
             // Store/profile/keystore I/O in HubViewModel's initialisers is built off the main thread
             // while the splash is held, with a main-thread fallback if that fails.
@@ -440,12 +415,19 @@ class MainActivity : ComponentActivity() {
         val launchKey = Any()
         setContent {
             com.glassplayer.tv.hub.ui.ScreenFit(launchKey) {
-                if (mediaUrl.isNotBlank()) {
-                    // External Player Mode (Stremio, Kodi, File Managers via ACTION_VIEW) — 100% intact
+                if (external != null) ExternalVideoGateHost(external, onShown = { splashHold = false }, onBack = ::finish) {
+                    // External Player Mode (Stremio, Kodi, File Managers via ACTION_VIEW)
+                    val launch = remember {
+                        externalLaunch(intent, ::isAllowedExternalMediaUri) { cleanTitle(it) }.also {
+                            // A fresh t0 per VIEW intent; the title is the last path segment only (never host or query).
+                            GPStartup.begin("intent", startupTitleFromUri(mediaUrl), it.startPosMs)
+                        }
+                    }
+                    val title = launch.title
                     val request = remember(mediaUrl) {
                         MediaRequest(
-                            mediaUrl, title, mimeType, safeSubs,
-                            hdrTag = contentHdrTagOf(null, mediaUrl, *rawTitles.toTypedArray())
+                            mediaUrl, title, launch.mimeType, launch.subs,
+                            hdrTag = contentHdrTagOf(null, mediaUrl, *launch.rawTitles.toTypedArray())
                         )
                     }
                     val extBridgeRef = remember(mediaUrl) {
@@ -519,7 +501,7 @@ class MainActivity : ComponentActivity() {
                     }
                     StandaloneViewer(launchKey) { PlayerScreen(
                         request = request,
-                        startPosMs = startPosMs,
+                        startPosMs = launch.startPosMs,
                         onLivePlayerBridgeChanged = { bridge ->
                             extBridgeRef.set(bridge)
                             activeHubViewModel?.setLivePlayerBridge(bridge)
@@ -1946,7 +1928,7 @@ class MainActivity : ComponentActivity() {
             old.detachSurface()
             old.release()
         }
-        activeEngine = null; UiDisplayMode.onDestroy(uiModeWindow)
+        activeEngine = null; UiDisplayMode.onDestroy(uiModeWindow); externalVideo.destroy(isFinishing)
         samplerThread.quitSafely()
         super.onDestroy()
     }

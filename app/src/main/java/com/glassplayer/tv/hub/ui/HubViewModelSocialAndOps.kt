@@ -993,7 +993,7 @@ internal fun HubViewModel.startLanConfigServerImpl() {
             viewer = lanViewerGate()
         )
         try {
-            val url = server.start()
+            val url = (com.glassplayer.tv.hub.data.LanExposureHold.startUnlessHeld(this@startLanConfigServerImpl, { server.stop(); stopLanConfigServer() }) { server.start() } ?: return@launch).value
             val published = synchronized(lanLock) {
                 isActive.also { live ->
                     if (live) {
@@ -1021,7 +1021,7 @@ internal fun HubViewModel.stopLanConfigServerImpl() = synchronized(lanLock) {
     lanServerJob?.cancel()
     lanServerJob = null
     lanConfigServer?.stop()
-    lanConfigServer = null
+    lanConfigServer = null; com.glassplayer.tv.hub.data.LanExposureHold.forget(this)
     _settingsState.update { it.copy(lanServerUrl = null, lanServerError = null) }
 }
 

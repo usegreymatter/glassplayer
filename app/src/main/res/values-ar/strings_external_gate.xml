@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="external_gate_pin_subtitle">يلزم رمز PIN لشخص بالغ لتشغيل فيديو من تطبيق آخر.</string>
+    <string name="external_gate_refused_title">لا يمكن تشغيل هذا الفيديو في وضع الأطفال</string>
+    <string name="external_gate_refused_body">تحتاج مقاطع الفيديو من التطبيقات الأخرى إلى ملف شخصي لبالغ برمز PIN.</string>
+    <string name="external_gate_back">رجوع</string>
+</resources>

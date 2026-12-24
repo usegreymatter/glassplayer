@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="external_gate_pin_subtitle">A grown-up PIN is needed to play a video from another app.</string>
+    <string name="external_gate_refused_title">This video can’t play in Kids Mode</string>
+    <string name="external_gate_refused_body">Videos from other apps need a grown-up profile with a PIN.</string>
+    <string name="external_gate_back">Go back</string>
+</resources>

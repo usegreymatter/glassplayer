@@ -9,6 +9,7 @@ app/src/main/baseline-prof.txt         # ART AOT Baseline Profile (HRF) for cold
 app/src/main/java/com/glassplayer/tv/
 ├── GlassPlayerApp.kt              # Coil 3 bounded caches + background daemon TLS/DNS preconnect (TMDB/RD)
 ├── MainActivity.kt                # Entry point, external player, PiP, 24Hz, engine lifecycle
+├── ExternalVideo*.kt              # Kids: another app's video needs an adult PIN before anything is built (gate, strict read-only profile snapshot, PIN/refusal screen)
 ├── PlayerRuntimeEffects.kt        # Auto-audio/subtitle track selection (full-over-forced guard), ElfHosted placeholder clip auto-skip, Family Skip runner, launch overlay
 ├── PlayerEngine.kt                # Engine interface, PlayerUiState, EngineHandoff, SkipSegment
 ├── Media3Engine.kt                # Primary 4K HDR10/HDR10+ ExoPlayer engine (500ms start, 12s/6s RAM-safe back-buffer)

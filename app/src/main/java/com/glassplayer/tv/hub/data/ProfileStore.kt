@@ -165,15 +165,7 @@ class ProfileStore(
     @Synchronized
     fun verifyPin(profileId: String, attempt: String): Boolean {
         val stored = credentialStore.getProfilePinHash(profileId.trim()) ?: return false
-        val sep = stored.indexOf(':')
-        if (sep <= 0 || sep >= stored.length - 1) return false
-        val saltHex = stored.substring(0, sep)
-        val expectedHex = stored.substring(sep + 1)
-        val actualHex = sha256Hex("$saltHex:$attempt")
-        return MessageDigest.isEqual(
-            expectedHex.toByteArray(StandardCharsets.UTF_8),
-            actualHex.toByteArray(StandardCharsets.UTF_8)
-        )
+        return pinMatches(stored, attempt)
     }
 
     // --- PIN grace window ---
@@ -312,6 +304,19 @@ class ProfileStore(
         private fun readBootCount(context: Context): Int? = runCatching {
             Settings.Global.getInt(context.contentResolver, Settings.Global.BOOT_COUNT)
         }.getOrNull()
+
+        /** The one PIN check over a stored `salt:digest` record. Reads and writes nothing. */
+        internal fun pinMatches(stored: String, attempt: String): Boolean {
+            val sep = stored.indexOf(':')
+            if (sep <= 0 || sep >= stored.length - 1) return false
+            val saltHex = stored.substring(0, sep)
+            val expectedHex = stored.substring(sep + 1)
+            val actualHex = sha256Hex("$saltHex:$attempt")
+            return MessageDigest.isEqual(
+                expectedHex.toByteArray(StandardCharsets.UTF_8),
+                actualHex.toByteArray(StandardCharsets.UTF_8)
+            )
+        }
 
         private fun sha256Hex(input: String): String {
             val md = MessageDigest.getInstance("SHA-256")

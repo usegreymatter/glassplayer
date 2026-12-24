@@ -221,6 +221,15 @@ internal class PinAttemptLimiter(
         const val DEFAULT_BASE_LOCK_MS = 30_000L
         const val DEFAULT_MAX_LOCK_MS = 15L * 60_000L
 
+        private val shared = HashMap<String, PinAttemptLimiter>()
+
+        /** The one limiter of this process for a lockout file: the Hub and the external gate share its budget. */
+        @Synchronized
+        fun forFilesDir(filesDir: File): PinAttemptLimiter {
+            val file = File(filesDir, "pin_lockout.v1")
+            return shared.getOrPut(file.canonicalPath) { PinAttemptLimiter(store = FilePinLockoutStore(file)) }
+        }
+
         /** "Try again in N s" (rounded up; minutes once above 90 s). */
         fun message(remainingMs: Long): String {
             val secs = ((remainingMs + 999L) / 1000L).coerceAtLeast(1L)
