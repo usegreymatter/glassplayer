@@ -92,7 +92,8 @@ internal fun HubViewModel.lanViewerGate(): LanViewerGate = object : LanViewerGat
         val verdict = CompletableDeferred<LanRefusal?>()
         val handOff = CompletableDeferred<Boolean>()
         val done = CountDownLatch(1)
-        launch(Dispatchers.Main) {
+        // immediate: a caller already on Main runs this inline instead of waiting on the Main it is blocking.
+        launch(Dispatchers.Main.immediate) {
             val refusal = if (continueRequiresPin()) LanRefusal.LOCKED else null
             val elsewhere = Thread.currentThread() !== caller
             if (refusal == null && !elsewhere) effect()
