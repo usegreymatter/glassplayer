@@ -143,7 +143,7 @@ class KidsPhoneApprovalTest {
         val profile = vm.activeProfile.value
         val route = vm.currentRoute.value
 
-        assertEquals(200, vm.phone("POST", "/api/import-setup", backup.body).status)
+        assertEquals(if (kids) 403 else 200, vm.phone("POST", "/api/import-setup", backup.body).status)
 
         assertEquals(profile.id, vm.activeProfile.value.id)
         assertEquals(kids, vm.activeProfile.value.isKids)

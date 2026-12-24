@@ -88,14 +88,26 @@ internal fun HubViewModel.lanViewerGate(): LanViewerGate = object : LanViewerGat
      * Main is held for the duration of [effect], so no relock can interleave, while [effect] stays on the thread
      * that owns the settings lock. [effect] must never dispatch to Main.
      */
-    override fun commit(effect: () -> Unit): LanRefusal? = runBlocking {
+    override fun commit(effect: () -> Unit): LanRefusal? = holdingMain(effect) {
+        if (continueRequiresPin() || storedViewerIsLocked()) LanRefusal.LOCKED else null
+    }
+
+    /** The stored viewer is read but not followed: the caller holds the settings lock. Either copy being Kids counts. */
+    override fun commitSetup(effect: () -> Unit): LanRefusal? = holdingMain(effect) {
+        val locked = continueRequiresPin() || storedViewerIsLocked() // reloads the store
+        val allowed = viewerAllows(KidsFeature.PHONE_SETUP_SAVE) &&
+            (!profileStore.activeEntry().isKids || kidsAllows(KidsFeature.PHONE_SETUP_SAVE))
+        viewerRefusal(allowed, current = true) { locked }
+    }
+
+    private fun holdingMain(effect: () -> Unit, check: () -> LanRefusal?): LanRefusal? = runBlocking {
         val caller = Thread.currentThread()
         val verdict = CompletableDeferred<LanRefusal?>()
         val handOff = CompletableDeferred<Boolean>()
         val done = CountDownLatch(1)
         // immediate: a caller already on Main runs this inline instead of waiting on the Main it is blocking.
         launch(Dispatchers.Main.immediate) {
-            val refusal = if (continueRequiresPin() || storedViewerIsLocked()) LanRefusal.LOCKED else null
+            val refusal = check()
             val elsewhere = Thread.currentThread() !== caller
             if (refusal == null && !elsewhere) effect()
             verdict.complete(refusal)

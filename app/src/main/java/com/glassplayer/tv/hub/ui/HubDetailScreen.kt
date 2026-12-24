@@ -117,6 +117,7 @@ fun HubDetailScreen(
     val meta = state.meta ?: return
     var showMoreModal by remember { mutableStateOf(false) }
     var showOrderQrModal by remember(kidsHides(KidsFeature.PHONE_ORDER)) { mutableStateOf(false) }
+    val noOrder = kidsHides(KidsFeature.TV_ORDER_ADMITTED)
     var showEndingModal by remember { mutableStateOf(false) }
     var endingSpoilerConfirmed by remember { mutableStateOf(false) }
     val playFocus = remember { FocusRequester() }
@@ -186,8 +187,14 @@ fun HubDetailScreen(
         items = versionItems, env = versionsEnv, style = versionsStyle, listState = detailListState,
         resetKey = meta.tmdbId, focusId = returnVersion, hostStartIndex = sourcesHeaderIndex + 1,
         focusOwner = focusOwner,
+        allowOrder = !noOrder,
         onPlay = { v ->
             rankedByVersionId[v.id]?.let {
+                // Playing a copy that still needs downloading would start the download: refused like an order.
+                if (noOrder && v.availability == com.glassplayer.tv.hub.versions.Availability.NEEDS_DOWNLOAD) {
+                    onOrderUncachedStream(it)
+                    return@let
+                }
                 returnFocus.save("versions:${meta.tmdbId}", v.id)
                 onPlayStream(meta, it, activeEpisode?.seasonNumber, activeEpisode?.episodeNumber, activeEpisode?.title)
             }
@@ -595,45 +602,20 @@ fun HubDetailScreen(
 
                         if (!state.errorMessage.isNullOrBlank()) {
                             Spacer(modifier = Modifier.height(10.dp))
-                            val canDownloadToCloud = firstOrderableStream != null && hasConfiguredAddons
-                            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                                Text(
-                                    text = if (canDownloadToCloud) {
-                                        stringResource(R.string.detail_cloud_not_ready)
-                                    } else {
-                                        state.errorMessage
-                                    },
-                                    color = if (canDownloadToCloud) palette.textSecondary else dangerColor,
-                                    fontSize = 13.sp,
-                                    lineHeight = 18.sp
-                                )
-                                Row(
-                                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    if (canDownloadToCloud) {
-                                        HubGlassPill(
-                                            label = stringResource(if (state.isOrderingStream) R.string.detail_cloud_downloading else R.string.detail_cloud_download),
-                                            icon = Icons.Rounded.CloudDownload,
-                                            selected = !state.isOrderingStream,
-                                            onClick = {
-                                                if (!state.isOrderingStream && firstOrderableStream != null) {
-                                                    onOrderUncachedStream(firstOrderableStream)
-                                                }
-                                            }
-                                        )
-                                    }
-                                    DetailStreamRecoveryPills(
-                                        hasConfiguredAddons = hasConfiguredAddons,
-                                        onRetryStreams = onRetryStreams,
-                                        onOpenSettings = onOpenSettings,
-                                        onPasteMagnetQr = {
-                                            onEnsureLanServer()
-                                            showOrderQrModal = true
-                                        }
-                                    )
+                            DetailStreamError(
+                                errorMessage = state.errorMessage,
+                                hasStreams = state.rankedStreams.isNotEmpty(),
+                                orderable = firstOrderableStream,
+                                isOrdering = state.isOrderingStream,
+                                hasConfiguredAddons = hasConfiguredAddons,
+                                onOrder = onOrderUncachedStream,
+                                onRetryStreams = onRetryStreams,
+                                onOpenSettings = onOpenSettings,
+                                onPasteMagnetQr = {
+                                    onEnsureLanServer()
+                                    showOrderQrModal = true
                                 }
-                            }
+                            )
                         }
                     }
                 }
@@ -792,7 +774,7 @@ fun HubDetailScreen(
                 hasHomeCacheServer = hasHomeCacheServer && !kidsHides(KidsFeature.HOME_CACHE),
                 showRadarPill = showRadarPill && !kidsHides(KidsFeature.RADAR),
                 isOnRadar = state.isOnRadar,
-                showQueueBestToRd = firstOrderableStream != null && (state.uncachedOrderAvailable || !state.errorMessage.isNullOrBlank()),
+                showQueueBestToRd = !noOrder && firstOrderableStream != null && (state.uncachedOrderAvailable || !state.errorMessage.isNullOrBlank()),
                 isOrderingStream = state.isOrderingStream,
                 onCatchMeUp = {
                     showMoreModal = false

@@ -264,10 +264,14 @@ class LanKidsGateTest {
         assertEquals(setOf("b"), vm.votes()[77])
     }
 
-    @Test fun aSetupSaveHeldAcrossKidsOnIsStoredWithoutTvEffects() {
+    @Test fun aSetupSaveHeldAcrossAViewerChangeIsStoredWithoutTvEffects() {
         val vm = viewModel()
+        val other = vm.createProfile("Other", 0xFF4A90E2L, false)
         val revision = vm.keyStore.getConfigRevision()
-        val reply = vm.phone("POST", "/save", "revision=$revision&preferred_sub_lang=ar") { vm.kids() }
+        val reply = vm.phone("POST", "/save", "revision=$revision&preferred_sub_lang=ar") {
+            assertTrue(vm.switchProfile(other.id))
+            vm._toastMessage.value = null
+        }
         shadowOf(Looper.getMainLooper()).idle()
         assertEquals(200, reply.status)
         assertEquals("ar", vm.keyStore.getPreferredSubtitleLang())

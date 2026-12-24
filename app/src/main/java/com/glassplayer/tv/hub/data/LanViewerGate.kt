@@ -59,6 +59,11 @@ interface LanViewerGate {
         effect()
         return null
     }
+
+    /**
+     * [commit] for an [effect] that saves or restores setup: a gate with viewers also refuses one who may not.
+     */
+    fun commitSetup(effect: () -> Unit): LanRefusal? = commit(effect)
 }
 
 internal fun LanRefusal.json(): String = JSONObject().put("ok", false).put("message", message).toString()

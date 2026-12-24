@@ -91,7 +91,7 @@ class KidsStandaloneTest {
             assertEquals(action.name, if (allowed) null else LanRefusal.KIDS, refusal)
             assertEquals(action.name, allowed, ran)
             // Pins what the rule opens, so widening it is noticed here.
-            assertEquals(action.name, action == LanAction.PLAYER_CONTROLS || action == LanAction.SETUP, ran)
+            assertEquals(action.name, action == LanAction.PLAYER_CONTROLS, ran)
         }
     }
 

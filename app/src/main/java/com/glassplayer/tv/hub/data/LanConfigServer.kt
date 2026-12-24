@@ -456,7 +456,7 @@ class LanConfigServer(
                                 else SavePlan.Rejected(403, "Forbidden", SPENT_LINK_MESSAGE)
                             when (plan) {
                                 is SavePlan.Rejected -> plan
-                                is SavePlan.Accepted -> commitUnlocked {
+                                is SavePlan.Accepted -> commitSetupWrite {
                                     rdKeySaved = applySave(plan, parseFormUrlEncoded(body))
                                     snap = snapshotForForm()
                                     // A submit with an ignored value keeps the link so it can be corrected.

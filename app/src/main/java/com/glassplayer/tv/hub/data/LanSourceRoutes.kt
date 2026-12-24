@@ -43,7 +43,7 @@ internal fun LanConfigServer.buildSourcesHtml(presented: String?): String? {
     val outcome = synchronized(saveLock) {
         if (!linkStillValid(presented)) return null
         var built: AutoSourceOutcome? = null
-        commitUnlocked {
+        commitSetupWrite {
             val o = AutoSourceLinks.ensure(keyStore, sourceConfigProvider?.invoke()) // bumps the revision itself
             if (AutoSourceLinks.changed(o)) linkSpent = spendSetupLink()
             snap = snapshotForForm()

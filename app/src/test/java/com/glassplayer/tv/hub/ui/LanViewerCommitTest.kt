@@ -88,7 +88,7 @@ class LanViewerCommitTest {
         assertEquals(1, runs)
     }
 
-    @Test fun staleSetupIsRefusedAndKidsRefuseOrderButNotSetup() {
+    @Test fun staleSetupIsRefusedAndKidsRefuseOrderAndSetup() {
         val vm = viewModel()
         val gate = vm.lanViewerGate()
         var runs = 0
@@ -98,9 +98,9 @@ class LanViewerCommitTest {
         // ORDER maps to PHONE_ORDER, which the Kids rule refuses.
         assertEquals(LanRefusal.KIDS, neverHangs { gate.act(gate.generation(), LanAction.ORDER) { runs++ } })
         assertEquals(0, runs)
-        // SETUP maps to PHONE_SETUP_SAVE, which the Kids rule allows.
-        assertNull(neverHangs { gate.act(gate.generation(), LanAction.SETUP) { runs++ } })
-        assertEquals(1, runs)
+        // SETUP maps to PHONE_SETUP_SAVE, which the Kids rule refuses.
+        assertEquals(LanRefusal.KIDS, neverHangs { gate.act(gate.generation(), LanAction.SETUP) { runs++ } })
+        assertEquals(0, runs)
     }
 
     @Test fun twoWorkersFinishAndARelockBetweenThemRefusesTheSecond() {

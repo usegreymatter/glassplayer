@@ -71,6 +71,8 @@ internal class StandaloneViewerGate(
         return refusal
     }
 
+    override fun commitSetup(effect: () -> Unit): LanRefusal? = act(generation(), LanAction.SETUP, effect)
+
     override fun setupSaved(stamp: Long, publish: (HubCredentials) -> Unit) = Unit
 
     override fun diagnosticsHidden(): Boolean = storedKids() != false

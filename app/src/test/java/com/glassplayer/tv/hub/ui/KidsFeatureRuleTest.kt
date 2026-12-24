@@ -215,7 +215,7 @@ class KidsFeatureRuleTest {
     }
 
     @Test fun theRuleTable() {
-        val on = setOf(KidsFeature.PHONE_PLAYER_CONTROLS, KidsFeature.PHONE_SETUP_SAVE, KidsFeature.TV_ORDER_ADMITTED)
+        val on = setOf(KidsFeature.PHONE_PLAYER_CONTROLS)
         KidsFeature.entries.forEach { assertEquals(it.name, it in on, kidsAllows(it)) }
         val vm = viewModel()
         KidsFeature.entries.forEach { assertTrue("adult ${it.name}", vm.viewerAllows(it)) }
@@ -384,7 +384,7 @@ class KidsFeatureRuleTest {
         assertNull(vm.cloudOrderPollJob)
     }
 
-    @Test fun aKidsOrderIsNeutralAndUntracked() {
+    @Test fun aKidsOrderIsRefused() {
         val debrid = FakeDebrid(emptyList())
         val vm = viewModel(debrid)
         vm.kids()
@@ -392,9 +392,10 @@ class KidsFeatureRuleTest {
         vm.orderUncachedStream(ranked)
         pumpUntil { vm.toastMessage.value != null }
 
-        assertEquals(vm.str(R.string.home_toast_ordered, vm.str(R.string.home_your_torrent)), vm.toastMessage.value)
+        assertEquals(vm.str(R.string.detail_kids_needs_grown_up), vm.toastMessage.value)
         assertTrue(vm.trackedOrderingIds.isEmpty())
         assertNull(vm.cloudOrderPollJob)
+        assertFalse("order" in debrid.calls)
         assertFalse("list" in debrid.calls)
     }
 

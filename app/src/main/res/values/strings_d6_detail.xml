@@ -13,6 +13,7 @@
     <string name="detail_trailer">Trailer</string>
     <string name="detail_trailer_no_player">To watch trailers, install YouTube or SmartTube.</string>
     <string name="detail_press_back_cancel">%1$s (Press Back to cancel)</string>
+    <string name="detail_kids_needs_grown_up">Not ready yet. Ask a grown-up to help.</string>
     <string name="detail_cloud_not_ready">Not ready yet. Choose Get it ready, then come back in a few minutes and press Play.</string>
     <string name="detail_cloud_downloading">Getting it ready…</string>
     <string name="detail_cloud_download">Get it ready</string>

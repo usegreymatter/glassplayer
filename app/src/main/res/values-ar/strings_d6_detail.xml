@@ -25,6 +25,7 @@
     <string name="detail_trailer">الإعلان</string>
     <string name="detail_trailer_no_player">لمشاهدة الإعلانات، ثبّت \u2066YouTube\u2069 أو \u2066SmartTube\u2069.</string>
     <string name="detail_press_back_cancel">%1$s (اضغط رجوع للإلغاء)</string>
+    <string name="detail_kids_needs_grown_up">ليست جاهزة بعد. اطلب المساعدة من شخص كبير.</string>
     <string name="detail_cloud_not_ready">ليست جاهزة بعد. اختر «جهّزها»، ثم ارجع بعد دقائق واضغط تشغيل.</string>
     <string name="detail_cloud_downloading">نجهّزها…</string>
     <string name="detail_cloud_download">جهّزها</string>

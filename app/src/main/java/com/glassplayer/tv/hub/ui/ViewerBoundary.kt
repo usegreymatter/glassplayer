@@ -94,7 +94,10 @@ internal fun HubViewModel.trackViewerPlayback(playbackId: Long) {
 
 /** Orders an uncached stream. The order belongs to the [HubViewModel.cloudOwner] that asked for it. */
 internal fun HubViewModel.orderUncachedStreamImpl(stream: RankedStream) {
-    if (!viewerAllows(KidsFeature.TV_ORDER_ADMITTED)) return
+    if (!viewerAllows(KidsFeature.TV_ORDER_ADMITTED)) {
+        showToast(str(R.string.detail_kids_needs_grown_up))
+        return
+    }
     if (!keyStore.getCredentials().hasAnyDebridAuth) {
         showToast(str(R.string.home_toast_debrid_first))
         navigateTo(HubRoute.Settings)

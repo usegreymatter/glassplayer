@@ -75,6 +75,14 @@ internal fun LanConfigServer.commitUnlocked(effect: () -> Unit): LanRefusal? {
     return null
 }
 
+/** [commitUnlocked] for every write of the setup: the TV also refuses a viewer who may not save it. */
+internal fun LanConfigServer.commitSetupWrite(effect: () -> Unit): LanRefusal? {
+    val gate = viewer
+    if (gate != null) return gate.commitSetup(effect)
+    effect()
+    return null
+}
+
 /** Applies one pasted value. A success uses up the setup link, exactly like /save. */
 internal fun LanConfigServer.connectPhone(raw: String, presented: String?): PhoneReply {
     val input = detectPhoneInput(raw)
@@ -89,7 +97,7 @@ internal fun LanConfigServer.connectPhone(raw: String, presented: String?): Phon
         is PhoneInput.Addon, is PhoneInput.RdKey -> synchronized(saveLock) {
             if (!linkStillValid(presented)) return@synchronized null
             var written: HubCredentials? = null
-            commitUnlocked {
+            commitSetupWrite {
                 if (input is PhoneInput.Addon) {
                     val stored = keyStore.getCredentials().scraperBaseUrls
                     val next = (stored + input.url).distinct()
@@ -124,7 +132,7 @@ internal fun LanConfigServer.restoreSetupBackup(json: JSONObject, presented: Str
     return synchronized(saveLock) {
         if (!linkStillValid(presented)) return@synchronized null
         var restored: Pair<HubCredentials, Long>? = null
-        commitUnlocked {
+        commitSetupWrite {
         val storedForImport = keyStore.getCredentials()
         // Absent, null, not a list, or a list with nothing usable in it: leave stored addons alone.
         val importedScraper = json.optJSONArray("scraperUrls")?.let { arr ->

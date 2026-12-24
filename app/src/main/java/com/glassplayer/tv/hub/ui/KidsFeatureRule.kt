@@ -41,10 +41,10 @@ internal fun kidsAllows(feature: KidsFeature): Boolean = when (feature) {
     KidsFeature.DIAGNOSTICS,
     KidsFeature.PHONE_KEY_EXPORT,
     KidsFeature.RECENT_SEARCHES,
-    KidsFeature.HOME_CACHE -> false
-    KidsFeature.PHONE_PLAYER_CONTROLS,
+    KidsFeature.HOME_CACHE,
     KidsFeature.PHONE_SETUP_SAVE,
-    KidsFeature.TV_ORDER_ADMITTED -> true
+    KidsFeature.TV_ORDER_ADMITTED -> false
+    KidsFeature.PHONE_PLAYER_CONTROLS -> true
 }
 
 /**
