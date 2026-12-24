@@ -392,7 +392,8 @@ internal fun HubViewModel.generateAiChaptersForActiveSessionImpl() {
         return
     }
     val session = (_currentRoute.value as? HubRoute.Player)?.session ?: return
-    aiChaptersJob?.cancel(); val viewer = viewerStamp()
+    aiChaptersJob?.cancel()
+    val viewer = viewerStamp()
     aiChaptersJob = scope.launch {
         _isGeneratingAiChapters.value = true
         showToast(str(R.string.home_toast_chapters_generating))
@@ -1026,7 +1027,8 @@ internal fun HubViewModel.triggerPendingSceneJumpIfNeededImpl(
     // Main-only and synchronous (composition calls it), so the check and the store cannot be split.
     val ownSrt = playerSubtitlePath(session.playbackId) ?: session.subtitleSrtFilePath
     if (!isPlaybackReplaced(session.playbackId)) activePlayerSrtPath = ownSrt?.let { ForPlayback(session.playbackId, it) }
-    sceneJumpJob?.cancel(); val viewer = viewerStamp()
+    sceneJumpJob?.cancel()
+    val viewer = viewerStamp()
     sceneJumpJob = scope.launch {
         jumpToPendingScene(
             fetchSubtitle = {
@@ -1237,12 +1239,6 @@ fun selectBestSceneCandidate(candidates: List<SceneCandidate>): SceneCandidate? 
             .thenBy { sceneSourcePriority(it.source) }
             .thenBy { it.timestampSec }
     )
-}
-
-private fun sceneSourcePriority(source: SceneSource): Int = when (source) {
-    SceneSource.CHAPTER -> 0
-    SceneSource.SUBTITLE -> 1
-    SceneSource.ESTIMATE -> 2
 }
 
 /** What to do with one recognized utterance. */

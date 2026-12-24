@@ -3,6 +3,7 @@ package com.glassplayer.tv.hub.ui
 import com.glassplayer.tv.MediaChapter
 import com.glassplayer.tv.hub.data.OnlineSubtitleCandidate
 import com.glassplayer.tv.hub.voice.ActiveMovieContext
+import com.glassplayer.tv.hub.voice.SceneSource
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.withContext
@@ -117,4 +118,13 @@ internal fun HubViewModel.dropPlaybackState(keepTitleData: Boolean) {
     playerMetadataJob?.cancel()
     _externalSkipSegments.value = emptyList()
     _aiChapters.value = emptyList()
+}
+
+internal fun HubViewModel.spokenOrCode(code: String): String =
+    com.glassplayer.tv.languageDisplayName(code, appContext.resources.configuration.locales[0]).ifBlank { code.uppercase() }
+
+internal fun sceneSourcePriority(source: SceneSource): Int = when (source) {
+    SceneSource.CHAPTER -> 0
+    SceneSource.SUBTITLE -> 1
+    SceneSource.ESTIMATE -> 2
 }

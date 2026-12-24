@@ -706,7 +706,8 @@ internal fun HubViewModel.translateSubtitlesForActiveSessionImpl(
         return
     }
     val session = (_currentRoute.value as? HubRoute.Player)?.session ?: return
-    translateSubtitlesJob?.cancel(); val viewer = viewerStamp()
+    translateSubtitlesJob?.cancel()
+    val viewer = viewerStamp()
     translateSubtitlesJob = scope.launch {
         _isTranslatingSubtitles.value = true
         showToast(str(R.string.player_translating, targetLang))
@@ -792,7 +793,8 @@ internal fun HubViewModel.autoRescueMissingSubtitlesImpl(
     val session = (_currentRoute.value as? HubRoute.Player)?.session ?: return
     val title = session.meta?.title?.takeIf { it.isNotBlank() } ?: session.request.title
     if (title.isBlank()) return
-    autoRescueSubJob?.cancel(); val viewer = viewerStamp()
+    autoRescueSubJob?.cancel()
+    val viewer = viewerStamp()
     autoRescueSubJob = scope.launch {
         val file = withContext(Dispatchers.IO) {
             runCatching {
@@ -818,8 +820,6 @@ internal fun HubViewModel.autoRescueMissingSubtitlesImpl(
     }
 }
 
-private fun HubViewModel.spokenOrCode(code: String): String =
-    com.glassplayer.tv.languageDisplayName(code, appContext.resources.configuration.locales[0]).ifBlank { code.uppercase() }
 private fun HubViewModel.fetchExternalSkipSegmentsAsync(imdbId: String?, season: Int?, episode: Int?) {
     introDbJob?.cancel()
     _externalSkipSegments.value = emptyList()
@@ -842,7 +842,8 @@ private fun HubViewModel.fetchExternalSkipSegmentsAsync(imdbId: String?, season:
 
 fun HubViewModel.searchOnlineSubtitlesForActiveSession(languageOverride: String? = null) {
     val session = (_currentRoute.value as? HubRoute.Player)?.session ?: return
-    onlineSubtitlesJob?.cancel(); val viewer = viewerStamp()
+    onlineSubtitlesJob?.cancel()
+    val viewer = viewerStamp()
     onlineSubtitlesJob = scope.launch {
         _isSearchingOnlineSubtitles.value = true
         try {
