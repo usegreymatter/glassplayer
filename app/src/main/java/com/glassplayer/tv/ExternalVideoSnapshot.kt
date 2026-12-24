@@ -5,6 +5,8 @@ import android.content.SharedPreferences
 import android.util.Base64
 import com.glassplayer.tv.hub.data.ProfileStore
 import com.glassplayer.tv.hub.data.SecureKeyStore
+import com.glassplayer.tv.hub.data.StoredPin
+import com.glassplayer.tv.hub.data.readStoredPin
 import java.io.File
 import java.nio.charset.StandardCharsets
 import java.security.KeyStore
@@ -34,7 +36,6 @@ internal sealed interface ProfileSnapshot {
 
 private const val PIN_UNLOCK_KEY = "profile_pin_unlock"
 private const val PIN_GRACE_KEY = "profile_pin_grace_window"
-private val PIN_RECORD = Regex("[0-9a-f]{32}:[0-9a-f]{64}")
 
 /** Disk and key-store reads: never call on the main thread. */
 internal fun readProfileSnapshot(context: Context): ProfileSnapshot = try {
@@ -92,10 +93,10 @@ private fun strictSnapshot(filesDir: File, stored: Map<String, *>, open: (String
         val rdName = SecureKeyStore.KEY_PROFILE_RD_PREFIX + key
         if (rdName in stored && (stored[rdName] as? String)?.let(open) == null) return null
         val pinName = SecureKeyStore.KEY_PROFILE_PIN_PREFIX + key
-        val record = if (pinName in stored) {
-            (stored[pinName] as? String)?.let(open)?.takeIf { PIN_RECORD.matches(it) } ?: return null
-        } else {
-            null
+        val record = when (val pin = readStoredPin(pinName in stored) { (stored[pinName] as? String)?.let(open) }) {
+            StoredPin.Absent -> null
+            StoredPin.Unreadable -> return null
+            is StoredPin.Readable -> pin.record
         }
         if ((record != null) != entry.hasPin) return null // contradicts the index, in either direction
         GateProfile(entry.id, entry.name, entry.isKids, record)

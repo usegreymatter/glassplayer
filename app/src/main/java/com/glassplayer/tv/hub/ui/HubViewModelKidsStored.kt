@@ -27,6 +27,11 @@ internal suspend fun HubViewModel.syncWatchNext(
     }
 }
 
+/** A followed change of viewer: progress is read and written under [profileId] from here on. */
+internal fun HubViewModel.moveProgressTo(profileId: String) {
+    watchProgressStore.setActiveProfileId(profileId)
+}
+
 /** For every viewer boundary: Kids lose the rows they are not admitted to, an adult gets theirs back from history. */
 internal fun HubViewModel.reconcileWatchNext() {
     val viewer = viewerStamp()

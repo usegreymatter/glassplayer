@@ -36,7 +36,13 @@ class ProfileStore(
         clock = SystemClock::elapsedRealtime, // counts standby too, which MonotonicClock does not on Android
         bootCount = { readBootCount(context.applicationContext) },
         defaultDisplayName = { context.applicationContext.getString(R.string.profile_default_family) }
-    )
+    ) {
+        followerThread = FollowerThread.Main
+    }
+
+    /** Where [follow]'s callback runs. */
+    internal var followerThread: FollowerThread = FollowerThread.Caller
+        private set
 
     private val profiles = LinkedHashMap<String, UserProfile>()
     private var loaded = false
@@ -48,30 +54,59 @@ class ProfileStore(
     }
 
     @Synchronized
-    fun getActiveProfile(): UserProfile {
+    fun getActiveProfile(): UserProfile = present(activeEntry())
+
+    /** The stored active profile without opening any key: only its id and Kids flag are current. */
+    @Synchronized
+    internal fun activeEntry(): UserProfile {
         ensureLoaded()
         val activeId = credentialStore.getActiveProfileId()
-        val found = profiles[activeId] ?: profiles[DEFAULT_PROFILE_ID] ?: ensureDefaultProfileLocked()
-        return present(found)
+        return profiles[activeId] ?: profiles[DEFAULT_PROFILE_ID] ?: ensureDefaultProfileLocked()
     }
 
+    /** True when [profileId] has a PIN record, readable or not. */
+    internal fun requiresPin(profileId: String): Boolean =
+        credentialStore.readProfilePin(profileId) != StoredPin.Absent
+
+    internal var onOtherChange: (() -> Unit)? = null
+        private set
+
+    /** [onChange] runs after another store over the same index changes a profile or the active one. */
+    internal fun follow(onChange: () -> Unit) {
+        onOtherChange = onChange
+        ProfileChanges.join(indexFile, this)
+    }
+
+    /** Announced outside the lock, so a follower never runs while this store is held. */
+    private inline fun <T> announcing(change: () -> T): T =
+        synchronized(this, change).also { ProfileChanges.announce(indexFile, this) }
+
+    /** Re-reads an index another store may have rewritten. False, keeping what is held, when it cannot be read. */
     @Synchronized
-    fun setActiveProfile(id: String): UserProfile? {
+    internal fun reload(): Boolean {
+        if (!loaded) return true.also { ensureLoaded() }
+        val parsed = runCatching { decodeProfilesJson(indexFile.readText(Charsets.UTF_8)) }.getOrNull().orEmpty()
+        if (parsed.none { it.id == DEFAULT_PROFILE_ID }) return false
+        profiles.clear()
+        parsed.forEach { profiles[it.id] = it }
+        return true
+    }
+
+    fun setActiveProfile(id: String): UserProfile? = announcing {
         ensureLoaded()
         val target = profiles[id.trim()] ?: return null
         // A window ends when its profile is left. Cleared before the switch is saved, so neither another
         // profile nor a Kids one is ever active with a live window.
         if (target.isKids || target.id != credentialStore.getActiveProfileId()) clearPinUnlock()
         credentialStore.setActiveProfileId(target.id)
-        return present(target)
+        present(target)
     }
 
-    @Synchronized
     fun createProfile(
         name: String,
         avatarColorHex: Long = DEFAULT_AVATAR_COLOR,
         isKids: Boolean = false
-    ): UserProfile {
+    ): UserProfile = announcing {
         ensureLoaded()
         val cleanName = name.trim().ifEmpty { "Profile ${profiles.size + 1}" }
         val id = generateUniqueId()
@@ -86,16 +121,15 @@ class ProfileStore(
         )
         profiles[id] = created
         persistLocked()
-        return hydrate(created)
+        hydrate(created)
     }
 
-    @Synchronized
     fun updateProfile(
         id: String,
         name: String? = null,
         isKids: Boolean? = null,
         avatarColorHex: Long? = null
-    ): UserProfile? {
+    ): UserProfile? = announcing {
         ensureLoaded()
         val existing = profiles[id.trim()] ?: return null
         val updated = existing.copy(
@@ -106,11 +140,10 @@ class ProfileStore(
         if (updated.isKids && updated.id == credentialStore.getActiveProfileId()) clearPinUnlock()
         profiles[updated.id] = updated
         persistLocked()
-        return present(updated)
+        present(updated)
     }
 
-    @Synchronized
-    fun deleteProfile(id: String): Boolean {
+    fun deleteProfile(id: String): Boolean = announcing {
         ensureLoaded()
         val cleanId = id.trim()
         if (cleanId == DEFAULT_PROFILE_ID) return false
@@ -129,11 +162,10 @@ class ProfileStore(
             if (profileDir.exists()) profileDir.deleteRecursively()
         }
         persistLocked()
-        return true
+        true
     }
 
-    @Synchronized
-    fun setPin(profileId: String, pin4Digits: String) {
+    fun setPin(profileId: String, pin4Digits: String): Unit = announcing {
         val cleanId = profileId.trim()
         require(pin4Digits.length == 4 && pin4Digits.all { it.isDigit() }) {
             "PIN must be exactly 4 digits."
@@ -150,8 +182,7 @@ class ProfileStore(
         }
     }
 
-    @Synchronized
-    fun clearPin(profileId: String) {
+    fun clearPin(profileId: String): Unit = announcing {
         val cleanId = profileId.trim()
         ensureLoaded()
         clearPinUnlockFor(cleanId)
@@ -164,8 +195,8 @@ class ProfileStore(
 
     @Synchronized
     fun verifyPin(profileId: String, attempt: String): Boolean {
-        val stored = credentialStore.getProfilePinHash(profileId.trim()) ?: return false
-        return pinMatches(stored, attempt)
+        val stored = credentialStore.readProfilePin(profileId.trim()) as? StoredPin.Readable ?: return false
+        return pinMatches(stored.record, attempt)
     }
 
     // --- PIN grace window ---
@@ -226,7 +257,7 @@ class ProfileStore(
     }
 
     private fun hydrate(profile: UserProfile): UserProfile {
-        val hasPin = !credentialStore.getProfilePinHash(profile.id).isNullOrBlank()
+        val hasPin = credentialStore.readProfilePin(profile.id) != StoredPin.Absent // unreadable still asks
         val hasOwnRdKey = !credentialStore.getProfileRdApiKey(profile.id).isNullOrBlank()
         return if (profile.hasPin == hasPin && profile.hasOwnRdKey == hasOwnRdKey) {
             profile
@@ -262,7 +293,7 @@ class ProfileStore(
             name = DEFAULT_PROFILE_NAME,
             avatarColorHex = DEFAULT_AVATAR_COLOR,
             isKids = false,
-            hasPin = !credentialStore.getProfilePinHash(DEFAULT_PROFILE_ID).isNullOrBlank(),
+            hasPin = credentialStore.readProfilePin(DEFAULT_PROFILE_ID) != StoredPin.Absent,
             hasOwnRdKey = !credentialStore.getProfileRdApiKey(DEFAULT_PROFILE_ID).isNullOrBlank(),
             createdAt = System.currentTimeMillis()
         )

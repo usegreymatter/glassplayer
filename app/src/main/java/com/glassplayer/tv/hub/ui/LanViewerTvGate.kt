@@ -32,7 +32,8 @@ internal fun LanAction.kidsFeature(): KidsFeature = when (this) {
 
 /** Main only: is [stamp] still the viewer, and may the profile active in this same turn do [action]? */
 internal fun HubViewModel.lanRefusal(stamp: Long, action: LanAction): LanRefusal? {
-    val current = profileGeneration.get() == stamp
+    val confirmed = confirmStoredViewer() // first: following the store makes [stamp] stale
+    val current = confirmed && profileGeneration.get() == stamp
     // The launch PIN lock covers the phone too.
     return viewerRefusal(viewerAllows(action.kidsFeature()), current) { continueRequiresPin() }
 }
@@ -94,7 +95,7 @@ internal fun HubViewModel.lanViewerGate(): LanViewerGate = object : LanViewerGat
         val done = CountDownLatch(1)
         // immediate: a caller already on Main runs this inline instead of waiting on the Main it is blocking.
         launch(Dispatchers.Main.immediate) {
-            val refusal = if (continueRequiresPin()) LanRefusal.LOCKED else null
+            val refusal = if (continueRequiresPin() || storedViewerIsLocked()) LanRefusal.LOCKED else null
             val elsewhere = Thread.currentThread() !== caller
             if (refusal == null && !elsewhere) effect()
             verdict.complete(refusal)

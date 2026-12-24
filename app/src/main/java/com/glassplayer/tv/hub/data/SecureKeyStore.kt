@@ -16,7 +16,7 @@ import javax.crypto.spec.GCMParameterSpec
 /**
  * Minimal credential store contract for [RealDebridClient] and [LanConfigServer].
  */
-interface CredentialStore : PinGraceStorage {
+interface CredentialStore : PinGraceStorage, ProfilePinRecords {
     fun getCredentials(): HubCredentials
     fun saveRdClientCreds(clientId: String, clientSecret: String)
     fun saveRdTokens(accessToken: String, refreshToken: String, expiresInSec: Long)
@@ -57,9 +57,6 @@ interface CredentialStore : PinGraceStorage {
 
     fun getProfileRdApiKey(profileId: String): String? = null
     fun setProfileRdApiKey(profileId: String, key: String?) {}
-
-    fun getProfilePinHash(profileId: String): String? = null
-    fun setProfilePinHash(profileId: String, hash: String?) {}
 
     fun getActiveProfileId(): String = DEFAULT_PROFILE_ID
     fun setActiveProfileId(profileId: String) {}
@@ -526,6 +523,9 @@ class SecureKeyStore(context: Context) : CredentialStore, SetupSessionStore {
 
     override fun getProfilePinHash(profileId: String): String? =
         getEncrypted(profilePinKey(profileId))?.takeIf { it.isNotBlank() }
+
+    override fun readProfilePin(profileId: String): StoredPin =
+        profilePinKey(profileId).let { key -> readStoredPin(prefs.contains(key)) { getEncrypted(key) } }
 
     @Synchronized
     override fun setProfilePinHash(profileId: String, hash: String?) {

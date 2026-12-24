@@ -529,6 +529,7 @@ class MainActivity : ComponentActivity() {
                     DisposableEffect(hubViewModel) {
                         activeHubViewModel = hubViewModel
                         // Idempotent: resumes the hub LAN server after an external-player -> hub round trip.
+                        hubViewModel.onAppResumed() // a switch may have landed while it was built
                         hubViewModel.startLanConfigServer()
                         hubStartupPending = false
                         splashHold = false
@@ -1843,8 +1844,8 @@ class MainActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume(); UiDisplayMode.applyUi()
+        activeHubViewModel?.onAppResumed() // first: it reconciles the viewer the phone server would answer for
         activeHubViewModel?.startLanConfigServer()
-        activeHubViewModel?.onAppResumed()
         // Deferred voice aliases are consumed by voiceAliasResumeObserver (ON_RESUME fires after onResume returns).
     }
 

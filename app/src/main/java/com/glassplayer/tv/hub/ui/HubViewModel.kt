@@ -458,7 +458,7 @@ class HubViewModel(context: Context) {
     internal val _surprisePick = MutableStateFlow<MediaItemMeta?>(null)
     val surprisePick: StateFlow<MediaItemMeta?> = _surprisePick.asStateFlow()
 
-    private val _profiles = MutableStateFlow<List<UserProfile>>(emptyList())
+    internal val _profiles = MutableStateFlow<List<UserProfile>>(emptyList())
     val profiles: StateFlow<List<UserProfile>> = _profiles.asStateFlow()
 
     internal val _activeProfile = MutableStateFlow(
@@ -475,9 +475,8 @@ class HubViewModel(context: Context) {
     /** True only after a PIN-verified switch, or while the active profile has no PIN. Not tied to picker visibility. */
     @Volatile
     internal var launchAuthenticated: Boolean = true
-        private set
 
-    private val _showProfilePickerOnLaunch = MutableStateFlow(false)
+    internal val _showProfilePickerOnLaunch = MutableStateFlow(false)
     val showProfilePickerOnLaunch: StateFlow<Boolean> = _showProfilePickerOnLaunch.asStateFlow()
 
     internal val _rdAccountInfo = MutableStateFlow<RdAccountInfo?>(null)
@@ -569,7 +568,10 @@ class HubViewModel(context: Context) {
         }
     }
 
-    fun onAppResumed() { appInBackground = false; homeSelfHeal.onForeground(); resumeCloudPollingIfPending() }
+    fun onAppResumed() {
+        reconcileStoredViewer()
+        appInBackground = false; homeSelfHeal.onForeground(); resumeCloudPollingIfPending()
+    }
 
     internal val voiceDelegate: VoiceHubDelegate = createVoiceHubDelegate()
 
@@ -613,6 +615,7 @@ class HubViewModel(context: Context) {
         startLanConfigServer()
         startSourceConfigSync()
         startKidsRatings()
+        followStoredViewer() // ViewerReconcile.kt
     }
 
     // --- Navigation ---
@@ -816,7 +819,7 @@ class HubViewModel(context: Context) {
 
     /** The one switch, for an already authorized target: from [switchProfile] or [selectCreated]. */
     private fun enterProfile(target: UserProfile): Boolean {
-        if (ProfilePinPolicy.isUnlockOfActive(target.id, _activeProfile.value.id)) {
+        if (ProfilePinPolicy.isUnlockOfActive(target.id, _activeProfile.value.id) && profileStore.getActiveProfile().id == target.id) {
             openUnlocked { navigateTo(HubRoute.Home) }
             return true
         }
@@ -883,7 +886,7 @@ class HubViewModel(context: Context) {
             if (saved.isFailure) return false
         }
         _profiles.value = profileStore.getProfiles()
-        _activeProfile.value = profileStore.getActiveProfile()
+        _activeProfile.value = _profiles.value.firstOrNull { it.id == _activeProfile.value.id } ?: _activeProfile.value // never another viewer
         // The caller was authorized above; keep the launch authenticated if this is the active profile.
         if (_activeProfile.value.id == id) { launchAuthenticated = true; reconcileWatchNext() }
         return true
