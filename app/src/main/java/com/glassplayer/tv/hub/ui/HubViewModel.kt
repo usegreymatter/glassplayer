@@ -1325,9 +1325,11 @@ class HubViewModel(context: Context) {
                 )
                 // Kids trending is PG-capped + stamped only with a TMDB key; the Cinemeta fallback is raw (see trendingAdmitSource).
                 val trendSource = trendingAdmitSource(tmdbClient.hasApiKey())
-                val movies = admit(rated(movies0.filterNot { isMetaHidden(it, _hiddenKeys.value) }), _activeProfile.value, trendSource)
-                val shows = admit(rated(shows0.filterNot { isMetaHidden(it, _hiddenKeys.value) }), _activeProfile.value, trendSource)
+                val ratedMovies = rated(movies0.filterNot { isMetaHidden(it, _hiddenKeys.value) })
+                val ratedShows = rated(shows0.filterNot { isMetaHidden(it, _hiddenKeys.value) })
                 if (profileGeneration.get() != gen) return@launch
+                val movies = admit(kidsStamped(ratedMovies), _activeProfile.value, trendSource) // shows were awaited since
+                val shows = admit(kidsStamped(ratedShows), _activeProfile.value, trendSource)
                 _homeState.update { state ->
                     state.copy(
                         trendingMovies = movies,
@@ -2501,7 +2503,7 @@ class HubViewModel(context: Context) {
                 _detailState.update {
                     it.copy(
                         meta = resolvedMeta,
-                        details = resolvedResult,
+                        details = listedDetails(resolvedResult),
                         selectedSeason = targetSeason,
                         isLoadingDetails = false
                     )
@@ -2533,7 +2535,7 @@ class HubViewModel(context: Context) {
                 ?.let { it.copy(parts = admit(rated(it.parts), _activeProfile.value, AdmitSource.RAW)) }
             if (isActive && _detailState.value.meta?.tmdbId == ownerTmdbId) {
                 withContext(Dispatchers.Main.immediate) {
-                    if (viewer.isCurrent()) _collectionInfo.value = info
+                    if (viewer.isCurrent()) _collectionInfo.value = info?.let { it.copy(parts = listed(it.parts)) }
                 }
             }
         }

@@ -3,7 +3,9 @@ package com.glassplayer.tv.hub.ui
 import com.glassplayer.tv.MediaChapter
 import com.glassplayer.tv.hub.data.OnlineSubtitleCandidate
 import com.glassplayer.tv.hub.voice.ActiveMovieContext
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.withContext
 
 /** A player value and the playback it was produced for. Null id: made outside the player. */
 internal data class ForPlayback<T>(val playbackId: Long?, val value: T)
@@ -46,6 +48,23 @@ internal fun SubtitleTitle.isSameTitleAs(other: SubtitleTitle): Boolean {
 
 /** Only the job that holds a spinner may clear it; a cancelled or superseded job must leave it alone. */
 internal fun ownsSpinner(current: Job?, finishing: Job?): Boolean = finishing != null && current === finishing
+
+/** Cancels [job]; returns the new value for the field that held it. */
+internal fun supersede(job: Job?): Job? {
+    job?.cancel()
+    return null
+}
+
+/**
+ * Stores a stage 1 result only while its viewer may still continue with the title. One step on Main: a viewer change
+ * cancels the job there, so nothing lands after it. A refusal forgets the key, and a later tick may try again.
+ */
+internal suspend fun HubViewModel.keepPrefetched(session: HubPlaybackSession, key: String, store: () -> Unit): Boolean =
+    withContext(Dispatchers.Main.immediate) {
+        val wanted = mayContinue(session) && admitsTitle(session.meta)
+        if (wanted) store() else prefetchedNextStreams.remove(key)
+        wanted
+    }
 
 internal fun HubViewModel.playerSubtitlePath(playbackId: Long?): String? = activePlayerSrtPath.valueFor(playbackId)
 

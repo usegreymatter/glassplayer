@@ -167,9 +167,10 @@ internal fun HubViewModel.crossViewerBoundary(clearWatched: Boolean, keepPlayer:
         lastScrobbleKey = null
         lastScrobbleAction = null
         multiDebridRouter.clearAllCaches()
-        warmedSubtitleCache.clear()
-        clearNextEpisodePrefetchCaches()
     }
+    // Also with a kept player: what was fetched ahead was fetched for the previous viewer.
+    warmedSubtitleCache.clear()
+    clearNextEpisodePrefetchCaches()
 
     clearViewerScreens()
     stopViewerWatchParty()

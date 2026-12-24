@@ -706,7 +706,7 @@ internal fun HubViewModel.translateSubtitlesForActiveSessionImpl(
         return
     }
     val session = (_currentRoute.value as? HubRoute.Player)?.session ?: return
-    translateSubtitlesJob?.cancel()
+    translateSubtitlesJob?.cancel(); val viewer = viewerStamp()
     translateSubtitlesJob = scope.launch {
         _isTranslatingSubtitles.value = true
         showToast(str(R.string.player_translating, targetLang))
@@ -722,14 +722,14 @@ internal fun HubViewModel.translateSubtitlesForActiveSessionImpl(
             if (translated.exists()) {
                 if (!keepPlayerSubtitle(translated.absolutePath, session.playbackId)) return@launch
                 onLoaded(Uri.fromFile(translated).toString(), "AI${listSeparator(metaLang())}$targetLang", langCode)
-                showToast(str(R.string.home_toast_ai_subs_loaded, targetLang))
+                showToastFor(viewer, str(R.string.home_toast_ai_subs_loaded, targetLang))
             } else {
-                showToast(str(R.string.home_toast_translate_no_file))
+                showToastFor(viewer, str(R.string.home_toast_translate_no_file))
             }
         } catch (ce: CancellationException) {
             throw ce
         } catch (e: Exception) {
-            if (isActive && !isPlaybackReplaced(session.playbackId)) showToast(errorText(e, R.string.home_toast_translate_failed))
+            if (isActive && !isPlaybackReplaced(session.playbackId)) showToastFor(viewer, errorText(e, R.string.home_toast_translate_failed))
         } finally {
             if (ownsSpinner(translateSubtitlesJob, currentCoroutineContext()[Job])) _isTranslatingSubtitles.value = false
         }
@@ -792,7 +792,7 @@ internal fun HubViewModel.autoRescueMissingSubtitlesImpl(
     val session = (_currentRoute.value as? HubRoute.Player)?.session ?: return
     val title = session.meta?.title?.takeIf { it.isNotBlank() } ?: session.request.title
     if (title.isBlank()) return
-    autoRescueSubJob?.cancel()
+    autoRescueSubJob?.cancel(); val viewer = viewerStamp()
     autoRescueSubJob = scope.launch {
         val file = withContext(Dispatchers.IO) {
             runCatching {
@@ -811,7 +811,7 @@ internal fun HubViewModel.autoRescueMissingSubtitlesImpl(
             if (!keepPlayerSubtitle(file.absolutePath, session.playbackId)) return@launch
             FlightRecorder.subtitle("auto_rescue_ok", "lang=$cleanLang bytes=${file.length()} title=${title.take(36)}")
             onLoaded(Uri.fromFile(file).toString(), str(R.string.player_track_auto, spokenOrCode(preferredLang)), preferredLang)
-            showToast(str(R.string.player_toast_subs_auto_loaded, spokenOrCode(preferredLang)))
+            showToastFor(viewer, str(R.string.player_toast_subs_auto_loaded, spokenOrCode(preferredLang)))
         } else {
             FlightRecorder.subtitle("auto_rescue_miss", "lang=$cleanLang title=${title.take(36)}", FlightRecorder.Level.WARN)
         }
@@ -842,7 +842,7 @@ private fun HubViewModel.fetchExternalSkipSegmentsAsync(imdbId: String?, season:
 
 fun HubViewModel.searchOnlineSubtitlesForActiveSession(languageOverride: String? = null) {
     val session = (_currentRoute.value as? HubRoute.Player)?.session ?: return
-    onlineSubtitlesJob?.cancel()
+    onlineSubtitlesJob?.cancel(); val viewer = viewerStamp()
     onlineSubtitlesJob = scope.launch {
         _isSearchingOnlineSubtitles.value = true
         try {
@@ -865,6 +865,7 @@ fun HubViewModel.searchOnlineSubtitlesForActiveSession(languageOverride: String?
                 )
                 Triple(labelLang, allLangs, found)
             }
+            if (!viewer.isCurrent()) return@launch
             if (!keepOnlineSubtitles(session.playbackId, candidates)) return@launch
             _onlineSubtitles.value = candidates.map { c ->
                 OnlineSubtitleOption(
@@ -886,7 +887,7 @@ fun HubViewModel.searchOnlineSubtitlesForActiveSession(languageOverride: String?
         } catch (ce: CancellationException) {
             throw ce
         } catch (e: Exception) {
-            if (isActive && !isPlaybackReplaced(session.playbackId)) showToast(errorText(e, R.string.home_toast_sub_search_failed))
+            if (isActive && !isPlaybackReplaced(session.playbackId)) showToastFor(viewer, errorText(e, R.string.home_toast_sub_search_failed))
         } finally {
             if (ownsSpinner(onlineSubtitlesJob, currentCoroutineContext()[Job])) _isSearchingOnlineSubtitles.value = false
         }
@@ -1290,12 +1291,15 @@ fun HubViewModel.onPlaybackProgressTick(session: HubPlaybackSession, posMs: Long
     val next = session.nextEpisode ?: return
     // Start read-only Stage 1 at 78% so streams are already scraped before the 82% credits-chapter Up Next trigger
     if (durMs <= 60_000L || posMs < (durMs * 0.78).toLong()) return
+    // Sources and subtitles are fetched for a title: only while this viewer may continue with it (as stage 2 asks).
+    if (!mayContinue(session) || !admitsTitle(meta)) return
     val key = nextEpisodePrefetchKey(meta, next)
     if (prefetchedNextStreams.containsKey(key) || prefetchedNextStreamJobs[key]?.isActive == true) return
     // Store empty sentinel immediately so failed/empty scrapes never retry on every progress tick
     prefetchedNextStreams.putIfAbsent(key, emptyList())
 
     prefetchedNextStreamJobs[key] = scope.launch(Dispatchers.IO) {
+        val self = coroutineContext.job
         try {
             val resolvedMeta = ensureImdbId(meta)
             val imdbId = resolvedMeta.imdbId ?: return@launch
@@ -1311,9 +1315,10 @@ fun HubViewModel.onPlaybackProgressTick(session: HubPlaybackSession, posMs: Long
                     preferredAudioLang = creds.preferredAudioLang
                 )
             }.getOrDefault(emptyList())
-            if (ranked.isNotEmpty()) {
-                prefetchedNextStreams[key] = sameReleaseFirst(ranked, meta)
+            val wanted = keepPrefetched(session, key) {
+                if (ranked.isNotEmpty()) prefetchedNextStreams[key] = sameReleaseFirst(ranked, meta)
             }
+            if (!wanted) return@launch
 
             val preferredSubLang = subtitleFetchLangOrNull(resolvedMeta.mediaType, resolvedMeta.tmdbId)
             if (preferredSubLang != null) {
@@ -1333,12 +1338,12 @@ fun HubViewModel.onPlaybackProgressTick(session: HubPlaybackSession, posMs: Long
                         )
                     }.getOrNull()
                     if (subFile != null && subFile.exists()) {
-                        warmedSubtitleCache[subKey] = System.currentTimeMillis() to subFile
+                        keepPrefetched(session, key) { warmedSubtitleCache[subKey] = System.currentTimeMillis() to subFile }
                     }
                 }
             }
         } finally {
-            prefetchedNextStreamJobs.remove(key)
+            prefetchedNextStreamJobs.remove(key, self) // never the job a later tick put there
         }
     }
 }

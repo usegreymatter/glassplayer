@@ -70,7 +70,8 @@ internal suspend fun HubViewModel.rated(items: List<MediaItemMeta>): List<MediaI
         work.cancel() // no-op when done; a superseded caller takes its lookups with it
     }
     if (!viewer.isCurrent()) throw CancellationException("viewer changed")
-    return stamped
+    // A batch waits for its slowest lookup: asked again of the evidence that is current as it is handed out.
+    return kidsStamped(stamped)
 }
 
 /** [rated] without waiting: stored evidence only. */
@@ -150,6 +151,7 @@ internal fun HubViewModel.dropUnadmitted() {
     updateCurrentPosterGrid { it.copy(items = kept(it.items)) }
     voiceController.closeChoicesUnless { kept(listOf(it.toMediaItemMeta())).isNotEmpty() }
     closeExpiredTitleSurfaces()
+    reconcileWatchNext() // the launcher holds its own copy of these rows
 }
 
 /**

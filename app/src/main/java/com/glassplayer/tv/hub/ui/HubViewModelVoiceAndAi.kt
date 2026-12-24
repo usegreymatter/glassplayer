@@ -5,6 +5,8 @@ import android.speech.SpeechRecognizer
 import com.glassplayer.tv.MediaChapter
 import com.glassplayer.tv.R
 import com.glassplayer.tv.hub.data.*
+import com.glassplayer.tv.hub.policy.AdmitSource
+import com.glassplayer.tv.hub.policy.admit
 import com.glassplayer.tv.hub.versions.LabelLang
 import com.glassplayer.tv.hub.versions.joinMeta
 import com.glassplayer.tv.hub.versions.listSeparator
@@ -390,7 +392,7 @@ internal fun HubViewModel.generateAiChaptersForActiveSessionImpl() {
         return
     }
     val session = (_currentRoute.value as? HubRoute.Player)?.session ?: return
-    aiChaptersJob?.cancel()
+    aiChaptersJob?.cancel(); val viewer = viewerStamp()
     aiChaptersJob = scope.launch {
         _isGeneratingAiChapters.value = true
         showToast(str(R.string.home_toast_chapters_generating))
@@ -411,6 +413,7 @@ internal fun HubViewModel.generateAiChaptersForActiveSessionImpl() {
                     )
                 }
             }
+            if (!viewer.isCurrent()) return@launch // a kept player: chapters asked for by someone else
             _aiChapters.value = chapters
             if (chapters.isNotEmpty()) {
                 showToast(str(R.string.home_toast_chapters_ready, chapters.size))
@@ -420,7 +423,7 @@ internal fun HubViewModel.generateAiChaptersForActiveSessionImpl() {
         } catch (ce: CancellationException) {
             throw ce
         } catch (e: Exception) {
-            if (!isPlaybackReplaced(session.playbackId)) showToast(errorText(e, R.string.home_toast_chapters_failed))
+            if (!isPlaybackReplaced(session.playbackId)) showToastFor(viewer, errorText(e, R.string.home_toast_chapters_failed))
         } finally {
             if (ownsSpinner(aiChaptersJob, coroutineContext[Job])) _isGeneratingAiChapters.value = false
         }
@@ -502,7 +505,7 @@ internal fun HubViewModel.refreshTasteDnaAsync(creds: HubCredentials) {
                 if (profileGeneration.get() != gen) return@withContext
                 lastTasteDnaProfileId = profileId
                 _tasteDnaTitle.value = dna.rowTitle
-                _tasteDnaItems.value = com.glassplayer.tv.hub.policy.admit(resolved, _activeProfile.value, com.glassplayer.tv.hub.policy.AdmitSource.RAW)
+                _tasteDnaItems.value = admit(kidsStamped(resolved), activeProfile.value, AdmitSource.RAW)
             }
         }
     }
@@ -671,12 +674,6 @@ private fun HubViewModel.supersedeSearchRequest() {
     searchJob = supersede(searchJob)
     // A cancelled search never clears its own spinner
     _searchState.update { it.copy(isSearching = false) }
-}
-
-/** Cancels [job]; returns the new value for the field that held it. */
-internal fun supersede(job: Job?): Job? {
-    job?.cancel()
-    return null
 }
 
 internal fun HubViewModel.stopVoiceCaptureImpl() {
@@ -1029,7 +1026,7 @@ internal fun HubViewModel.triggerPendingSceneJumpIfNeededImpl(
     // Main-only and synchronous (composition calls it), so the check and the store cannot be split.
     val ownSrt = playerSubtitlePath(session.playbackId) ?: session.subtitleSrtFilePath
     if (!isPlaybackReplaced(session.playbackId)) activePlayerSrtPath = ownSrt?.let { ForPlayback(session.playbackId, it) }
-    sceneJumpJob?.cancel()
+    sceneJumpJob?.cancel(); val viewer = viewerStamp()
     sceneJumpJob = scope.launch {
         jumpToPendingScene(
             fetchSubtitle = {
@@ -1060,7 +1057,8 @@ internal fun HubViewModel.triggerPendingSceneJumpIfNeededImpl(
                 )
                 selectBestSceneCandidate(candidates)
             },
-            stillPlaying = { !playbackReplaced(session.playbackId, onScreenSession()) },
+            // The jump and its message belong to whoever asked for the scene.
+            stillPlaying = { viewer.isCurrent() && !playbackReplaced(session.playbackId, onScreenSession()) },
             land = { best ->
                 offerSceneSeek(best.timestampSec)
                 showToast(str(R.string.home_toast_jumped, best.label))
@@ -1103,7 +1101,7 @@ private fun HubViewModel.handleVoiceResolution(state: VoiceSessionState) {
             )
         }
         is VoiceSessionState.ResolvedRecommendations -> {
-            val items = state.results.map { it.toMediaItemMeta() }
+            val items = listed(state.results.map { it.toMediaItemMeta() })
             voiceController.reset()
             navigateTo(
                 HubRoute.PosterGrid(
@@ -1116,18 +1114,19 @@ private fun HubViewModel.handleVoiceResolution(state: VoiceSessionState) {
         }
         is VoiceSessionState.ResolvedCuratedList -> {
             val inCloud = lastCuratedInCloudKeys
+            val items = listed(state.items)
             voiceController.reset()
             navigateTo(
                 HubRoute.PosterGrid(
                     title = curatedHeading(state.heading),
-                    subtitle = curatedSubtitle(state.items, inCloud, state.onlyInCloud),
-                    items = state.items,
+                    subtitle = curatedSubtitle(items, inCloud, state.onlyInCloud),
+                    items = items,
                     inCloudKeys = inCloud
                 )
             )
         }
         is VoiceSessionState.ResolvedDiscovery -> {
-            val items = state.results.map { it.toMediaItemMeta() }
+            val items = listed(state.results.map { it.toMediaItemMeta() })
             val provider = StreamingProvider.fromName(state.providerName)
             voiceController.reset()
             navigateTo(
