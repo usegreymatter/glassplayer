@@ -1,5 +1,7 @@
 package com.glassplayer.tv.hub.ui
 
+import com.glassplayer.tv.hub.data.MediaItemMeta
+import com.glassplayer.tv.hub.data.RankedStream
 import java.util.concurrent.atomic.AtomicLong
 
 /** What a detail progress read was started for: the title and (for TV) the season it read. */
@@ -28,3 +30,14 @@ internal fun HubDetailUiState.refreshKey(): DetailRefreshKey? =
 /** Season switch is synchronous: the old season's Resume label and progress must not linger while the read runs. */
 internal fun HubDetailUiState.withSeasonSelected(seasonNumber: Int): HubDetailUiState =
     copy(selectedSeason = seasonNumber, rankedStreams = emptyList(), resumeEntry = null, episodeProgressMap = emptyMap())
+
+// Movie and TV TMDB ids are separate number spaces: the same number names two different titles.
+internal fun HubDetailUiState.isTitle(title: MediaItemMeta): Boolean =
+    meta?.tmdbId == title.tmdbId && meta.mediaType.equals(title.mediaType, ignoreCase = true)
+
+// The one test for reusing Detail streams: same title and, for TV, the same season and episode.
+internal fun HubDetailUiState.holdsStreamsFor(title: MediaItemMeta, season: Int?, episode: Int?): Boolean =
+    isTitle(title) && (!title.isTv || (selectedSeason == season && selectedEpisode?.episodeNumber == episode))
+
+internal fun HubDetailUiState.streamsFor(title: MediaItemMeta, season: Int?, episode: Int?): List<RankedStream> =
+    if (holdsStreamsFor(title, season, episode)) rankedStreams else emptyList()

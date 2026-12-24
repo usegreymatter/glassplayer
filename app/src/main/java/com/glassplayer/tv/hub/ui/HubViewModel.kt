@@ -1003,7 +1003,7 @@ class HubViewModel(context: Context) {
         when (top) {
             HubRoute.Home, HubRoute.Library -> refreshContinueWatchingAndCreds()
             is HubRoute.Detail -> {
-                if (_detailState.value.meta?.tmdbId != top.meta.tmdbId) {
+                if (!_detailState.value.isTitle(top.meta)) {
                     loadDetails(top.meta)
                 } else {
                     refreshDetailWatchlistAndProgress()

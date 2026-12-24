@@ -141,9 +141,9 @@ fun HubViewModel.onPlayButtonFocused(focused: Boolean, meta: MediaItemMeta, seas
     playFocusDwellJob = scope.launch {
         // If Play auto-focused on Detail open before addons returned streams, wait cleanly for
         // streams to arrive first; cancelled automatically if focus leaves Play.
-        val readyDetail = withTimeoutOrNull(12_000L) {
+        withTimeoutOrNull(12_000L) {
             _detailState.first {
-                it.meta?.tmdbId == meta.tmdbId && it.rankedStreams.isNotEmpty()
+                it.isTitle(meta) && it.rankedStreams.isNotEmpty()
             }
         } ?: return@launch
         delay(PLAY_FOCUS_DWELL_MS)
@@ -151,9 +151,9 @@ fun HubViewModel.onPlayButtonFocused(focused: Boolean, meta: MediaItemMeta, seas
         if (!creds.hasAnyDebridAuth || !viewer.isCurrent()) return@launch
         val detail = _detailState.value
         if (detail.rankedStreams.isEmpty() || detail.isResolvingStream) return@launch
-        if (detail.meta?.tmdbId != readyDetail.meta?.tmdbId) return@launch
         val effectiveSeason = if (meta.isTv) season ?: detail.selectedSeason else null
         val effectiveEpisode = if (meta.isTv) episode ?: detail.selectedEpisode?.episodeNumber else null
+        if (!detail.holdsStreamsFor(meta, effectiveSeason, effectiveEpisode)) return@launch
         val key = warmMediaKey(meta, effectiveSeason, effectiveEpisode)
         val topCandidates = detail.rankedStreams.take(2)
         val topHash = streamCandidateKey(topCandidates.firstOrNull()) ?: return@launch
@@ -358,10 +358,7 @@ internal fun HubViewModel.smartPlay(
                             downloadUrl = cachedStreamUrl
                         )
                     )
-                    val existingRanked = _detailState.value
-                        .takeIf { it.meta?.tmdbId == meta.tmdbId }
-                        ?.rankedStreams
-                        .orEmpty()
+                    val existingRanked = _detailState.value.streamsFor(meta, null, null)
                     showToast(str(R.string.home_toast_playing_from, str(R.string.home_local_cache)))
                     resolveAndLaunch(
                         meta = meta,
@@ -398,9 +395,7 @@ internal fun HubViewModel.smartPlay(
             val targetEpisode = if (resolvedMeta.isTv) episode ?: 1 else null
 
             val currentDetail = _detailState.value
-            val canReuseDetailStreams = currentDetail.rankedStreams.isNotEmpty() &&
-                currentDetail.meta?.tmdbId == resolvedMeta.tmdbId &&
-                (!resolvedMeta.isTv || (currentDetail.selectedSeason == targetSeason && currentDetail.selectedEpisode?.episodeNumber == targetEpisode))
+            val canReuseDetailStreams = currentDetail.streamsFor(resolvedMeta, targetSeason, targetEpisode).isNotEmpty()
 
             val ranked = if (canReuseDetailStreams) {
                 currentDetail.rankedStreams
@@ -452,7 +447,7 @@ internal fun HubViewModel.smartPlay(
                 }
                 throw IllegalStateException(emptyMsg)
             }
-            if (!canReuseDetailStreams && _detailState.value.meta?.tmdbId == resolvedMeta.tmdbId) {
+            if (!canReuseDetailStreams && _detailState.value.holdsStreamsFor(resolvedMeta, targetSeason, targetEpisode)) {
                 _currentAvailableStreams.value = ranked.map { it.stream }
                 _detailState.update {
                     it.copy(
@@ -537,7 +532,7 @@ fun HubViewModel.playManualStream(
             it.copy(isResolvingStream = true, resolvingStatus = str(R.string.home_status_unrestricting), errorMessage = null)
         }
         try {
-            val allRanked = _detailState.value.rankedStreams.ifEmpty { listOf(rankedStream) }
+            val allRanked = _detailState.value.streamsFor(meta, season, episode).ifEmpty { listOf(rankedStream) }
             resolveAndLaunch(
                 meta = meta,
                 candidates = listOf(rankedStream),
@@ -581,19 +576,16 @@ fun HubViewModel.preloadBestToHomeServer(meta: MediaItemMeta) {
                 ?: throw IllegalStateException(str(R.string.home_error_no_imdb, resolvedMeta.title))
 
             val currentDetail = _detailState.value
-            val matchingDetail = currentDetail.takeIf { it.meta?.tmdbId == resolvedMeta.tmdbId }
+            val matchingDetail = currentDetail.takeIf { it.isTitle(resolvedMeta) }
             val targetSeason = if (resolvedMeta.isTv) matchingDetail?.selectedSeason ?: 1 else null
             val targetEpisode = if (resolvedMeta.isTv) {
                 matchingDetail?.selectedEpisode?.episodeNumber ?: 1
             } else null
 
-            val canReuseDetailStreams = matchingDetail != null &&
-                matchingDetail.rankedStreams.isNotEmpty() &&
-                (!resolvedMeta.isTv || (matchingDetail.selectedSeason == targetSeason &&
-                    matchingDetail.selectedEpisode?.episodeNumber == targetEpisode))
+            val reusable = currentDetail.streamsFor(resolvedMeta, targetSeason, targetEpisode)
 
-            val ranked = if (canReuseDetailStreams) {
-                matchingDetail!!.rankedStreams
+            val ranked = if (reusable.isNotEmpty()) {
+                reusable
             } else if (resolvedMeta.isTv && targetSeason != null && targetEpisode != null) {
                 scraperClient.fetchAndRankEpisodeStreams(
                     imdbId = imdbId,
@@ -912,6 +904,7 @@ internal fun HubViewModel.downloadOnlineSubtitleImpl(
         showToast(str(R.string.home_toast_sub_expired))
         return
     }
+    val viewer = viewerStamp()
     scope.launch {
         showToast(str(R.string.home_toast_sub_downloading, spokenOrCode(option.language)))
         val file = withContext(Dispatchers.IO) {
@@ -932,8 +925,8 @@ internal fun HubViewModel.downloadOnlineSubtitleImpl(
             if (!keepPlayerSubtitle(file.absolutePath, session?.playbackId)) return@launch
             onLoaded(Uri.fromFile(file).toString(), option.label, option.language)
             showToast(str(R.string.home_toast_sub_loaded, spokenOrCode(option.language)))
-        } else {
-            showToast(str(R.string.home_toast_sub_download_failed))
+        } else if (!isPlaybackReplaced(session?.playbackId)) {
+            showToastFor(viewer, str(R.string.home_toast_sub_download_failed))
         }
     }
 }
@@ -1579,7 +1572,7 @@ internal suspend fun HubViewModel.resolveAndLaunch(
     press: Int? = null,
     viewer: ViewerStamp? = null // null: the launch belongs to the playback
 ) {
-    val startToken = startSession.current()
+    val startToken = startSession.current(); val asker = viewer ?: viewerStamp()
     val origin = liveSession()
     if (refusedForViewer(meta, origin, press)) return
     playFocusDwellJob?.cancel()
@@ -1655,7 +1648,8 @@ internal suspend fun HubViewModel.resolveAndLaunch(
                         season = season,
                         episode = episode,
                         onProgress = { status ->
-                            _detailState.update { it.copy(resolvingStatus = appContext.providerProgressText(status)) }
+                            // Comes on an IO thread, maybe after cancel. Asked inside update: a viewer change in between retries it.
+                            _detailState.update { if (asker.isCurrent()) it.copy(resolvingStatus = appContext.providerProgressText(status)) else it }
                         }
                     )
                 } catch (ce: CancellationException) {

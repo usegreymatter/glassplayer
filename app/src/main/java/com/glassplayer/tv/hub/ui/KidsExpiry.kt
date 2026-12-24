@@ -78,7 +78,7 @@ private fun HubViewModel.leaveExpiredDetails() {
     showRoute(top)
     when (top) {
         HubRoute.Home, HubRoute.Library -> refreshContinueWatchingAndCreds()
-        is HubRoute.Detail -> if (_detailState.value.meta?.tmdbId != top.meta.tmdbId) loadDetails(top.meta)
+        is HubRoute.Detail -> if (!_detailState.value.isTitle(top.meta)) loadDetails(top.meta)
         else -> Unit
     }
     showToast(str(R.string.viewer_title_unavailable))
