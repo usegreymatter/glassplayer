@@ -761,7 +761,7 @@ internal suspend fun HubViewModel.autoFetchPreferredSubtitleImpl(
     val tmdbId = session.meta?.tmdbId?.takeIf { it > 0 }
     if (imdbId == null && tmdbId == null && title.isBlank()) return null
 
-    val file = withContext(Dispatchers.IO) {
+    val file = forCurrentViewer(Dispatchers.IO) {
         runCatching {
             subtitleClient.searchAndDownloadBestSubtitle(
                 imdbId = imdbId,

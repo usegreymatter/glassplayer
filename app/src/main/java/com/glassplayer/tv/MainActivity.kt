@@ -65,6 +65,7 @@ import com.glassplayer.tv.hub.ui.VoiceAliasDecision
 import com.glassplayer.tv.hub.ui.VoiceAliasGuard
 import com.glassplayer.tv.hub.ui.dismissVoiceImpl
 import com.glassplayer.tv.hub.ui.isDedicatedVoiceHardwareKeyCode
+import com.glassplayer.tv.hub.ui.retainedWork
 import com.glassplayer.tv.hub.ui.saveFrameRateOverride
 import com.glassplayer.tv.hub.ui.scrobbleLifecycle
 import com.glassplayer.tv.hub.ui.stageNextProgress
@@ -944,18 +945,15 @@ class MainActivity : ComponentActivity() {
             if (isMergingExternalAudio) return
             val label = StreamRanker.formatAudioUpgradeLabel(stream, activeStreamTitle) // raw: the engine keeps it
             val neutral = getString(R.string.player_neutral_audio, externalAudioCandidatesById.indexOfFirst { it.second === stream } + 1)
-            val startRequest = request
-            val startSourceId = activeSourceId
+            val merge = vm.retainedWork(request, activeSourceId) { latestRequestState.value to latestSourceIdState.value }
             isMergingExternalAudio = true
             coroutineScope.launch {
                 try {
                     val resolvedUrl = withContext(Dispatchers.IO) {
                         vm.resolveExternalAudioUrl(stream)
                     }
-                    // Abort if user switched movies/sources while Stream B was resolving
-                    if (latestRequestState.value !== startRequest || latestSourceIdState.value != startSourceId) {
-                        return@launch
-                    }
+                    // Abort if the viewer, movie or source changed while Stream B was resolving
+                    if (!merge.isCurrent()) return@launch
                     if (resolvedUrl.isNullOrBlank()) {
                         engineToast = getString(R.string.player_toast_audio_load_failed)
                         engineToastNonce++
@@ -965,9 +963,11 @@ class MainActivity : ComponentActivity() {
                             val ok = withContext(Dispatchers.IO) {
                                 curEngine.attachExternalAudio(resolvedUrl, label)
                             }
-                            if (latestRequestState.value !== startRequest || latestSourceIdState.value != startSourceId) {
-                                return@launch
-                            }
+                            if (!merge.keeps(ok) {
+                                    curEngine.clearExternalAudio()
+                                    activeExternalAudioLabel = null
+                                }
+                            ) return@launch
                             if (ok) {
                                 activeExternalAudioLabel = label
                                 engineToast = getString(R.string.player_toast_audio_upgraded, presented.shown(label, neutral))
@@ -987,12 +987,12 @@ class MainActivity : ComponentActivity() {
                     }
                 } catch (e: Exception) {
                     android.util.Log.w("GlassPlayerDualAudio", "External audio merge failed", e)
-                    if (latestRequestState.value === startRequest && latestSourceIdState.value == startSourceId) {
+                    if (merge.isCurrent()) {
                         engineToast = getString(R.string.player_toast_audio_load_failed)
                         engineToastNonce++
                     }
                 } finally {
-                    if (latestRequestState.value === startRequest && latestSourceIdState.value == startSourceId) {
+                    if (merge.samePlayback()) {
                         isMergingExternalAudio = false
                     }
                 }

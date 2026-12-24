@@ -5,9 +5,7 @@ import com.glassplayer.tv.hub.data.RatingLookup
 import com.glassplayer.tv.hub.data.RatingStore
 import com.glassplayer.tv.hub.data.TmdbClient
 import com.glassplayer.tv.hub.data.UserProfile
-import com.glassplayer.tv.hub.policy.AdmitSource
 import com.glassplayer.tv.hub.policy.ViewerGate
-import com.glassplayer.tv.hub.policy.admit
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
@@ -104,22 +102,40 @@ internal fun HubViewModel.startKidsRatings() {
     }
     // Evidence that runs out takes its titles with it.
     scope.launch(Dispatchers.IO) {
-        kidsRatings.store.load()
-        kidsRatings.store.revision.collectLatest {
-            val at = kidsRatings.store.nextExpiryAtMs() ?: return@collectLatest
-            delay((at - System.currentTimeMillis()).coerceAtLeast(0L) + 1L)
+        followRatingExpiries(kidsRatings.store, System::currentTimeMillis) {
             withContext(Dispatchers.Main.immediate) { dropUnadmitted() }
             kidsRatings.retries.update { it + 1 }
-            kidsRatings.store.expired()
         }
+    }
+}
+
+/**
+ * Waits for the next rating to run out, then calls [lapse]. Each new revision restarts the wait, and the rating that
+ * brought it may have removed the entry being waited for: a restart first applies a time that has already passed.
+ */
+internal suspend fun followRatingExpiries(store: RatingStore, now: () -> Long, lapse: suspend () -> Unit) {
+    var due: Long? = null
+    store.load()
+    store.revision.collectLatest {
+        val next = store.nextExpiryAtMs()
+        val missed = due
+        if (missed != null && now() >= missed) {
+            lapse()
+            due = null
+        }
+        if (next == null) return@collectLatest
+        due = next
+        delay((next - now()).coerceAtLeast(0L) + 1L)
+        lapse()
+        due = null
+        store.expired()
     }
 }
 
 /** Removes from every published list what the current evidence no longer admits. Adults: nothing. Main only. */
 internal fun HubViewModel.dropUnadmitted() {
-    val profile = activeProfile.value
-    if (!profile.isKids) return
-    fun kept(items: List<MediaItemMeta>) = admit(kidsStamped(items), profile, AdmitSource.RAW)
+    if (!activeProfile.value.isKids) return
+    fun kept(items: List<MediaItemMeta>) = admittedNow(items)
     _homeState.update { home ->
         home.copy(
             trendingMovies = kept(home.trendingMovies),
@@ -141,7 +157,7 @@ internal fun HubViewModel.dropUnadmitted() {
         state.copy(
             grid = state.grid?.let { it.copy(items = kept(it.items)) },
             pick = state.pick.copy(picks = kept(state.pick.picks))
-        )
+        ).withTileArt(emptyList()) { kept(it) }
     }
     // Also the grids further back in history, and a voice choice strip on screen.
     for (i in backStack.indices) {

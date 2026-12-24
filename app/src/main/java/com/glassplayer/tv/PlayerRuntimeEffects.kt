@@ -55,6 +55,7 @@ import com.glassplayer.tv.hub.data.SkipAction
 import com.glassplayer.tv.hub.data.SkipCategory
 import com.glassplayer.tv.hub.ui.HubPlaybackSession
 import com.glassplayer.tv.hub.ui.HubViewModel
+import com.glassplayer.tv.hub.ui.forCurrentViewer
 import com.glassplayer.tv.hub.data.audioLanguageOrder
 import com.glassplayer.tv.hub.data.firstDownloaded
 import com.glassplayer.tv.hub.data.subtitleFallbackLang
@@ -342,7 +343,9 @@ internal fun PlayerAutoTrackSelectionEffect(
 
         if (hubSession != null && hubViewModel != null) {
             val langs = listOfNotNull(prefLang, backup.takeIf { backupMatch == null })
-            val (downloaded, lang) = firstDownloaded(langs) { hubViewModel.autoFetchPreferredSubtitle(hubSession, it) } ?: return@LaunchedEffect
+            val (downloaded, lang) = hubViewModel.forCurrentViewer { viewer ->
+                firstDownloaded(langs) { if (viewer.isCurrent()) hubViewModel.autoFetchPreferredSubtitle(hubSession, it) else null }
+            } ?: return@LaunchedEffect
             onExternalSrtResolved(downloaded)
             activeEngineProvider()?.addAndSelectExternalSubtitle(
                 Uri.fromFile(downloaded).toString(),

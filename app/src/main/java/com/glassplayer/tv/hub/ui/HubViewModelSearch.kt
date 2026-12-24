@@ -141,8 +141,10 @@ internal suspend fun HubViewModel.searchCatalogWithPersonFilmography(
 
     val hidden = _hiddenKeys.value
     // Admitted first: the person header, its counts and the "few direct hits" fallback only see what may be shown.
-    val directVisible = listable(directRaw.filterNot { isMetaHidden(it, hidden) })
+    val directHits = listable(directRaw.filterNot { isMetaHidden(it, hidden) })
     val credits = listable(personResult?.credits?.filterNot { isMetaHidden(it, hidden) }.orEmpty())
+    // Asked again: the credits lookup may have outlasted the evidence for the direct hits.
+    val directVisible = admittedNow(directHits)
     val kidsViewer = activeProfile.value.isKids
     val films = if (kidsViewer) credits.count { !it.isTv } else personResult?.filmCount ?: 0
     val shows = if (kidsViewer) credits.count { it.isTv } else personResult?.showCount ?: 0

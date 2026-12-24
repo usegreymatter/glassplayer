@@ -57,6 +57,8 @@ internal data class BrowseUiState(
     /** Profile, Kids flag and language this state was built for; screens ignore a state that is not theirs. */
     val owner: String = "",
     val art: Map<String, String> = emptyMap(),
+    /** The title behind each [art] picture, by tile id. */
+    val artTitles: Map<String, MediaItemMeta> = emptyMap(),
     val genreNames: Map<Int, String> = emptyMap(),
     val grid: BrowseGridState? = null,
     val pick: BrowsePickState = BrowsePickState()
@@ -142,12 +144,8 @@ internal fun HubViewModel.loadBrowse(logOpen: Boolean = false) {
                     }
                 }.awaitAll()
             }
-            val art = LinkedHashMap(browse.state.value.art)
-            popular.forEach { (tile, items) ->
-                // Two genres often share their top title: give each tile its own picture.
-                items.mapNotNull { it.backdropUrl("w780") }.firstOrNull { it !in art.values }?.let { art[tile.id] = it }
-            }
-            browse.state.update { it.copy(art = art) }
+            val rows = popular.map { (tile, items) -> tile.id to items }
+            browse.state.update { state -> state.withTileArt(rows) { admittedNow(it) } }
         }
         if (logOpen) {
             FlightRecorder.system(
@@ -225,24 +223,27 @@ internal fun HubViewModel.loadMoreBrowse(openedAtNs: Long? = null) {
                     .filterNot { isPoorlyRated(it) || isMetaHidden(it, hiddenKeys.value) || it.returnKey in seen }
                     .distinctBy { it.returnKey }
             }
+            val fresh = admittedNow(added)
             browse.state.update {
                 it.copy(
                     grid = grid.copy(
-                        items = grid.items + added, page = page, hasMore = more, loading = false, failed = false,
-                        stalled = browseLoadStalled(added.size, more)
+                        items = admittedNow(grid.items) + fresh, page = page, hasMore = more, loading = false,
+                        failed = false, stalled = browseLoadStalled(fresh.size, more)
                     )
                 )
             }
             if (openedAtNs != null) {
                 FlightRecorder.system(
                     "tile_open",
-                    "kind=${grid.tile.kind} id=${grid.tile.value} n=${added.size} ms=${elapsedMs(openedAtNs)}"
+                    "kind=${grid.tile.kind} id=${grid.tile.value} n=${fresh.size} ms=${elapsedMs(openedAtNs)}"
                 )
             }
         } catch (ce: CancellationException) {
             throw ce
         } catch (_: Exception) {
-            browse.state.update { it.copy(grid = grid.copy(loading = false, failed = true, stalled = false)) }
+            browse.state.update {
+                it.copy(grid = grid.copy(items = admittedNow(grid.items), loading = false, failed = true, stalled = false))
+            }
         }
     }
 }
@@ -348,12 +349,13 @@ internal fun HubViewModel.loadPicks(answers: PickAnswers) {
                     )
                 }
             }
+            val shown = admittedNow(picks)
             browse.state.update {
-                it.copy(pick = BrowsePickState(answers = answers, picks = picks, failed = shouldFailPicks(picks.isEmpty(), failures)))
+                it.copy(pick = BrowsePickState(answers = answers, picks = shown, failed = shouldFailPicks(shown.isEmpty(), failures)))
             }
             FlightRecorder.system(
                 "quick_pick",
-                "mood=${answers.mood?.value} time=${time.name} who=${answers.who?.name} n=${picks.size} ms=${elapsedMs(started)}"
+                "mood=${answers.mood?.value} time=${time.name} who=${answers.who?.name} n=${shown.size} ms=${elapsedMs(started)}"
             )
         } catch (ce: CancellationException) {
             throw ce
