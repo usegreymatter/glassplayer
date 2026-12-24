@@ -16,11 +16,15 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalLifecycleOwner
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import com.glassplayer.tv.hub.data.ProfileChanges
 import com.glassplayer.tv.hub.data.ProfileStore
 import com.glassplayer.tv.hub.focus.SafeFocus
 import com.glassplayer.tv.hub.ui.HubShape
@@ -76,6 +80,7 @@ internal fun ExternalVideoGateHost(
     onBack: () -> Unit,
     content: @Composable () -> Unit
 ) {
+    RevalidateViewerOnResume()
     key(gate.token) {
         val state by gate.state.collectAsState()
         val current = state
@@ -89,6 +94,20 @@ internal fun ExternalVideoGateHost(
             GateState.Refused -> ExternalRefusal(onBack)
             is GateState.AskPin -> ExternalPinPrompt(current, gate::submit, onBack)
         }
+    }
+}
+
+/** Coming back to the front reads the viewer again, for the gate and for the standalone Kids flag. */
+@Suppress("DEPRECATION") // the replacement needs the lifecycle-runtime-compose dependency
+@Composable
+private fun RevalidateViewerOnResume() {
+    val owner = LocalLifecycleOwner.current
+    DisposableEffect(owner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) ProfileChanges.revalidate()
+        }
+        owner.lifecycle.addObserver(observer)
+        onDispose { owner.lifecycle.removeObserver(observer) }
     }
 }
 

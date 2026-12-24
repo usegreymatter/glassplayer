@@ -83,13 +83,15 @@ internal object ProfilePinPolicy {
     }
 
     /**
-     * Whose PIN a creation needs: only a non-Kids profile created while a Kids profile is active, and only when an
-     * adult profile has a PIN. A Kids profile's PIN never counts. Null = no PIN needed.
+     * Whose PIN a creation needs: creating a non-Kids profile is a way out of Kids mode, so [kidsExitPinHolder]'s
+     * answer. A Kids profile needs none.
      */
-    fun profileCreationPinHolder(profiles: List<UserProfile>, activeId: String, newIsKids: Boolean): UserProfile? {
-        if (newIsKids || profiles.firstOrNull { it.id == activeId }?.isKids != true) return null
-        return adultPinHolder(profiles, activeId)
-    }
+    fun profileCreationPinHolder(
+        profiles: List<UserProfile>,
+        activeId: String,
+        newIsKids: Boolean,
+        viewerIsKids: Boolean = false
+    ): UserProfile? = if (newIsKids) null else kidsExitPinHolder(profiles, activeId, viewerIsKids)
 
     /**
      * Whose PIN a way out of Kids mode needs: an adult profile's, while the active profile is Kids (as published, or

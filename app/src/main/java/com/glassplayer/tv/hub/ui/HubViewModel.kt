@@ -823,7 +823,7 @@ class HubViewModel(context: Context) {
             openUnlocked { navigateTo(HubRoute.Home) }
             return true
         }
-        val leavingKids = _activeProfile.value.isKids && !target.isKids
+        val leavingKids = exitGuarded() && !target.isKids // KidsPinRules.kt
         val switched = profileStore.setActiveProfile(target.id) ?: return false
         launchAuthenticated = true // PIN (if any) was verified by the caller
         if (switched.hasPin && !leavingKids) profileStore.recordPinUnlock(switched.id) // leaving Kids: no grace window
@@ -886,7 +886,7 @@ class HubViewModel(context: Context) {
             if (saved.isFailure) return false
         }
         _profiles.value = profileStore.getProfiles()
-        _activeProfile.value = _profiles.value.firstOrNull { it.id == _activeProfile.value.id } ?: _activeProfile.value // never another viewer
+        _activeProfile.value = republishedViewer(_profiles.value) // KidsPinRules.kt
         // The caller was authorized above; keep the launch authenticated if this is the active profile.
         if (_activeProfile.value.id == id) { launchAuthenticated = true; reconcileWatchNext() }
         return true

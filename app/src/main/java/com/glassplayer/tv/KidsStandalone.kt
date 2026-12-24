@@ -5,6 +5,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.MutableState
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -14,6 +15,7 @@ import com.glassplayer.tv.hub.data.LanAction
 import com.glassplayer.tv.hub.data.LanRefusal
 import com.glassplayer.tv.hub.data.LanViewerGate
 import com.glassplayer.tv.hub.data.HubCredentials
+import com.glassplayer.tv.hub.data.ProfileChanges
 import com.glassplayer.tv.hub.data.ProfileStore
 import com.glassplayer.tv.hub.data.SecureKeyStore
 import com.glassplayer.tv.hub.ui.HubPlaybackSession
@@ -78,12 +80,16 @@ internal class StandaloneViewerGate(
     override fun diagnosticsHidden(): Boolean = storedKids() != false
 }
 
-/** Composes [content] only once the stored flag is read, so no frame of it can show an adult view to Kids. */
+/**
+ * Composes [content] only once the stored flag is read, so no frame of it can show an adult view to Kids. The flag
+ * is read again after every profile change and resume; [content] stays composed meanwhile.
+ */
 @Composable
 internal fun StandaloneViewer(launchKey: Any, content: @Composable () -> Unit) {
     val context = LocalContext.current.applicationContext
+    val revision by ProfileChanges.revision.collectAsState()
     var kids by remember(launchKey) { mutableStateOf<Boolean?>(null) }
-    LaunchedEffect(launchKey) { kids = withContext(Dispatchers.IO) { storedKidsViewer(context) != false } }
+    LaunchedEffect(launchKey, revision) { kids = withContext(Dispatchers.IO) { storedKidsViewer(context) != false } }
     val read = kids
     if (read != null) CompositionLocalProvider(LocalKidsViewer provides read, content = content)
 }

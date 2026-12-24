@@ -3,6 +3,7 @@ package com.glassplayer.tv
 import android.content.Context
 import android.os.Bundle
 import com.glassplayer.tv.hub.data.LanExposureHold
+import com.glassplayer.tv.hub.data.ProfileChanges
 import com.glassplayer.tv.hub.data.ProfileStore
 import com.glassplayer.tv.hub.ui.PinAttemptLimiter
 import java.util.UUID
@@ -111,6 +112,12 @@ internal class ExternalVideoGate(
 
     init {
         LanExposureHold.hold(this)
+        // An answer is only good for the profiles it was read from. A new check also drops any read or PIN
+        // check still in flight, so an older answer is never published after a change.
+        val since = ProfileChanges.revision.value
+        scope.launch {
+            ProfileChanges.revision.collect { if (it != since) check() }
+        }
     }
 
     fun check() {

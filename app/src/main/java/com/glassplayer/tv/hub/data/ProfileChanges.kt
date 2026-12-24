@@ -4,6 +4,9 @@ import android.os.Handler
 import android.os.Looper
 import java.io.File
 import java.lang.ref.WeakReference
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.update
 
 /** Where a store's follower runs. It belongs to the listening store, so announcing needs no Android. */
 internal fun interface FollowerThread {
@@ -29,6 +32,12 @@ internal object ProfileChanges {
     private class Member(val index: String, val store: WeakReference<ProfileStore>)
 
     private val members = ArrayList<Member>()
+    private val _revision = MutableStateFlow(0L)
+
+    /** Moves on every announced change and on [revalidate]: whatever holds a copy of the viewer reads it again. */
+    val revision: StateFlow<Long> = _revision
+
+    fun revalidate() = _revision.update { it + 1 }
 
     /** Held weakly: a store nobody else holds stops hearing. */
     @Synchronized
@@ -38,6 +47,7 @@ internal object ProfileChanges {
     }
 
     fun announce(index: File, source: ProfileStore) {
+        revalidate()
         val others = synchronized(this) {
             members.filter { it.index == index.absolutePath }.mapNotNull { it.store.get() }.filter { it !== source }
         }

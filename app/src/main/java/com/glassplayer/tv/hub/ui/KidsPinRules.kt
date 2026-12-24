@@ -20,9 +20,15 @@ import com.glassplayer.tv.hub.data.UserProfile
 /** [HubViewModel.createProfile] refused: nothing was created. */
 internal class AdultPinRequiredException : IllegalStateException("An adult PIN is required to create this profile")
 
+/**
+ * What every exit decision asks: Kids as published here, or as stored now. The two differ while another window has
+ * changed the stored viewer. Stored state that cannot be read counts as Kids.
+ */
+internal fun HubViewModel.exitGuarded(): Boolean = activeProfile.value.isKids || !profileStore.isStoredActiveAdult()
+
 /** The adult whose PIN is needed to create this kind of profile now; null = no PIN needed. */
 internal fun HubViewModel.profileCreationPinHolder(isKids: Boolean): UserProfile? =
-    ProfilePinPolicy.profileCreationPinHolder(profileStore.getProfiles(), activeProfile.value.id, isKids)
+    ProfilePinPolicy.profileCreationPinHolder(profileStore.getProfiles(), activeProfile.value.id, isKids, exitGuarded())
 
 /**
  * Checked with the shared attempt limiter, but not through verifyProfilePin: that records a PIN unlock, and this
@@ -50,14 +56,15 @@ private fun HubViewModel.storedProfile(profileId: String): UserProfile? {
 }
 
 /** The adult whose PIN a way out of Kids mode needs now; null = none needed. */
-internal fun HubViewModel.kidsExitPinHolder(): UserProfile? = activeProfile.value.let {
-    ProfilePinPolicy.kidsExitPinHolder(profileStore.getProfiles(), it.id, it.isKids)
-}
+internal fun HubViewModel.kidsExitPinHolder(): UserProfile? =
+    ProfilePinPolicy.kidsExitPinHolder(profileStore.getProfiles(), activeProfile.value.id, exitGuarded())
 
 /** The adult to ask before switching to [profileId], which has no PIN of its own; null = nobody to ask. */
 internal fun HubViewModel.switchPinHolder(profileId: String): UserProfile? {
     val target = storedProfile(profileId) ?: return null
-    if (target.hasPin || target.isKids || target.id == activeProfile.value.id) return null
+    if (target.hasPin || target.isKids) return null
+    // Picking the profile that is both published and stored moves nobody.
+    if (target.id == activeProfile.value.id && target.id == profileStore.activeEntry().id) return null
     return kidsExitPinHolder()
 }
 
@@ -68,12 +75,18 @@ internal fun HubViewModel.mayPublishViewer(next: UserProfile, profiles: List<Use
     return ProfilePinPolicy.kidsExitPinHolder(profiles, current.id, current.isKids) == null
 }
 
+/** The stored copy of the published viewer: never another viewer, and never out of Kids mode without its PIN. */
+internal fun HubViewModel.republishedViewer(profiles: List<UserProfile>): UserProfile {
+    val current = activeProfile.value
+    return profiles.firstOrNull { it.id == current.id && mayPublishViewer(it, profiles) } ?: current
+}
+
 /** The profile [HubViewModel.switchProfile] may enter; null = unknown id, or a needed PIN is missing or wrong. */
 internal fun HubViewModel.switchTarget(profileId: String, pin: String?): UserProfile? {
     val target = storedProfile(profileId) ?: return null
     val allowed = when {
         // A target with its own PIN needs that one. From Kids it is checked without starting a grace window.
-        target.hasPin && activeProfile.value.isKids -> pinOpens(target.id, pin)
+        target.hasPin && exitGuarded() -> pinOpens(target.id, pin)
         target.hasPin -> verifyProfilePin(target.id, pin.orEmpty())
         else -> switchPinHolder(target.id).let { it == null || pinOpens(it.id, pin) }
     }
@@ -125,10 +138,15 @@ internal fun HubViewModel.deletionTarget(profileId: String, currentPin: String?,
     return target.takeIf { allowed }
 }
 
-/** The profile whose PIN may be set or removed now; null = refused. The active profile's own PIN is its own business. */
+/**
+ * The profile whose PIN may be set or removed now; null = refused. The active profile's own PIN is its own business,
+ * but a Kids window has no say over its profile once that is stored as a grown-up.
+ */
 internal fun HubViewModel.pinChangeTarget(profileId: String, currentPin: String?, adultPin: String?): UserProfile? {
     val target = storedProfile(profileId) ?: return null
-    val holder = kidsExitPinHolder().takeUnless { target.id == activeProfile.value.id }
+    val own = target.id == activeProfile.value.id &&
+        (!exitGuarded() || (activeProfile.value.isKids && target.isKids))
+    val holder = kidsExitPinHolder().takeUnless { own }
     val allowed = if (holder != null) {
         adultAllows(holder, target, true, currentPin, adultPin)
     } else {
