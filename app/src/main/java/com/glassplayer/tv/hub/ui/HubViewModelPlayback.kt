@@ -1011,7 +1011,7 @@ fun HubViewModel.switchPlaybackSource(
                     )
                 }
             }
-            if (!mayContinue(currentSession)) return@launch
+            if (refusesContinuation(currentSession.meta, currentSession)) return@launch
             // Read live playback state AFTER stream resolution completes so position/speed/subDelay never jump backward
             val liveHandoff = engineHandoffProvider?.invoke()
             val livePositionMs = if (statusToastOverride != null) {
@@ -1055,7 +1055,7 @@ fun HubViewModel.switchPlaybackSource(
 internal fun HubViewModel.onSuspectedPlaceholderClipImpl(streamUrl: String, durationSec: Double) {
     val currentSession = (_currentRoute.value as? HubRoute.Player)?.session ?: return
     if (streamUrl.isNotBlank() && currentSession.request.url != streamUrl) return
-    if (!mayContinue(currentSession)) return
+    if (refusesContinuation(currentSession.meta, currentSession)) return
     GPStartup.mark("placeholder_detect", "durSec" to "%.0f".format(durationSec))
     if (placeholderSkipStartNs == 0L) placeholderSkipStartNs = System.nanoTime()
     val skipStartNs = placeholderSkipStartNs
@@ -1134,7 +1134,7 @@ internal fun HubViewModel.onSuspectedPlaceholderClipImpl(streamUrl: String, dura
                 }
                 GPStartup.mark("skip_try", "n" to placeholderAutoSkipCount, "outcome" to "ok", "ms" to (skipElapsedMs() - skipStartedMs))
                 if (_currentRoute.value !is HubRoute.Player) return@launch
-                if (!mayContinue(currentSession)) return@launch
+                if (refusesContinuation(currentSession.meta, currentSession)) return@launch
                 val liveHandoff = engineHandoffProvider?.invoke()
                 val updatedSession = currentSession.copy(
                     request = currentSession.request.copy(
@@ -1356,7 +1356,7 @@ fun HubViewModel.onPlaybackProgressTick(session: HubPlaybackSession, posMs: Long
  * in flight yet, pre-resolves the top cached stream (`maxAttempts = 2`) into [prefetchedNextResolved].
  */
 fun HubViewModel.warmUpNextEpisodeStream(session: HubPlaybackSession) {
-    if (!mayContinue(session)) return
+    if (!mayContinue(session) || !admitsTitle(session.meta)) return
     val meta = session.meta ?: return
     val next = session.nextEpisode ?: return
     val key = nextEpisodePrefetchKey(meta, next)
@@ -1421,7 +1421,7 @@ internal fun HubViewModel.commitStagedNextProgress(previous: HubPlaybackSession?
 fun HubViewModel.playNextEpisode(currentSession: HubPlaybackSession, exitOnFailure: Boolean = false) {
     val meta = currentSession.meta ?: return
     val next = currentSession.nextEpisode ?: return
-    if (!mayContinue(currentSession)) return
+    if (refusesContinuation(meta, currentSession)) { if (exitOnFailure && mayContinue(currentSession)) navigateBack(); return }
     // Newer than any voice request still being looked up, so that one must not start over it
     cancelPendingVoiceLookups()
     val key = nextEpisodePrefetchKey(meta, next)
@@ -1800,7 +1800,7 @@ internal suspend fun HubViewModel.resolveAndLaunch(
         press?.let { GPStartup.finishPress(it, "aborted", "why" to "cancelled") }
         return
     }
-    if (origin != null && !mayContinue(origin)) return
+    if (origin != null && !mayContinue(origin) || refusedForViewer(meta, origin, press)) return
     activePlayerSrtPath = null // navigateTo stores this session's own subtitle once it has a playback id
     GPStartup.mark("nav_player", "resumeMs" to resumeMs)
     navigateTo(HubRoute.Player(session))
@@ -1926,7 +1926,7 @@ fun HubViewModel.recordPlaybackProgress(
             WatchNextPublisher.removeWatchNext(appContext, watchNextProfileId, entry.tmdbId, entry.mediaType, stillCurrent)
         } else if (launcher && !continueRequiresPin() && com.glassplayer.tv.shouldPublishWatchNext(lastWatchNextPosMs, entry.positionMs)) {
             lastWatchNextPosMs = entry.positionMs
-            WatchNextPublisher.publishWatchNext(appContext, watchNextProfileId, entry) { stillCurrent() && !continueRequiresPin() }
+            WatchNextPublisher.publishWatchNext(appContext, watchNextProfileId, entry) { stillCurrent() && !continueRequiresPin() && admitsTitle(meta) }
         }
         val cw = watchProgressStore.getContinueWatching()
         val watched = computeWatchedKeys()

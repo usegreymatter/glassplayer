@@ -8,6 +8,7 @@ import com.glassplayer.tv.hub.data.DebridProvider
 import com.glassplayer.tv.hub.data.HubHttpClient
 import com.glassplayer.tv.hub.data.MediaItemMeta
 import com.glassplayer.tv.hub.data.RankedStream
+import com.glassplayer.tv.hub.data.RatingEvidence
 import com.glassplayer.tv.hub.data.RdTorrent
 import com.glassplayer.tv.hub.data.RdTorrentDetails
 import com.glassplayer.tv.hub.data.RdUnrestrictedLink
@@ -118,6 +119,7 @@ internal val kidsSliceSecond =
 
 /** Puts a two-source playback of [kidsSliceFilm] on screen and returns the bound session. */
 internal fun HubViewModel.playTwoSources(): HubPlaybackSession {
+    kidsRatings.store.put("movie", kidsSliceFilm.tmdbId, RatingEvidence("PG", listOf("Family")))
     navigateTo(
         HubRoute.Player(
             HubPlaybackSession(

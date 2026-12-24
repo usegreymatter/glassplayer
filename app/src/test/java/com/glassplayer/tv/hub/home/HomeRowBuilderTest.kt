@@ -50,13 +50,13 @@ class HomeRowBuilderTest {
     }
 
     @Test
-    fun kids_unratedHiddenUnlessAnimationOrFamily() {
+    fun kids_unratedAlwaysHidden() {
         val movies = listOf(
             movie(1, null, "Action"), movie(2, null, "Animation"), movie(3, "NR", "Family"),
             movie(4, null, "Comedy"), movie(5, null, "Animation", "Horror")
         )
         val rows = HomeRowBuilder.build(HomeInputs(profile = kid, trendingMovies = movies), now)
-        assertEquals(listOf("movie:2", "movie:3"), rows.row(HomeRowKind.TRENDING_MOVIES)!!.keys())
+        assertEquals(emptyList<String>(), rows.row(HomeRowKind.TRENDING_MOVIES)?.keys().orEmpty())
         val adultRows = HomeRowBuilder.build(HomeInputs(profile = adult, trendingMovies = movies), now)
         assertEquals(5, adultRows.row(HomeRowKind.TRENDING_MOVIES)!!.size)
     }
@@ -65,7 +65,7 @@ class HomeRowBuilderTest {
     fun kids_neverGetGenreDecksOrHorror_andKidsDecksFollowKidsOrder() {
         val family = DeckInput("genre_10751", "Family films", listOf(movie(1, "PG", "Family")))
         val horror = DeckInput("genre_27", "Horror", listOf(movie(2, "PG", "Horror")))
-        val tv = DeckInput("kidstv_10762", "Kids TV", listOf(show(3, null, "Kids")))
+        val tv = DeckInput("kidstv_10762", "Kids TV", listOf(show(3, "TV-Y7", "Kids")))
         val rows = HomeRowBuilder.build(
             HomeInputs(profile = kid, genreDecks = listOf(horror), kidsDecks = listOf(family, tv)), now
         )

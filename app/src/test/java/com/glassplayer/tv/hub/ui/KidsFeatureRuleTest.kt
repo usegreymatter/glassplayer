@@ -11,6 +11,7 @@ import com.glassplayer.tv.hub.data.MediaDetailsResult
 import com.glassplayer.tv.hub.data.MediaItemMeta
 import com.glassplayer.tv.hub.data.RadarTargetQuality
 import com.glassplayer.tv.hub.data.RankedStream
+import com.glassplayer.tv.hub.data.RatingEvidence
 import com.glassplayer.tv.hub.data.RdTorrent
 import com.glassplayer.tv.hub.data.RdTorrentDetails
 import com.glassplayer.tv.hub.data.RdTorrentFile
@@ -181,6 +182,7 @@ class KidsFeatureRuleTest {
         }
 
     private fun HubViewModel.kids() {
+        kidsRatings.store.put("movie", film.tmdbId, RatingEvidence("PG", emptyList()))
         assertTrue(toggleProfileKidsMode(activeProfile.value.id))
         _toastMessage.value = null
     }

@@ -12,6 +12,7 @@ import com.glassplayer.tv.MediaRequest
 import com.glassplayer.tv.hub.FakeAndroidKeyStore
 import com.glassplayer.tv.hub.data.HubHttpClient
 import com.glassplayer.tv.hub.data.MediaItemMeta
+import com.glassplayer.tv.hub.data.RatingEvidence
 import com.glassplayer.tv.hub.data.WatchNextPublisher
 import com.glassplayer.tv.hub.data.WatchProgressEntry
 import java.io.IOException
@@ -160,7 +161,7 @@ class LockedWatchNextTest {
         vm.profileStore.setPin(main, "1234")
         assertTrue(vm.switchProfile(kid.id))
         vm.reconciled()
-        vm.kidsAdmittedKeys.add("movie:3")
+        vm.kidsRatings.store.put("movie", 3, RatingEvidence("PG", emptyList()))
         vm.publishes(3)
 
         assertFalse(vm.deleteProfile(kid.id))

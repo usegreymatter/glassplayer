@@ -29,13 +29,13 @@ class ViewerGateTest {
     }
 
     @Test
-    fun unratedFailsClosedUnlessAnimationFamilyOrKids() {
+    fun unratedFailsClosedWhateverTheGenre() {
         assertFalse(isAllowedForViewer(item(null, "Action"), kid))
         assertFalse(isAllowedForViewer(item("", "Comedy"), kid))
         assertFalse(isAllowedForViewer(item("NR"), kid))
-        assertTrue(isAllowedForViewer(item(null, "Animation"), kid))
-        assertTrue(isAllowedForViewer(item("NR", "Family"), kid))
-        assertTrue(isAllowedForViewer(item(null, "Kids", type = "tv"), kid))
+        assertFalse(isAllowedForViewer(item(null, "Animation"), kid))
+        assertFalse(isAllowedForViewer(item("NR", "Family"), kid))
+        assertFalse(isAllowedForViewer(item(null, "Kids", type = "tv"), kid))
     }
 
     @Test

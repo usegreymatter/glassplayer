@@ -17,6 +17,7 @@ import com.glassplayer.tv.hub.data.LanViewerGate
 import com.glassplayer.tv.hub.data.LanAction
 import com.glassplayer.tv.hub.data.HubCredentials
 import com.glassplayer.tv.hub.data.MediaItemMeta
+import com.glassplayer.tv.hub.data.RatingEvidence
 import com.glassplayer.tv.hub.data.UserProfile
 import com.glassplayer.tv.hub.data.WatchNextPublisher
 import com.glassplayer.tv.hub.data.WatchProgressEntry
@@ -173,7 +174,7 @@ class KidsStoredTitlesTest {
         vm.watched(entry(1), entry(2))
         vm.kids()
         vm.reconciled()
-        vm.kidsAdmittedKeys.add("movie:2")
+        vm.kidsRatings.store.put("movie", 2, RatingEvidence("PG", emptyList()))
 
         vm.refreshContinueWatchingAndCreds()
 
@@ -223,7 +224,7 @@ class KidsStoredTitlesTest {
     @Test fun kidsListsKeepOnlyAdmittedStoredTitles() {
         val vm = viewModel()
         vm.kids()
-        vm.kidsAdmittedKeys.add("movie:2")
+        vm.kidsRatings.store.put("movie", 2, RatingEvidence("PG", emptyList()))
 
         val shown = vm.shownToViewer(listOf(entry(1), entry(2))) { it.mediaType to it.tmdbId }
 
@@ -300,7 +301,9 @@ class KidsStoredTitlesTest {
         val vm = viewModel()
         vm.keyStore.setTmdbApiKey("test-key")
         vm.kids()
-        vm.kidsAdmittedKeys.add("tv:4001")
+        vm.kidsRatings.store.put("tv", 4001, RatingEvidence("PG", emptyList()))
+        // Stored refusal: otherwise its rating lookup is itself a /tv/4002 request.
+        vm.kidsRatings.store.put("tv", 4002, RatingEvidence("R", emptyList()))
 
         vm.lookUpNewEpisodes()
 

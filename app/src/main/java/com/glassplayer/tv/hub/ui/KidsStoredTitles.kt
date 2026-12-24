@@ -1,6 +1,7 @@
 package com.glassplayer.tv.hub.ui
 
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
@@ -39,5 +40,9 @@ internal fun <T> HubViewModel.rememberShownToViewer(
     idOf: (T) -> Pair<String, Int>
 ): List<T> {
     val profile by activeProfile.collectAsState()
-    return remember(entries, profile, if (profile.isKids) home else null) { shownToViewer(entries, idOf) }
+    val evidence by kidsRatings.store.revision.collectAsState()
+    val retry by kidsRatings.retries.collectAsState()
+    // History entries are in no other list, so their ratings are asked for here.
+    LaunchedEffect(entries, profile, retry) { if (profile.isKids) lookUpRatings(entries.map(idOf)) }
+    return remember(entries, profile, if (profile.isKids) home to evidence else null) { shownToViewer(entries, idOf) }
 }

@@ -571,6 +571,8 @@ fun GlassHubNavHost(
                 .padding(bottom = 40.dp)
         )
 
+        KidsRatingNotice(viewModel, Modifier.align(Alignment.BottomCenter).padding(bottom = 16.dp))
+
         // Isolated leaf host for Top-Center Glass Toast
         ToastOverlayHost(
             viewModel = viewModel,

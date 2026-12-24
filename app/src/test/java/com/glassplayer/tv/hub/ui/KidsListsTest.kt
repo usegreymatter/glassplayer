@@ -5,8 +5,10 @@ import com.glassplayer.tv.R
 import com.glassplayer.tv.hub.FakeAndroidKeyStore
 import com.glassplayer.tv.hub.data.HubHttpClient
 import com.glassplayer.tv.hub.data.MediaItemMeta
+import com.glassplayer.tv.hub.data.RatingEvidence
 import com.glassplayer.tv.hub.data.SecureKeyStore
 import com.glassplayer.tv.hub.data.StreamingProvider
+import com.glassplayer.tv.hub.data.ratingJson
 import com.glassplayer.tv.hub.voice.ActiveMovieContext
 import com.glassplayer.tv.hub.voice.ConversationTurn
 import com.glassplayer.tv.hub.voice.CuratedTitleQuery
@@ -99,6 +101,9 @@ class KidsListsTest {
                 } else """{"metas":[]}"""
             path.contains("/genre/") ->
                 """{"genres":[{"id":16,"name":"Animation"},{"id":10751,"name":"Family"},{"id":28,"name":"Action"}]}"""
+            // Real ratings for the two capped movies; every other title has none.
+            path.endsWith("/movie/101") -> ratingJson("movie", 101, "US" to "PG", genres = listOf("Action"))
+            path.endsWith("/movie/102") -> ratingJson("movie", 102, "US" to "PG", genres = listOf("Action"))
             path.endsWith("/discover/movie") ->
                 if (url.queryParameter("certification.lte") == "PG") results(item(100 + page, "movie", "Capped $page", 28))
                 else results(item(200 + page, "movie", "Teen $page", 28))
@@ -133,6 +138,7 @@ class KidsListsTest {
             opened += it
             if (key) it.keyStore.setTmdbApiKey("test-key")
             if (kids) assertTrue(it.toggleProfileKidsMode(it.activeProfile.value.id))
+            if (kids) it.kidsRatings.store.put("movie", ratedPg.tmdbId, RatingEvidence("PG", emptyList()))
             if (!key) it.dropBuiltInTmdbKey()
         }
 

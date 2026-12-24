@@ -19,10 +19,10 @@ class ViewerAdmitTest {
     }
 
     @Test
-    fun kidsCappedG_isKept_andCappedUnratedAnimationToo() {
+    fun kidsCappedG_isKept_butCappedUnratedAnimationIsDropped() {
         val g = movie(2, "Animation", cert = "G")
         val unratedAnimation = movie(3, "Animation")
-        assertEquals(listOf(2, 3), admit(listOf(g, unratedAnimation), kid, AdmitSource.CAPPED).map { it.tmdbId })
+        assertEquals(listOf(2),admit(listOf(g, unratedAnimation), kid, AdmitSource.CAPPED).map { it.tmdbId })
     }
 
     @Test

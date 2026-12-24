@@ -9,6 +9,7 @@ import com.glassplayer.tv.hub.data.DebridProvider
 import com.glassplayer.tv.hub.data.HomeCacheClient
 import com.glassplayer.tv.hub.data.MediaItemMeta
 import com.glassplayer.tv.hub.data.RankedStream
+import com.glassplayer.tv.hub.data.RatingEvidence
 import com.glassplayer.tv.hub.data.RdTorrent
 import com.glassplayer.tv.hub.data.RdTorrentDetails
 import com.glassplayer.tv.hub.data.RdUnrestrictedLink
@@ -126,6 +127,7 @@ class KidsPlaybackGateTest {
         }
 
     private fun HubViewModel.kids() {
+        kidsRatings.store.put("movie", admitted.tmdbId, RatingEvidence("PG", emptyList()))
         assertTrue(toggleProfileKidsMode(activeProfile.value.id))
         _toastMessage.value = null
     }
@@ -151,6 +153,8 @@ class KidsPlaybackGateTest {
         val debrid = FakeDebrid()
         val vm = viewModel(debrid)
         vm.kids()
+        vm.kidsRatings.store.put("movie", adultFilm.tmdbId, RatingEvidence("R", emptyList()))
+        vm.kidsRatings.store.put("movie", unrated.tmdbId, RatingEvidence(null, emptyList()))
         val refusal = vm.str(R.string.viewer_title_unavailable)
         val route = vm.currentRoute.value
 
@@ -270,11 +274,43 @@ class KidsPlaybackGateTest {
     private val next = TvEpisodeMeta(seasonNumber = 1, episodeNumber = 2, title = "Two")
     private val show = MediaItemMeta(tmdbId = 5, mediaType = "tv", title = "Show")
 
-    /** An adult starts an unrated series, then Kids is switched on with the player kept. */
-    private fun keptSeries(vm: HubViewModel, meta: MediaItemMeta = show): HubPlaybackSession {
+    /** An adult starts a series, then Kids is switched on with the player kept. [rated]: stored evidence allows it. */
+    private fun keptSeries(vm: HubViewModel, meta: MediaItemMeta = show, rated: Boolean = true): HubPlaybackSession {
         vm.navigateTo(HubRoute.Player(session(meta, season = 1, episode = 1, next = next)))
+        val running = vm.playing!!
+        if (rated) vm.kidsRatings.store.put("tv", meta.tmdbId, RatingEvidence("PG", emptyList()))
         vm.kids()
+        assertEquals(running.playbackId, vm.playing?.playbackId) // the running episode plays on
         return vm.playing!!
+    }
+
+    private fun assertNextEpisodeRefused(vm: HubViewModel, kept: HubPlaybackSession) {
+        vm.playNextEpisode(kept)
+
+        assertEquals(vm.str(R.string.viewer_title_unavailable), vm.toastMessage.value)
+        assertEquals(kept, vm.playing)
+        assertNull(vm.resolveJob?.takeIf { it.isActive })
+        assertNull(vm.detailState.value.errorMessage)
+    }
+
+    @Test fun anUnratedKeptSeriesStartsNoPrefetchedNextEpisode() {
+        val debrid = FakeDebrid()
+        val vm = viewModel(debrid)
+        val kept = keptSeries(vm, rated = false)
+        vm.prefetchedNextStreams["5:s1e2"] = listOf(ranked)
+
+        assertNextEpisodeRefused(vm, kept)
+        assertTrue(vm.prefetchedNextStreams.containsKey("5:s1e2"))
+        assertTrue(debrid.calls.isEmpty())
+    }
+
+    @Test fun anUnratedKeptSeriesStartsNoOrdinaryNextEpisode() {
+        val debrid = FakeDebrid()
+        val vm = viewModel(debrid)
+        val kept = keptSeries(vm, show.copy(imdbId = "tt0000005"), rated = false)
+
+        assertNextEpisodeRefused(vm, kept)
+        assertTrue(debrid.calls.isEmpty())
     }
 
     private fun assertUnrelatedRefused(vm: HubViewModel) {

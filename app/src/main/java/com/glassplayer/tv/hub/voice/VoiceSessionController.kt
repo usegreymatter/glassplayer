@@ -142,6 +142,12 @@ class VoiceSessionController(
         }
     }
 
+    /** Closes a choice strip holding a title [allowed] now refuses: its prompt and history may name it too. */
+    fun closeChoicesUnless(allowed: (VoiceMediaCandidate) -> Boolean) {
+        val shown = _state.value as? VoiceSessionState.Disambiguating ?: return
+        if (!shown.candidates.all(allowed)) reset()
+    }
+
     /** Directly surfaces pre-resolved scene candidates without re-running intent parsing. */
     fun presentSceneCandidates(sceneQuery: String, candidates: List<SceneCandidate>) {
         generation.incrementAndGet()

@@ -56,7 +56,7 @@ class HomeRowsAssemblyTest {
     @Test
     fun kidsKnownMetaExcludesUncappedDecks_adultsKeepThem() {
         val leak = movie(9, "Drama", cert = "R")
-        val unrated = movie(8, "Animation") // unrated Animation: passes the capped gate, must NOT pass the strict one
+        val unrated = movie(8, "Animation") // unrated Animation: the genre is no rating, so it must not pass
         val home = HubHomeUiState(
             spatialDeckItems = mapOf(
                 "for_you" to listOf(leak, unrated),

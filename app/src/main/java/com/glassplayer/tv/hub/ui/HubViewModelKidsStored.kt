@@ -1,5 +1,6 @@
 package com.glassplayer.tv.hub.ui
 
+import com.glassplayer.tv.hub.data.MediaItemMeta
 import com.glassplayer.tv.hub.data.WatchNextPublisher
 import com.glassplayer.tv.hub.data.WatchProgressEntry
 import kotlinx.coroutines.Dispatchers
@@ -17,9 +18,12 @@ internal suspend fun HubViewModel.syncWatchNext(
     entries: List<WatchProgressEntry>
 ) {
     val locked = continueRequiresPin()
+    if (kids && !locked) lookUpRatings(entries.map { it.mediaType to it.tmdbId })
     val shown = if (locked) emptyList() else shownToViewerOnMain(viewer, kids, entries) { it.mediaType to it.tmdbId }
     WatchNextPublisher.syncAllContinueWatching(appContext, profileId, shown) {
-        viewer.isCurrent() && activeProfile.value.id == profileId && continueRequiresPin() == locked
+        // Asked again when the publisher gets to it: evidence may have run out while it waited.
+        viewer.isCurrent() && activeProfile.value.id == profileId && continueRequiresPin() == locked &&
+            (!kids || shown.all { admitsTitle(MediaItemMeta(tmdbId = it.tmdbId, mediaType = it.mediaType, title = "")) })
     }
 }
 

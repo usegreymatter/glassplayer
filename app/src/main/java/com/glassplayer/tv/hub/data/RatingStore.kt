@@ -1,5 +1,9 @@
 package com.glassplayer.tv.hub.data
 
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
@@ -21,36 +25,67 @@ class RatingStore(
 ) {
     private data class Entry(val evidence: RatingEvidence, val storedAtMs: Long)
 
-    private var entries: HashMap<String, Entry>? = null
+    /** An immutable snapshot, replaced whole, so [peek] never waits for a disk read or write. */
+    @Volatile
+    private var entries: Map<String, Entry>? = null
 
+    private val changes = MutableStateFlow(0)
+
+    /** Moves whenever evidence arrives, is first read from disk, or expires. */
+    val revision: StateFlow<Int> = changes.asStateFlow()
+
+    /** Reads the file unless that already happened. Blocking: workers only. */
     @Synchronized
     fun get(mediaType: String, tmdbId: Int): RatingEvidence? {
+        loaded()
+        return peek(mediaType, tmdbId)
+    }
+
+    /** The in-memory snapshot only, safe on the main thread. Nothing loaded yet is no evidence. */
+    fun peek(mediaType: String, tmdbId: Int): RatingEvidence? {
         val type = ratingMediaType(mediaType) ?: return null
-        return loaded()["$type:$tmdbId"]?.takeIf { isFresh(it) }?.evidence
+        return entries?.get("$type:$tmdbId")?.takeIf { isFresh(it) }?.evidence
+    }
+
+    /** Blocking: workers only. */
+    fun load() {
+        synchronized(this) { loaded() }
+    }
+
+    /** When the next live entry runs out, or null. */
+    fun nextExpiryAtMs(): Long? = entries?.values?.filter { isFresh(it) }?.minOfOrNull { it.storedAtMs + ttl(it) }
+
+    /** Tells readers to ask again after an entry ran out. */
+    fun expired() {
+        changes.update { it + 1 }
     }
 
     @Synchronized
     fun put(mediaType: String, tmdbId: Int, evidence: RatingEvidence) {
         val type = ratingMediaType(mediaType) ?: return
         if (tmdbId <= 0) return
-        val all = loaded()
+        val all = HashMap(loaded())
         all["$type:$tmdbId"] = Entry(evidence, clock())
         all.values.removeAll { !isFresh(it) }
         if (all.size > MAX_ENTRIES) {
             all.entries.sortedBy { it.value.storedAtMs }.take(all.size - MAX_ENTRIES)
                 .map { it.key }.forEach { all.remove(it) }
         }
+        entries = all
+        changes.update { it + 1 }
         save(all)
     }
 
     /** A timestamp from the future (clock moved back) is not trusted. */
-    private fun isFresh(entry: Entry): Boolean {
-        val ttl = if (entry.evidence.certification == null) NONE_TTL_MS else FOUND_TTL_MS
-        return clock() - entry.storedAtMs in 0 until ttl
-    }
+    private fun isFresh(entry: Entry): Boolean = clock() - entry.storedAtMs in 0 until ttl(entry)
 
-    private fun loaded(): HashMap<String, Entry> =
-        entries ?: (runCatching { read() }.getOrNull() ?: HashMap()).also { entries = it }
+    private fun ttl(entry: Entry): Long = if (entry.evidence.certification == null) NONE_TTL_MS else FOUND_TTL_MS
+
+    /** Only call while holding the monitor. */
+    private fun loaded(): Map<String, Entry> = entries ?: (runCatching { read() }.getOrNull() ?: HashMap()).also {
+        entries = it
+        changes.update { n -> n + 1 }
+    }
 
     private fun read(): HashMap<String, Entry> {
         val out = HashMap<String, Entry>()

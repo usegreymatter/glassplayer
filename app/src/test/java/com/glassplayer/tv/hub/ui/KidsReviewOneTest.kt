@@ -62,7 +62,7 @@ class KidsReviewOneTest {
         Locale.setDefault(originalLocale)
     }
 
-    // Genre 16 is Animation (unrated: admitted only by the capped gate, never by the RAW strict rule); 18 and 28 are not.
+    // Genre 16 is Animation; 18 and 28 are not. The genre is no rating: unrated Animation is not admitted for it.
     private fun item(id: Int, type: String, title: String, genre: Int): String {
         val name = if (type == "tv") "name" else "title"
         val date = if (type == "tv") "first_air_date" else "release_date"

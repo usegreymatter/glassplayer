@@ -1,7 +1,6 @@
 package com.glassplayer.tv.hub
 
 import com.glassplayer.tv.hub.data.BrowseQuery
-import com.glassplayer.tv.hub.data.KIDS_CAP_CERTIFICATION
 import com.glassplayer.tv.hub.data.TmdbClient
 import com.glassplayer.tv.hub.data.browse
 import com.glassplayer.tv.hub.data.kidsDiscover
@@ -14,6 +13,7 @@ import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -82,10 +82,10 @@ class TmdbKidsDiscoverTest {
     }
 
     @Test
-    fun kidsTrendingMovies_useDiscoverWithPgCap_andStampTheCap() = runBlocking {
+    fun kidsTrendingMovies_useDiscoverWithPgCap_andNeverStampTheCap() = runBlocking {
         val items = tmdb.trending("movie", "week", kidsMode = true)
         assertEquals(listOf("Cars"), items.map { it.title })
-        assertEquals(KIDS_CAP_CERTIFICATION, items.single().certification)
+        assertNull(items.single().certification)
         assertTrue(seen.none { it.startsWith("/trending") })
         val req = seen.single { it.startsWith("/discover/movie") }
         assertTrue(req, req.contains("certification_country=US") && Regex("certification\\.lte=PG(&|$)").containsMatchIn(req))
@@ -132,7 +132,7 @@ class TmdbKidsDiscoverTest {
             Regex("certification\\.lte=PG(&|$)").containsMatchIn(movie))
         val tv = seen.single { it.startsWith("/discover/tv") }
         assertTrue(tv, tv.contains("with_original_language=ar") && tv.contains("with_genres=10762%7C10751") && tv.contains("without_genres="))
-        assertEquals(KIDS_CAP_CERTIFICATION, items.first { it.mediaType == "movie" }.certification)
+        assertNull(items.first { it.mediaType == "movie" }.certification)
     }
 
     @Test

@@ -46,7 +46,7 @@ internal fun HubViewModel.fetchHeroFactsIfNeeded(hero: MediaItemMeta) {
         _homeState.update { state ->
             val current = state.heroMeta
             if (current == null || titleKey(current.mediaType, current.tmdbId) != key) return@update state
-            state.copy(heroMeta = admit(listOf(current.withHeroFacts(details)), _activeProfile.value, trendingAdmitSource(tmdbClient.hasApiKey())).firstOrNull() ?: current)
+            state.copy(heroMeta = admit(kidsStamped(listOf(current.withHeroFacts(details))), _activeProfile.value, trendingAdmitSource(tmdbClient.hasApiKey())).firstOrNull() ?: current)
         }
     }
 }

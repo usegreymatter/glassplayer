@@ -382,6 +382,7 @@ internal fun HubViewModel.checkNewEpisodesAsync(
         val allHistory = watchProgressStore.getAllEntries()
         if (profileGeneration.get() != gen) return@launch
         // Kids: a show they are not admitted to is neither looked up nor badged.
+        if (kids) lookUpRatings((continueWatching + allHistory).map { it.mediaType to it.tmdbId })
         shownToViewerOnMain(viewer, kids, continueWatching + allHistory) { it.mediaType to it.tmdbId }
             .filter { it.mediaType.equals("tv", ignoreCase = true) && it.season != null && it.episode != null }
             .forEach { entry ->
@@ -881,7 +882,10 @@ internal fun HubViewModel.startLanConfigServerImpl() {
                 if (playerRoute != null && bridge != null) {
                     val s = playerRoute.session
                     val meta = s.meta
-                    val subtitle = if (meta?.isTv == true && s.season != null && s.episode != null) {
+                    val shown = admitsTitle(meta) // asked per reply: a kept player may show a title Kids may not see
+                    val subtitle = if (!shown) {
+                        ""
+                    } else if (meta?.isTv == true && s.season != null && s.episode != null) {
                         val ep = s.episodeTitle?.takeIf { it.isNotBlank() }?.let { listSeparator(metaLang()) + it }.orEmpty()
                         "S${s.season}E${s.episode}$ep"
                     } else {
@@ -900,13 +904,13 @@ internal fun HubViewModel.startLanConfigServerImpl() {
                             )
                         }
                     NowPlayingSnapshot(
-                        title = meta?.title?.takeIf { it.isNotBlank() } ?: s.request.title.takeUnless { activeProfile.value.isKids }.orEmpty(),
+                        title = meta?.title?.takeIf { shown && it.isNotBlank() } ?: s.request.title.takeUnless { activeProfile.value.isKids }.orEmpty(),
                         subtitle = subtitle,
                         positionMs = bridge.getPositionMs(),
                         durationMs = bridge.getDurationMs(),
                         isPaused = bridge.isPaused(),
                         nightMode = bridge.isNightMode(),
-                        cast = detailCast
+                        cast = if (shown) detailCast else emptyList()
                     )
                 } else null
             },

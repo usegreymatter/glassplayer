@@ -106,13 +106,31 @@ internal fun buildHomeInputs(
     )
 }
 
+/**
+ * Kids: Continue Watching and My List entries that are in no catalog list still get metadata, rated from stored
+ * evidence, so an admitted one shows after a restart.
+ */
+private fun HubViewModel.knownWithStored(inputs: HomeInputs): Map<String, MediaItemMeta> {
+    if (!inputs.profile.isKids) return inputs.knownMeta
+    val stored = inputs.continueWatching.map {
+        MediaItemMeta(it.tmdbId, it.imdbId, it.mediaType, it.title, posterPath = it.posterPath, backdropPath = it.backdropPath)
+    } + inputs.watchlist.map {
+        MediaItemMeta(tmdbId = it.tmdbId, mediaType = it.mediaType, title = it.title, posterPath = it.posterPath)
+    }
+    val known = HashMap(inputs.knownMeta)
+    admit(kidsStamped(stored), inputs.profile, AdmitSource.RAW)
+        .forEach { known.putIfAbsent(titleKey(it.mediaType, it.tmdbId), it) }
+    return known
+}
+
 /** Home state with [HubHomeUiState.homeRows] filled by the one builder. Rebuilds only when its inputs change. */
 internal fun HubViewModel.homeStateWithRows(): Flow<HubHomeUiState> {
     val base = combine(_homeState, _watchlist, _watchedKeys, _hiddenKeys, _activeProfile) { h, wl, w, hid, p ->
         buildHomeInputs(h, wl, w, hid, p, tmdbClient.hasApiKey())
     }
-    val rows = combine(base, _newEpisodeBadges) { b, badges ->
-        b.copy(newEpisodes = newEpisodeMetas(badges, b.continueWatching, b.watchlist, b.knownMeta))
+    val rows = combine(base, _newEpisodeBadges, kidsRatings.store.revision) { b, badges, _ ->
+        val known = knownWithStored(b)
+        b.copy(knownMeta = known, newEpisodes = newEpisodeMetas(badges, b.continueWatching, b.watchlist, known))
     }.distinctUntilChanged().map { HomeRowBuilder.build(it, System.currentTimeMillis()) }.distinctUntilChanged()
     return combine(_homeState, rows) { h, r -> h.copy(homeRows = r) }
 }

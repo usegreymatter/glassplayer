@@ -177,6 +177,8 @@ internal fun HubViewModel.crossViewerBoundary(clearWatched: Boolean, keepPlayer:
     lanKeyExportConfirmation.deny() // the phone's pending key request and its banner
     pendingDeepLink = null
     reconcileWatchNext() // a Kids toggle navigates nowhere, so the launcher rows are reconciled here
+    // A kept player's series needs evidence before its next episode may start.
+    kept?.session?.meta?.let { meta -> launchForViewer { lookUpRatings(listOf(meta.mediaType to meta.tmdbId)) } }
 
     val shown = backStack.last()
     if (_currentRoute.value != shown) showRoute(shown)
@@ -203,7 +205,7 @@ private fun HubViewModel.clearViewerScreens() {
     _updateDownloadProgress.value = null
     lastVoiceRetry = null
     lastCuratedInCloudKeys = emptySet()
-    kidsAdmittedKeys.clear()
+    kidsRatings.checkFailed.value = false
     synchronized(lanLock) { lanConfigServer?.clearMovieNight() }
 }
 

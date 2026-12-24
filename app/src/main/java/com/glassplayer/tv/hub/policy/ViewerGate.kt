@@ -12,15 +12,14 @@ import com.glassplayer.tv.hub.data.UserProfile
  * Kids profiles (fail-closed):
  *  - rated G / PG (movies) or TV-Y / TV-Y7 / TV-Y7-FV / TV-G / TV-PG (TV) -> allowed,
  *  - any other rating (PG-13, R, NC-17, TV-14, TV-MA, ...) -> hidden,
- *  - unrated / unknown rating -> hidden, unless the title is Animation, Family or Kids,
+ *  - unrated / unknown rating -> hidden, whatever the genre,
  *  - Horror / Thriller / Crime / War titles -> hidden whatever the rating says.
  *
- * [MediaItemMeta.certification] holds the real rating when known, or the cap ("PG") for results that the server
- * already filtered with `certification.lte` (see TmdbKidsDiscover).
+ * For Kids, [MediaItemMeta.certification] counts only as written from real rating evidence (KidsRatingAdmit). A
+ * server `certification.lte` cap is a prefilter and is never a rating.
  */
 object ViewerGate {
     private val KIDS_ALLOWED_RATINGS = setOf("G", "PG", "TV-Y", "TV-Y7", "TV-Y7-FV", "TV-G", "TV-PG")
-    private val KIDS_FRIENDLY_GENRES = setOf("animation", "family", "kids")
     private val KIDS_BLOCKED_GENRES = setOf("horror", "thriller", "crime", "war", "war & politics")
     private val UNRATED_MARKERS = setOf("", "NR", "UR", "NOT RATED", "UNRATED", "N/A", "NULL", "0")
 
@@ -30,15 +29,18 @@ object ViewerGate {
     fun isAllowedForKids(item: MediaItemMeta): Boolean {
         val genres = item.genres.map { GenreNames.canonical(it).trim().lowercase() } // names may be localized
         if (genres.any { it in KIDS_BLOCKED_GENRES }) return false
-        val rating = item.certification?.trim()?.uppercase().orEmpty()
-        if (rating in UNRATED_MARKERS) return genres.any { it in KIDS_FRIENDLY_GENRES }
-        return rating in KIDS_ALLOWED_RATINGS
+        return item.certification?.trim()?.uppercase().orEmpty() in KIDS_ALLOWED_RATINGS
+    }
+
+    /** A known label that is not for Kids; blank and "not rated" markers refuse nothing by themselves. */
+    fun isRefusingLabel(certification: String): Boolean {
+        val rating = certification.trim().uppercase()
+        return rating !in UNRATED_MARKERS && rating !in KIDS_ALLOWED_RATINGS
     }
 
     /**
      * Strict mode for recommendation-derived rows (Because you watched, Next in series, New episodes): recommendations
-     * are not rating-filtered by the server, so Kids need a KNOWN allowed rating (a real one, or the cap stamped by the
-     * PG-capped kids discover). Unrated Animation / Family is NOT enough here. Adults: always allowed.
+     * are not rating-filtered by the server, so Kids need a KNOWN allowed rating. Adults: always allowed.
      */
     fun isAllowedStrict(item: MediaItemMeta, profile: UserProfile): Boolean =
         !profile.isKids || isAllowedForKidsStrict(item)

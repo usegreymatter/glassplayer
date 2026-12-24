@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="kids_ratings_check_failed">Couldn\'t check ages</string>
+    <string name="kids_ratings_retry">Try again</string>
+</resources>

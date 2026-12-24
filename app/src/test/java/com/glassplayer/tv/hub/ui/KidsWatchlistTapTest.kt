@@ -5,6 +5,7 @@ import com.glassplayer.tv.R
 import com.glassplayer.tv.hub.FakeAndroidKeyStore
 import com.glassplayer.tv.hub.data.HubHttpClient
 import com.glassplayer.tv.hub.data.MediaItemMeta
+import com.glassplayer.tv.hub.data.RatingEvidence
 import com.glassplayer.tv.hub.data.WatchlistItem
 import java.io.File
 import java.io.IOException
@@ -56,6 +57,7 @@ class KidsWatchlistTapTest {
         HubViewModel(RuntimeEnvironment.getApplication()).also {
             opened += it
             if (kids) it.toggleKids()
+            if (kids) it.kidsRatings.store.put("movie", rated.tmdbId, RatingEvidence("PG", emptyList()))
         }
 
     private fun HubViewModel.toggleKids() = assertTrue(toggleProfileKidsMode(activeProfile.value.id))

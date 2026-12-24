@@ -5,10 +5,10 @@ import com.glassplayer.tv.hub.data.UserProfile
 
 /**
  * Where a list of titles came from, i.e. how much the age gate may trust its rating data.
- *  - [CAPPED]: the server already filtered with a rating cap and the movies are stamped with that cap
- *    (kids discover, home genre decks, kids trending). The normal [ViewerGate.isAllowed] check applies.
+ *  - [CAPPED]: the server already filtered with a rating cap (kids discover, home genre decks, kids trending).
+ *    The cap is only a prefilter; the normal [ViewerGate.isAllowed] check applies.
  *  - [RAW]: unrated / uncapped data (recommendations, collections, For You, provider picks, disk cache,
- *    Cinemeta trending). Kids need a KNOWN allowed rating ([ViewerGate.isAllowedStrict]); unrated Animation is not enough.
+ *    Cinemeta trending). Kids need a KNOWN allowed rating ([ViewerGate.isAllowedStrict]).
  */
 enum class AdmitSource { CAPPED, RAW }
 

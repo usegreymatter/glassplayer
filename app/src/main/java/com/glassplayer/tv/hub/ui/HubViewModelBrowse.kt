@@ -138,7 +138,7 @@ internal fun HubViewModel.loadBrowse(logOpen: Boolean = false) {
                         } catch (_: Exception) {
                             emptyList() // the tile keeps its plain face
                         }
-                        tile to admit(items, profile, AdmitSource.CAPPED)
+                        tile to admit(rated(items), profile, AdmitSource.CAPPED)
                     }
                 }.awaitAll()
             }
@@ -221,7 +221,7 @@ internal fun HubViewModel.loadMoreBrowse(openedAtNs: Long? = null) {
                 tries++
                 val raw = fetchBrowse(grid.tile, grid.mediaType, grid.sort, page, profile.isKids)
                 more = raw.isNotEmpty() && page < MAX_BROWSE_PAGE && tmdbClient.hasApiKey()
-                added = admit(raw, profile, AdmitSource.CAPPED)
+                added = admit(rated(raw), profile, AdmitSource.CAPPED)
                     .filterNot { isPoorlyRated(it) || isMetaHidden(it, hiddenKeys.value) || it.returnKey in seen }
                     .distinctBy { it.returnKey }
             }
@@ -265,7 +265,6 @@ internal fun HubViewModel.browseJustPlay() {
         FlightRecorder.system("just_play", "found=${pick != null} kids=$kids ms=${elapsedMs(started)}")
         // The viewer may have moved on while this was loading.
         if (owner != browseOwner() || currentRoute.value != BrowseRoute.Main) return@launch
-        pick?.let { rememberAdmitted(it) } // picked from an admitted pool that the screen state does not keep
         if (pick == null) showToast(str(R.string.browse_nothing_new)) else smartPlay(pick)
     }
 }
@@ -285,7 +284,7 @@ private suspend fun HubViewModel.freshPick(excluded: Set<String>, kids: Boolean)
     } catch (_: Exception) {
         emptyList()
     }
-    return eligiblePicks(admit(items, activeProfile.value, AdmitSource.CAPPED), excluded, kids)
+    return eligiblePicks(admit(rated(items), activeProfile.value, AdmitSource.CAPPED), excluded, kids)
         .filterNot { isMetaHidden(it, hiddenKeys.value) }
         .randomOrNull()
 }
@@ -332,7 +331,7 @@ internal fun HubViewModel.loadPicks(answers: PickAnswers) {
                 val raw = tmdbClient.browse(query)
                 if (raw.isEmpty()) break
                 val candidates = eligiblePicks(
-                    admit(raw, profile, AdmitSource.CAPPED), excluded, answers.who == PickWho.KIDS
+                    admit(rated(raw), profile, AdmitSource.CAPPED), excluded, answers.who == PickWho.KIDS
                 ).filterNot { item -> isMetaHidden(item, hiddenKeys.value) || picks.any { it.tmdbId == item.tmdbId } }
                 for (chunk in candidates.chunked(PICK_COUNT)) {
                     if (picks.size >= PICK_COUNT) break

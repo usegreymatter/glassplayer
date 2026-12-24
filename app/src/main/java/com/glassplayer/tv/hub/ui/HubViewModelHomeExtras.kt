@@ -25,13 +25,13 @@ internal fun HubViewModel.publishHomeDeck(gen: Long, key: String, items: List<Me
 }
 
 /** Per-seed recommendations the For You fetch already made: becomes a "Because you watched" row. No extra call. */
-internal fun HubViewModel.publishSeedRecs(gen: Long, seed: MediaItemMeta, recs: List<MediaItemMeta>) {
+internal suspend fun HubViewModel.publishSeedRecs(gen: Long, seed: MediaItemMeta, recs: List<MediaItemMeta>) {
     val items = recs.filterNot { it.tmdbId == seed.tmdbId && it.mediaType.equals(seed.mediaType, true) }
     if (items.isEmpty()) return
     val key = titleKey(seed.mediaType, seed.tmdbId)
     // A finished seed is in neither Continue Watching nor My List: keep it, or its row has no title and is skipped.
-    publishHomeDeck(gen, NEXT_IN_SERIES_SEED_PREFIX + key, listOf(seed))
-    publishHomeDeck(gen, BYW_DECK_PREFIX + key, items)
+    publishHomeDeck(gen, NEXT_IN_SERIES_SEED_PREFIX + key, rated(listOf(seed)))
+    publishHomeDeck(gen, BYW_DECK_PREFIX + key, rated(items))
 }
 
 /**
@@ -44,7 +44,7 @@ internal suspend fun HubViewModel.loadHomeExtras(gen: Long) {
     try {
         if (!_homeState.value.spatialDeckItems.containsKey(ARABIC_PICKS_DECK)) {
             val raw = if (kids) tmdbClient.kidsDiscover("all", 1, originalLanguage = "ar") else tmdbClient.arabicDiscover(1)
-            publishHomeDeck(gen, ARABIC_PICKS_DECK, raw.filterNot { isMetaHidden(it, _hiddenKeys.value) })
+            publishHomeDeck(gen, ARABIC_PICKS_DECK, rated(raw.filterNot { isMetaHidden(it, _hiddenKeys.value) }))
         }
         val watched = _watchedKeys.value
         // Kids: next-in-series data is unrated/uncapped, so it never enters the deck map for them.
@@ -56,8 +56,8 @@ internal suspend fun HubViewModel.loadHomeExtras(gen: Long) {
             if (profileGeneration.get() != gen) return
             val key = titleKey("movie", id)
             val found = tmdbClient.nextInSeriesAfter(id, watched)
-            found?.finished?.let { publishHomeDeck(gen, NEXT_IN_SERIES_SEED_PREFIX + key, listOf(it)) }
-            publishHomeDeck(gen, NEXT_IN_SERIES_PREFIX + key, listOfNotNull(found?.next))
+            found?.finished?.let { publishHomeDeck(gen, NEXT_IN_SERIES_SEED_PREFIX + key, rated(listOf(it))) }
+            publishHomeDeck(gen, NEXT_IN_SERIES_PREFIX + key, rated(listOfNotNull(found?.next)))
         }
     } catch (ce: CancellationException) {
         throw ce

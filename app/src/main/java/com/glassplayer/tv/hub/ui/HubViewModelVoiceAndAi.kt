@@ -182,7 +182,7 @@ internal fun HubViewModel.createVoiceHubDelegate(): VoiceHubDelegate = stampedFo
         season: Int?,
         episode: Int?
     ): List<String> {
-        val match = runCatching { tmdbClient.searchMulti(title, kidsMode = _activeProfile.value.isKids).firstOrNull() }.getOrNull(); if (match == null && _activeProfile.value.isKids) return emptyList(); if (match != null && !admitsTitle(match)) return emptyList() // empty = the neutral refusal
+        val match = runCatching { tmdbClient.searchMulti(title, kidsMode = _activeProfile.value.isKids).firstOrNull() }.getOrNull(); if (match == null && _activeProfile.value.isKids) return emptyList(); if (match != null && rated(listOf(match)).none { admitsTitle(it) }) return emptyList() // empty = the neutral refusal
         val resolvedType = when (mediaType) {
             MediaKind.TV -> "tv"
             MediaKind.MOVIE -> "movie"
@@ -495,7 +495,7 @@ internal fun HubViewModel.refreshTasteDnaAsync(creds: HubCredentials) {
             }.awaitAll()
         }.filterNotNull()
             .filterNot { isMetaHidden(it, hidden) }
-            .distinctBy { "${it.mediaType}:${it.tmdbId}" }
+            .distinctBy { "${it.mediaType}:${it.tmdbId}" }.let { rated(it) }
 
         if (resolved.isNotEmpty() && isActive && profileGeneration.get() == gen) {
             withContext(Dispatchers.Main.immediate) {

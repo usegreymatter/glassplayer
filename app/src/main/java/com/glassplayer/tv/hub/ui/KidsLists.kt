@@ -11,8 +11,12 @@ import com.glassplayer.tv.hub.policy.admit
  * Kids flag, a TMDB key or a discover endpoint proves no rating (TV discover has no cap, the others cap at PG-13).
  * So the rule is applied to the items themselves, before anything reads them. Adults get the list back unchanged.
  */
-internal fun HubViewModel.listable(items: List<MediaItemMeta>): List<MediaItemMeta> =
-    admit(items, activeProfile.value, AdmitSource.RAW)
+internal suspend fun HubViewModel.listable(items: List<MediaItemMeta>): List<MediaItemMeta> =
+    admit(rated(items), activeProfile.value, AdmitSource.RAW)
+
+/** [listable] for items already on screen: stored evidence only, no waiting. */
+internal fun HubViewModel.listed(items: List<MediaItemMeta>): List<MediaItemMeta> =
+    admit(kidsStamped(items), activeProfile.value, AdmitSource.RAW)
 
 /** A line quoting a request or a reference title. It may name a refused title, so Kids get [kids], which names none. */
 internal fun HubViewModel.quoting(@StringRes adult: Int, @StringRes kids: Int, quoted: String): String =
