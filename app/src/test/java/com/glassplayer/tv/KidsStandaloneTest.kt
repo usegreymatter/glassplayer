@@ -82,7 +82,7 @@ class KidsStandaloneTest {
 
     @Test
     fun `standalone gate follows the hub rule for kids`() {
-        val gate = StandaloneViewerGate { true }
+        val gate = StandaloneViewerGate({ true }, { false })
         assertTrue(gate.diagnosticsHidden())
         for (action in LanAction.entries) {
             val allowed = kidsAllows(action.kidsFeature())
@@ -97,7 +97,7 @@ class KidsStandaloneTest {
 
     @Test
     fun `standalone gate refuses every action for unknown viewers`() {
-        val gate = StandaloneViewerGate { null }
+        val gate = StandaloneViewerGate({ null }, { false })
         assertTrue(gate.diagnosticsHidden())
         for (action in LanAction.entries) {
             var ran = false
@@ -108,7 +108,7 @@ class KidsStandaloneTest {
 
     @Test
     fun `standalone gate leaves adults alone`() {
-        val gate = StandaloneViewerGate { false }
+        val gate = StandaloneViewerGate({ false }, { false })
         assertFalse(gate.diagnosticsHidden())
         for (action in LanAction.entries) {
             var ran = false

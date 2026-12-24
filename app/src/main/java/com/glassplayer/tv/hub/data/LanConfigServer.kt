@@ -59,7 +59,7 @@ class LanConfigServer(
     /** Null binds every interface (the phone needs that); unit tests default to loopback, see [defaultLanBindAddress]. */
     private val bindAddress: InetAddress? = defaultLanBindAddress(),
     /** The TV's viewer check; null (standalone external player) means nothing is gated. */
-    private val viewer: LanViewerGate? = null,
+    internal val viewer: LanViewerGate? = null,
     /** Only for a server without [viewer]: true while the device's active profile may not see the activity log. */
     private val diagnosticsHidden: () -> Boolean = { false }
 ) {
@@ -433,8 +433,10 @@ class LanConfigServer(
                     }
                     method == "GET" && path == "/more" -> {
                         // Credentials + revision are read together under the writers' lock, rendered outside it.
-                        val snap = synchronized(saveLock) { snapshotForForm() }
-                        writeResponse(
+                        var read: FormSnapshot? = null
+                        val locked = synchronized(saveLock) { commitUnlocked { read = snapshotForForm() } }
+                        val snap = read
+                        if (snap == null) writeRefusal(output, locked ?: LanRefusal.LOCKED) else writeResponse(
                             output, 200, "OK", "text/html; charset=utf-8", withLogLinks(formHtml(snap)),
                             setCookie = sessionCookie()
                         )
@@ -454,12 +456,12 @@ class LanConfigServer(
                                 else SavePlan.Rejected(403, "Forbidden", SPENT_LINK_MESSAGE)
                             when (plan) {
                                 is SavePlan.Rejected -> plan
-                                is SavePlan.Accepted -> plan.also {
-                                    rdKeySaved = applySave(it, parseFormUrlEncoded(body))
+                                is SavePlan.Accepted -> commitUnlocked {
+                                    rdKeySaved = applySave(plan, parseFormUrlEncoded(body))
                                     snap = snapshotForForm()
                                     // A submit with an ignored value keeps the link so it can be corrected.
-                                    if (it.invalidAddonCount == 0 && !it.invalidSkipListUrl) linkSpent = spendSetupLink()
-                                }
+                                    if (plan.invalidAddonCount == 0 && !plan.invalidSkipListUrl) linkSpent = spendSetupLink()
+                                }?.let { SavePlan.Rejected(it.status, it.statusText, it.message) } ?: plan
                             }
                         }
                         if (rdKeySaved) runCatching { onRdKeySaved?.invoke() }
@@ -701,14 +703,15 @@ class LanConfigServer(
                     }
                     method == "GET" && path == "/api/sync" -> {
                         // GET is a pure read: it never asks the TV for approval and never spends a code.
-                        writeResponse(output, 200, "OK", "application/json; charset=utf-8", syncJson(false).toString())
+                        var reply = ""
+                        val locked = commitUnlocked { reply = syncJson(false).toString() }
+                        if (locked != null) writeRefusal(output, locked) else writeResponse(output, 200, "OK", "application/json; charset=utf-8", reply)
                     }
                     method == "POST" && path == "/api/sync/request" -> {
                         readBody(input, headers, deadlineNs)
-                        var approved = false
-                        val refused = gated(LanAction.KEY_EXPORT) { approved = evaluateKeyApproval(queryParamsForAuth, headers).first }
-                        if (refused != null) writeRefusal(output, refused)
-                        else writeResponse(output, 200, "OK", "application/json; charset=utf-8", syncJson(approved).toString())
+                        var reply = ""
+                        val refused = gated(LanAction.KEY_EXPORT) { reply = syncJson(evaluateKeyApproval(queryParamsForAuth, headers).first).toString() }
+                        if (refused != null) writeRefusal(output, refused) else writeResponse(output, 200, "OK", "application/json; charset=utf-8", reply)
                     }
                     method == "GET" && path == "/diagnostics" -> {
                         var reply = ""
@@ -740,15 +743,18 @@ class LanConfigServer(
                     method == "GET" && path == "/api/export-setup" -> {
                         // Pure read: includeKeys only says that keys need a POST plus approval on the TV.
                         val wantsKeys = queryParamsForAuth["includeKeys"].let { it == "1" || it.equals("true", ignoreCase = true) }
-                        val backup = exportSetupJson(false, "approval_required".takeIf { wantsKeys })
-                        writeResponse(output, 200, "OK", "application/json; charset=utf-8", backup.toString(2))
+                        var reply = ""
+                        val locked = commitUnlocked { reply = exportSetupJson(false, "approval_required".takeIf { wantsKeys }).toString(2) }
+                        if (locked != null) writeRefusal(output, locked) else writeResponse(output, 200, "OK", "application/json; charset=utf-8", reply)
                     }
                     method == "POST" && path == "/api/export-setup/request" -> {
                         readBody(input, headers, deadlineNs)
-                        var approval: Pair<Boolean, String?> = false to null
-                        val refused = gated(LanAction.KEY_EXPORT) { approval = evaluateKeyApproval(queryParamsForAuth, headers) }
-                        if (refused != null) writeRefusal(output, refused)
-                        else writeResponse(output, 200, "OK", "application/json; charset=utf-8", exportSetupJson(approval.first, approval.second).toString(2))
+                        var reply = ""
+                        val refused = gated(LanAction.KEY_EXPORT) {
+                            val (approved, status) = evaluateKeyApproval(queryParamsForAuth, headers)
+                            reply = exportSetupJson(approved, status).toString(2)
+                        }
+                        if (refused != null) writeRefusal(output, refused) else writeResponse(output, 200, "OK", "application/json; charset=utf-8", reply)
                     }
                     method == "POST" && path == "/api/import-setup" -> {
                         val json = parseSetupBackup(readBody(input, headers, deadlineNs))
@@ -761,8 +767,11 @@ class LanConfigServer(
                                 """{"ok":false,"message":"$BAD_BACKUP_MESSAGE"}"""
                             )
                         } else {
-                            val restored = restoreSetupBackup(json, presented)
-                            if (restored == null) {
+                            var locked: LanRefusal? = null
+                            val restored = try { restoreSetupBackup(json, presented) } catch (e: LanRefusedException) { locked = e.refusal; null }
+                            if (locked != null) {
+                                writeRefusal(output, locked)
+                            } else if (restored == null) {
                                 writeResponse(output, 403, "Forbidden", "application/json; charset=utf-8", """{"ok":false,"message":"$SPENT_LINK_MESSAGE"}""")
                             } else {
                                 onConfigSaved?.invoke(restored.first)

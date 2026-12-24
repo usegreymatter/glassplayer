@@ -65,26 +65,44 @@ internal class PhoneReply(val status: Int, val statusText: String, val html: Str
 
 private fun spentReply() = PhoneReply(403, "Forbidden", LanConnectPages.renderSpentHtml())
 
+private fun lockedReply(r: LanRefusal) = PhoneReply(r.status, r.statusText, r.page())
+
+/** Runs [effect] only if the TV is unlocked right now. No gate (no viewers) keeps the old behaviour. */
+internal fun LanConfigServer.commitUnlocked(effect: () -> Unit): LanRefusal? {
+    val gate = viewer
+    if (gate != null) return gate.commit(effect)
+    effect()
+    return null
+}
+
 /** Applies one pasted value. A success uses up the setup link, exactly like /save. */
 internal fun LanConfigServer.connectPhone(raw: String, presented: String?): PhoneReply {
     val input = detectPhoneInput(raw)
     val creds = when (input) {
         is PhoneInput.Invalid ->
             return PhoneReply(400, "Bad Request", LanConnectPages.renderConnectHtml(input.message))
-        is PhoneInput.Backup -> restoreSetupBackup(input.json, presented)?.first
+        is PhoneInput.Backup -> try {
+            restoreSetupBackup(input.json, presented)?.first
+        } catch (e: LanRefusedException) {
+            return lockedReply(e.refusal)
+        }
         is PhoneInput.Addon, is PhoneInput.RdKey -> synchronized(saveLock) {
             if (!linkStillValid(presented)) return@synchronized null
-            if (input is PhoneInput.Addon) {
-                val stored = keyStore.getCredentials().scraperBaseUrls
-                val next = (stored + input.url).distinct()
-                if (next != stored) keyStore.updateFromLanConfig(scraperUrls = next)
-            } else if (input is PhoneInput.RdKey) {
-                keyStore.setRdApiKey(input.key)
-                AutoSourceLinks.ensure(keyStore, sourceConfigProvider?.invoke())
-            }
-            keyStore.bumpConfigRevision()
-            spendSetupLink()
-            keyStore.getCredentials()
+            var written: HubCredentials? = null
+            commitUnlocked {
+                if (input is PhoneInput.Addon) {
+                    val stored = keyStore.getCredentials().scraperBaseUrls
+                    val next = (stored + input.url).distinct()
+                    if (next != stored) keyStore.updateFromLanConfig(scraperUrls = next)
+                } else if (input is PhoneInput.RdKey) {
+                    keyStore.setRdApiKey(input.key)
+                    AutoSourceLinks.ensure(keyStore, sourceConfigProvider?.invoke())
+                }
+                keyStore.bumpConfigRevision()
+                spendSetupLink()
+                written = keyStore.getCredentials()
+            }?.let { return lockedReply(it) }
+            written
         }
     } ?: return spentReply()
 
@@ -105,6 +123,8 @@ internal fun LanConfigServer.restoreSetupBackup(json: JSONObject, presented: Str
     // Same lock as /save: the stored-list merge and every write below are one critical section.
     return synchronized(saveLock) {
         if (!linkStillValid(presented)) return@synchronized null
+        var restored: Pair<HubCredentials, Long>? = null
+        commitUnlocked {
         val storedForImport = keyStore.getCredentials()
         // Absent, null, not a list, or a list with nothing usable in it: leave stored addons alone.
         val importedScraper = json.optJSONArray("scraperUrls")?.let { arr ->
@@ -156,6 +176,8 @@ internal fun LanConfigServer.restoreSetupBackup(json: JSONObject, presented: Str
         // A restore always invalidates every open form, even if only key fields changed.
         keyStore.bumpConfigRevision()
         spendSetupLink()
-        keyStore.getCredentials() to keyStore.getConfigRevision()
+        restored = keyStore.getCredentials() to keyStore.getConfigRevision()
+        }?.let { throw LanRefusedException(it) }
+        restored
     }
 }

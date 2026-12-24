@@ -20,6 +20,7 @@ import com.glassplayer.tv.hub.ui.HubPlaybackSession
 import com.glassplayer.tv.hub.ui.LocalKidsViewer
 import com.glassplayer.tv.hub.ui.kidsAllows
 import com.glassplayer.tv.hub.ui.kidsFeature
+import com.glassplayer.tv.hub.ui.viewerRefusal
 import java.io.File
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -51,8 +52,13 @@ internal fun storedKidsViewer(context: Context): Boolean? = runCatching {
  * [kidsAllows] rule allows, and an unknown viewer nothing. Diagnostics stay hidden from Kids and unknown
  * viewers. There is no Hub to publish to and no viewer generation to go stale.
  */
-internal class StandaloneViewerGate(private val storedKids: () -> Boolean?) : LanViewerGate {
+internal class StandaloneViewerGate(
+    private val storedKids: () -> Boolean?,
+    private val storedLocked: () -> Boolean?
+) : LanViewerGate {
     override fun generation(): Long = 0L
+
+    override fun locked(): Boolean = storedLocked() != false
 
     override fun act(stamp: Long, action: LanAction, effect: () -> Unit): LanRefusal? {
         val allowed = when (storedKids()) {
@@ -60,9 +66,9 @@ internal class StandaloneViewerGate(private val storedKids: () -> Boolean?) : La
             true -> kidsAllows(action.kidsFeature())
             null -> false
         }
-        if (!allowed) return LanRefusal.KIDS
-        effect()
-        return null
+        val refusal = viewerRefusal(allowed, current = true, locked = { locked() })
+        if (refusal == null) effect()
+        return refusal
     }
 
     override fun setupSaved(stamp: Long, publish: (HubCredentials) -> Unit) = Unit

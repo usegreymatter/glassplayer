@@ -469,7 +469,7 @@ class MainActivity : ComponentActivity() {
                             startInBackground(start = { it.start() }, stop = { it.stop() }, create = {
                                 LanConfigServer(
                                     keyStore = SecureKeyStore(applicationContext),
-                                    requireSessionToken = true, viewer = StandaloneViewerGate { storedKidsViewer(applicationContext) },
+                                    requireSessionToken = true, viewer = StandaloneViewerGate({ storedKidsViewer(applicationContext) }, { storedPinLocked(applicationContext) }),
                                     nowPlayingProvider = {
                                         val b = extBridgeRef.get() ?: return@LanConfigServer null
                                         NowPlayingSnapshot(

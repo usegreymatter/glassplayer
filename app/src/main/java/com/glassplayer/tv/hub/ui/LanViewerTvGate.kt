@@ -8,6 +8,8 @@ import com.glassplayer.tv.hub.data.LanRefusal
 import com.glassplayer.tv.hub.data.LanRefusedException
 import com.glassplayer.tv.hub.data.LanRequestStamp
 import com.glassplayer.tv.hub.data.LanViewerGate
+import java.util.concurrent.CountDownLatch
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.launch
@@ -31,12 +33,16 @@ internal fun LanAction.kidsFeature(): KidsFeature = when (this) {
 /** Main only: is [stamp] still the viewer, and may the profile active in this same turn do [action]? */
 internal fun HubViewModel.lanRefusal(stamp: Long, action: LanAction): LanRefusal? {
     val current = profileGeneration.get() == stamp
-    return when {
-        !viewerAllows(action.kidsFeature()) -> LanRefusal.KIDS
-        !current -> LanRefusal.STALE
-        continueRequiresPin() -> LanRefusal.LOCKED // the launch PIN lock covers the phone too
-        else -> null
-    }
+    // The launch PIN lock covers the phone too.
+    return viewerRefusal(viewerAllows(action.kidsFeature()), current) { continueRequiresPin() }
+}
+
+/** The one ordering of refusals, shared by both phone servers. */
+internal fun viewerRefusal(allowed: Boolean, current: Boolean, locked: () -> Boolean): LanRefusal? = when {
+    !allowed -> LanRefusal.KIDS
+    !current -> LanRefusal.STALE
+    locked() -> LanRefusal.LOCKED
+    else -> null
 }
 
 /** Runs [effect] in one Main turn for the current phone request, after [lanRefusal]. Call again after a suspension. */
@@ -74,6 +80,31 @@ internal fun HubViewModel.lanViewerGate(): LanViewerGate = object : LanViewerGat
     override fun act(stamp: Long, action: LanAction, effect: () -> Unit): LanRefusal? = runBlocking {
         withContext(Dispatchers.Main.immediate) {
             lanRefusal(stamp, action).also { if (it == null) effect() }
+        }
+    }
+
+    /**
+     * Main is held for the duration of [effect], so no relock can interleave, while [effect] stays on the thread
+     * that owns the settings lock. [effect] must never dispatch to Main.
+     */
+    override fun commit(effect: () -> Unit): LanRefusal? = runBlocking {
+        val caller = Thread.currentThread()
+        val verdict = CompletableDeferred<LanRefusal?>()
+        val handOff = CompletableDeferred<Boolean>()
+        val done = CountDownLatch(1)
+        launch(Dispatchers.Main) {
+            val refusal = if (continueRequiresPin()) LanRefusal.LOCKED else null
+            val elsewhere = Thread.currentThread() !== caller
+            if (refusal == null && !elsewhere) effect()
+            verdict.complete(refusal)
+            handOff.complete(refusal == null && elsewhere)
+            if (refusal == null && elsewhere) done.await()
+        }
+        try {
+            if (handOff.await()) effect()
+            verdict.await()
+        } finally {
+            done.countDown()
         }
     }
 

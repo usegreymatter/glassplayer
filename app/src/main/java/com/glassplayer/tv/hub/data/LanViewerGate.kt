@@ -49,6 +49,16 @@ interface LanViewerGate {
 
     /** True while the launch PIN lock holds: setup, backup and restore answer nothing. Any thread, never blocks. */
     fun locked(): Boolean = false
+
+    /**
+     * Runs [effect] on the calling thread (which may hold the settings lock) only if unlocked at that moment.
+     * Staleness is not judged: a setup write is device-wide. Null means it ran.
+     */
+    fun commit(effect: () -> Unit): LanRefusal? {
+        if (locked()) return LanRefusal.LOCKED
+        effect()
+        return null
+    }
 }
 
 internal fun LanRefusal.json(): String = JSONObject().put("ok", false).put("message", message).toString()

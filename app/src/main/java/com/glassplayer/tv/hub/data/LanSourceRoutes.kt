@@ -42,10 +42,14 @@ internal fun LanConfigServer.buildSourcesHtml(presented: String?): String? {
     var linkSpent = false
     val outcome = synchronized(saveLock) {
         if (!linkStillValid(presented)) return null
-        val o = AutoSourceLinks.ensure(keyStore, sourceConfigProvider?.invoke()) // bumps the revision itself
-        if (AutoSourceLinks.changed(o)) linkSpent = spendSetupLink()
-        snap = snapshotForForm()
-        o
+        var built: AutoSourceOutcome? = null
+        commitUnlocked {
+            val o = AutoSourceLinks.ensure(keyStore, sourceConfigProvider?.invoke()) // bumps the revision itself
+            if (AutoSourceLinks.changed(o)) linkSpent = spendSetupLink()
+            snap = snapshotForForm()
+            built = o
+        }?.let { return it.page() }
+        built!!
     }
     if (AutoSourceLinks.changed(outcome)) runCatching { onConfigSaved?.invoke(snap!!.creds) }
     return formHtml(snap!!, buildOutcome = outcome, linkSpent = linkSpent)
