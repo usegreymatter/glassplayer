@@ -1456,7 +1456,8 @@ fun HubViewModel.playNextEpisode(currentSession: HubPlaybackSession, exitOnFailu
                     return@launch
                 }
                 if (ranked.isNotEmpty()) {
-                    showToast(str(R.string.home_toast_next_episode, next.seasonNumber, next.episodeNumber))
+                    // The rating can run out while resolving; resolveAndLaunch then refuses, and this must not name it
+                    if (admitsTitle(meta)) showToast(str(R.string.home_toast_next_episode, next.seasonNumber, next.episodeNumber))
                     resolveAndLaunch(
                         meta = resolvedMeta,
                         candidates = ranked,

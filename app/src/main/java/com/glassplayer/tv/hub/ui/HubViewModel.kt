@@ -53,7 +53,7 @@ data class HubPlaybackSession(
     val preferredShowSubLang: String? = null,
     val preferredShowSubsOff: Boolean = false,
     val resolvedProvider: String? = null,
-    val playbackId: Long = 0L // stamped by navigateTo
+    val playbackId: Long = 0L, val nextGate: NextEpisodeGate = NextEpisodeGate.OPEN // both stamped by navigateTo
 )
 
 sealed interface HubRoute {
@@ -646,7 +646,7 @@ class HubViewModel(context: Context) {
             if (previous != null) cancelPendingVoiceLookups() // asked over the playback being replaced
             commitStagedNextProgress(previous, target.session)
             HubRoute.Player(
-                playbackGeneration.bind(previous, target.session).also {
+                gateNextEpisode(playbackGeneration.bind(previous, target.session)).also {
                     trackViewerPlayback(it.playbackId)
                     bindPlayerState(it)
                 }

@@ -27,6 +27,7 @@ internal fun voiceWords(context: Context): VoiceWords = VoiceWords(
     playThis = { context.getString(R.string.voice_play_this, it) }
 )
 
-/** Card label for the next episode, e.g. "Up Next · S1E2 Title". */
+/** Card label for the next episode, e.g. "Up Next · S1E2 Title". Null when this viewer may not be offered it. */
 internal fun HubPlaybackSession.upNextLabel(context: Context): String? =
-    nextEpisode?.let { context.getString(R.string.up_next_episode_label, it.seasonNumber, it.episodeNumber, it.title) }
+    nextEpisode?.takeIf { nextGate.allows(this) }
+        ?.let { context.getString(R.string.up_next_episode_label, it.seasonNumber, it.episodeNumber, it.title) }

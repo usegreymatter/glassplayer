@@ -68,7 +68,6 @@ import com.glassplayer.tv.hub.ui.isDedicatedVoiceHardwareKeyCode
 import com.glassplayer.tv.hub.ui.saveFrameRateOverride
 import com.glassplayer.tv.hub.ui.scrobbleLifecycle
 import com.glassplayer.tv.hub.ui.stageNextProgress
-import com.glassplayer.tv.hub.ui.upNextLabel
 import com.glassplayer.tv.hub.ui.shouldHandleVoiceShortcutKey
 import com.glassplayer.tv.hub.versions.episodeSubtitleLine
 import com.glassplayer.tv.hub.versions.labelLangOf
@@ -566,7 +565,6 @@ class MainActivity : ComponentActivity() {
                                 availableSources = session.availableSources,
                                 activeSourceId = session.activeSourceId,
                                 onSwitchSource = onSwitchSource,
-                                nextEpisodeLabel = session.upNextLabel(this@MainActivity),
                                 onPlayNextEpisode = if (session.nextEpisode != null) ({ onPlayNextEpisode(false) }) else null,
                                 externalSkipSegments = externalSkipSegments,
                                 onlineSubtitles = onlineSubtitles,
@@ -628,7 +626,6 @@ class MainActivity : ComponentActivity() {
         availableSources: List<SwitchableSource> = emptyList(),
         activeSourceId: String? = null,
         onSwitchSource: ((SwitchableSource, Long) -> Unit)? = null,
-        nextEpisodeLabel: String? = null,
         onPlayNextEpisode: (() -> Unit)? = null,
         externalSkipSegments: List<SkippableSegment> = emptyList(),
         onlineSubtitles: List<OnlineSubtitleOption> = emptyList(),
@@ -1066,8 +1063,9 @@ class MainActivity : ComponentActivity() {
         }
         val effectivePrefSubLang = preferredShowSubLang?.takeIf { it.isNotBlank() } ?: preferredSubtitleLang
         val latestAiChapters by rememberUpdatedState(aiChapters)
-        val effectiveNextLabel = nextEpisodeLabel ?: hubSession?.upNextLabel(this@MainActivity)
-        val effectivePlayNext: (() -> Unit)? = onPlayNextEpisode?.let { playNext ->
+        // Null when there is no next episode or this viewer may not be offered it: then no card, countdown or Next
+        val effectiveNextLabel = com.glassplayer.tv.hub.ui.upNextLabelOnScreen(hubSession, activeHubViewModel, this@MainActivity)
+        val effectivePlayNext: (() -> Unit)? = onPlayNextEpisode?.takeIf { effectiveNextLabel != null }?.let { playNext ->
             {
                 val posMs = engine.getPositionMs()
                 val durMs = engine.getDurationMs()
