@@ -52,7 +52,8 @@ class TvWatchlistSync(
                 else { change(); true }
             }
             val applied = if (saved) store.addToWatchlist(item, profileId, gate)
-            else store.removeFromWatchlist(item.tmdbId, item.mediaType, profileId, gate)
+            // A Kids removal is never sent, so the default profile marks it to stop a sync undoing it.
+            else store.removeFromWatchlist(item.tmdbId, item.mediaType, profileId, item.localOnly && profileId == main, gate)
             if (!applied) return null
             if (!item.localOnly && profileId == main && loginGeneration() == login) {
                 record(library(folder(latestLink())), item, saved)
@@ -120,6 +121,7 @@ class TvWatchlistSync(
             }
             for (key in wanted - kept) {
                 val meta = pulled[key] ?: continue
+                if (store.isKeptOut(meta.tmdbId, meta.mediaType)) continue
                 val item = WatchlistItem(tmdbId = meta.tmdbId, mediaType = meta.mediaType,
                     title = meta.title, posterPath = meta.posterPath, year = meta.year?.toString())
                 if (store.addToWatchlist(item, main) { ifLogin(login, it) }) changed++

@@ -48,6 +48,7 @@ class WatchProgressStore(
 
     private val watchlist = LinkedHashMap<String, WatchlistItem>()
     private var watchlistLoaded = false
+    private val removals = WatchlistRemovals()
     private val radarItems = LinkedHashMap<String, QualityRadarItem>()
     private var radarLoaded = false
     private val showTrackPrefs = LinkedHashMap<String, ShowTrackPreference>()
@@ -74,6 +75,7 @@ class WatchProgressStore(
         loaded = false
         watchlist.clear()
         watchlistLoaded = false
+        removals.clear()
         radarItems.clear()
         radarLoaded = false
         showTrackPrefs.clear()
@@ -328,19 +330,33 @@ class WatchProgressStore(
         if (!profileMatches(expectedProfileId)) return false
         ensureWatchlistLoaded()
         val before = LinkedHashMap(watchlist)
+        val marks = removals.snapshot()
         val key = watchlistKey(item.tmdbId, item.mediaType)
-        if (!gate { watchlist[key] = item }) return false
-        return persistWatchlistLocked(before)
+        if (!gate { watchlist[key] = item; removals.unmark(key) }) return false
+        return persistWatchlistLocked(before, marks)
     }
 
+    /** [keepOut] also marks the title, in the same write, so that a sync does not bring it back. */
     @Synchronized
-    fun removeFromWatchlist(tmdbId: Int, mediaType: String, expectedProfileId: String? = null, gate: (() -> Unit) -> Boolean = { it(); true }): Boolean {
+    fun removeFromWatchlist(tmdbId: Int, mediaType: String, expectedProfileId: String? = null, keepOut: Boolean = false, gate: (() -> Unit) -> Boolean = { it(); true }): Boolean {
         if (!profileMatches(expectedProfileId)) return false
         ensureWatchlistLoaded()
         val before = LinkedHashMap(watchlist)
+        val marks = removals.snapshot()
+        val key = watchlistKey(tmdbId, mediaType)
         var removed = false
-        if (!gate { removed = watchlist.remove(watchlistKey(tmdbId, mediaType)) != null }) return false
-        return !removed || persistWatchlistLocked(before)
+        val change: () -> Unit = {
+            removed = watchlist.remove(key) != null
+            if (removed && keepOut) removals.mark(key)
+        }
+        if (!gate(change)) return false
+        return !removed || persistWatchlistLocked(before, marks)
+    }
+
+    @Synchronized
+    fun isKeptOut(tmdbId: Int, mediaType: String): Boolean {
+        ensureWatchlistLoaded()
+        return watchlistKey(tmdbId, mediaType) in removals
     }
 
     @Synchronized
@@ -544,6 +560,7 @@ class WatchProgressStore(
         activeProgressFile().let { if (it.exists()) it.delete() }
         watchlist.clear()
         watchlistLoaded = true
+        removals.clear()
         watchlistFile.let { if (it.exists()) it.delete() }
         radarItems.clear()
         radarLoaded = true
@@ -582,7 +599,9 @@ class WatchProgressStore(
         val file = watchlistFile
         if (!file.exists()) return
         val raw = runCatching { file.readText(Charsets.UTF_8) }.getOrNull() ?: return
-        val parsed = decodeWatchlistJson(raw)
+        val root = runCatching { SimpleJsonReader(raw).readValue() }.getOrNull()
+        val parsed = WatchlistJson.decode(root)
+        removals.load(root)
         watchlist.clear()
         for (item in parsed) {
             watchlist[watchlistKey(item.tmdbId, item.mediaType)] = item
@@ -643,8 +662,9 @@ class WatchProgressStore(
     }
 
     /** Never [atomicWriteText]: see [WatchlistJson.write]. A failed save puts memory back to [before]. */
-    private fun persistWatchlistLocked(before: Map<String, WatchlistItem>): Boolean {
-        if (WatchlistJson.write(watchlistFile, encodeWatchlistJson(watchlist.values.toList()))) return true
+    private fun persistWatchlistLocked(before: Map<String, WatchlistItem>, marks: Set<String>): Boolean {
+        if (WatchlistJson.write(watchlistFile, removals.appendTo(encodeWatchlistJson(watchlist.values.toList())))) return true
+        removals.restore(marks)
         watchlist.clear()
         watchlist.putAll(before)
         return false
