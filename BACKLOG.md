@@ -38,6 +38,7 @@
 - Open: an adult profile's launch lock is not part of the decision to open a video from another app while Kids is active.
 - Kids Mode: when a rating lookup fails, Retry does not reload Home deck grids or voice result grids (hides too much, not too little).
 - Kids Mode: if every rating lookup fails, a "More like this" or person grid never opens; Retry reloads the current screen (hides too much, not too little).
+- Open: if the PIN of the only adult profile cannot be read, Kids Mode stays locked (by design) and there is no recovery path short of clearing app data.
 
 ## Lifecycle, main-thread and memory audit follow-ups (2026-12-23)
 - MEDIUM (pre-existing) Grid: poster-grid pagination can stay stuck with isLoadingMore=true when Detail opens while a page loads (settle the originating back-stack entry by route identity).
