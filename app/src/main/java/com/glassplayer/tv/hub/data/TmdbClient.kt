@@ -945,6 +945,26 @@ class TmdbClient(
 
     private class TmdbHttpException(message: String, val code: Int) : IOException(message)
 
+    /** v4 read tokens go in the Authorization header, v3 keys in `api_key`. */
+    private fun authedRequest(path: String, queryParams: Map<String, String>, rawKey: String): Request {
+        val isBearer = rawKey.startsWith("eyJ") && rawKey.count { it == '.' } >= 2
+        val params = LinkedHashMap(queryParams)
+        if (!isBearer) params["api_key"] = rawKey
+        val queryString = params.entries.joinToString("&") { (k, v) ->
+            "${URLEncoder.encode(k, "UTF-8")}=${URLEncoder.encode(v, "UTF-8")}"
+        }
+        val fullUrl = if (queryString.isEmpty()) "$baseUrl$path" else "$baseUrl$path?$queryString"
+        val builder = Request.Builder().url(fullUrl).get().header("Accept", "application/json")
+        if (isBearer) builder.header("Authorization", "Bearer $rawKey")
+        return builder.build()
+    }
+
+    /** Uncached, cancellable call for [RatingLookup]; null without a key. */
+    internal fun newRatingCall(path: String, params: Map<String, String>): okhttp3.Call? {
+        val rawKey = apiKeyProvider()?.trim()?.takeIf { it.isNotEmpty() } ?: return null
+        return client.newCall(authedRequest(path, params, rawKey))
+    }
+
     internal suspend fun getJson(path: String, callerParams: Map<String, String> = emptyMap()): JSONObject {
         val rawKey = apiKeyProvider()?.trim()
             ?.takeIf { it.isNotEmpty() }
@@ -989,27 +1009,11 @@ class TmdbClient(
                     return fromDisk
                 }
             }
-            val isBearer = rawKey.startsWith("eyJ") && rawKey.count { it == '.' } >= 2
-            val params = LinkedHashMap(queryParams)
-            if (!isBearer) {
-                params["api_key"] = rawKey
-            }
-            val queryString = params.entries.joinToString("&") { (k, v) ->
-                "${URLEncoder.encode(k, "UTF-8")}=${URLEncoder.encode(v, "UTF-8")}"
-            }
-            val fullUrl = if (queryString.isEmpty()) "$baseUrl$path" else "$baseUrl$path?$queryString"
-
-            val reqBuilder = Request.Builder()
-                .url(fullUrl)
-                .get()
-                .header("Accept", "application/json")
-            if (isBearer) {
-                reqBuilder.header("Authorization", "Bearer $rawKey")
-            }
+            val request = authedRequest(path, queryParams, rawKey)
 
             var servedStale = false
             val body = try {
-                client.newCall(reqBuilder.build()).execute().use { resp ->
+                client.newCall(request).execute().use { resp ->
                     val text = if (resp.body == null) "" else resp.peekBody(MAX_RESPONSE_BYTES).string()
                     if (!resp.isSuccessful) {
                         throw TmdbHttpException("TMDB HTTP ${resp.code}: ${text.take(200)}", resp.code)
