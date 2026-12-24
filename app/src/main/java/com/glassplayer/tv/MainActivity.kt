@@ -473,7 +473,7 @@ class MainActivity : ComponentActivity() {
                                     nowPlayingProvider = {
                                         val b = extBridgeRef.get() ?: return@LanConfigServer null
                                         NowPlayingSnapshot(
-                                            title = b.getTitle().ifBlank { title }, // blank: the page words it itself
+                                            title = b.getTitle().ifBlank { title.takeUnless { com.glassplayer.tv.hub.data.ProfileStore(applicationContext, SecureKeyStore(applicationContext)).getActiveProfile().isKids }.orEmpty() }, // blank: the page words it itself
                                             subtitle = com.glassplayer.tv.hub.ui.phoneReplyContext(applicationContext).getString(R.string.phone_external_stream),
                                             positionMs = b.getPositionMs().coerceAtLeast(0L),
                                             durationMs = b.getDurationMs().coerceAtLeast(0L),
@@ -735,6 +735,7 @@ class MainActivity : ComponentActivity() {
             )
         }
         var isMergingExternalAudio by remember(request) { mutableStateOf(false) }
+        val kidsViewer = com.glassplayer.tv.hub.ui.LocalKidsViewer.current
 
         // Detaches the old engine's surface and releases it first (preventing MediaCodec/libmpv
         // native Surface contention and MPVLib singleton races), then starts the target engine
@@ -800,11 +801,12 @@ class MainActivity : ComponentActivity() {
         }
 
         val exitPlayer: () -> Unit = { pendingSourceSwitchHandoff = null; onExitEngine(engine) } // Back and STOP
-        transportSession.Effect(engine, { isEngineSwitching }, exitPlayer)
         // uiState has position zeroed so this whole screen doesn't recompose on every tick.
         val engineState = engine.state.collectAsState()
         val uiState by remember(engineState) { playbackChromeState(engineState) }
         val playbackPosition = remember(engineState) { playbackPositionState(engineState) }
+        val presented by rememberUpdatedState(rememberPresentedPlayback(uiState, hubSession)) // Kids text only
+        transportSession.Effect(engine, { isEngineSwitching }, exitPlayer) { presented.outgoing(it) }
 
         // Bound with the engine, so a late error still names the playback that raised it
         val reportNetworkError = remember(engine) { onPlaybackNetworkError }
@@ -930,9 +932,9 @@ class MainActivity : ComponentActivity() {
                     }
             }
         }
-        val externalAudioCandidatePairs = remember(externalAudioCandidatesById, activeStreamTitle) {
+        val externalAudioCandidatePairs = remember(externalAudioCandidatesById, activeStreamTitle, kidsViewer) {
             externalAudioCandidatesById.map { (id, stream) ->
-                id to StreamRanker.formatAudioUpgradeLabel(stream, activeStreamTitle)
+                id to com.glassplayer.tv.hub.ui.kidsAudioLabel(kidsViewer, StreamRanker.formatAudioUpgradeLabel(stream, activeStreamTitle), getString(R.string.player_neutral_audio, externalAudioCandidatesById.indexOfFirst { it.first == id } + 1))
             }
         }
 
@@ -960,7 +962,8 @@ class MainActivity : ComponentActivity() {
         fun selectExternalAudio(stream: ScraperStream) {
             val vm = activeHubViewModel ?: return
             if (isMergingExternalAudio) return
-            val label = StreamRanker.formatAudioUpgradeLabel(stream, activeStreamTitle)
+            val label = StreamRanker.formatAudioUpgradeLabel(stream, activeStreamTitle) // raw: the engine keeps it
+            val neutral = getString(R.string.player_neutral_audio, externalAudioCandidatesById.indexOfFirst { it.second === stream } + 1)
             val startRequest = request
             val startSourceId = activeSourceId
             isMergingExternalAudio = true
@@ -987,7 +990,7 @@ class MainActivity : ComponentActivity() {
                             }
                             if (ok) {
                                 activeExternalAudioLabel = label
-                                engineToast = getString(R.string.player_toast_audio_upgraded, label)
+                                engineToast = getString(R.string.player_toast_audio_upgraded, presented.shown(label, neutral))
                                 engineToastNonce++
                             } else {
                                 engineToast = getString(R.string.player_toast_audio_attach_failed)
@@ -999,7 +1002,7 @@ class MainActivity : ComponentActivity() {
                                 externalAudioUrl = resolvedUrl,
                                 externalAudioLabel = label
                             )
-                            switchEngine(ENGINE_MPV, h, getString(R.string.player_toast_audio_upgraded, label))
+                            switchEngine(ENGINE_MPV, h, getString(R.string.player_toast_audio_upgraded, presented.shown(label, neutral)))
                         }
                     }
                 } catch (e: Exception) {
@@ -1044,7 +1047,7 @@ class MainActivity : ComponentActivity() {
                     mediaType = meta.mediaType
                 )
             }
-            vm.triggerSmartLights("play", hubSession?.request?.title ?: request.title)
+            vm.triggerSmartLights("play", presented.outgoing(hubSession?.request?.title ?: request.title))
         }
         var lastSyncedPaused by remember(engine) { mutableStateOf<Boolean?>(null) }
         LaunchedEffect(uiState.isPaused) {
@@ -1054,11 +1057,11 @@ class MainActivity : ComponentActivity() {
                 activeHubViewModel?.broadcastWatchPartyPlayback(
                     action = if (uiState.isPaused) "pause" else "play",
                     positionSec = engine.state.value.positionSec,
-                    title = hubSession?.request?.title ?: request.title
+                    title = presented.outgoing(hubSession?.request?.title ?: request.title)
                 )
             }
         }
-        val latestSeekTitle by rememberUpdatedState(hubSession?.request?.title ?: request.title)
+        val latestSeekTitle by rememberUpdatedState(presented.outgoing(hubSession?.request?.title ?: request.title))
         LaunchedEffect(engine) {
             var prev = -1.0
             engine.state.collect { live ->
@@ -1074,8 +1077,9 @@ class MainActivity : ComponentActivity() {
             }
         }
         DisposableEffect(request) {
+            val own = presented // this request's catalogue title; the viewer is still read at disposal
             onDispose {
-                activeHubViewModel?.triggerSmartLights("stop", hubSession?.request?.title ?: request.title)
+                activeHubViewModel?.triggerSmartLights("stop", own.outgoing(hubSession?.request?.title ?: request.title))
             }
         }
         val effectivePrefSubLang = preferredShowSubLang?.takeIf { it.isNotBlank() } ?: preferredSubtitleLang
@@ -1221,12 +1225,12 @@ class MainActivity : ComponentActivity() {
                 getDurationMs = { engine.getDurationMs() },
                 isPaused = { engine.state.value.isPaused },
                 isNightMode = { engine.state.value.nightMode },
-                getChapters = { effectiveChapters(engine.state.value.chapters, latestAiChapters) },
+                getChapters = { presented.chapters(effectiveChapters(engine.state.value.chapters, latestAiChapters)) },
                 togglePause = { engine.togglePlayPause() },
                 seekRelativeMs = { deltaMs -> engine.seekRelative(deltaMs / 1000.0) },
                 toggleNightMode = { toggleNightMode() },
                 triggerWhatDidTheySay = { triggerWhatDidTheySay() },
-                getTitle = { engine.state.value.title },
+                getTitle = { presented.outgoing(engine.state.value.title) },
                 setSubtitlesEnabled = { enabled ->
                     if (!enabled) {
                         tempSubActive = false
@@ -1337,7 +1341,7 @@ class MainActivity : ComponentActivity() {
                 pendingSceneTriggered = true
                 onTriggerPendingSceneQuery?.invoke(
                     uiState.durationSec,
-                    effectiveChapters(uiState.chapters, aiChapters)
+                    presented.chapters(effectiveChapters(uiState.chapters, aiChapters))
                 )
             }
         }
@@ -1502,11 +1506,9 @@ class MainActivity : ComponentActivity() {
             // Theatrical Backdrop-to-Video Launch Overlay: paints cached backdrop on frame 0
             // and dissolves once the first video frame arrives. Sits below MinimalGlassOverlay
             // so error overlays, playback controls, and Back navigation are never blocked.
-            val launchTitle = remember(hubSession?.meta?.title, uiState.title, request.title) {
+            val launchTitle = remember(hubSession?.meta?.title, uiState.title, request.title, presented) {
                 hubSession?.meta?.title?.takeIf { it.isNotBlank() }
-                    ?: uiState.title.takeIf { it.isNotBlank() && it != "GlassPlayer" }
-                    ?: request.title.takeIf { it.isNotBlank() }
-                    ?: uiState.title
+                    ?: presented.launchTitle(uiState.title, request.title)
             }
             val metaLang = rememberLabelLang()
             val launchEpisodeSubtitle = remember(hubSession?.season, hubSession?.episode, hubSession?.episodeTitle, metaLang) {
@@ -1583,7 +1585,7 @@ class MainActivity : ComponentActivity() {
             }
 
             MinimalGlassOverlay(
-                state = if (isEngineSwitching && uiState.videoWidth == 0) uiState.copy(isBuffering = false) else uiState,
+                state = if (isEngineSwitching && uiState.videoWidth == 0) presented.state.copy(isBuffering = false) else presented.state,
                 position = playbackPosition,
                 onSetPaused = engine::setPaused,
                 onTogglePlayPause = { engine.togglePlayPause() },
@@ -1713,7 +1715,7 @@ class MainActivity : ComponentActivity() {
                 audioOutputBadge = audioOutputBadge,
                 onApplyAudioDelayMs = { targetMs -> applyAbsoluteAudioDelayMs(targetMs) },
                 externalAudioCandidates = externalAudioCandidatePairs,
-                activeExternalAudioLabel = activeExternalAudioLabel,
+                activeExternalAudioLabel = activeExternalAudioLabel?.takeIf { it.isNotBlank() }?.let { presented.shown(it, androidx.compose.ui.res.stringResource(R.string.player_neutral_audio, 1)) },
                 isMergingExternalAudio = isMergingExternalAudio,
                 onSelectExternalAudioId = { id ->
                     externalAudioCandidatesById.firstOrNull { it.first == id }?.second?.let { stream ->
@@ -1732,14 +1734,14 @@ class MainActivity : ComponentActivity() {
                         engine.setPaused(true)
                         val meta = hubSession?.meta
                         val ctx = ActiveMovieContext(
-                            title = meta?.title ?: uiState.title,
+                            title = meta?.title ?: presented.outgoing(uiState.title),
                             year = meta?.year,
                             tmdbId = meta?.tmdbId,
                             durationSec = uiState.durationSec.takeIf { it > 0.0 },
                             currentPositionSec = engine.state.value.positionSec,
                             mediaType = if (meta?.isTv == true) MediaKind.TV else MediaKind.MOVIE
                         )
-                        onVoiceFromPlayer(ctx, effectiveChapters(uiState.chapters, aiChapters))
+                        onVoiceFromPlayer(ctx, presented.chapters(effectiveChapters(uiState.chapters, aiChapters)))
                     }
                 } else null,
                 voiceOverlayVisible = voiceOverlayVisible,

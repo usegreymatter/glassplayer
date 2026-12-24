@@ -812,7 +812,11 @@ private fun OnlineSubtitlesSheetContent(
                         key = { idx, opt -> "online-sub-${opt.id}-$idx" }
                     ) { idx, opt ->
                         GlassSheetRow(
-                            title = opt.label,
+                            title = com.glassplayer.tv.hub.ui.kidsSubtitleLabel(
+                                com.glassplayer.tv.hub.ui.LocalKidsViewer.current, opt.label,
+                                stringResource(R.string.player_neutral_subtitle, idx + 1),
+                                languageDisplayName(opt.language, locale), com.glassplayer.tv.hub.versions.listSeparatorFor(locale)
+                            ),
                             subtitle = listOf(languageDisplayName(opt.language, locale), opt.source)
                                 .filter { it.isNotBlank() }
                                 .joinToString(com.glassplayer.tv.hub.versions.listSeparatorFor(locale)),
@@ -1230,8 +1234,11 @@ private fun ChaptersSheetContent(
                         key = { idx, chap -> "chap-${chap.index}-$idx" }
                     ) { idx, chap ->
                         val isCurrent = idx == currentChapterIdx
+                        val context = LocalContext.current
                         GlassSheetRow(
-                            title = chap.title,
+                            title = shownChapterTitle(com.glassplayer.tv.hub.ui.LocalKidsViewer.current, idx, chap.title) {
+                                context.getString(R.string.player_chapter_number, it)
+                            },
                             subtitle = formatTime(chap.timeSec),
                             badges = if (isCurrent) listOf(stringResource(R.string.player_badge_now)) else emptyList(),
                             selected = isCurrent,

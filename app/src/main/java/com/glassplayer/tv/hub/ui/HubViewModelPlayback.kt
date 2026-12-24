@@ -986,7 +986,7 @@ fun HubViewModel.switchPlaybackSource(
     dropResolve()
     resolveJob = scope.launch {
         showToast(
-            statusToastOverride ?: str(R.string.home_toast_switching, source.qualityBadge, source.label.take(28)),
+            statusToastOverride ?: str(R.string.home_toast_switching, source.qualityBadge, kidsSourceName(activeProfile.value.isKids, source.label.take(28), str(R.string.home_neutral_version))),
             if (statusToastOverride != null) 4_000L else 3_200L
         )
         try {

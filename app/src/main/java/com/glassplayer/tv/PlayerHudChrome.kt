@@ -88,7 +88,9 @@ internal fun BoxScope.PlayerHudTop(
     sleepTimerRemainingMs: Long?
 ) {
     val hudTitle = remember(state.title) { resolveHudTitle(listOf(state.title)) }
-    val shownTitle = hudTitle.title.ifBlank { stringResource(R.string.hud_title_unknown) }
+    // A Kids title is already the catalogue's: release-name cleanup would drop "1917" or a one-letter title.
+    val kids = com.glassplayer.tv.hub.ui.LocalKidsViewer.current
+    val shownTitle = (if (kids) state.title else hudTitle.title).ifBlank { stringResource(R.string.hud_title_unknown) }
     val surround = stringResource(R.string.hud_fact_surround)
     val sleepEndOfEpisode = stringResource(R.string.hud_sleep_end_of_episode)
     val sleepMinutesTemplate = stringResource(R.string.hud_sleep_minutes)
@@ -133,7 +135,7 @@ internal fun BoxScope.PlayerHudTop(
             overflow = TextOverflow.Ellipsis,
             style = TextStyle(shadow = HudTextShadow)
         )
-        if (hudTitle.year != null) {
+        if (!kids && hudTitle.year != null) {
             Text(
                 text = hudTitle.year,
                 color = Color.White.copy(alpha = 0.78f),

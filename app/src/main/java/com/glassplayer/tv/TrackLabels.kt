@@ -27,9 +27,9 @@ internal fun Context.trackWords(): TrackWords = TrackWords(
     stereo = getString(R.string.hud_sound_stereo)
 )
 
-private val SDH_TITLE = Regex("(?i)\\b(sdh|cc|hearing[ ._-]?impaired)\\b")
-private val FORCED_TITLE = Regex("(?i)\\bforced\\b")
-private val COMMENTARY_TITLE = Regex("(?i)\\bcommentary\\b")
+internal val SDH_TITLE = Regex("(?i)\\b(sdh|cc|hearing[ ._-]?impaired)\\b")
+internal val FORCED_TITLE = Regex("(?i)\\bforced\\b")
+internal val COMMENTARY_TITLE = Regex("(?i)\\bcommentary\\b")
 
 /** Full language name for a tag or an English language name; blank when it is neither. */
 private fun spokenName(raw: String, locale: Locale): String {

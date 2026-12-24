@@ -378,6 +378,7 @@ internal fun FamilySkipRuntimeEffect(
 ) {
     val uiState by engineState
     val context = LocalContext.current
+    val kidsViewer = com.glassplayer.tv.hub.ui.LocalKidsViewer.current
     var profanityRanges by remember(request) { mutableStateOf<List<FamilySkipRange>>(emptyList()) }
     LaunchedEffect(request, activeExternalSrtFile, prefs.familyMuteProfanity) {
         if (!prefs.familyMuteProfanity) {
@@ -533,7 +534,7 @@ internal fun FamilySkipRuntimeEffect(
                     lastSkipTargetSec = targetSec
                     lastSkipAtMs = nowMs
                     engine.seekAbsolute(targetSec)
-                    val label = active.label.ifBlank { context.skipCategoryText(active.category) }
+                    val label = active.label.takeUnless { kidsViewer }.orEmpty().ifBlank { context.skipCategoryText(active.category) }
                     onShowToast(context.getString(R.string.player_toast_family_skip, label))
                 }
             }
@@ -559,7 +560,7 @@ internal fun FamilySkipRuntimeEffect(
                 val rangeKey = "warn:${active.startSec}:${active.endSec}"
                 if (lastFamilyRangeKey != rangeKey) {
                     lastFamilyRangeKey = rangeKey
-                    val label = active.label.ifBlank { context.skipCategoryText(active.category) }
+                    val label = active.label.takeUnless { kidsViewer }.orEmpty().ifBlank { context.skipCategoryText(active.category) }
                     onShowToast(context.getString(R.string.player_toast_advisory, label))
                 }
             }

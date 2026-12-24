@@ -938,7 +938,7 @@ fun MinimalGlassOverlay(
         }
         val target = resolvedChapters.getOrNull(targetIdx) ?: return false
         seekAbsoluteWithTracking(target.timeSec)
-        val title = target.title.ifBlank { hudStrings.text(R.string.player_chapter_number, targetIdx + 1) }
+        val title = hudStrings.chapterTitle(targetIdx, target.title)
         seekToast = if (delta > 0) "⏭ $title" else "⏮ $title"
         seekToastNonce++
         bumpHud()
@@ -2092,7 +2092,7 @@ fun MinimalGlassOverlay(
                         BoxWithConstraints(Modifier.fillMaxWidth()) {
                             val width = minOf(200.dp, maxWidth)
                             val left = (maxWidth * visualFraction(progress, rtl) - width / 2).coerceIn(0.dp, maxWidth - width)
-                            val chapter = resolvedChapters.lastOrNull { it.timeSec <= preview }?.title
+                            val chapter = hudStrings.chapterAt(resolvedChapters, preview)
                             Column(
                                 Modifier.align(AbsoluteAlignment.TopLeft).absoluteOffset(x = left).width(width)
                                     .background(GlassFill, HubShape.Card).border(HubStroke.Hairline, GlassBorder, HubShape.Card)
@@ -2727,7 +2727,7 @@ fun MinimalGlassOverlay(
         ) {
             val preview = scrubPreviewSec
             if (preview != null) {
-                val chapter = resolvedChapters.lastOrNull { it.timeSec <= preview }?.title
+                val chapter = hudStrings.chapterAt(resolvedChapters, preview)
                 Column(
                     modifier = Modifier
                         .clip(HubShape.Card)

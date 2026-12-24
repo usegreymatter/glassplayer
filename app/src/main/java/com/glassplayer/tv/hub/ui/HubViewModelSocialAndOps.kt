@@ -897,7 +897,7 @@ internal fun HubViewModel.startLanConfigServerImpl() {
                             )
                         }
                     NowPlayingSnapshot(
-                        title = meta?.title?.takeIf { it.isNotBlank() } ?: s.request.title,
+                        title = meta?.title?.takeIf { it.isNotBlank() } ?: s.request.title.takeUnless { activeProfile.value.isKids }.orEmpty(),
                         subtitle = subtitle,
                         positionMs = bridge.getPositionMs(),
                         durationMs = bridge.getDurationMs(),

@@ -299,7 +299,9 @@ private fun EntryRow(row: VersionsRow.Entry, panel: VersionsPanel) {
                 if (open) {
                     val d = remember(item, env.lang) { VersionLabels.details(item, env.lang) }
                     if (d.technical.isNotBlank()) Text(d.technical, color = muted, fontSize = 11.sp, maxLines = 2)
-                    Text(d.filename, color = muted.copy(alpha = 0.7f), fontSize = 10.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    com.glassplayer.tv.hub.ui.shownFileName(com.glassplayer.tv.hub.ui.LocalKidsViewer.current, d.filename)?.let {
+                        Text(it, color = muted.copy(alpha = 0.7f), fontSize = 10.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    }
                 }
             }
         }

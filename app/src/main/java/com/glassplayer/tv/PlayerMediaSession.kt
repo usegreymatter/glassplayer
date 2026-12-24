@@ -110,7 +110,15 @@ internal class PlaybackMediaSession(lifecycle: Lifecycle) : DefaultLifecycleObse
     }
 
     @Composable
-    fun Effect(engine: PlayerEngine, isEngineSwitching: () -> Boolean, onExit: () -> Unit) {
+    fun Effect(
+        engine: PlayerEngine,
+        isEngineSwitching: () -> Boolean,
+        onExit: () -> Unit,
+        shownTitle: (String) -> String = { it }
+    ) {
+        // Collected so a viewer change republishes the metadata at once, also while paused.
+        val kidsViewer = com.glassplayer.tv.hub.ui.LocalKidsViewer.current
+        val latestTitle by rememberUpdatedState(shownTitle)
         val context = LocalContext.current.applicationContext
         val latestEngine by rememberUpdatedState(engine)
         val latestExit by rememberUpdatedState(onExit)
@@ -125,13 +133,13 @@ internal class PlaybackMediaSession(lifecycle: Lifecycle) : DefaultLifecycleObse
             }
             onDispose { if (session === mine) release() }
         }
-        LaunchedEffect(engine) {
+        LaunchedEffect(engine, kidsViewer) {
             engine.state.distinctUntilChangedBy {
                 listOf(
                     transportStateOf(it.isPaused, it.isBuffering, it.hasEnded), it.playbackSpeed, it.title,
                     it.durationSec.toLong(), it.positionSec.toLong() / POSITION_REFRESH_SEC
                 )
-            }.collect { publish(it) }
+            }.collect { publish(it.copy(title = latestTitle(it.title))) }
         }
     }
 
