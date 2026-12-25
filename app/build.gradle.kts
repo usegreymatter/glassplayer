@@ -43,7 +43,7 @@ android {
             keyAlias = signingEnv["KEY_ALIAS"]
             keyPassword = signingEnv["KEY_PASSWORD"]
         }
-    } else signingConfigs.getByName("debug")
+    } else null
 
     buildTypes {
         release {

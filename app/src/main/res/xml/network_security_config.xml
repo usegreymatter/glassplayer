@@ -1,8 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <network-security-config>
-    <base-config cleartextTrafficPermitted="false" />
-    <domain-config cleartextTrafficPermitted="true">
-        <domain includeSubdomains="false">localhost</domain>
-        <domain includeSubdomains="false">127.0.0.1</domain>
-    </domain-config>
+    <!-- Personal non-Play-Store home-LAN sideload app: permit plain HTTP for the local
+         LAN Config Server (http://<tv-ip>:8765) and plain-HTTP LAN streams (see README.md). -->
+    <base-config cleartextTrafficPermitted="true" />
 </network-security-config>
