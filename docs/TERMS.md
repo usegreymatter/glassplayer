@@ -1,5 +1,7 @@
 # GlassPlayer Terms of Use & Legal Notice
 
+Lifecycle: living
+
 *Last updated: December 2026*
 
 By installing or using **GlassPlayer** (`com.glassplayer.tv`), you agree to the following simple, plain-English terms.
@@ -25,7 +27,7 @@ GlassPlayer is free, open-source software licensed under the **MIT License** (se
 - All third-party product names, logos, and brands (Google TV, Android TV, Fire TV, Samsung, Real-Debrid, Trakt, OpenAI, etc.) are the property of their respective owners and are referenced solely for compatibility.
 
 ## 5. Privacy
-GlassPlayer collects **zero personal data**, has zero ads, and zero telemetry. See our [Privacy Policy](PRIVACY_POLICY) for full details.
+GlassPlayer collects **zero personal data**, has zero ads, and zero telemetry. See our [Privacy Policy](PRIVACY_POLICY.md) for full details.
 
 ## 6. Contact
 For questions, bug reports, or legal inquiries, open an issue at https://github.com/usegreymatter/glassplayer/issues.

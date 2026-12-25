@@ -1,8 +1,10 @@
 # GlassPlayer — ICM Root Router
 
-> **30-Second Orientation:** 100% local, MIT-licensed, **Clean-Shell** 4K HDR media player (`com.glassplayer.tv`, `minSdk 26`, `compileSdk 35`, Kotlin + Jetpack Compose) for Android TV, Google TV, and Android phones/tablets. Ships **zero hardcoded scraper URLs or media content**. Dual playback engines: AndroidX Media3 (`1.5.1`, 4K HDR10/HDR10+ hardware overlay) with seamless mid-playback handoff (`EngineHandoff`) to `libmpv` (`0.5.1`).
+Lifecycle: living
+
+> **30-Second Orientation:** 100% local, MIT-licensed, **Clean-Shell** 4K HDR media player (`com.glassplayer.tv`, `minSdk 26`, `compileSdk 36`, Kotlin + Jetpack Compose) for Android TV, Google TV, and Android phones/tablets (`:app` + `:shared`). Ships **zero hardcoded scraper URLs or media content**. Dual playback engines: AndroidX Media3 (`1.10.1`, 4K HDR10/HDR10+ hardware overlay) with seamless mid-playback handoff (`EngineHandoff`) to `libmpv` (`0.5.1`).
 >
-> **CI Truth:** This Mac has **no local JDK or Android SDK**. Never expect `./gradlew` to compile locally. All builds, unit tests (`testDebugUnitTest`, `testReleaseUnitTest`), release signing, and GitHub Releases run in `.github/workflows/build.yml`.
+> **Local & CI Gradle Truth:** Local JVM/Robolectric unit tests run directly on this Mac via `JAVA_HOME=/opt/homebrew/opt/openjdk@17/libexec/openjdk.jdk/Contents/Home ANDROID_HOME=~/Library/Android/sdk ./gradlew testDebugUnitTest --no-daemon --max-workers=2`; release APK signing and GitHub Releases run in `.github/workflows/build.yml`.
 
 ## Progressive-Disclosure Navigation Table
 

@@ -1,5 +1,7 @@
 # ICM Domain: Playback Engines & Player HUD
 
+Lifecycle: living
+
 Covers `PlayerEngine.kt`, `Media3Engine.kt`, `MpvEngine.kt`, `AudioSyncHelper.kt`, `DialogueBoostAudioProcessor.kt`, `MkvProbe.kt`, `MainActivity.kt`, `PlayerRuntimeEffects.kt`, `MinimalGlassOverlay.kt`, and `PlayerSheets.kt`.
 
 ---

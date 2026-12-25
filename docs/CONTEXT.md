@@ -28,6 +28,6 @@ flowchart LR
 - **[playback-and-hud.md](icm/playback-and-hud.md)** — Engines, `EngineHandoff`, PiP, 24Hz matching, HUD gestures, Family Skip & Auto-Subs, resume/MPVLib/RTL invariants.
 - **[hub-and-data.md](icm/hub-and-data.md)** — Data clients, `FamilySkipEngine` / `PlayerPrefs` APIs, caching, persistence, and threading rules.
 - **[ui-and-navigation.md](icm/ui-and-navigation.md)** — Compose TV/Phone screens, Spatial Stage, Search, themes, 0-byte scroll, `<600dp` layout, D-pad focus.
-- **[security-and-ci.md](icm/security-and-ci.md)** — Clean-Shell policy, LAN/APK/ZIP security invariants, and GitHub Actions build/sign/release runbook.
+- **[security-and-ci.md](icm/security-and-ci.md)** — Clean-Shell policy, signed [source-config.md](source-config.md), LAN/APK/ZIP security invariants, and GitHub Actions build/sign/release runbook.
 
-See [architecture-and-ownership.md](icm/architecture-and-ownership.md) for repository layout and parallel swarm file-ownership zones.
+Module contracts: [`../app/CONTEXT.md`](../app/CONTEXT.md) · [`../app/src/main/java/com/glassplayer/tv/hub/CONTEXT.md`](../app/src/main/java/com/glassplayer/tv/hub/CONTEXT.md) · [`../shared/CONTEXT.md`](../shared/CONTEXT.md) · [architecture-and-ownership.md](icm/architecture-and-ownership.md).

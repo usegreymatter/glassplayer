@@ -48,7 +48,7 @@
 - Watch Party: hosting and clearing Real-Debrid auth still read the key store on the main thread.
 - Player: exit position can be about 250 ms stale because the old engine is released before it is captured.
 - Pairing: the QR bitmap is larger than needed.
-- Audit scope: phone/ and shared/ were not covered by the lifecycle, main-thread and memory audit.
+- Audit scope: shared/ was not covered by the lifecycle, main-thread and memory audit.
 
 ## Batch 5D Codex review follow-ups (2026-12-23)
 - MEDIUM (finding 10) Subtitles: unmatched cloud episodes lose season/episode and share one subtitle cache identity (HubViewModelSocialAndOps.kt:558-595).

@@ -1,5 +1,7 @@
 # GlassPlayer — App Store Submission Kit (Google Play TV & Amazon Appstore)
 
+Lifecycle: living
+
 GlassPlayer is built as a **100% Clean-Shell Media Player** (no bundled content, no hardcoded third-party scrapers, no piracy links) so it can be submitted cleanly to both the **Amazon Appstore (Fire TV)** and **Google Play Store (Android TV / Google TV)**.
 
 ---

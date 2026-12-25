@@ -1,5 +1,7 @@
 # GlassPlayer Privacy Policy
 
+Lifecycle: living
+
 *Last updated: December 2026*
 
 GlassPlayer (`com.glassplayer.tv`) is an open-source, bring-your-own-media Android TV / Google TV player. We respect your privacy and collect **zero personal data**.

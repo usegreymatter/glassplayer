@@ -1,5 +1,7 @@
 # ICM Domain: Hub Data Layer & Persistence
 
+Lifecycle: living
+
 Covers `app/src/main/java/com/glassplayer/tv/hub/data/*` and `app/src/main/java/com/glassplayer/tv/PlayerPrefs.kt`.
 
 ---

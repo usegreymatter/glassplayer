@@ -1,5 +1,7 @@
 # Signed source config (`glassplayer-sources-v1`)
 
+Lifecycle: living
+
 The app ships no addon hostnames. A small signed JSON document, fetched at runtime, supplies
 addon URL templates. The app trusts it only if the detached signature verifies against the public
 key baked in at build time.

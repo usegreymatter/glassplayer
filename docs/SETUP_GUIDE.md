@@ -1,5 +1,7 @@
 # GlassPlayer — Beginner's Baby-Step Setup Guide
 
+Lifecycle: living
+
 A plain-English, zero-jargon walkthrough so anyone can go from download to watching 4K HDR movies in under 5 minutes — **zero TV-remote typing**.
 
 ---

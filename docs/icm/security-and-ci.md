@@ -1,5 +1,7 @@
 # ICM Domain: Security Invariants & CI/Release Runbook
 
+Lifecycle: living
+
 Covers `LanConfigServer.kt`, `AppUpdateChecker.kt`, `SubtitleDownloadClient.kt`, `SecureKeyStore.kt`, `StreamScraperClient.kt`, `.github/workflows/build.yml`, and `app/build.gradle.kts`.
 
 ---

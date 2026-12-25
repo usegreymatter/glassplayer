@@ -1,12 +1,14 @@
 # ICM Domain: Compose UI, Themes & Navigation
 
+Lifecycle: living
+
 Covers `app/src/main/java/com/glassplayer/tv/hub/ui/*` and `app/src/main/java/com/glassplayer/tv/hub/voice/*`.
 
 ---
 
 ## 1. Screen Map & Navigation (`GlassHubNavHost.kt`, Modular `HubViewModel`)
 
-- **`HubViewModel` Architecture (`package com.glassplayer.tv.hub.ui`):** Split cleanly into 4 cohesive files with 100% backwards-compatible public API (all `viewModel::...` callable references and cross-package calls stay direct member functions on `HubViewModel`):
+- **`HubViewModel` Architecture (`package com.glassplayer.tv.hub.ui`):** Split cleanly into `18` cohesive `HubViewModel*.kt` files (`HubViewModel.kt` + `Playback`, `VoiceAndAi`, `SocialAndOps`, `Browse`, `DeviceSettings`, `ExternalAudio`, `HeroFacts`, `HomeExtras`, `HomeRows`, `KidsStored`, `Onboarding`, `PhoneLink`, `Search`, `Sources`, `Startup`, `Trakt`, `VoiceListen`) with 100% backwards-compatible public API:
   - `HubViewModel.kt` — UI state classes, `StateFlow`s, init, navigation, profiles, Home/Catalog/Search/Detail/Library flows, settings setters, and thin member wrappers.
   - `HubViewModelPlayback.kt` — Stream scraping/ranking, debrid resolution, `smartPlay`, `resolveAndLaunch`, Local Cache launch/preload, `switchPlaybackSource`, subtitle auto-fetch/search/translation, next-episode prefetch, and play-focus prewarm.
   - `HubViewModelVoiceAndAi.kt` — Voice session delegate & commands, scene-jump resolution, AI chapters, Taste DNA, spoiler-free recap, explain-ending, and natural-language voice query helpers.

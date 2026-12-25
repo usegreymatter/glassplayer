@@ -8,7 +8,8 @@ Lifecycle: living
 app/src/main/baseline-prof.txt         # ART AOT Baseline Profile (HRF) for cold-start, Hub scroll, HUD, engines
 app/src/main/java/com/glassplayer/tv/
 ├── GlassPlayerApp.kt              # Coil 3 bounded caches + background daemon TLS/DNS preconnect (TMDB/RD)
-├── MainActivity.kt                # Entry point, external player, PiP, 24Hz, engine lifecycle
+├── MainActivity.kt                # Entry point, external player, PiP (PhonePipPolicy.kt), 24Hz, engine lifecycle
+├── PhonePipPolicy.kt              # Unified :app phone/foldable PiP aspect-ratio & pause policy helpers
 ├── ExternalVideo*.kt              # Kids: another app's video needs an adult PIN before anything is built (gate, strict read-only profile snapshot, PIN/refusal screen)
 ├── PlayerRuntimeEffects.kt        # Auto-audio/subtitle track selection (full-over-forced guard), ElfHosted placeholder clip auto-skip, Family Skip runner, launch overlay
 ├── PlayerEngine.kt                # Engine interface, PlayerUiState, EngineHandoff, SkipSegment
@@ -20,11 +21,14 @@ app/src/main/java/com/glassplayer/tv/
 ├── MinimalGlassOverlay.kt         # 5-pill Apple TV+ Player HUD (Pause/Subtitles/Audio/Versions/Settings), scrubbing, touch gestures + haptics, Soft-HDR subs, TV safe area
 ├── PlayerSheets.kt                # VisionOS frosted player sheets + 1-click Quick Fix + Chapters/Cast inside Settings (Subtitles, Audio Sync, Versions, Chapters, Cast, Settings)
 ├── PlayerPrefs.kt                 # SharedPreferences for playback, subs, family skip, UI
-├── hub/data/                      # Network clients (Multi-Debrid failover: Real-Debrid/TorBox/AllDebrid/Premiumize, ElfHosted uncached proxy detection, unreleased filter, Smart Similar, Actor/Director filmography), stores, ranker, SharedFormatters, LAN server, updater
-├── hub/ui/                        # Unified VisionOS Compose TV/Mobile screens (Spatial Stage 3-tier D-pad focus + infinite decks, VisionOS Search/Grid/Library/Profile/Settings, Instant-first Versions, RAM-aware HubTheme), modular HubViewModel
-└── hub/voice/                     # Local + OpenAI voice commands, franchise-scene disambiguation, actor filmography routing, VAD, SceneJumpResolver + Auto-SRT pre-fetch
-app/src/test/java/com/glassplayer/tv/  # Pure-JVM JUnit 4 unit & red-team invariant tests
-shared/                                # Android library: TraktClient, TraktSession (token renewal) + models (package hub.data); TV overloads stay in app hub/data/TraktClient.kt, and app hub/data/TraktLogin.kt is the only writer of TV Trakt tokens
+├── hub/CONTEXT.md                 # 8-subpackage Hub contract (ui, data, versions, voice, focus, home, policy, browse)
+├── hub/data/                      # Network clients (Multi-Debrid failover, TMDB, ranker, subs, IntroDb, FamilySkip, 17 Lan* modules, updater)
+├── hub/ui/                        # Unified TV + <600dp Phone Compose screens & 18 modular HubViewModel*.kt slices
+├── hub/versions/                  # Instant-first stream/version picker cards, codec badges, and cached-debrid grouping
+├── hub/voice/                     # Local + OpenAI voice commands, franchise-scene disambiguation, VAD, SceneJumpResolver
+├── hub/{focus,home,policy,browse}/ # D-pad focus memory, home shelf models, Kids/Clean-Shell policy, and catalog cursors
+app/src/test/java/com/glassplayer/tv/  # Pure-JVM JUnit 4 & Robolectric unit + red-team invariant tests
+shared/ (shared/CONTEXT.md)            # Android library: MediaModels, TraktClient, TraktSession, LibrarySync + 6 unit test suites
 ```
 
 ## Parallel Swarm File-Ownership Zones
@@ -33,7 +37,7 @@ Assign **disjoint file sets** when running parallel builders. Never edit `MainAc
 | Zone | Exclusive Files | Deep Dive |
 |---|---|---|
 | **Playback Core** | `PlayerEngine.kt`, `Media3Engine.kt`, `MpvEngine.kt`, `AudioSyncHelper.kt`, `MkvProbe.kt` | [playback-and-hud.md](playback-and-hud.md) |
-| **Activity & Wiring** | `AndroidManifest.xml`, `MainActivity.kt`, `PlayerRuntimeEffects.kt`, `hub/ui/HubViewModel.kt`, `HubViewModelPlayback.kt`, `HubViewModelVoiceAndAi.kt`, `HubViewModelSocialAndOps.kt`, `HubViewModelTrakt.kt` | [playback-and-hud.md](playback-and-hud.md) |
+| **Activity & Wiring** | `AndroidManifest.xml`, `MainActivity.kt`, `PhonePipPolicy.kt`, `PlayerRuntimeEffects.kt`, `hub/ui/HubViewModel*.kt` (`18` slices) | [playback-and-hud.md](playback-and-hud.md) |
 | **Player HUD & Gestures** | `MinimalGlassOverlay.kt`, `PlayerSheets.kt` | [playback-and-hud.md](playback-and-hud.md) |
 | **Hub Data & Prefs** | `hub/data/*` (incl. `LanConfigServer.kt` + `LanConfigHtmlPages.kt`), `PlayerPrefs.kt` | [hub-and-data.md](hub-and-data.md) |
 | **Hub UI & Theme** | `hub/ui/HubHomeScreen.kt`, `SpatialCinemaStageHome.kt`, `HubSearchScreen.kt`, `HubDetailScreen.kt`, `HubDetailSections.kt`, `HubSettingsScreen.kt`, `HubSettingsPlaybackPane.kt`, `HubTheme.kt`, `GlassHubNavHost.kt` | [ui-and-navigation.md](ui-and-navigation.md) |
