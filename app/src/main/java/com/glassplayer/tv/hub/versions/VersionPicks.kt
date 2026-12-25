@@ -42,6 +42,35 @@ object VersionPicker {
             .thenByDescending { it.combinedScore }
             .thenBy { it.id }
 
+    private fun isQuickStart(item: VersionItem): Boolean {
+        val size = item.sizeBytes?.takeIf { it > 0L }
+        return (size != null && size <= QUICK_START_MAX_BYTES) || item.source == SourceType.WEB
+    }
+
+    private val INSTANT: Comparator<VersionItem> =
+        compareBy<VersionItem> { availabilityRank(it.availability) }
+            .thenBy { if (isQuickStart(it)) 0 else 1 }
+            .thenByDescending { it.combinedScore }
+            .thenByDescending { it.rankScore }
+            .thenBy { it.sizeBytes ?: Long.MAX_VALUE }
+            .thenBy { it.id }
+
+    /**
+     * Picks the best copy that can start now: a non-CAM, display-fitting READY copy, preferring
+     * quick-start/web sizes, with a deterministic fallback when no READY copy exists.
+     */
+    fun bestInstantPlay(items: List<VersionItem>): VersionItem? {
+        val base = items.filter { !it.isCam }
+        if (base.isEmpty()) return null
+        val readyFitting = base.filter { it.availability == Availability.READY && fits(it) }
+        if (readyFitting.isNotEmpty()) return readyFitting.sortedWith(INSTANT).first()
+        val fitting = base.filter { fits(it) }
+        val fallbackPool = fitting.ifEmpty {
+            base.filter { !it.fit.brokenColour }.ifEmpty { base }
+        }
+        return fallbackPool.sortedWith(INSTANT).firstOrNull()
+    }
+
     private fun firstDistinct(
         preferred: List<VersionItem>,
         used: Set<String>,
