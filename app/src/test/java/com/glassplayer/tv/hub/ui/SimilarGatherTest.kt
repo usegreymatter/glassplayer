@@ -1,16 +1,24 @@
 package com.glassplayer.tv.hub.ui
 
+import java.io.File
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeoutOrNull
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class SimilarGatherTest {
 
     private data class Title(val id: Int, val name: String)
+
+    private fun voiceSource(): String =
+        listOf(
+            File("src/main/java/com/glassplayer/tv/hub/ui/HubViewModelVoiceAndAi.kt"),
+            File("app/src/main/java/com/glassplayer/tv/hub/ui/HubViewModelVoiceAndAi.kt")
+        ).first { it.isFile }.readText()
 
     private suspend fun gather(
         reference: suspend () -> Pair<List<Title>, List<Title>>?,
@@ -126,5 +134,51 @@ class SimilarGatherTest {
             }
         )
         assertEquals("curated lookup did not start while the reference was pending", true, referenceSawCuratedLookup)
+    }
+
+    @Test
+    fun findSimilarPassesKidsModeToBothSearches() {
+        val fn = voiceSource()
+            .substringAfter("override suspend fun findSimilar(")
+            .substringBefore("override suspend fun resolveCuratedList(")
+        assertTrue(
+            "findSimilar must capture the active profile's kids mode",
+            fn.contains("val isKids = _activeProfile.value.isKids")
+        )
+        assertEquals(
+            "findSimilar must call searchMulti for both the reference and curated lookups",
+            2,
+            Regex("""searchMulti\(""").findAll(fn).count()
+        )
+        assertEquals(
+            "both searchMulti calls must receive kidsMode = isKids",
+            2,
+            Regex("""searchMulti\([^)]*kidsMode\s*=\s*isKids""").findAll(fn).count()
+        )
+    }
+
+    @Test
+    fun findSimilarRunsReferenceLookupAndWatchRegionOnIo() {
+        val reference = voiceSource()
+            .substringAfter("override suspend fun findSimilar(")
+            .substringBefore("curatedTitles = curatedTitles")
+        val io = reference.indexOf("withContext(Dispatchers.IO)")
+        val search = reference.indexOf("searchMulti(referenceTitle")
+        val region = reference.indexOf("keyStore.getWatchRegion()")
+        assertTrue("reference lookup must be wrapped in withContext(Dispatchers.IO)", io >= 0)
+        assertTrue("reference searchMulti must run inside the IO block", search > io)
+        assertTrue("watch region must be read inside the IO block", region > io)
+    }
+
+    @Test
+    fun resolveCuratedListReadsDebridCredentialsOnIo() {
+        val fn = voiceSource()
+            .substringAfter("override suspend fun resolveCuratedList(")
+            .substringBefore("override suspend fun discoverByProvider(")
+        val cloud = fn.substringAfter("val cloudKeyLookup").substringBefore("val markCloudTiles")
+        val io = cloud.indexOf("withContext(Dispatchers.IO)")
+        val credentials = cloud.indexOf("keyStore.getCredentials().hasAnyDebridAuth")
+        assertTrue("cloud lookup must use withContext(Dispatchers.IO)", io >= 0)
+        assertTrue("Debrid credential check must run inside the IO block", credentials > io)
     }
 }

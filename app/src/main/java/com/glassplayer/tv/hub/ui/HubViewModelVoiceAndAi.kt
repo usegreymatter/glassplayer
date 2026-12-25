@@ -42,16 +42,20 @@ internal fun HubViewModel.createVoiceHubDelegate(): VoiceHubDelegate = stampedFo
         filters: RecommendationFilters,
         curatedTitles: List<String>
     ): List<VoiceMediaCandidate> {
+        val isKids = _activeProfile.value.isKids
         val collected = gatherSimilar(
             reference = {
-                tmdbClient.searchMulti(referenceTitle).firstOrNull()?.let { refMatch ->
-                    val details = if (refMatch.isTv) tmdbClient.tvDetails(refMatch.tmdbId, keyStore.getWatchRegion())
-                    else tmdbClient.movieDetails(refMatch.tmdbId, keyStore.getWatchRegion())
-                    listable(details.recommendations) to listable(details.similar)
+                withContext(Dispatchers.IO) {
+                    tmdbClient.searchMulti(referenceTitle, kidsMode = isKids).firstOrNull()?.let { refMatch ->
+                        val region = keyStore.getWatchRegion()
+                        val details = if (refMatch.isTv) tmdbClient.tvDetails(refMatch.tmdbId, region)
+                        else tmdbClient.movieDetails(refMatch.tmdbId, region)
+                        listable(details.recommendations) to listable(details.similar)
+                    }
                 }
             },
             curatedTitles = curatedTitles,
-            lookup = { listable(tmdbClient.searchMulti(it)).firstOrNull() },
+            lookup = { listable(tmdbClient.searchMulti(it, kidsMode = isKids)).firstOrNull() },
             id = { it.tmdbId }
         )
         val filtered = collected.filter { item ->
@@ -109,11 +113,11 @@ internal fun HubViewModel.createVoiceHubDelegate(): VoiceHubDelegate = stampedFo
         val lookupScope: CoroutineScope = scope
         val shownTitles: suspend () -> List<MediaItemMeta> = { resolvedList }
         val cloudKeyLookup: suspend (List<MediaItemMeta>) -> Set<String> = { items ->
-            val torrents = if (viewer.isCurrent() && viewerAllows(KidsFeature.CLOUD_VOICE_MATCH) &&keyStore.getCredentials().hasAnyDebridAuth) {
-                withContext(Dispatchers.IO) { activeDebridProvider.getTorrents(limit = 200) }
-            } else {
-                emptyList()
-            }
+            val torrents = if (viewer.isCurrent() && viewerAllows(KidsFeature.CLOUD_VOICE_MATCH)) {
+                withContext(Dispatchers.IO) {
+                    if (keyStore.getCredentials().hasAnyDebridAuth) activeDebridProvider.getTorrents(limit = 200) else emptyList()
+                }
+            } else emptyList()
             matchMediaItemsInCloud(items, torrents)
         }
         val markCloudTiles: (List<MediaItemMeta>, Set<String>) -> Unit = { items, keys ->
@@ -1337,4 +1341,3 @@ fun isNaturalLanguageVoiceQuery(query: String): Boolean {
     val words = normalized.split(' ')
     return words.size >= 5
 }
-
