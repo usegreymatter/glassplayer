@@ -43,6 +43,12 @@ class Repair17Test {
             held.removeFirst().run()
             shadowOf(Looper.getMainLooper()).idle()
         }
+        fun releaseAfterFirst() {
+            while (held.size > 1) {
+                held.removeLast().run()
+                shadowOf(Looper.getMainLooper()).idle()
+            }
+        }
         fun release() {
             while (held.isNotEmpty()) releaseOne()
         }
@@ -98,6 +104,7 @@ class Repair17Test {
         vm.playManualStream(movie, RankedStream(ScraperStream(infoHash = "hash", title = "Film"), score = 1))
         var spins = 0
         while (vm.detailState.value.errorMessage == null) {
+            io.releaseAfterFirst() // pump manual stream's off-Main reads while A's read stays held
             shadowOf(Looper.getMainLooper()).idle()
             check(++spins < 1_000_000) { "the manual source never failed" }
         }

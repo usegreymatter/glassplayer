@@ -38,15 +38,16 @@ private fun warmSubKey(meta: MediaItemMeta, season: Int?, episode: Int?, lang: S
  * The single read path for prefetch/launch subtitle language: the hub key store preference plus
  * the auto-download toggle. Null means "do not fetch" (off, invalid, or auto-download disabled).
  */
-private fun HubViewModel.subtitleFetchLangOrNull(mediaType: String, tmdbId: Int): String? {
-    val showPref = watchProgressStore.getShowTrackPreference(tmdbId, mediaType)
-    return resolveSubtitleFetchLang(
-        showLang = showPref?.subtitleLang,
-        showSubtitlesOff = showPref?.subtitlesOff == true,
-        globalPref = keyStore.getPreferredSubtitleLang(),
-        autoDownload = playerPrefs.autoDownloadSubtitles
-    )
-}
+private suspend fun HubViewModel.subtitleFetchLangOrNull(mediaType: String, tmdbId: Int): String? =
+    withContext(offMain.io) {
+        val showPref = watchProgressStore.getShowTrackPreference(tmdbId, mediaType)
+        resolveSubtitleFetchLang(
+            showLang = showPref?.subtitleLang,
+            showSubtitlesOff = showPref?.subtitlesOff == true,
+            globalPref = keyStore.getPreferredSubtitleLang(),
+            autoDownload = playerPrefs.autoDownloadSubtitles
+        )
+    }
 
 private fun streamCandidateKey(ranked: RankedStream?): String? =
     ranked?.stream?.let { it.infoHash.lowercase().ifBlank { it.directUrl.orEmpty() } }?.takeIf { it.isNotBlank() }
@@ -518,16 +519,18 @@ fun HubViewModel.playManualStream(
     episode: Int? = null,
     episodeTitle: String? = null
 ) {
-    if (!keyStore.getCredentials().hasAnyDebridAuth) {
-        showToast(str(R.string.home_toast_debrid_stream))
-        navigateTo(HubRoute.Settings)
-        return
-    }
     if (refusedForViewer(meta, null, null)) return
     startSession.begin(); val viewer = viewerStamp()
     dropResolve()
     resolveJob = scope.launch {
         val job = currentCoroutineContext()[Job]
+        val hasDebridAuth = readWhileHere { keyStore.getCredentials().hasAnyDebridAuth } ?: return@launch
+        if (!viewer.isCurrent()) return@launch
+        if (!hasDebridAuth) {
+            showToast(str(R.string.home_toast_debrid_stream))
+            navigateTo(HubRoute.Settings)
+            return@launch
+        }
         _detailState.update {
             it.copy(isResolvingStream = true, resolvingStatus = str(R.string.home_status_unrestricting), errorMessage = null)
         }
