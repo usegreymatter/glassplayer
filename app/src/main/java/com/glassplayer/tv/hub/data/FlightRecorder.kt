@@ -8,8 +8,11 @@ import java.util.ArrayDeque
 import java.util.Date
 import java.util.Locale
 import java.util.TimeZone
+import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicLong
+import java.util.concurrent.atomic.AtomicReference
 
 /**
  * Lightweight, 100%-local diagnostic "Flight Recorder" for GlassPlayer TV.
@@ -111,7 +114,9 @@ object FlightRecorder {
         installCrashHandler: Boolean = true,
         loadInBackground: Boolean = false
     ) {
-        synchronized(loadLock) { pendingLoad = file }
+        val latch = CountDownLatch(1)
+        inFlightLoadDone.getAndSet(latch)?.countDown()
+        pendingLoad.set(file)
         storageFile = file
         if (appVersion.isNotBlank()) appVersionLabel = appVersion.trim()
         if (deviceSummary.isNotBlank()) deviceSummaryLabel = deviceSummary.trim()
@@ -289,7 +294,10 @@ object FlightRecorder {
     }
 
     fun clear() {
-        synchronized(loadLock) { pendingLoad = null } // a late load must not bring cleared lines back
+        clearGeneration.incrementAndGet() // a late load must not bring cleared lines back
+        if (pendingLoad.getAndSet(null) != null) {
+            inFlightLoadDone.get()?.countDown()
+        }
         synchronized(lock) {
             ring.clear()
         }
@@ -338,7 +346,7 @@ object FlightRecorder {
      */
     fun flushBlocking() {
         val target = storageFile ?: return
-        loadPending() // never overwrite the old log before it has been read
+        loadPending(waitForInFlight = true) // never overwrite the old log before it has been read
         val entries = snapshot()
         runCatching {
             target.parentFile?.mkdirs()
@@ -379,15 +387,18 @@ object FlightRecorder {
         }
     }
 
-    private fun loadFromDisk(file: File) {
+    internal var readLinesForTesting: ((File) -> List<String>)? = null
+
+    private fun loadFromDisk(file: File, expectedGen: Long) {
         if (!file.exists() || !file.isFile) return
         val loaded = runCatching {
-            file.readLines(Charsets.UTF_8)
+            (readLinesForTesting?.invoke(file) ?: file.readLines(Charsets.UTF_8))
                 .takeLast(MAX_ENTRIES)
                 .mapNotNull { line -> parseLine(line) }
         }.getOrDefault(emptyList())
         if (loaded.isEmpty()) return
         synchronized(lock) {
+            if (clearGeneration.get() != expectedGen) return
             val live = ring.toList() // lines recorded while loading stay, after the older ones
             ring.clear()
             val merged = loaded + live
@@ -398,12 +409,23 @@ object FlightRecorder {
         }
     }
 
-    private val loadLock = Any()
-    private var pendingLoad: File? = null
+    private val pendingLoad = AtomicReference<File?>(null)
+    private val clearGeneration = AtomicLong(0L)
+    private val inFlightLoadDone = AtomicReference<CountDownLatch?>(null)
 
-    private fun loadPending() = synchronized(loadLock) {
-        pendingLoad?.let { loadFromDisk(it) }
-        pendingLoad = null
+    private fun loadPending(waitForInFlight: Boolean = false) {
+        val latch = inFlightLoadDone.get()
+        val file = pendingLoad.getAndSet(null)
+        if (file != null) {
+            val gen = clearGeneration.get()
+            try {
+                loadFromDisk(file, gen)
+            } finally {
+                latch?.countDown()
+            }
+        } else if (waitForInFlight) {
+            latch?.await()
+        }
     }
 
     private fun parseLine(line: String): Entry? {
@@ -450,7 +472,12 @@ object FlightRecorder {
         }
 
     internal fun resetForTesting() {
-        synchronized(loadLock) { pendingLoad = null }
+        readLinesForTesting = null
+        clearGeneration.incrementAndGet()
+        if (pendingLoad.getAndSet(null) != null) {
+            inFlightLoadDone.get()?.countDown()
+        }
+        inFlightLoadDone.set(null)
         synchronized(lock) { ring.clear() }
         storageFile = null
         appVersionLabel = "unknown"

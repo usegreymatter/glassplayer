@@ -9,6 +9,9 @@ import org.junit.Test
 import java.io.File
 import java.net.HttpURLConnection
 import java.net.URL
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+import kotlin.concurrent.thread
 
 class FlightRecorderTest {
 
@@ -168,6 +171,54 @@ class FlightRecorderTest {
             assertEquals(0, FlightRecorder.snapshot().size)
         } finally {
             server.stop()
+        }
+    }
+
+    @Test
+    fun clearDoesNotBlockOnInFlightDiskLoadAndPreventsStaleResurrection() {
+        val tempFile = File.createTempFile("flight_recorder_clear_race", ".log")
+        val readEntered = CountDownLatch(1)
+        val allowReadFinish = CountDownLatch(1)
+        val readFinished = CountDownLatch(1)
+        try {
+            tempFile.writeText("1\tSYSTEM\tINFO\tstale_disk_line\told=1\n", Charsets.UTF_8)
+            FlightRecorder.readLinesForTesting = { file ->
+                val lines = file.readLines(Charsets.UTF_8)
+                readEntered.countDown()
+                allowReadFinish.await(5, TimeUnit.SECONDS)
+                readFinished.countDown()
+                lines
+            }
+
+            FlightRecorder.init(
+                tempFile,
+                appVersion = "8.9.35",
+                deviceSummary = "TestTV",
+                installCrashHandler = false,
+                loadInBackground = true
+            )
+            assertTrue("Background disk read never started", readEntered.await(3, TimeUnit.SECONDS))
+
+            val clearDone = CountDownLatch(1)
+            val clearer = thread(start = true) {
+                FlightRecorder.clear()
+                clearDone.countDown()
+            }
+            assertTrue(
+                "FlightRecorder.clear() blocked waiting on in-flight disk load",
+                clearDone.await(500, TimeUnit.MILLISECONDS)
+            )
+            clearer.join(1_000)
+
+            // Let the in-flight disk load finish and verify cleared lines are never resurrected.
+            allowReadFinish.countDown()
+            assertTrue("Background disk read did not finish", readFinished.await(3, TimeUnit.SECONDS))
+            FlightRecorder.flushBlocking()
+            assertEquals(emptyList<String>(), FlightRecorder.snapshot().map { it.event })
+        } finally {
+            allowReadFinish.countDown()
+            FlightRecorder.resetForTesting()
+            tempFile.delete()
         }
     }
 }
