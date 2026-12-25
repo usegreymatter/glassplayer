@@ -39,6 +39,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -51,6 +52,25 @@ import androidx.compose.ui.unit.dp
 import com.glassplayer.tv.hub.ui.HubShape
 import com.glassplayer.tv.hub.ui.HubStroke
 import com.glassplayer.tv.hub.ui.HubType
+import kotlinx.coroutines.flow.first
+
+/**
+ * Index the settings list should scroll to so [focusItem] is on screen, or null when no scroll is needed:
+ * empty list, invalid focus index, no measured rows yet, or the item is already visible.
+ */
+internal fun computeViewportScrollTarget(focusItem: Int, visibleIndices: List<Int>, totalItems: Int): Int? {
+    if (totalItems <= 0) return null
+    if (focusItem !in 0 until totalItems) return null
+    if (visibleIndices.isEmpty()) return null
+    if (focusItem in visibleIndices) return null
+    val firstVisible = visibleIndices.min()
+    val lastVisible = visibleIndices.max()
+    return when {
+        focusItem < firstVisible -> focusItem
+        focusItem > lastVisible -> (focusItem - (visibleIndices.size - 1)).coerceAtLeast(0)
+        else -> null
+    }
+}
 
 /** What one rendered row shows. Built per row from existing state only (no new data, no saved-for-this-film claims). */
 private data class PanelRowText(
@@ -122,7 +142,16 @@ internal fun PlayerSettingsPanel(
         // The six default rows and both labels fit one TV screen; scrolling is only the safety net (More options open).
         val listState = rememberLazyListState()
         val focusItem = PlayerSettingsSheetModel.listItemIndex(items, focusIndex)
-        LaunchedEffect(focusItem) { listState.animateScrollToItem((focusItem - 4).coerceAtLeast(0)) }
+        LaunchedEffect(focusItem, items.size) {
+            if (items.isEmpty()) return@LaunchedEffect
+            snapshotFlow { listState.layoutInfo.visibleItemsInfo.isNotEmpty() }.first { it }
+            val target = computeViewportScrollTarget(
+                focusItem = focusItem,
+                visibleIndices = listState.layoutInfo.visibleItemsInfo.map { it.index },
+                totalItems = items.size
+            )
+            if (target != null) listState.animateScrollToItem(target)
+        }
         LazyColumn(
             state = listState,
             modifier = Modifier.weight(1f),

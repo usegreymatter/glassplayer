@@ -59,6 +59,17 @@ import kotlinx.coroutines.launch
 
 private enum class PinGate { CHANGE, REMOVE, DELETE, KIDS_OFF }
 
+/** Description for the Real-Debrid card; null when Kids Mode hides the connect action and there is no account. */
+internal fun rdCardDescriptionRes(hasRdAuth: Boolean, hideDeviceSettings: Boolean): Int? = when {
+    hasRdAuth -> R.string.settings_rd_connected_desc
+    hideDeviceSettings -> null
+    else -> R.string.settings_rd_connect_desc
+}
+
+/** The share note explains how to connect from a phone, so it is dead text in Kids Mode with no account. */
+internal fun showRdShareNote(hasRdAuth: Boolean, hideDeviceSettings: Boolean): Boolean =
+    hasRdAuth || !hideDeviceSettings
+
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun HubSettingsScreen(
@@ -1096,6 +1107,7 @@ private fun AccountsAddonsPane(
 
         // Real-Debrid Card
         item(key = "rd_card") {
+            val hideDeviceSettings = kidsHides(KidsFeature.DEVICE_SETTINGS)
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -1159,11 +1171,14 @@ private fun AccountsAddonsPane(
                         }
                     }
                 } else {
-                    Text(
-                        text = stringResource(if (creds.hasRdAuth) R.string.settings_rd_connected_desc else R.string.settings_rd_connect_desc),
-                        color = palette.textSecondary,
-                        fontSize = 13.sp
-                    )
+                    val descriptionRes = rdCardDescriptionRes(creds.hasRdAuth, hideDeviceSettings)
+                    if (descriptionRes != null) {
+                        Text(
+                            text = stringResource(descriptionRes),
+                            color = palette.textSecondary,
+                            fontSize = 13.sp
+                        )
+                    }
                 }
 
                 if (!state.rdStatusMessage.isNullOrBlank()) {
@@ -1174,12 +1189,14 @@ private fun AccountsAddonsPane(
                     )
                 }
 
-                Text(
-                    text = stringResource(R.string.settings_rd_share_note),
-                    color = palette.textMuted,
-                    fontSize = 12.sp,
-                    lineHeight = scaledLineHeight(12, 16)
-                )
+                if (showRdShareNote(creds.hasRdAuth, hideDeviceSettings)) {
+                    Text(
+                        text = stringResource(R.string.settings_rd_share_note),
+                        color = palette.textMuted,
+                        fontSize = 12.sp,
+                        lineHeight = scaledLineHeight(12, 16)
+                    )
+                }
 
                 FlowRow(
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
