@@ -61,6 +61,16 @@ class WatchPartyClient(
     @Volatile
     private var activeRelayBase: String = DEFAULT_RELAY_BASE
 
+    /** Monotonic per-room token; rotated on every start/stop so stale IO loops are inert. */
+    @Volatile
+    private var roomOwner = Any()
+
+    /** The active subscription call, cancelled on stop so a blocking stream read unblocks promptly. */
+    @Volatile
+    private var activeCall: okhttp3.Call? = null
+
+    private val stateLock = Any()
+
     /** Replaced to discard sends that are still queued. */
     @Volatile
     private var sendOwner = Any()
@@ -75,10 +85,14 @@ class WatchPartyClient(
         stop()
         val normalized = normalizeRoomCode(roomCode).ifEmpty { generateRoomCode() }
         val base = normalizeRelayBase(relayBaseUrl)
-        activeRoomCode = normalized
-        activeRelayBase = base
+        val owner = Any()
+        synchronized(stateLock) {
+            roomOwner = owner
+            activeRoomCode = normalized
+            activeRelayBase = base
+        }
 
-        activeJob = scope.launch(Dispatchers.IO) {
+        val job = scope.launch(Dispatchers.IO) {
             val streamUrl = buildSubscribeUrl(base, normalized)
             var backoffMs = 1_500L
             while (isActive) {
@@ -87,37 +101,78 @@ class WatchPartyClient(
                         .url(streamUrl)
                         .header("Accept", "application/x-ndjson")
                         .build()
-                    httpClient.newCall(req).execute().use { resp ->
-                        if (!isActive) return@use // left while connecting
-                        if (!resp.isSuccessful) {
-                            onConnectionChanged(false)
-                            delay(backoffMs)
-                            backoffMs = (backoffMs * 2).coerceAtMost(15_000L)
-                            return@use
+                    val call = httpClient.newCall(req)
+                    val registered = synchronized(stateLock) {
+                        if (owner === roomOwner && activeRoomCode == normalized) {
+                            activeCall = call
+                            true
+                        } else {
+                            false
                         }
-                        backoffMs = 1_500L
-                        onConnectionChanged(true)
-                        val body = resp.body ?: return@use
-                        BufferedReader(InputStreamReader(body.byteStream(), StandardCharsets.UTF_8)).use { reader ->
-                            while (isActive) {
-                                val line = readBoundedLine(reader, MAX_NDJSON_LINE_CHARS) ?: break
-                                val ev = parseNtfyStreamLine(line) ?: continue
-                                if (ev.senderId == clientId) continue
-                                onEvent(ev)
+                    }
+                    if (!registered) {
+                        call.cancel()
+                        return@launch
+                    }
+                    try {
+                        call.execute().use { resp ->
+                            if (!isActive || owner !== roomOwner || activeRoomCode != normalized) {
+                                return@use // left while connecting
                             }
+                            if (!resp.isSuccessful) {
+                                if (owner === roomOwner && activeRoomCode == normalized) {
+                                    onConnectionChanged(false)
+                                }
+                                delay(backoffMs)
+                                backoffMs = (backoffMs * 2).coerceAtMost(15_000L)
+                                return@use
+                            }
+                            backoffMs = 1_500L
+                            if (owner === roomOwner && activeRoomCode == normalized) {
+                                onConnectionChanged(true)
+                            }
+                            val body = resp.body ?: return@use
+                            BufferedReader(InputStreamReader(body.byteStream(), StandardCharsets.UTF_8)).use { reader ->
+                                while (isActive) {
+                                    val line = readBoundedLine(reader, MAX_NDJSON_LINE_CHARS) ?: break
+                                    if (owner !== roomOwner || activeRoomCode != normalized) break
+                                    val ev = parseNtfyStreamLine(line) ?: continue
+                                    if (ev.senderId == clientId) continue
+                                    if (owner === roomOwner && activeRoomCode == normalized) {
+                                        onEvent(ev)
+                                    }
+                                }
+                            }
+                        }
+                    } finally {
+                        synchronized(stateLock) {
+                            if (activeCall === call) activeCall = null
                         }
                     }
                 } catch (e: kotlinx.coroutines.CancellationException) {
                     throw e
                 } catch (e: Exception) {
-                    if (!isActive) break // left the room: the failure is ours, not a dropped link
+                    if (!isActive || owner !== roomOwner || activeRoomCode != normalized) {
+                        break // left the room: the failure is ours, not a dropped link
+                    }
                     runCatching { Log.d(TAG, "WatchParty stream reconnect: ${e.message}") }
-                    onConnectionChanged(false)
+                    if (owner === roomOwner && activeRoomCode == normalized) {
+                        onConnectionChanged(false)
+                    }
                     delay(backoffMs)
                     backoffMs = (backoffMs * 2).coerceAtMost(15_000L)
                 }
             }
-            if (isActive) onConnectionChanged(false)
+            if (isActive && owner === roomOwner && activeRoomCode == normalized) {
+                onConnectionChanged(false)
+            }
+        }
+        synchronized(stateLock) {
+            if (roomOwner === owner && activeRoomCode == normalized) {
+                activeJob = job
+            } else {
+                job.cancel()
+            }
         }
         return normalized
     }
@@ -160,9 +215,18 @@ class WatchPartyClient(
     /** [dropQueuedSends]: also discard unsent events. A normal leave keeps them, so its "leave" still goes out. */
     fun stop(dropQueuedSends: Boolean = false) {
         if (dropQueuedSends) sendOwner = Any()
-        activeJob?.cancel()
-        activeJob = null
-        activeRoomCode = null
+        var call: okhttp3.Call? = null
+        var job: Job? = null
+        synchronized(stateLock) {
+            roomOwner = Any()
+            call = activeCall
+            activeCall = null
+            job = activeJob
+            activeJob = null
+            activeRoomCode = null
+        }
+        call?.cancel()
+        job?.cancel()
     }
 
     companion object {

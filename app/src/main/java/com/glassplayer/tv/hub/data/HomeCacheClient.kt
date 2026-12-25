@@ -28,7 +28,8 @@ data class HomeCacheJob(
     val status: String,
     val progress: Double = 0.0,
     val streamUrl: String = "",
-    val tmdbId: Int? = null
+    val tmdbId: Int? = null,
+    val mediaType: String? = null
 )
 
 /**
@@ -99,6 +100,12 @@ class HomeCacheClient(
                 if (mediaType != null) put("media_type", mediaType)
                 if (season != null) put("season", season)
                 if (episode != null) put("episode", episode)
+                if (tmdbId != null) {
+                    put(
+                        "cache_key",
+                        compositeCacheKey(mediaType ?: "movie", tmdbId, season, episode)
+                    )
+                }
             }
             val request = Request.Builder()
                 .url("$normalized/api/preload")
@@ -115,7 +122,13 @@ class HomeCacheClient(
                 val root = runCatching { JSONObject(body) }.getOrNull()
                 val jobObj = root?.optJSONObject("job") ?: root
                 val job = if (jobObj != null) {
-                    parseJob(jobObj, normalized, fallbackTitle = title, fallbackTmdbId = tmdbId)
+                    parseJob(
+                        jobObj,
+                        normalized,
+                        fallbackTitle = title,
+                        fallbackTmdbId = tmdbId,
+                        fallbackMediaType = mediaType
+                    )
                 } else {
                     HomeCacheJob(
                         id = "",
@@ -123,7 +136,8 @@ class HomeCacheClient(
                         status = "downloading",
                         progress = 0.0,
                         streamUrl = "",
-                        tmdbId = tmdbId
+                        tmdbId = tmdbId,
+                        mediaType = mediaType
                     )
                 }
                 Result.success(job)
@@ -186,7 +200,7 @@ class HomeCacheClient(
                 val obj = jobsArray.optJSONObject(i) ?: continue
                 val job = parseJob(obj, normalized)
                 if (job.tmdbId != tmdbId) continue
-                if (!isSameMedia(obj, job.title, mediaType, season, episode)) continue
+                if (!isSameMedia(obj, job.title, mediaType, season, episode, tmdbId)) continue
                 if (job.streamUrl.isBlank()) continue
                 val statusLower = job.status.lowercase()
                 val isReady = statusLower in READY_STATUSES
@@ -227,13 +241,36 @@ class HomeCacheClient(
     }
 
     /**
-     * Media type, season and episode must all match. A server that does not echo them back is judged by the
-     * "S1E2" mark that [startPreload] callers put in an episode's title.
+     * Media type, season and episode must all match. Prefers an explicit composite `cache_key` when
+     * the server echoes one; media type, season and episode still apply. A legacy server that does not
+     * echo them back is judged by the "S1E2" mark or `season`/`episode` fields, and an unmarked job is
+     * treated as a movie so movie and TV titles sharing a numeric TMDB id never cross-match.
      */
-    private fun isSameMedia(obj: JSONObject, title: String, mediaType: String, season: Int?, episode: Int?): Boolean {
+    private fun isSameMedia(
+        obj: JSONObject,
+        title: String,
+        mediaType: String,
+        season: Int?,
+        episode: Int?,
+        tmdbId: Int
+    ): Boolean {
+        val queryType = mediaType.trim().lowercase().ifEmpty { "movie" }
+        val cacheKey = obj.optString("cache_key").trim()
+        if (cacheKey.isNotEmpty() &&
+            !cacheKey.equals(compositeCacheKey(queryType, tmdbId, season, episode), ignoreCase = true)
+        ) {
+            return false
+        }
         val type = obj.optString("media_type").trim()
-        if (type.isNotEmpty() && !type.equals(mediaType, ignoreCase = true)) return false
+        if (type.isNotEmpty() && !type.equals(queryType, ignoreCase = true)) return false
         val mark = EPISODE_MARK.find(title)
+        val hasEpisodeHint = mark != null ||
+            obj.optInt("season", -1) >= 0 ||
+            obj.optInt("episode", -1) >= 0
+        if (type.isEmpty()) {
+            val inferredType = if (hasEpisodeHint) "tv" else "movie"
+            if (!inferredType.equals(queryType, ignoreCase = true)) return false
+        }
         val jobSeason = obj.optInt("season", -1).takeIf { it >= 0 } ?: mark?.groupValues?.get(1)?.toIntOrNull()
         val jobEpisode = obj.optInt("episode", -1).takeIf { it >= 0 } ?: mark?.groupValues?.get(2)?.toIntOrNull()
         return jobSeason == season && jobEpisode == episode
@@ -243,7 +280,8 @@ class HomeCacheClient(
         obj: JSONObject,
         baseUrl: String,
         fallbackTitle: String = "",
-        fallbackTmdbId: Int? = null
+        fallbackTmdbId: Int? = null,
+        fallbackMediaType: String? = null
     ): HomeCacheJob {
         val id = obj.optString("id").ifBlank { obj.optString("job_id") }.trim()
         val title = obj.optString("title").ifBlank { fallbackTitle }
@@ -262,13 +300,15 @@ class HomeCacheClient(
         } else {
             fallbackTmdbId
         }
+        val mediaType = obj.optString("media_type").trim().ifEmpty { fallbackMediaType }
         return HomeCacheJob(
             id = id,
             title = title,
             status = status,
             progress = progress,
             streamUrl = resolvedStreamUrl,
-            tmdbId = tmdbId
+            tmdbId = tmdbId,
+            mediaType = mediaType
         )
     }
 
@@ -281,6 +321,21 @@ class HomeCacheClient(
         private val JSON_MEDIA_TYPE = "application/json; charset=utf-8".toMediaType()
         private val READY_STATUSES = setOf("ready", "completed", "complete", "done")
         private val DOWNLOADING_STATUSES = setOf("downloading", "active", "buffering", "caching")
+
+        /**
+         * Composite cache identity so a movie and a TV entry sharing the same numeric TMDB id never
+         * collide: `movie:550`, `tv:550` or `tv:550:s1e2`.
+         */
+        fun compositeCacheKey(
+            mediaType: String,
+            tmdbId: Int,
+            season: Int? = null,
+            episode: Int? = null
+        ): String {
+            val type = mediaType.trim().lowercase().ifEmpty { "movie" }
+            val base = "$type:$tmdbId"
+            return if (season != null && episode != null) base + ":s${season}e${episode}" else base
+        }
 
         /**
          * Validates that [raw] is a well-formed `http://` or `https://` server URL and trims
