@@ -1993,18 +1993,13 @@ class HubViewModel(context: Context) {
                     else -> emptyList()
                 }.filterNot { isMetaHidden(it, _hiddenKeys.value) }.let { listable(it) } // a grid is strict, unlike its row
             }, apply = { more ->
-                updateCurrentPosterGrid { grid ->
-                    if (grid.routeKey != current.routeKey || !viewer.isCurrent()) return@updateCurrentPosterGrid grid
+                updatePosterGridByKey(current.routeKey) { grid ->
+                    if (!viewer.isCurrent()) return@updatePosterGridByKey grid
                     val merged = (grid.items + more).distinctBy { "${it.mediaType}_${it.tmdbId}" }
-                    grid.copy(
-                        items = merged,
-                        page = nextPage,
-                        hasMore = more.isNotEmpty() && nextPage < 500,
-                        isLoadingMore = false
-                    )
+                    grid.copy(items = merged, page = nextPage, hasMore = more.isNotEmpty() && nextPage < 500, isLoadingMore = false)
                 }
-            }, failed = { if (viewer.isCurrent()) updateCurrentPosterGrid { it.copy(isLoadingMore = false) } },
-                notify = { showToastFor(viewer, str(R.string.home_toast_load_more_failed)) })
+            }, failed = { if (viewer.isCurrent()) updatePosterGridByKey(current.routeKey) { it.copy(isLoadingMore = false) } },
+                notify = { if ((_currentRoute.value as? HubRoute.PosterGrid)?.routeKey == current.routeKey) showToastFor(viewer, str(R.string.home_toast_load_more_failed)) })
         }
     }
 
@@ -2015,6 +2010,13 @@ class HubViewModel(context: Context) {
             backStack[backStack.lastIndex] = updated
         }
         _currentRoute.value = updated
+    }
+
+    internal fun updatePosterGridByKey(routeKey: String, transform: (HubRoute.PosterGrid) -> HubRoute.PosterGrid) {
+        for (i in backStack.indices) (backStack[i] as? HubRoute.PosterGrid)?.takeIf { it.routeKey == routeKey }
+            ?.let { backStack[i] = transform(it) }
+        (_currentRoute.value as? HubRoute.PosterGrid)?.takeIf { it.routeKey == routeKey }
+            ?.let { _currentRoute.value = transform(it) }
     }
 
     fun openPersonCredits(person: CastMember) {
