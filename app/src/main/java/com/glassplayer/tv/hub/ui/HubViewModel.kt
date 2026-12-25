@@ -255,6 +255,7 @@ class HubViewModel(context: Context) {
     internal val voiceAttempts = newVoiceAttemptOwner() // the only holder of the mic: HubViewModelVoiceListen.kt
 
     internal var lanConfigServer: LanConfigServer? = null
+    internal var lanServerPort: Int = com.glassplayer.tv.hub.data.defaultLanPort()
     /** On-TV approval gate for LAN key export; survives LAN server restarts. */
     internal val lanKeyExportConfirmation = com.glassplayer.tv.hub.data.LanKeyExportConfirmation()
     val lanKeyExportState: kotlinx.coroutines.flow.StateFlow<com.glassplayer.tv.hub.data.LanKeyExportConfirmation.State>

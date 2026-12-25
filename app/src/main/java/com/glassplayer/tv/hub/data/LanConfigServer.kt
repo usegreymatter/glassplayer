@@ -32,7 +32,7 @@ import java.util.concurrent.atomic.AtomicBoolean
  */
 class LanConfigServer(
     internal val keyStore: CredentialStore,
-    private val port: Int = DEFAULT_PORT,
+    private val port: Int = defaultLanPort(),
     private val onOrderMagnet: (suspend (magnet: String, titleHint: String?) -> Result<String>)? = null,
     onConfigSaved: ((HubCredentials) -> Unit)? = null,
     /** Cached (already verified) source config; must not touch the network. */

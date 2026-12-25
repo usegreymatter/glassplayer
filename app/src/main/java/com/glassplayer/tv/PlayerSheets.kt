@@ -241,7 +241,6 @@ internal fun BoxScope.PlayerActiveSheetHost(
     aiTranslateLangIndex: Int,
     onSetAiTranslateLangIndex: (Int) -> Unit,
     isTranslatingSubtitles: Boolean,
-    onClearLocalTempSub: () -> Unit,
     onSelectSubtitle: (Int?) -> Unit,
     onTriggerOnlineSubSearch: (String) -> Unit,
     onResetSubDelay: () -> Unit,
@@ -329,7 +328,6 @@ internal fun BoxScope.PlayerActiveSheetHost(
                     onSetSheetFocusIndex = onSetSheetFocusIndex,
                     onSetActiveSheet = onSetActiveSheet,
                     onSetAiTranslateLangIndex = onSetAiTranslateLangIndex,
-                    onClearLocalTempSub = onClearLocalTempSub,
                     onSelectSubtitle = onSelectSubtitle,
                     onTriggerOnlineSubSearch = onTriggerOnlineSubSearch,
                     onAdjustSubDelay = onAdjustSubDelay,
@@ -455,7 +453,6 @@ private fun SubtitlesSheetContent(
     onSetSheetFocusIndex: (Int) -> Unit,
     onSetActiveSheet: (ActiveSheet) -> Unit,
     onSetAiTranslateLangIndex: (Int) -> Unit,
-    onClearLocalTempSub: () -> Unit,
     onSelectSubtitle: (Int?) -> Unit,
     onTriggerOnlineSubSearch: (String) -> Unit,
     onAdjustSubDelay: ((Double) -> Unit)?,
@@ -486,7 +483,6 @@ private fun SubtitlesSheetContent(
                     selected = noneSelected,
                     focused = sheetFocusIndex == 0,
                     onClick = {
-                        onClearLocalTempSub()
                         onSelectSubtitle(null)
                         onSetActiveSheet(ActiveSheet.NONE)
                         onBumpHud()
@@ -508,7 +504,6 @@ private fun SubtitlesSheetContent(
                     selected = track.selected,
                     focused = sheetFocusIndex == idx + 1,
                     onClick = {
-                        onClearLocalTempSub()
                         onSelectSubtitle(track.id)
                         onSetActiveSheet(ActiveSheet.NONE)
                         onBumpHud()

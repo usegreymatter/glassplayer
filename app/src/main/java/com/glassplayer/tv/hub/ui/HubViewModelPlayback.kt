@@ -420,7 +420,7 @@ internal fun HubViewModel.smartPlay(
             }
             GPStartup.mark("scrape_done", "n" to ranked.size, "detailReuse" to canReuseDetailStreams)
             if (ranked.isEmpty()) {
-                val cloudFallback = deadline.bound {
+                val cloudFallback = com.glassplayer.tv.hub.data.withHardTimeoutOrNull(com.glassplayer.tv.hub.data.CLOUD_FALLBACK_TIMEOUT_MS) {
                     tryResolveFromDebridCloudFallback(resolvedMeta, targetSeason, targetEpisode)
                 }
                 if (cloudFallback != null) {
@@ -944,7 +944,7 @@ fun HubViewModel.switchPlaybackSource(
         showToast(str(R.string.home_toast_source_gone))
         return
     }
-    val deadline = ResolveDeadline()
+    val deadline = newResolveDeadline()
     dropResolve()
     resolveJob = scope.launch {
         showToast(
@@ -1402,7 +1402,7 @@ fun HubViewModel.playNextEpisode(currentSession: HubPlaybackSession, exitOnFailu
             return
         }
         // One budget from the button press: waiting on the prefetch counts against it
-        val deadline = ResolveDeadline()
+        val deadline = newResolveDeadline()
         startSession.begin()
         dropResolve()
         resolveJob = scope.launch {
@@ -1479,7 +1479,7 @@ fun HubViewModel.playNextEpisode(currentSession: HubPlaybackSession, exitOnFailu
         continuation = true,
         forceInstant = true,
         onFailure = { stagedNextProgress = null; if (exitOnFailure) navigateBack() },
-        deadline = ResolveDeadline()
+        deadline = newResolveDeadline()
     )
 }
 
@@ -1586,8 +1586,8 @@ internal suspend fun HubViewModel.resolveAndLaunch(
         }
     }
     val resolveStartNs = System.nanoTime()
-    // One budget for the resolve and the subtitle wait that follows it
-    val budget = deadline ?: if (preResolvedStream == null) ResolveDeadline() else null
+    // One budget for the resolve and the subtitle wait that follows it; Cloud fallback gets its own 4s cap outside it
+    val budget = deadline ?: if (preResolvedStream == null) newResolveDeadline() else null
     val (resolved, subFile) = try {
         val rdResult = if (preResolvedStream != null) {
             preResolvedStream
@@ -1609,44 +1609,30 @@ internal suspend fun HubViewModel.resolveAndLaunch(
             } else {
                 null
             }
-            checkNotNull(budget).run {
-                val reused = reusable?.let { warm ->
-                    runCatching { warm.await() }
-                        .onFailure { if (it is CancellationException) throw it }
-                        .getOrNull()
-                }
-                reused ?: try {
-                    activeDebridProvider.resolveBestCachedStream(
-                        rankedStreams = candidates,
-                        maxAttempts = INTERACTIVE_MAX_ATTEMPTS,
-                        season = season,
-                        episode = episode,
-                        onProgress = { status ->
-                            // Comes on an IO thread, maybe after cancel. Asked inside update: a viewer change in between retries it.
-                            _detailState.update { if (asker.isCurrent()) it.copy(resolvingStatus = appContext.providerProgressText(status)) else it }
+            com.glassplayer.tv.hub.data.runPrimaryWithCloudFallback(
+                primary = {
+                    checkNotNull(budget).run {
+                        val reused = reusable?.let { warm ->
+                            runCatching { warm.await() }.onFailure { if (it is CancellationException) throw it }.getOrNull()
                         }
-                    )
-                } catch (ce: CancellationException) {
-                    throw ce
-                } catch (resolveErr: Exception) {
+                        reused ?: activeDebridProvider.resolveBestCachedStream(
+                            rankedStreams = candidates,
+                            maxAttempts = INTERACTIVE_MAX_ATTEMPTS,
+                            season = season,
+                            episode = episode,
+                            onProgress = { status ->
+                                _detailState.update { if (asker.isCurrent()) it.copy(resolvingStatus = appContext.providerProgressText(status)) else it }
+                            }
+                        )
+                    }
+                },
+                cloudFallback = {
                     tryResolveFromDebridCloudFallback(meta, season, episode)?.also {
-                        FlightRecorder.stream(
-                            "cloud_fallback_used",
-                            "title=${meta.title.take(36)} candidates=${candidates.size}",
-                            FlightRecorder.Level.WARN
-                        )
+                        FlightRecorder.stream("cloud_fallback_used", "title=${meta.title.take(36)} candidates=${candidates.size}", FlightRecorder.Level.WARN)
                         showToast(str(R.string.home_toast_cloud_copy))
-                    } ?: run {
-                        FlightRecorder.error(
-                            FlightRecorder.Category.STREAM,
-                            "resolve_failed",
-                            "title=${meta.title.take(36)} candidates=${candidates.size}",
-                            resolveErr
-                        )
-                        throw resolveErr
                     }
                 }
-            }
+            )
         }
         val resolveMs = ((System.nanoTime() - resolveStartNs) / 1_000_000L).coerceAtLeast(0L)
         FlightRecorder.stream(
@@ -1661,6 +1647,9 @@ internal suspend fun HubViewModel.resolveAndLaunch(
         rdResult to downloadedSub
     } catch (t: Throwable) {
         subDeferred?.cancel()
+        if (t !is CancellationException) {
+            FlightRecorder.error(FlightRecorder.Category.STREAM, "resolve_failed", "title=${meta.title.take(36)} candidates=${candidates.size}", t)
+        }
         throw t
     }
 
@@ -2117,4 +2106,9 @@ internal fun rankedSourceId(ranked: RankedStream): String {
 
 @Suppress("UNUSED_PARAMETER")
 internal fun RankedStream.toSwitchableSource(tvSupportsDv: Boolean): SwitchableSource = SwitchableMapping.fromRanked(this)
+
+internal fun HubViewModel.newResolveDeadline(): ResolveDeadline {
+    val activeCount = (activeDebridProvider as? MultiDebridRouter)?.activeProviderNames()?.size ?: 1
+    return ResolveDeadline(com.glassplayer.tv.hub.data.interactiveResolveTimeoutMs(activeCount))
+}
 

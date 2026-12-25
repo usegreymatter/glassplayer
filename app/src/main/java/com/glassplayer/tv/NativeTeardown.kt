@@ -50,6 +50,37 @@ internal fun runOwnedDestroy(
     }
 }
 
+/**
+ * Non-blocking read-side guard for main-thread JNI mutators: skips immediately if [runOwnedDestroy] holds or
+ * is waiting on the write lock, or if [isAlive] became false before acquiring the read lock.
+ */
+internal inline fun tryWithNativeGate(
+    gate: ReentrantReadWriteLock,
+    isAlive: () -> Boolean,
+    block: () -> Unit
+): Boolean {
+    if (!isAlive()) return false
+    val read = gate.readLock()
+    // Timed tryLock(0) respects queued writers (unlike untimed tryLock(), which barges past a waiting destroy)
+    val acquired = try {
+        read.tryLock(0L, TimeUnit.MILLISECONDS)
+    } catch (_: InterruptedException) {
+        Thread.currentThread().interrupt()
+        false
+    }
+    if (!acquired) return false
+    return try {
+        if (!isAlive()) {
+            false
+        } else {
+            block()
+            true
+        }
+    } finally {
+        read.unlock()
+    }
+}
+
 /** Creates the singleton native handle, unless [live] says the previous one was never destroyed. */
 internal fun createOwnedHandle(live: AtomicBoolean, create: () -> Unit): Boolean {
     if (live.get()) return false
@@ -114,4 +145,26 @@ internal fun runGatedDestroy(
             write.unlock()
         }
     }
+}
+
+/**
+ * Resolves `MpvEngine.getPositionMs()`: preserves [handoffPositionMs] (or queued [pendingSeekSec]) across the
+ * pre-load window (including spurious `time-pos = 0.0` before `MPV_EVENT_FILE_LOADED`), then serves [latestPosSec].
+ */
+internal fun resolveMpvPositionMs(
+    handoffPositionMs: Long,
+    pendingSeekSec: Double?,
+    fileLoaded: Boolean,
+    latestPosSec: Double,
+    statePositionSec: Double
+): Long {
+    pendingSeekSec?.let { return (it * 1000.0).toLong().coerceAtLeast(0L) }
+    if (latestPosSec >= 0.0 && (fileLoaded || latestPosSec > 0.0)) {
+        return (latestPosSec * 1000.0).toLong().coerceAtLeast(0L)
+    }
+    if (!fileLoaded || latestPosSec < 0.0) {
+        val seededMs = (statePositionSec * 1000.0).toLong().coerceAtLeast(0L)
+        return if (seededMs > 0L) seededMs else handoffPositionMs.coerceAtLeast(0L)
+    }
+    return (statePositionSec * 1000.0).toLong().coerceAtLeast(0L)
 }

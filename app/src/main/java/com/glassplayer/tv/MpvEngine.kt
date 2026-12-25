@@ -126,6 +126,7 @@ class MpvEngine(
             audioPassthrough = AudioDspGate.passthroughActive(resolvePassthroughFormats(context, prefs)),
             passthroughMode = prefs.passthroughMode,
             isPaused = startHandoff.isPaused,
+            positionSec = startHandoff.positionMs.coerceAtLeast(0L) / 1000.0,
             subDelaySec = startHandoff.subDelaySec,
             frameRateOverride = startHandoff.frameRateOverride,
             audioDelaySec = startHandoff.audioDelaySec,
@@ -468,35 +469,39 @@ class MpvEngine(
         }
     }
 
-    // `released` is checked because the destroy now runs off the main thread, after release() returns
+    // Non-blocking read-lock guard so main-thread JNI mutators never race async MPVLib.destroy()
+    private inline fun tryWithNativeRead(block: () -> Unit): Boolean =
+        tryWithNativeGate(nativeGate, { !released && isInitialized }, block)
+
     override fun togglePlayPause() {
-        if (released || !isInitialized) return
-        MPVLib.command(arrayOf("cycle", "pause"))
+        tryWithNativeRead { MPVLib.command(arrayOf("cycle", "pause")) }
     }
 
     override fun setPaused(paused: Boolean) {
-        if (released || !isInitialized) return
-        MPVLib.setPropertyBoolean("pause", paused)
+        tryWithNativeRead { MPVLib.setPropertyBoolean("pause", paused) }
     }
 
     override fun seekRelative(seconds: Double) {
-        if (released || !isInitialized) return
-        seekEpoch.incrementAndGet()
-        MPVLib.command(arrayOf("seek", seconds.toString(), "relative+keyframes"))
+        tryWithNativeRead {
+            seekEpoch.incrementAndGet()
+            MPVLib.command(arrayOf("seek", seconds.toString(), "relative+keyframes"))
+        }
     }
 
     override fun seekAbsolute(seconds: Double) {
         val safeSec = seconds.coerceAtLeast(0.0)
-        synchronized(mpvLock) {
+        val clamped: Double = synchronized(mpvLock) {
             if (released) return
             seekEpoch.incrementAndGet()
             if (!isInitialized || !fileLoadedSuccessfully) {
                 pendingSeekSec = safeSec
+                _state.update { it.copy(positionSec = safeSec) }
                 return
             }
             val durSec = _state.value.durationSec
-            val clamped = if (durSec > 0.0) safeSec.coerceIn(0.0, durSec) else safeSec
-            MPVLib.command(arrayOf("seek", clamped.toString(), "absolute+keyframes"))
+            if (durSec > 0.0) safeSec.coerceIn(0.0, durSec) else safeSec
+        }
+        if (tryWithNativeRead { MPVLib.command(arrayOf("seek", clamped.toString(), "absolute+keyframes")) }) {
             // A successful seek after the end restarts playback; never leave the ended flag stuck.
             _state.update { if (it.hasEnded) it.copy(hasEnded = false) else it }
         }
@@ -515,9 +520,8 @@ class MpvEngine(
                     currentExternalAudioLabel = picked.title.ifBlank { context.getString(R.string.player_track_external_audio) }
                 }
             }
-            MPVLib.setPropertyInt("aid", trackId)
-            refreshCoalesced.request()
         }
+        if (tryWithNativeRead { MPVLib.setPropertyInt("aid", trackId) }) refreshCoalesced.request()
     }
 
     /** Blocks the calling (background) thread while the lifecycle thread does the native work. */
@@ -563,20 +567,15 @@ class MpvEngine(
     override fun clearExternalAudio() {
         currentExternalAudioUrl = null
         currentExternalAudioLabel = null
-        synchronized(mpvLock) {
+        val (externalIds, internalId) = synchronized(mpvLock) {
             if (released || !isInitialized) return
             trackChoiceEpoch.incrementAndGet()
+            allAudio.filter { it.external }.map { it.id } to allAudio.firstOrNull { !it.external }?.id
+        }
+        tryWithNativeRead {
             try {
-                val externalIds = allAudio.filter { it.external }.map { it.id }
-                val internalTrack = allAudio.firstOrNull { !it.external }
-                if (internalTrack != null) {
-                    MPVLib.setPropertyInt("aid", internalTrack.id)
-                } else {
-                    MPVLib.setPropertyString("aid", "auto")
-                }
-                for (extId in externalIds) {
-                    runCatching { MPVLib.command(arrayOf("audio-remove", extId.toString())) }
-                }
+                if (internalId != null) MPVLib.setPropertyInt("aid", internalId) else MPVLib.setPropertyString("aid", "auto")
+                for (extId in externalIds) runCatching { MPVLib.command(arrayOf("audio-remove", extId.toString())) }
                 refreshCoalesced.request()
             } catch (e: Exception) {
                 Log.w(TAG, "clearExternalAudio failed", e)
@@ -587,48 +586,49 @@ class MpvEngine(
     override fun activeExternalAudioLabel(): String? = currentExternalAudioLabel
 
     override fun selectSubtitleTrack(trackId: Int?) {
-        synchronized(mpvLock) {
-            if (released || !isInitialized) return
-            trackChoiceEpoch.incrementAndGet()
-            if (trackId == null) MPVLib.setPropertyString("sid", "no") else MPVLib.setPropertyInt("sid", trackId)
-            refreshCoalesced.request()
+        val ready = synchronized(mpvLock) {
+            if (released || !isInitialized) false else { trackChoiceEpoch.incrementAndGet(); true }
         }
+        if (!ready) return
+        if (tryWithNativeRead {
+                if (trackId == null) MPVLib.setPropertyString("sid", "no") else MPVLib.setPropertyInt("sid", trackId)
+            }
+        ) refreshCoalesced.request()
     }
 
     override fun addAndSelectExternalSubtitle(uri: String, label: String, language: String?) {
         if (uri.isBlank()) return
         val pathOrUri = if (uri.startsWith("file://")) android.net.Uri.parse(uri).path ?: uri else uri
-        synchronized(mpvLock) {
-            if (released || !isInitialized) return
-            trackChoiceEpoch.incrementAndGet()
+        val ready = synchronized(mpvLock) {
+            if (released || !isInitialized) false else { trackChoiceEpoch.incrementAndGet(); true }
+        }
+        if (!ready) return
+        val added = tryWithNativeRead {
             try {
                 MPVLib.command(arrayOf("sub-add", pathOrUri, "select", label, language.orEmpty()))
-                val spec = ExternalSubtitleSpec(
-                    uri = uri,
-                    label = label,
-                    lang = language?.takeIf { it.isNotBlank() },
-                    selected = true
-                )
-                for (i in addedSubtitles.indices) {
-                    val existing = addedSubtitles[i]
-                    if (existing.selected) {
-                        addedSubtitles[i] = existing.copy(selected = false)
-                    }
-                }
-                addedSubtitles.removeAll { it.uri == uri }
-                addedSubtitles.add(spec)
-                refreshCoalesced.request()
             } catch (e: Exception) {
                 Log.w(TAG, "addAndSelectExternalSubtitle failed for ${redactedUrlHost(uri)}", e)
+                return
             }
         }
+        if (!added) return
+        synchronized(mpvLock) {
+            val spec = ExternalSubtitleSpec(uri = uri, label = label, lang = language?.takeIf { it.isNotBlank() }, selected = true)
+            for (i in addedSubtitles.indices) {
+                val existing = addedSubtitles[i]
+                if (existing.selected) addedSubtitles[i] = existing.copy(selected = false)
+            }
+            addedSubtitles.removeAll { it.uri == uri }
+            addedSubtitles.add(spec)
+        }
+        refreshCoalesced.request()
     }
 
     override fun setPlaybackSpeed(speed: Double) {
-        if (!isInitialized || released) return
         val clamped = speed.coerceIn(0.25, 4.0)
-        MPVLib.setPropertyDouble("speed", clamped)
-        _state.update { it.copy(playbackSpeed = clamped) }
+        if (tryWithNativeRead { MPVLib.setPropertyDouble("speed", clamped) }) {
+            _state.update { it.copy(playbackSpeed = clamped) }
+        }
     }
 
     override fun setNightMode(enabled: Boolean) {
@@ -645,31 +645,33 @@ class MpvEngine(
     }
 
     override fun adjustSubDelay(deltaSec: Double) {
-        if (released || !isInitialized) return
         val next = Math.round((_state.value.subDelaySec + deltaSec) * 10) / 10.0
-        MPVLib.setPropertyDouble("sub-delay", next)
-        _state.update { it.copy(subDelaySec = next) }
+        if (tryWithNativeRead { MPVLib.setPropertyDouble("sub-delay", next) }) {
+            _state.update { it.copy(subDelaySec = next) }
+        }
     }
 
     override fun adjustAudioDelay(deltaSec: Double) {
-        synchronized(mpvLock) {
+        val next = synchronized(mpvLock) {
             if (released || !isInitialized) return
-            val next = (Math.round((_state.value.audioDelaySec + deltaSec) * 20) / 20.0).coerceIn(-5.0, 5.0)
-            MPVLib.setPropertyDouble("audio-delay", next)
+            (Math.round((_state.value.audioDelaySec + deltaSec) * 20) / 20.0).coerceIn(-5.0, 5.0)
+        }
+        if (tryWithNativeRead { MPVLib.setPropertyDouble("audio-delay", next) }) {
             _state.update { it.copy(audioDelaySec = next) }
         }
     }
 
     override fun setAudioDelayMs(delayMs: Int) {
         val next = delayMs.coerceIn(-5000, 5000) / 1000.0
-        synchronized(mpvLock) {
+        val ready = synchronized(mpvLock) {
             if (released) return
             if (!isInitialized) {
                 pendingAudioDelaySec = next
                 _state.update { it.copy(audioDelaySec = next) }
-                return
-            }
-            MPVLib.setPropertyDouble("audio-delay", next)
+                false
+            } else true
+        }
+        if (ready && tryWithNativeRead { MPVLib.setPropertyDouble("audio-delay", next) }) {
             _state.update { it.copy(audioDelaySec = next) }
         }
     }
@@ -678,12 +680,12 @@ class MpvEngine(
         val next = toggledLanguages(_state.value.preferredLanguages, code)
         prefs.preferredLanguages = next
         _state.update { it.copy(preferredLanguages = next) }
-        if (!released && isInitialized) {
-            // Affects future auto-selection; the audio/subtitle track playing now is untouched.
-            MPVLib.setPropertyString("alang", langPreference(null, next, "und"))
-            MPVLib.setPropertyString("slang", langPreference(null, next, null))
-        }
-        refreshTracksAndMetadata()
+        if (tryWithNativeRead {
+                // Affects future auto-selection; the audio/subtitle track playing now is untouched.
+                MPVLib.setPropertyString("alang", langPreference(null, next, "und"))
+                MPVLib.setPropertyString("slang", langPreference(null, next, null))
+            }
+        ) refreshCoalesced.request()
     }
 
     override fun cycleSetting(setting: PlayerSetting) {
@@ -889,22 +891,25 @@ class MpvEngine(
         }
     }
 
-    /** Sets an mpv property only when initialized; never lets a rejected value crash playback. */
+    /** Sets an mpv property only when initialized and gated; never lets a rejected value crash playback. */
     private fun setProp(name: String, value: String) {
-        if (released || !isInitialized) return
-        try {
-            MPVLib.setPropertyString(name, value)
-        } catch (e: Exception) {
-            Log.w(TAG, "setProperty $name=$value failed", e)
+        tryWithNativeRead {
+            try {
+                MPVLib.setPropertyString(name, value)
+            } catch (e: Exception) {
+                Log.w(TAG, "setProperty $name=$value failed", e)
+            }
         }
     }
 
-    /** Main-thread safe: served from the observed `time-pos`, never from the native core. */
-    override fun getPositionMs(): Long {
-        val p = latestPosSec
-        return if (p >= 0.0) (p * 1000.0).toLong().coerceAtLeast(0L)
-        else (_state.value.positionSec * 1000.0).toLong().coerceAtLeast(0L)
-    }
+    /** Main-thread safe: preserves handoff position during pre-load, then serves observed `time-pos`. */
+    override fun getPositionMs(): Long = resolveMpvPositionMs(
+        handoffPositionMs = startHandoff.positionMs,
+        pendingSeekSec = pendingSeekSec,
+        fileLoaded = fileLoadedSuccessfully,
+        latestPosSec = latestPosSec,
+        statePositionSec = _state.value.positionSec
+    )
     override fun getDurationMs(): Long = (_state.value.durationSec * 1000.0).toLong().coerceAtLeast(0L)
 
     override fun release() {
@@ -1103,6 +1108,7 @@ class MpvEngine(
         if (released || !isInitialized) return
         when (property) {
             "time-pos" -> {
+                if (!fileLoadedSuccessfully && value <= 0.0 && startHandoff.positionMs > 0L) return
                 latestPosSec = value // unthrottled: getPositionMs reads this
                 val now = System.currentTimeMillis()
                 val cur = _state.value
@@ -1200,15 +1206,7 @@ class MpvEngine(
     private fun onFrameRateHold(hold: Boolean) {
         if (released || hold == frameRateHold) return
         frameRateHold = hold
-        // Same gate as every other MPVLib call: destroy() holds the write lock. Main thread must not block on it.
-        val read = nativeGate.readLock()
-        if (read.tryLock()) {
-            try {
-                if (!released && isInitialized) runCatching { MPVLib.setPropertyBoolean("mute", hold) }
-            } finally {
-                read.unlock()
-            }
-        }
+        tryWithNativeRead { runCatching { MPVLib.setPropertyBoolean("mute", hold) } }
         refreshBuffering()
     }
 

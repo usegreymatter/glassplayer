@@ -167,7 +167,6 @@ fun MinimalGlassOverlay(
     castMembers: List<XRayCastMember> = emptyList(),
     onSubDelayChanged: ((Double) -> Unit)? = null,
     onSetSubDelay: ((Double) -> Unit)? = null,
-    onWhatDidTheySay: (() -> Unit)? = null,
     onRequestNextSrtCue: ((positionSec: Double) -> Pair<Double, String>?)? = null,
     isTranslatingSubtitles: Boolean = false,
     onTranslateSubtitles: ((targetLang: String, onLoaded: (uri: String, label: String, lang: String) -> Unit) -> Unit)? = null,
@@ -739,9 +738,6 @@ fun MinimalGlassOverlay(
     val latestActiveSheet by rememberUpdatedState(activeSheet)
     val latestTapSyncCue by rememberUpdatedState(tapSyncCue)
     val rtl = rememberRtl() // direction contract: PlayerRtl.kt
-    // Self-contained fallback timer for "What Did They Say?" (-10s + temp 15s subtitles)
-    var localTempSubActive by remember { mutableStateOf(false) }
-    var localTempSubNonce by remember { mutableIntStateOf(0) }
 
     // Family Panic Skip temporary mute restoration
     var panicMuteNonce by remember { mutableIntStateOf(0) }
@@ -755,16 +751,6 @@ fun MinimalGlassOverlay(
     var touchIndicatorVisible by remember { mutableStateOf(false) }
     var touchIndicatorLevel by remember { mutableFloatStateOf(0f) }
     var touchIndicatorHideNonce by remember { mutableIntStateOf(0) }
-
-    LaunchedEffect(localTempSubNonce) {
-        if (localTempSubNonce > 0 && localTempSubActive) {
-            delay(15_000L)
-            if (localTempSubActive) {
-                localTempSubActive = false
-                onSelectSubtitle(null)
-            }
-        }
-    }
 
     LaunchedEffect(panicMuteNonce) {
         if (panicMuteNonce > 0 && panicShouldRestoreMute) {
@@ -943,47 +929,6 @@ fun MinimalGlassOverlay(
         seekToastNonce++
         bumpHud()
         return true
-    }
-
-    fun triggerReplayWhatDidTheySay() {
-        triggerTouchHaptic(HapticFeedbackType.TextHandleMove)
-        if (onWhatDidTheySay != null) {
-            onWhatDidTheySay()
-            seekToast = if (state.subtitleTracks.isNotEmpty() && state.subtitleTracks.none { it.selected }) {
-                hudStrings.text(R.string.player_replay_subs)
-            } else {
-                hudStrings.text(R.string.player_replay)
-            }
-            seekToastNonce++
-            bumpHud()
-            return
-        }
-        if (state.durationSec > 0.0) {
-            val targetSec = (positionSec() - 10.0).coerceIn(0.0, state.durationSec)
-            seekAbsoluteWithTracking(targetSec)
-        } else {
-            seekRelativeWithTracking(-10.0)
-        }
-        onSetPaused(false)
-        val subsOff = state.subtitleTracks.none { it.selected }
-        if (subsOff) {
-            val firstTrack = state.subtitleTracks.firstOrNull()
-            if (firstTrack != null) {
-                onSelectSubtitle(firstTrack.id)
-                localTempSubActive = true
-                localTempSubNonce++
-                seekToast = hudStrings.text(R.string.player_replay_subs_timed)
-            } else {
-                seekToast = hudStrings.text(R.string.player_replay)
-            }
-        } else if (localTempSubActive) {
-            localTempSubNonce++
-            seekToast = hudStrings.text(R.string.player_replay_subs_timed)
-        } else {
-            seekToast = hudStrings.text(R.string.player_replay)
-        }
-        seekToastNonce++
-        bumpHud()
     }
 
     fun triggerFamilyPanicSkip() {
@@ -1404,7 +1349,6 @@ fun MinimalGlassOverlay(
                             activeSheet == ActiveSheet.SUBTITLES -> {
                                 when {
                                     sheetFocusIndex == 0 -> {
-                                        localTempSubActive = false
                                         onSelectSubtitle(null)
                                         activeSheet = ActiveSheet.NONE
                                         bumpHud()
@@ -1434,7 +1378,6 @@ fun MinimalGlassOverlay(
                                     }
                                     else -> {
                                         state.subtitleTracks.getOrNull(sheetFocusIndex - 1)?.let {
-                                            localTempSubActive = false
                                             onSelectSubtitle(it.id)
                                         }
                                         activeSheet = ActiveSheet.NONE
@@ -2656,7 +2599,6 @@ fun MinimalGlassOverlay(
             aiTranslateLangIndex = aiTranslateLangIndex,
             onSetAiTranslateLangIndex = { aiTranslateLangIndex = it },
             isTranslatingSubtitles = isTranslatingSubtitles,
-            onClearLocalTempSub = { localTempSubActive = false },
             onSelectSubtitle = onSelectSubtitle,
             onTriggerOnlineSubSearch = { triggerOnlineSubSearch(it) },
             onResetSubDelay = { setSubDelayExact(0.0) },

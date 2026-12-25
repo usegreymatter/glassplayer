@@ -799,6 +799,7 @@ internal fun HubViewModel.startLanConfigServerImpl() {
         ensureActive()
         val server = LanConfigServer(
             keyStore = keyStore,
+            port = lanServerPort,
             onOrderMagnet = { magnet, titleHint ->
                 val before = forPhone(LanAction.ORDER) { Result.success(cloudOwner) }
                 val owner = before.getOrNull()

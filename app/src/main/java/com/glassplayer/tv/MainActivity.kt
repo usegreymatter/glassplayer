@@ -724,6 +724,7 @@ class MainActivity : ComponentActivity() {
         fun switchEngine(kind: String, handoff: EngineHandoff, toast: String) {
             android.util.Log.i("GlassPlayerEngine", "Switching to $kind (${handoff.toLogSummary()})")
             isEngineSwitching = true
+            pausedForTransientLoss = false
             activeEngine?.let { old ->
                 old.detachSurface()
                 old.release()
@@ -762,6 +763,8 @@ class MainActivity : ComponentActivity() {
                 android.util.Log.i("GlassPlayerAudio", "Audio focus request result=$granted")
             }
             onDispose {
+                pausedForTransientLoss = false
+                syncActivityPipParams(this@MainActivity, null, isAndroidTv(this@MainActivity))
                 onEngineHandoffProvider(null)
                 if (ownsFocus) audioManager.abandonAudioFocusRequest(audioFocusRequest)
                 exitProbe.capture(
@@ -801,6 +804,9 @@ class MainActivity : ComponentActivity() {
         DisposableEffect(keepScreenOn) {
             if (keepScreenOn) window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
             onDispose { window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON) }
+        }
+        LaunchedEffect(uiState.isPaused, uiState.hasEnded, uiState.durationSec > 0.0, uiState.videoWidth, uiState.videoHeight, uiState.errorMessage) {
+            syncActivityPipParams(this@MainActivity, uiState, isAndroidTv(this@MainActivity))
         }
 
         LaunchedEffect(engine, uiState.videoWidth, uiState.errorMessage, uiState.hasEnded) {
@@ -1783,7 +1789,6 @@ class MainActivity : ComponentActivity() {
                 onSetSubDelay = { delay ->
                     engine.adjustSubDelay(delay - engine.state.value.subDelaySec)
                 },
-                onWhatDidTheySay = { triggerWhatDidTheySay() },
                 onRequestNextSrtCue = onRequestNextSrtCue,
                 isTranslatingSubtitles = isTranslatingSubtitles,
                 onTranslateSubtitles = onTranslateSubtitles,
@@ -1823,18 +1828,9 @@ class MainActivity : ComponentActivity() {
     override fun onUserLeaveHint() {
         super.onUserLeaveHint()
         val engineState = activeEngine?.state?.value
-        val isPlaying = engineState != null &&
-            !engineState.isPaused &&
-            !engineState.hasEnded &&
-            engineState.durationSec > 0.0
-        if (isPlaying && !isAndroidTv(this) && Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            runCatching {
-                enterPictureInPictureMode(
-                    PictureInPictureParams.Builder()
-                        .setAspectRatio(Rational(16, 9))
-                        .build()
-                )
-            }
+        val isTv = isAndroidTv(this)
+        if (isEligibleForPip(engineState, isTv)) {
+            buildPipParams(engineState, isTv)?.let { params -> runCatching { enterPictureInPictureMode(params) } }
         }
     }
 
@@ -1853,13 +1849,13 @@ class MainActivity : ComponentActivity() {
         super.onPause(); com.glassplayer.tv.hub.ui.screensaverKeys.reset()
         voiceAliasEpoch++ // invalidate any queued alias launch
         val inPip = isInPipMode || (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N && isInPictureInPictureMode)
-        if (!inPip) {
+        val inMultiWindow = Build.VERSION.SDK_INT >= Build.VERSION_CODES.N && isInMultiWindowMode
+        if (shouldPauseOnActivityPause(inPip, inMultiWindow)) {
+            pausedForTransientLoss = false
             activeEngine?.setPaused(true)
-        }
-        activeHubProgressFlush?.invoke()
-        if (!inPip) {
             activeHubViewModel?.onAppBackground()
         }
+        activeHubProgressFlush?.invoke()
     }
 
     override fun onStop() {
