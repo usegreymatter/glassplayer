@@ -5,14 +5,18 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import okhttp3.Cache
+import okhttp3.OkHttpClient
 import java.io.BufferedInputStream
 import java.io.ByteArrayOutputStream
 import java.io.Closeable
 import java.net.InetAddress
 import java.net.ServerSocket
 import java.nio.charset.StandardCharsets
+import java.nio.file.Files
 import java.util.concurrent.CopyOnWriteArrayList
 
 /** URL safety, backup parsing and the cookie + TV-approval handshake of [LanBackupClient]. */
@@ -123,7 +127,7 @@ class LanBackupClientTest {
         """{"schema":"glassplayer-setup-v1","keysIncluded":false,"scraperUrls":[],"keyExport":"approval_required"}"""
 
     private fun approvedPayload() =
-        """{"schema":"glassplayer-setup-v1","keysIncluded":true,"scraperUrls":["https://addon1.example/manifest.json","https://addon2.example/cfg"],"watchRegion":"US","rdApiKey":"RD_SECRET","torBoxApiKey":"TORBOX_SECRET","tmdbKey":"TMDB_SECRET","traktClientId":"TRAKT_ID","traktClientSecret":"TRAKT_SECRET"}"""
+        """{"schema":"glassplayer-setup-v1","keysIncluded":true,"scraperUrls":["https://addon1.example/manifest.json","https://addon2.example/cfg"],"watchRegion":"US","rdApiKey":"RD_SECRET","torBoxApiKey":"TORBOX_SECRET","allDebridApiKey":"ALLDEBRID_SECRET","premiumizeApiKey":"PREMIUMIZE_SECRET","tmdbKey":"TMDB_SECRET","subdlKey":"SUBDL_SECRET","openSubtitlesKey":"OPENSUBTITLES_SECRET","traktClientId":"TRAKT_ID","traktClientSecret":"TRAKT_SECRET","homeCacheUrl":"http://192.168.1.9:8090"}"""
 
     @Test
     fun parseSetupUrl_acceptsPrivateLanLoopbackAndDefaultPort() {
@@ -172,15 +176,20 @@ class LanBackupClientTest {
 
     @Test
     fun parseBackupPayload_mapsLanExportSchemaFields() {
-        val text = """{"schema":"glassplayer-setup-v1","keysIncluded":true,"scraperUrls":["https://a.example/addon","https://b.example/cfg"],"watchRegion":"US","rdApiKey":"RD","torBoxApiKey":"TB","tmdbKey":"TMDB","traktClientId":"TID","traktClientSecret":"TSEC"}"""
+        val text = """{"schema":"glassplayer-setup-v1","keysIncluded":true,"scraperUrls":["https://a.example/addon","https://b.example/cfg"],"watchRegion":"US","rdApiKey":"RD","torBoxApiKey":"TB","allDebridApiKey":"AD","premiumizeApiKey":"PM","tmdbKey":"TMDB","subdlKey":"SUB","openSubtitlesKey":"OS","traktClientId":"TID","traktClientSecret":"TSEC","homeCacheUrl":"http://192.168.1.9:8090"}"""
         val setup = parseBackupPayload(text)
         assertNotNull(setup)
         setup!!
         assertEquals("RD", setup.rdApiKey)
         assertEquals("TB", setup.torBoxApiKey)
+        assertEquals("AD", setup.allDebridApiKey)
+        assertEquals("PM", setup.premiumizeApiKey)
         assertEquals("TMDB", setup.tmdbApiKey)
+        assertEquals("SUB", setup.subdlKey)
+        assertEquals("OS", setup.openSubtitlesKey)
         assertEquals("TID", setup.traktClientId)
         assertEquals("TSEC", setup.traktClientSecret)
+        assertEquals("http://192.168.1.9:8090", setup.homeCacheUrl)
         assertEquals(listOf("https://a.example/addon", "https://b.example/cfg"), setup.addonUrls)
         assertEquals(text, setup.rawBackupJson)
 
@@ -190,7 +199,12 @@ class LanBackupClientTest {
         assertNotNull(noKeys)
         assertNull(noKeys!!.rdApiKey)
         assertNull(noKeys.torBoxApiKey)
+        assertNull(noKeys.allDebridApiKey)
+        assertNull(noKeys.premiumizeApiKey)
         assertNull(noKeys.tmdbApiKey)
+        assertNull(noKeys.subdlKey)
+        assertNull(noKeys.openSubtitlesKey)
+        assertNull(noKeys.homeCacheUrl)
         assertTrue(noKeys.addonUrls.isEmpty())
 
         val filtered = parseBackupPayload(
@@ -202,6 +216,29 @@ class LanBackupClientTest {
         )
         assertNull(parseBackupPayload("{not json"))
         assertNull(parseBackupPayload("""{"schema":"other","keysIncluded":true}"""))
+    }
+
+    @Test
+    fun defaultClient_sharesHubConnectionPoolAndDisablesDiskCache() {
+        val defaultClient = LanBackupClient().http
+        assertSame(HubHttpClient.connectionPool, defaultClient.connectionPool)
+        assertNull(defaultClient.cache)
+    }
+
+    @Test
+    fun explicitClientWithDiskCache_stillDisablesDiskCacheAndSharesPool() {
+        val cacheDir = Files.createTempDirectory("lan-backup-client-cache").toFile()
+        val cachedClient = HubHttpClient.shared.newBuilder()
+            .cache(Cache(cacheDir, 1024 * 1024))
+            .build()
+        try {
+            val client = LanBackupClient(cachedClient).http
+            assertNull(client.cache)
+            assertSame(HubHttpClient.connectionPool, client.connectionPool)
+        } finally {
+            cachedClient.cache?.close()
+            cacheDir.deleteRecursively()
+        }
     }
 
     @Test
@@ -236,9 +273,14 @@ class LanBackupClientTest {
             val setup = (result as LanCloneResult.Cloned).setup
             assertEquals("RD_SECRET", setup.rdApiKey)
             assertEquals("TORBOX_SECRET", setup.torBoxApiKey)
+            assertEquals("ALLDEBRID_SECRET", setup.allDebridApiKey)
+            assertEquals("PREMIUMIZE_SECRET", setup.premiumizeApiKey)
             assertEquals("TMDB_SECRET", setup.tmdbApiKey)
+            assertEquals("SUBDL_SECRET", setup.subdlKey)
+            assertEquals("OPENSUBTITLES_SECRET", setup.openSubtitlesKey)
             assertEquals("TRAKT_ID", setup.traktClientId)
             assertEquals("TRAKT_SECRET", setup.traktClientSecret)
+            assertEquals("http://192.168.1.9:8090", setup.homeCacheUrl)
             assertEquals(
                 listOf("https://addon1.example/manifest.json", "https://addon2.example/cfg"),
                 setup.addonUrls

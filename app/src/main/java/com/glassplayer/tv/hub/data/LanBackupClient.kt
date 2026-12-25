@@ -27,7 +27,12 @@ data class ClonedTvSetup(
     val traktClientId: String?,
     val traktClientSecret: String?,
     val addonUrls: List<String>,
-    val rawBackupJson: String
+    val rawBackupJson: String,
+    val allDebridApiKey: String? = null,
+    val premiumizeApiKey: String? = null,
+    val subdlKey: String? = null,
+    val openSubtitlesKey: String? = null,
+    val homeCacheUrl: String? = null
 )
 
 sealed class LanCloneResult {
@@ -124,7 +129,12 @@ fun parseBackupPayload(jsonText: String): ClonedTvSetup? {
         traktClientId = nonBlankString(json, "traktClientId") ?: nonBlankString(json, "trakt_client_id"),
         traktClientSecret = nonBlankString(json, "traktClientSecret") ?: nonBlankString(json, "trakt_client_secret"),
         addonUrls = addons.toList(),
-        rawBackupJson = jsonText
+        rawBackupJson = jsonText,
+        allDebridApiKey = nonBlankString(json, "allDebridApiKey"),
+        premiumizeApiKey = nonBlankString(json, "premiumizeApiKey"),
+        subdlKey = nonBlankString(json, "subdlKey"),
+        openSubtitlesKey = nonBlankString(json, "openSubtitlesKey"),
+        homeCacheUrl = nonBlankString(json, "homeCacheUrl")
     )
 }
 
@@ -149,8 +159,9 @@ private fun nonBlankString(json: JSONObject, field: String): String? {
  * One-tap LAN config clone client. Connects only to the validated private-LAN TV endpoint, obtains
  * the `gp_session` cookie, then requests the setup export. TV-side approval is never bypassed.
  */
-class LanBackupClient(client: OkHttpClient = OkHttpClient()) {
-    private val http: OkHttpClient = client.newBuilder()
+class LanBackupClient(client: OkHttpClient = HubHttpClient.shared) {
+    internal val http: OkHttpClient = client.newBuilder()
+        .cache(null)
         .connectTimeout(5, TimeUnit.SECONDS)
         .readTimeout(10, TimeUnit.SECONDS)
         .followRedirects(false)
