@@ -6,6 +6,15 @@ import kotlin.math.max
 /** Display order of the version groups; [NOT_READY] is always last. */
 enum class GroupKey { UHD_REMUX, UHD_ENCODE, FHD_REMUX, FHD_ENCODE, HD_AND_LOWER, NOT_READY }
 
+/** User-facing quality tier display order. */
+enum class QualityTier { UHD_DV_HDR_REMUX, UHD_WEB, FHD_FAST, ARABIC_AUDIO_SUBS, OTHER }
+
+data class QualityTierGroup(
+    val tier: QualityTier,
+    val label: String,
+    val items: List<VersionItem>
+)
+
 data class VersionGroup(
     val key: GroupKey,
     /** Every representative in this group, sorted by the chosen [VersionSort]. */
@@ -81,6 +90,40 @@ object VersionGrouping {
             out += reps
         }
         return out
+    }
+
+    private fun labelFor(tier: QualityTier): String = when (tier) {
+        QualityTier.UHD_DV_HDR_REMUX -> "4K DV/HDR Remux"
+        QualityTier.UHD_WEB -> "4K Web"
+        QualityTier.FHD_FAST -> "1080p Fast"
+        QualityTier.ARABIC_AUDIO_SUBS -> "Arabic Audio/Subs"
+        QualityTier.OTHER -> "Other"
+    }
+
+    private fun isFast1080p(item: VersionItem): Boolean {
+        if (item.resolution != ResolutionTier.FHD) return false
+        if (item.source == SourceType.WEB) return true
+        val size = item.sizeBytes
+        return size == null || size <= VersionPicker.QUICK_START_MAX_BYTES
+    }
+
+    fun qualityTierOf(item: VersionItem): QualityTier = when {
+        item.resolution == ResolutionTier.UHD_4K && item.source == SourceType.REMUX ->
+            QualityTier.UHD_DV_HDR_REMUX
+        item.resolution == ResolutionTier.UHD_4K -> QualityTier.UHD_WEB
+        item.hasArabicAudio || item.hasArabicSubs -> QualityTier.ARABIC_AUDIO_SUBS
+        isFast1080p(item) -> QualityTier.FHD_FAST
+        else -> QualityTier.OTHER
+    }
+
+    /** Groups items into ordered non-empty user-facing quality tiers, best-first inside each tier. */
+    fun groupByQualityTier(items: List<VersionItem>): List<QualityTierGroup> {
+        val grouped = items.groupBy { qualityTierOf(it) }
+        val comparator = comparatorFor(VersionSort.BEST)
+        return QualityTier.entries.mapNotNull { tier ->
+            val list = grouped[tier]?.sortedWith(comparator) ?: return@mapNotNull null
+            QualityTierGroup(tier = tier, label = labelFor(tier), items = list)
+        }
     }
 
     /**
