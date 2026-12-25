@@ -21,6 +21,8 @@ class TvWatchlistSync(
     private val ifLogin: (Long, () -> Unit) -> Boolean = { login, change ->
         (loginGeneration() == login).also { if (it) change() }
     },
+    /** Best-effort TMDB `(posterPath, backdropPath)` lookup; failures leave the pulled entry intact. */
+    private val enrichArt: suspend (mediaType: String, tmdbId: Int) -> Pair<String?, String?>? = { _, _ -> null },
     private val clientId: () -> String
 ) {
     private val main = ProfileStore.DEFAULT_PROFILE_ID
@@ -84,12 +86,48 @@ class TvWatchlistSync(
             val library = library(folder, caller) { list -> list.forEach { pulled[key(it.mediaType, it.tmdbId)] = it } }
             if (!backup(folder).exists() && !firstRun(library, caller, folder, login)) return null
             if (!library.sync()) return null
-            follow(library, pulled, login)
+            val enriched = enrichPulledArt(pulled, login) ?: return null
+            follow(library, enriched, login)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
             null
         }
+    }
+
+    /** Fills missing posters for newly pulled titles outside every lock; lookup failures never fail the sync. */
+    private suspend fun enrichPulledArt(
+        pulled: Map<String, MediaItemMeta>,
+        login: Long
+    ): Map<String, MediaItemMeta>? {
+        if (pulled.isEmpty()) return pulled
+        val skipKeys = locked {
+            if (!mainActive() || loginGeneration() != login) return null
+            store.getWatchlist().mapNotNullTo(HashSet()) { item ->
+                if (!item.posterPath.isNullOrBlank()) key(item.mediaType, item.tmdbId) else null
+            }
+        }
+        val out = HashMap<String, MediaItemMeta>(pulled.size)
+        for ((itemKey, meta) in pulled) {
+            if (!meta.posterPath.isNullOrBlank() || meta.tmdbId <= 0 || itemKey in skipKeys) {
+                out[itemKey] = meta
+                continue
+            }
+            val type = meta.mediaType.lowercase()
+            val art = try {
+                enrichArt(type, meta.tmdbId)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                null
+            }
+            out[itemKey] = if (art == null) meta else meta.copy(
+                posterPath = art.first?.takeIf { it.isNotBlank() } ?: meta.posterPath,
+                backdropPath = meta.backdropPath?.takeIf { it.isNotBlank() }
+                    ?: art.second?.takeIf { it.isNotBlank() } ?: meta.backdropPath
+            )
+        }
+        return out
     }
 
     /** Queues the titles saved only on the TV. The backup is written last and marks this step as done. */
@@ -116,8 +154,13 @@ class TvWatchlistSync(
             var changed = 0
             for (item in store.getWatchlist()) {
                 val key = key(item.mediaType, item.tmdbId)
-                if (key in wanted || item.localOnly || !traktHolds(item)) kept += key
-                else if (store.removeFromWatchlist(item.tmdbId, item.mediaType, main) { ifLogin(login, it) }) changed++
+                if (key in wanted || item.localOnly || !traktHolds(item)) {
+                    kept += key
+                    val freshPoster = pulled[key]?.posterPath?.takeIf { it.isNotBlank() }
+                    if (!item.localOnly && key in wanted && item.posterPath.isNullOrBlank() && freshPoster != null &&
+                        store.addToWatchlist(item.copy(posterPath = freshPoster), main) { ifLogin(login, it) }
+                    ) changed++
+                } else if (store.removeFromWatchlist(item.tmdbId, item.mediaType, main) { ifLogin(login, it) }) changed++
             }
             for (key in wanted - kept) {
                 val meta = pulled[key] ?: continue

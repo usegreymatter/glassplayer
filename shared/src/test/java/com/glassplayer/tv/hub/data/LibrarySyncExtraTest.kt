@@ -19,7 +19,7 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
 
-/** What [TraktDataSafetyTest] does not cover: taps during a sync, refused taps, unlinked profiles, repeated positions. */
+/** What [TraktDataSafetyTest] does not cover: taps during a sync, refused taps, unlinked profiles, empty replies. */
 class LibrarySyncExtraTest {
     @get:Rule val folder = TemporaryFolder()
     private val trakt = FakeTrakt()
@@ -55,17 +55,7 @@ class LibrarySyncExtraTest {
 
     private fun LibrarySync.syncNow() = runBlocking { sync() }
 
-    private fun LibrarySync.at(percent: Int, stopped: Boolean, id: Int = 1) = runBlocking {
-        reportPosition(
-            WatchProgressEntry(
-                tmdbId = id, mediaType = "movie", title = "t", positionMs = percent * 60_000L, durationMs = 6_000_000L
-            ),
-            stopped
-        )
-    }
-
     private fun writes() = trakt.requests.filterNot { it.startsWith("GET") }
-    private fun scrobbles() = trakt.requests.filter { "/scrobble/" in it }.map { it.substringAfterLast('/') }
 
     // A tap must never wait for the network either: a lock held during a request makes this time out.
     @Test(timeout = 20_000) fun tapsMadeDuringASyncAreKept() {
@@ -156,32 +146,48 @@ class LibrarySyncExtraTest {
         assertEquals(all, trakt.watchlist)
     }
 
-    @Test fun aPositionAlreadySentIsNotSentAgain() {
+    @Test fun anEmptyApiReplyKeepsTheSavedWatchlist() {
+        trakt.watchlist += listOf("movie:1", "movie:2")
         val s = open()
-        s.at(40, stopped = false)
-        s.at(40, stopped = false)
-        s.at(40, stopped = true) // the TV app closes long after the pause
-        assertEquals(listOf("pause"), scrobbles())
-        s.at(45, stopped = true)
-        s.at(45, stopped = false, id = 2) // another title at the same place
-        assertEquals(listOf("pause", "stop", "pause"), scrobbles())
-    }
-
-    @Test fun finishingAPausedTitleStillCountsAsWatched() {
-        val s = open()
-        s.at(95, stopped = false)
-        s.at(95, stopped = true)
-        assertEquals(listOf("pause", "stop"), scrobbles())
-        assertEquals(listOf("movie:1"), trakt.history)
-    }
-
-    @Test fun aPositionThatFailedToSendIsSentAgain() {
-        val s = open()
-        trakt.failure = "offline"
-        assertFalse(s.at(40, stopped = false))
+        assertTrue(s.syncNow())
+        trakt.failure = "says empty"
+        assertFalse("an empty reply must not report success", s.syncNow())
+        assertEquals(setOf("movie:1", "movie:2"), s.watchlist())
+        assertEquals("the copy file must stay intact", setOf("movie:1", "movie:2"), open().watchlist())
+        // An empty reply is legitimate once the saved copy itself is empty.
         trakt.failure = null
-        assertTrue(s.at(40, stopped = false))
-        assertEquals(listOf("pause", "pause"), scrobbles())
+        trakt.watchlist.clear()
+        s.tapRemove("movie", 1)
+        s.tapRemove("movie", 2)
+        assertTrue(s.syncNow())
+        assertEquals(emptySet<String>(), s.watchlist())
+        trakt.failure = "says empty"
+        assertTrue("an already empty list stays empty", s.syncNow())
+    }
+
+    @Test fun repeatedEmptyRepliesNeverWipeTheSavedCopy() {
+        trakt.watchlist += listOf("tv:3", "movie:7")
+        val s = open()
+        assertTrue(s.syncNow())
+        repeat(3) {
+            trakt.failure = "says empty"
+            assertFalse(s.syncNow())
+            assertEquals(setOf("tv:3", "movie:7"), open().watchlist())
+        }
+        trakt.failure = null
+        assertTrue(s.syncNow())
+        assertEquals(setOf("tv:3", "movie:7"), s.watchlist())
+    }
+
+    @Test fun removingTheLastTitleByTapStillClearsTheList() {
+        trakt.watchlist += "movie:1"
+        val s = open()
+        assertTrue(s.syncNow())
+        s.tapRemove("movie", 1)
+        trakt.failure = "says empty"
+        assertTrue("an accepted last remove is not mistaken for a lost reply", s.syncNow())
+        assertEquals(emptySet<String>(), s.watchlist())
+        assertEquals(emptySet<String>(), trakt.watchlist)
     }
 
     @Test(timeout = 20_000) fun aCancelledSyncStopsAndKeepsTheTap() {

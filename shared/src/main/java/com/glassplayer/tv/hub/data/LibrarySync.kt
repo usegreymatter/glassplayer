@@ -5,10 +5,9 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import org.json.JSONObject
 import java.io.File
-import java.util.concurrent.ConcurrentHashMap
 
 /**
- * Watchlist and position sync for one profile. Trakt is the master: this device keeps a copy, plus the
+ * Watchlist sync for one profile. Trakt is the master: this device keeps a copy, plus the
  * owner's own taps that Trakt has not confirmed yet. A removal can only come from a tap.
  */
 class LibrarySync(
@@ -43,23 +42,10 @@ class LibrarySync(
         keys
     }
 
-    /** Position only; history is Trakt's own business. False when it could not be sent. */
-    suspend fun reportPosition(entry: WatchProgressEntry, stopped: Boolean): Boolean {
-        if (!linked) return false // an unlinked profile never reaches Trakt
-        val key = "${folder.absolutePath}|${entry.storageKey}"
-        val always = stopped && entry.durationMs > 0L && entry.progressPercent >= 80f
-        if (!always && sentPositions[key] == entry.positionMs) return true
-        val ok = attempt {
-            session.authedCall { trakt.scrobble(if (stopped) "stop" else "pause", entry, clientId, it) }
-        }
-        if (ok) sentPositions[key] = entry.positionMs
-        return ok
-    }
-
     /** False when anything failed. A failure keeps the unsent taps; a failed pull keeps the copy. */
     suspend fun sync(): Boolean {
         if (!linked) return false
-        return syncMutex.withLock { attempt { sendTaps() && pull() } }
+        return syncMutex.withLock { attempt { pull(clearedByRemoveTap = sendTaps()) } }
     }
 
     /** A failure of any kind is `false`; cancellation is not a failure. */
@@ -71,8 +57,9 @@ class LibrarySync(
         false
     }
 
-    /** The file lock is never held during a network call. A temporary failure throws and keeps the tap. */
+    /** The file lock is never held during a network call. Returns true when an accepted remove emptied the copy. */
     private suspend fun sendTaps(): Boolean {
+        var emptiedByRemove = false
         for (key in synchronized(lock) { readTaps().keys.toList() }) {
             // Read again just before sending: the owner may have changed this tap meanwhile.
             val word = synchronized(lock) { readTaps()[key] } ?: continue
@@ -95,17 +82,23 @@ class LibrarySync(
             if (accepted) synchronized(lock) {
                 if (key !in readTaps()) return@synchronized
                 val keys = readCopy()
-                writeCopy(if (word == "add") keys + key else keys - key)
+                val next = if (word == "add") keys + key else keys - key
+                writeCopy(next)
+                if (word == "remove" && keys.isNotEmpty() && next.isEmpty()) emptiedByRemove = true
+                else if (word == "add" && next.isNotEmpty()) emptiedByRemove = false
             }
             dropTap(key, word)
         }
-        return true
+        return emptiedByRemove
     }
 
-    /** The copy becomes exactly the master list; watchlist() lays any waiting taps on top. */
-    private suspend fun pull(): Boolean {
+    /** The copy becomes the master list unless an anomalous empty-200 reply arrives without a clearing remove tap. */
+    private suspend fun pull(clearedByRemoveTap: Boolean): Boolean {
         val pulled = session.authedCall { trakt.pullWatchlist(clientId, it, failOnError = true) }
-        synchronized(lock) { writeCopy(pulled.mapTo(mutableSetOf()) { "${it.mediaType}:${it.tmdbId}" }) }
+        synchronized(lock) {
+            if (pulled.isEmpty() && !clearedByRemoveTap && readCopy().isNotEmpty()) return false
+            writeCopy(pulled.mapTo(mutableSetOf()) { "${it.mediaType}:${it.tmdbId}" })
+        }
         onPulled(pulled)
         return true
     }
@@ -180,8 +173,5 @@ class LibrarySync(
 
         /** One sync at a time in the whole process. */
         val syncMutex = Mutex()
-
-        /** Last positionMs sent successfully per profile folder, title and episode. */
-        val sentPositions = ConcurrentHashMap<String, Long>()
     }
 }

@@ -95,13 +95,20 @@ fun HubLibraryScreen(
     onToggleWatchlist: (MediaItemMeta) -> Unit,
     onRemoveContinueWatching: (MediaItemMeta) -> Unit,
     onMarkWatched: (MediaItemMeta) -> Unit,
-    onBack: () -> Unit
+    onBack: () -> Unit,
+    onNavigateHome: () -> Unit = onBack,
+    onNavigateSearch: () -> Unit = {},
+    onNavigateSettings: () -> Unit = {},
+    isRefreshing: Boolean = false,
+    onRefresh: () -> Unit = {}
 ) {
     val themeMode = LocalHubThemeMode.current
     val palette = hubThemePalette(themeMode)
     val canvasColor = palette.canvas
     val context = LocalContext.current
-    val isCompact = LocalConfiguration.current.screenWidthDp < 600
+    val layoutMetrics = rememberHubLayoutMetrics()
+    val showPhoneChrome = layoutMetrics.showBottomNav
+    val isCompact = layoutMetrics.isCompactPhone
 
     var selectedMediaType by remember { mutableStateOf("all") }
     var continueOnly by remember { mutableStateOf(false) }
@@ -221,6 +228,12 @@ fun HubLibraryScreen(
         )
 
         // 2. Foreground Library Content
+        PhonePullRefreshContainer(
+            enabled = layoutMetrics.enablePullToRefresh,
+            isRefreshing = isRefreshing,
+            onRefresh = onRefresh,
+            modifier = Modifier.fillMaxSize()
+        ) {
         Column(
             modifier = Modifier
                 .fillMaxSize()
@@ -414,7 +427,8 @@ fun HubLibraryScreen(
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .weight(1f),
+                        .weight(1f)
+                        .padding(bottom = if (showPhoneChrome) phoneBottomNavContentInset() else 0.dp),
                     contentAlignment = Alignment.Center
                 ) {
                     Column(
@@ -490,7 +504,7 @@ fun HubLibraryScreen(
                         modifier = Modifier.fillMaxSize(),
                         horizontalArrangement = Arrangement.spacedBy(spacing),
                         verticalArrangement = Arrangement.spacedBy(if (isCompact) 14.dp else 22.dp),
-                        contentPadding = PaddingValues(start = sidePad, end = sidePad, top = 8.dp, bottom = 32.dp)
+                        contentPadding = PaddingValues(start = sidePad, end = sidePad, top = 8.dp, bottom = if (showPhoneChrome) phoneBottomNavContentInset() else 32.dp)
                     ) {
                         itemsIndexed(
                             items = displayedItems,
@@ -541,6 +555,20 @@ fun HubLibraryScreen(
                     }
                 }
             }
+        }
+        if (showPhoneChrome) PhoneBottomNavBar(
+            selected = PhoneNavTab.LIBRARY,
+            palette = palette,
+            onSelect = { tab ->
+                when (tab) {
+                    PhoneNavTab.HOME -> onNavigateHome()
+                    PhoneNavTab.SEARCH -> onNavigateSearch()
+                    PhoneNavTab.LIBRARY -> Unit
+                    PhoneNavTab.SETTINGS -> onNavigateSettings()
+                }
+            },
+            modifier = Modifier.align(Alignment.BottomCenter)
+        )
         }
 
         quickMenuItem?.let { activeMeta ->
@@ -740,49 +768,6 @@ internal fun PosterQuickMenuModal(
                 onClick = onDismiss
             )
         }
-    }
-}
-
-@Composable
-private fun QuickMenuActionRow(
-    label: String,
-    icon: ImageVector,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier,
-    accentColor: Color = Color.Unspecified
-) {
-    val palette = hubThemePalette(LocalHubThemeMode.current)
-    val resolvedAccent = if (accentColor != Color.Unspecified) accentColor else palette.textPrimary
-    var focused by remember { mutableStateOf(false) }
-    val bg = if (focused) palette.focusFill else palette.pillFill
-    val contentColor = if (focused) palette.focusText else resolvedAccent
-
-    Row(
-        modifier = modifier
-            .fillMaxWidth()
-            .clip(HubShape.Card)
-            .background(bg)
-            .then(if (!focused) Modifier.border(HubStroke.Hairline, palette.borderSubtle, HubShape.Card) else Modifier)
-            .onFocusChanged { focused = it.isFocused }
-            .clickable(onClick = onClick)
-            .padding(horizontal = 16.dp, vertical = 12.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(12.dp)
-    ) {
-        Icon(
-            imageVector = icon,
-            contentDescription = label,
-            tint = contentColor,
-            modifier = Modifier.size(19.dp)
-        )
-        Text(
-            text = label,
-            color = contentColor,
-            fontSize = 14.sp,
-            fontWeight = if (focused) FontWeight.SemiBold else FontWeight.Medium,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis
-        )
     }
 }
 

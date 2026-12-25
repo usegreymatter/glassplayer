@@ -199,26 +199,24 @@ fun resolveEffectiveThemeMode(
 data class HubLayoutMetrics(
     val isCompactPhone: Boolean,
     val horizontalPadding: Dp,
-    val gridGap: Dp
+    val gridGap: Dp,
+    val showBottomNav: Boolean = isCompactPhone,
+    val enablePullToRefresh: Boolean = showBottomNav
 )
 
 @Composable
 fun rememberHubLayoutMetrics(): HubLayoutMetrics {
     val screenWidthDp = LocalConfiguration.current.screenWidthDp
-    return remember(screenWidthDp) {
-        if (screenWidthDp < 600) {
-            HubLayoutMetrics(
-                isCompactPhone = true,
-                horizontalPadding = 16.dp,
-                gridGap = 12.dp
-            )
-        } else {
-            HubLayoutMetrics(
-                isCompactPhone = false,
-                horizontalPadding = 44.dp,
-                gridGap = 18.dp
-            )
-        }
+    val isTv = rememberIsTvDevice()
+    val compact = screenWidthDp < 600
+    return remember(screenWidthDp, compact, isTv) {
+        HubLayoutMetrics(
+            isCompactPhone = compact,
+            horizontalPadding = if (compact) 16.dp else 44.dp,
+            gridGap = if (compact) 12.dp else 18.dp,
+            showBottomNav = shouldShowPhoneBottomNav(screenWidthDp, isTv),
+            enablePullToRefresh = shouldEnablePullToRefresh(screenWidthDp, isTv)
+        )
     }
 }
 

@@ -132,6 +132,7 @@ fun HubHomeScreen(
     val dangerColor = if (palette.isLight) Color(0xFFB91C1C) else HubTokens.AccentDanger
     val isLeftRail = homeLayout == HubHomeLayout.LEFT_RAIL
     val layoutMetrics = rememberHubLayoutMetrics()
+    val showPhoneChrome = layoutMetrics.showBottomNav
     val isSpatialStage = homeLayout == HubHomeLayout.SPATIAL_STAGE && !layoutMetrics.isCompactPhone
     val horizontalInset = homeRailInset(layoutMetrics)
     val context = LocalContext.current
@@ -366,6 +367,12 @@ fun HubHomeScreen(
             canvasColor = canvasColor
         )
 
+        PhonePullRefreshContainer(
+            enabled = layoutMetrics.enablePullToRefresh,
+            isRefreshing = state.isLoadingHome,
+            onRefresh = onRefresh,
+            modifier = Modifier.fillMaxSize()
+        ) {
         Box(
             modifier = Modifier
                 .fillMaxSize()
@@ -375,7 +382,7 @@ fun HubHomeScreen(
             FocusPivotScroll(listState) { LazyColumn(
                 state = listState,
                 modifier = Modifier.fillMaxSize(),
-                contentPadding = PaddingValues(top = if (isLeftRail) 18.dp else 89.dp, bottom = 36.dp)
+                contentPadding = PaddingValues(top = if (isLeftRail) 18.dp else 89.dp, bottom = if (showPhoneChrome) phoneBottomNavContentInset() else 36.dp)
             ) {
             // 1. Fixed-height transparent spacer reserving space for PinnedHeroOverlay (zero height jumps)
             item(key = "hero_spacer", contentType = "spacer") {
@@ -891,6 +898,20 @@ fun HubHomeScreen(
                     }
                 }
             }
+        }
+        if (showPhoneChrome) PhoneBottomNavBar(
+            selected = PhoneNavTab.HOME,
+            palette = palette,
+            onSelect = { tab ->
+                when (tab) {
+                    PhoneNavTab.HOME -> coroutineScope.launch { listState.animateScrollToItem(0) }
+                    PhoneNavTab.SEARCH -> onNavigateSearch()
+                    PhoneNavTab.LIBRARY -> onOpenLibrary()
+                    PhoneNavTab.SETTINGS -> onNavigateSettings()
+                }
+            },
+            modifier = Modifier.align(Alignment.BottomCenter)
+        )
         }
 
         // Collapsible Left Icon Rail overlaid on top of content (zero layout reflow on expand/collapse)
@@ -1621,49 +1642,5 @@ private fun MediaPosterRail(
                 prefetchBackdrop(context, items.getOrNull(index - 1)?.backdropUrl("w1280"))
             }
         )
-    }
-}
-
-/**
- * Isolated leaf composable for APK download progress in the Home update banner so
- * download progress ticks never recompose [HubHomeScreen] or its [LazyColumn].
- */
-@Composable
-private fun HomeUpdateBannerActions(
-    updateDownloadProgress: Int?,
-    updateDownloadProgressFlow: StateFlow<Int?>?,
-    successColor: Color,
-    onInstallUpdate: (() -> Unit)?,
-    onNavigateSettings: () -> Unit,
-    onDismissUpdateBanner: () -> Unit
-) {
-    val progress = if (updateDownloadProgressFlow != null) {
-        updateDownloadProgressFlow.collectAsState().value
-    } else {
-        updateDownloadProgress
-    }
-    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        val isDownloading = progress != null
-        HubGlassPill(
-            label = if (isDownloading) {
-                stringResource(R.string.home_update_downloading, progress ?: 0)
-            } else {
-                stringResource(R.string.home_update_now)
-            },
-            icon = Icons.Rounded.Download,
-            accentBorder = successColor.copy(alpha = 0.7f),
-            onClick = {
-                if (!isDownloading) {
-                    onInstallUpdate?.invoke() ?: onNavigateSettings()
-                }
-            }
-        )
-        if (!isDownloading) {
-            HubGlassPill(
-                label = stringResource(R.string.home_update_dismiss),
-                icon = Icons.Rounded.Close,
-                onClick = onDismissUpdateBanner
-            )
-        }
     }
 }

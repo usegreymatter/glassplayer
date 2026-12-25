@@ -82,3 +82,51 @@ internal fun keepTimeIfUnmoved(stored: WatchProgressEntry?, entry: WatchProgress
  */
 internal fun shouldAcceptTraktEntry(local: WatchProgressEntry?, pulled: WatchProgressEntry): Boolean =
     local == null || pulled.updatedAtMs > local.updatedAtMs
+
+/**
+ * Enriches Trakt-pulled Continue Watching entries with TMDB artwork. Reuses non-blank art already on
+ * [entries] or returned by [existingLookup] first, fetches remaining missing poster/backdrop paths via
+ * [fetchArt] deduped by `(mediaType, tmdbId)`, tolerates lookup failures, and never overwrites non-blank art.
+ */
+suspend fun enrichTraktProgressArt(
+    entries: List<WatchProgressEntry>,
+    existingLookup: (WatchProgressEntry) -> WatchProgressEntry?,
+    fetchArt: suspend (mediaType: String, tmdbId: Int) -> Pair<String?, String?>?
+): List<WatchProgressEntry> {
+    if (entries.isEmpty()) return entries
+    val fetched = HashMap<Pair<String, Int>, Pair<String?, String?>?>()
+    return entries.map { entry ->
+        val local = try {
+            existingLookup(entry)
+        } catch (e: kotlin.coroutines.cancellation.CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            null
+        }
+        var poster = entry.posterPath?.takeIf { it.isNotBlank() }
+            ?: local?.posterPath?.takeIf { it.isNotBlank() }
+        var backdrop = entry.backdropPath?.takeIf { it.isNotBlank() }
+            ?: local?.backdropPath?.takeIf { it.isNotBlank() }
+        if ((poster == null || backdrop == null) && entry.tmdbId > 0 && entry.mediaType.isNotBlank()) {
+            val type = entry.mediaType.lowercase()
+            val key = type to entry.tmdbId
+            val art = if (fetched.containsKey(key)) fetched[key] else {
+                val lookedUp = try {
+                    fetchArt(type, entry.tmdbId)
+                } catch (e: kotlin.coroutines.cancellation.CancellationException) {
+                    throw e
+                } catch (_: Exception) {
+                    null
+                }
+                fetched[key] = lookedUp
+                lookedUp
+            }
+            if (poster == null) poster = art?.first?.takeIf { it.isNotBlank() }
+            if (backdrop == null) backdrop = art?.second?.takeIf { it.isNotBlank() }
+        }
+        val finalPoster = poster ?: entry.posterPath
+        val finalBackdrop = backdrop ?: entry.backdropPath
+        if (finalPoster == entry.posterPath && finalBackdrop == entry.backdropPath) entry
+        else entry.copy(posterPath = finalPoster, backdropPath = finalBackdrop)
+    }
+}

@@ -13,6 +13,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -39,16 +40,14 @@ class TraktDataSafetyTest {
 
     private fun LibrarySync.syncNow() = runBlocking { sync() }
 
-    /** [percent] of a 100 minute title. A pause and a stop are different things to Trakt. */
-    private fun LibrarySync.watchTo(percent: Int, key: String = "movie:1", stopped: Boolean = true) = runBlocking {
+    /** Scrobbles directly to the fake Trakt: [LibrarySync] no longer owns playback reporting. */
+    private fun scrobble(percent: Int, key: String = "movie:1", stopped: Boolean = true) {
         val (type, id) = key.split(':')
-        reportPosition(
-            WatchProgressEntry(
-                tmdbId = id.toInt(), mediaType = type, title = key, positionMs = percent * 60_000L, durationMs = 6_000_000L,
-                season = if (type == "tv") 1 else null, episode = if (type == "tv") 1 else null
-            ),
-            stopped
+        val entry = WatchProgressEntry(
+            tmdbId = id.toInt(), mediaType = type, title = key, positionMs = percent * 60_000L, durationMs = 6_000_000L,
+            season = if (type == "tv") 1 else null, episode = if (type == "tv") 1 else null
         )
+        runBlocking { trakt.client.scrobble(if (stopped) "stop" else "pause", entry, "client", "access") }
     }
 
     private fun LibrarySync.tap(add: Boolean, key: String) {
@@ -63,11 +62,11 @@ class TraktDataSafetyTest {
         for (key in listOf("movie:1", "tv:1")) {
             trakt.reset()
             val s = open()
-            s.watchTo(85, key, stopped = false)
+            scrobble(85, key, stopped = false)
             assertEquals("a pause must not mark it watched", emptyList<String>(), trakt.history)
-            s.watchTo(95, key); s.syncNow()
+            scrobble(95, key); s.syncNow()
             assertEquals("setup: finished", listOf(key), trakt.history)
-            s.watchTo(10, key); s.syncNow()
+            scrobble(10, key); s.syncNow()
             open().syncNow()
             assertEquals(listOf(key), trakt.history)
         }
@@ -104,7 +103,7 @@ class TraktDataSafetyTest {
             // Refusing a bad profile name with an exception is fine.
             for (type in listOf("movie", "tv")) runCatching {
                 val other = open(profile, linked)
-                other.tapRemove(type, 2); other.tapAdd(type, 9); other.watchTo(95, "$type:9"); other.syncNow()
+                other.tapRemove(type, 2); other.tapAdd(type, 9); other.syncNow()
             }
             assertEquals("$profile, linked=$linked", emptyList<String>(), trakt.requests.filterNot { it.startsWith("GET") })
             if (profile != MAIN) open().syncNow()
@@ -151,6 +150,38 @@ class TraktDataSafetyTest {
         assertEquals(setOf("movie:1", "tv:1"), trakt.watchlist)
     }
 
+    // 7. An anomalous empty-200 reply must not wipe a non-empty local watchlist.
+    @Test fun anEmptyReplyNeverWipesTheSavedWatchlist() {
+        val all = setOf("movie:1", "movie:2", "tv:3")
+        trakt.watchlist += all
+        val s = open()
+        assertTrue(s.syncNow())
+        for (failure in listOf("says empty", "blank movies", "blank shows", "blank 200")) {
+            trakt.failure = failure
+            assertFalse("$failure reported success", s.syncNow())
+            assertEquals("$failure changed the list", all, s.watchlist())
+            assertEquals("$failure lost the copy", all, open().watchlist())
+        }
+        trakt.failure = null
+        assertTrue(s.syncNow())
+        assertEquals(all, trakt.watchlist)
+    }
+
+    // 8. Removing the final title by tap still clears the list even with an empty follow-up reply.
+    @Test fun removingTheLastTitleByTapStillClearsTheList() {
+        trakt.watchlist += "tv:3"
+        val s = open()
+        assertTrue(s.syncNow())
+        s.tap(add = false, "tv:3")
+        trakt.failure = "says empty"
+        assertTrue(s.syncNow())
+        assertEquals(emptySet<String>(), s.watchlist())
+        assertEquals(emptySet<String>(), trakt.watchlist)
+        trakt.failure = null
+        assertTrue(s.syncNow())
+        assertEquals(emptySet<String>(), s.watchlist())
+    }
+
     // 6. Random mixes of taps, profiles, other devices, failures and lost files.
     @Test fun noOrderOfEventsRemovesAnythingHeDidNotRemove() {
         repeat(300) { seed ->
@@ -187,7 +218,7 @@ class TraktDataSafetyTest {
                         val stopped = rnd.nextBoolean()
                         log += "watch $key to $percent, stopped=$stopped"
                         trakt.failure = null
-                        main.watchTo(percent, key, stopped)
+                        scrobble(percent, key, stopped)
                         if (percent == 95 && stopped) finished += key
                     }
                     else -> {

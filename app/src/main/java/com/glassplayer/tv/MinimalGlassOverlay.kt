@@ -190,7 +190,7 @@ fun MinimalGlassOverlay(
     panicSkipSeconds: Int = 45,
     isInPictureInPicture: Boolean = false,
     tvSafeAreaDp: Int = 0,
-    pauseCaption: PauseCaption? = null
+    pauseCaption: PauseCaption? = null, isOrientationLocked: Boolean = false, onToggleOrientationLock: (() -> Unit)? = null
 ) {
     if (isInPictureInPicture) {
         LaunchedEffect(Unit) { onChromeVisibilityChanged(false) }
@@ -2010,7 +2010,7 @@ fun MinimalGlassOverlay(
 
                 // Title + year (start), short quality facts (end), inside the safe area
                 PlayerHudTop(state, isCompactWidth, sleepTimerMode, sleepTimerRemainingMs)
-
+                if (isTouchscreenDevice && onToggleOrientationLock != null) PhoneOrientationLockButton(isOrientationLocked, onToggleOrientationLock, Modifier.align(Alignment.TopEnd).padding(top = phoneOrientationLockTopPadding(isCompactWidth), end = phoneOrientationLockEndPadding(isCompactWidth)))
                 // Single bottom scrim behind the timeline and pills
                 HudBottomScrim()
 

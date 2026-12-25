@@ -44,9 +44,6 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.graphics.ColorUtils
 import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
-import androidx.core.view.WindowCompat
-import androidx.core.view.WindowInsetsCompat
-import androidx.core.view.WindowInsetsControllerCompat
 import com.glassplayer.tv.hub.data.LanConfigServer
 import com.glassplayer.tv.hub.data.NowPlayingSnapshot
 import com.glassplayer.tv.hub.data.PassthroughMode
@@ -110,6 +107,7 @@ class MainActivity : ComponentActivity() {
     private val externalVideo by lazy { externalVideoGates(this) }
     private val pendingVoiceLaunchState = mutableStateOf(false)
     private var isInPipMode by mutableStateOf(false)
+    private var isOrientationLocked by mutableStateOf(false)
     private val prefs by lazy { PlayerPrefs(this) }
     private val transportSession = PlaybackMediaSession(lifecycle) // observes start/stop/destroy itself
 
@@ -171,7 +169,7 @@ class MainActivity : ComponentActivity() {
         // Safety net: never hold the splash if the hub never reports ready.
         splashHandler.postDelayed(splashSafetyRunnable, 2500L)
         super.onCreate(savedInstanceState)
-        hideSystemUi()
+        syncSystemPolicy()
         lifecycle.addObserver(voiceAliasResumeObserver)
         deepLinks.restore(savedInstanceState?.getString(KEY_CONSUMED_LINK), intent)
         externalVideo.restore(savedInstanceState)
@@ -335,12 +333,12 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    private fun hideSystemUi() {
-        WindowCompat.setDecorFitsSystemWindows(window, false)
-        val controller = WindowInsetsControllerCompat(window, window.decorView)
-        controller.hide(WindowInsetsCompat.Type.systemBars())
-        controller.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
-    }
+    private fun syncSystemPolicy() = applyPhonePlaybackSystemPolicy(
+        isPlaybackActive = activeEngine != null,
+        isInPipMode = isInPipMode,
+        isOrientationLocked = isOrientationLocked,
+        credentials = activeHubViewModel?.settingsState?.value?.credentials
+    )
 
     private fun isBlockedInternalFileUri(rawUri: String?): Boolean {
         if (rawUri.isNullOrBlank()) return false
@@ -543,6 +541,7 @@ class MainActivity : ComponentActivity() {
                             if (activeHubViewModel === hubViewModel) activeHubViewModel = null
                         }
                     }
+                    ObserveHubSystemBarTheme(hubViewModel, ::syncSystemPolicy)
                     GlassHubNavHost(
                         viewModel = hubViewModel,
                         initialDeepLink = initialDeepLink,
@@ -757,6 +756,7 @@ class MainActivity : ComponentActivity() {
 
         DisposableEffect(engine) {
             onEngineHandoffProvider { engine.handoff() }
+            syncSystemPolicy()
             val ownsFocus = !engine.handlesAudioFocus
             if (ownsFocus) {
                 val granted = audioManager.requestAudioFocus(audioFocusRequest)
@@ -773,7 +773,11 @@ class MainActivity : ComponentActivity() {
                     runCatching { engine.getDurationMs() }.getOrDefault(0L)
                 )
                 engine.release()
-                if (activeEngine === engine) activeEngine = null
+                if (activeEngine === engine) {
+                    activeEngine = null
+                    isOrientationLocked = false
+                    syncSystemPolicy()
+                }
             }
         }
 
@@ -1799,7 +1803,9 @@ class MainActivity : ComponentActivity() {
                 isInPictureInPicture = isInPipMode,
                 panicSkipSeconds = prefs.panicSkipSeconds,
                 tvSafeAreaDp = prefs.tvSafeAreaDp,
-                pauseCaption = pauseCaption
+                pauseCaption = pauseCaption,
+                isOrientationLocked = isOrientationLocked,
+                onToggleOrientationLock = if (isAndroidTv(this@MainActivity)) null else ({ isOrientationLocked = !isOrientationLocked; syncSystemPolicy() })
             )
         }
     }
@@ -1813,16 +1819,11 @@ class MainActivity : ComponentActivity() {
         setResult(Activity.RESULT_OK, result)
         finish()
     }
-    override fun onConfigurationChanged(newConfig: Configuration) { super.onConfigurationChanged(newConfig); com.glassplayer.tv.hub.data.DeviceCaps.read(this); activeHubViewModel?.onContentLanguageChanged() } // re-reads font/density/RTL + language
-    override fun onPictureInPictureModeChanged(
-        isInPictureInPictureMode: Boolean,
-        newConfig: Configuration
-    ) {
+    override fun onConfigurationChanged(newConfig: Configuration) { super.onConfigurationChanged(newConfig); com.glassplayer.tv.hub.data.DeviceCaps.read(this); activeHubViewModel?.onContentLanguageChanged(); syncSystemPolicy() } // re-reads font/density/RTL + language
+    override fun onPictureInPictureModeChanged(isInPictureInPictureMode: Boolean, newConfig: Configuration) {
         super.onPictureInPictureModeChanged(isInPictureInPictureMode, newConfig)
         isInPipMode = isInPictureInPictureMode
-        if (!isInPictureInPictureMode) {
-            hideSystemUi()
-        }
+        syncSystemPolicy()
     }
 
     override fun onUserLeaveHint() {
@@ -1840,6 +1841,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume(); UiDisplayMode.applyUi()
+        syncSystemPolicy()
         activeHubViewModel?.onAppResumed() // first: it reconciles the viewer the phone server would answer for
         activeHubViewModel?.startLanConfigServer()
         // Deferred voice aliases are consumed by voiceAliasResumeObserver (ON_RESUME fires after onResume returns).
@@ -2032,10 +2034,4 @@ fun parseGlassDeepLink(uriString: String?): Pair<String, Int>? {
     if (mediaType != "movie" && mediaType != "tv") return null
     val tmdbId = parts[2].toIntOrNull()?.takeIf { it > 0 } ?: return null
     return mediaType to tmdbId
-}
-
-private fun isAndroidTv(context: Context): Boolean {
-    if (context.packageManager.hasSystemFeature(PackageManager.FEATURE_LEANBACK)) return true
-    val uiModeManager = context.getSystemService(Context.UI_MODE_SERVICE) as? UiModeManager
-    return uiModeManager?.currentModeType == Configuration.UI_MODE_TYPE_TELEVISION
 }
