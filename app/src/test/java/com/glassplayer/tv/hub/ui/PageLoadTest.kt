@@ -68,6 +68,24 @@ class PageLoadTest {
     }
 
     @Test
+    fun anotherKeysSuccessDoesNotResetAFailedKeysNotice() {
+        fail("a")
+        load("b") { "page2" }
+        fail("a")
+        assertEquals(2, failures)
+        assertEquals(1, notices)
+    }
+
+    @Test
+    fun aKeysOwnSuccessLetsItsNextFailureNotifyAgain() {
+        fail("a")
+        load("a") { "page2" }
+        fail("a")
+        assertEquals(2, failures)
+        assertEquals(2, notices)
+    }
+
+    @Test
     fun cancellationIsRethrownWithoutFailingOrNotifying() {
         val thrown = load("a") { throw CancellationException("superseded") }
         assertEquals(CancellationException::class.java, thrown?.javaClass)

@@ -9,12 +9,12 @@ internal class PageFailureNotice {
     private val announced: MutableSet<String> =
         Collections.synchronizedSet(HashSet())
 
-    /** True the first time [key] fails; false on repeats until [reset]. */
+    /** True the first time [key] fails; false on repeats until reset for [key]. */
     fun shouldNotify(key: String): Boolean = announced.add(key)
 
-    /** Forgets every announced key. */
-    fun reset() {
-        announced.clear()
+    /** Forgets only the announced failure for [key]. */
+    fun reset(key: String) {
+        announced.remove(key)
     }
 }
 
@@ -29,7 +29,7 @@ internal suspend fun <T> loadNextPage(
 ) {
     try {
         val page = fetch()
-        notice.reset()
+        notice.reset(key)
         apply(page)
     } catch (te: TimeoutCancellationException) {
         failed()
