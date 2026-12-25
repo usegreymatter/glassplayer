@@ -27,6 +27,10 @@ class WatchPartyAndFunFeaturesTest {
             "https://my-ntfy.example.com/glassplayer-party-gpabcd1234",
             WatchPartyClient.buildPublishUrl("https://my-ntfy.example.com/", "GP-ABCD-1234")
         )
+        assertEquals(
+            "https://ntfy.sh/glassplayer-party-gpabcd1234/json?since=msg-1",
+            WatchPartyClient.buildSubscribeUrl("", "GP-ABCD-1234", "msg-1")
+        )
     }
 
     @Test

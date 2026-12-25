@@ -4,7 +4,9 @@ import android.util.Log
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import okhttp3.MediaType.Companion.toMediaType
@@ -16,6 +18,7 @@ import java.io.BufferedReader
 import java.io.IOException
 import java.io.InputStreamReader
 import java.io.Reader
+import java.net.URLEncoder
 import java.nio.charset.StandardCharsets
 import java.security.SecureRandom
 import java.util.UUID
@@ -75,6 +78,19 @@ class WatchPartyClient(
     @Volatile
     private var sendOwner = Any()
 
+    private val sendQueueLock = Any()
+
+    /** FIFO outbound queue drained by a single worker so messages arrive in order. */
+    private val pendingSends = ArrayDeque<PendingSend>()
+
+    private var sendWorker: Job? = null
+
+    private data class PendingSend(
+        val owner: Any,
+        val url: String,
+        val payload: String
+    )
+
     fun startRoom(
         scope: CoroutineScope,
         roomCode: String,
@@ -93,12 +109,13 @@ class WatchPartyClient(
         }
 
         val job = scope.launch(Dispatchers.IO) {
-            val streamUrl = buildSubscribeUrl(base, normalized)
-            var backoffMs = 1_500L
+            var sinceCursor: String? = null
+            var backoffMs = INITIAL_BACKOFF_MS
             while (isActive) {
+                if (owner !== roomOwner || activeRoomCode != normalized) break
                 try {
                     val req = Request.Builder()
-                        .url(streamUrl)
+                        .url(buildSubscribeUrl(base, normalized, sinceCursor))
                         .header("Accept", "application/x-ndjson")
                         .build()
                     val call = httpClient.newCall(req)
@@ -120,14 +137,8 @@ class WatchPartyClient(
                                 return@use // left while connecting
                             }
                             if (!resp.isSuccessful) {
-                                if (owner === roomOwner && activeRoomCode == normalized) {
-                                    onConnectionChanged(false)
-                                }
-                                delay(backoffMs)
-                                backoffMs = (backoffMs * 2).coerceAtMost(15_000L)
                                 return@use
                             }
-                            backoffMs = 1_500L
                             if (owner === roomOwner && activeRoomCode == normalized) {
                                 onConnectionChanged(true)
                             }
@@ -136,6 +147,11 @@ class WatchPartyClient(
                                 while (isActive) {
                                     val line = readBoundedLine(reader, MAX_NDJSON_LINE_CHARS) ?: break
                                     if (owner !== roomOwner || activeRoomCode != normalized) break
+                                    val cursor = extractNtfySinceCursor(line)
+                                    if (cursor != null) {
+                                        sinceCursor = cursor
+                                        backoffMs = INITIAL_BACKOFF_MS
+                                    }
                                     val ev = parseNtfyStreamLine(line) ?: continue
                                     if (ev.senderId == clientId) continue
                                     if (owner === roomOwner && activeRoomCode == normalized) {
@@ -156,12 +172,14 @@ class WatchPartyClient(
                         break // left the room: the failure is ours, not a dropped link
                     }
                     runCatching { Log.d(TAG, "WatchParty stream reconnect: ${e.message}") }
-                    if (owner === roomOwner && activeRoomCode == normalized) {
-                        onConnectionChanged(false)
-                    }
-                    delay(backoffMs)
-                    backoffMs = (backoffMs * 2).coerceAtMost(15_000L)
                 }
+                if (!isActive || owner !== roomOwner || activeRoomCode != normalized) break
+                if (owner === roomOwner && activeRoomCode == normalized) {
+                    onConnectionChanged(false)
+                }
+                // Clean EOF, HTTP errors, and exceptions all wait out the backoff before retrying.
+                delay(backoffMs)
+                backoffMs = (backoffMs * 2).coerceAtMost(MAX_BACKOFF_MS)
             }
             if (isActive && owner === roomOwner && activeRoomCode == normalized) {
                 onConnectionChanged(false)
@@ -199,22 +217,59 @@ class WatchPartyClient(
             .toString()
 
         val owner = sendOwner
-        scope.launch(Dispatchers.IO) {
-            if (owner !== sendOwner) return@launch
-            runCatching {
-                val req = Request.Builder()
-                    .url(buildPublishUrl(base, room))
-                    .post(payload.toRequestBody("text/plain; charset=utf-8".toMediaType()))
-                    .header("X-Title", "GlassPlayer Watch Party")
-                    .build()
-                httpClient.newCall(req).execute().close()
+        val pending = PendingSend(owner, buildPublishUrl(base, room), payload)
+        synchronized(sendQueueLock) {
+            if (owner !== sendOwner) return
+            pendingSends.addLast(pending)
+            if (sendWorker?.isActive == true) return
+            val worker = scope.launch(Dispatchers.IO) { drainSendQueue() }
+            if (worker.isActive) {
+                sendWorker = worker
+            } else {
+                pendingSends.clear()
+                sendWorker = null
+            }
+        }
+    }
+
+    private suspend fun drainSendQueue() {
+        val workerJob = currentCoroutineContext()[Job]
+        try {
+            while (true) {
+                currentCoroutineContext().ensureActive()
+                val next: PendingSend? = synchronized(sendQueueLock) {
+                    var item = pendingSends.removeFirstOrNull()
+                    while (item != null && item.owner !== sendOwner) {
+                        item = pendingSends.removeFirstOrNull()
+                    }
+                    if (item == null) sendWorker = null
+                    item
+                }
+                if (next == null) return
+                runCatching {
+                    val req = Request.Builder()
+                        .url(next.url)
+                        .post(next.payload.toRequestBody("text/plain; charset=utf-8".toMediaType()))
+                        .header("X-Title", "GlassPlayer Watch Party")
+                        .build()
+                    httpClient.newCall(req).execute().use { }
+                }
+            }
+        } finally {
+            synchronized(sendQueueLock) {
+                if (sendWorker === workerJob) sendWorker = null
             }
         }
     }
 
     /** [dropQueuedSends]: also discard unsent events. A normal leave keeps them, so its "leave" still goes out. */
     fun stop(dropQueuedSends: Boolean = false) {
-        if (dropQueuedSends) sendOwner = Any()
+        if (dropQueuedSends) {
+            synchronized(sendQueueLock) {
+                sendOwner = Any()
+                pendingSends.clear()
+            }
+        }
         var call: okhttp3.Call? = null
         var job: Job? = null
         synchronized(stateLock) {
@@ -231,6 +286,8 @@ class WatchPartyClient(
 
     companion object {
         private const val TAG = "WatchPartyClient"
+        private const val INITIAL_BACKOFF_MS = 1_500L
+        private const val MAX_BACKOFF_MS = 15_000L
         const val DEFAULT_RELAY_BASE = "https://ntfy.sh"
         const val DRIFT_SEEK_THRESHOLD_SEC = 2.5
         const val MAX_NDJSON_LINE_CHARS = 16 * 1024
@@ -278,8 +335,15 @@ class WatchPartyClient(
         fun buildPublishUrl(relayBase: String, roomCode: String): String =
             "${normalizeRelayBase(relayBase)}/${buildTopicName(roomCode)}"
 
-        fun buildSubscribeUrl(relayBase: String, roomCode: String): String =
-            "${normalizeRelayBase(relayBase)}/${buildTopicName(roomCode)}/json"
+        fun buildSubscribeUrl(relayBase: String, roomCode: String, since: String? = null): String {
+            val baseUrl = "${normalizeRelayBase(relayBase)}/${buildTopicName(roomCode)}/json"
+            val cursor = since?.trim().orEmpty()
+            return if (cursor.isEmpty()) {
+                baseUrl
+            } else {
+                "$baseUrl?since=${URLEncoder.encode(cursor, StandardCharsets.UTF_8.name())}"
+            }
+        }
 
         fun shouldApplyRemoteSeek(localPosSec: Double, remotePosSec: Double): Boolean =
             remotePosSec >= 0.0 && abs(localPosSec - remotePosSec) >= DRIFT_SEEK_THRESHOLD_SEC
@@ -333,5 +397,19 @@ class WatchPartyClient(
                 timestampMs = body.optLong("ts", System.currentTimeMillis())
             )
         }.getOrNull()
+
+        /** Returns the ntfy resume cursor (message id, else unix seconds) for a streamed message line. */
+        internal fun extractNtfySinceCursor(line: String): String? {
+            if (line.isBlank()) return null
+            return runCatching {
+                val wrapper = JSONObject(line)
+                if (wrapper.optString("event") != "message") {
+                    null
+                } else {
+                    wrapper.optString("id").trim().takeIf { it.isNotEmpty() }
+                        ?: wrapper.optLong("time", 0L).takeIf { it > 0L }?.toString()
+                }
+            }.getOrNull()
+        }
     }
 }
