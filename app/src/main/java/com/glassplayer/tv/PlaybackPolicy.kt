@@ -150,12 +150,58 @@ internal class EngineExitProbe<E : Any> {
     private var snapshotOwner: E? = null
     private var snapshot: Pair<Long, Long>? = null
 
-    @Synchronized fun attach(engine: E) { current = engine }
+    @Synchronized fun attach(engine: E) {
+        if (engine !== current) {
+            current = engine
+            snapshotOwner = null
+            snapshot = null
+        }
+    }
 
     @Synchronized fun capture(engine: E, positionMs: Long, durationMs: Long) {
         if (engine !== current) return
+        val existing = snapshot
+        if (snapshotOwner === engine && existing != null &&
+            existing.first > 0L && existing.second > 0L &&
+            (positionMs <= 0L || durationMs <= 0L)
+        ) {
+            return
+        }
         snapshotOwner = engine
         snapshot = positionMs to durationMs
+    }
+
+    /**
+     * Atomically reads the live position, records it when positive, and only then releases [engine].
+     * [release] runs in a `finally` block so the engine is never leaked if [readLive] throws.
+     */
+    @Synchronized fun captureBeforeRelease(
+        engine: E,
+        readLive: (E) -> Pair<Long, Long>,
+        release: (E) -> Unit
+    ): Pair<Long, Long>? {
+        var captured: Pair<Long, Long>? = null
+        try {
+            if (engine === current) {
+                val live = readLive(engine)
+                if (live.first > 0L && live.second > 0L) {
+                    capture(engine, live.first, live.second)
+                    captured = live
+                } else {
+                    val snap = snapshot
+                    captured = if (snap != null && snapshotOwner === engine &&
+                        snap.first > 0L && snap.second > 0L
+                    ) {
+                        snap
+                    } else {
+                        null
+                    }
+                }
+            }
+        } finally {
+            release(engine)
+        }
+        return captured
     }
 
     @Synchronized fun read(live: (E) -> Pair<Long, Long>): Pair<Long, Long>? {
