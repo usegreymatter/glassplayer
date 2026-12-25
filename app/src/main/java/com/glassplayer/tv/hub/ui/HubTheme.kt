@@ -33,6 +33,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.Stroke
@@ -1064,7 +1065,8 @@ fun QrCodeCard(
     size: Dp = 156.dp,
     modifier: Modifier = Modifier
 ) {
-    val bitmap = remember(content) { generateQrImageBitmap(content, 768) }
+    val bitmapSizePx = remember(size) { qrBitmapSizePx(size) }
+    val bitmap = remember(content, bitmapSizePx) { generateQrImageBitmap(content, bitmapSizePx) }
     Box(
         modifier = modifier
             .squareFit(size.coerceAtLeast(ScreenFitRules.QR_MIN_DP.dp))
@@ -1077,11 +1079,16 @@ fun QrCodeCard(
             Image(
                 bitmap = bitmap,
                 contentDescription = androidx.compose.ui.res.stringResource(com.glassplayer.tv.R.string.qr_code_description),
-                modifier = Modifier.fillMaxSize()
+                modifier = Modifier.fillMaxSize(),
+                filterQuality = FilterQuality.None
             )
         }
     }
 }
+
+/** Bitmap side for a QR displayed at [displayDp], capped at 256 px to keep RGB_565 memory small. */
+fun qrBitmapSizePx(displayDp: Dp): Int =
+    displayDp.value.roundToInt().coerceIn(1, 256)
 
 private fun generateQrImageBitmap(content: String, sizePx: Int): ImageBitmap? {
     if (content.isBlank()) return null
@@ -1098,7 +1105,7 @@ private fun generateQrImageBitmap(content: String, sizePx: Int): ImageBitmap? {
                 pixels[offset + x] = if (matrix.get(x, y)) 0xFF000000.toInt() else 0xFFFFFFFF.toInt()
             }
         }
-        Bitmap.createBitmap(sizePx, sizePx, Bitmap.Config.ARGB_8888).apply {
+        Bitmap.createBitmap(sizePx, sizePx, Bitmap.Config.RGB_565).apply {
             setPixels(pixels, 0, sizePx, 0, 0, sizePx, sizePx)
         }.asImageBitmap()
     }.getOrNull()
