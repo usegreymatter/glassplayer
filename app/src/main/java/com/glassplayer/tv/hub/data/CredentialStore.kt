@@ -3,7 +3,13 @@ package com.glassplayer.tv.hub.data
 /**
  * Minimal credential store contract for [RealDebridClient] and [LanConfigServer].
  */
-interface CredentialStore : PinGraceStorage, ProfilePinRecords {
+interface CredentialStore : ProfilePinRecords {
+    /** PIN grace window persistence: the last unlock (boot count, time, profile id; never the PIN) and the chosen length. */
+    fun getPinUnlock(): String? = null
+    fun setPinUnlock(value: String?) {}
+    fun getPinGraceWindow(): String? = null
+    fun setPinGraceWindow(key: String) {}
+
     fun getCredentials(): HubCredentials
     fun saveRdClientCreds(clientId: String, clientSecret: String)
     fun saveRdTokens(accessToken: String, refreshToken: String, expiresInSec: Long)
