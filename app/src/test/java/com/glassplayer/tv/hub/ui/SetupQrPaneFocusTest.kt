@@ -1,6 +1,8 @@
 package com.glassplayer.tv.hub.ui
 
+import androidx.compose.ui.unit.dp
 import java.io.File
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -50,5 +52,15 @@ class SetupQrPaneFocusTest {
         assertTrue(QrFit.shortHeight(400f))
         assertTrue(QrFit.shortHeight(420f))
         assertFalse(QrFit.shortHeight(421f))
+    }
+
+    @Test
+    fun qrBitmapSizeIsBoundedTo256Px() {
+        val tv = qrBitmapSizePx(280.dp)
+        val phone = qrBitmapSizePx(156.dp)
+        assertTrue("TV QR must be capped for TV", tv <= 256)
+        assertTrue("Phone QR must be capped for phone", phone <= 256)
+        assertEquals(256, tv)
+        assertEquals(156, phone)
     }
 }
