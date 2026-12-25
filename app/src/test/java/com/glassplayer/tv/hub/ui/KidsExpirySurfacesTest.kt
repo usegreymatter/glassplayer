@@ -5,6 +5,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.junit4.createComposeRule
+import com.glassplayer.tv.ComposeHostActivityRule
 import com.glassplayer.tv.R
 import com.glassplayer.tv.hub.data.MediaItemMeta
 import com.glassplayer.tv.hub.data.RatingEvidence
@@ -42,7 +43,10 @@ import org.robolectric.RobolectricTestRunner
 @RunWith(RobolectricTestRunner::class)
 class KidsExpirySurfacesTest {
 
-    @get:Rule
+    @get:Rule(order = 0)
+    val hostActivity = ComposeHostActivityRule()
+
+    @get:Rule(order = 1)
     val compose = createComposeRule()
 
     private lateinit var harness: KidsSliceHarness

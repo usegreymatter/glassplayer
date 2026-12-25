@@ -32,7 +32,10 @@ import org.robolectric.RobolectricTestRunner
 @RunWith(RobolectricTestRunner::class)
 class KidsStandaloneTest {
 
-    @get:Rule
+    @get:Rule(order = 0)
+    val hostActivity = ComposeHostActivityRule()
+
+    @get:Rule(order = 1)
     val compose = createComposeRule()
 
     private val release = "Some Movie.2024.2160p.WEB-DL-GRP.mkv"

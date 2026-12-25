@@ -6,6 +6,7 @@ import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.unit.dp
+import com.glassplayer.tv.ComposeHostActivityRule
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -16,7 +17,10 @@ import org.robolectric.RobolectricTestRunner
 
 @RunWith(RobolectricTestRunner::class)
 class PhoneBottomNavAndRefreshTest {
-    @get:Rule
+    @get:Rule(order = 0)
+    val hostActivity = ComposeHostActivityRule()
+
+    @get:Rule(order = 1)
     val compose = createComposeRule()
 
     private val compactWidths = listOf(360, 412, 599)

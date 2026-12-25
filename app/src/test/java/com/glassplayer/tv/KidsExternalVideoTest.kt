@@ -38,7 +38,10 @@ import org.robolectric.RuntimeEnvironment
 @RunWith(RobolectricTestRunner::class)
 class KidsExternalVideoTest {
 
-    @get:Rule
+    @get:Rule(order = 0)
+    val hostActivity = ComposeHostActivityRule()
+
+    @get:Rule(order = 1)
     val compose = createComposeRule()
 
     private val url = "https://example.test/clip.mkv"

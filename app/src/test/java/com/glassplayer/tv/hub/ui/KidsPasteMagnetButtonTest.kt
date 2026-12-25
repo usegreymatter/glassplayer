@@ -6,6 +6,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
+import com.glassplayer.tv.ComposeHostActivityRule
 import com.glassplayer.tv.R
 import org.junit.Rule
 import org.junit.Test
@@ -17,7 +18,10 @@ import org.robolectric.RuntimeEnvironment
 @RunWith(RobolectricTestRunner::class)
 class KidsPasteMagnetButtonTest {
 
-    @get:Rule
+    @get:Rule(order = 0)
+    val hostActivity = ComposeHostActivityRule()
+
+    @get:Rule(order = 1)
     val compose = createComposeRule()
 
     private fun text(id: Int) = RuntimeEnvironment.getApplication().getString(id)
