@@ -265,7 +265,8 @@ object LocalVoiceCommandParser {
     fun extractSearchQuery(transcript: String): String {
         val trimmedOriginal = transcript.trim().replace(TRAILING_PUNCT_REGEX, "").trim()
         if (trimmedOriginal.isEmpty()) return ""
-        val norm = trimmedOriginal.lowercase().replace(WHITESPACE_REGEX, " ")
+        val collapsedOriginal = trimmedOriginal.replace(WHITESPACE_REGEX, " ")
+        val norm = collapsedOriginal.lowercase()
         val prefixLen = when {
             norm.startsWith("search for ") -> 11
             norm.startsWith("search ") -> 7
@@ -280,12 +281,12 @@ object LocalVoiceCommandParser {
             else -> 0
         }
         val afterPrefix = if (prefixLen > 0) {
-            trimmedOriginal.drop(prefixLen).trim().ifEmpty { trimmedOriginal }
+            collapsedOriginal.drop(prefixLen).trim().ifEmpty { collapsedOriginal }
         } else {
-            trimmedOriginal
+            collapsedOriginal
         }
 
-        val normalizedSpaces = afterPrefix.replace(WHITESPACE_REGEX, " ").trim()
+        val normalizedSpaces = afterPrefix.trim()
         // Stripping "movies"/"shows" or years from a genre request would lose the filters.
         if (com.glassplayer.tv.hub.data.parseGenreBrowse(normalizedSpaces) != null) return normalizedSpaces
         WHAT_MOVIES_IS_IN_REGEX.matchEntire(normalizedSpaces)?.groupValues?.getOrNull(1)?.trim()
