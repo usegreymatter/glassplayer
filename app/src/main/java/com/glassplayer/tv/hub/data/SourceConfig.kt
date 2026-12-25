@@ -160,9 +160,6 @@ class SourceConfigManager(
         }
     }
 
-    /** Addon URLs for [rdKey] from the cached config. Never logs. */
-    fun addonsFor(rdKey: String): List<SourceAddon> = cached()?.buildAddons(rdKey).orEmpty()
-
     private fun fetch(target: String): ByteArray? {
         val req = Request.Builder().url(target).get().build()
         client.newCall(req).execute().use { resp ->
