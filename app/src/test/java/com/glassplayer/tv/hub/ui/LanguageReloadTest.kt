@@ -9,6 +9,8 @@ import com.glassplayer.tv.hub.data.TvEpisodeMeta
 import java.io.IOException
 import java.time.Duration
 import java.util.Locale
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 import okhttp3.Interceptor
 import okhttp3.OkHttpClient
 import org.junit.After
@@ -37,17 +39,23 @@ class LanguageReloadTest {
     private val show = MediaItemMeta(tmdbId = 88, mediaType = "tv", title = "Show", imdbId = "tt0000088")
 
     private val clientField = HubHttpClient::class.java.getDeclaredField("_shared").apply { isAccessible = true }
+    @Volatile private var requestGate: CountDownLatch? = null
 
     @Before fun setUp() {
         originalLocale = Locale.getDefault()
         Locale.setDefault(Locale.US)
         FakeAndroidKeyStore.install()
         originalClient = HubHttpClient.shared
-        val offline = Interceptor { throw IOException("offline") }
+        val offline = Interceptor {
+            requestGate?.await(10, TimeUnit.SECONDS)
+            throw IOException("offline")
+        }
         clientField.set(HubHttpClient, OkHttpClient.Builder().addInterceptor(offline).build())
     }
 
     @After fun tearDown() {
+        requestGate?.countDown()
+        requestGate = null
         opened.forEach { it.close() }
         opened.clear()
         clientField.set(HubHttpClient, originalClient)
@@ -104,11 +112,15 @@ class LanguageReloadTest {
 
     @Test fun seasonLoadingIsAskedAgain() {
         val vm = viewModel()
+        vm.keyStore.setTmdbApiKey("test-key")
         vm.openShow()
+        val gate = CountDownLatch(1).also { requestGate = it }
         vm.selectSeason(2)
         val cancelled = vm.seasonJob!!
 
         vm.changeLanguage()
+        gate.countDown()
+        requestGate = null
 
         assertEquals(HubRoute.Detail(show), vm.currentRoute.value)
         assertEquals(2, vm.detailState.value.selectedSeason)
@@ -133,11 +145,15 @@ class LanguageReloadTest {
 
     @Test fun searchLoadingIsAskedAgain() {
         val vm = viewModel()
+        vm.keyStore.setTmdbApiKey("test-key")
         vm.navigateTo(HubRoute.Search)
+        val gate = CountDownLatch(1).also { requestGate = it }
         vm.searchManual("alien")
         assertTrue(vm.searchState.value.isSearching)
 
         vm.changeLanguage()
+        gate.countDown()
+        requestGate = null
 
         assertEquals(HubRoute.Search, vm.currentRoute.value)
         assertTrue(vm.searchState.value.isSearching)
@@ -172,11 +188,15 @@ class LanguageReloadTest {
 
     @Test fun browseGridLoadingIsAskedAgain() {
         val vm = viewModel()
+        vm.keyStore.setTmdbApiKey("test-key")
         val tile = BrowseTile.Genre(28)
+        val gate = CountDownLatch(1).also { requestGate = it }
         vm.openBrowseTile(tile)
         val cancelled = vm.browse.gridJob!!
 
         vm.changeLanguage()
+        gate.countDown()
+        requestGate = null
 
         assertEquals(BrowseRoute.Grid(tile), vm.currentRoute.value)
         assertNotSame(cancelled, vm.browse.gridJob)

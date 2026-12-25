@@ -368,23 +368,27 @@ class KidsReviewThreeTest {
         showToast(laterToast, 31_536_000_000L) // a year: pumping moves the looper clock and must not expire it
     }
 
-    private fun chat(content: JSONObject) = Answer(
+    private fun chat(content: JSONObject, gate: Gate? = null) = Answer(
         JSONObject().put(
             "choices",
             JSONArray().put(JSONObject().put("message", JSONObject().put("content", content.toString())))
-        ).toString()
+        ).toString(),
+        gate
     )
 
     private fun chapters(changes: Boolean): HubViewModel {
         val vm = viewModel()
         vm.keyStore.setOpenAiApiKey("test-key")
         vm.playFilm()
+        val held = gate()
         answers["/chat/completions"] = chat(
-            JSONObject().put("chapters", JSONArray().put(JSONObject().put("title", "Opening").put("startSec", 1)))
+            JSONObject().put("chapters", JSONArray().put(JSONObject().put("title", "Opening").put("startSec", 1))),
+            held
         )
         vm.generateAiChaptersForActiveSession()
         val job = vm.aiChaptersJob!!
         vm.thenViewer(changes)
+        held.release.countDown()
         pumpUntil { job.isCompleted }
         return vm
     }
@@ -408,10 +412,12 @@ class KidsReviewThreeTest {
         val vm = viewModel()
         vm.keyStore.setOpenAiApiKey("test-key")
         vm.playFilm()
-        answers["/chat/completions"] = chat(JSONObject().put("lines", JSONArray().put("Bonjour.")))
+        val held = gate()
+        answers["/chat/completions"] = chat(JSONObject().put("lines", JSONArray().put("Bonjour.")), held)
         vm.translateSubtitlesForActiveSession("French") { _, _, _ -> }
         val job = vm.translateSubtitlesJob!!
         vm.thenViewer(changes)
+        held.release.countDown()
         pumpUntil { job.isCompleted }
         return vm
     }
@@ -424,11 +430,11 @@ class KidsReviewThreeTest {
         assertNotEquals(laterToast, translation(changes = false).toastMessage.value)
     }
 
-    private fun HubViewModel.openSubtitlesAnswers(vararg found: JSONObject) {
+    private fun HubViewModel.openSubtitlesAnswers(vararg found: JSONObject, gate: Gate? = null) {
         keyStore.setOpenSubtitlesApiKey("test-key")
         val data = JSONArray()
         found.forEach { data.put(it) }
-        answers["/api/v1/subtitles"] = Answer(JSONObject().put("data", data).toString())
+        answers["/api/v1/subtitles"] = Answer(JSONObject().put("data", data).toString(), gate)
     }
 
     private val oneSubtitle = JSONObject().put(
@@ -442,10 +448,12 @@ class KidsReviewThreeTest {
     private fun search(changes: Boolean, vararg found: JSONObject): HubViewModel {
         val vm = viewModel()
         vm.playFilm()
-        vm.openSubtitlesAnswers(*found)
+        val held = gate()
+        vm.openSubtitlesAnswers(*found, gate = held)
         vm.searchOnlineSubtitlesForActiveSession("en")
         val job = vm.onlineSubtitlesJob!!
         vm.thenViewer(changes)
+        held.release.countDown()
         pumpUntil { job.isCompleted }
         return vm
     }
@@ -468,13 +476,15 @@ class KidsReviewThreeTest {
     private fun rescue(changes: Boolean): HubViewModel {
         val vm = viewModel()
         vm.playFilm()
-        vm.openSubtitlesAnswers(oneSubtitle)
+        val held = gate()
+        vm.openSubtitlesAnswers(oneSubtitle, gate = held)
         answers["/api/v1/download"] = Answer(JSONObject().put("link", "https://www.opensubtitles.com/dl/film.srt").toString())
         answers["/dl/film.srt"] = Answer("1\n00:00:01,000 --> 00:00:04,000\nHello there.\n")
         var loaded = 0
         vm.autoRescueMissingSubtitles("en") { _, _, _ -> loaded++ }
         val job = vm.autoRescueSubJob!!
         vm.thenViewer(changes)
+        held.release.countDown()
         pumpUntil { job.isCompleted }
         assertEquals(1, loaded) // the kept playback still gets its subtitle, as with a manual download
         return vm
