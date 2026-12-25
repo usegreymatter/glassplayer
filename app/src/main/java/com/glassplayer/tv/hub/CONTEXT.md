@@ -20,4 +20,4 @@ Lifecycle: living
 | `browse/` | `2` | Catalog/genre filter state and pagination cursors |
 
 ## Parallel-Edit Lock
-Never edit `ui/HubViewModel.kt`, `../../MainActivity.kt`, `../../MinimalGlassOverlay.kt`, or `../../PlayerPrefs.kt` concurrently across parallel workers; see [`../../../../../../../docs/icm/architecture-and-ownership.md`](../../../../../../../docs/icm/architecture-and-ownership.md).
+Never edit `ui/HubViewModel.kt`, `../MainActivity.kt`, `../MinimalGlassOverlay.kt`, or `../PlayerPrefs.kt` concurrently across parallel workers; see [`../../../../../../../../docs/icm/architecture-and-ownership.md`](../../../../../../../../docs/icm/architecture-and-ownership.md).
