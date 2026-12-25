@@ -571,7 +571,7 @@ class HubViewModel(context: Context) {
 
     fun onAppResumed() {
         reconcileStoredViewer()
-        appInBackground = false; homeSelfHeal.onForeground(); resumeCloudPollingIfPending()
+        appInBackground = false; homeSelfHeal.onForeground(); resumeCloudPollingIfPending(); onAppResumedTraktSync()
     }
 
     internal val voiceDelegate: VoiceHubDelegate = createVoiceHubDelegate()
